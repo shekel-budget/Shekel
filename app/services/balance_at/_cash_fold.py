@@ -268,8 +268,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             measured the gap it closes: an account of one owner resolved onto a
             fold assembled for another, seeding the first's HYSA rate with the
             second's `$2,000.00` opening.
-        seed: The balance before every step -- the account's stored OPENING
-            EQUITY (plan step X-f3c-2a, ruling R-GX).
+        seed: The balance before every step -- what the account held before its
+            records (:attr:`~app.services.cash_ledger.CashLedgerWalk.opening_level`;
+            plan step X-f3c-2a, ruling R-GX).
         _unestimated_steps: The dated deltas, ASCENDING by date -- the
             ACTUAL tier and the PLANNED tier merged into one list, a card's
             automatic redemptions and worked-out interest among them.  Read only
@@ -762,7 +763,7 @@ def _fold_walk(
     return AssembledCashFold(
         account_id=account.id,
         scenario_id=plan.basis.scenario_id,
-        seed=walk.opening.opening_equity, _unestimated_steps=steps, walk=walk,
+        seed=walk.opening_level, _unestimated_steps=steps, walk=walk,
         corrections=corrections, plan=plan, day_nets=day_nets,
         calendar=calendar, card_payments=card_payments,
         card_estimate=card_estimate, estimate=estimate, rewards=rewards,

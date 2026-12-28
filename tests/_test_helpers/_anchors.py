@@ -15,6 +15,8 @@ from decimal import Decimal
 
 from sqlalchemy import exc as sa_exc
 
+from app.services.cash_ledger import governing_account_opening
+
 
 def require_assertion_instant(at):
     """Return *at*, refusing a plain ``date`` where an INSTANT is required.
@@ -600,42 +602,24 @@ def open_books_before_the_first_assertion(
 
 
 def governing_opening_row(db_session, account):
-    """Return the ``budget.account_openings`` row that GOVERNS *account*.
+    """Return the opening that GOVERNS *account*: its day, its figure and the row's own facts.
 
-    **The one place the test tree spells "which restatement is in force"**
-    (plan step X-f3c-2b).  The table is append-only and the latest RECORDING
-    instant governs (ruling **R-HE**), ``id`` breaking a same-instant tie --
-    the same order :func:`app.services.cash_ledger.account_opening_fact` reads
-    in Python and ``budget.account_books_opened_on`` reads in SQL, and
-    ``TestTheTwoGoverningLookupsElectTheSameRow`` in
-    ``tests/test_services/test_books_boundary/`` is what holds all three to
-    it.
-
-    It answers with the ROW rather than through
-    :func:`~app.services.cash_ledger.account_opening_fact` because that loader
-    RAISES on an account carrying no opening, and the fixture helpers here have
-    to tolerate one: a raw-model fixture can build an account the canonical
-    factory never touched.
+    **Asked of the app's own loader** (:func:`~app.services.cash_ledger.governing_account_opening`,
+    the one that answers ``None`` for an account carrying none), since an opening the owner
+    stated names the balance they typed and holds no day or figure of its own (step#7251): what
+    the stored row says is read where that is known, and a second spelling here would part
+    from it.  *db_session* is flushed first, so a row just added is the one read.
 
     Args:
         db_session: The test ``db.session``.
         account: The :class:`~app.models.account.Account` to read.
 
     Returns:
-        The governing :class:`~app.models.account_opening.AccountOpening`, or
-        ``None`` when the account carries none.
+        The governing :class:`~app.services.cash_ledger.CashOpeningFact`, or ``None`` when the
+        account carries no opening, which a raw-model fixture can build.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
-    # as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account_opening import AccountOpening
-
-    return (
-        db_session.query(AccountOpening)
-        .filter_by(account_id=account.id)
-        .order_by(AccountOpening.created_at.desc(), AccountOpening.id.desc())
-        .first()
-    )
+    db_session.flush()
+    return governing_account_opening(account.id)
 
 
 def _governing_opening_day(db_session, account):

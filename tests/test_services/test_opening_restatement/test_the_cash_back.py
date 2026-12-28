@@ -175,6 +175,8 @@ class TestOnlyACardStatesOne:
         """Checking, cash back unstated, on its standing opening: what already stands."""
         with app.app_context():
             checking = _cash_account(seed_user, "Unstated")
+            # The factory's own row names no balance, so the first is the owner's word.
+            assert _restating(checking, None) is OpeningRestatementOutcome.RESTATED
             assert _restating(checking, None) is OpeningRestatementOutcome.UNCHANGED
 
     @pytest.mark.usefixtures("seed_periods_today")

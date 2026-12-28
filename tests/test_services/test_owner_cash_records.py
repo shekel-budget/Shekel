@@ -28,7 +28,6 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import or_
 
-from app.enums import AccountOpeningSourceEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_entry import TransactionEntry
@@ -48,6 +47,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     LoanSpec,
+    restate_account_opening,
     StatedBalance,
 )
 
@@ -90,7 +90,6 @@ def _owner_with_records(seed_user, seed_periods):
             equity=Decimal("1234.56"),
             rewards=None,
         ),
-        source=AccountOpeningSourceEnum.USER_DECLARED,
     )
     trued_on = _TODAY - timedelta(days=1)
     db.session.add(AccountAnchorHistory(
@@ -144,10 +143,9 @@ class TestEachWalkIsItsAccountsOwn:
                 Decimal("1234.56")
             )
             savings_walk = records.walks[savings.id]
-            assert [
-                (fact.anchor_balance, fact.is_opening)
-                for fact in savings_walk.anchor_facts
-            ] == [(Decimal("100.00"), True), (Decimal("400.00"), False)]
+            assert [fact.anchor_balance for fact in savings_walk.anchor_facts] == [
+                Decimal("100.00"), Decimal("400.00"),
+            ]
             assert [share.amount for share in savings_walk.moved] == [
                 Decimal("250.00"),
             ]
@@ -167,15 +165,9 @@ class TestEachWalkIsItsAccountsOwn:
         with app.app_context():
             account = account_never_asserted(
                 seed_user, db.session, name="Unchecked Checking",
+                opening_equity=Decimal("500.00"),
             )
-            opening_service.stage_account_opening(
-                account=account,
-                opening=opening_service.BooksOpening(
-                    opened_on=date(2026, 1, 1), equity=Decimal("500.00"),
-                    rewards=None,
-                ),
-                source=AccountOpeningSourceEnum.USER_DECLARED,
-            )
+            restate_account_opening(db.session, account, date(2026, 1, 1))
             create_settled_cash_transaction(
                 seed_user, seed_periods[1], Decimal("40.00"),
                 account=account,

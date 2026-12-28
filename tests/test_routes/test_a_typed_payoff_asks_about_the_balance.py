@@ -352,7 +352,7 @@ class TestThePopupAsks:
         assert _save(client, row, amount="300.00").status_code == 400
         _saved(client, row, amount="300.00", **_answer(balance, False))
         with _held_at(_JAN_27):
-            transfer_service.settle_transfer(row.id, row.user_id, asks=True)
+            transfer_service.press_paid(row.id, row.user_id)
             db.session.commit()
             db.session.expire_all()
             assert _balances(seed_user, card, _JAN_27, _JAN_27)[1] == Decimal("-500.00")

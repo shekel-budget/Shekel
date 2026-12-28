@@ -76,7 +76,7 @@ def _on_the_page(seed_user, account):
     read = cash_outstanding_difference(
         account, BalanceContext.build(seed_user["user"].id),
     )
-    return read.books, read.not_posted, read.amount
+    return read.books, read.left_out.not_posted, read.amount
 
 
 def test_a_purchase_still_waiting_is_taken_off(seed_user, groceries):

@@ -165,13 +165,12 @@ def _unmoved(
     return period is not None and period.period_id == transfer.pay_period_id
 
 
-def paying_days(
+def days_moved_to(
     scope: ReviewScope, made: MadeTransfers, days: MatchDays,
-) -> "dict[int, PayingDay]":
-    """Return where each transfer the button made moves, keyed by transfer id.
+) -> "dict[int, date]":
+    """Return the day each transfer the button made is due once it moves, by transfer id.
 
-    Asked by :func:`~._accept.record_match` before any member moves, because
-    resolving the paycheck can refuse.  A transfer side among the match's
+    A transfer side among the match's
     rows moves when all four hold: an act of the button's made its transfer
     (*made* holds its record); the money left THIS account, so this match is
     of the paying account's line; the transfer still sits where the code
@@ -179,12 +178,40 @@ def paying_days(
     due.  Every other row is absent from the answer, and a match moves it as
     it always has.
 
+    **The day alone, which refuses nothing**: what a match asks of an account's
+    opening goes by the day the transfer will be planned for
+    (:mod:`._payment_asks`, step#7251), and the page asks it before the press.
+
     Args:
         scope: The pass, on the account whose lines are being matched.
         made: The records of the transfers among the match's rows that the
             button made, read once for the match.
         days: The days the match writes; the paying side settles on
             ``posts_on``, so the transfer moves to it.
+
+    Returns:
+        ``{transfer id: day}``, empty when no member moves a transfer.
+    """
+    return {
+        creation.transfer.id: days.posts_on for creation in made.records
+        if creation.transfer.from_account_id == scope.account_id
+        and creation.transfer.due_date != days.posts_on
+        and _unmoved(creation.transfer, creation, scope)
+    }
+
+
+def paying_days(
+    scope: ReviewScope, made: MadeTransfers, days: MatchDays,
+) -> "dict[int, PayingDay]":
+    """Return where each transfer of :func:`days_moved_to` moves, its paycheck resolved.
+
+    Asked by :func:`~._accept.record_match` before any member moves, because
+    resolving the paycheck can refuse.
+
+    Args:
+        scope: As :func:`days_moved_to`.
+        made: As :func:`days_moved_to`.
+        days: As :func:`days_moved_to`.
 
     Returns:
         ``{transfer id: PayingDay}``, empty when no member moves a transfer.
@@ -195,17 +222,7 @@ def paying_days(
             anything is written: a press on that line would be refused the
             same way.
     """
-    moves = {}
-    for creation in made.records:
-        transfer = creation.transfer
-        if transfer.from_account_id != scope.account_id:
-            continue
-        if not _unmoved(transfer, creation, scope):
-            continue
-        if transfer.due_date == days.posts_on:
-            continue
-        moves[transfer.id] = PayingDay(
-            period=scope.period_holding(days.posts_on, _SUBJECT),
-            day=days.posts_on,
-        )
-    return moves
+    return {
+        transfer_id: PayingDay(period=scope.period_holding(day, _SUBJECT), day=day)
+        for transfer_id, day in days_moved_to(scope, made, days).items()
+    }

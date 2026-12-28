@@ -117,6 +117,7 @@ from app.services.reconcile_service._marked import (
 )
 from app.services.reconcile_service._offers import (
     BALANCE_ANSWER_PREFIX,
+    OPENING_ANSWER_PREFIX,
     NotInIt,
     OfferKind,
     OutstandingGroup,
@@ -136,6 +137,7 @@ from app.services.reconcile_service._transfers import said_not_in_it
 
 __all__ = [
     "BALANCE_ANSWER_PREFIX",
+    "OPENING_ANSWER_PREFIX",
     "MarkedPayment",
     "MarkedPayments",
     "NotInIt",

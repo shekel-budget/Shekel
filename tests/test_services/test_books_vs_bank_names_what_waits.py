@@ -251,7 +251,7 @@ class TestTheOutstandingDifference:
         assert (verdict.first_day, verdict.last_day) == (_JAN_15, _JAN_20)
         assert (verdict.day_count, verdict.compared, verdict.disagreeing) == (6, 6, 0)
         assert verdict.reconciles is True
-        assert (found.difference.amount, found.difference.on_top) == (_ZERO, _WAITING)
+        assert (found.difference.amount, found.difference.left_out.on_top) == (_ZERO, _WAITING)
 
 
 class TestOnceItPosts:

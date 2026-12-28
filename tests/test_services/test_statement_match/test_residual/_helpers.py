@@ -4,6 +4,7 @@
 """
 
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
@@ -213,6 +214,8 @@ def _a_transfer(seed_user, *, amount="100.00"):
     transfer = create_transfer(
         seed_user, seed_user["account"], destination,
         seed_user["bootstrap_period"], amount=Decimal(amount),
+        # After the day Savings is opened, so its opening is not asked about (ruling#7410).
+        due_date=seed_user["bootstrap_period"].start_date + timedelta(days=1),
     )
     db.session.flush()
     return transfer

@@ -873,14 +873,19 @@ class MatchSubmission:
         answers: What the owner said of each payment into a card among the rows,
             by transfer id: whether the balance typed for the card already had it
             (ruling#6760, :mod:`._payment_asks`).  Each names the balance it is
-            about, so one given on an older page is refused.  **The one thing here
-            that is written**: only he knows it.
+            about, so one given on an older page is refused.  **With** :attr:`openings`,
+            **the one thing here that is written**: only he knows it.
+        openings: What he said of the balances each transfer's accounts were opened with,
+            by transfer id: whether each already had the money (step#7251).
     """
 
     lines: "frozenset[ReviewedLine]"
     rows: "frozenset[ReviewedRow]"
     consent: "ReviewedDifference | None" = None
     answers: "dict[int, BalanceAnswer]" = field(
+        default_factory=dict, hash=False,
+    )
+    openings: "dict[int, tuple[BalanceAnswer, ...]]" = field(
         default_factory=dict, hash=False,
     )
 

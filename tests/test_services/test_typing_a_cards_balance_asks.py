@@ -297,15 +297,18 @@ class TestWhatIsAsked:
 
     @pytest.mark.usefixtures("on_jan_10")
     def test_the_day_the_cards_records_start(self, seed_user, seed_periods):
-        """The first balance put right the same day: no Yes about it could be recorded."""
+        """The first balance put right the same day has the payment on his word, and no day."""
         card = create_account_via_service(
             seed_user, db.session, "Credit Card", "Visa",
             anchor_balance=Decimal("-700.00"), observed_on=_JAN_5,
         )
         db.session.commit()
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_4)
+        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_4)
 
-        assert _save(card, "800.00", _JAN_5).outcome is AnchorTrueUpOutcome.COMMITTED
+        _asked_then(card, "800.00", _JAN_5, {row: _yes(_JAN_5)})
+
+        assert side_on(event_of(row), card).in_balance_id == _balance_for(card, _JAN_5)
+        assert _ends_at(seed_user, card, _JAN_10)[1] == Decimal("800.00")
 
 
 class TestWhatIsRecorded:
@@ -564,7 +567,7 @@ class TestNothingIsSaved:
 
     @pytest.mark.usefixtures("on_jan_10")
     def test_a_day_before_the_paying_accounts_records(self, seed_user, seed_periods, card):
-        """Savings starts on Jan 6, after the Jan 5 payment, so it already leaves it out."""
+        """Savings starts on Jan 6, after the Jan 5 payment, and he does not say if it had gone."""
         savings = create_account_via_service(
             seed_user, db.session, "Savings", "Savings",
             anchor_balance=Decimal("700.00"), observed_on=_JAN_6,
@@ -580,7 +583,7 @@ class TestNothingIsSaved:
 
         assert refused.about == row.id
         assert refused.facts == (
-            "Nothing was saved. The first balance of Savings already leaves out a payment sent "
-            "Jan 5. Cancel this payment instead."
+            "Nothing was saved. Say whether this payment was already out of the $700.00 you "
+            "opened Savings with on Jan 6."
         )
         assert is_projected(row)

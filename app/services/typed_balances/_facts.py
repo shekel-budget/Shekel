@@ -48,6 +48,7 @@ from app.utils.kinds_of_day import ObservedOn
 from app.utils.money import ZERO
 
 from ._holding import StatementCoverage, statement_coverage
+from ._openings import from_the_opening_on_clause
 
 #: The id of a balance nobody has saved.  Every stored one is a serial from 1.
 _NOT_SAVED = 0
@@ -138,21 +139,6 @@ class CashAnchorFact:
             back-dated wherever the two could disagree.  Nothing else in the
             walk may read it: an assertion's effect on a balance is a function
             of :attr:`observed_on` alone.
-        is_opening: True for the account's first history row; False for a
-            true-up.  **A LABEL, not a partition input** (finding N-133 / F1):
-            the walk treats both kinds identically -- an assertion closes its
-            civil day, whichever kind it is.  It was a partition input for one
-            day and cost ``$2,057.42`` of period 0's remainder while it was.
-
-            **NOTHING reads it any more, and plan step X-f3c-2a is why.**  Its
-            two consumers were the posting source kind an assertion books under
-            and ruling R-I's back-projection; the first reads
-            ``AccountAnchorCorrection.opens_the_books`` now (a stored fact) and
-            the second is deleted.  The balance-history card's "Opening" badge
-            asks ``budget.account_openings`` which day the books opened rather
-            than which assertion sorts first.  The field is kept because the
-            walk's ORDERING contract is still load-bearing and this is the
-            cheapest statement of it; it decides no figure.
     """
 
     anchor_id: int
@@ -161,7 +147,6 @@ class CashAnchorFact:
     observed_on: ObservedOn
     asserted_at: datetime
     recorded_on: date
-    is_opening: bool
 
     @classmethod
     def unsaved(cls, account_id: int, day: date) -> "CashAnchorFact":
@@ -180,7 +165,7 @@ class CashAnchorFact:
             anchor_id=_NOT_SAVED, account_id=account_id, anchor_balance=ZERO,
             observed_on=ObservedOn(day),
             asserted_at=datetime.combine(day, time.min, tzinfo=timezone.utc),
-            recorded_on=day, is_opening=False,
+            recorded_on=day,
         )
 
 
@@ -244,8 +229,9 @@ def anchor_facts_by_account(
     :func:`~._openings.governing_openings` is for the openings): one statement whatever
     the number of accounts, its order :func:`cash_anchor_facts`' and its
     reasons.  The rows are grouped by account in the order they arrive, so
-    each account's list keeps that order and its first row is its OPENING
-    exactly as a single account's read marks it.
+    each account's list keeps that order.  A list starts at the balance the
+    account's opening names, where it names one
+    (:func:`~._openings.from_the_opening_on_clause`).
 
     Args:
         account_ids: The accounts whose assertion history to load.
@@ -263,6 +249,7 @@ def anchor_facts_by_account(
             # placement sits in the same relation and is an observation
             # that moves no balance (ruling **R-IS**).
             owner_declared_clause(),
+            from_the_opening_on_clause(),
         )
         .order_by(
             AccountAnchorHistory.observed_on,
@@ -291,8 +278,6 @@ def anchor_facts_by_account(
             # the caption that reads it compares against ``observed_on``, and
             # the two must come off one clock.
             recorded_on=row.recorded_on,
-            # The account's first in business-date order is its opening.
-            is_opening=len(facts) == 0,
         ))
     return by_account
 

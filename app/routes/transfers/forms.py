@@ -25,11 +25,16 @@ from app.services.card_today import date_left_by_a_move
 from app.services.pay_calendar import FiledRow
 from app.services.state_machine import allowed_transitions
 from app.utils.auth_helpers import require_owner
-from app.utils.balance_predicates import is_cancelled
+from app.utils.balance_predicates import is_cancelled, is_projected
 from app.utils.dates import display_today
 from app.routes._paid_panel import transfer_undo
 from app.routes._period_options import period_move_options
-from app.routes._refused_press import RedrawnCard
+from app.routes._refused_press import (
+    POPUP_REFUSAL_PLACE,
+    POPUP_REFUSAL_SWAP,
+    RedrawnCard,
+    not_found,
+)
 from app.routes._render_helpers import (
     render_transfer_cell,
     transfer_budgets,
@@ -37,9 +42,9 @@ from app.routes._render_helpers import (
     transfer_side_boxes,
 )
 from app.routes.transfers._bp import transfers_bp
-from app.routes.transfers._helpers import _get_owned_transfer
+from app.routes.transfers._helpers import _get_owned_transfer, _transfer_as_stored
 from app.utils.digit_strings import parse_row_id
-from app.utils.error_fragments import designed_error
+from app.utils.error_fragments import TRANSFER_NO_LONGER_EXISTS_MSG, designed_error
 
 #: The query argument that opens the popup on the question Paid waits for.
 PAID_WAITS = "paid_waits"
@@ -185,19 +190,23 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
     calendar = ctx.calendar()
     periods = period_move_options(calendar, xfer.pay_period_id)
     question = transfer_service.balance_question(xfer, ctx)
-    # Paid was pressed and waits on the answer (ruling#6698), unless it was given
+    # The sides' records, loaded ONCE for their readers below -- what an opening
+    # balance is asked, the two day boxes, what an undo takes away and the lines it
+    # is matched to (ledger row **BAL-530**: the figures and the caption each loaded
+    # them) -- into the transfer's own lists, which each side's record is read off
+    # (**ruling#1984**).  The figures read none since plan step
+    # ``balance:X-bi-6-4d-2``: both are the transfer's.
+    transfer_legs.preload_side_records((xfer,))
+    # What each account was opened with, by account (step#7251).
+    openings = {
+        one.account.id: one for one in transfer_service.opening_questions(xfer, calendar)
+    }
+    # Paid was pressed and waits on an answer (ruling#6698), unless it was given
     # since, on another page.
     paid_waits = isinstance(refusal, transfer_service.AskedBeforePaid)
     if paid_waits and (question is None or not question.holds_paid):
-        paid_waits, refusal = False, None
-    # The sides' records, loaded ONCE for their readers below -- the two day
-    # boxes, what an undo takes away and the lines it is matched to (ledger row
-    # **BAL-530**: the figures and the caption each loaded them) -- into the
-    # transfer's own
-    # lists, which each side's record is read off (**ruling#1984**).
-    # The figures read none since plan step ``balance:X-bi-6-4d-2``: both are
-    # the transfer's.
-    transfer_legs.preload_side_records((xfer,))
+        refusal = _waiting_on_openings(xfer, openings.values())
+        paid_waits = refusal is not None
     # What the pair RECORDED and what a re-settle would RE-BOOK (plan step
     # X-au-c3), through the one helper, so the popover opened from the
     # transfers page and the one opened from a grid leg's cell cannot show
@@ -212,6 +221,7 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         refusal=refusal,
         answer_refused=isinstance(refusal, transfer_service.AnswerRefused),
         paid_waits=paid_waits,
+        openings=openings,
         # What a paid transfer's popover says of undoing it (step#6229), with the bank
         # line each side is matched to, which locks the amount and that side's day
         # (ruling#7314), and ``None`` for one that is not paid, whose body is the
@@ -259,6 +269,54 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         # Pre-hint (grid audit D2): the status dropdown disables
         # transitions the state machine would reject.
         allowed_status_ids=allowed_transitions(xfer),
+    )
+
+
+def _waiting_on_openings(xfer, questions):
+    """Return why Paid waits on what an account was opened with, or ``None``.
+
+    Args:
+        xfer: The transfer.
+        questions: What its popup says or asks of its accounts' openings.
+
+    Returns:
+        The :class:`~app.services.transfer_service.OpeningUnanswered`; ``None`` where each is
+        answered, or the transfer is marked Paid already.
+    """
+    waiting = [one for one in questions if one.waits]
+    if not waiting or not is_projected(xfer):
+        return None
+    return transfer_service.OpeningUnanswered(waiting)
+
+
+def ask_in_the_popup(xfer_id, refusal):
+    """Answer a popup's save that lacks what an account's opening balance had.
+
+    Said at the popup's top, with everything typed in it still there, and beside it each
+    question it was not drawn with: a date typed with Paid can put the transfer by the day the
+    account opened.  :func:`redraw_full_edit` would draw the date stored.
+
+    Args:
+        xfer_id: The transfer the press named.
+        refusal: The :class:`~app.services.transfer_service.OpeningUnanswered`.
+
+    Returns:
+        A designed 400, or "not found".
+    """
+    xfer = _transfer_as_stored(xfer_id)
+    if xfer is None:
+        return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
+    drawn = {
+        one.balance_id for one in transfer_service.opening_questions(
+            xfer, BalanceContext.build(current_user.id).calendar(),
+        )
+    }
+    return designed_error(
+        render_template(
+            "transfers/_openings_unanswered.html", xfer=xfer, refusal=refusal,
+            raised=[one for one in refusal.questions if one.balance_id not in drawn],
+        ),
+        400, retarget=POPUP_REFUSAL_PLACE, reswap=POPUP_REFUSAL_SWAP,
     )
 
 

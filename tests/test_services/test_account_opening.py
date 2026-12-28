@@ -31,6 +31,7 @@ import pytest
 
 from app.enums import AccountOpeningSourceEnum
 from app.extensions import db
+from app.models.account import AccountAnchorHistory
 from app.models.account_opening import (
     AccountOpening,
     AccountOpeningImmutableError,
@@ -43,6 +44,7 @@ from tests._test_helpers import (
     account_never_asserted,
     append_balance_assertion,
     create_account_via_service,
+    restate_opening_equity,
     settle_instant_on,
 )
 
@@ -74,7 +76,8 @@ class TestCreateAccountRecordsWhatTheBooksOpenedWith:
         There are no records for the assertion to already contain, so the
         declaration and the opening equity are the same figure -- which is why
         ``create_account`` writes ``user_declared`` rather than deriving
-        anything.  The DAY is the assertion's own observed day, so the posted
+        anything.  It is stored once (step#7251): the opening names that balance and holds
+        no day or figure of its own.  The DAY is the assertion's own observed day, so the posted
         ``account_opening`` entry is dated where the books opened.
         """
         with app.app_context():
@@ -86,7 +89,8 @@ class TestCreateAccountRecordsWhatTheBooksOpenedWith:
 
             rows = _openings(account)
             assert len(rows) == 1
-            assert rows[0].opening_equity == Decimal("1234.56")
+            assert rows[0].balance_id == account.anchor_history[0].id
+            assert (rows[0].opened_on, rows[0].opening_equity) == (None, None)
             assert rows[0].source_id == ref_cache.account_opening_source_id(
                 AccountOpeningSourceEnum.USER_DECLARED,
             )
@@ -217,7 +221,7 @@ class TestTheRecordIsAppendOnly:
                 anchor_balance=Decimal("500.00"),
             )
             db.session.commit()
-            first = _openings(account)[0]
+            first = _governing(account)
 
             db.session.add(AccountOpening(
                 account_id=account.id,
@@ -230,9 +234,11 @@ class TestTheRecordIsAppendOnly:
             db.session.commit()
 
             assert _governing(account).opening_equity == Decimal("1125.21")
-            assert [row.opening_equity for row in _openings(account)] == [
-                Decimal("500.00"), Decimal("1125.21"),
-            ]
+            named, stated = _openings(account)
+            assert db.session.get(
+                AccountAnchorHistory, named.balance_id,
+            ).anchor_balance == Decimal("500.00")
+            assert stated.opening_equity == Decimal("1125.21")
 
 
 class TestABackDatedAssertionNoLongerRedefinesTheOpening:
@@ -249,6 +255,9 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
     @pytest.mark.usefixtures("seed_periods")
     def test_the_stored_equity_and_the_pre_opening_balance_both_hold(self, app, seed_user):
         """Insert an EARLIER assertion; the recorded level does not move.
+
+        On an opening that names no balance, the older shape (step#7251): where it names one,
+        the account's balances are read from that one on, and no door takes an earlier day.
 
         Hand-computed, on a credit card, whose recorded balance sets it: Checking's
         is a check and moves nothing (step#1226).  Its books open owing $1,000.00 on
@@ -267,8 +276,10 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
                 seed_user, db.session, "Credit Card", "Back-dated Card",
                 anchor_balance=Decimal("-1000.00"),
             )
+            restate_opening_equity(db.session, account, Decimal("-1000.00"))
             db.session.commit()
             opened_on = _governing(account).opened_on
+            assert _governing(account).balance_id is None
 
             before_any = opened_on - timedelta(days=30)
             ctx = BalanceContext(
@@ -286,8 +297,8 @@ class TestABackDatedAssertionNoLongerRedefinesTheOpening:
             )
             db.session.commit()
 
-            # The RECORD is untouched: one row, still owing $1,000.00.
-            assert len(_openings(account)) == 1
+            # The RECORD is untouched: the two rows it had, still owing $1,000.00.
+            assert len(_openings(account)) == 2
             assert _governing(account).opening_equity == Decimal("-1000.00")
 
             # And so is the balance at a date before every assertion, which is

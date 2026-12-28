@@ -1,3 +1,4 @@
+{% from "_opening_question.html" import opening_of_a_line %}
 {% from "accounts/_statement_queue_macros.html" import held_answer %}
 
 {# WHAT A TRANSFER ASKS, for the account just picked (step#5047, task#5274).
@@ -5,8 +6,10 @@
    `accounts.statement_reconcile_transfer` renders this into the TRANSFER
    tab's own `transfer-question-<line>` element when its account picker
    changes: the rows the line could already be, among them the transfers with
-   that account (ruling#5258, ruling#5461), and, into a loan, which month the
-   payment pays (ruling#5265).  The door asks both again at Apply.
+   that account (ruling#5258, ruling#5461), into a loan, which month the
+   payment pays (ruling#5265), and, of an account opened on the line's day or
+   after, whether what it was opened with already had the money (step#7251).  The
+   door asks each again at Apply.
 
    A CARD THE LAST PRESS REFUSED DRAWS IT IN THE DOCUMENT (task#5524, R-BI3),
    answered as its owner left it: with scripting off the picker's request
@@ -45,5 +48,8 @@
   </div>
   {% endfor %}
 </fieldset>
+{% endif %}
+{% if question.opening %}
+{{ opening_of_a_line(question.opening, "transfer_opening_answer-" ~ line.line_id, "transfer-opening-" ~ line.line_id, question.opening_chosen, space="mb-2") }}
 {% endif %}
 {% endif %}

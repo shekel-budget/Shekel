@@ -474,7 +474,7 @@ class TestATransfer:
     def test_a_balance_the_money_was_not_in_is_one_sides(self, seed_user, which):
         """What checking's balance had not let go of is on that side's record, and what the
         balance of the other account had not received is on the transfer: each moves its own
-        side alone."""
+        side alone, to that balance's day, before which the money had not moved there."""
         transfer = _transfer(seed_user)
         account = (transfer.from_account, transfer.to_account)[which]
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=account)
@@ -490,8 +490,13 @@ class TestATransfer:
             )
 
         sides = list(before.sides)
-        sides[which] = replace(sides[which], after_balance_id=balance.id)
-        assert event_of(transfer) == replace(before, sides=tuple(sides))
+        sides[which] = replace(
+            sides[which], after_balance_id=balance.id,
+            held_bank_day=BankDay(day_of(seed_user, 5), HowKnown.WORKED_OUT),
+        )
+        assert event_of(transfer) == replace(
+            before, sides=tuple(sides), held_happened_on=sides[0].held_bank_day.day,
+        )
 
     def test_a_transfer_not_paid_has_no_event(self, seed_user):
         """A plan alone moves nothing, and asking for its one event says so."""

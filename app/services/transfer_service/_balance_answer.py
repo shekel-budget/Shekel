@@ -36,7 +36,11 @@ from app.models.transfer import Transfer
 from app.services import money_writer, status_seam
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import CashAnchorFact, required_books_start
+from app.services.cash_ledger import (
+    CashAnchorFact,
+    account_opening_fact,
+    cash_anchor_facts,
+)
 from app.services.money_moved import Side
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.stated_figure import StatedFigure
@@ -53,7 +57,7 @@ from app.services.transfer_service._balance_question import (
 )
 from app.services.transfer_service._card_dates import named_balance
 from app.services.transfer_service._could_hold import (
-    could_be_in,
+    CardReach,
     has_an_amount_of_its_own,
     records_reach,
 )
@@ -145,8 +149,8 @@ def mark_as_sent(
         asks: What :func:`save_asks` answers of the save.
 
     Raises:
-        AnswerRefused: The save also cancels the payment, gives no day, gives one an
-            account's records do not reach, or as :func:`amount_sent`.
+        AnswerRefused: The save also cancels the payment, or as :func:`days_it_was_sent`
+            and :func:`amount_sent`.
         ValidationError: The day is before the owner's schedule.
     """
     answer = updates.get("balance_answer")
@@ -160,7 +164,7 @@ def mark_as_sent(
         sent = amount_sent(question, answer, _typed_amount(updates))
         if sent is not None:
             updates["figure"] = sent
-    updates["side_days"] = days_it_was_sent(transfer, answer.sent_on)
+    updates["side_days"] = days_it_was_sent(transfer, answer)
     updates["status_id"] = ref_cache.status_id(StatusEnum.DONE)
 
 
@@ -208,58 +212,76 @@ def amount_sent(
 
 
 def days_it_was_sent(
-    transfer: Transfer, sent_on: date | None,
-) -> "tuple[SideDay, SideDay]":
-    """Return the day a Yes records on both of an unpaid payment's accounts.
+    transfer: Transfer, answer: BalanceAnswer,
+) -> "tuple[SideDay, ...]":
+    """Return the day a Yes records on each of an unpaid payment's accounts.
+
+    **None on an account opened that day or later** (step#7251): no money can be dated by then,
+    and what it was opened with is what the payment was in.  On the card the Yes itself says
+    so, where the balance it names is that day's, its first or that one put right.  On the
+    paying account the answer to its own question does (:mod:`._opening_question`).
 
     Args:
         transfer: The unpaid transfer.
-        sent_on: The day the owner gave, or ``None`` where the form had none.
+        answer: The Yes, with the day the owner gave, or ``None`` where the form had none.
 
     Returns:
-        *sent_on* for the paying account and for the card, each a day a person typed.
+        The day for the paying account and for the card, each one a person typed; of a card
+        opened by it, that its balance had the payment.
 
     Raises:
-        AnswerRefused: No day was given, or an account's records do not reach it.
+        AnswerRefused: No day was given, or an account was opened by it with a balance nothing
+            could be recorded of.
         ValidationError: The day is before the owner's schedule.
     """
-    if sent_on is None:
+    if answer.sent_on is None:
         raise AnswerRefused(_SENT_ON_NO_DAY)
-    _refuse_a_day_not_recorded(transfer, sent_on)
+    _refuse_what_no_opening_answers(transfer, answer)
     sent = status_seam.settle_day_for_status(
-        transfer.user_id, ref_cache.status_id(StatusEnum.DONE), sent_on,
+        transfer.user_id, ref_cache.status_id(StatusEnum.DONE), answer.sent_on,
     )
-    return (
-        SideDay(transfer.from_account_id, sent),
-        SideDay(transfer.to_account_id, sent),
+    paying, card = transfer.from_account, transfer.to_account
+    arrived = (
+        SideDay(card.id, sent) if records_reach(card, answer.sent_on)
+        else SideDay(card.id, None, in_a_balance=True)
     )
+    if not records_reach(paying, answer.sent_on):
+        return (arrived,)
+    return (SideDay(paying.id, sent), arrived)
 
 
-def _refuse_a_day_not_recorded(transfer: Transfer, day: date) -> None:
-    """Refuse *day* where either account's records start on it or later, naming it.
+def _refuse_what_no_opening_answers(transfer: Transfer, answer: BalanceAnswer) -> None:
+    """Refuse the day of a Yes that an account's opening is after and has no word on.
 
-    The paying account's first balance then leaves the payment out already, so the
-    payment is to be cancelled: checking opened at $700.00 on Jan 19, after $300.00
-    sent Jan 16, and the payment cancelled it ends at $200.00, right.
+    An old opening of the paying account that names no balance leaves the payment out already,
+    so the payment is to be cancelled: checking opened at $700.00 on Jan 19, after $300.00
+    sent Jan 16, and the payment cancelled it ends at $700.00, right.  On the card, the balance
+    the Yes names may be one typed for a day since it was opened.
 
     Args:
         transfer: The unpaid transfer.
-        day: The day the owner says it was sent.
+        answer: The Yes, holding its day.
 
     Raises:
         AnswerRefused: As above.
     """
-    if not records_reach(transfer.from_account, day):
+    paying, card = transfer.from_account, transfer.to_account
+    if (
+        not records_reach(paying, answer.sent_on)
+        and account_opening_fact(paying.id).balance_id is None
+    ):
         raise AnswerRefused(
-            f"Nothing was saved. The first balance of {transfer.from_account.name} "
-            f"already leaves out a payment sent {said_as(day)}. Cancel this payment "
-            "instead."
+            f"Nothing was saved. The first balance of {paying.name} already leaves out a "
+            f"payment sent {said_as(answer.sent_on)}. Cancel this payment instead."
         )
-    if not records_reach(transfer.to_account, day):
-        started = required_books_start(transfer.to_account_id).opened_on
+    opening = account_opening_fact(card.id)
+    if not records_reach(card, answer.sent_on) and any(
+        fact.anchor_id == answer.balance_id and records_reach(card, fact.observed_on.civil)
+        for fact in cash_anchor_facts(card.id)
+    ):
         raise AnswerRefused(
-            f"Nothing was saved. The records of {transfer.to_account.name} start "
-            f"after {said_as(started)}. Give a later day."
+            f"Nothing was saved. The records of {card.name} start after "
+            f"{said_as(opening.opened_on)}. Give a later day."
         )
 
 
@@ -456,7 +478,8 @@ def days_a_statement_shows(
     the payment's own date does not put it in.  The card's side keeps that date
     (**ruling#4906**), so one planned after the balance would stand after the balance that
     holds it; and a payment with no due date has none and would take the statement's day:
-    a Yes about the card's Jan 17 balance, on checking's Jan 20 statement.  **On the card's
+    a Yes about the card's Jan 17 balance, on checking's Jan 20 statement.  About one typed the
+    day the card was opened, that it had the payment is stated and no day.  **On the card's
     own statement the bank's day stands and the Yes goes beside it**: planned for Jan 30 and
     sent on the balance's Jan 28, it was put after the balance by its plan, over his word.
 
@@ -473,6 +496,8 @@ def days_a_statement_shows(
         return (shown,)
     if shown.account_id == transfer.to_account_id:
         return (replace(shown, in_a_balance=True),)
+    if not records_reach(transfer.to_account, question.balance.observed_on.civil):
+        return (shown, SideDay(transfer.to_account_id, None, in_a_balance=True))
     own = shown.day.day if transfer.due_date is None else transfer.due_date
     if own <= question.balance.observed_on.civil:
         return (shown,)
@@ -547,7 +572,9 @@ def _paid_must_ask_about(
     if (
         balance is None
         or not is_projected(transfer)
-        or not could_be_in(dated, balance.observed_on.civil, asks.ctx.calendar())
+        or not CardReach.of(
+            transfer.to_account_id, asks.ctx.calendar(),
+        ).holds(balance, dated)
         or transfer.after_balance_id == balance.anchor_id
     ):
         return None

@@ -126,11 +126,27 @@ from app.services.transfer_service._placed import (
     transfer_dates_after_move,
 )
 from app.services.transfer_service._open_drop import WentDown, went_down
+from app.services.transfer_service._opening_retyped import (
+    RetypeAnswer,
+    TransferAsked,
+    TransfersUnanswered,
+    ask_again_of_the_opening,
+)
+from app.services.transfer_service._opening_question import (
+    OpeningQuestion,
+    OpeningUnanswered,
+    an_opening_lacked_a_transfer,
+    hear_what_was_left,
+    opening_asked_of_a_line,
+    openings_left_to_ask,
+    opening_questions,
+)
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     paying_question,
 )
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
+from app.services.transfer_service._press_paid import press_paid
 from app.services.transfer_service._repeat import (
     date_transfers_of_a_new_repeat,
     undate_transfers_of_a_stopped_repeat,
@@ -174,6 +190,13 @@ __all__ = [
     "BalanceQuestion",
     "LineAsks",
     "MayBeSent",
+    "OpeningQuestion",
+    "OpeningUnanswered",
+    "RetypeAnswer",
+    "TransferAsked",
+    "TransfersUnanswered",
+    "an_opening_lacked_a_transfer",
+    "ask_again_of_the_opening",
     "PaymentAnswer",
     "PaymentAsked",
     "PaymentCounted",
@@ -199,12 +222,17 @@ __all__ = [
     "file_every_transfer",
     "follow_its_paycheck",
     "hide_transfer",
+    "hear_what_was_left",
     "line_asks",
     "may_be_sent_from",
     "meets_an_undated_sibling",
+    "opening_asked_of_a_line",
+    "openings_left_to_ask",
+    "opening_questions",
     "paying_question",
     "payments_asked",
     "payoff_moves",
+    "press_paid",
     "put_a_hidden_one_on",
     "re_date",
     "record_answer",

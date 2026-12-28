@@ -3,8 +3,8 @@
 The loads next door start from an account or an owner.  These start from a PLAN, a bill, an
 envelope or a transfer, and answer what a screen or a forecast asks of it: what was spent on
 it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`), its one payment
-(:func:`payment_of`), the two together (:func:`recorded_for`), and which plans hold any
-(:func:`holds_money`).
+(:func:`payment_of`, and :func:`payments_of` for many plans at once), the two together
+(:func:`recorded_for`), and which plans hold any (:func:`holds_money`).
 
 **None of them asks the plan's state** (step#6230) **or whether the bank has taken the
 money.**  An open envelope's purchases are spent though the envelope is not paid, and a
@@ -20,6 +20,7 @@ of its two accounts that says where and when.  No plan holds both a purchase and
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from decimal import Decimal
 
 from sqlalchemy import and_
@@ -134,23 +135,44 @@ def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:
 
 
 def payment_of(plan: PlanItem) -> Share | None:
-    """Return the one payment recorded for *plan*, or ``None``.
+    """Return the one payment recorded for *plan*, or ``None``: :func:`payments_of` one.
 
     Args:
-        plan: A plan row, or one leg of a transfer: a transfer's payment left one account
-            and reached another, so each leg has its own.
-
-    Returns:
-        The payment, or ``None`` for a plan that is not paid, one closed at ``$0.00``
-        (ruling **R-BAL82**) and an envelope closed from its purchases.
+        plan: As :func:`payments_of`'s.
 
     Raises:
-        ValueError: When the plan holds more than one, which the database refuses to store
+        ValueError: As :func:`payments_of`.
+    """
+    (payment,) = payments_of((plan,))
+    return payment
+
+
+def payments_of(plans: Iterable[PlanItem]) -> list[Share | None]:
+    """Return the one payment recorded for each of *plans*, or ``None``.
+
+    What dates a payment is read once for them all (:func:`~._read.shares_for`), so a page
+    asks this of its whole list and never :func:`payment_of` of each.
+
+    Args:
+        plans: Each a plan row, or one leg of a transfer: a transfer's payment left one
+            account and reached another, so each leg has its own.
+
+    Returns:
+        One answer for each plan, in the order given.  ``None`` for a plan that is not paid,
+        one closed at ``$0.00`` (ruling **R-BAL82**) and an envelope closed from its
+        purchases.
+
+    Raises:
+        ValueError: When a plan holds more than one, which the database refuses to store
             (``uq_transaction_entries_one_settlement_record`` and its two side twins).
     """
-    payments = plan.covering_movements
-    if not payments:
-        return None
-    (payment,) = payments
-    (share,) = shares_for(((payment, plan),))
-    return share
+    recorded = []
+    for plan in plans:
+        payments = plan.covering_movements
+        if payments:
+            (payment,) = payments
+            recorded.append((payment, plan))
+        else:
+            recorded.append(None)
+    shares = iter(shares_for([one for one in recorded if one is not None]))
+    return [None if one is None else next(shares) for one in recorded]

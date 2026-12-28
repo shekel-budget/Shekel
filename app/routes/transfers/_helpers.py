@@ -519,6 +519,19 @@ def _get_owned_transfer(xfer_id):
     return xfer
 
 
+def _transfer_as_stored(xfer_id):
+    """Return :func:`_get_owned_transfer` as committed, nothing of a refused press left.
+
+    Rolls the press back and reads every row again, so what is drawn next is what is stored.
+
+    Args:
+        xfer_id: The transfer the press named.
+    """
+    db.session.rollback()
+    db.session.expire_all()
+    return _get_owned_transfer(xfer_id)
+
+
 @dataclass(frozen=True)
 class _LegRequest:
     """Which grid surface a transfer door's request came from, if any.
@@ -644,9 +657,7 @@ def _stale_transfer_response(xfer_id):
         Flask response tuple ``(html, 409)``, its body the literal string
         ``"Not found"`` when the row no longer exists.
     """
-    db.session.rollback()
-    db.session.expire_all()
-    xfer = _get_owned_transfer(xfer_id)
+    xfer = _transfer_as_stored(xfer_id)
     if xfer is None:
         return (
             said_in_the_popup(TRANSFER_NO_LONGER_EXISTS_MSG, 404)
@@ -692,9 +703,7 @@ def _error_transfer_response(xfer_id, message, status=400):
         A designed-fragment Flask response tuple, or
         :func:`~app.routes._refused_press.not_found`'s when the row vanished.
     """
-    db.session.rollback()
-    db.session.expire_all()
-    xfer = _get_owned_transfer(xfer_id)
+    xfer = _transfer_as_stored(xfer_id)
     if xfer is None:
         return not_found(TRANSFER_NO_LONGER_EXISTS_MSG)
     in_popup = said_in_the_popup(message, status)

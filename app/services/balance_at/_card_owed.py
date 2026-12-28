@@ -345,7 +345,7 @@ class _CardOwed:
             What is owed, negative for a card in credit.
         """
         before_the_rows = sample_cumulative(
-            self.walk.opening.opening_equity, self.steps, [day],
+            self.walk.opening_level, self.steps, [day],
         )[day]
         held = before_the_rows + sum(
             (

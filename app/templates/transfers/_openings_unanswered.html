@@ -1,0 +1,19 @@
+{% from "_opening_question.html" import opening_in_popup %}
+{# A popup's save refused until he says whether an opening balance had the money
+   (``routes.transfers.forms.ask_in_the_popup``): the reason, for ``#popup-refusal``.
+
+   **Nothing typed in the popup is lost.**  A date typed beside Paid can raise a question the
+   popup was not drawn with; each such one is added under those it has.
+
+   Expected:
+     refusal -- the ``transfer_service.OpeningUnanswered``.
+     raised  -- the questions the popup lacks.
+     xfer    -- the transfer, as stored. #}
+<div class="small text-danger mb-2" role="alert">{{ refusal.facts }}</div>
+{% if raised %}
+<div hx-swap-oob="beforeend:#opening-questions-{{ xfer.id }}">
+  {% for question in raised %}
+  {{ opening_in_popup(question, 'opening-' ~ question.account.id ~ '-of-' ~ xfer.id, false, holds=true) }}
+  {% endfor %}
+</div>
+{% endif %}

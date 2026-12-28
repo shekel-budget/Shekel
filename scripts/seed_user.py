@@ -5,8 +5,8 @@ Creates the single Phase 1 user by delegating to
 ``registration_service.register_user`` -- the same provisioning path the
 /register route uses -- so the seeded user is identical in shape to a
 self-registered one: user, settings, the pay-period schedule, checking
-account (with origination anchor history), baseline scenario, default
-categories, and default tax configuration.  This script owns only the
+account (with origination anchor history), baseline scenario and default
+categories.  This script owns only the
 operator-facing policy around that call: env parsing, the seed
 password guard, the idempotent already-exists skip, redacted
 logging, and the credential scrub.
@@ -18,9 +18,7 @@ stack's seeds no user, ruling#3509), so the configuration's name
 cannot say which stack is production: the guard refuses unless the name
 is one of the two that
 never deploy (:data:`_DEFAULT_PASSWORD_ALLOWED_UNDER`), and a stack it
-does not know refuses too.  (Historically it hand-copied the
-provisioning sequence and had already drifted from the service --
-e.g. it never seeded tax data.)
+does not know refuses too.
 
 Validates that the password is at least 12 characters, matching the
 minimum enforced by the application's change_password() and
@@ -234,8 +232,7 @@ def seed_user():
     # Provision via the canonical registration service -- the same
     # path /register uses -- so the seeded user's shape (settings,
     # pay-period schedule, checking account, baseline scenario,
-    # categories, tax configuration) cannot drift from a
-    # self-registered user's.
+    # categories) cannot drift from a self-registered user's.
     #
     # The pay-schedule inputs are read HERE rather than at the top of the
     # function so the password guards above still run first: an operator with
@@ -302,7 +299,7 @@ def seed_user():
     print(
         f"Created user id={user.id} (email redacted from log) with "
         "settings, pay-period schedule, checking account, baseline "
-        "scenario, default categories, and default tax configuration."
+        "scenario, and default categories."
     )
     # Final summary stays on user_id only -- the email is the same
     # value the operator passed in via SEED_USER_EMAIL (or the

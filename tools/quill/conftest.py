@@ -1,5 +1,5 @@
-"""The fixtures the ``quill`` command's tests share: a throwaway code repository, and the
-releases each action's repository tags, read in place of GitHub."""
+"""The fixtures this package's tests share: a throwaway code repository, and the releases each
+action's repository tags, read in place of GitHub."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -14,9 +14,9 @@ from tools.quill import _versions
 @pytest.fixture(name="code")
 def _code(tmp_path):
     """A code repository under tmp_path on the branch ``feat/work``, with a real bare
-    ``origin`` holding ``dev`` and ``main`` at its one commit (:func:`scratch.with_origin`):
-    every command's read of git -- the claims ``origin`` lists, the fetch, the ship markers
-    -- and every claim and release runs as git runs it, nothing replaced."""
+    ``origin`` holding ``dev`` and ``main`` at its one commit (:func:`scratch.with_origin`),
+    which pins its identity and its settings too, so a ``git commit`` there runs alike on
+    every machine."""
     root = tmp_path / "code"
     root.mkdir()
     _run(root, "init", "--quiet", "--initial-branch=feat/work")

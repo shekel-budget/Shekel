@@ -24,7 +24,7 @@ from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, CLOUDFLARE, DOOR, LANDI
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill import _ci_door, landing
 from tools.quill._exits import described
-from tools.quill._git import marker
+from tools.quill._names import marker
 from tools.quill._github import GitHubError
 from tools.quill._histories import MON, TUE, answering, judging, sent
 from tools.quill._histories import claim as _claim

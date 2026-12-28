@@ -6,7 +6,7 @@ the one gate every change into ``dev`` or ``main`` passes, since each takes a ch
 through its merge queue (``R-BAL322``).
 
 **A card shipped when its marker ``plan/ships/N`` is on ``dev`` or ``main``**
-(:func:`_git.shipped`), and a release counts the money changes it carries from the markers
+(:mod:`tools.quill._git`), and a release counts the money changes it carries from the markers
 it brings to ``main`` (``tools/release``).  So which change may write a marker decides
 what every card's state and every release's count say.  Git cannot say which change may
 write a path; this check is that one rule, judged once, where the change lands, and never
@@ -84,7 +84,7 @@ it leaves as it was (rule 8):**
    the claim naming no task under N, each finding N or a step above N owes
    (ruling#1777 and ruling#1784), and each finding a step rule 6's door records owes.  Whether a
    card shipped, which decides whether a finding is owed, is git's answer once M and the
-   other branch meet (the merge of the two, AFTER below), as ``quill sync`` reads it once
+   other branch meet (the merge of the two, AFTER below), as the plan tracker reads it once
    they have.
 8. **No marker the change leaves as M's first parent holds it may change what ``dev`` and
    ``main`` together say of its card** (``R-BAL385``, widened by ``R-BAL390``), which rules
@@ -163,7 +163,7 @@ it leaves as it was (rule 8):**
 
 **A task's done file ``plan/tasks/T`` is judged by the same rules** (``R-BAL386``): a
 task is a piece of one card, a commit inside its one pull request, done when its file is in
-the merge of ``dev`` and ``main`` (``_git.shipped``) or in its card's live claim.  Rules 1-4
+the merge of ``dev`` and ``main`` or in its card's live claim.  Rules 1-4
 and 8 read each entry under ``plan/tasks/`` as they read a marker, in a task's words, in the
 same walk of git's history: an entry that is no task's done file is refused, a delete passes,
 a line the target held once never comes back (a task undone is done again from a fresh done
@@ -287,7 +287,7 @@ class _Kind:
 
 
 #: A card's ship marker (R-BAL359), whose code a release counts (``tools/release``).
-_CARDS = _Kind(_git.MARKERS, _git.marker, _git.card_of, attrgetter("conflicts"), True, _Said(
+_CARDS = _Kind(_git.MARKERS, _names.marker, _git.card_of, attrgetter("conflicts"), True, _Said(
     "card", "marker", "shipped", "re-ship{s} {it}",
     "a card undone ships again from a fresh claim (quill claim {n}), which writes a new line",
     "claim card {n} again (quill claim {n}), which writes a new line", "those cards shipped"))
@@ -549,11 +549,11 @@ def _unclaimed(landing: Landing, entry: _git.Entry, number: int) -> str:
         before = (f"a claim was made for card {number}" if number in facts.claimed
                   else f"card {number} was marked on {DEV} or {MAIN} before")
         return (f"{entry.path}: a change that only adds markers records work landed before "
-                f"records existed, but {before}, so only {_git.card_branch(number)} may "
+                f"records existed, but {before}, so only {_names.card_branch(number)} may "
                 "record it")
     return (f"{entry.path}: {landing.pull.head or 'a branch of another repository'} "
             f"{_VERBS.get(entry.status, 'writes')} it, but only card {number}'s own claim, "
-            f"{_git.card_branch(number)}, may record it")
+            f"{_names.card_branch(number)}, may record it")
 
 
 def _stray(kind: _Kind, entry: _git.Entry) -> str:
@@ -628,7 +628,7 @@ def _judged(landing: Landing) -> tuple[list[str], dict[str, set[int]]]:
     reasons = []
     if claim is not None and not any(landing.of(_CARDS, entry) == claim
                                      for _, entry in written):
-        reasons.append(f"{landing.pull.head} adds or changes no {_git.marker(claim)}, so it "
+        reasons.append(f"{landing.pull.head} adds or changes no {_names.marker(claim)}, so it "
                        f"records nothing, though a change from {landing.pull.head} records "
                        f"card {claim} (pushed again after its merge? later work is a card of "
                        "its own)")

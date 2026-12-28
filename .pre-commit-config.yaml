@@ -152,12 +152,13 @@ repos:
         entry: pylint
         language: system
         types: [python]
-        # tools/ci too: the tool imports the arc list from there.
+        # tools/ci too: these modules run git, and their tests build
+        # repositories, through it.
         files: ^tools/(quill|ci)/.*\.py$
         pass_filenames: false
-        # The private tracker's tooling (ruling balance:R-BAL170) holds the
-        # 10.00/10 floor tools/pylint holds, from its first commit; ci.yml
-        # step 4b runs the same command.
+        # The landing check, the commit hook and what they read hold the
+        # 10.00/10 floor tools/pylint holds; ci.yml step 4b runs the same
+        # command.
         args:
           - tools/quill/
           - --fail-under=10

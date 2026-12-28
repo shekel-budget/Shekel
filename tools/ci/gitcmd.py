@@ -2,7 +2,7 @@
 
 Every call runs ``git -C <root>`` through :func:`run`, with the variables that
 bind git to some OTHER repository removed, so ``root`` alone decides which
-repository is read or written.  The tracker tool's own git calls
+repository is read or written.  The landing check's git calls
 (``tools/quill/_git.py``) and the tests' throwaway repositories
 (:mod:`tools.ci.scratch`) all start git here, but for one
 call: ``scratch._prove_bound``'s control, which must reach the binding this module

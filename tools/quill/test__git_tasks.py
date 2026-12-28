@@ -58,7 +58,7 @@ def test_what_is_done_is_the_merge_of_dev_and_main(code):
     is no task's file is named apart, never a task; and the cards are read as before."""
     root, base = code
     both = commit_files(root, base, "card 8 with tasks 21 and 23",
-                        {_git.marker(8): "claimed 2026-10-19T13:00:00Z\n", **_done(21),
+                        {_names.marker(8): "claimed 2026-10-19T13:00:00Z\n", **_done(21),
                          **_done(23)})
     point_dev(root, commit_files(root, both, "a stray", {"plan/tasks/notes": "x\n"}))
     point_main(root, commit_files(root, both, "task 22 done, task 23 undone",
@@ -73,7 +73,7 @@ def test_a_revert_of_the_commit_finishing_a_task_makes_it_not_done(code):
     task is no longer done, and the card stays shipped."""
     root, base = code
     claimed = commit_files(root, base, "claim plan#8",
-                           {_git.marker(8): "claimed 2026-10-19T13:00:00Z\n"})
+                           {_names.marker(8): "claimed 2026-10-19T13:00:00Z\n"})
     piece = commit_files(root, claimed, "task 30's piece", {"w30.txt": "work\n", **_done(30)})
     landed = run(root, "commit-tree", run(root, "merge-tree", "--write-tree", base, piece),
                  "-p", base, "-p", piece, "-m", "Merge card/8")
@@ -106,20 +106,20 @@ def test_the_markers_walk_reads_task_files_only_where_asked(code):
     asks it, the markers alone."""
     root, base = code
     claimed = commit_files(root, base, "claim plan#8",
-                           {_git.marker(8): "claimed 2026-10-19T13:00:00Z\n"})
+                           {_names.marker(8): "claimed 2026-10-19T13:00:00Z\n"})
     piece = commit_files(root, claimed, "task 60's piece", {"w60.txt": "work\n", **_done(60)})
     landed = run(root, "commit-tree", run(root, "merge-tree", "--write-tree", base, piece),
                  "-p", base, "-p", piece, "-m", "Merge card/8")
     both = (_git.MARKERS, _git.TASKS)
     lines = {path: run(root, "rev-parse", f"{landed}:{path}")
-             for path in (_git.marker(8), _git.task_file(60))}
+             for path in (_names.marker(8), _git.task_file(60))}
     took = (_git.Took(landed, None),)
     assert _git.landings(root, landed, both) == {key: took for key in lines.items()}
-    assert _git.landings(root, landed) == {(_git.marker(8), lines[_git.marker(8)]): took}
+    assert _git.landings(root, landed) == {(_names.marker(8), lines[_names.marker(8)]): took}
     walked = {flag: {change.entry.path for change in _git.marker_changes(
         root, (landed, f"^{base}"), directories=flag)} for flag in (both, (_git.MARKERS,))}
-    assert walked == {both: {_git.marker(8), _git.task_file(60)},
-                      (_git.MARKERS,): {_git.marker(8)}}
+    assert walked == {both: {_names.marker(8), _git.task_file(60)},
+                      (_git.MARKERS,): {_names.marker(8)}}
 
 
 def _doing(card, task):
@@ -131,7 +131,7 @@ def _doing(card, task):
 def _claimed(root, base, card=8):
     """Card ``card``'s claim on ``base``: a commit adding its marker; its sha."""
     return commit_files(root, base, f"claim plan#{card}",
-                        {_git.marker(card): "claimed 2026-10-24T08:00:00Z\n"})
+                        {_names.marker(card): "claimed 2026-10-24T08:00:00Z\n"})
 
 
 def test_a_task_is_in_progress_while_its_cards_file_names_it_and_its_file_is_not_there(code):
@@ -183,7 +183,7 @@ def test_another_cards_work_merged_or_rebased_in_puts_nothing_in_progress(code):
     begun = commit_files(root, merged, "start plan#12", _doing(1, 12))
     assert _git.in_progress(root, begun, 1) == 12
     rebased = commit_files(root, five, "claim plan#1, rebased onto card/5",
-                           {_git.marker(1): "claimed 2026-10-24T08:00:00Z\n"})
+                           {_names.marker(1): "claimed 2026-10-24T08:00:00Z\n"})
     assert _git.in_progress(root, rebased, 1) is None
 
 
@@ -215,7 +215,7 @@ def test_a_claims_own_commits_are_read_with_what_their_trailers_name(code):
     landed = commit_files(root, base, "card 3's piece\n\nTask: plan#40", {"a.py": "a\n"})
     point_dev(root, landed)
     claimed = commit_files(root, landed, "claim plan#8",
-                           {_git.marker(8): "claimed 2026-10-24T08:00:00Z\n"})
+                           {_names.marker(8): "claimed 2026-10-24T08:00:00Z\n"})
     one = commit_files(root, claimed, "piece one\n\nTask: plan#42\ntask: plan#41\nTask: 43\n"
                        "Task: plan#9223372036854775808",
                        {"b.py": "b\n"})

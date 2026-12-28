@@ -23,7 +23,7 @@ from dataclasses import replace
 
 from tools.ci.scratch import commit, commit_files, point_dev, point_main, repository, run
 from tools.quill._ci_door import Merge
-from tools.quill._git import doing_file, marker, task_file
+from tools.quill._names import doing_file, marker, task_file
 from tools.quill.landing import PullRequest, main
 
 #: When the tests' claims are made, and when a later one is.

@@ -11,8 +11,8 @@ and its number, ``step#7`` (ruling#5033, ruling#5034).  ``plan#7``, ``#7`` and `
 state no kind and are read for good (ruling#5035).  The plan tracker's ``server/names.py`` holds
 the same rule for every id it writes.
 
-It reads no git: :mod:`tools.quill._git`, which reads and writes these records, imports each
-name from here (split out of it by step#4279, when it passed 1,000 lines).
+It reads no git: :mod:`tools.quill._git` reads these records, by the names it imports from here
+(split out of it by step#4279, when it passed 1,000 lines).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ TASKS = "plan/tasks"
 DOING = "plan/doing"
 #: A claim's branch is this and the card's number (:func:`card_branch`).
 CARD_BRANCH = "card/"
-#: Where a released claim's work is kept (:func:`tools.quill._git.release`).
+#: Where ``quill release`` keeps a released claim's work.
 RELEASED = "released/"
 #: The largest card number: the plan tracker stores one as SQLite's 64-bit integer (its
 #: ``server/db.py``, ``LARGEST_INTEGER``), so a larger one names no card (ruling#4288).
@@ -139,8 +139,8 @@ def task_named(value: str) -> int | None:
 
 def task_trailer(task: int) -> str:
     """The trailer by which a commit names task ``task``, ``Task: plan#<task>``
-    (ruling#1872): :func:`tools.quill._git.start`'s commit carries it, and the commit hook stamps
-    it on each commit of the piece (``tools/quill/commit_hook.py``)."""
+    (ruling#1872): ``quill start``'s commit carries it, and the commit hook stamps it on each
+    commit of the piece (``tools/quill/commit_hook.py``)."""
     return f"{TASK_TRAILER}: plan#{task}"
 
 
@@ -153,6 +153,6 @@ def claimed_card(branch: str) -> int | None:
 
 def released_card(branch: str) -> int | None:
     """The card whose released claim the branch ``branch`` keeps (``released/<number>/<when>``,
-    :func:`tools.quill._git.release`); None for any other branch name (:func:`card_number`)."""
+    :data:`RELEASED`); None for any other branch name (:func:`card_number`)."""
     number, slash, when = branch.removeprefix(RELEASED).partition("/")
     return card_number(number) if branch.startswith(RELEASED) and slash and when else None

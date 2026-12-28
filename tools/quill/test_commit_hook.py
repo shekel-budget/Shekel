@@ -19,7 +19,7 @@ from tools.ci.arcs import REPO
 from tools.ci.gitcmd import run as _git_run
 from tools.ci.scratch import commit_files
 from tools.ci.scratch import run as _run
-from tools.quill import _git, commit_hook
+from tools.quill import _git, _names, commit_hook
 from tools.quill._exits import Refused
 from tools.quill._histories import MON, begun, claim
 from tools.quill.commit_hook import judge
@@ -57,7 +57,7 @@ def _claimed(code):
     """Claim card 1 in ``code`` as ``quill claim`` leaves it: its branch :data:`BRANCH` checked
     out at the commit adding its marker, no task begun."""
     _run(code, "switch", "--quiet", "--create", BRANCH, commit_files(
-        code, "feat/work", "claim step#1", {_git.marker(1): f"claimed {MON}\n"}))
+        code, "feat/work", "claim step#1", {_names.marker(1): f"claimed {MON}\n"}))
 
 
 def _write(code, path, line):
@@ -70,7 +70,7 @@ def _begin(code, task):
     """Begin ``task`` on :data:`BRANCH` as ``quill start`` does: a commit naming it by its
     trailer, whose one change is card 1's file ``plan/doing/1`` naming it."""
     _write(code, _git.doing_file(1), f"plan#{task}")
-    _commit(code, f"start task#{task}: a piece\n\n{_git.task_trailer(task)}", _git.doing_file(1))
+    _commit(code, f"start task#{task}: a piece\n\n{_names.task_trailer(task)}", _git.doing_file(1))
 
 
 def _finish(code, task):

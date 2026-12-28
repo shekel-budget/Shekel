@@ -19,7 +19,7 @@ from __future__ import annotations
 import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
-from tools.quill._git import marker, task_file
+from tools.quill._names import marker, task_file
 from tools.quill._histories import MON, TUE, answering, built, claim, judging, merge, never, piece
 from tools.quill._histories import sent, start, undone, verdict
 

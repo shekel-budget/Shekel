@@ -22,7 +22,7 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_main, run
 from tools.quill import _git
-from tools.quill._git import marker
+from tools.quill._names import marker
 from tools.quill._histories import MON, TUE, claim, judging, landed, merge, never, pull, start
 from tools.quill._histories import undone, verdict
 from tools.quill.landing import main

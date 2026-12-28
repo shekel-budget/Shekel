@@ -18,7 +18,8 @@ from __future__ import annotations
 import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
-from tools.quill._git import TIPS, marker, markers_in, merged_tree
+from tools.quill._git import TIPS, markers_in, merged_tree
+from tools.quill._names import marker
 from tools.quill._histories import MON, answering, claim, judging, landed, merge, never, sent
 from tools.quill._histories import start, verdict
 

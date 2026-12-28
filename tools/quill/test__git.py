@@ -14,7 +14,7 @@ from tools.ci.scratch import commit as _commit
 from tools.ci.scratch import commit_files as _files
 from tools.ci.scratch import point_dev as _dev
 from tools.ci.scratch import run as _run
-from tools.quill import _git
+from tools.quill import _git, _names
 
 
 @pytest.fixture(name="repo")
@@ -46,7 +46,7 @@ def _merge(work, tree_of, *parents, message="merge"):
 
 def _marker(number, when="2026-10-19T13:00:00Z"):
     """``{plan/ships/<number>: its line}``, a marker as a claim writes it."""
-    return {_git.marker(number): f"claimed {when}\n"}
+    return {_names.marker(number): f"claimed {when}\n"}
 
 
 def _shipped(work, tips=_git.TIPS):
@@ -59,7 +59,7 @@ def _changes_of(work, number):
     """Each change the walk of ``dev``'s and ``main``'s history lists of card ``number``'s
     marker, newest first: its status, its commit and that commit's subject."""
     return [(change.entry.status, change.sha, change.subject)
-            for change in _git.marker_changes(work) if change.entry.path == _git.marker(number)]
+            for change in _git.marker_changes(work) if change.entry.path == _names.marker(number)]
 
 
 def test_what_shipped_is_the_merge_of_dev_and_main(repo):
@@ -71,7 +71,7 @@ def test_what_shipped_is_the_merge_of_dev_and_main(repo):
     _push(repo, both, "dev")
     _push(repo, both, "main")
     dev = _files(repo, both, "revert five, ship seven, and two strays",
-                 {_git.marker(5): None, **_marker(7),
+                 {_names.marker(5): None, **_marker(7),
                   "plan/ships/notes": "x\n", "plan/ships/8/inner": "x\n"})
     _push(repo, dev, "dev")
     _push(repo, _files(repo, both, "hotfix nine", _marker(9)), "main")
@@ -86,7 +86,7 @@ def test_every_card_a_marker_ever_named_is_read_after_its_revert(repo):
     base = _origin(repo)
     shipped = _files(repo, base, "ship five and a stray", {**_marker(5),
                                                            "plan/ships/notes": "x\n"})
-    _push(repo, _files(repo, shipped, "Revert five", {_git.marker(5): None}), "dev")
+    _push(repo, _files(repo, shipped, "Revert five", {_names.marker(5): None}), "dev")
     _push(repo, _files(repo, base, "hotfix nine", _marker(9)), "main")
     _git.fetch(repo)
     assert _shipped(repo)[0] == {9}
@@ -100,7 +100,7 @@ def _shipped_then_reverted_then_merged_in(work, base):
     five = _files(work, base, "claim plan#5", {**_marker(5), "five": "x\n"})
     landed = _merge(work, five, base, five)
     nine = _files(work, base, "claim plan#9", _marker(9))
-    reverted = _files(work, landed, "Revert plan#5", {_git.marker(5): None, "five": None})
+    reverted = _files(work, landed, "Revert plan#5", {_names.marker(5): None, "five": None})
     updated = _files(work, reverted, "nine's tree", _marker(9))
     side = _merge(work, updated, nine, reverted, message="Merge dev into card/9")
     _push(work, _merge(work, updated, reverted, side, message="Merge card/9"), "dev")
@@ -111,7 +111,7 @@ def _hotfix_reverted_on_main_then_released(work, base):
     """H1 (b): hotfix 700 lands on main and is reverted there; a release of dev (shipping
     12) merges after."""
     hotfix = _files(work, base, "claim plan#700", _marker(700))
-    reverted = _files(work, hotfix, "Revert plan#700", {_git.marker(700): None})
+    reverted = _files(work, hotfix, "Revert plan#700", {_names.marker(700): None})
     dev = _files(work, base, "dev work", {"code": "d\n", **_marker(12)})
     _push(work, dev, "dev")
     _push(work, _merge(work, dev, reverted, dev, message="release"), "main")
@@ -133,7 +133,7 @@ def _a_resolution_alone_adds_and_another_deletes(work, base):
     side = _files(work, base, "side", {"code": "s\n"})
     added = _merge(work, _files(work, side, "tree", _marker(6)), base, side, message="add")
     other = _files(work, base, "other", {"other": "o\n"})
-    dropped = _files(work, added, "tree", {_git.marker(6): None, "other": "o\n"})
+    dropped = _files(work, added, "tree", {_names.marker(6): None, "other": "o\n"})
     _push(work, _merge(work, dropped, added, other, message="drop"), "dev")
     return 6
 
@@ -157,7 +157,7 @@ def test_a_marker_moved_to_another_name_reads_deleted_and_added(repo):
     card 6's name is 5 deleted and 6 added, so the walk names 6, which shipped only through
     the move."""
     five = _files(repo, _origin(repo), "claim plan#5", _marker(5))
-    moved = _files(repo, five, "move", {_git.marker(5): None, **_marker(6)})
+    moved = _files(repo, five, "move", {_names.marker(5): None, **_marker(6)})
     _push(repo, moved, "dev")
     _git.fetch(repo)
     assert _shipped(repo)[0] == {6}
@@ -194,7 +194,7 @@ def test_a_marker_deleted_beside_an_identical_one_added_is_no_rename(repo):
     deleting 5 and adding 6 is no rename of 5, so main's change to 5 is the conflict it is,
     never carried silently into 6."""
     base = _files(repo, _origin(repo), "five", _marker(5))
-    _push(repo, _files(repo, base, "dev", {_git.marker(5): None, **_marker(6)}), "dev")
+    _push(repo, _files(repo, base, "dev", {_names.marker(5): None, **_marker(6)}), "dev")
     _push(repo, _files(repo, base, "main", _marker(5, "2026-10-20T09:30:00Z")), "main")
     _git.fetch(repo)
     with pytest.raises(GitError, match="conflict on plan/ships/5"):
@@ -222,14 +222,14 @@ def test_a_merge_names_each_marker_that_conflicts_and_only_merged_tree_refuses_i
     ``merged_tree`` refuses it."""
     base = _files(repo, _origin(repo), "seven", _marker(7))
     dev = _files(repo, base, "dev", {"README": "dev\n", **_marker(7, "2026-10-20T09:30:00Z")})
-    main = _files(repo, base, "main", {"README": "main\n", _git.marker(7): None})
+    main = _files(repo, base, "main", {"README": "main\n", _names.marker(7): None})
     merged = _git.merge(repo, (dev, main))
-    assert (merged.tips, merged.conflicts) == ((dev, main), (_git.marker(7),))
-    assert _run(repo, "rev-parse", f"{merged.tree}:{_git.marker(7)}") == _run(
-        repo, "rev-parse", f"{dev}:{_git.marker(7)}")
+    assert (merged.tips, merged.conflicts) == ((dev, main), (_names.marker(7),))
+    assert _run(repo, "rev-parse", f"{merged.tree}:{_names.marker(7)}") == _run(
+        repo, "rev-parse", f"{dev}:{_names.marker(7)}")
     with pytest.raises(_git.MarkerConflict, match="conflict on plan/ships/7") as raised:
         _git.merged_tree(repo, (dev, main))
-    assert raised.value.paths == (_git.marker(7),)
+    assert raised.value.paths == (_names.marker(7),)
 
 
 def test_a_file_meeting_a_directory_at_a_marker_is_named_by_its_path(repo):
@@ -239,25 +239,25 @@ def test_a_file_meeting_a_directory_at_a_marker_is_named_by_its_path(repo):
     spelled and whichever side holds the file."""
     base = _files(repo, _origin(repo), "seven", _marker(7))
     dev = _files(repo, base, "dev", _marker(7, "2026-10-20T09:30:00Z"))
-    main = _files(repo, _files(repo, base, "main", {_git.marker(7): None}), "a directory",
+    main = _files(repo, _files(repo, base, "main", {_names.marker(7): None}), "a directory",
                   {"plan/ships/7/x": "x\n"})
     _push(repo, dev, "dev")
     _push(repo, main, "main")
     _git.fetch(repo)
     for tips in ((dev, main), (main, dev), _git.TIPS, tuple(reversed(_git.TIPS))):
-        assert _git.merge(repo, tips).conflicts == (_git.marker(7),), tips
+        assert _git.merge(repo, tips).conflicts == (_names.marker(7),), tips
 
 
 def test_blob_at_reads_a_file_and_nothing_else(repo):
     """The blob of the file at a path; None where nothing is, where a directory is, and
     where a submodule's commit (a gitlink) is."""
     base = _files(repo, _origin(repo), "files", {**_marker(5), "plan/ships/6/inner": "x\n"})
-    _run(repo, "update-index", "--add", "--cacheinfo", f"160000,{base},{_git.marker(7)}")
+    _run(repo, "update-index", "--add", "--cacheinfo", f"160000,{base},{_names.marker(7)}")
     _run(repo, "commit", "--quiet", "-m", "a gitlink")
     tip = _run(repo, "rev-parse", "HEAD")
-    assert _git.blob_at(repo, tip, _git.marker(5)) == _run(repo, "rev-parse",
-                                                           f"{tip}:{_git.marker(5)}")
-    for path in (_git.marker(6), _git.marker(7), _git.marker(8)):
+    assert _git.blob_at(repo, tip, _names.marker(5)) == _run(repo, "rev-parse",
+                                                           f"{tip}:{_names.marker(5)}")
+    for path in (_names.marker(6), _names.marker(7), _names.marker(8)):
         assert _git.blob_at(repo, tip, path) is None
 
 
@@ -274,12 +274,12 @@ def test_landings_names_the_commit_on_the_branch_line_that_took_each_line_in(rep
     work = _files(repo, claimed, "work", {"app.py": "212\n"})
     landed = _merge(repo, work, base, work, message="Merge card/212")
     released = _merge(repo, landed, base, landed, message="release")
-    reverted = _files(repo, landed, "Revert plan#212", {_git.marker(212): None, "app.py": None})
+    reverted = _files(repo, landed, "Revert plan#212", {_names.marker(212): None, "app.py": None})
     again = _files(repo, reverted, "claim plan#212 again", _marker(212, "2026-10-21T08:00:00Z"))
-    first, second = (_run(repo, "rev-parse", f"{sha}:{_git.marker(212)}")
+    first, second = (_run(repo, "rev-parse", f"{sha}:{_names.marker(212)}")
                      for sha in (claimed, again))
     assert first != second
-    path = _git.marker(212)
+    path = _names.marker(212)
     assert _git.landings(repo, again) == {(path, second): (_git.Took(again, None),),
                                           (path, first): (_git.Took(landed, reverted),)}
     assert _git.landings(repo, released) == {(path, first): (_git.Took(released, None),)}
@@ -294,7 +294,7 @@ def test_the_walk_names_each_blob_before_and_passes_over_merges_when_asked(repo)
     (CI's landing check, R-BAL391)."""
     base = _origin(repo)
     claimed = _files(repo, base, "claim plan#5 and plan#6", {**_marker(5), **_marker(6)})
-    five, six = (_git.marker(number) for number in (5, 6))
+    five, six = (_names.marker(number) for number in (5, 6))
     lines = {path: _run(repo, "rev-parse", f"{claimed}:{path}") for path in (five, six)}
     dropped = _merge(repo, _files(repo, claimed, "drop 5", {five: None}), claimed, base,
                      message="a merge dropping plan#5")
@@ -336,12 +336,12 @@ def test_no_character_of_a_subject_moves_a_commits_changes(repo, subject, read):
     base = _origin(repo)
     five = _files(repo, base, "claim plan#5", _marker(5))
     odd = _files(repo, five, subject, {**_marker(6), **_marker(7)})
-    seven = _files(repo, odd, "Revert plan#7", {_git.marker(7): None})
+    seven = _files(repo, odd, "Revert plan#7", {_names.marker(7): None})
     assert [(change.sha, change.subject, change.entry.status, change.entry.path)
             for change in _git.marker_changes(repo, (seven, f"^{base}"))] == [
-        (seven, "Revert plan#7", "D", _git.marker(7)),
-        (odd, read, "A", _git.marker(6)), (odd, read, "A", _git.marker(7)),
-        (five, "claim plan#5", "A", _git.marker(5))]
+        (seven, "Revert plan#7", "D", _names.marker(7)),
+        (odd, read, "A", _names.marker(6)), (odd, read, "A", _names.marker(7)),
+        (five, "claim plan#5", "A", _names.marker(5))]
 
 
 def test_changes_names_every_entry_at_any_path_with_its_blob_and_no_rename(repo):
@@ -350,16 +350,16 @@ def test_changes_names_every_entry_at_any_path_with_its_blob_and_no_rename(repo)
     new blob, a deleted one none; no change, no entry."""
     base = _origin(repo)
     one = _files(repo, base, "one", {**_marker(5), "app.py": "a\n"})
-    two = _files(repo, one, "two", {_git.marker(5): None, **_marker(6), "app.py": "b\n",
+    two = _files(repo, one, "two", {_names.marker(5): None, **_marker(6), "app.py": "b\n",
                                     "README": None})
     assert set(_git.changes(repo, one, two)) == {
-        _git.Entry("D", _git.marker(5), None), _git.Entry("D", "README", None),
-        _git.Entry("A", _git.marker(6), _run(repo, "rev-parse", f"{two}:{_git.marker(6)}")),
+        _git.Entry("D", _names.marker(5), None), _git.Entry("D", "README", None),
+        _git.Entry("A", _names.marker(6), _run(repo, "rev-parse", f"{two}:{_names.marker(6)}")),
         _git.Entry("M", "app.py", _run(repo, "rev-parse", f"{two}:app.py"))}
     assert not _git.changes(repo, two, two)
     assert set(_git.changes(repo, one, two, _git.MARKERS)) == {
-        _git.Entry("D", _git.marker(5), None),
-        _git.Entry("A", _git.marker(6), _run(repo, "rev-parse", f"{two}:{_git.marker(6)}"))}
+        _git.Entry("D", _names.marker(5), None),
+        _git.Entry("A", _names.marker(6), _run(repo, "rev-parse", f"{two}:{_names.marker(6)}"))}
     assert _git.changes(repo, one, _run(repo, "rev-parse", f"{two}^{{tree}}"), "README") == (
         _git.Entry("D", "README", None),)
 
@@ -385,7 +385,7 @@ def test_lines_in_reads_each_markers_line_beside_the_entries_markers_in_names(re
     one = _files(repo, base, "one", {**_marker(5), **_marker(12, "2026-10-21T08:00:00Z"),
                                      "plan/ships/notes": "x\n", "app.py": "a\n"})
     lines, strays = _git.lines_in(repo, one)
-    assert lines == {number: _run(repo, "rev-parse", f"{one}:{_git.marker(number)}")
+    assert lines == {number: _run(repo, "rev-parse", f"{one}:{_names.marker(number)}")
                      for number in (5, 12)}
     assert lines[5] != lines[12]
     assert strays == ("plan/ships/notes",) == _git.markers_in(repo, one)[1]
@@ -502,18 +502,18 @@ def test_a_bound_environment_reaches_no_repository_but_the_one_named(binding, tm
     claimed = _files(work, base, "claim plan#3", _marker(3))
     begun = _files(work, claimed, "start plan#4\n\nTask: plan#4", {_git.doing_file(3): "plan#4\n"})
     _run(work, "update-ref", "refs/remotes/origin/card/3", begun)
-    line = _run(work, "rev-parse", f"{claimed}:{_git.marker(3)}")
+    line = _run(work, "rev-parse", f"{claimed}:{_names.marker(3)}")
     assert _git.checked_out(work) is None
     assert _git.ever_claimed(work) == {3}
     assert _git.in_progress(work, begun, 3) == 4
     assert [stamp.tasks for stamp in _git.stamps(work, begun)] == [(4,), ()]
-    assert _git.blob_at(work, begun, _git.marker(3)) == line
-    assert _git.changes(work, base, claimed) == (_git.Entry("A", _git.marker(3), line),)
+    assert _git.blob_at(work, begun, _names.marker(3)) == line
+    assert _git.changes(work, base, claimed) == (_git.Entry("A", _names.marker(3), line),)
     _push(work, claimed, "dev")
     _git.fetch(work)
     assert _shipped(work) == ({3}, ())
     assert _changes_of(work, 3) == [("A", claimed, "claim plan#3")]
     assert _git.ever_marked(work) == {3}
-    assert _git.landings(work, claimed) == {(_git.marker(3), line): (_git.Took(claimed, None),)}
+    assert _git.landings(work, claimed) == {(_names.marker(3), line): (_git.Took(claimed, None),)}
 
     assert scratch.sentinel_state(sentinel) == before

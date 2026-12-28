@@ -27,6 +27,11 @@ Checking; the whole of the Fidelity history), and the X-f3c-2a migration
 derived seven of the nine that stand.  A figure a surface flags as a guess
 (``migration_derived``) with no way to replace it is a defect, not a caption.
 
+**The figure is a balance they typed, and is stored as one** (step#7251): the writer types
+it through :func:`app.services.anchor_service.stage_anchor_true_up` and the opening NAMES
+it, so the day and the figure have one home and money moved near that day can be said to
+be in it, or not yet.  See :class:`~app.models.account_opening.AccountOpening`.
+
 **Every restatement is an APPEND and the latest governs**, so the record of
 what the books used to say survives the correction
 (:class:`~app.models.account_opening.AccountOpening`).  An UPDATE is refused at
@@ -43,8 +48,8 @@ stated figure on any account that is not a card
 **Five rules bound the day (:func:`_reject_restatement_day`), and the one that
 is NOT among them is the point.**  The first two:
 
-* The books may not open on or after a day the account already records money
-  moving (:func:`app.services.cash_ledger.reject_books_open_on_or_after_movements`,
+* The books may not open on or after a day somebody said money moved on the account
+  (:func:`app.services.cash_ledger.reject_books_open_on_or_after_movements`,
   ruling **R-HG**).  That is the boundary this arc exists to hold, and the
   database holds it structurally; the service asks it so a date box gets a
   sentence rather than a database driver's abort at COMMIT.
@@ -74,14 +79,17 @@ This service is Flask-isolated per the project architecture rule: plain data
 in, a plain discriminant out, no ``request`` / ``session`` import.
 :func:`stage_account_opening` flushes nothing and :func:`apply_opening_restatement`
 flushes what it wrote.  Neither commits: the caller owns the transaction, but for a
-restatement that changes nothing, which the second rolls back (ruling **R-EQ**).
+restatement that changes nothing (ruling **R-EQ**), or that a transfer's question holds up
+(step#7251), which the second rolls back.
 """
 
 import enum
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from types import MappingProxyType
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
@@ -89,7 +97,12 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.account_opening import AccountOpening
-from app.services import cash_ledger, planned_rows_books
+from app.services import (
+    anchor_service,
+    cash_ledger,
+    planned_rows_books,
+    transfer_service,
+)
 from app.services.account_projection import is_revolving
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
@@ -182,7 +195,7 @@ class BooksOpening:
     **It is NOT a bounded-day type, and that is deliberate**, because the two
     events that reach this module bound their day DIFFERENTLY and a shared type
     saying "already bounded" would be lying about one of them.  An origination
-    takes its day from the assertion it is created beside, already bounded by
+    takes its day already bounded by
     :func:`app.services.anchor_service.resolve_observation_day`; a restatement
     is bounded by the account's recorded movements and by today
     (:func:`_reject_restatement_day`).  What makes an unbounded day
@@ -530,13 +543,8 @@ def _first_row_a_books_start_strands(
         ) from exc
 
 
-def stage_account_opening(
-    *,
-    account: Account,
-    opening: BooksOpening,
-    source: AccountOpeningSourceEnum,
-) -> bool:
-    """Append *account*'s books opening without committing.
+def stage_account_opening(*, account: Account, opening: BooksOpening) -> bool:
+    """Type the balance *account*'s books opened with, and append the opening naming it.
 
     **The ONE writer of ``budget.account_openings``.**  Its two callers are the
     ``apply`` wrapper below (an owner restating the books) and
@@ -547,11 +555,19 @@ def stage_account_opening(
     the lock paragraph below).  Adds to the current session; the caller
     commits.
 
+    **Both events state one thing, and it is stored once** (step#7251): the balance is typed
+    first (:func:`_the_balance_stated`) and the opening names it, holding no day and no figure
+    of its own.  A restatement of a card's cash back alone names the balance that already
+    stands, so whatever was said of money against that balance still answers.
+
     **It decides whether there is anything to append, and that decision is
     ruling R-EQ** -- the same rule
     :func:`~app.services.anchor_service.stage_anchor_true_up` applies to an
     assertion.  A restatement that names the day and the figure already in
     force is not an error and is not a second fact: it is what already stands.
+    **Where that opening names no balance, it is a fact**: the older openings
+    hold their own day and figure, and saying one again is how the owner gives it
+    a balance to name.
     Appending it anyway would grow the restatement history by a row saying
     nothing, on a table whose whole purpose is that every row is a statement
     somebody made.
@@ -590,15 +606,6 @@ def stage_account_opening(
             flushed so ``account.id`` is set.  Caller owns the ownership check.
         opening: The :class:`BooksOpening` to record -- the day, the
             capital and the cash back, the day already bounded by the caller.
-        source: Where the figure came from
-            (:class:`~app.enums.AccountOpeningSourceEnum`).  **Required with no
-            default**, because its two values are *a human stated this* and
-            *the app computed it*, and a default would let a future writer
-            claim an observation by omission -- the same reason
-            ``statement_match._create.create_purchase_from_line`` gives its own
-            ``filed_at_import`` flag neither a default nor a positional slot.
-            A reader that cannot tell the two apart presents a guess and a fact
-            identically, which is the defect finding **N-275** is made of.
 
     Returns:
         ``True`` when a row was appended to the session; ``False`` when the
@@ -611,40 +618,69 @@ def stage_account_opening(
             anything is read or staged.
     """
     _reject_rewards_off_a_card(account, opening.rewards)
-    source_id = ref_cache.account_opening_source_id(source)
     governing = cash_ledger.governing_account_opening(account.id)
+    names_it = (
+        governing is not None
+        and governing.balance_id is not None
+        and (governing.opened_on, governing.opening_equity)
+        == (opening.opened_on, opening.equity)
+    )
     # The cash back is part of the compare because it is part of the fact
     # (ruling#5567): the same day and capital with a new figure is a new
     # statement, and appends.
-    if governing is not None and (
-        (governing.opened_on, governing.opening_equity, governing.source_id,
-         governing.opening_rewards)
-        == (opening.opened_on, opening.equity, source_id, opening.rewards)
-    ):
+    if names_it and governing.opening_rewards == opening.rewards:
         return False
 
+    balance_id = (
+        governing.balance_id if names_it else _the_balance_stated(account, opening)
+    )
     db.session.add(AccountOpening(
         account_id=account.id,
-        opened_on=opening.opened_on,
-        opening_equity=opening.equity,
-        source_id=source_id,
+        balance_id=balance_id,
+        # The owner said it, by construction: this writer types their balance.  Only a
+        # migration works an opening out, and such a row states its own day and figure.
+        source_id=ref_cache.account_opening_source_id(
+            AccountOpeningSourceEnum.USER_DECLARED,
+        ),
         opening_rewards=opening.rewards,
     ))
     # Both events reach this line, so the audit trail is uniform whichever one
-    # wrote the row -- an origination or a restatement -- and the PROVENANCE is
-    # logged beside the figure, because "who said this" is the fact that
-    # separates a corrected opening from the guess it replaced.
+    # wrote the row -- an origination or a restatement.
     logger.info(
-        "Books opening staged: account %d opens %s at $%s, cash back %s (%s)",
-        account.id, opening.opened_on.isoformat(), opening.equity,
+        "Books opening staged: account %d opens %s at $%s (balance %d), cash back %s",
+        account.id, opening.opened_on.isoformat(), opening.equity, balance_id,
         "not stated" if opening.rewards is None else f"${opening.rewards}",
-        source.value,
     )
     return True
 
 
+def _the_balance_stated(account: Account, opening: BooksOpening) -> int:
+    """Return the typed balance *opening* states, typing it where none of that day stands.
+
+    Through the balances' one writer
+    (:func:`app.services.anchor_service.stage_anchor_true_up`), so the figure he typed for
+    that day already is the one named, not a second copy of it.
+
+    Args:
+        account: The account, already flushed.
+        opening: What its books opened with, its day already bounded by the caller.
+
+    Returns:
+        ``budget.account_anchor_history.id`` of the balance governing that day.
+    """
+    anchor_service.stage_anchor_true_up(
+        account=account,
+        new_balance=opening.equity,
+        observed_on=anchor_service.ObservationDay(opening.opened_on),
+    )
+    # Typed now or standing already, the balance governing its day is the one stated.
+    # The read flushes it, which is what gives it an id.
+    return cash_ledger.governing_anchor_on(account.id, opening.opened_on).anchor_id
+
+
 def apply_opening_restatement(
     *, account: Account, opening: BooksOpening,
+    answers: Mapping[int, transfer_service.RetypeAnswer] = MappingProxyType({}),
 ) -> OpeningRestatementOutcome:
     """Restate what *account*'s books opened with, flushed and not committed.
 
@@ -691,10 +727,13 @@ def apply_opening_restatement(
     doing both is how the app came to have two definitions of the opening in
     the first place.
 
-    **It touches no MOVEMENT, by construction rather than by care.**  The
-    constraint refuses a restatement onto or past a recorded movement, so a
-    legal restatement is one every movement already sits after; there is
-    nothing for it to re-date and nothing to reconcile.
+    **It re-dates no MOVEMENT, by construction rather than by care.**  The
+    constraint refuses a restatement onto or past a movement somebody gave a day, so a
+    legal restatement is one every such movement already sits after.  **A transfer nobody gave
+    a day on this account is asked about instead** (step#7251,
+    :func:`app.services.transfer_service.ask_again_of_the_opening`): whether the new balance
+    had its money is a fact only the owner has, and what he said of the old one is no answer.
+    What is stored of each such record is which balance had it, and no day or amount.
 
     Args:
         account: An attached :class:`~app.models.account.Account`.  Caller owns
@@ -704,6 +743,7 @@ def apply_opening_restatement(
             every entrance to this door shares one rule; the route adds no
             bound of its own and must not, or two entrances would answer one
             submission differently.
+        answers: What he said of each transfer the save asks about, by transfer id.
 
     Returns:
         The :class:`OpeningRestatementOutcome`.  ``UNCHANGED`` when the
@@ -722,6 +762,8 @@ def apply_opening_restatement(
             back on an account that is not a credit card
             (:func:`stage_account_opening`).  Raised before anything is
             staged.
+        TransfersUnanswered: When nobody has said whether the new balance had one of those
+            transfers' money.  The session is rolled back first.
     """
     acct_type = account.account_type
     if acct_type is not None and acct_type.has_amortization:
@@ -744,11 +786,8 @@ def apply_opening_restatement(
     # what it IS before its day is judged.
     _reject_restatement_day(account.id, account.user_id, opening.opened_on)
 
-    if not stage_account_opening(
-        account=account,
-        opening=opening,
-        source=AccountOpeningSourceEnum.USER_DECLARED,
-    ):
+    stood = cash_ledger.account_opening_fact(account.id).balance_id
+    if not stage_account_opening(account=account, opening=opening):
         # Ruling R-EQ: the submission IS the governing opening, so there is
         # nothing to append.  Roll back
         # rather than returning on an open transaction -- the transaction holds
@@ -771,4 +810,10 @@ def apply_opening_restatement(
     # opening is per-ACCOUNT and scenario-free (ruling **R-GX**), and the worked-out
     # ledger reads it in whichever scenario it is asked for.
     db.session.flush()
+    if cash_ledger.account_opening_fact(account.id).balance_id != stood:
+        try:
+            transfer_service.ask_again_of_the_opening(account, stood, answers)
+        except ValidationError:
+            db.session.rollback()
+            raise
     return OpeningRestatementOutcome.RESTATED

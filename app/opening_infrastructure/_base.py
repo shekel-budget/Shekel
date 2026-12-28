@@ -52,6 +52,18 @@ MATCHED_LINE_ARM = "matched_line"
 #: refuses one.
 LOAN_ORIGINATION_ARM = "loan_origination"
 
+#: The NAMED-BALANCE arm: an opening may name the balance the owner typed, whose day is then
+#: the day the books open (step#7251).  Installed by revision ``b41f7e29d6c8``, which adds the
+#: column that names it.
+#:
+#: **An arm for the reason :data:`LOAN_ORIGINATION_ARM` is one**: it changes the DAY the rows
+#: are graded against, in :func:`_create_opened_on_sql`, and adds no predicate.  The day's
+#: function is ``LANGUAGE sql``, so its body names ``balance_id`` when it is made: a revision
+#: below that one, which has no such column, must install the body without it.  It attaches
+#: nothing: ``budget.account_anchor_history`` is append-only, so a named balance's day never
+#: changes once it is stored.
+NAMED_BALANCE_ARM = "named_balance"
+
 #: Every arm of the boundary at head, **for the two SCRIPTS that materialise a
 #: database there** and for nothing else.
 #:
@@ -90,11 +102,14 @@ LOAN_ORIGINATION_ARM = "loan_origination"
 #: ``budget.account_books_opened_on`` is generated from the arm set
 #: (:func:`_create_opened_on_sql`, task#3960), so a revision naming no
 #: :data:`LOAN_ORIGINATION_ARM` installs the governing-opening day it always
-#: had, never the loan-aware one; and the openings side's reading of recorded
+#: had, never the loan-aware one, and one naming no :data:`NAMED_BALANCE_ARM`
+#: reads the opening's own column alone; and the openings side's reading of recorded
 #: days (``_openings._create_opening_predicate_sql``, step#6236), so one naming
 #: :data:`MOVEMENT_ARM` still reads both tables.  Every other body is still
 #: read live.
-ALL_ARMS = (RECORDED_MONEY_ARM, MATCHED_LINE_ARM, LOAN_ORIGINATION_ARM)
+ALL_ARMS = (
+    RECORDED_MONEY_ARM, MATCHED_LINE_ARM, LOAN_ORIGINATION_ARM, NAMED_BALANCE_ARM,
+)
 
 #: Every arm these builders can build: head's, and the one only an older revision names.
 KNOWN_ARMS = (MOVEMENT_ARM, *ALL_ARMS)
@@ -193,6 +208,19 @@ _GOVERNING_OPENED_ON_SQL = f"""SELECT opened_on
      ORDER BY {GOVERNING_ORDER_SQL}
      LIMIT 1"""
 
+#: The same day under :data:`NAMED_BALANCE_ARM`: the named balance's where the governing row
+#: names one, else the row's own.  ``ck_account_openings_named_or_stated`` has every row hold
+#: exactly one of the two, so ``COALESCE`` picks and never falls back.  The SQL half of
+#: ``typed_balances.governing_openings``.
+_GOVERNING_OR_NAMED_OPENED_ON_SQL = f"""SELECT COALESCE(governing.opened_on, balance.observed_on)
+      FROM (SELECT balance_id, opened_on
+              FROM {_OPENINGS_TABLE}
+             WHERE account_id = p_account_id
+             ORDER BY {GOVERNING_ORDER_SQL}
+             LIMIT 1) AS governing
+      LEFT JOIN budget.account_anchor_history AS balance
+        ON balance.id = governing.balance_id"""
+
 #: A CONFIGURED LOAN's origination day for ``p_account_id``, as one scalar
 #: subquery: NULL unless the account's kind amortizes AND it carries loan terms.
 #:
@@ -236,6 +264,10 @@ def _create_opened_on_sql(arms: "tuple[str, ...]") -> str:
     database's bytes and not only its behaviour (measured: ``md5(prosrc)``
     on a production copy, before the upgrade and after its downgrade).
 
+    **The governing record's day is the named balance's under**
+    :data:`NAMED_BALANCE_ARM` (:data:`_GOVERNING_OR_NAMED_OPENED_ON_SQL`), and a
+    set without it installs the text every revision before it did.
+
     ``COALESCE`` is exact here and not a fallback: the loan subquery is NULL
     precisely when the account is not a configured loan
     (:data:`_CONFIGURED_LOAN_ORIGINATION_SQL`).  NULL overall still means an
@@ -253,6 +285,10 @@ def _create_opened_on_sql(arms: "tuple[str, ...]") -> str:
     Returns:
         The ``CREATE OR REPLACE FUNCTION`` statement.
     """
+    governing = (
+        _GOVERNING_OR_NAMED_OPENED_ON_SQL if NAMED_BALANCE_ARM in arms
+        else _GOVERNING_OPENED_ON_SQL
+    )
     if LOAN_ORIGINATION_ARM in arms:
         body = f"""\
     -- A CONFIGURED LOAN's books open on its origination (ruling
@@ -262,7 +298,7 @@ def _create_opened_on_sql(arms: "tuple[str, ...]") -> str:
     -- highest ``id``, the order the Python loader reads it in.
     SELECT COALESCE(
         {_CONFIGURED_LOAN_ORIGINATION_SQL},
-        ({_GOVERNING_OPENED_ON_SQL}));
+        ({governing}));
 """
     else:
         body = f"""\
@@ -271,7 +307,7 @@ def _create_opened_on_sql(arms: "tuple[str, ...]") -> str:
     -- RECORDING instant governs (ruling R-HE); ``id`` breaks a same-instant
     -- tie, exactly as the Python loader does, so the two cannot disagree
     -- about which restatement is in force.
-    {_GOVERNING_OPENED_ON_SQL};
+    {governing};
 """
     return f"""
 CREATE OR REPLACE FUNCTION {_OPENED_ON_FUNCTION}(p_account_id INTEGER)

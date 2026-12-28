@@ -39,7 +39,7 @@ from app.services.cash_flow_set import (
     PlanScope,
     load_plan_items,
 )
-from app.services.money_moved import payment_of, recorded_load
+from app.services.money_moved import payments_of, recorded_load
 from app.services.pay_calendar import DerivedPeriod
 from app.services.transfer_legs import PlanItem, TransferLeg
 from app.utils.dates import pay_period_range_label
@@ -355,11 +355,10 @@ def payment_timeliness_from_txns(txns: list[PlanItem]) -> dict | None:
         ``avg_days_before_due`` (a 2-dp ``Decimal``, positive when early on average), or
         ``None`` when no item holds a payment and a due date.
     """
-    payments = ((item.due_date, payment_of(item)) for item in txns)
     days_early = [
-        (due - payment.happened.day).days
-        for due, payment in payments
-        if due is not None and payment is not None
+        (item.due_date - payment.happened.day).days
+        for item, payment in zip(txns, payments_of(txns), strict=True)
+        if item.due_date is not None and payment is not None
     ]
     if not days_early:
         return None

@@ -53,8 +53,11 @@ JOIN ref.account_types k ON k.id = a.account_type_id AND NOT (
     k.has_amortization OR k.has_interest OR k.has_appreciation OR k.has_parameters
     OR k.has_revolving_credit)
 CROSS JOIN LATERAL (
-    SELECT opened_on, opening_equity FROM budget.account_openings
-    WHERE account_id = a.id ORDER BY id DESC LIMIT 1
+    SELECT coalesce(n.opened_on, h.observed_on) AS opened_on,
+           coalesce(n.opening_equity, h.anchor_balance) AS opening_equity
+    FROM budget.account_openings n
+    LEFT JOIN budget.account_anchor_history h ON h.id = n.balance_id
+    WHERE n.account_id = a.id ORDER BY n.id DESC LIMIT 1
 ) o
 """
 #: The balances its owner typed, in order: a bank file's own, which names its import, is none.

@@ -51,7 +51,17 @@
 {% set payment = question.payment %}
 {% set yes = question.yes %}
 {% set amount = none if yes is none else yes.amount %}
-{% set paying = none if yes is none else payment.yes.paying %}
+{% set boxes = question.control ~ '-in' %}
+{% set opening = none if yes is none or payment.yes.opening is none else {
+  'question': payment.yes.opening, 'field': question.opening_field,
+  'chosen': yes.opening_chosen, 'control': question.control ~ '-opening',
+  'day': boxes ~ '-day', 'after': none, 'under': none,
+} %}
+{% set last = none if yes is none or payment.yes.paying is none else {
+  'question': payment.yes.paying, 'field': question.paying_field,
+  'chosen': yes.paying_chosen, 'control': question.control, 'day': boxes ~ '-day',
+  'after': none if opening is none else opening.control ~ '-still-in-payer', 'under': none,
+} %}
 <fieldset class="{% if not loop.first %}border-top pt-3 mt-3{% endif %}">
   <legend class="fs-6 mb-2">
     Is the {% if amount is none %}<strong class="font-mono">{{ money(payment.amount) }}</strong> {% endif %}payment
@@ -67,10 +77,7 @@
            ~ ('Cancel it if you never sent it.' if amount is none
               else 'If a refund brought the card down, add it to the card.'),
        question.starts_here,
-       none if paying is none else {
-         'question': paying, 'field': question.paying_field,
-         'chosen': yes.paying_chosen,
-       },
+       [opening, last] | reject('none') | list,
        amount=none if amount is none else {
          'field': question.amount_field, 'value': amount.value,
          'is_wrong': amount.is_wrong, 'set_to_pay': payment.amount,

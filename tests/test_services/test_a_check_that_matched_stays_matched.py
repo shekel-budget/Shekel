@@ -81,7 +81,7 @@ def _page(seed_user):
     read = cash_outstanding_difference(
         seed_user["account"], BalanceContext.build(seed_user["user"].id),
     )
-    return read.books, read.amount, read.spent_since
+    return read.books, read.amount, read.left_out.spent_since
 
 
 class TestWhatIsEnteredLaterThatDay:

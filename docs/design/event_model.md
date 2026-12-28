@@ -252,13 +252,19 @@ for the next one. Row 5 is why money never arrives before it has left.
 and a payment's is its due date (`app/services/balance_at/_cash_plan.py`, `_own_date`). This holds
 for a ticked item (row 3; ruling#2926, ruling#3046) and for a payment whose card side has no
 evidence (row 6; ruling#4906). In row 6 it is never later than the day the money left the other
-account, and a day the owner stated for the other side is taken as it is.
-`app/services/money_moved/_worked_out.py` is the whole of row 6, with what a typed balance does to
-it, and it works the day out each time the money is read (step#7250). A payment said not to be in
-one balance is not in a later one typed for a day before Paid was pressed until the owner says so,
-and that balance's save asks him (ruling#7331): $300.00 marked paid on Jan 20, and then $500.00
-typed for Jan 19 and said to have it, leaves the card owing $500.00 (finding#6793). One typed for
-the day Paid was pressed or later has it, however late the other bank takes the money.
+account, and a day the owner stated for the other side is taken as it is. On either side of a
+transfer it is never before the day of a balance the money is known not to be in, nor, on every
+account but a loan, before the day the account opened (step#7251):
+$1,000.00 sent from checking on Oct 18 to savings opened with $25.81 on Oct 20 counts there from Oct
+20, whether that balance had it or not. Nor is it after the day either account opened, where the
+balance it opened with had the money already (step#7251): in savings by Oct 20, it leaves checking
+by Oct 20, however late Paid was pressed. `app/services/money_moved/_worked_out.py` is the whole of
+row 6, with what a typed balance does to it, and it works the day out each time the money is read
+(step#7250). A payment said not to be in one balance is not in a later one typed for a day before
+Paid was pressed until the owner says so, and that balance's save asks him (ruling#7331):
+$300.00 marked paid on Jan 20, and then $500.00 typed for Jan 19 and said to have it, leaves the
+card owing $500.00 (finding#6793). One typed for the day Paid was pressed or later has it, however
+late the other bank takes the money.
 
 **The link to a balance is a fact of its own** and may stand beside a line or a stated day. Two
 balances can share a day, and the link says which of them holds the money
@@ -273,6 +279,22 @@ it was sent stands in for the bank's day. That day is read off the line each tim
 (`app/services/bank_line_days.py`) and stored nowhere. On checking, and on savings whose interest is
 not estimated, a typed balance only checks the records (ruling#5020), so which one holds a side
 decides what that balance is compared with, and never the day the side counts from.
+
+**The balance an account was opened with is the one that sets every account** (step#7251). The
+account starts at that figure less the money the balance already had, and that money counts from the
+opening's day, so it is counted once: savings opened with $1,000.00 on Oct 20 with a $200.00
+transfer already in it starts at $800.00, and reads $1,000.00 that day and on Oct 21, when
+checking's bank takes the money (`CashLedgerWalk.opening_level`). A day the owner types for the
+other account does not end what he said of an opening, as it does for any other balance.
+
+**He is asked about a transfer planned by the day the account opened** (ruling#7410,
+`transfer_service/_opening_reach.py`). One planned later counts on top of that balance, and is
+refused where its money had moved by then all the same, until its date is put right.
+
+**An opening typed again is asked about again.** The new figure may be right for the very reason
+that the old one did not have the money, so what the owner said of the old one is shown to him and
+never carried over (`transfer_service/_opening_retyped.py`). A purchase or a bill he had ticked in
+it moves to the new balance, whose day is the same or later.
 
 **Worked.** Electric is $120.00 and checking opens at $1,000.00. Paid is pressed on Oct 5 and the
 bank takes it on Oct 6.
@@ -364,10 +386,12 @@ No key can say these, because each is about several rows or about another table'
 3. **An event knows at least one day**: its own, or a side's by a line, a stated day or a balance.
 4. **No bank day is before the day the owner said it happened.** Matching a line dated before that
    day clears the owner's day. It does not replace it with the line's.
-5. **No bank day is on or before the day its account's books open**, since the opening balance
-   already holds that money. This is today's rule (`app/opening_infrastructure/`), asked from both
-   directions and written once. Today it is written once for a settle day and once for a matched
-   line.
+5. **No bank day a line showed or somebody stated is on or before the day its account's books open**,
+   since the opening balance already holds that money. This is today's rule
+   (`app/opening_infrastructure/`), asked from both directions and written once. Today it is written
+   once for a settle day and once for a matched line. A day worked out for a transfer's side is on
+   no row and may be the opening's own: that day's balance then has the money, or the owner has said
+   it came after (4.2; step#7251).
 
 The database is the last line. The writer refuses each of these first, in words.
 
@@ -431,7 +455,8 @@ payment under another name.
   balance: closing a plan is not a sighting of money, so a payment made on it later is in none.
 - `budget.transfers`: `settled_figure` and its source, which become the share, one for one
   (R-BAL383). `after_balance_id` moves to the to side of a paid transfer. An unpaid one keeps its
-  own, since no side exists yet to hold it.
+  own, since no side exists yet to hold it. So it does of what the account it leaves was opened with
+  (`paying_after_balance_id`, step#7251), which Paid already moves onto that side and Undo back.
 - `budget.statement_matches` and `budget.statement_match_members`: when a line was matched, and
   whether a rule did it, move to the side.
 - `ref.settled_day_bases`. The guess it called `borrowed` is gone (step#7250): a side nobody gave a
@@ -468,8 +493,9 @@ refused above the writer, but for that one move, and step#6240 settles each.
   (`Transaction.purchases`, `covering_movements`).
 - `status_seam/`: who stated an amount, which the reader does not say, is read there until
   step#6237.
-- `transfer_service/`: `after_balance_id` of an unpaid transfer, which stays the transfer's. A few
-  reads in the middle of a save, where a query would save the transfer half-made, go at step#6237.
+- `transfer_service/`: what is said of an unpaid transfer's two accounts, `after_balance_id` and
+  `paying_after_balance_id`, which stay the transfer's. A few reads in the middle of a save, where a
+  query would save the transfer half-made, go at step#6237.
 - `statement_match/`, `statement_import/` and `match_withdrawal.py`: the match's own record of which
   lines and which records it joined, which step#6237 moves onto the side.
 - `card_cash_back.py`: `form_key`, by which a form sent twice records one redemption.
@@ -507,7 +533,6 @@ answered as section 6.1 says. Among them:
 **Not settled here. Each is step#6237's to settle, and to write into this file:**
 
 - whether undoing a match leaves the bank's day on the payment, as it does today;
-- what a worked-out day (4.2, row 6) on or before the far account's opening means;
 - what editing the amount of a matched payment does. Today the match stands and its page says it no
   longer agrees. Rule 1 of section 6.2 refuses that state, so the writer must free the line or
   refuse the edit;

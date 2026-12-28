@@ -78,18 +78,21 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
-
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
+from app.models.account_opening import AccountOpening
 from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
-from app.services import account_service, anchor_service, cash_ledger
+from app.services import cash_ledger
 from app.services import registration_service
 from app.utils.dates import display_today
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
+    constraint_name_from,
     current_pay_period,
+    governing_opening_row,
     last_covered_day,
     registration_spec,
     load_migration_module,
@@ -630,59 +633,25 @@ class TestAnAssertionCarriesNoProvenanceColumn:
         )
 
 
-class TestTheFactoryRefusesToLeaveAnAccountAnchorless:
-    """X-f1e2: ``create_account`` raises when the write door declines.
+class TestAnAccountOpensWithTheBalanceTypedForIt:
+    """No account's books open without the assertion its opening names (step#7251).
 
-    **An adversarial review's surviving mutant.**  Swallowing
-    :func:`~app.services.anchor_service.stage_anchor_true_up`'s ``False`` passed
-    a 693-test control set, so the branch that upholds this module's whole
-    reason for existing -- E-19 / CRIT-01, "every account carries an assertion
-    from the moment it exists" -- shipped ungraded.  The state is structurally
-    unreachable today (a just-flushed account has no assertion for the door to
-    find), which is exactly why nothing else reaches it and why this test has to
-    manufacture it.
+    ``create_account`` wrote the two apart until then, and raised when the assertion's writer
+    declined, so that no account was left with none (E-19 / CRIT-01).  They are one act now:
+    the opening names the assertion, and the database takes no opening that neither names one
+    nor states a day and a figure of its own.
     """
 
-    def test_a_declining_write_door_raises_instead_of_returning(
-        self, app, monkeypatch, seed_user, seed_periods_today,
-    ):
-        """A ``staged=False`` report from the stager is a refusal, not a silent success.
-
-        Forces the decline by patching the write door, which is the only way in:
-        the compare it makes cannot find a governing assertion for an account
-        created two statements earlier.  Asserts the raise AND that no account
-        row survives the caller's rollback, because a raise that left a
-        committed anchorless account would be the defect wearing an exception.
-        """
-        assert seed_periods_today
+    def test_an_opening_with_no_balance_to_name_is_refused(self, app, seed_user):
+        """What a factory whose assertion was never written would leave: refused, by name."""
         with app.app_context():
-            monkeypatch.setattr(
-                anchor_service, "stage_anchor_true_up",
-                lambda **_kwargs: anchor_service.AnchorStageReport(
-                    staged=False, latest=None,
-                ),
-            )
-            checking_type_id = db.session.query(AccountType).filter_by(
-                name="Checking",
-            ).one().id
+            source_id = governing_opening_row(db.session, seed_user["account"]).source_id
+            db.session.add(AccountOpening(
+                account_id=seed_user["account"].id, source_id=source_id,
+            ))
 
-            with pytest.raises(RuntimeError) as exc:
-                account_service.create_account(
-                    account_service.AccountSpec(
-                        user_id=seed_user["user"].id,
-                        account_type_id=checking_type_id,
-                        name="Anchorless Probe",
-                        anchor_balance=Decimal("1234.56"),
-                    ),
-                )
+            with pytest.raises(IntegrityError) as refused:
+                db.session.flush()
 
-            assert "E-19 / CRIT-01" in str(exc.value), (
-                "the refusal must name the invariant it protects, or a reader "
-                f"cannot tell what broke: {exc.value}"
-            )
+            assert constraint_name_from(refused.value) == "ck_account_openings_named_or_stated"
             db.session.rollback()
-            assert db.session.query(Account).filter_by(
-                user_id=seed_user["user"].id, name="Anchorless Probe",
-            ).one_or_none() is None, (
-                "an account with no assertion survived the refusal"
-            )

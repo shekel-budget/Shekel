@@ -34,6 +34,7 @@ from ._holding import StatementCoverage, statement_coverage
 from ._openings import (
     CashOpeningFact,
     account_opening_fact,
+    from_the_opening_on_clause,
     governing_account_opening,
     governing_openings,
     required_openings,
@@ -48,6 +49,7 @@ __all__ = [
     "cash_anchor_facts",
     "coverage_by_account",
     "coverage_for",
+    "from_the_opening_on_clause",
     "governing_account_opening",
     "governing_openings",
     "required_openings",

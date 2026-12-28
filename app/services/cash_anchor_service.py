@@ -201,7 +201,7 @@ class AnchorTrueUpReport:
     (:func:`app.services.cash_ledger.governing_anchor`, the non-raising twin of
     :func:`~app.services.cash_ledger.resolve_anchor`, one query between them).
     It reads no clock and needs none: both write doors refuse a future day
-    (:func:`app.services.anchor_service.resolve_observation_day`), so the latest
+    (:func:`app.services.anchor_service.observation_day_for`), so the latest
     assertion is the one that governs today.
 
     Attributes:
@@ -377,7 +377,7 @@ def apply_anchor_true_up(
             schema-validated form data via ``Decimal(str(...))``.
         observed_on: The civil day the balance is asserted TRUE for, or ``None``
             for the user's today.  Bounded HERE, by the shared
-            :func:`app.services.anchor_service.resolve_observation_day`
+            :func:`app.services.anchor_service.observation_day_for`
             -- this function adds no rule of its
             own about the day and must not, or the two write doors would answer
             a back-dated submission differently.  It bounded it inside
@@ -406,7 +406,7 @@ def apply_anchor_true_up(
             :func:`app.services.reconcile_service.record_reconciliation` says, the save
             rolled back first.  And when *observed_on* is in the future or precedes the
             owner's recorded history
-            (:func:`app.services.anchor_service.resolve_observation_day`).  Raised
+            (:func:`app.services.anchor_service.observation_day_for`).  Raised
             before anything is staged, so the session is clean; the owner's
             write lock the request's transaction already holds (plan step
             ``balance:X-bn``) is released when the request ends that
@@ -446,7 +446,7 @@ def apply_anchor_true_up(
     # above the lock too until plan step ``balance:X-bn``, which takes the lock
     # before the route runs.  The kind gate runs first so an
     # amortizing account is refused for what it IS before its day is judged.
-    day = anchor_service.resolve_observation_day(account.user_id, observed_on)
+    day = anchor_service.observation_day_for(account, observed_on)
 
     # Ruling R-CC85: the stager reads the latest assertion once, under the
     # owner's lock the request's transaction already holds, and hands it back

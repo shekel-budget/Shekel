@@ -46,3 +46,19 @@
     Your bank has more: money that came in is not recorded here, or something you recorded has not left.
   {%- endif -%}
 {%- endmacro %}
+
+{# What an account's opening balance had of the money recorded, on its owner's word
+   (ruling#7411): recorded and in the opening, so the sum the page names counts it once.
+   ``left_out`` is an ``accounts.outstanding._StatedLeftOut``. #}
+{% macro already_in_the_opening(left_out) %}
+{% if left_out.already_in != 0 %}
+<div class="text-body-secondary fs-xs">
+  Leaves out {{ money(left_out.already_in) }} you said was already in the opening.
+</div>
+{% endif %}
+{% if left_out.already_out != 0 %}
+<div class="text-body-secondary fs-xs">
+  Leaves out {{ money(left_out.already_out) }} you said was already out of the opening.
+</div>
+{% endif %}
+{% endmacro %}

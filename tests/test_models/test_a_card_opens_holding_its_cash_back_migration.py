@@ -78,8 +78,8 @@ def _append_stating(account_id, figure):
     """
     return db.session.execute(sqlalchemy.text(
         "INSERT INTO budget.account_openings "
-        "(account_id, opened_on, opening_equity, source_id, opening_rewards) "
-        "SELECT account_id, opened_on, opening_equity, source_id, :figure "
+        "(account_id, balance_id, opened_on, opening_equity, source_id, opening_rewards) "
+        "SELECT account_id, balance_id, opened_on, opening_equity, source_id, :figure "
         "FROM budget.account_openings WHERE account_id = :account_id "
         "ORDER BY id DESC LIMIT 1 RETURNING id"
     ), {"account_id": account_id, "figure": figure}).scalar_one()
@@ -140,7 +140,7 @@ class TestTheUpgradedSchema:
             # module-private, as every migration's are; reading them is the
             # comparison.
             # pylint: disable=protected-access
-            assert model_checks == {_MIGRATION._CHECK: _MIGRATION._PREDICATE}
+            assert model_checks[_MIGRATION._CHECK] == _MIGRATION._PREDICATE
 
     def test_the_check_refuses_a_negative_figure(self, app, seed_user):
         """-$0.01 of cash back: refused by the check, by name."""

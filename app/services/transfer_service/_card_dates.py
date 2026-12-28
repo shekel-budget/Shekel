@@ -61,7 +61,7 @@ from app.services.money_moved import PairMoved, payment_of
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import cadence_at, follows_card_due_dates
 from app.services.status_seam import Settlement
-from app.services.transfer_legs import transfer_sides
+from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.services.transfer_service._side_days import PairDays
 from app.utils.balance_predicates import settled_status_ids
 
@@ -95,13 +95,13 @@ def planned_day(due: date | None, payday: date) -> date:
 
 
 def named_balance(transfer: Transfer) -> CashAnchorFact | None:
-    """Return the balance *transfer* says its payment came after, or ``None``.
+    """Return the balance *transfer* says its money came after, or ``None``.
 
     Args:
         transfer: The transfer.
 
     Returns:
-        The card's assertion its ``after_balance_id`` names.
+        The assertion of the account it goes to that its ``after_balance_id`` names.
     """
     if transfer.after_balance_id is None:
         return None
@@ -112,7 +112,7 @@ def named_balance(transfer: Transfer) -> CashAnchorFact | None:
 
 
 def say_it_is_not_in(transfer: Transfer, balance_id: int | None) -> None:
-    """Write the last balance of its card *transfer*'s payment was not in.
+    """Write the last balance of the account it goes to that *transfer*'s money was not in.
 
     Of a payment not made yet it is said of a plan, and written here.  Of one made it is
     said of the money, and the writer writes it, forgetting that one of those balances was
@@ -127,9 +127,22 @@ def say_it_is_not_in(transfer: Transfer, balance_id: int | None) -> None:
         # A close at ``$0.00`` made none either.
         made = transfer_sides(transfer)[1].record
     if made is None:
-        transfer.after_balance_id = balance_id
+        say_the_plan_is_not_in(transfer_sides(transfer)[1], balance_id)
     else:
         money_writer.not_in_balance(made.id, balance_id)
+
+
+def say_the_plan_is_not_in(leg: TransferLeg, balance_id: int | None) -> None:
+    """Write the last balance of *leg*'s account that money still to move was not in.
+
+    Args:
+        leg: A side of a transfer that holds no record of it.
+        balance_id: The balance, or ``None`` for none.
+    """
+    if leg.is_income:
+        leg.transfer.after_balance_id = balance_id
+    else:
+        leg.transfer.paying_after_balance_id = balance_id
 
 
 @dataclass(frozen=True)
@@ -197,9 +210,11 @@ class DatedPayment:
 
 
 def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
-    """Return the last balance typed for the card that *payment* is not in, or ``None``.
+    """Return the last balance typed for its account that *payment* is not in, or ``None``.
 
-    What the act stores on the transfer (the module docstring).  Worked out twice in a
+    What the act stores on the transfer (the module docstring).  **Off a card only a person
+    says it**, of the balance the account was opened with (step#7251), so every save keeps
+    what the transfer holds.  On one it is worked out twice in a
     payment's life, and at every other save the transfer keeps what it says, so a
     corrected amount moves nothing and a revert and a second Paid lose nothing:
 
@@ -217,13 +232,13 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
         payment: The act.
 
     Returns:
-        The assertion, or ``None``: off a card, and for a payment its dates place.
+        The assertion, or ``None`` for a payment its dates place.
     """
     transfer = payment.transfer
-    if card_books_open_on(transfer.to_account) is None:
-        return None
     if payment.settlement is not None and payment.settlement.amount == 0:
         return None
+    if card_books_open_on(transfer.to_account) is None:
+        return named_balance(transfer)
     if payment.replaces_a_day:
         return _last_without_it(transfer)
     if payment.recorded or payment.said_on_card:

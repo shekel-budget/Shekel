@@ -28,7 +28,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 
 from app.extensions import db
-from app.models.account import Account
+from app.models.account import Account, AccountAnchorHistory
 from app.models.account_opening import AccountOpening
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
@@ -190,7 +190,13 @@ class TestALoanStartingAfterEveryRecord:
                 f"/transfers/{template.id}/archive",
             ).status_code == 302
             latest_row = db.session.scalar(
-                select(func.max(AccountOpening.opened_on))
+                select(func.max(func.coalesce(
+                    AccountOpening.opened_on, AccountAnchorHistory.observed_on,
+                )))
+                .outerjoin(
+                    AccountAnchorHistory,
+                    AccountAnchorHistory.id == AccountOpening.balance_id,
+                )
                 .join(Account, Account.id == AccountOpening.account_id)
                 .where(Account.user_id == seed_user["user"].id)
             )

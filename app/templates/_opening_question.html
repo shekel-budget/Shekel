@@ -1,0 +1,113 @@
+{% from "_balance_question.html" import balance_answers, opening_legend %}
+{% from "_money_macros.html" import money %}
+{# The question of what an account was opened with (step#7251), its words
+   ``opening_legend``'s.
+
+   What counts now, where he has answered or where a paid transfer is never asked about.  An
+   unpaid one has neither come in nor gone out, so its No says less. #}
+{% macro opening_said(question, is_paid) %}
+{%- set figure = money(question.opened_with) %}
+{%- set opened = 'you opened ' ~ question.account.name ~ ' with' %}
+{%- set on_day = 'on ' ~ question.opened_on_in_words %}
+{% if question.already_counted %}
+Already {{ 'in' if question.arriving else 'out of' }} the {{ figure }} {{ opened }} {{ on_day }}.
+{% elif question.already_counted is none %}
+{{ 'Counted on top of' if question.arriving else 'Taken off' }} the {{ figure }} {{ opened }} {{ on_day }}.
+{% elif is_paid %}
+{{ 'Came in' if question.arriving else 'Went out' }} after {{ opened }} {{ figure }} {{ on_day }}.
+{% else %}
+Not {{ 'in' if question.arriving else 'yet out of' }} the {{ figure }} {{ opened }} {{ on_day }}.
+{% endif %}
+{% endmacro %}
+{# The question where a bank's day marks the transfer Paid, or moves the other side's day: the
+   list "Has your bank taken these yet?" and a bank line on the Reconcile page.  Each asks as
+   its row is ticked or its account picked, and only of one nobody has answered.
+
+   Expected:
+     field   -- the name the answer posts under.
+     control -- the prefix of its ids.
+     chosen  -- the answer drawn chosen, or none.
+     holds_the_save -- whether the browser holds the form's save until this is answered.
+                A bank line's is not held: its form is every line's.
+     tick_id -- the tick it waits for, which ``static/js/balance_question.js`` watches, or
+                none where it is drawn for a ticked row alone.
+     space   -- the margins it stands in. #}
+{% macro opening_of_a_line(question, field, control, chosen=none, holds_the_save=false, tick_id=none, space="") %}
+<fieldset class="rec-row-asks{% if space %} {{ space }}{% endif %}"
+          {%- if tick_id is not none %} data-asks-of-tick="{{ tick_id }}" hidden disabled{% endif %}>
+  <legend class="form-label mb-1">{{ opening_legend(question) }}</legend>
+  {{ balance_answers(
+       question, field, control, chosen, arriving=question.arriving,
+       holds_the_save=holds_the_save,
+     ) }}
+</fieldset>
+{% endmacro %}
+{# The question as what the account was opened with is typed again (ruling#7408), of each
+   transfer the save asks about, with what he said last time under it, never chosen for him.
+
+   Expected:
+     asked   -- a ``transfer_service.TransferAsked``.
+     chosen  -- his answer about this very balance, or none.
+     before  -- ``opened_on`` and ``opened_with``, what the account is opened with until this
+                saves.  Its day is said where that is all that changes.
+     starts_here -- whether the cursor starts here. #}
+{% macro opening_retyped(asked, chosen, before, starts_here) %}
+{%- set question = asked.question %}
+{%- set typed = money(question.opened_with) ~ ' you typed for ' ~ question.opened_on_in_words %}
+{%- set verb = 'in' if question.arriving else 'out of' %}
+<fieldset class="mb-3">
+  <legend class="form-label fs-6 mb-1">
+    {% if question.arriving %}
+    Is the {{ money(asked.amount) }} from {{ asked.other_account }} ({{ asked.dated_in_words }})
+    already in the {{ typed }}?
+    {% else %}
+    Was the {{ money(asked.amount) }} to {{ asked.other_account }} ({{ asked.dated_in_words }})
+    already out of the {{ typed }}?
+    {% endif %}
+  </legend>
+  {% if asked.said_before is not none %}
+  <div class="small text-body-secondary mb-1">
+    Before, you said it was {{ 'already' if asked.said_before else 'not' if question.arriving else 'not yet' }}
+    {{ verb }} the {{ money(before.opened_with) }}{% if before.opened_with == question.opened_with %} for {{ before.opened_on }}{% endif %}.
+  </div>
+  {% endif %}
+  {{ balance_answers(
+       asked, 'opening_answer-' ~ asked.transfer_id, 'opening-answer-' ~ asked.transfer_id,
+       chosen, arriving=question.arriving, starts_here=starts_here,
+     ) }}
+</fieldset>
+{% endmacro %}
+{# One account's question in a transfer's popup: open while it waits for an answer
+   (ruling#7409), else what counts, with a Change button that opens it on that answer
+   (ruling#7411, ``static/js/opening_question.js``).
+
+   Shut, it is hidden and disabled, so it posts nothing and holds no save.  Open and unpaid,
+   only Paid waits for it, or a Yes for the other account, which is a Paid too.  Of a paid
+   transfer nobody answered, only a day typed waits, which the save says itself.
+
+   Expected:
+     control -- the prefix of its ids.
+     is_paid -- whether the transfer is marked Paid.
+     holds   -- whether the save waits for it as it is drawn: Paid is pressed already. #}
+{% macro opening_in_popup(question, control, is_paid, holds=false) %}
+<div class="mb-2 small">
+  {% if not question.waits %}
+  <div id="{{ control }}-said">
+    {{ opening_said(question, is_paid) }}
+    <button type="button" class="btn btn-sm btn-link p-0 align-baseline"
+            data-changes-answer="{{ control }}">Change<span class="visually-hidden">
+      this answer for {{ question.account.name }}</span></button>
+  </div>
+  {% endif %}
+  <fieldset id="{{ control }}"{% if not question.waits %} hidden disabled{% endif %}>
+    <legend class="form-label mb-1 small">{{ opening_legend(question) }}</legend>
+    {{ balance_answers(
+         question, 'opening_answer_to' if question.arriving else 'opening_answer_from',
+         control, question.already_counted, arriving=question.arriving,
+         holds_the_save=not question.waits,
+         held_by_paid=holds if question.waits and not is_paid else none,
+         marks_paid=not is_paid,
+       ) }}
+  </fieldset>
+</div>
+{% endmacro %}

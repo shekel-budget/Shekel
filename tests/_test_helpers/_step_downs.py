@@ -43,6 +43,65 @@ _ROW_DAY_REVISION_FILE = "f0efafc440bd_a_bills_day_is_its_payments.py"
 _NO_DAY_REVISION_FILE = "c5e08d3f6a41_a_side_nobody_gave_a_day_stores_none.py"
 
 
+#: step#7251's revision, whose ``downgrade()`` writes each named balance's day and figure
+#: into the opening that names it.
+_NAMED_OPENING_REVISION_FILE = "b41f7e29d6c8_an_opening_names_the_balance_he_typed.py"
+
+
+#: An opening the app writes below that revision, given the day and figure of the balance it
+#: names, and no name: what every revision down there reads.
+_STATE_AN_OLDER_WRITERS_OPENING = (
+    """
+    CREATE FUNCTION system.state_an_older_writers_opening() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+        SELECT h.observed_on, h.anchor_balance INTO NEW.opened_on, NEW.opening_equity
+          FROM budget.account_anchor_history h WHERE h.id = NEW.balance_id;
+        NEW.balance_id := NULL;
+        RETURN NEW;
+    END $$
+    """,
+    """
+    CREATE TRIGGER state_an_older_writers_opening BEFORE INSERT ON budget.account_openings
+    FOR EACH ROW WHEN (NEW.balance_id IS NOT NULL)
+    EXECUTE FUNCTION system.state_an_older_writers_opening()
+    """,
+)
+
+
+def have_each_opening_state_itself(db_session):
+    """Run ``b41f7e29d6c8``'s downgrade, for a case about any revision below it.
+
+    The suite's database is built at head, where an opening its owner typed names that
+    balance and holds no day or figure (step#7251).  Every revision below it reads both off
+    the opening's own row.
+
+    **``balance_id``, which it takes away, is put back empty**, so the mapped class, which is
+    head's, still reads and writes the table; an opening the app writes after it states itself
+    (:data:`_STATE_AN_OLDER_WRITERS_OPENING`).
+
+    It does not come back up, for
+    :func:`step_down_through_the_transfer_column_drop`'s reason.  Skipped where it has run, so
+    a case may come through two of these helpers.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    if db_session.execute(text(
+        "SELECT 1 FROM pg_constraint WHERE conname = 'fk_account_openings_balance'"
+    )).scalar() is None:
+        return
+    run_migration_callable(
+        load_migration_module(_NAMED_OPENING_REVISION_FILE).downgrade, db_session,
+    )
+    db_session.execute(text(
+        "ALTER TABLE budget.account_openings ADD COLUMN balance_id INTEGER"
+    ))
+    for statement in _STATE_AN_OLDER_WRITERS_OPENING:
+        db_session.execute(text(statement))
+    db_session.commit()
+
+
 #: The day an older revision's doors stored on a side nobody gave one, given as the app
 #: writes it: the other side's, or the day the transfer was paid.  Not the date a card keeps
 #: a payment on, which no case below that revision reads.  Known as TYPED once both sides
@@ -107,6 +166,7 @@ def store_a_day_on_each_side(db_session):
     Args:
         db_session: The test ``db.session``.  Committed.
     """
+    have_each_opening_state_itself(db_session)
     if _each_side_stores_a_day(db_session.connection()):
         return
     run_migration_callable(

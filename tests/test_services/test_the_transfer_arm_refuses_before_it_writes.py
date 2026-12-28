@@ -69,6 +69,7 @@ from tests._test_helpers import (
     generate_transfer_of,
     make_transfer_template,
     refused_by_database_rule,
+    restate_account_opening,
     typed,
 )
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are
@@ -320,8 +321,9 @@ class TestTheArmRefusesEitherSideBeforeItWritesOne:
     ):
         """The review's p9: the to-side's books open after the day worked out for it.
 
-        Graded inside the writer, the from-side's new record was staged when
-        the to-side was refused; graded first, the session holds none.
+        They open on a day of their own, naming no balance typed for it, so there is none to
+        ask about first (step#7251).  Graded inside the writer, the from-side's new record
+        was staged when the to-side was refused; graded first, the session holds none.
         """
         with app.app_context():
             owner = _owner(seed_user)
@@ -329,8 +331,9 @@ class TestTheArmRefusesEitherSideBeforeItWritesOne:
             xfer = _transfer(seed_user)
             late = create_account_via_service(
                 seed_user, db.session, "Savings", "Cp2b Late Savings",
-                anchor_balance=Decimal("0.00"), observed_on=day + timedelta(days=5),
+                anchor_balance=Decimal("0.00"), observed_on=day,
             )
+            restate_account_opening(db.session, late, day + timedelta(days=5))
             db.session.commit()
             transfer_service.update_transfer(xfer.id, owner, to_account_id=late.id)
             db.session.commit()

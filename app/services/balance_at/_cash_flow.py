@@ -644,10 +644,10 @@ class CashOpeningRow:
 
     The :class:`~app.models.account_opening.AccountOpening` record in force,
     rendered as the oldest row of the balance-history card (plan step
-    **X-f3c-2b**).  It is not an assertion and is deliberately not one of
-    :attr:`CashAnchorHistory.rows`: nobody told the account it held this, the
-    books simply opened there, and every balance above it is this figure plus
-    what the records say happened since.
+    **X-f3c-2b**).  It is deliberately not one of :attr:`CashAnchorHistory.rows`:
+    the books opened there, and every balance above it is this figure plus
+    what the records say happened since.  Where the owner typed it as a balance
+    (step#7251) that balance is the oldest of those rows too.
 
     **Its ledger / correction cells are empty by construction rather than by
     suppression**, which is the distinction plan step X-f3c-2a drew and this
@@ -869,8 +869,8 @@ def cash_anchor_history(
         correction.anchor.anchor_id: correction for correction in folded.corrections
     } if reconcilable else {}
     # **The opening is a ROW of its own, not a badge on a neighbour** (plan
-    # step X-f3c-2b).  It was ``CashAnchorFact.is_opening`` -- the earliest
-    # assertion by position -- until X-f3c-2a moved it onto "the assertion
+    # step X-f3c-2b).  It was a flag on the earliest
+    # assertion by position until X-f3c-2a moved it onto "the assertion
     # falling on the day ``budget.account_openings`` names".  Ruling **R-HG**
     # then made the opening equity the CLOSING balance for that day, so an
     # account whose books were moved back to reach its earliest record has no

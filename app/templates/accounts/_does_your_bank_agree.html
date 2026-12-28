@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money, worded %}
-{% from "_bank_check_macros.html" import why_they_differ %}
+{% from "_bank_check_macros.html" import already_in_the_opening, why_they_differ %}
 {# Does your bank agree?  The last balance typed for an account it only checks, beside what
    the account's records come to for its day (ruling#5020, ruling#7032).
 
@@ -38,23 +38,24 @@
         </dt>
         <dd class="font-mono mb-0">{{ worded(f.books) }}</dd>
       </div>
+      {{ already_in_the_opening(f.left_out) }}
       {# What is typed is the bank's AVAILABLE balance, which leaves these out already. #}
       {% if d.takes_purchases_off %}
       <div class="text-body-secondary fs-xs">
-        Leaves out {{ money(f.not_posted) }} you spent that your bank had not posted
+        Leaves out {{ money(f.left_out.not_posted) }} you spent that your bank had not posted
         by that day.
       </div>
       {% endif %}
       {# Entered after the two had matched, so it is new spending and no difference
          (balance_at._checked.left_out_since). #}
-      {% if d.spent_since %}
+      {% if d.left_out.spent_since %}
       <div class="text-body-secondary fs-xs">
         Leaves out what you entered later that day, after the two had matched.
       </div>
       {% endif %}
       {% if d.leaves_payments_out %}
       <div class="text-body-secondary fs-xs">
-        Leaves out {{ money(f.paid_out) }} your bank had not taken by the time you
+        Leaves out {{ money(f.left_out.paid_out) }} your bank had not taken by the time you
         typed that balance. It comes out after it.
       </div>
       {% endif %}

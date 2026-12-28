@@ -280,6 +280,7 @@ from ._read_passes import (
     last_covered_day,
 )
 from ._calendar import (
+    paycheck_holding,
     open_owner_calendar,
     record_paydays_across_a_hole,
     rebuild_calendar,

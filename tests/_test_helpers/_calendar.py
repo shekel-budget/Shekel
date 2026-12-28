@@ -12,6 +12,19 @@ from ._anchors import _governing_opening_day
 from ._read_passes import all_periods
 
 
+def paycheck_holding(periods, day):
+    """The saved paycheck *day* is in: the last to start by it.
+
+    A test that dates something a few days ago files it by this, never in today's
+    paycheck: early in one, those days are in the paycheck before.
+
+    Args:
+        periods: The owner's saved paychecks, payday ascending, the first begun by *day*.
+        day: The civil day.
+    """
+    return [period for period in periods if period.start_date <= day][-1]
+
+
 def open_owner_calendar(user_id, first_payday, num_periods=1, cadence_days=14):
     """Open *user_id*'s pay calendar through the writer that owns the table.
 

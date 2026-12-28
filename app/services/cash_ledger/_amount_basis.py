@@ -22,11 +22,7 @@ cycle: this module is strictly below it, and strictly above
 :mod:`._loan_pricing`, which it imports outright.
 
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain ids in, a
-frozen dataclass out; no Flask import, no writes, and no runtime import of the
-PAYCHECK stack (finding **N-267**).  *The same sentence named the loan-resolver
-stack until plan step X-au-g-2a moved rule 4's producer into this package: the
-loan derivation is a module of the cash ledger now, so there is no reach to
-defer and the import is stated at the top like any other.*
+frozen dataclass out; no Flask import, no writes.
 """
 
 from __future__ import annotations
@@ -34,20 +30,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
+from app.services import income_service, salary_row_pricing
+from app.services.income_service import PaycheckPricing
 from app.services.loan_ledger import LoanCalendars
+from app.services.salary_row_pricing import SalaryPricing
+from app.services.scenario_resolver import require_baseline_scenario
 
 from ._loan_pricing import LoanPricing, loan_pricing
-
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    # Named for the annotations alone.  A runtime import would put the paycheck
-    # / tax stack on this module's load path, which is the cycle the call
-    # sites below defer to avoid (finding N-267).  The LOAN half needed the
-    # same deferral until plan step X-au-g-2a; its producer is a module of this
-    # package now, so it is imported outright above.
-    from app.services.income_service import PaycheckPricing
-    from app.services.salary_row_pricing import SalaryPricing
 
 @dataclass(frozen=True)
 class AmountBasis:
@@ -226,14 +216,6 @@ def amount_basis(
     Returns:
         The unresolved :class:`AmountBasis` for that owner and scenario.
     """
-    # Pylint: ``import-outside-toplevel`` -- ``salary_row_pricing`` is imported
-    # locally to keep the paycheck / tax stack off this module's load path and
-    # out of any import cycle, exactly as ``_amounts`` has always done; it is
-    # only needed at call time.  The LOAN derivation needed the same deferral
-    # until plan step X-au-g-2a moved it into this package, and now does not:
-    # :func:`._loan_pricing.loan_pricing` is imported at the top.
-    # pylint: disable=import-outside-toplevel
-    from app.services import salary_row_pricing
     return AmountBasis(
         user_id=paychecks.user_id,
         scenario_id=scenario_id,
@@ -274,11 +256,6 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     Returns:
         The unresolved :class:`AmountBasis` for that owner and scenario.
     """
-    # Pylint: ``import-outside-toplevel`` -- deferred for the reason
-    # :func:`amount_basis` defers ``salary_row_pricing``, which loads
-    # ``income_service`` in turn (finding N-267).
-    # pylint: disable=import-outside-toplevel
-    from app.services import income_service
     return amount_basis(
         income_service.derived_paycheck_pricing(user_id), scenario_id,
         LoanCalendars(),
@@ -316,9 +293,4 @@ def baseline_amount_basis(user_id: int) -> AmountBasis:
     Raises:
         BaselineMissingError: When the owner has no baseline scenario.
     """
-    # Pylint: ``import-outside-toplevel`` -- the resolver is imported at call
-    # time for the reason ``amount_basis`` imports its producers that way, and
-    # to keep this module free of a service-layer import at load.
-    # pylint: disable=import-outside-toplevel
-    from app.services.scenario_resolver import require_baseline_scenario
     return derived_amount_basis(user_id, require_baseline_scenario(user_id).id)

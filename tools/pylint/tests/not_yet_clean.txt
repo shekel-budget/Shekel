@@ -1,5 +1,3 @@
-app/__init__.py
-app/context_processors.py
 app/db_transaction.py
 app/models/deleted_occurrence.py
 app/models/mixins.py
@@ -17,9 +15,6 @@ app/routes/health.py
 app/routes/investment.py
 app/routes/templates/_edit.py
 app/routes/templates/crud.py
-app/schemas/validation/_recurrence.py
-app/schemas/validation/_recurrence_submission.py
-app/schemas/validation/templates.py
 app/services/amortization_engine/_projection.py
 app/services/balance_at/_assertions.py
 app/services/balance_at/_asset_fold.py
@@ -34,13 +29,8 @@ app/services/bank_agreement/__init__.py
 app/services/calendar_day_flows.py
 app/services/calendar_service.py
 app/services/carry_forward_service/_context.py
-app/services/carry_forward_service/_execute.py
 app/services/carry_forward_service/_preview.py
-app/services/cash_ledger/_amount_basis.py
 app/services/cash_ledger/_amounts.py
-app/services/cash_ledger/_definition_cash.py
-app/services/cash_ledger/_rule_answers.py
-app/services/dashboard_service/_tracks.py
 app/services/entry_service/_lines.py
 app/services/escrow_calculator.py
 app/services/one_off.py
@@ -70,7 +60,6 @@ app/services/statement_match/_subjects.py
 app/services/tax_liability_service.py
 app/services/transfer_legs/_leg.py
 app/services/transfer_service/_create.py
-app/utils/logging_config.py
 tests/
 tools/quill/_command.py
 tools/quill/_draft.py

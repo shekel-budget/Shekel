@@ -22,6 +22,7 @@ from app.schemas.validation._leftover import (
 )
 from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
+from app.services.recurrence import follows_card_due_dates
 from app.utils.leftover import CHOOSE_WHAT_HAPPENS
 
 
@@ -122,13 +123,6 @@ class TemplateCreateSchema(
             ValidationError: On the ``recurrence_unit`` field, with
                 :data:`ONLY_A_TRANSFER_REPEATS_ON_DUE_DATES`.
         """
-        # Pylint: ``import-outside-toplevel`` -- this schema module must not
-        # pull the recurrence service package in at import time, the reason
-        # ``_recurrence.RecurrenceUnitField._member_for`` gives.
-        from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            follows_card_due_dates,
-        )
-
         unit = data.get("recurrence_unit")
         if unit is not None and follows_card_due_dates(unit):
             raise ValidationError(

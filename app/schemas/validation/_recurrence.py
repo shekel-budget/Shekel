@@ -27,7 +27,6 @@ route helper that completes them.
 
 
 from datetime import date
-from typing import TYPE_CHECKING
 
 from marshmallow import (
     ValidationError,
@@ -48,10 +47,19 @@ from app.schemas.validation._recurrence_submission import (
     RECURRENCE_SUBMISSION_KEY,
     consume_recurrence_submission,
 )
+from app.services.recurrence import (
+    EndBoundInputError,
+    MonthReading,
+    end_bound_before_start_message,
+    end_bound_from_token,
+    is_authorable,
+    modelled_placement,
+    modelled_unit,
+    month_reading_choices,
+    month_reading_from_token,
+    takes_a_monthly_limit,
+)
 from app.utils.digit_strings import MAX_INTEGER_COLUMN
-
-if TYPE_CHECKING:
-    from app.services.recurrence import MonthReading
 
 
 #: The field error for a chosen cadence with no first occurrence beside it.
@@ -131,14 +139,6 @@ class RecurrenceUnitField(_RefEnumField):
         Returns:
             The member, or ``None`` when unmodelled.
         """
-        # Pylint: ``import-outside-toplevel`` -- deferred so this shared schema
-        # helper, which every domain module imports, does not pull the
-        # recurrence service package in at import time for the two schemas that
-        # need it.
-        from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            modelled_unit,
-        )
-
         return modelled_unit(row_id)
 
 
@@ -171,12 +171,6 @@ class RepeatsOnField(fields.Field):
         Raises:
             ValidationError: No option posts *value*.
         """
-        # Pylint: ``import-outside-toplevel`` -- see
-        # :meth:`RecurrenceUnitField._member_for`.
-        from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            month_reading_from_token,
-        )
-
         reading = (
             month_reading_from_token(value) if isinstance(value, str) else None
         )
@@ -204,12 +198,6 @@ class PeriodPlacementField(_RefEnumField):
         Returns:
             The member, or ``None`` when unmodelled.
         """
-        # Pylint: ``import-outside-toplevel`` -- see
-        # :meth:`RecurrenceUnitField._member_for`.
-        from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            modelled_placement,
-        )
-
         return modelled_placement(row_id)
 
 
@@ -306,12 +294,6 @@ def validate_authorable_cadence(data):
             interval, or the submitted triple has no closed-set pattern to be
             stored as.
     """
-    # Pylint: ``import-outside-toplevel`` -- see
-    # :meth:`RecurrenceUnitField._member_for`.
-    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-        is_authorable,
-    )
-
     unit = data.get("recurrence_unit")
     if unit is None:
         return
@@ -379,13 +361,6 @@ def compose_end_bound(data):
             :class:`~app.services.recurrence.EndBoundInputError` carries the
             field for.
     """
-    # Pylint: ``import-outside-toplevel`` -- see
-    # :meth:`RecurrenceUnitField._member_for`.
-    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-        EndBoundInputError,
-        end_bound_from_token,
-    )
-
     if RECURRENCE_END_BOUND_KEY not in data:
         return data
     token = data.pop(RECURRENCE_END_BOUND_KEY)
@@ -440,12 +415,6 @@ def require_end_bound_after_start(data):
     end_date = bound.columns().end_date
     if end_date is None or end_date >= starts_on:
         return
-    # Pylint: ``import-outside-toplevel`` -- see
-    # :meth:`RecurrenceUnitField._member_for`.
-    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-        end_bound_before_start_message,
-    )
-
     raise ValidationError(
         end_bound_before_start_message(end_date, starts_on),
         field_name="end_date",
@@ -467,12 +436,6 @@ def _require_offerable_reading(
     Raises:
         ValidationError: The date does not allow *reading*.
     """
-    # Pylint: ``import-outside-toplevel`` -- see
-    # :meth:`RecurrenceUnitField._member_for`.
-    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-        month_reading_choices,
-    )
-
     choices = month_reading_choices(unit, starts_on)
     if reading in choices:
         return
@@ -635,12 +598,6 @@ class RecurrenceCadenceFieldsMixin:
         Raises:
             ValidationError: The pair contradicts itself.
         """
-        # Pylint: ``import-outside-toplevel`` -- see
-        # :meth:`RecurrenceUnitField._member_for`.
-        from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-            takes_a_monthly_limit,
-        )
-
         unit = data.get("recurrence_unit")
         max_per_month = data.get("max_per_month")
         if unit is None or max_per_month is None:

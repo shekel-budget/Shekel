@@ -12,20 +12,9 @@ Pure aggregation -- no Flask imports, no database writes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
-
-if TYPE_CHECKING:
-    # Type-only, and that is load-bearing here: the runtime import of
-    # ``savings_dashboard_service`` inside ``compute_tracks_section`` is
-    # DEFERRED on purpose (it pulls the heaviest service chain, +27 modules
-    # measured), so annotating at module scope would undo a measured decision.
-    # ``GoalProgress`` is the package's PUBLIC re-export as of plan step X-w6
-    # (ruling R-CN), not a private module name, so this is the facade the
-    # W9910 package-privacy checker asks for -- the type hint the coding
-    # standard asks for, at no import cost.
-    from app.services.savings_dashboard_service import GoalProgress
+from app.services.savings_dashboard_service import GoalProgress
 
 
 # ── Tracks producer (savings goals + debt position) ────────────────
@@ -81,11 +70,6 @@ def compute_tracks_section(balance_ctx: BalanceContext) -> dict:
         A dict with keys ``goals`` (a list, possibly empty) and ``debt``
         (a ``savings_dashboard_service.DebtSummary`` or ``None``).
     """
-    # Pylint: ``import-outside-toplevel`` -- Deferred: savings_dashboard_service
-    # pulls the heaviest service import chain (+27 modules, measured); loaded only
-    # when this path runs, not on every ``dashboard_service`` import.
-    from app.services import savings_dashboard_service  # pylint: disable=import-outside-toplevel
-
     # ONE read pass for both producers: each loan is resolved once for the
     # whole section rather than once per producer (they used to start
     # independent passes, so a two-loan user paid for four resolutions here).

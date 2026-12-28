@@ -31,19 +31,10 @@ has_revolving_credit, icon_class, max_term_months)
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from sqlalchemy.orm import Session
 
+from app.models import ref as ref_models
 from app.utils.dates import MONTHS_PER_YEAR
-
-if TYPE_CHECKING:
-    # Typing-only imports: keep this module side-effect free at import
-    # time (see the deferred ``app.models.ref`` import inside
-    # ``seed_reference_data``).  ``from __future__ import annotations``
-    # makes every annotation a lazy string, so neither the SQLAlchemy
-    # ORM nor the model layer is imported when ``app.ref_seeds`` loads.
-    from types import ModuleType
-
-    from sqlalchemy.orm import Session
 
 # fmt: off
 # Pylint: ``line-too-long`` -- columnar alignment is intentional for
@@ -370,33 +361,19 @@ def seed_reference_data(session: Session, *, verbose: bool = False) -> None:
     Returns:
         None.
     """
-    # Pylint: ``import-outside-toplevel`` -- deferred import:
-    # ``app.models.ref`` imports ``app.extensions`` which constructs the
-    # SQLAlchemy() singleton -- importing at module load would force
-    # ``app`` initialisation as a side-effect of ``import
-    # app.ref_seeds``, which the test bootstrap (which needs to set
-    # environment variables before app import) cannot tolerate.  The
-    # deferred import keeps this module side-effect free at import time.
-    # ``ref_models`` is threaded into the per-step helpers so they
-    # inherit the same deferral (no module-level import).
-    # pylint: disable=import-outside-toplevel
-    from app.models import ref as ref_models
-
-    _seed_account_type_categories(session, ref_models, verbose=verbose)
+    _seed_account_type_categories(session, verbose=verbose)
     # Flush so the category PKs are visible to the AccountType FK in
     # step 2.  Without this, those INSERTs would either fail with NOT
     # NULL on ``category_id`` or pick up stale IDs from a prior session.
     session.flush()
-    _seed_account_types(session, ref_models, verbose=verbose)
-    _seed_other_ref_tables(session, ref_models, verbose=verbose)
+    _seed_account_types(session, verbose=verbose)
+    _seed_other_ref_tables(session, verbose=verbose)
     # The pairs name a type and an answer by key, so both must be in.
     session.flush()
-    _seed_leftover_pairs(session, ref_models, verbose=verbose)
+    _seed_leftover_pairs(session, verbose=verbose)
 
 
-def _seed_account_type_categories(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_account_type_categories(session: Session, *, verbose: bool = False) -> None:
     """Insert the 4 fixed ``AccountTypeCategory`` rows (idempotent).
 
     Asset / Liability / Retirement / Investment.  Existing rows are
@@ -406,8 +383,6 @@ def _seed_account_type_categories(
 
     Args:
         session: SQLAlchemy session bound to the target database.
-        ref_models: The ``app.models.ref`` module (passed in to keep
-            the deferred-import discipline of the public entry point).
         verbose: When True, prints one line per inserted row.
     """
     for cat_name in _ACCT_TYPE_CATEGORY_SEEDS:
@@ -422,9 +397,7 @@ def _seed_account_type_categories(
                 print(f"  + account_type_categories: {cat_name}")
 
 
-def _seed_account_types(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_account_types(session: Session, *, verbose: bool = False) -> None:
     """Upsert the 19 ``AccountType`` rows from ``ACCT_TYPE_SEEDS``.
 
     Missing rows are INSERTed; existing rows have their metadata
@@ -456,7 +429,6 @@ def _seed_account_types(
 
     Args:
         session: SQLAlchemy session bound to the target database.
-        ref_models: The ``app.models.ref`` module.
         verbose: When True, prints one line per inserted row.
     """
     cat_lookup = {
@@ -483,9 +455,7 @@ def _seed_account_types(
                 setattr(existing, column, value)
 
 
-def _seed_other_ref_tables(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_other_ref_tables(session: Session, *, verbose: bool = False) -> None:
     """Insert any missing rows in the non-AccountType ref tables.
 
     Driven by ``_REF_TABLE_SEEDS``.  Existing rows are left untouched, so
@@ -507,7 +477,6 @@ def _seed_other_ref_tables(
 
     Args:
         session: SQLAlchemy session bound to the target database.
-        ref_models: The ``app.models.ref`` module.
         verbose: When True, prints one line per inserted row.
     """
     for model_attr_name, entries in _REF_TABLE_SEEDS:
@@ -528,9 +497,7 @@ def _seed_other_ref_tables(
                         print(f"  + {model.__tablename__}: {entry}")
 
 
-def _seed_leftover_pairs(
-    session: Session, ref_models: ModuleType, *, verbose: bool = False
-) -> None:
+def _seed_leftover_pairs(session: Session, *, verbose: bool = False) -> None:
     """Insert the missing rows of ``ref.leftover_answers_by_type`` (step#6530).
 
     An expense may have every answer for money left over, and any other type
@@ -540,7 +507,6 @@ def _seed_leftover_pairs(
     Args:
         session: SQLAlchemy session bound to the target database, its
             transaction types and answers flushed.
-        ref_models: The ``app.models.ref`` module.
         verbose: When True, prints one line per inserted row.
     """
     pair = ref_models.LeftoverAnswerByType

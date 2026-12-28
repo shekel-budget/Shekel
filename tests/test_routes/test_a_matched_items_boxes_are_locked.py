@@ -23,8 +23,20 @@ import pytest
 
 from app.extensions import db
 from app.routes.accounts import statement_reconcile
+from app.services.balance_at import BalanceContext
+from app.services.bank_line_days import day_made
+from app.services.statement_match import (
+    AddPass,
+    MintedEnvelopes,
+    PurchaseCreation,
+    ReviewedLine,
+    ReviewScope,
+    create_purchase_from_line,
+)
 from tests._cards import add_card, add_savings
 from tests._events import events_of, matched, paid
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_cc5_4a3_captions import (
     _day,
@@ -42,16 +54,6 @@ from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _matched_kroger,
     _purchase,
     _x,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-    filed_acts,
 )
 
 
@@ -312,6 +314,36 @@ class TestAnEnvelopesDelete:
             assert _deletes(_popover(auth_client, envelope.id))
 
 
+def _two_lines_filed(seed_user, *, by_rule):
+    """Two of the bank's lines recorded as Groceries purchases, the older match first.
+
+    Args:
+        seed_user: The seeded user bundle.
+        by_rule: Whether a rule of his did it as the file came in, rather than his press.
+    """
+    envelope, statement = _groceries(seed_user), an_import(seed_user)
+    lines = [
+        a_bank_line(seed_user, statement, amount=amount, posted_on=_day(seed_user))
+        for amount in ("-10.00", "-20.00")
+    ]
+    db.session.commit()
+    adds = AddPass.after_the_matches(
+        ReviewScope.build(
+            BalanceContext.build(seed_user["user"].id), seed_user["account"].id,
+        ),
+        filed_at_import=by_rule,
+    )
+    purchases = [
+        create_purchase_from_line(PurchaseCreation(
+            line_id=line.id, transaction_id=envelope.id,
+            reviewed_line=ReviewedLine(line_id=line.id, happened_on=day_made(line)),
+        ), adds, MintedEnvelopes.none_yet())
+        for line in lines
+    ]
+    db.session.commit()
+    return purchases
+
+
 @pytest.mark.parametrize("by_rule", [False, True], ids=["accepted by him", "filed at import"])
 def test_undo_the_match_opens_the_reconcile_page_at_that_match(
     app, auth_client, seed_user, monkeypatch, by_rule,
@@ -319,7 +351,7 @@ def test_undo_the_match_opens_the_reconcile_page_at_that_match(
     """On its own tab, past the newest that tab lists by itself, and one card answers to it."""
     monkeypatch.setattr(statement_reconcile, "REGISTER_LIMIT", 1)
     with app.app_context():
-        older, _newer = filed_acts(seed_user, 2, by_rule=by_rule)
+        older, _newer = _two_lines_filed(seed_user, by_rule=by_rule)
 
         ways = _ways_to_undo(_list(auth_client, older.transaction_id, editing=older.entry_id))
 

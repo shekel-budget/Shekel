@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 from app.utils.dates import DISPLAY_TIMEZONE
-from tools.ci import arcs, scratch
+from tools.ci import repo_root, scratch
 from tools.ci.test_build_image_action import USES as BUILD_IMAGE
 from tools.ci.test_ci_workflow import (
     CHECKOUT, CHECKOUT_STEP, INSTALL_STEP, _jobs, _run_step, _steps, _workflows)
@@ -207,7 +207,7 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
             "sync", "--project", "/src", "--locked", "--check", "--no-install-project",
             "--no-default-groups", "--group", "server",
         ]
-        project = tomllib.loads((arcs.REPO / "pyproject.toml").read_text(encoding="utf-8"))
+        project = tomllib.loads((repo_root.REPO / "pyproject.toml").read_text(encoding="utf-8"))
         assert "server" in project["dependency-groups"]
         assert _run_step(run, {**step_env, "DOCKER_STATUS": "1"}).returncode != 0
 
@@ -299,12 +299,12 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         run = _steps("image")[self.CLOCK]["run"]
         for zone, expected in ((DISPLAY_TIMEZONE.key, 0), ("UTC", 1), ("America/Chicago", 1),
                                ("EST", 1), ("Etc/GMT+4", 1), ("America/Nowhere", 1)):
-            result = _run_step(run, {**env, "TZ": zone}, cwd=arcs.REPO)
+            result = _run_step(run, {**env, "TZ": zone}, cwd=repo_root.REPO)
             assert result.returncode == expected, (zone, result.stdout, result.stderr)
             assert self._called(tmp_path)[:8] == [
                 "run", "--rm", "--network", "none", "--entrypoint", "python", self.IMAGE,
                 "-c"], zone
-        passed = _run_step(run, {**env, "TZ": DISPLAY_TIMEZONE.key}, cwd=arcs.REPO)
+        passed = _run_step(run, {**env, "TZ": DISPLAY_TIMEZONE.key}, cwd=repo_root.REPO)
         said = re.findall(rf"^(\w+): the process clock at UTC([+-][\d.]+), "
                           rf"{re.escape(DISPLAY_TIMEZONE.key)} at UTC\2$",
                           passed.stdout, re.MULTILINE)

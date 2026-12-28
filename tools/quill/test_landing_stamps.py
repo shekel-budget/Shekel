@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 import yaml
 
-from tools.ci.arcs import REPO
+from tools.ci.repo_root import REPO
 from tools.ci.scratch import commit_files, run
 from tools.quill import _stamps, commit_hook
 from tools.quill._names import marker, task_file

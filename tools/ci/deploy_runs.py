@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.ci.gitcmd import GitError, git
 from tools.ci.sign_in import SeededOwner, SignInFailed
 
@@ -61,7 +61,7 @@ _DATABASE_VOLUME = "shekel-prod-pgdata"
 #: The newest release, by the address the README installs from: a block names its own image here.
 RELEASED = "ghcr.io/shekel-budget/shekel:latest"
 
-_STAND_INS = arcs.REPO / "tools" / "ci" / "deploy_stand_ins.sh"
+_STAND_INS = repo_root.REPO / "tools" / "ci" / "deploy_stand_ins.sh"
 
 #: The service production's timer starts each night, from the checkout, and the line of it that
 #: holds the command it runs in the stack's folder.
@@ -578,8 +578,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=80,
                         help="the host port the bundled Nginx takes (default: 80)")
     args = parser.parse_args(argv)
-    under_test = _at(arcs.REPO, args.image, git(arcs.REPO, "rev-parse", "HEAD").strip())
-    released = _at(arcs.REPO, args.released, args.released_revision)
+    under_test = _at(repo_root.REPO, args.image, git(repo_root.REPO, "rev-parse", "HEAD").strip())
+    released = _at(repo_root.REPO, args.released, args.released_revision)
     run = "the daemon"
     try:
         with tempfile.TemporaryDirectory(prefix="shekel-deploys-") as made:
@@ -587,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
             for stack in ((from_scratch,), (upgrade, restore)):
                 install = Install(work / stack[0].__name__, args.port,
                                   SeededOwner("owner@example.com", secrets.token_hex(16)),
-                                  arcs.REPO, under_test, released)
+                                  repo_root.REPO, under_test, released)
                 with _own_stack(work):
                     for step in stack:
                         run = step.__name__

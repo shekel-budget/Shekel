@@ -6,7 +6,7 @@ S3b deleted the gate, every case and its assertions unchanged.
 """
 from __future__ import annotations
 
-from tools.ci import arcs, archive
+from tools.ci import archive, repo_root
 
 
 class TestAnArchivedDocumentSaysSoOnItsFirstLine:
@@ -37,7 +37,7 @@ class TestAnArchivedDocumentSaysSoOnItsFirstLine:
         directory walk rooted at the balance arc's archive would miss, and the
         document that started this rule was reachable from none of them.
         """
-        parents = {str(p.relative_to(arcs.REPO).parent)
+        parents = {str(p.relative_to(repo_root.REPO).parent)
                    for p in archive.archived_docs()}
         for tree in ("docs/audits/balance_architecture/archive",
                      "docs/historical",
@@ -53,7 +53,7 @@ class TestAnArchivedDocumentSaysSoOnItsFirstLine:
         (fake / "implementation_plan_something.md").write_text(
             "# Implementation Plan: Something\n\nThis is the plan of record.\n",
         )
-        monkeypatch.setattr(arcs, "REPO", tmp_path)
+        monkeypatch.setattr(repo_root, "REPO", tmp_path)
         problems = archive.archive_banner_violations()
         assert len(problems) == 1, problems
         assert "implementation_plan_something.md" in problems[0]
@@ -65,5 +65,5 @@ class TestAnArchivedDocumentSaysSoOnItsFirstLine:
         live = tmp_path / "docs" / "plans"
         live.mkdir(parents=True)
         (live / "implementation_plan_something.md").write_text("# Live\n")
-        monkeypatch.setattr(arcs, "REPO", tmp_path)
+        monkeypatch.setattr(repo_root, "REPO", tmp_path)
         assert not archive.archive_banner_violations()

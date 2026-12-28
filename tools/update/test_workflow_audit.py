@@ -23,7 +23,7 @@ from functools import partial
 import pytest
 
 from tools.ci import scratch
-from tools.ci.arcs import REPO
+from tools.ci.repo_root import REPO
 from tools.update import workflow_audit
 from tools.update.stand_in_plan import quill_alert
 from tools.update.teller import WORKFLOW_AUDIT, Untaken

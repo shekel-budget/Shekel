@@ -53,9 +53,9 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, GitError, git, tracking
 from tools.ci.gitcmd import run as git_run
+from tools.ci.repo_root import REPO
 from tools.update import host_teller, judge
 from tools.update.app import INTO
 from tools.update.gitea import NOT_FOUND, Gitea, GiteaError, opened

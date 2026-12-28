@@ -189,9 +189,9 @@ repos:
         language: system
         stages: [prepare-commit-msg, commit-msg]
         always_run: true
-      # tools/ci: the verdict ci.yml runs, the archive banner, and the arc list
-      # quill imports (step X-cx's L4).  The same 10.00/10 floor and the same
-      # tests ci.yml step 4b runs.
+      # tools/ci: the verdict ci.yml runs, the archive banner, and the
+      # repository's root every tool reads (step X-cx's L4).  The same
+      # 10.00/10 floor and the same tests ci.yml step 4b runs.
       - id: pylint-ci
         name: pylint tools/ci (10.00/10 floor)
         entry: pylint

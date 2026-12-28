@@ -76,8 +76,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
+from tools.ci.repo_root import REPO
 from tools.quill import door
 from tools.update import host_teller, scan
 from tools.update.scan_seen import DEB

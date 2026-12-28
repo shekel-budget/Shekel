@@ -59,8 +59,8 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError
+from tools.ci.repo_root import REPO
 from tools.quill.door import Moved, NotVersions, described, fetch, versions_waiting
 from tools.update.app import ACTIONS, DEVELOPER, REPOSITORY_VARIABLE, unset
 

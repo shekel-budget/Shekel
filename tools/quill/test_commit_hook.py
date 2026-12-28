@@ -15,8 +15,8 @@ import sys
 import pytest
 import yaml
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import run as _git_run
+from tools.ci.repo_root import REPO
 from tools.ci.scratch import commit_files
 from tools.ci.scratch import run as _run
 from tools.quill import _git, _names, commit_hook

@@ -22,7 +22,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from tools.ci import arcs, gitcmd
+from tools.ci import gitcmd, repo_root
 from tools.rehearsal import bench
 from tools.rehearsal.bench import Bench, BenchError
 
@@ -117,14 +117,14 @@ _DIGEST = "@sha256:" + "a" * 64
 def _planted(compose: str | None, onto: str = "") -> str:
     """A commit, on no branch, whose tree is ``onto``'s (HEAD's when given, else empty) with
     its ``docker-compose.yml`` holding ``compose``, or holding none when None."""
-    listed = gitcmd.git(arcs.REPO, "ls-tree", onto) if onto else ""
+    listed = gitcmd.git(repo_root.REPO, "ls-tree", onto) if onto else ""
     entries = [line for line in listed.splitlines()
                if not line.endswith("\tdocker-compose.yml")]
     if compose is not None:
-        blob = gitcmd.git(arcs.REPO, "hash-object", "-w", "--stdin", stdin=compose).strip()
+        blob = gitcmd.git(repo_root.REPO, "hash-object", "-w", "--stdin", stdin=compose).strip()
         entries.append(f"100644 blob {blob}\tdocker-compose.yml")
-    tree = gitcmd.git(arcs.REPO, "mktree", stdin="".join(f"{entry}\n" for entry in entries))
-    return gitcmd.git(arcs.REPO, "-c", "user.name=rehearsal bench case",
+    tree = gitcmd.git(repo_root.REPO, "mktree", stdin="".join(f"{entry}\n" for entry in entries))
+    return gitcmd.git(repo_root.REPO, "-c", "user.name=rehearsal bench case",
                       "-c", "user.email=rehearsal@invalid", "commit-tree", "--no-gpg-sign",
                       "-p", "HEAD", "-m", "a planted pin", tree.strip()).strip()
 
@@ -252,7 +252,7 @@ def test_the_bench_builds_its_image_under_this_tree_s_pinned_locale(monkeypatch)
     def builder(argv: list[str], env: dict[str, str] | None = None, *,
                 cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """Answer as ``build_test_db_image.py --json`` does, recording its environment."""
-        assert (argv[1:], cwd) == (["-m", "scripts.build_test_db_image", "--json"], arcs.REPO)
+        assert (argv[1:], cwd) == (["-m", "scripts.build_test_db_image", "--json"], repo_root.REPO)
         assert env is not None
         seen.update(env)
         return subprocess.CompletedProcess(argv, 0, '{"tag": "shekel-test-db:k"}\n', "")
@@ -268,7 +268,7 @@ def _side(root: Path) -> Path:
     ``uv export --frozen`` reads with no network."""
     root.mkdir(parents=True, exist_ok=True)
     for name in ("pyproject.toml", "uv.lock"):
-        shutil.copyfile(arcs.REPO / name, root / name)
+        shutil.copyfile(repo_root.REPO / name, root / name)
     return root
 
 
@@ -408,7 +408,7 @@ def _left_nothing(made: Bench) -> None:
     """Nothing the bench made is left: no container, socket directory, worktree or listing."""
     assert _containers() == ""
     assert made.cluster is not None and not made.cluster.socket_dir.exists()
-    listed = gitcmd.git(arcs.REPO, "worktree", "list", "--porcelain")
+    listed = gitcmd.git(repo_root.REPO, "worktree", "list", "--porcelain")
     for state in made.made.values():
         assert not state.worktree.parent.exists(), state.worktree.parent
         assert f"worktree {state.worktree}\n" not in listed
@@ -418,7 +418,7 @@ def _commit_of_head_s_tree() -> str:
     """A second commit the bench can build, which every checkout holds whatever its depth: a
     commit of HEAD's own tree, HEAD its parent, on no branch.  Not ``HEAD~1``: a revision
     before the lock is refused, and so is ``dev``'s tip in the pull request that brings it."""
-    return gitcmd.git(arcs.REPO, "-c", "user.name=rehearsal bench case",
+    return gitcmd.git(repo_root.REPO, "-c", "user.name=rehearsal bench case",
                       "-c", "user.email=rehearsal@invalid", "commit-tree", "--no-gpg-sign",
                       "-p", "HEAD", "-m", "the bench case's cut", "HEAD^{tree}").strip()
 
@@ -428,7 +428,7 @@ def test_a_bench_restores_the_dump_clones_it_per_state_and_leaves_nothing(dump):
     """Each state's clone holds the dump's rows and its worktree the state's commit; the two
     states' pins are one, so they share one venv; after it, nothing is left, and every part
     was timed."""
-    head = gitcmd.git(arcs.REPO, "rev-parse", "HEAD").strip()
+    head = gitcmd.git(repo_root.REPO, "rev-parse", "HEAD").strip()
     cut = _commit_of_head_s_tree()
     made = Bench(dump, {"base": head, "cut": cut})
     with made:
@@ -500,7 +500,7 @@ def test_a_dump_one_major_behind_is_restored_when_the_states_span_the_move(dump,
     dump read as the major before the cluster's, base at HEAD's tree with its postgres pin a
     major back, and the cut at HEAD.  The dump is restored and both states are made from it."""
     _one_major_behind(monkeypatch)
-    compose = gitcmd.git(arcs.REPO, "show", "HEAD:docker-compose.yml")
+    compose = gitcmd.git(repo_root.REPO, "show", "HEAD:docker-compose.yml")
     behind = re.sub(r"^( *image: *postgres:)(\d+)",
                     lambda found: f"{found[1]}{int(found[2]) - 1}", compose, flags=re.M)
     assert behind != compose
@@ -557,7 +557,7 @@ def test_a_worktree_the_teardown_could_not_remove_is_named(dump, monkeypatch):
     worktree = made.made["cut"].worktree
     assert f"git still lists worktree {worktree}" in str(refused.value)
     assert f"{worktree.parent} survived teardown" in str(refused.value)
-    gitcmd.git(arcs.REPO, "worktree", "remove", "--force", str(worktree))
+    gitcmd.git(repo_root.REPO, "worktree", "remove", "--force", str(worktree))
     bench.shutil.rmtree(worktree.parent)
     _left_nothing(made)
 

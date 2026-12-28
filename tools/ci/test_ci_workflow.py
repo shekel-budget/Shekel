@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from tools.ci import arcs, ci_verdict
+from tools.ci import ci_verdict, repo_root
 from tools.quill import landing
 from tools.update import workflow_audit
 
@@ -142,7 +142,7 @@ INSTALLER_COMMAND = re.compile(
 
 def _jobs() -> dict[str, dict]:
     """Read the jobs out of the live workflow file."""
-    text = (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    text = (repo_root.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     return yaml.safe_load(text)["jobs"]
 
 
@@ -170,7 +170,7 @@ def _run_step(run: str, env: dict[str, str], cwd: Path | None = None,
 
 def _workflows() -> dict[str, dict]:
     """Every workflow file, read, by its file name."""
-    folder = arcs.REPO / ".github/workflows"
+    folder = repo_root.REPO / ".github/workflows"
     return {path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
             for path in sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])}
 
@@ -181,7 +181,7 @@ def _every_step() -> list[tuple[tuple[str, str | int], dict]]:
     place in it."""
     found = [((name, job_name), step) for name, workflow in _workflows().items()
              for job_name, job in workflow["jobs"].items() for step in job.get("steps", [])]
-    for path in sorted((arcs.REPO / ".github/actions").glob("*/action.y*ml")):
+    for path in sorted((repo_root.REPO / ".github/actions").glob("*/action.y*ml")):
         steps = yaml.safe_load(path.read_text(encoding="utf-8"))["runs"].get("steps", [])
         found += [((path.parent.name, at), step) for at, step in enumerate(steps)]
     return found
@@ -199,7 +199,7 @@ def _path_writers() -> set[str]:
     """The actions of this repository's whose steps write the job's PATH (``GITHUB_PATH``),
     each by the folder it is called by."""
     return {f".github/actions/{path.parent.name}"
-            for path in (arcs.REPO / ".github/actions").glob("*/action.y*ml")
+            for path in (repo_root.REPO / ".github/actions").glob("*/action.y*ml")
             if "GITHUB_PATH" in path.read_text(encoding="utf-8")}
 
 
@@ -355,7 +355,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         ``forge/scheduled-checks``, step#4378), holds the same floor in the same step: one
         added and not named there would be linted and tested nowhere."""
         run = _steps("tools")[TOOLS_STEP]["run"]
-        folders = {path.parent.name for path in (arcs.REPO / "forge").glob("*/*.py")}
+        folders = {path.parent.name for path in (repo_root.REPO / "forge").glob("*/*.py")}
         assert "ci-inputs" in folders
         for folder in folders:
             assert f"pylint forge/{folder}/*.py --fail-under=10 --fail-on=E,F" in run, folder
@@ -382,7 +382,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         task#6281), holds the same floor in the same step: one added and not named there would be
         linted and tested nowhere."""
         run = _steps("tools")[TOOLS_STEP]["run"]
-        folders = {path.parent.name for path in (arcs.REPO / "packages").glob("*/*.py")}
+        folders = {path.parent.name for path in (repo_root.REPO / "packages").glob("*/*.py")}
         assert {"homelab-shekel", "homelab-forge"} <= folders
         for folder in folders:
             assert f"pylint packages/{folder}/*.py --fail-under=10 --fail-on=E,F" in run, folder
@@ -433,7 +433,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert _steps("tax-law")[TAX_LAW_STEP]["run"].strip() == (
             "python -m scripts.check_tax_law refuse"
         )
-        text = (arcs.REPO / ".github/workflows/tax-law.yml").read_text(encoding="utf-8")
+        text = (repo_root.REPO / ".github/workflows/tax-law.yml").read_text(encoding="utf-8")
         watch = yaml.safe_load(text)
         # PyYAML reads the bare key ``on`` as the boolean True (YAML 1.1).
         assert "schedule" in watch[True]
@@ -457,7 +457,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         only after a failure and can publish nothing (ruling#3724): it holds
         neither ``packages`` nor ``id-token``.
         """
-        text = (arcs.REPO / ".github/workflows/docker-publish.yml").read_text(
+        text = (repo_root.REPO / ".github/workflows/docker-publish.yml").read_text(
             encoding="utf-8",
         )
         jobs = yaml.safe_load(text)["jobs"]
@@ -500,7 +500,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
     @staticmethod
     def _publish_jobs() -> dict[str, dict]:
         """Read the jobs out of the live release-image workflow."""
-        text = (arcs.REPO / ".github/workflows/docker-publish.yml").read_text(
+        text = (repo_root.REPO / ".github/workflows/docker-publish.yml").read_text(
             encoding="utf-8",
         )
         return yaml.safe_load(text)["jobs"]
@@ -590,7 +590,7 @@ class TestTheEventIsReadWhereItIsUsed:
         """``merge_group`` beside ``pull_request``, neither filtered; ``push`` still only to
         ``main``.  A branch filter on ``pull_request`` (``branches: [main]``) would stop the
         landing check on every pull request into ``dev`` (the L9d delta review's LOW-5)."""
-        text = (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        text = (repo_root.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         # PyYAML reads the bare key ``on`` as the boolean True (YAML 1.1), and a bare
         # trigger, one with no filter, as None.
         triggers = yaml.safe_load(text)[True]
@@ -615,8 +615,8 @@ class TestTheEventIsReadWhereItIsUsed:
         behind the last, and GitHub keeps one run waiting, so a third would cancel the one
         waiting; one shared by queue groups would cancel a group the queue is judging.  The
         two keys' prefixes differ, so pull request 19 and run 19 never meet."""
-        concurrency = yaml.safe_load(
-            (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["concurrency"]
+        text = (repo_root.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        concurrency = yaml.safe_load(text)["concurrency"]
         assert concurrency == {
             "group": "ci-${{ github.event_name == 'pull_request'"
                      " && format('pull-{0}', github.event.pull_request.number)"
@@ -717,7 +717,7 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
         assert _steps("landing")[INSTALL_STEP] == {
             "name": INSTALL_STEP, "uses": INSTALL_LOCK, "with": {"install": "landing"},
         }
-        project = tomllib.loads((arcs.REPO / "pyproject.toml").read_text(encoding="utf-8"))
+        project = tomllib.loads((repo_root.REPO / "pyproject.toml").read_text(encoding="utf-8"))
         group = project["dependency-groups"]["landing"]
         assert group == ["requests"]
         runtime = {re.match(r"[\w.-]+", entry)[0] for entry in project["project"]["dependencies"]}
@@ -766,7 +766,7 @@ def test_the_polyglot_job_runs_each_shell_hook_over_every_file():
     assert steps["shellcheck (shell)"]["run"] == "pre-commit run shellcheck --all-files"
     assert steps["shfmt (shell format check)"]["run"] == "pre-commit run shfmt --all-files"
     config = yaml.safe_load(
-        (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        (repo_root.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     assert not {"files", "exclude"} & set(config)
     hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
     for name in ("shellcheck", "shfmt"):
@@ -785,13 +785,13 @@ def test_ci_runs_the_offline_workflow_audit_and_hands_it_no_token():
     of the three zizmor reads a token from, so no token reaches it; and the hook runs the lock's
     zizmor, the one the daily audit runs, offline over the whole ``.github/`` tree."""
     workflow = yaml.safe_load(
-        (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        (repo_root.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     assert "env" not in workflow["jobs"]["polyglot-lint"]
     assert not {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_GITHUB_TOKEN"} & set(workflow["env"])
     assert _steps("polyglot-lint")["zizmor (workflow security)"] == {
         "name": "zizmor (workflow security)", "run": "pre-commit run zizmor --all-files"}
     config = yaml.safe_load(
-        (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        (repo_root.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
     assert hooks["zizmor"]["entry"] == f"{workflow_audit.ZIZMOR} --offline .github/"
     assert hooks["zizmor"]["pass_filenames"] is False

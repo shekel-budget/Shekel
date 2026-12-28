@@ -222,10 +222,10 @@ from pathlib import Path
 import requests
 
 from tools.ci import plan_door
-from tools.ci.arcs import REPO
 from tools.ci.environment import NotSet, variable
 from tools.ci.gitcmd import DEV, FULL_ID, MAIN, GitError, git, is_ancestor, tracking
 from tools.ci.plan_door import DoorError
+from tools.ci.repo_root import REPO
 from tools.quill import _ci_door, _doing, _git, _names, _production, _stamps, _unrecorded
 from tools.quill._ci_door import Merge
 from tools.quill._exits import described

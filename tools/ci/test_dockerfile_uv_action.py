@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.ci.test_ci_workflow import _every_step, _run_step
 
 #: The action's directory, and the ``$/`` form GitHub loads it by from the running commit
@@ -27,7 +27,7 @@ from tools.ci.test_ci_workflow import _every_step, _run_step
 DIRECTORY = ".github/actions/dockerfile-uv"
 USES = f"$/{DIRECTORY}"
 #: The file that defines the action.
-ACTION_FILE = arcs.REPO / DIRECTORY / "action.yml"
+ACTION_FILE = repo_root.REPO / DIRECTORY / "action.yml"
 #: The recipe the action's step runs, from the checkout's root.
 SCRIPT = "scripts/dockerfile_uv.sh"
 
@@ -95,7 +95,7 @@ class TestTheDockerfilesUvIsOneRecipe:
         for folder in (work, bindir, temp):
             folder.mkdir(parents=True)
         (work / SCRIPT).parent.mkdir()
-        shutil.copy2(arcs.REPO / SCRIPT, work / SCRIPT)
+        shutil.copy2(repo_root.REPO / SCRIPT, work / SCRIPT)
         (bindir / "docker").write_text(self.DOCKER, encoding="utf-8")
         (bindir / "docker").chmod(0o755)
         log, output = tmp_path / "docker.log", tmp_path / "github_output"
@@ -113,7 +113,7 @@ class TestTheDockerfilesUvIsOneRecipe:
         its files to the runner's temp directory; the step prints the exported uv's version
         and hands on its path.  The Dockerfile holds that stage, and its builder copies uv
         from it, so the binary is the one the image's build runs."""
-        lines = (arcs.REPO / "Dockerfile").read_text(encoding="utf-8").splitlines()
+        lines = (repo_root.REPO / "Dockerfile").read_text(encoding="utf-8").splitlines()
         assert [line for line in lines if re.fullmatch(r"FROM \S+ AS uv", line)]
         assert "COPY --from=uv /uv /usr/local/bin/uv" in lines
         result, calls, output = self._export(tmp_path)
@@ -141,8 +141,9 @@ class TestTheDockerfilesUvIsOneRecipe:
         log = tmp_path / "docker.log"
         for arguments in ([], [""], ["relative/uv"]):
             result = subprocess.run(
-                [arcs.REPO / SCRIPT, *arguments], cwd=tmp_path, capture_output=True, text=True,
-                env={"PATH": f"{tmp_path}:/usr/bin:/bin", "LOG": str(log)}, check=False)
+                [repo_root.REPO / SCRIPT, *arguments], cwd=tmp_path, capture_output=True,
+                text=True, env={"PATH": f"{tmp_path}:/usr/bin:/bin", "LOG": str(log)},
+                check=False)
             assert result.returncode == 2, result.stderr
             assert "usage: " in result.stderr and "an absolute path" in result.stderr
         assert not log.exists()

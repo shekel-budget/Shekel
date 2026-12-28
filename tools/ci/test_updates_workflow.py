@@ -9,7 +9,7 @@ import re
 
 import yaml
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, ALERT
 from tools.ci.test_ci_workflow import _is_a_limit, _workflows
 from tools.update.app import SLUG_VARIABLE
@@ -48,7 +48,7 @@ def secrets_named(thing: object) -> set[str]:
 def _runs_no_outside_action(uses: str) -> bool:
     """Whether the action of this repository's that ``uses`` names is composite and runs no
     action of another repository, in its own steps or in its own actions': so no post step."""
-    folder = arcs.REPO / uses.removeprefix("$/").removeprefix("./")
+    folder = repo_root.REPO / uses.removeprefix("$/").removeprefix("./")
     runs = yaml.safe_load(next(folder.glob("action.y*ml")).read_text(encoding="utf-8"))["runs"]
     return runs["using"] == "composite" and all(
         step["uses"].startswith(LOCAL_ACTION) and _runs_no_outside_action(step["uses"])

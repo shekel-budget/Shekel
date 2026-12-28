@@ -15,7 +15,7 @@ import pytest
 import requests
 import yaml
 
-from tools.ci.arcs import REPO
+from tools.ci.repo_root import REPO
 from tools.ci.scratch import commit, commit_files, elsewhere, land, repository, run, with_origin
 from tools.quill.stand_in_session import answered, session_of
 from tools.update import gitea_queue, host_teller

@@ -18,7 +18,7 @@ cannot get around it.
 Moved here from the plan gate (``tools/plan_gate/_archive.py``) when step X-cx's
 S3b deleted the gate: it never graded a registry, its subject is every markdown
 file under an archived directory, its only shared input is the repository root
-(:data:`tools.ci.arcs.REPO`), and the banner rule's one statement is this
+(:data:`tools.ci.repo_root.REPO`), and the banner rule's one statement is this
 module: CLAUDE.md says only that an archived document governs nothing.
 ``test_archive.py`` grades it, and pre-commit runs that test whenever an
 archived document is edited.
@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
-from tools.ci import arcs
+from tools.ci import repo_root
 
 #: Directory names whose contents are a historical record and govern nothing.
 #: Three separate trees hold them -- ``docs/audits/**/archive``,
@@ -44,8 +44,8 @@ ARCHIVE_BANNER = "> **ARCHIVED."
 
 def archived_docs() -> Iterator[Path]:
     """Every markdown file under an ``archive/`` or ``historical/`` directory."""
-    for path in sorted((arcs.REPO / "docs").rglob("*.md")):
-        if ARCHIVED_DIRS & set(path.relative_to(arcs.REPO).parts):
+    for path in sorted((repo_root.REPO / "docs").rglob("*.md")):
+        if ARCHIVED_DIRS & set(path.relative_to(repo_root.REPO).parts):
             yield path
 
 
@@ -60,7 +60,7 @@ def archive_banner_violations() -> list[str]:
         first = path.read_text().lstrip().splitlines()[:1]
         if not first or not first[0].startswith(ARCHIVE_BANNER):
             problems.append(
-                f"{path.relative_to(arcs.REPO)} is archived and its first "
+                f"{path.relative_to(repo_root.REPO)} is archived and its first "
                 f"line does not say so.  It must open with {ARCHIVE_BANNER!r} "
                 f"... so a reader who arrives by grep is told before they read "
                 f"a word of it",

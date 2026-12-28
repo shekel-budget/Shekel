@@ -651,6 +651,39 @@
 }
 
 /* =============================================
+   A PURCHASE ON A PHONE (grid/_transaction_entries.html, ruling#7416)
+   The whole purchase opens it: its pencil's press area is stretched over
+   the row, and a link in the row stands above that.  By width and not by
+   host, since the list in the bottom sheet and in a computer's popup is
+   one answer.
+   ============================================= */
+@media (max-width: 767.98px) {
+  .purchase {
+    position: relative;
+  }
+
+  .purchase-opens::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .purchase:has(.purchase-opens:active) {
+    background-color: rgba(var(--shekel-accent-rgb), 0.10);
+  }
+
+  .purchase a {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Another purchase's form is open: hidden, so the marks beside it stay put. */
+  .purchase-waits {
+    visibility: hidden;
+  }
+}
+
+/* =============================================
    A BOX THE BANK FILLS (a matched item's amount and day)
    Drawn where the open box would be and turned off (ruling#7314), on the
    paid panels and a purchase's edit form.  A box turned off looks like an

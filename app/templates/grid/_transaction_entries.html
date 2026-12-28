@@ -65,6 +65,27 @@
     line it would free.  The doors re-ask it of the request
     (``routes.entries._entry_shown``) -- this decides what is drawn, never
     what is allowed. -#}
+{#- The open purchase's form, drawn for a purchase the list still holds: one deleted
+    since the pencil was drawn opens nothing. -#}
+{% set form_open = editing_id in purchase_list.lines | map(attribute="id") | list %}
+{#- The press that deletes *line*, its words or icon the caller's: the X of a computer's
+    row, or the Delete in what a phone's row opens (ruling#7416).
+
+    **It says what it frees first, and sends it back** (plan step
+    credit_card:CC-5-4a-5).  The owner's confirmation names the bank lines deleting
+    this purchase leaves unexplained -- its own -- in ruling R-CC80's words, and the
+    press posts them back for the removal act to compare (R-CC127). -#}
+{% macro delete_press(line, look, label=none) %}
+<button type="button" class="btn {{ look }}"
+        hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
+        hx-target="#{{ entry_list_host_id }}"
+        hx-swap="outerHTML"
+        {%- if owner_viewing %}
+        hx-vals='{"shown_lines": "{{ shown_line_ids(line.removal) }}"}'
+        {%- endif %}
+        hx-confirm="{% if owner_viewing and line.removal.frees_a_line %}Delete {{ line.name }} {{ money(line.amount) }}? {{ unexplained_again(line.removal) }}{% else %}Delete this entry?{% endif %}"
+        {%- if label %} aria-label="{{ label }}"{% endif %}>{{ caller() }}</button>
+{% endmacro %}
 <div id="{{ entry_list_host_id }}"{% if on_phone %} class="px-3"{% endif %}>
   {% if page_refusal is defined and page_refusal %}
   {#- The last press was refused because this list was out of date (ruling
@@ -100,6 +121,15 @@
   {% endif %}
   {% set locks = namespace(drawn=false) %}
   {% for line in purchase_list.lines %}
+  {% set removal = line.removal %}
+  {% set match = removal.named[0] if removal.named else none %}
+  {#- **There is no Delete where it would be refused.**  For the owner that is over a
+      purchase that shares its line with others, which nothing takes out of it
+      (ruling#563, ruling#7314), and the row's last line says so.  For a COMPANION
+      there is none over any matched one, since she is never shown the owner's lines,
+      and the sentence of ruling R-CC132 ("Refuse, shown first") is said once below
+      the list, where a lock stands for it on each (ruling#7345). -#}
+  {% set withheld = match and (match.others or not owner_viewing) %}
   {% if editing_id == line.id %}
   {# Inline edit form -- replaces the display row for the entry being edited #}
   <div class="py-1 border-bottom">
@@ -134,8 +164,6 @@
           alone".  The tick is not drawn where its move would be refused: a
           purchase that shares its line, which nothing takes out of it
           (ruling#563), or a companion's, who may not free the owner's line. -#}
-      {% set removal = line.removal %}
-      {% set match = removal.named[0] if removal.named else none %}
       {% set could_move = tick_cards or line.on_a_card %}
       {% set draws_tick = could_move and (not match or (owner_viewing and not match.others)) %}
       {% set draws_pick = draws_tick and tick_cards | length > 1 %}
@@ -301,16 +329,29 @@
       </div>
       {%- endif %}
     </form>
+    {#- A phone's row has no X (ruling#7416).  Outside the form, or htmx would send
+        its boxes with the DELETE. -#}
+    {% if not withheld %}
+    {% call delete_press(line, "btn-outline-danger btn-touch-44 w-100 mt-3 mb-2 d-md-none") %}
+    <i class="bi bi-trash" aria-hidden="true"></i> Delete this {{ card_item.entry if card_item else "purchase" }}
+    {% endcall %}
+    {% elif owner_viewing %}
+    <div class="txn-card-meta mt-2 d-md-none">To delete it, {{ undo_the_match(match) }} first.</div>
+    {% else %}
+    <div class="txn-card-meta mt-2 d-md-none">Only the account owner can delete it.</div>
+    {% endif %}
   </div>
   {% else %}
   {#- Display row, on two lines (ruling#6691).  The first holds the store and
       the amount alone, so nothing a purchase carries can take the store's
       room: the store is what tells one purchase from another, and it wraps
-      rather than being cut.  Everything else is on the second. -#}
-  {% set removal = line.removal %}
-  {% set match = removal.named[0] if removal.named else none %}
-  {% set withheld = match and (match.others or not owner_viewing) %}
-  <div class="py-1 border-bottom small">
+      rather than being cut.  Everything else is on the second.
+
+      On a phone all of it is the pencil's press area, and the X is in what it opens
+      (ruling#7416; components.css, A PURCHASE ON A PHONE).  While a form is open the
+      other rows are no buttons there, since opening one redraws the list and what was
+      typed in the form is lost. -#}
+  <div class="purchase py-1 border-bottom small">
     <div class="d-flex justify-content-between align-items-baseline">
       <div class="text-break me-2">
         {{ line.name }}
@@ -377,24 +418,13 @@
             {%- if has_posted %}{{ 'Marked as posted' if line.account_is_card else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
           </span>
         </span>
-        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary"
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary {{ 'purchase-waits' if form_open else 'purchase-opens' }}"
                 hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=line.id, host=entry_list_host) }}"
                 hx-target="#{{ entry_list_host_id }}"
                 hx-swap="outerHTML"
                 aria-label="Edit entry">
           <i class="bi bi-pencil"></i>
         </button>
-        {#- **The X says what it frees first, and sends it back** (plan step
-            credit_card:CC-5-4a-5).  The owner's confirmation names the bank
-            lines deleting this purchase leaves unexplained -- its own -- in
-            ruling R-CC80's words, and the X posts
-            them back for the removal act to compare (R-CC127).  **There is no X
-            where it would be refused.**  For the owner that is over a purchase that
-            shares its line with others, which nothing takes out of it (ruling#563,
-            ruling#7314), and the row's last line says so.  For a COMPANION there is none over any
-            matched one, since she is never shown the owner's lines, and the
-            sentence of ruling R-CC132 ("Refuse, shown first") is said once below
-            the list, where a lock stands for it on each (ruling#7345). -#}
         {% if withheld %}
         {% if owner_viewing %}
         <i class="bi bi-lock text-muted" aria-hidden="true"></i>
@@ -403,17 +433,9 @@
         <i class="bi bi-lock text-muted" role="img" aria-label="Only the account owner can delete {{ line.name }}"></i>
         {% endif %}
         {% else %}
-        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-danger"
-                hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
-                hx-target="#{{ entry_list_host_id }}"
-                hx-swap="outerHTML"
-                {%- if owner_viewing %}
-                hx-vals='{"shown_lines": "{{ shown_line_ids(removal) }}"}'
-                {%- endif %}
-                hx-confirm="{% if owner_viewing and removal.frees_a_line %}Delete {{ line.name }} {{ money(line.amount) }}? {{ unexplained_again(removal) }}{% else %}Delete this entry?{% endif %}"
-                aria-label="Delete entry">
+        {% call delete_press(line, "btn-link btn-sm border-0 p-0 text-danger d-none d-md-block", "Delete entry") %}
           <i class="bi bi-x-circle"></i>
-        </button>
+        {% endcall %}
         {% endif %}
       </div>
     </div>

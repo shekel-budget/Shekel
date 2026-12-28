@@ -113,7 +113,8 @@ def confirm_gate(args: argparse.Namespace, script_name: str) -> int | None:
 
     Args:
         args: Parsed namespace carrying the ``confirm`` flag.
-        script_name: The script's file name, used in the re-run hint.
+        script_name: The script's module name in ``scripts``, for the re-run hint.
+            Started so, it runs in a checkout and in the image alike.
 
     Returns:
         ``None`` when ``--confirm`` was supplied (caller proceeds), or
@@ -123,7 +124,7 @@ def confirm_gate(args: argparse.Namespace, script_name: str) -> int | None:
         return None
     print(
         "Refusing to run without --confirm.  Re-run as:\n"
-        f"    python scripts/{script_name} --confirm",
+        f"    python -m scripts.{script_name} --confirm",
         file=sys.stderr,
     )
     return 1

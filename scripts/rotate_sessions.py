@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         Process exit code.  ``0`` on success, ``1`` when ``--confirm``
         was not supplied.
     """
-    refusal = confirm_gate(parse_args(argv), "rotate_sessions.py")
+    refusal = confirm_gate(parse_args(argv), "rotate_sessions")
     if refusal is not None:
         return refusal
     count = run_rotation()

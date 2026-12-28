@@ -283,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
             operator must reconcile the row before pruning
             ``TOTP_ENCRYPTION_KEY_OLD``.
     """
-    refusal = confirm_gate(parse_args(argv), "rotate_totp_key.py")
+    refusal = confirm_gate(parse_args(argv), "rotate_totp_key")
     if refusal is not None:
         return refusal
     rotated, already_current, skipped = run_rotation()

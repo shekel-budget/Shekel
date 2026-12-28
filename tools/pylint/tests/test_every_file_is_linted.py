@@ -4,7 +4,8 @@ A file no command names is linted by nobody and nothing says so: ``run.py``, gun
 and the checkers' own tests stood that way until step#7298.  So what each command reads is asked
 of pylint itself, never judged from the folder it names, and a file left over fails here.  So
 does an option that would excuse a rule or a name, which silences pylint with no comment to
-find; the one command that has such an option is named, with it.
+find; the one command that has such an option is named, with it.  Only the commands' own words
+are read: a setting pylint takes from its environment or from a file is not seen here.
 """
 import glob
 import shlex
@@ -76,10 +77,13 @@ def _unread(root: Path, files: list[str], commands: list[list[str]]) -> list[str
     read = set()
     for words in commands:
         if words[0] == "pylint":
-            paths = [
-                str(root / path)
-                for name in _parts(words)[0] for path in glob.glob(name, root_dir=root)
-            ]
+            paths = []
+            for name in _parts(words)[0]:
+                found = glob.glob(name, root_dir=root)
+                # ``|| true`` or ``| cat`` after a command hides its answer, and is read here
+                # as more names.
+                assert found, f"{name!r} is no file: {shlex.join(words)}"
+                paths += [str(root / path) for path in found]
             modules, errors = expand_modules(paths, [], [], [], [])
             assert not errors, errors
             read |= {str(Path(m["path"]).relative_to(root)) for m in modules.values()}

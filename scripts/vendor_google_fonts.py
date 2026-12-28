@@ -18,7 +18,7 @@ Subsets dropped (not needed for an English-language US-focused app):
 ``cyrillic``, ``cyrillic-ext``, ``greek``, ``greek-ext``, ``vietnamese``.
 
 Usage:
-    python scripts/vendor_google_fonts.py
+    python -m scripts.vendor_google_fonts
 
 After running, recompute the SHA-384 hashes in
 ``app/static/vendor/VERSIONS.txt`` and commit the changed files.

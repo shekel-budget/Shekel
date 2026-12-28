@@ -31,7 +31,7 @@ class UserSettingsSchema(BaseSchema):
     _PERCENT_FIELDS = ("default_inflation_rate",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions.
 
         The grid-account "clear" carve-out this hook used to hand-roll

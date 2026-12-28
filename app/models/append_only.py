@@ -66,7 +66,8 @@ def install_append_only_guards(model, error: type[AppendOnlyViolation]) -> None:
     Registers ``before_update`` and ``before_delete`` mapper listeners that
     raise *error*.  Both fire before SQLAlchemy emits the statement, so the
     offending session rolls back cleanly and the traceback names the call site
-    rather than a flush deep inside a commit.
+    rather than a flush deep inside a commit.  They stay on the mapper for the
+    process's lifetime, so no caller can forget to switch the guard on.
 
     **The DELETE guard does not interfere with disposing of an ACCOUNT, an
     IMPORT, a LEVEL or a STATEMENT.**  Every guarded table carries
@@ -85,11 +86,6 @@ def install_append_only_guards(model, error: type[AppendOnlyViolation]) -> None:
         error: The exception type to raise.  A subclass of
             :class:`AppendOnlyViolation` so a generic handler can catch the
             class and a specific one can catch the table.
-
-    Returns:
-        None.  The listeners are registered on the mapper for the process's
-        lifetime, which is what makes the guard unconditional rather than a
-        thing a caller can forget to switch on.
     """
     name = model.__name__
 

@@ -14,7 +14,7 @@ The deploy no longer runs this script: its step 3
 migrate service) seeds inside its one transaction, before anything reads
 ``ref_cache`` (plan step balance:X-cv, ruling R-BAL122).
 This is the operator's repair tool, and it builds the app WITHOUT the
-eager ``ref_cache.init`` (ruling R-BAL123, finding BAL-536): that init
+eager ``ref_loader.load`` (ruling R-BAL123, finding BAL-536): that init
 treats a missing row as fatal, so a tool that ran it first died on
 exactly the database it exists to repair.
 

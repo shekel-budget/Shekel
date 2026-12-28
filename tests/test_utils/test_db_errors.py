@@ -82,7 +82,7 @@ class TestASchemaBehindTheCodeIsReadOffTheCode:
 class TestTheTwoBootstrapTolerancesReadTheCode:
     """Both consumers absorb a schema behind the code and let every other refusal through.
 
-    ``app._seed_ref_tables`` and ``app.ref_cache._state._load_rows`` each
+    ``app._seed_ref_tables`` and ``app.ref_loader._load_rows`` each
     caught ``ProgrammingError`` whole until plan step balance:X-dj, which under
     psycopg 3 also holds a trigger's ``RAISE``.  Each case below makes the
     consumer meet a REAL refusal of the named kind.
@@ -131,16 +131,16 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
         assert sqlstate_of(excinfo.value) == "42601"
 
     def test_the_ref_cache_lets_a_refused_query_through(self, app, db, monkeypatch):
-        """``ref_cache.init`` records a MISSING table; it does not swallow a refusal.
+        """``ref_loader.load`` records a MISSING table; it does not swallow a refusal.
 
         The ``loan_anchor_sources`` read is made to meet a trigger-style
         ``RAISE`` -- the class the narrowing exists to keep out of the
-        tolerance -- and ``init`` must raise rather than report the table
+        tolerance -- and ``load`` must raise rather than report the table
         unavailable.  The cache is rebuilt whole afterwards so later tests are
         unaffected.
         """
         # pylint: disable=import-outside-toplevel
-        from app import ref_cache
+        from app import ref_loader
 
         with app.app_context():
             real_query = type(db.session).query
@@ -156,12 +156,12 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
             monkeypatch.setattr(type(db.session), "query", fake_query)
             try:
                 with pytest.raises(ProgrammingError) as excinfo:
-                    ref_cache.init(db.session)
+                    ref_loader.load(db.session)
                 assert sqlstate_of(excinfo.value) == RAISE_EXCEPTION_SQLSTATE
             finally:
                 monkeypatch.undo()
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
     def test_the_seed_tolerates_a_column_a_pending_migration_adds(self, app, db):
         """The development entrypoint's case: a model names a column the schema lacks.
@@ -185,17 +185,17 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
     def test_the_ref_cache_records_a_table_behind_its_model_unavailable(self, app, db):
         """The same column gone: the cache reports the table, and does not raise."""
         # pylint: disable=import-outside-toplevel
-        from app import ref_cache
+        from app import ref_loader
 
         with app.app_context():
             try:
                 db.session.execute(text(
                     "ALTER TABLE ref.account_types DROP COLUMN has_revolving_credit"
                 ))
-                assert "account_types" in ref_cache.init(db.session)
+                assert "account_types" in ref_loader.load(db.session)
             finally:
                 db.session.rollback()
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
 
 class TestTheSuitesRefusalHelperReadsTheCode:

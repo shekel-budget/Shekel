@@ -47,9 +47,8 @@ pure per-row reads.  The loan stack
 needs the second of them and cannot name this package without raising pylint's
 ``cyclic-import``, because :mod:`._amount_source` reaches UP into
 ``loan_payment_service`` for rule 4's producer; that module's docstring carries
-the measurement.  Of the two, only ``settled_contribution`` is re-exported from
-this package (``__init__``'s ``__all__``); ``fixed_contribution`` is imported
-here for the valuations below, an internal use rather than public surface.
+the measurement.  A reader takes ``settled_contribution`` from there;
+``fixed_contribution`` is imported here for the valuations below.
 *There were THREE until plan step X-bx.  ``own_figure`` -- the NULL refusal that
 keeps the amount model total -- sat there because the accessor above spelled the
 OWN column read at its fall-through; deleting that spelling left both remaining
@@ -131,18 +130,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-# ``settled_contribution`` is imported for the package's public surface rather
-# than for this module's own use: ``__init__`` re-exports it from here so a
-# reader takes it from the same place as the valuations (see the module
-# docstring).  Its budget twin ``owned_amount`` was re-exported beside it until
-# plan step X-bu deleted the accessor.
-# Pylint: ``unused-import`` -- the re-export IS the use; ``__init__`` names it.
-from app.services.row_valuation import (  # pylint: disable=unused-import
-    fixed_contribution,
-    settled_contribution,
-)
 from app.services.money_moved import purchases_of
 from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
+from app.services.row_valuation import fixed_contribution
 from app.services.transfer_legs import PlanItem, PlanParent
 from app.utils.balance_predicates import is_projected
 

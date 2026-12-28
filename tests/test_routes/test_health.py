@@ -86,6 +86,19 @@ class TestHealthEndpoint:
             "see the root cause of database connectivity failures."
         )
 
+    def test_a_fault_before_the_check_is_unhealthy_too(self, app, client, monkeypatch):
+        """A hook that fails before the check runs gets the same answer, not a page."""
+        def fails():
+            """Stand in for any before-request hook that raises."""
+            raise ValueError("no such luck")
+
+        monkeypatch.setitem(app.before_request_funcs, None, [fails])
+
+        response = client.get("/health")
+
+        assert response.status_code == 500
+        assert response.get_json() == {"status": "unhealthy", "database": "error"}
+
     def test_health_not_logged_in_request_summary(self, app, client, db, caplog):
         """GET /health does not produce a request_complete log entry."""
         with caplog.at_level(logging.DEBUG):

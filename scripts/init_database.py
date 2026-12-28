@@ -67,7 +67,7 @@ from collections.abc import Iterator
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from app import create_app, ref_cache
+from app import create_app, ref_loader
 from app.audit_infrastructure import (
     EXPECTED_TRIGGER_COUNT,
     apply_audit_infrastructure,
@@ -302,7 +302,7 @@ def _bring_to_release(connection: Connection) -> None:
     task#3077 deleted them (the module docstring says why); the
     cache they shared is the one step 3 still loads.
 
-    **Why the seed precedes the cache.**  ``ref_cache.init`` refuses a ref
+    **Why the seed precedes the cache.**  ``ref_loader.load`` refuses a ref
     table that EXISTS without a row for one of its enum members.  A first
     boot's ref tables are empty until the seed fills them, so the cache read
     that ``entrypoint.sh``'s step 4 made before seeding (``scripts/seed_ref_tables.py``
@@ -338,7 +338,7 @@ def _bring_to_release(connection: Connection) -> None:
         migrate_existing_database(connection)
     print("Seeding reference data...")
     seed_reference_data(db.session, verbose=True)
-    ref_cache.init(db.session)
+    ref_loader.load(db.session)
     found = require_audit_triggers(connection)
     print(
         f"Audit trigger health OK: {found} triggers "
@@ -451,7 +451,7 @@ def initialise_database():
     followed by Alembic rather than the session (the first-boot build's
     stamp comes after its nine session-routed infrastructure steps) meets
     :func:`app.migration_runner._config`, which puts the connection back
-    inside a transaction nobody commits.  ``ref_cache.init`` rolls back when a
+    inside a transaction nobody commits.  ``ref_loader.load`` rolls back when a
     ref table is missing (``_load_rows``), but since ruling R-BAL122 the
     reference seed reads every table the cache reads before it does (measured
     2026-09-23, and last 2026-12-16 at task#4783, which dropped four
@@ -459,9 +459,9 @@ def initialise_database():
     fails the seed first; the cache's
     rollback is unreachable from the deploy while that holds.  Nothing else
     the deploy runs commits or rolls back (census re-run 2026-11-09 at
-    task#3077, over ``app/ref_seeds.py``, ``app/ref_cache/``,
+    task#3077, over ``app/ref_seeds.py``, the cache's loader (``app/ref_loader.py``),
     ``app/migration_runner.py``, the ``app/*_infrastructure`` modules and
-    ``migrations/versions/``: ``ref_cache._state._load_rows``' is the one
+    ``migrations/versions/``: ``ref_loader._load_rows``' is the one
     ``rollback()``, and none holds a ``commit()`` or a ``begin_nested``; the
     seed's only commit is its script's own wrapper, which the deploy does not
     call).

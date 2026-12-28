@@ -4,7 +4,7 @@ two-axis recurrence vocabulary.
 
 import pytest
 
-from app import ref_cache
+from app import ref_cache, ref_loader
 from app.enums import (
     BusinessDayShiftEnum,
     GoalModeEnum,
@@ -216,7 +216,7 @@ class TestTwoAxisRecurrenceRefCache:
             )
 
     def test_ref_cache_fails_on_missing_recurrence_unit(self, app, db):
-        """``ref_cache.init()`` raises when a recurrence-unit row is missing.
+        """``ref_loader.load()`` raises when a recurrence-unit row is missing.
 
         Proves the enum<->seed parity gate fires for the new vocabulary
         exactly as it does for the long-standing Status table: deleting the
@@ -232,8 +232,8 @@ class TestTwoAxisRecurrenceRefCache:
             db.session.flush()
 
             with pytest.raises(RuntimeError, match="MONTH"):
-                ref_cache.init(db.session)
+                ref_loader.load(db.session)
 
             # Roll back so other tests aren't affected, then re-init clean.
             db.session.rollback()
-            ref_cache.init(db.session)
+            ref_loader.load(db.session)

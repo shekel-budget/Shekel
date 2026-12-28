@@ -3,9 +3,9 @@
 Moved verbatim out of :mod:`app.models.ref` when the merge of ``dev`` into plan
 step credit_card:CC-6 took that module past pylint's 1,000-line ceiling.  That
 module re-exports all three, and it stays their one public path: the reseed
-(``app.ref_seeds``) and the cache (``app.ref_cache``) find a reference table
-by its class name on it, and ``shekel-private-module-import`` refuses an
-import of this module from outside ``app.models``.
+(``app.ref_seeds``) finds a reference table by its class name on it, and
+``shekel-private-module-import`` refuses an import of this module from outside
+``app.models``.
 """
 
 from app.extensions import db

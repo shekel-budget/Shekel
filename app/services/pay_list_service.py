@@ -392,16 +392,14 @@ def remove_entry(entry: SalaryPayEntry) -> None:
     **R-SAL59**: "Paychecks before the first entry use it") -- with every
     forecast raise landing after that entry's paycheck opens.
 
+    The entry leaves its profile's loaded pay list, so the regeneration the
+    route runs next prices without it, and its DELETE is STAGED (the list's
+    ``delete-orphan`` cascade), version-pinned at the caller's guarded flush,
+    where a concurrent Fix or Remove of it surfaces as ``StaleDataError``.
+
     Args:
         entry: The entry, its ownership and version already checked by the
             route.
-
-    Returns:
-        None.  The entry leaves its profile's loaded pay list, so the
-        regeneration the route runs next prices without it, and its DELETE is
-        STAGED (the list's ``delete-orphan`` cascade), version-pinned at the
-        caller's guarded flush, where a concurrent Fix or Remove of it
-        surfaces as ``StaleDataError``.
 
     Raises:
         ValidationError: *entry* is its profile's only entry.

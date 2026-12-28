@@ -7,8 +7,9 @@ definition with no rule places, and ad-hoc transfers that name no definition.
 """
 
 
-from sqlalchemy import func
+from sqlalchemy import ScalarSelect, func
 from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy.orm import column_property
 
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
@@ -601,6 +602,22 @@ class Transfer(
             its amount or has not stated its ownership yet.
         """
         return self.__amount_source_id
+
+    @classmethod
+    def map_its_line(cls, amount: ScalarSelect) -> None:
+        """Map what the bank line matched to either side says moved, read with the transfer.
+
+        Called once, by :mod:`app.models._line_word`, which writes the SQL when every table
+        it reads exists.  Private to this class: :attr:`settled_figure` reads it and refuses
+        an assignment, which a ``column_property`` takes in silence.
+
+        ``expire_on_flush=False``: a save of the transfer never changes what its line says,
+        and with the default every one saved would be read again.
+
+        Args:
+            amount: The SQL of what the line leaves for the transfer.
+        """
+        cls.__line_amount = column_property(amount, expire_on_flush=False)
 
     @hybrid_property
     def settled_figure(self):

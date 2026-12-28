@@ -232,11 +232,7 @@ class NthWeekday(MonthCoordinate):
 
     @property
     def day_of_month(self) -> None:
-        """Return ``None``: the day moves from month to month.
-
-        Returns:
-            ``None``.
-        """
+        """Return ``None``: the day moves from month to month."""
         return None
 
 
@@ -264,11 +260,7 @@ class LastWeekday(MonthCoordinate):
 
     @property
     def day_of_month(self) -> None:
-        """Return ``None``: the day moves from month to month.
-
-        Returns:
-            ``None``.
-        """
+        """Return ``None``: the day moves from month to month."""
         return None
 
 

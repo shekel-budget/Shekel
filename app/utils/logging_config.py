@@ -40,6 +40,8 @@ from flask_login import current_user
 
 from pythonjsonlogger.json import JsonFormatter
 
+from app.db_transaction import bind_request_actor
+
 
 class RFC3339JsonFormatter(JsonFormatter):
     """JSON formatter whose ``asctime`` field is RFC3339Nano with Z.
@@ -582,11 +584,6 @@ def setup_logging(app: Flask) -> None:
         # "no authenticated user" -- which is the exact defect this binding
         # exists to prevent, so it is raised rather than passed over.
         if current_user.is_authenticated:
-            # Pylint: ``import-outside-toplevel`` -- Deferred:
-            # app.extensions imports this logging module during
-            # logging setup, so a module-top import here would be circular.
-            # pylint: disable=import-outside-toplevel
-            from app.db_transaction import bind_request_actor
             bind_request_actor(current_user.id, current_user.data_owner_id)
 
     # Slow request threshold in milliseconds (configurable via env var).

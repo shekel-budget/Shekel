@@ -102,13 +102,17 @@ def _stored(*where) -> list[Row]:
 def _bank_day(row: Row) -> BankDay | None:
     """The day *row* stores and how it is known, or ``None`` where it stores none.
 
-    A payment's one day is stored twice (ruling R-BAL39), and no reading says so, so a
-    defect that moved one copy alone is caught here.
+    A bill's payment's one day is stored twice (ruling R-BAL39), and no reading says so, so a
+    defect that moved one copy alone is caught here.  A transfer's side may keep an earlier day
+    beside it, the one it was paid on.
     """
     if row.settled_on is None:
         assert row.basis is None, f"{row.id} says how a day it does not store is known"
         return None
-    assert not row.covers_settlement or row.purchased_on == row.settled_on, (
+    assert (
+        not row.covers_settlement or row.purchased_on == row.settled_on
+        or (row.transaction_id is None and row.purchased_on < row.settled_on)
+    ), (
         f"payment {row.id} stores two days, {row.purchased_on} and {row.settled_on}, "
         "where the app writes one"
     )
@@ -145,13 +149,16 @@ def _of_one_plan(row: Row) -> Event:
     )
 
 
-def _kept_on_a_card(account_id: int, due: date | None, left_on: date, not_in: int | None) -> date:
+def _kept_on_a_card(
+    account_id: int, due: date | None, left_on: date, paid_on: date, not_in: int | None,
+) -> date:
     """The day a card nobody asked counts a payment from (event_model.md 4.2, row 6).
 
     Args:
         account_id: The card.
         due: The payment's own date, or ``None``.
         left_on: The day the money left the other account.
+        paid_on: The day the transfer was paid.
         not_in: The balance typed for the card that the payment was not in, or ``None``.
     """
     opened_on = db.session.execute(
@@ -164,7 +171,10 @@ def _kept_on_a_card(account_id: int, due: date | None, left_on: date, not_in: in
         return left_on if due is None else min(due, left_on)
     typed = db.session.execute(
         select(AccountAnchorHistory.id, AccountAnchorHistory.observed_on)
-        .where(AccountAnchorHistory.account_id == account_id)
+        .where(
+            AccountAnchorHistory.account_id == account_id,
+            AccountAnchorHistory.statement_import_id.is_(None),  # A bank file's is no typed one.
+        )
         .order_by(
             AccountAnchorHistory.observed_on, AccountAnchorHistory.created_at,
             AccountAnchorHistory.id,
@@ -176,10 +186,12 @@ def _kept_on_a_card(account_id: int, due: date | None, left_on: date, not_in: in
         return max(left_on, after)
     if due > after:
         return max(min(due, left_on), after)
-    # Its own date is inside the balance it was not in.  The next one typed has it, so it is
-    # never counted later than that one's day.
-    has_it = next((row.observed_on for row in typed[place + 1:]), None)
-    return after if has_it is not None and has_it < left_on else max(left_on, after)
+    # Its own date is inside the balance it was not in, so it says nothing.  The next one typed
+    # has the payment where it was paid by that day, though the other bank took it later.
+    following = next((row.observed_on for row in typed[place + 1:]), None)
+    if following is not None and paid_on <= following < left_on:
+        return after
+    return max(left_on, after)
 
 
 def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, not_in: int | None):
@@ -197,7 +209,7 @@ def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, n
     left_on = paid_on if other.settled_on is None else other.settled_on
     typed = other.basis == SettledDayBasisEnum.ENTERED.value
     if silent.on_a_card and not typed:
-        left_on = _kept_on_a_card(silent.account_id, due, left_on, not_in)
+        left_on = _kept_on_a_card(silent.account_id, due, left_on, paid_on, not_in)
     return BankDay(left_on, HowKnown.WORKED_OUT)
 
 

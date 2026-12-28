@@ -1,7 +1,9 @@
 """
 Shekel Budget App -- The card's list: PAYMENTS ALREADY MARKED PAID
 
-A balance typed for a card holds every payment marked paid and dated on or before it.
+A balance typed for a card holds every payment marked paid and dated on or before it, but for
+one said not to be in an earlier balance and marked paid after this one's day: that one the
+save asks about instead (ruling#7331, ``transfer_service._paid_since``).
 A card's website can lag: a payment marked paid on Jan 16 may not be in
 the balance it shows on Jan 17, and nothing said so to the app.  So the "Has your bank
 taken these yet?" list that opens when a balance is typed for a card also shows the

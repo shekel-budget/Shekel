@@ -39,10 +39,10 @@ def _happened(
 ) -> HappenedDay:
     """Return the day *entry*'s money was spent or paid, and how that is known.
 
-    A purchase records the day it was made.  A payment records no day but the
-    bank's, so it is taken to have happened on the day the bank took it **on the
-    same side**: a transfer's two sides can carry different bank days, and each
-    answers for its own account.
+    A purchase records the day it was made.  A payment is taken to have happened
+    on the day the bank took it **on the same side**: a bill's records no other,
+    and a transfer's two sides can carry different bank days, each answering for
+    its own account.
 
     Args:
         entry: The movement.

@@ -50,13 +50,31 @@ _DUE = (
     _Due(is_placed=True), _Due(is_placed=True, came_on=4),
 )
 
-#: What checking's side says, and the day the transfer was paid: nothing, paid on each of
-#: four days, and a day known each way.
-_BANK_SAYS = (
-    *((None, paid_on) for paid_on in (2, 5, 8, 11)),
-    (SettledDayBasisEnum.OBSERVED, 5),
-    (SettledDayBasisEnum.ENTERED, 5),
-    (SettledDayBasisEnum.ASSERTED, 8),
+
+
+class _Left(NamedTuple):
+    """When the money left checking, in days counted as :data:`_TYPED_ON` is.
+
+    Attributes:
+        paid_on: The day Paid was pressed.
+        known: How checking knows the day it left, or ``None`` where nobody said one.
+        on: That day, where it is not the day Paid was pressed.
+    """
+
+    paid_on: int
+    known: SettledDayBasisEnum | None = None
+    on: int | None = None
+
+
+#: Nothing said, paid on each of four days; a day known each way; and two the bank took it days
+#: after Paid was pressed, with a balance typed for the card between.
+_LEFT = (
+    *(_Left(paid_on) for paid_on in (2, 5, 8, 11)),
+    _Left(5, SettledDayBasisEnum.OBSERVED),
+    _Left(5, SettledDayBasisEnum.ENTERED),
+    _Left(8, SettledDayBasisEnum.ASSERTED),
+    _Left(5, SettledDayBasisEnum.OBSERVED, on=8),
+    _Left(8, SettledDayBasisEnum.OBSERVED, on=11),
 )
 
 
@@ -136,10 +154,13 @@ def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
         _record_id(link, first) for link in ("expense_transfer_id", "income_transfer_id")
     )
     planted = []
-    for amount, (due, after, (known, paid)) in enumerate(
-        product(_DUE, (None, *balances), _BANK_SAYS), start=1,
+    for amount, (due, after, left_on) in enumerate(
+        product(_DUE, (None, *balances), _LEFT), start=1,
     ):
-        day = opened_on + timedelta(days=paid)
+        paid_on = opened_on + timedelta(days=left_on.paid_on)
+        bank_day = None if left_on.known is None else opened_on + timedelta(
+            days=left_on.paid_on if left_on.on is None else left_on.on,
+        )
         planted.append(_copy_of(
             "transfers", first, amount=amount, name=f"State {amount}", after_balance_id=after,
             due_date=None if due.given is None else opened_on + timedelta(days=due.given),
@@ -152,12 +173,15 @@ def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
             }),
         ))
         _copy_of(
-            "transaction_entries", left, expense_transfer_id=planted[-1], purchased_on=day,
-            settled_on=None if known is None else day,
-            settled_day_basis_id=None if known is None else settled_day_basis_id(known),
+            "transaction_entries", left, expense_transfer_id=planted[-1], purchased_on=paid_on,
+            settled_on=bank_day,
+            settled_day_basis_id=(
+                None if left_on.known is None else settled_day_basis_id(left_on.known)
+            ),
         )
         _copy_of(
-            "transaction_entries", reached, income_transfer_id=planted[-1], purchased_on=day,
+            "transaction_entries", reached, income_transfer_id=planted[-1],
+            purchased_on=paid_on,
         )
     db.session.commit()
     return SidesWithNoDay(checking, card, planted)

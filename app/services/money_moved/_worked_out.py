@@ -16,9 +16,13 @@ and this works one out each time the money is read (step#7250).
 **What it cost while the answer was stored** (finding#6793).  A card owes $800.00, typed for
 Jan 17, and its Jan 16 payment of $300.00 is not in it.  Paid is pressed on Jan 20, and then
 $500.00 is typed for Jan 19, which has the payment.  The card's side kept the day worked out
-before that balance was typed, so the $300.00 came off the $500.00 too, and the card read
-$200.00.  Worked out as it is read, the same facts give $500.00 in whichever order they were
-said.
+before that balance was typed, and the payment's popup worked it out again and said the
+$500.00 had it: the card read $200.00, or $500.00 once the popup was saved untouched.
+
+**The days cannot say which of the two is right**: the card's website could as well have
+shown $800.00 on Jan 19, and the $300.00 then comes off it.  So the balance's save asks
+(``transfer_service._typed_balance``, ruling#7331), and until he has said, the payment is in no
+balance typed for a day before he pressed Paid.
 
 :class:`WorkingOut` is the one place, for a transfer as it is recorded
 (:func:`days_nobody_said`) and as a save would leave it (``transfer_service``).  It writes
@@ -92,15 +96,15 @@ class CardDate:
             where it has none (:func:`own_date_on_a_card`).
         after: The day of the last balance typed for the card that the payment is
             known not to be in, or ``None``.
-        held_on: The day of the first balance typed since that one that holds the
-            payment by its own date, or ``None`` where none does.
+        held_on: The day of the first balance typed since that one whose day is the
+            payment's own date or later, or ``None`` where none is.
     """
 
     own: date | None
     after: date | None
     held_on: date | None = None
 
-    def keeps(self, left_on: date) -> date:
+    def keeps(self, left_on: date, paid_on: date) -> date:
         """Return the day the card counts the payment from.
 
         Its own date, and never after the day the money had left the other account
@@ -108,14 +112,15 @@ class CardDate:
         closed that date: it is then the day the money left.  Never before that
         balance's day, whichever day the other account shows.
 
-        **Nor after a balance typed since that already holds it** (task#5129), said
-        to on the paying account's list, or by its own date where nobody was asked:
-        $300.00 not in the $800.00 typed Jan 17, $500.00 typed Jan 19, marked paid
-        Jan 20, and the card still owes $500.00.  Counted from Jan 20 it came off the
-        $500.00 a second time.
+        **Nor after a balance typed since for the day he pressed Paid or later**.  The
+        card's website drops as soon as he pays (ruling#6700), so that balance has the
+        payment, however late the other bank takes the money: $300.00 not in the $800.00
+        typed for Jan 17, Paid pressed Jan 18, $500.00 typed for Jan 19, and checking's bank
+        shows it Jan 21.  Counted from Jan 21 it would come off the $500.00 a second time.
 
         Args:
             left_on: The day the money had left the other account by.
+            paid_on: The day Paid was pressed.
 
         Returns:
             The day.
@@ -124,7 +129,7 @@ class CardDate:
         if self.own is not None and (
             self.after is None
             or self.own > self.after
-            or (self.held_on is not None and left_on > self.held_on)
+            or (self.held_on is not None and paid_on <= self.held_on < left_on)
         ):
             day = min(self.own, left_on)
         return day if self.after is None else max(day, self.after)
@@ -163,7 +168,7 @@ def worked_out_day(
     """
     left_on = paid_on if other is None else other.day
     typed = other is not None and other.basis is SettledDayBasisEnum.ENTERED
-    return left_on if card is None or typed else card.keeps(left_on)
+    return left_on if card is None or typed else card.keeps(left_on, paid_on)
 
 
 class PairMoved(NamedTuple):

@@ -617,8 +617,8 @@ class TransactionEntry(
     # ``settled_on`` is nullable BY DESIGN and the NULL is a fact rather than a
     # gap.  On a purchase it means the user has not seen it on a statement yet, so
     # the engine treats it as still outstanding; on a transfer's side, that nobody
-    # gave the day it moved, and the paying side's ``purchased_on`` is then the day
-    # it was paid.  Filling it with a default would
+    # gave the day it moved.  A transfer's ``purchased_on`` is the day it was paid,
+    # or its bank's where that is earlier.  Filling it with a default would
     # be storing a guess where a read-time rule can at least be seen.
     settled_on = db.Column(db.Date)
     # ``ck_transaction_entries_settle_day_basis_pairing`` holds the two NULL-nesses equal

@@ -254,9 +254,11 @@ for a ticked item (row 3; ruling#2926, ruling#3046) and for a payment whose card
 evidence (row 6; ruling#4906). In row 6 it is never later than the day the money left the other
 account, and a day the owner stated for the other side is taken as it is.
 `app/services/money_moved/_worked_out.py` is the whole of row 6, with what a typed balance does to
-it, and it works the day out each time the money is read (step#7250). So a balance typed later is
-heard: $300.00 marked paid on Jan 20, and then $500.00 typed for Jan 19 which already has it, leaves
-the card owing $500.00 (finding#6793).
+it, and it works the day out each time the money is read (step#7250). A payment said not to be in
+one balance is not in a later one typed for a day before Paid was pressed until the owner says so,
+and that balance's save asks him (ruling#7331): $300.00 marked paid on Jan 20, and then $500.00
+typed for Jan 19 and said to have it, leaves the card owing $500.00 (finding#6793). One typed for
+the day Paid was pressed or later has it, however late the other bank takes the money.
 
 **The link to a balance is a fact of its own** and may stand beside a line or a stated day. Two
 balances can share a day, and the link says which of them holds the money
@@ -280,7 +282,8 @@ bank takes it on Oct 6.
 | Oct 5 | Oct 5 | waiting | $1,000.00 | $880.00 |
 | Oct 6, matched to the bank's line | Oct 5 | Oct 6, from the line | $880.00 | $880.00 |
 
-Both days are kept, and neither is stored twice. Today the match overwrites the 5th.
+Both days are kept, and neither is stored twice. Today the match overwrites the 5th on a bill, and a
+transfer keeps it (step#7250).
 
 **Worked, with no statements on the far side.** $500.00 leaves checking for savings. Paid is pressed
 on Oct 5 and checking's line posts on Oct 6. Savings imports nothing, so its side stores nothing and

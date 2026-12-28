@@ -63,7 +63,7 @@ class TestEveryState:
     def test_down_stores_the_day_it_is_read_on_and_up_reads_the_same(
         self, app, seed_user, seed_periods,
     ):
-        """245 payments into a card: a guess stored where none was given, a given day kept."""
+        """315 payments into a card: a guess stored where none was given, a given day kept."""
         del app
         planted = plant_sides_with_no_day(seed_user, seed_periods[1])
         given, read = _stored(), _read()

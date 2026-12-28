@@ -32,9 +32,9 @@ payment's own date stood in its place.  Measured 2026-12-27 on a copy of that da
 dump: 20 records, each on the day its other side was given, none on a card and no transfer with
 both sides guessed.
 
-**The downgrade works each day out in SQL and stores it**, by the rule the app had: the other
-side's day or the day it was paid, and on a card the payment's own date
-(``transfer_service._side_days.CardDate``, as it stood at revision a7c41e9b5d20).
+**The downgrade works each day out in SQL and stores it**, by the rule the app reads it by, so no
+figure moves on the way down either: the other side's day or the day it was paid, and on a card
+the payment's own date (``money_moved._worked_out.CardDate``).
 """
 
 import sqlalchemy as sa
@@ -79,10 +79,12 @@ _SEED_BORROWED = (
 #: money had left the other account by.  ``own`` is the date a card keeps the payment on: the day
 #: it shows, where the card's records reach it.  ``after`` and ``held_on`` are the days of the
 #: last balance typed for the card that it is not in, and of the first typed since that has it by
-#: that date.
+#: that date, which it does where the payment was made by then (``paid_on``) however late the other
+#: account's bank took it.
 _SIDES_WITH_NO_DAY = """
     SELECT silent.id,
            coalesce(other.settled_on, paying.purchased_on) AS left_on,
+           paying.purchased_on AS paid_on,
            type.has_revolving_credit
              AND coalesce(known.name <> 'entered', true) AS keeps_its_date,
            shown.due AS own,
@@ -128,7 +130,8 @@ _STORE_EACH_DAY = f"""
           SELECT side.id,
                  CASE WHEN side.keeps_its_date THEN greatest(
                           CASE WHEN side.after IS NULL OR side.own > side.after
-                                    OR side.held_on < side.left_on
+                                    OR (side.paid_on <= side.held_on
+                                        AND side.held_on < side.left_on)
                                THEN least(side.own, side.left_on)
                                ELSE side.left_on END,
                           side.after)

@@ -39,8 +39,8 @@ from app.services.balance_at import (
 )
 from app.services.transfer_service import SideDay
 from tests._events import events_of, shown
-from tests._test_helpers import an_entered_day, create_account_via_service, typed
-from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _not_yet_in, _said
+from tests._test_helpers import an_entered_day, create_account_via_service
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _not_yet_in
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -120,6 +120,22 @@ def _paid_on(day, transfer):
     """Press Paid on *transfer* on *day*, a day the client's sign-in does not reach."""
     with _held_at(day):
         transfer_service.settle_transfer(transfer.id, transfer.user_id)
+        db.session.commit()
+        db.session.refresh(transfer)
+
+
+def _sent_before(balance, transfer, on, *, amount=None):
+    """Press Paid on *on* and say *balance* has the payment, sent Jan 17, as the app asks.
+
+    *amount* is what the page fills in as sent, of one the card works out.
+    """
+    sent = None if amount is None else Decimal(amount)
+    with _held_at(on):
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, balance_answer=transfer_service.BalanceAnswer(
+                balance, True, filled_in=sent, sent_on=_JAN_17, amount=sent,
+            ),
+        )
         db.session.commit()
         db.session.refresh(transfer)
 
@@ -304,17 +320,17 @@ class TestALaterChangeKeepsIt:
     ):
         """$500.00 over the unpaid row, $300.00 typed Jan 24, Paid Jan 27: still $300.00 owed.
 
-        Marking it moves nothing on the card (task#5129), so it counts from Jan 17, the
-        day it did unmarked.  Checking: 1,000 - 500 - 300 = $200.00 on Jan 30.  The control,
-        measured at 1acc8d187, dated it Jan 27: 300 - 500 = -$200.00 owed, and Jan 30 asked
-        $0.00, so checking read $500.00.
+        Paid asks whether the $300.00 has it, and it does.  Marking it moves nothing on the
+        card (task#5129), so it counts from Jan 17, the day it did unmarked.  Checking:
+        1,000 - 500 - 300 = $200.00 on Jan 30.  The control, measured at 1acc8d187, dated it
+        Jan 27: 300 - 500 = -$200.00 owed, and Jan 30 asked $0.00, so checking read $500.00.
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
         _saved(client, row, amount="500.00")
         with _held_at(_JAN_24):
-            _true_up(card, "300.00", _JAN_24)
-        _paid_on(_JAN_27, row)
+            balance = _balance_typed(card, "300.00", on=_JAN_24)
+        _sent_before(balance, row, _JAN_27)
 
         with _held_at(_JAN_27):
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == (
@@ -322,59 +338,35 @@ class TestALaterChangeKeepsIt:
             )
         assert _sides(row)[card.id][0] == _JAN_17
 
-    def test_a_balance_typed_since_for_an_earlier_day_holds_it_at_once(
-        self, client, seed_user, card, payoff,
-    ):
-        """finding#6793: $300.00 sent after the $800.00, Paid Jan 20, then $500.00 typed for Jan 19.
-
-        800 - 300 = $500.00, so the $500.00 has the payment and the card owes it: Jan 30 asks
-        $500.00, and checking ends 1,000 - 300 - 500 = $200.00.  The control stored the day
-        worked out at the press, Jan 20, so the $300.00 came off the $500.00 as well, and the
-        card owed $200.00 until the payment was saved again.
-        """
-        row, balance = _row_of(payoff, _JAN_16), _balance_typed(card, "800.00")
-        _saved(client, row, amount="300.00", balance_answer=_said(balance, False))
-        _paid_on(_JAN_20, row)
-        with _held_at(_JAN_20):
-            assert _sides(row)[card.id][0] == _JAN_20
-            _balance_typed(card, "500.00", on=_JAN_19)
-            assert _ends_at(seed_user, card, payoff, as_of=_JAN_20) == (
-                Decimal("200.00"), Decimal("500.00"), Decimal("500.00"),
-            )
-        assert _sides(row)[card.id][0] == _JAN_17
-
-    @pytest.mark.parametrize("figure, left", [
-        ("300.00", (Decimal("200.00"), Decimal("500.00"), Decimal("500.00"))),
-        (None, (Decimal("500.00"), _ZERO, _ZERO)),
+    @pytest.mark.parametrize("already_in, left", [
+        (True, (Decimal("200.00"), Decimal("500.00"), Decimal("500.00"))),
+        (False, (Decimal("500.00"), _ZERO, _ZERO)),
     ])
     def test_set_back_and_paid_again_after_a_later_balance(
-        self, client, seed_user, card, payoff, figure, left,
+        self, client, seed_user, card, payoff, already_in, left,
     ):
         """Paid $300.00, $500.00 typed Jan 24, set back and Paid again Jan 27.
 
-        The $300.00 typed again: the $500.00 already held it, so $500.00 is owed
-        and checking ends 1,000 - 300 - 500 = $200.00 on Jan 30.  (The control,
-        measured at 1acc8d187: $200.00 owed, and checking $500.00.)
+        The $500.00 is $300.00 less than the records come to with the payment set back, so
+        Paid asks.  Yes, $300.00 sent: the $500.00 already held it, so $500.00 is owed and
+        checking ends 1,000 - 300 - 500 = $200.00 on Jan 30.  (The control, measured at
+        1acc8d187: $200.00 owed, and checking $500.00.)
 
-        Nothing typed: the $300.00 went with the undo (step#6229, ruling#2030),
-        so Paid books the $500.00 the payoff asks on Jan 27, sent after the
-        balance it was worked out from (ruling#4906).  500 - 500 = $0.00 owed,
-        and checking ends 1,000 - 500 = $500.00.  Until then Paid booked the
-        $300.00 again with nothing typed.
+        No: the $300.00 went with the undo (step#6229, ruling#2030), so Paid books the
+        $500.00 the payoff asks on Jan 27, sent after the balance it was worked out from
+        (ruling#4906).  500 - 500 = $0.00 owed, and checking ends 1,000 - 500 = $500.00.
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, settled_amount="300.00")
         with _held_at(_JAN_24):
-            _true_up(card, "500.00", _JAN_24)
+            balance = _balance_typed(card, "500.00", on=_JAN_24)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
         assert _reads(row, _JAN_27) == Decimal("500.00")
+        if already_in:
+            _sent_before(balance, row, _JAN_27, amount="300.00")
+        else:
+            _paid_on(_JAN_27, row)
         with _held_at(_JAN_27):
-            transfer_service.settle_transfer(
-                row.id, row.user_id,
-                submitted=None if figure is None else typed(Decimal(figure)),
-            )
-            db.session.commit()
-            db.session.refresh(row)
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == left
 
     @pytest.mark.parametrize("days", [(_JAN_16, _JAN_17), (_JAN_19, _JAN_19)])

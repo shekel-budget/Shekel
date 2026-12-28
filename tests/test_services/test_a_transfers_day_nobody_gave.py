@@ -108,19 +108,28 @@ class TestACardKeepsThePaymentsOwnDate:
             _day(EARLY, OBSERVED), TODAY, CardDate(own=EARLY, after=LATE),
         ) == LATE
 
-    @pytest.mark.parametrize("held_on, expected", [
-        (TODAY, TODAY),
-        (LATE, EARLY),
-        (None, TODAY),
-    ])
-    def test_a_balance_typed_since_that_holds_it_keeps_it(self, held_on, expected):
-        """Its own date is its balance's day, EARLY, and it is pressed TODAY.
+    @pytest.mark.parametrize("held_on", [TODAY, LATE, None])
+    def test_a_balance_typed_since_does_not_have_it_by_its_date(self, held_on):
+        """Its own date is its balance's day, EARLY, and it is pressed TODAY: TODAY.
 
-        Held by a balance typed LATE, before the press, it stays inside that one, on EARLY.
-        One typed TODAY closes over the press day itself, and with none it is the press day.
+        One typed LATE, a day before the press, may or may not have it, so he is asked
+        (ruling#7331).  One typed TODAY closes over the press day itself.
         """
         assert worked_out_day(
             None, TODAY, CardDate(own=EARLY, after=EARLY, held_on=held_on),
+        ) == TODAY
+
+    @pytest.mark.parametrize("paid_on, expected", [
+        (EARLY, EARLY), (LATE, EARLY), (LATE + timedelta(days=1), TODAY),
+    ])
+    def test_one_typed_since_he_paid_has_it_however_late_the_bank(self, paid_on, expected):
+        """Checking's bank shows it TODAY, and a balance is typed for LATE.
+
+        Paid by LATE, the card's website had dropped by then (ruling#6700), so it stays in that
+        balance, counted from its own date.  Paid the day after, it is counted from TODAY.
+        """
+        assert worked_out_day(
+            _day(TODAY, OBSERVED), paid_on, CardDate(own=EARLY, after=EARLY, held_on=LATE),
         ) == expected
 
     def test_with_no_date_of_its_own_it_takes_the_other_sides(self):
@@ -131,7 +140,7 @@ class TestACardKeepsThePaymentsOwnDate:
 
 
 class TestEveryStoredState:
-    """The app's reading of 245 payments into a card, against another's writing of the rule."""
+    """The app's reading of 315 payments into a card, against another's writing of the rule."""
 
     @pytest.mark.parametrize("side", ["card", "checking"])
     def test_each_reads_the_day_the_rule_gives_it(self, app, seed_user, seed_periods, side):

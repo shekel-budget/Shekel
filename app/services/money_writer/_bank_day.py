@@ -158,8 +158,6 @@ def _end_the_ticks_it_denies(
 def _write(record: TransactionEntry, day: SettleDay | None) -> None:
     """Write *day* on *record*, and end what it says of a balance that *day* denies.
 
-    A payment's own day is its bank day, a purchase's is not (ruling **R-BAL39**).
-
     Args:
         record: The record.
         day: Its day.
@@ -173,8 +171,27 @@ def _write(record: TransactionEntry, day: SettleDay | None) -> None:
         record.after_balance_id = None
     record.settled_on = None if day is None else day.day
     record.settled_day_basis_id = None if day is None else day.basis_id
-    if record.covers_settlement and moves:
-        record.purchased_on = day.day
+    if record.covers_settlement and moves and day is not None:
+        record.purchased_on = _paid_by(record, day)
+
+
+def _paid_by(record: TransactionEntry, day: SettleDay) -> date:
+    """Return the day a payment happened, once *day* is the day its account gives it.
+
+    A bill's or a paycheck's is that day itself: it has no other (ruling **R-BAL39**).
+
+    **A transfer keeps the day Paid was pressed** when its bank takes the money later: a card
+    paid Jan 18 had the payment in the balance typed for it for Jan 19, though checking's line
+    posts Jan 21 (``money_moved.CardDate``).  A bank that took it earlier says it had gone by
+    then, and a day the owner types is his word for when he sent it.
+
+    Args:
+        record: The payment, before *day* is written.
+        day: The day stated for it.
+    """
+    if record.transaction_id is not None or _typed(day):
+        return day.day
+    return min(record.purchased_on, day.day)
 
 
 def owner_denies(balance_id: int | None, day: date | None) -> bool:

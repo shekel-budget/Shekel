@@ -1,7 +1,9 @@
 {# The popup's add form: one row of small controls, on a computer's screen
    (`_purchase_add.html` includes it).  A phone's card has its own,
-   `_phone_purchase_form.html` (ruling#7345). #}
-<form class="mt-2"
+   `_phone_purchase_form.html` (ruling#7345), and the sheet a phone's Open Full
+   brings up has this one at a thumb's size (components.css, A PURCHASE ON A
+   PHONE), its tick called `the_tick`, as the list's edit form calls it. #}
+<form class="purchase-add mt-2"
       hx-post="{{ url_for('entries.create_entry', txn_id=txn.id, host=entry_list_host) }}"
       hx-target="#{{ entry_list_host_id }}"
       hx-swap="outerHTML"
@@ -69,7 +71,7 @@
       <input type="checkbox" name="is_credit" value="true" class="form-check-input"
              id="cc-{{ entry_list_host_id }}">
       <label class="form-check-label small" for="cc-{{ entry_list_host_id }}"
-             title="Bought on {{ tick_cards[0].name if tick_cards|length == 1 else 'a credit card' }}">CC</label>
+             title="Bought on {{ tick_cards[0].name if tick_cards|length == 1 else 'a credit card' }}">{{ the_tick }}</label>
     </div>
     {%- if tick_cards|length > 1 %}
     <select name="card_account_id" aria-label="Which card"
@@ -82,8 +84,8 @@
     </select>
     {%- endif %}
     {%- endif %}
-    <button type="submit" class="btn btn-sm btn-primary">
-      <i class="bi bi-plus"></i>
+    <button type="submit" class="btn btn-sm btn-primary" aria-label="Add {{ card_item.entry if card_item else 'purchase' }}">
+      <i class="bi bi-plus" aria-hidden="true"></i>
     </button>
   </div>
 </form>

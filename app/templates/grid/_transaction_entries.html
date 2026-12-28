@@ -65,6 +65,27 @@
     line it would free.  The doors re-ask it of the request
     (``routes.entries._entry_shown``) -- this decides what is drawn, never
     what is allowed. -#}
+{#- What the form calls its card tick, on its label and in the notes that name it: a
+    phone has the room to say it whole (ruling#7416). -#}
+{% set the_tick %}<span class="d-none d-md-inline">CC</span><span class="d-md-none">Credit card</span>{% endset %}
+{#- The press that deletes *line*, its words or icon the caller's: the X of a computer's
+    row, or the Delete in what a phone's row opens (ruling#7416).
+
+    **It says what it frees first, and sends it back** (plan step
+    credit_card:CC-5-4a-5).  The owner's confirmation names the bank lines deleting
+    this purchase leaves unexplained -- its own -- in ruling R-CC80's words, and the
+    press posts them back for the removal act to compare (R-CC127). -#}
+{% macro delete_press(line, look, label=none) %}
+<button type="button" class="btn {{ look }}"
+        hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
+        hx-target="#{{ entry_list_host_id }}"
+        hx-swap="outerHTML"
+        {%- if owner_viewing %}
+        hx-vals='{"shown_lines": "{{ shown_line_ids(line.removal) }}"}'
+        {%- endif %}
+        hx-confirm="{% if owner_viewing and line.removal.frees_a_line %}Delete {{ line.name }} {{ money(line.amount) }}? {{ unexplained_again(line.removal) }}{% else %}Delete this entry?{% endif %}"
+        {%- if label %} aria-label="{{ label }}"{% endif %}>{{ caller() }}</button>
+{% endmacro %}
 <div id="{{ entry_list_host_id }}"{% if on_phone %} class="px-3"{% endif %}>
   {% if page_refusal is defined and page_refusal %}
   {#- The last press was refused because this list was out of date (ruling
@@ -100,9 +121,20 @@
   {% endif %}
   {% set locks = namespace(drawn=false) %}
   {% for line in purchase_list.lines %}
+  {% set removal = line.removal %}
+  {% set match = removal.named[0] if removal.named else none %}
+  {#- **There is no Delete where it would be refused.**  For the owner that is over a
+      purchase that shares its line with others, which nothing takes out of it
+      (ruling#563, ruling#7314), and the row's last line says so.  For a COMPANION
+      there is none over any matched one, since she is never shown the owner's lines,
+      and the sentence of ruling R-CC132 ("Refuse, shown first") is said once below
+      the list, where a lock stands for it on each (ruling#7345). -#}
+  {% set withheld = match and (match.others or not owner_viewing) %}
   {% if editing_id == line.id %}
-  {# Inline edit form -- replaces the display row for the entry being edited #}
-  <div class="py-1 border-bottom">
+  {# Inline edit form -- replaces the display row for the entry being edited.  Each
+     day with its label, and the two buttons, are wrapped for a phone's layout alone
+     (components.css, A PURCHASE ON A PHONE): on a computer the wrapper draws no box. #}
+  <div class="purchase-edit py-1 border-bottom">
     <form hx-patch="{{ url_for('entries.update_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
           hx-target="#{{ entry_list_host_id }}"
           hx-swap="outerHTML"
@@ -134,8 +166,6 @@
           alone".  The tick is not drawn where its move would be refused: a
           purchase that shares its line, which nothing takes out of it
           (ruling#563), or a companion's, who may not free the owner's line. -#}
-      {% set removal = line.removal %}
-      {% set match = removal.named[0] if removal.named else none %}
       {% set could_move = tick_cards or line.on_a_card %}
       {% set draws_tick = could_move and (not match or (owner_viewing and not match.others)) %}
       {% set draws_pick = draws_tick and tick_cards | length > 1 %}
@@ -203,13 +233,15 @@
            keeps the control from offering a value the server will reject --
            the service guard is the actual gate, since a hand-built PATCH
            never sees this attribute. #}
-        <label class="form-label small text-muted mb-0 me-1"
-               for="purchased-{{ entry_list_host_id }}-{{ line.id }}">Bought</label>
-        <input type="date" name="purchased_on"
-               id="purchased-{{ entry_list_host_id }}-{{ line.id }}"
-               value="{{ line.bought_on.isoformat() }}"
-               max="{{ today }}"
-               class="form-control form-control-sm mw-px-130">
+        <div class="purchase-edit-day">
+          <label class="form-label small text-muted mb-0 me-1"
+                 for="purchased-{{ entry_list_host_id }}-{{ line.id }}">Bought</label>
+          <input type="date" name="purchased_on"
+                 id="purchased-{{ entry_list_host_id }}-{{ line.id }}"
+                 value="{{ line.bought_on.isoformat() }}"
+                 max="{{ today }}"
+                 class="form-control form-control-sm mw-px-130">
+        </div>
         {# The POSTING date -- the day the bank actually took the money
            (ruling R-DH (e)).  Deliberately NOT on the add form: at the moment
            a purchase is entered there is nothing to have observed, and a
@@ -228,18 +260,20 @@
            service as the backstop -- the layering ``accounts/form.html`` uses
            for an anchor's ``observed_on``.  The unposted state is still
            expressible: leave it EMPTY, which is what it has always meant. #}
-        <label class="form-label small text-muted mb-0 me-1"
-               for="settled-{{ entry_list_host_id }}-{{ line.id }}">{% if match %}{{ padlock() }} {% endif %}Posted</label>
-        <input type="date" name="settled_on"
-               id="settled-{{ entry_list_host_id }}-{{ line.id }}"
-               value="{{ line.posted_on.isoformat() if line.posted_on else '' }}"
-               min="{{ line.bought_on.isoformat() }}"
-               max="{{ today }}"
-               class="form-control form-control-sm mw-px-130{{ ' bank-locked' if match }}"
-               {%- if match %} disabled aria-describedby="{{ line_note }}">
-               {%- else %}
-               title="The day your bank took the money.  Leave blank until you see it on a statement.">
-               {%- endif %}
+        <div class="purchase-edit-day">
+          <label class="form-label small text-muted mb-0 me-1"
+                 for="settled-{{ entry_list_host_id }}-{{ line.id }}">{% if match %}{{ padlock() }} {% endif %}Posted</label>
+          <input type="date" name="settled_on"
+                 id="settled-{{ entry_list_host_id }}-{{ line.id }}"
+                 value="{{ line.posted_on.isoformat() if line.posted_on else '' }}"
+                 min="{{ line.bought_on.isoformat() }}"
+                 max="{{ today }}"
+                 class="form-control form-control-sm mw-px-130{{ ' bank-locked' if match }}"
+                 {%- if match %} disabled aria-describedby="{{ line_note }}">
+                 {%- else %}
+                 title="The day your bank took the money.  Leave blank until you see it on a statement.">
+                 {%- endif %}
+        </div>
         {% if draws_tick %}
         <div class="form-check form-check-inline mb-0">
           <input type="checkbox" name="is_credit" value="true"
@@ -251,7 +285,7 @@
               the old CC flag alone (the schema's `tick_drawn`). -#}
           <input type="hidden" name="tick_drawn" value="true">
           <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
-                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">CC</label>
+                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">{{ the_tick }}</label>
         </div>
         {#- The pick names the card the purchase is on; with none of the
             offered cards its own (an archived card), its prompt stands and
@@ -267,15 +301,21 @@
         </select>
         {% endif %}
         {% endif %}
-        <button type="submit" class="btn btn-sm btn-primary py-0 px-1">
-          <i class="bi bi-check"></i>
-        </button>
-        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1"
-                hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, host=entry_list_host) }}"
-                hx-target="#{{ entry_list_host_id }}"
-                hx-swap="outerHTML">
-          <i class="bi bi-x"></i>
-        </button>
+        {#- Shown by mobile_grid.js (ruling#7433). -#}
+        <div class="alert alert-warning w-100 py-1 px-2 mb-0 small" role="alert" data-changed-says hidden>
+          <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Save or Cancel this one first.
+        </div>
+        <div class="purchase-edit-acts">
+          <button type="submit" class="btn btn-sm btn-primary py-0 px-1" aria-label="Save">
+            <i class="bi bi-check d-none d-md-inline" aria-hidden="true"></i><span class="d-md-none">Save</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" aria-label="Cancel"
+                  hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, host=entry_list_host) }}"
+                  hx-target="#{{ entry_list_host_id }}"
+                  hx-swap="outerHTML">
+            <i class="bi bi-x d-none d-md-inline" aria-hidden="true"></i><span class="d-md-none">Cancel</span>
+          </button>
+        </div>
       </div>
       {%- if match %}
       <div class="form-text" id="{{ line_note }}">
@@ -293,24 +333,37 @@
       {%- endif %}
       {%- if move_caption and line.on_a_card %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Moving this off {{ line.account_name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
+        Moving this off {{ line.account_name }}, by un-ticking {{ the_tick }}{{ ' or picking another card' if draws_pick }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
       </div>
       {%- elif move_caption %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
+        Ticking {{ the_tick }} puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
       </div>
       {%- endif %}
     </form>
+    {#- A phone's row has no X (ruling#7416).  Outside the form, or htmx would send
+        its boxes with the DELETE. -#}
+    {% if not withheld %}
+    {% call delete_press(line, "btn-outline-danger btn-touch-44 w-100 mt-3 mb-2 d-md-none") %}
+    <i class="bi bi-trash" aria-hidden="true"></i> Delete this {{ card_item.entry if card_item else "purchase" }}
+    {% endcall %}
+    {% elif owner_viewing %}
+    <div class="txn-card-meta mt-2 d-md-none">To delete it, {{ undo_the_match(match) }} first.</div>
+    {% else %}
+    <div class="txn-card-meta mt-2 d-md-none">Only the account owner can delete it.</div>
+    {% endif %}
   </div>
   {% else %}
   {#- Display row, on two lines (ruling#6691).  The first holds the store and
       the amount alone, so nothing a purchase carries can take the store's
       room: the store is what tells one purchase from another, and it wraps
-      rather than being cut.  Everything else is on the second. -#}
-  {% set removal = line.removal %}
-  {% set match = removal.named[0] if removal.named else none %}
-  {% set withheld = match and (match.others or not owner_viewing) %}
-  <div class="py-1 border-bottom small">
+      rather than being cut.  Everything else is on the second.
+
+      On a phone all of it is the pencil's press area, so it holds no other control: the
+      X, and the way to a match that keeps it from being deleted, are in what it opens
+      (ruling#7416; components.css, A PURCHASE ON A PHONE).  Opening one
+      redraws the list, so mobile_grid.js holds that press while another's form is changed. -#}
+  <div class="purchase py-1 border-bottom small">
     <div class="d-flex justify-content-between align-items-baseline">
       <div class="text-break me-2">
         {{ line.name }}
@@ -377,24 +430,13 @@
             {%- if has_posted %}{{ 'Marked as posted' if line.account_is_card else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
           </span>
         </span>
-        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary"
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary purchase-opens"
                 hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=line.id, host=entry_list_host) }}"
                 hx-target="#{{ entry_list_host_id }}"
                 hx-swap="outerHTML"
                 aria-label="Edit entry">
           <i class="bi bi-pencil"></i>
         </button>
-        {#- **The X says what it frees first, and sends it back** (plan step
-            credit_card:CC-5-4a-5).  The owner's confirmation names the bank
-            lines deleting this purchase leaves unexplained -- its own -- in
-            ruling R-CC80's words, and the X posts
-            them back for the removal act to compare (R-CC127).  **There is no X
-            where it would be refused.**  For the owner that is over a purchase that
-            shares its line with others, which nothing takes out of it (ruling#563,
-            ruling#7314), and the row's last line says so.  For a COMPANION there is none over any
-            matched one, since she is never shown the owner's lines, and the
-            sentence of ruling R-CC132 ("Refuse, shown first") is said once below
-            the list, where a lock stands for it on each (ruling#7345). -#}
         {% if withheld %}
         {% if owner_viewing %}
         <i class="bi bi-lock text-muted" aria-hidden="true"></i>
@@ -403,23 +445,15 @@
         <i class="bi bi-lock text-muted" role="img" aria-label="Only the account owner can delete {{ line.name }}"></i>
         {% endif %}
         {% else %}
-        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-danger"
-                hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
-                hx-target="#{{ entry_list_host_id }}"
-                hx-swap="outerHTML"
-                {%- if owner_viewing %}
-                hx-vals='{"shown_lines": "{{ shown_line_ids(removal) }}"}'
-                {%- endif %}
-                hx-confirm="{% if owner_viewing and removal.frees_a_line %}Delete {{ line.name }} {{ money(line.amount) }}? {{ unexplained_again(removal) }}{% else %}Delete this entry?{% endif %}"
-                aria-label="Delete entry">
+        {% call delete_press(line, "btn-link btn-sm border-0 p-0 text-danger d-none d-md-block", "Delete entry") %}
           <i class="bi bi-x-circle"></i>
-        </button>
+        {% endcall %}
         {% endif %}
       </div>
     </div>
     {% if withheld and owner_viewing %}
     <div class="txn-card-meta" id="matched-{{ entry_list_host_id }}-{{ line.id }}">
-      Shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}. To delete it, {{ undo_the_match(match) }} first.
+      Shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}.<span class="d-none d-md-inline"> To delete it, {{ undo_the_match(match) }} first.</span>
     </div>
     {% endif %}
   </div>

@@ -16,11 +16,9 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db
 from tests._cards import add_card, add_savings
 from tests._events import bought, matched
-from tests._test_helpers import generate_row_of, make_expense_template
-from tests.figures.page import parsed
+from tests._purchase_list import groceries_envelope, list_page, list_url
 
 # Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a test
 # stages a bank line, as ``test_cc5_4a5b_purchase_and_credit_doors`` says.
@@ -37,15 +35,7 @@ _CUTS = ("text-truncate", "text-nowrap", "overflow-hidden", "mw-", "w-")
 @pytest.fixture(name="groceries")
 def _groceries(seed_user):
     """A Projected $300.00 Groceries envelope on checking, which the companion sees too."""
-    row = generate_row_of(
-        make_expense_template(
-            db.session, seed_user, amount="300.00", name="Groceries",
-            category_key="Groceries", is_envelope=True, companion_visible=True,
-        ),
-        seed_user["bootstrap_period"],
-    )
-    db.session.commit()
-    return row
+    return groceries_envelope(seed_user)
 
 
 @pytest.fixture(name="payday")
@@ -54,17 +44,9 @@ def _payday(seed_user):
     return seed_user["bootstrap_period"].start_date
 
 
-def _page(client, url):
-    """The purchase list at *url*, as a tree of elements."""
-    db.session.commit()
-    response = client.get(url)
-    assert response.status_code == 200
-    return parsed(response.get_data(as_text=True))
-
-
 def _list(client, row):
     """The purchase list of *row*, as its card draws it."""
-    return _page(client, f"/transactions/{row.id}/entries")
+    return list_page(client, list_url(row))
 
 
 def _purchases(page):
@@ -80,7 +62,7 @@ def _edit_form(client, row, store):
         button for button in purchase.inside("btn")
         if button.attributes["aria-label"] == "Edit entry"
     )
-    page = _page(client, pencil.attributes["hx-get"])
+    page = list_page(client, pencil.attributes["hx-get"])
     opened = next(line for line in page.inside("border-bottom") if "small" not in line.classes)
     return next(form for form in opened.children if "hx-patch" in form.attributes)
 

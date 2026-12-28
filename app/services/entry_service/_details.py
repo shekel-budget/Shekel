@@ -203,7 +203,7 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
         )
         return the_card(
             txn, details.card_account_id,
-            what=details.description, again="tick CC",
+            what=details.description, again="tick the credit card box",
         ).id
     if details.account_id is None:
         return txn.account_id
@@ -231,8 +231,8 @@ def _reject_pick_without_tick(
     """
     if not on_card and card_account_id is not None:
         raise ValidationError(
-            f"A card is picked for {what} but CC is not "
-            "ticked: tick CC to put it on that card, or set 'Which card' back."
+            f"A card is picked for {what} but the credit card box is not "
+            "ticked: tick the box to put it on that card, or set 'Which card' back."
         )
 
 
@@ -295,7 +295,9 @@ def tick_edit(
         return None if card is None else row.account_id
     if card is not None and (card_account_id is None or echoed):
         return None
-    target = the_card(row, card_account_id, what=entry.name, again="tick CC")
+    target = the_card(
+        row, card_account_id, what=entry.name, again="tick the credit card box",
+    )
     return None if target.id == held_on else target.id
 
 

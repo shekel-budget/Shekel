@@ -109,10 +109,11 @@ class EntryDetails:
             Savings' fold sees the purchase.  The door gates it against the
             ROW's owner, never the caller (a companion records the purchase
             on the owner's account, ruling **R-CC11**), and admits exactly
-            what the picker offers -- the row's own account, then every
-            account of the owner's that holds cash, never a card other than
-            the row's own (ruling#3227; see :func:`purchase_account_id`).
-            A swipe on a card is *on_card*, the CC tick, never this field.
+            what the two add forms offer -- the row's own account, every
+            account of the owner's that holds cash, and their other cards
+            (``movement_account.purchase_accounts``; see
+            :func:`purchase_account_id`).  A swipe on a card is this field from
+            a phone's form and *on_card*, the CC tick, from the popup's.
 
     **The posting day was deliberately NOT here until plan step
     ``bank_import:X-f6a-3b``, and the premise that kept it out was true only of
@@ -151,11 +152,10 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
     **The gate itself is**
     :func:`app.services.movement_account.admitted_purchase_account_id`
     **since plan step ``CC-5-3``**: the ONE spelling of which accounts a
-    purchase may name (ruling#3227, which replaced rulings
-    **R-CC37** and **R-CC39** -- the row's own, then every account of the ROW
-    OWNER's that holds cash, never a card other than the row's own, the
-    tuple the add-purchase form renders from), beside the settle verb's in
-    one module.  Its argument -- the owner gate over
+    purchase may name (``purchase_accounts``: the row's own, every account of
+    the ROW OWNER's that holds cash, and their other cards, which are what the
+    two add forms offer; the popup's "Paid from" lists no card, ruling#3227),
+    beside the settle verb's in one module.  Its argument -- the owner gate over
     ``txn.user_id`` (ruling **R-CC11**), the 404, the refusals and why the
     books boundary is not asked there -- is that module's docstring; this door's own half is
     the ``None`` arm and the tick's.  The review of this leaf's first cut found the door
@@ -187,9 +187,8 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
     Raises:
         NotFoundError: The account, or the picked card, does not exist or is
             not the ROW's owner's.
-        ValidationError: The account is archived, is a credit card other
-            than the row's own, or is neither the row's own nor one that
-            holds cash; or, ticked, the owner
+        ValidationError: The account is archived, or is neither the row's own,
+            one that holds cash nor a card; or, ticked, the owner
             has no card, picked an account that is not a card, has two or
             more cards and picked none, or set "Paid from" to another account
             too; or a card is picked with the tick left off.

@@ -743,8 +743,10 @@ def mark_done(txn, target):
     """Set a transaction's status to 'done' (expenses) or 'received' (income).
 
     **The one-click's door**: the grid cell's tick and the phone card's Mark
-    Paid, the companion's among them.  The popover's Paid and Received are its
-    form's, saved with its boxes by :func:`update_transaction` (step#5160).
+    Paid, a companion's on a bill among them; their envelope is closed by
+    ``companion_envelope.close_envelope``, which asks first.  The popover's Paid
+    and Received are its form's, saved with its boxes by
+    :func:`update_transaction` (step#5160).
 
     Automatically picks the correct status based on transaction type.
     For entry-capable transactions with entries, the settle records the

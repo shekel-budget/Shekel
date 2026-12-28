@@ -29,6 +29,13 @@
        ``htmx:configRequest`` handler in ``app/static/js/app.js`` which
        injects ``X-CSRFToken`` on every HTMX request -- matching the
        existing button pattern in ``_transaction_full_edit.html:91``.
+       **A companion's envelope has "Close this envelope" instead**, asked
+       first (``_close_envelope.html``, ruling#7349): this one-press button
+       was pressed by accident on the way to adding a purchase.
+     - **Undo, open it again** -- a companion's, on an envelope closed the
+       way their own close does it (step#7082): posts to
+       ``transactions.reopen`` with the version the card was drawn at.  On
+       a closed row that is not theirs to reopen its place says why.
      - **Open Full** -- triggers the existing bottom-sheet popover via
        the ``txn-expand-btn`` + ``data-txn-id`` delegated handler in
        ``grid_edit.js`` (a leg carries ``data-xfer-id`` +
@@ -49,7 +56,12 @@
      txn *               -- a Transaction, or a TransferLeg.
      can_edit *          -- bool; companion render passes False to
                             drop the owner-only buttons.
+     reopen_refusals     -- a companion's closed rows alone (the macro's
+                            own argument): the Undo, or why there is none.
 #}
+{% if not can_edit and txn.tracks_purchases and txn.status_id == STATUS_PROJECTED %}
+{% include "grid/_close_envelope.html" %}
+{% else %}
 <div class="d-flex gap-2 px-3 py-2 bg-surface-raised border-bottom">
   {# Mark Paid renders ONLY from Projected -- the exact precondition
      of the projected -> done|received transition (grid audit D2,
@@ -93,6 +105,27 @@
     </form>
   {% endif %}
 
+  {% if reopen_refusals and txn.id in reopen_refusals %}
+    {% set _refused = reopen_refusals[txn.id] %}
+    {% if _refused %}
+    <p class="small text-muted mb-0"><i class="bi bi-lock" aria-hidden="true"></i> {{ _refused }}</p>
+    {% else %}
+    <form hx-post="{{ url_for('transactions.reopen', txn_id=txn.id) }}"
+          hx-target="#{{ card_dom_id(txn, id_prefix or '') }}"
+          hx-swap="outerHTML"
+          hx-disabled-elt="find button[type=submit]"
+          class="d-inline flex-fill">
+      <input type="hidden" name="render" value="mobile_card">
+      <input type="hidden" name="card_prefix" value="{{ id_prefix or '' }}">
+      <input type="hidden" name="version_id" value="{{ txn.version_id }}">
+      <button type="submit" class="btn btn-outline-secondary btn-sm text-body w-100 btn-touch-44"
+              aria-label="Undo: open {{ txn.name }} again">
+        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Undo, open it again
+      </button>
+    </form>
+    {% endif %}
+  {% endif %}
+
   {% if can_edit %}
     <button type="button"
             class="btn btn-outline-secondary btn-sm flex-fill txn-expand-btn btn-touch-44"
@@ -102,3 +135,4 @@
     </button>
   {% endif %}
 </div>
+{% endif %}

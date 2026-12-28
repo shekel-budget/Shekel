@@ -10,22 +10,19 @@
    the full GET; the matching hash-routing handler lives in
    `app/static/js/mobile_grid.js`.
 
-   Used by:
-     - the "This Period" tab in `grid/_mobile_grid.html` (owner).
-     - the companion route in Commit 13 (shared partial per
-       design decision D-B in the mobile-first v3 plan).
+   Used by the "This Period" tab in `grid/_mobile_grid.html`, the owner's.
+   A companion's page shares its cards (`render_row_card`) and not this panel
+   (`companion/_paycheck.html`, step#7082).
 
-   Every period below is a `DerivedPeriod` since plan step C2-f2b -- the
-   owner's grid reads them off the read pass's own pay calendar, and the
-   companion route off the linked owner's.  Their identity is `period_id`
+   Every period below is a `DerivedPeriod` since plan step C2-f2b, off the
+   read pass's own pay calendar.  Their identity is `period_id`
    and never `.id`: that type carries no `.id` alias by ruling, because the
    same type also expresses a PROJECTED period whose id is `None` (ledger
    row P21), and an alias would put that nullable behind the name a
    template trusts most.
 
    Expected Jinja context (* required):
-     periods *           -- the visible `PeriodWindow` (companion passes a
-                            one-element list); this partial uses
+     periods *           -- the visible `PeriodWindow`; this partial uses
                             `periods[0]` (the leftmost visible period;
                             equals `current_period` when
                             `start_offset == 0`).
@@ -65,22 +62,15 @@
                             section is skipped (matching the
                             non-envelope render path).
      today               -- (optional) the USER's civil day
-                            (`display_today()`) used as the default
-                            value of the add-entry form's
-                            `purchased_on` input inside
+                            (`display_today()`), the date pickers'
+                            `max` inside
                             `_transaction_entries.html`.  Only
                             consumed indirectly through
                             `render_row_card`; required whenever
                             `entry_lists` is provided.
-     columns             -- (optional) dict[period_id -> GridColumn].
-                            When undefined (companion contract per
-                            Section 12 Q-2 of the v3 plan), the
-                            income / expense card-header totals and
-                            the whole summary block are gracefully
-                            omitted; row cards still render.  When
-                            defined but missing the key for
-                            `period.period_id`, the Projected Balance card
-                            is gracefully omitted.
+     columns *           -- dict[period_id -> GridColumn].  Missing the key
+                            for `period.period_id`, the card-header totals
+                            and the Projected Balance card are omitted.
      period_row_flags    -- (optional) GridRowFlags for `periods[0]`, the
                             ONE period this partial renders, forwarded to the
                             summary partial for ruling R-O / R-P's FOUR
@@ -94,37 +84,16 @@
                             REQUIRED whenever `period_row_flags` is supplied:
                             the bar renders its heading with no fallback, so
                             a caller that supplies the flags without the label
-                            ships a headless row.  Companion supplies neither
-                            -- and supplies no `columns` either, which is what
-                            suppresses the whole summary block.
+                            ships a headless row.
      payment_notes *     -- `{cell_key(item): its notes}`, why a card
                             payment asks for more or less, from
-                            `card_payment_notes.payment_notes_by_key`;
-                            the companion, shown no transfer, passes `{}`.
-     can_edit            -- (optional) bool, default True; forwarded
-                            to `render_row_card` so companion
-                            (`can_edit=False`) drops the
-                            bottom-sheet `data-mobile-*` attributes.
-     show_period_nav     -- (optional) bool, default True. When False,
-                            the partial omits the prev/next-arrow
-                            header and the jump-to <select>. Companion
-                            sets this to False because its
-                            period-navigation URLs target
-                            `/companion/period/<id>` (rendered by
-                            `companion/index.html` directly above the
-                            include) rather than the partial's
-                            `/grid?periods=1&offset=N` shape
-                            (mobile-first v3 plan Commit 13, fold-in
-                            for companion URL parity).
+                            `card_payment_notes.payment_notes_by_key`.
 #}
 {% from "grid/_grid_row_macros.html" import render_row_card, section_total %}
 {% set period = periods[0] %}
-{% set can_edit = can_edit | default(True) %}
-{% set show_period_nav = show_period_nav | default(True) %}
 
 <div data-period-id="{{ period.period_id }}">
 
-  {% if show_period_nav %}
   {# --- Period Navigation Header --
        URL-driven so the navigation survives full reloads and
        deep links. `#this-period` keeps the active tab pinned
@@ -179,7 +148,6 @@
       {% endfor %}
     </select>
   </form>
-  {% endif %}
 
   {# --- Income Section (collapsible) --- #}
   <div class="card mb-3">
@@ -189,7 +157,7 @@
       <span class="fw-bold small text-uppercase">
         <i class="bi bi-chevron-down me-1"></i> Income
       </span>
-      {% if columns is defined and columns.get(period.period_id) is not none %}
+      {% if columns.get(period.period_id) is not none %}
         {{ section_total('income', period.period_id, columns[period.period_id].income) }}
       {% endif %}
     </div>
@@ -229,7 +197,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, true, 'tp', entry_lists, today) }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -244,7 +212,7 @@
       <span class="fw-bold small text-uppercase">
         <i class="bi bi-chevron-down me-1"></i> Expenses
       </span>
-      {% if columns is defined and columns.get(period.period_id) is not none %}
+      {% if columns.get(period.period_id) is not none %}
         {{ section_total('expense', period.period_id, columns[period.period_id].expense) }}
       {% endif %}
     </div>
@@ -279,7 +247,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, true, 'tp', entry_lists, today) }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -288,8 +256,7 @@
 
   {# --- Net Cash Flow + Projected End Balance ---
        A partial of its own because the phone's read after a change draws
-       it again (_phone_figures.html).  Renders nothing when columns is
-       undefined (the companion contract). #}
+       it again (_phone_figures.html). #}
   {% include "grid/_mobile_tp_summary.html" %}
 
 </div>

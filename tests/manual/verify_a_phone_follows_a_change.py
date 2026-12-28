@@ -192,7 +192,7 @@ def _buy(grid: Grid, envelope: Transaction, amount: str, *, on_the_card: bool = 
     grid.page.fill(f'{form} [name="amount"]', amount)
     grid.page.fill(f'{form} [name="description"]', "Store")
     if on_the_card:
-        grid.page.check(f'{form} [name="is_credit"]')
+        grid.tap(f'{form} label.btn:has-text("Credit card")')
     grid.tap(f"{form} button[type=submit]")
     grid.settle()
 

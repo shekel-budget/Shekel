@@ -1,10 +1,14 @@
 """How a test asks one step's module what a reading becomes: ``tests/figures/expect.py`` run as
-the runner runs it, by path, as a child, on a real copy.
+the runner runs it, as a child of ``tools/rehearsal/side/script.py``, on a real copy.
+
+That program sets the child's clock, to the test's own now here: a module may read what day it
+is, and the day the calendar sweep pretends (``SHEKEL_FAKE_TODAY``) reaches no other process.
 """
 
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
@@ -20,7 +24,9 @@ def expect(db, tmp_path, module, figures):
     written = tmp_path / "expected.json"
     done = subprocess.run(
         [
-            sys.executable, str(REPO_ROOT / "tests" / "figures" / "expect.py"),
+            sys.executable, str(REPO_ROOT / "tools" / "rehearsal" / "side" / "script.py"),
+            datetime.now(timezone.utc).isoformat(), str(tmp_path / "imported.json"),
+            "tests/figures/expect.py",
             *(str(tmp_path / name) for name in ("moves.py", "reading.json")), str(written),
         ],
         env=production_env(db.engine.url.render_as_string(hide_password=False)),

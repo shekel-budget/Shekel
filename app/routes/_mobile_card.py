@@ -28,7 +28,7 @@ from app.routes._render_helpers import (
     fragment_pass,
     render_transaction_cell,
 )
-from app.services import grid_view_service
+from app.services import grid_view_service, transaction_service
 from app.services.card_payment_notes import payment_notes_by_key
 from app.services.entry_service import (
     build_entry_lists_dict,
@@ -191,6 +191,7 @@ def render_mobile_card(
                 error=error,
             )
         return render_transaction_cell(item)
+    owns_it = owner_id == current_user.id
     read_pass = fragment_pass(item)
     amounts = amounts_against(item, read_pass.amounts())
     budgets = amounts.budgets
@@ -215,10 +216,11 @@ def render_mobile_card(
     # an inconsistent picture rather than an answer.
     #
     # **The READ ORDER, stated here because ``require_period`` requires every
-    # caller to state its own**: the ROW is read first (the refresh after Mark
-    # Paid's commit, or the re-fetch after its rollback), the paydays second,
+    # caller to state its own**: the ROW is read first (the refresh after a
+    # save's commit, or the re-fetch after its rollback), the paydays second,
     # and both in ONE transaction holding the owner's write lock.  Every
-    # caller is Mark Paid's answer, drawn in the command transaction its
+    # caller is a save's answer (Mark Paid, and a companion's close, Undo and
+    # changes to a purchase), drawn in the command transaction its
     # commit or rollback opens, which takes that lock before its first read
     # (plan step ``balance:X-bn``, ``app.db_transaction``); a door that
     # DELETES paydays -- reset, regenerate and truncate among them -- is a
@@ -258,15 +260,23 @@ def render_mobile_card(
         can_edit=can_edit,
         id_prefix=card_prefix,
         # The USER's civil day, never the process's.  This reaches
-        # ``grid/_transaction_entries.html``'s add-purchase form as the
-        # ``purchased_on`` default and both pickers' ``max``, and
-        # ``entry_service._reject_future_purchase_date`` judges that field
-        # against ``display_today()`` (ruling R-M).  With ``date.today()`` here
-        # the two clocks disagree on any process not pinned to
+        # ``grid/_transaction_entries.html``'s date pickers as their ``max``,
+        # and ``entry_service._reject_future_purchase_date`` judges what they
+        # post against ``display_today()`` (ruling R-M).  With ``date.today()``
+        # here the two clocks disagree on any process not pinned to
         # ``America/New_York`` -- CI runs ``TZ=Pacific/Kiritimati`` precisely to
-        # catch this -- and the app's own form would default to a date its own
+        # catch this -- and the app's own form would offer a date its own
         # server rejects.  Prod pins the zone, so this was latent rather than
         # live; it is the same two-clock shape as finding N-133 / R2.
         today=display_today(),
         error=error,
+        # **A companion's card alone** (step#7082, ruling#7345), and whose row it
+        # is decides, never ``can_edit``, which the browser posts back.  Their
+        # card is answered OPEN: an envelope closed by mistake shows its Undo at
+        # once, and a reopened one its form.  The owner's folds as it did.
+        reopen_refusals=(
+            None if owns_it
+            else transaction_service.companion_reopen_refusals([item])
+        ),
+        is_open=not owns_it,
     )

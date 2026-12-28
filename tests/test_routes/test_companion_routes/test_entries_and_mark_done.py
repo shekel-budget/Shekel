@@ -12,6 +12,7 @@ from app.services.row_valuation import settled_figure
 from tests._events import bought, event, event_of
 from tests._test_helpers import generate_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
+from tests.test_routes._purchase_form import assert_the_day_is_empty_and_ends_on
 
 from ._helpers import _make_template
 
@@ -264,7 +265,7 @@ class TestMarkDoneIntegration:
         card (settled badge, no Mark Paid, and -- because can_edit is
         false -- no owner-only Edit Amount / Open Full), and NO event
         (step#4866): the page shows none of the figures the owner's is told
-        to draw again, and on ``balanceChanged`` it loads itself again.
+        to draw again.
         """
         template = _make_template(
             seed_user, companion_visible=True, name="Groceries",
@@ -377,11 +378,11 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
     #: rendered form can only have come from ``display_today``.
     _SENTINEL = date(2019, 7, 4)
 
-    def test_the_companion_card_form_defaults_to_the_users_civil_day(
+    def test_the_companion_card_form_takes_no_day_after_the_users_own(
         self, app, db, seed_user, seed_periods_today, seed_companion,
         monkeypatch,
     ):
-        """The companion's add-purchase input comes from ``display_today``.
+        """The last day the companion's form takes comes from ``display_today``.
 
         Both halves are asserted.  The positive alone would pass a build that
         rendered the sentinel somewhere unrelated; the negative alone would
@@ -389,7 +390,7 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
 
         Negative control (standard 4): restoring ``today=date.today()`` in
         ``_build_partial_context`` fails this on
-        ``assert 'value="2019-07-04"' in html``.
+        ``assert 'max="2019-07-04"' in html``.
         """
         # pylint: disable=import-outside-toplevel
         from app.routes import companion as companion_routes
@@ -412,9 +413,4 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
         assert resp.status_code == 200
         html = resp.data.decode()
 
-        assert 'name="purchased_on"' in html, (
-            "the add-purchase form must actually have rendered"
-        )
-        assert f'value="{self._SENTINEL.isoformat()}"' in html
-        assert f'max="{self._SENTINEL.isoformat()}"' in html
-        assert date.today().isoformat() not in html
+        assert_the_day_is_empty_and_ends_on(html, self._SENTINEL)

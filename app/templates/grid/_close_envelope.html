@@ -1,0 +1,51 @@
+{# The foot of a companion's open envelope: "Close this envelope", which asks before
+   it closes (ruling#7349, 4B).  It is the last thing in the card and a quiet link,
+   so it is not what a hand meets on its way to the add form.
+
+   The question says where the money left goes, off the figures the card shows.
+   Nothing bought is another act with another answer: the whole plan is recorded as
+   spent, so it has words of its own.
+
+   `_mobile_card_actions.html` includes this in Mark Paid's place, and says how the
+   answer swaps in.  The form posts the two figures the question is worded from, and
+   the door closes only while both hold (`transactions.close_envelope`): a purchase
+   recorded since the page was opened is not closed over unseen.
+
+   Reads `txn`, `id_prefix`, `entry_sums` and `budgets`, as the card does.
+#}
+{% from "_money_macros.html" import money %}
+{% set _prefix = id_prefix if id_prefix is defined and id_prefix else "" %}
+{% set _close_id = card_dom_id(txn, _prefix) | replace("card-", "card-close-", 1) %}
+{% set es = entry_sums.get(cell_key(txn)) %}
+<div class="close-envelope px-3 pb-3">
+  <button type="button" class="btn btn-link w-100 btn-touch-44 text-muted" data-bs-toggle="collapse"
+          data-bs-target="#{{ _close_id }}" aria-expanded="false" aria-controls="{{ _close_id }}">
+    {{ "Close this envelope" if es is not none else "All spent, nothing to list" }}
+  </button>
+  <div class="collapse" id="{{ _close_id }}">
+    <p class="text-center mb-2">
+      {%- if es is none -%}
+      Record the whole {{ money(budgets[cell_key(txn)]) }} as spent?
+      {%- elif es.left > 0 -%}
+      Close {{ txn.name }}? The {{ money(es.left) }} left goes back to {{ txn.account.name }}.
+      {%- else -%}
+      Close {{ txn.name }}? Nothing is left in it.
+      {%- endif -%}
+    </p>
+    <form class="row g-2" hx-post="{{ url_for('transactions.close_envelope', txn_id=txn.id) }}"
+          hx-target="#{{ card_dom_id(txn, _prefix) }}" hx-swap="outerHTML"
+          hx-disabled-elt="find button[type=submit]">
+      <input type="hidden" name="render" value="mobile_card">
+      <input type="hidden" name="card_prefix" value="{{ _prefix }}">
+      <input type="hidden" name="plan" value="{{ budgets[cell_key(txn)] }}">
+      <input type="hidden" name="spent" value="{{ es.total if es is not none else '' }}">
+      <div class="col-6 d-grid">
+        <button type="button" class="btn btn-outline-secondary text-body btn-touch-44" data-bs-toggle="collapse"
+                data-bs-target="#{{ _close_id }}" aria-controls="{{ _close_id }}">Keep it open</button>
+      </div>
+      <div class="col-6 d-grid">
+        <button type="submit" class="btn btn-primary btn-touch-44">{{ "Yes, close it" if es is not none else "Yes, all spent" }}</button>
+      </div>
+    </form>
+  </div>
+</div>

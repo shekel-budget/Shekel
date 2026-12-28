@@ -1,0 +1,22 @@
+{# One paycheck of a companion's page: a card for each thing they may see in it.
+
+   The cards are the owner's phone cards (`render_row_card`), so a purchase is added
+   and an envelope closed by one set of markup.  What is around them is not: no
+   headings over a list this short, no totals, and no Income section where there is
+   no income to show (step#7082).  Where there is, each section says which it is.
+
+   Reads what `routes/companion.py::_build_partial_context` builds.
+#}
+{% from "grid/_grid_row_macros.html" import render_row_card %}
+{% for title, row_keys in (("Income", income_row_keys), ("Expenses", expense_row_keys)) if row_keys %}
+<section class="card mb-3 overflow-hidden">
+  {% if income_row_keys %}
+  <h2 class="card-header py-2 mb-0 small fw-bold text-uppercase">{{ title }}</h2>
+  {% endif %}
+  <ul class="list-group list-group-flush">
+    {% for rk in row_keys %}
+    {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, false, "tp", entry_lists, today, reopen_refusals) }}
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}

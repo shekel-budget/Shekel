@@ -616,6 +616,41 @@
 }
 
 /* =============================================
+   A COMPANION'S PAGE (companion/, grid/_close_envelope.html)
+   Once the rest of the year or the close question is showing, the button
+   that opened it has nothing left to do.
+   ============================================= */
+.coming-up .collapse.show + .btn,
+.close-envelope > .btn:has(+ .collapse.show) {
+  display: none;
+}
+
+/* =============================================
+   A PHONE'S ADD-PURCHASE FORM (grid/_phone_purchase_form.html)
+   Its one button says what it will add, off the refund tick itself, so
+   the words are right after a browser's Back too.  The account picked is
+   outlined and tinted, never filled: the filled button is the one that
+   saves.
+   ============================================= */
+.purchase-form .btn-check + .btn {
+  --bs-btn-color: var(--shekel-text-primary);
+  --bs-btn-border-color: var(--shekel-border-strong);
+}
+
+.purchase-form .btn-check:checked + .btn {
+  --bs-btn-active-color: var(--shekel-text-primary);
+  --bs-btn-active-bg: color-mix(in srgb, var(--shekel-accent) 18%, transparent);
+  --bs-btn-active-border-color: var(--shekel-accent);
+  box-shadow: inset 0 0 0 1px var(--shekel-accent);
+  font-weight: 600;
+}
+
+.purchase-form:has([name="direction"]:checked) .purchase-form-charge,
+.purchase-form:not(:has([name="direction"]:checked)) .purchase-form-refund {
+  display: none;
+}
+
+/* =============================================
    A BOX THE BANK FILLS (a matched item's amount and day)
    Drawn where the open box would be and turned off (ruling#7314), on the
    paid panels and a purchase's edit form.  A box turned off looks like an

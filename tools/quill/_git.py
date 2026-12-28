@@ -316,14 +316,17 @@ def merge(root: Path, tips: tuple[str, str]) -> Merged:
     conflict it is what that merge would land in the wrong marker (M3's review, its 8).
 
     Raises:
-        GitError: When the merge fails.
+        GitError: When the merge fails.  Git answers a tip it cannot merge with exit 1, as it
+            answers a conflict, but prints no tree (measured 2026-12-28, git 2.56), so an
+            answer holding none is a failure whatever its status.
     """
     one, other = tips
     done = run(root, "merge-tree", "--write-tree", "-X", "no-renames", "--name-only",
                "--no-messages", "-z", one, other)
-    if done.returncode not in (0, 1):
+    names = [name for name in done.stdout.split("\0") if name]
+    if done.returncode not in (0, 1) or not names:
         raise GitError(f"git merge-tree {shown(one)} {shown(other)}: {done.stderr.strip()}")
-    tree, *conflicted = [name for name in done.stdout.split("\0") if name]
+    tree, *conflicted = names
     paths = {_conflicted(name, tips) for name in conflicted}
     return Merged(tips, tree, *(tuple(sorted(path for path in paths
                                              if path.startswith(f"{directory}/")))
@@ -474,7 +477,7 @@ def own_tasks(root: Path, tip: str) -> frozenset[int]:
 
 def _named(values: str) -> tuple[int, ...]:
     """Each task the trailer values ``values``, one a line, name (:func:`task_named`)."""
-    return tuple(number for line in values.splitlines()
+    return tuple(number for line in values.split("\n")
                  if (number := task_named(line)) is not None)
 
 
@@ -483,22 +486,24 @@ def stamps(root: Path, tip: str) -> list[Stamp]:
     (:class:`Stamp`): those neither ``dev`` nor ``main`` holds, as :func:`own_tasks` reads
     them, newest first (git's ``--topo-order``: a commit before each it grew from).  Git
     matches each key in any case, and a value naming no card (``plan#<number>``) names
-    nothing (:func:`task_named`).  The ONE reading of what a claim's commits name, which CI's
-    landing check sends the plan tracker's door, which refuses each naming no task under its
-    card (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
+    nothing (:func:`task_named`); one folded over several lines is one value, as the commit
+    hook reads it.  Each commit's four parts end with NUL, the one character git refuses in a
+    message, so nothing a message holds moves one into another (finding#4284).
+
+    The ONE reading of what a claim's commits name, which CI's landing check sends the plan
+    tracker's door, which refuses each naming no task under its card
+    (``tools/quill/_stamps.py``); what is in progress is the branch's file, never these
     (:func:`in_progress`).
 
     Raises:
         GitError: When git cannot read ``tip``.
     """
-    out = git(root, "log", "--topo-order",
-              f"--format=%x01%H%x02%P%x02%(trailers:key={TASK_TRAILER},valueonly)%x02%s",
+    out = git(root, "log", "--topo-order", "-z",
+              f"--format=%H%x00%P%x00%(trailers:key={TASK_TRAILER},valueonly,unfold)%x00%s",
               tip, "--not", *TIPS)
-    found = []
-    for record in out.split("\x01")[1:]:
-        sha, parents, named, subject = record.split("\x02", 3)
-        found.append(Stamp(sha, tuple(parents.split()), subject.rstrip("\n"), _named(named)))
-    return found
+    fields = iter(out.split("\0")[:-1])
+    return [Stamp(sha, tuple(parents.split()), subject, _named(named))
+            for sha, parents, named, subject in zip(fields, fields, fields, fields, strict=True)]
 
 
 def in_progress(root: Path, tip: str, number: int) -> int | None:
@@ -624,25 +629,30 @@ def marker_changes(root: Path, refs: tuple[str, ...] = TIPS, *, first_parent: bo
     merge's resolution alone added or deleted is not listed, since no commit shows that
     change on its own.  Read with no rename detection, which git turns on by default, so a marker
     moved to another name reads as deleted and added, never ``R``; and each blob in full
-    (``--raw --no-abbrev``)."""
-    out = git(root, "log", "--format=%x01%H%x02%s", "--raw", "--no-abbrev", "--no-renames",
+    (``--raw --no-abbrev``).  Every part of the answer ends with NUL (:func:`_walked`)."""
+    out = git(root, "log", "-z", "--format=%H%x00%s", "--raw", "--no-abbrev", "--no-renames",
               "--full-history", "--diff-merges=first-parent",
               *(("--first-parent",) if first_parent else ()),
               *(("--no-merges",) if no_merges else ()), *refs, "--", *directories)
-    found = []
-    for record in filter(None, out.split("\x01")):
-        head, _, lines = record.partition("\n")
-        sha, _, subject = head.partition("\x02")
-        found.extend(_change(sha, subject, line) for line in filter(str.strip, lines.splitlines()))
+    return _walked(out)
+
+
+def _walked(out: str) -> list[MarkerChange]:
+    """Each change :func:`marker_changes`' ``git log -z`` answered, in its order: a commit is
+    its sha and its subject, then for each entry it changed the raw diff line before its path
+    (:func:`_blobs`; the commit's first after a newline) and that path, each ended by NUL.
+    NUL is the one character git refuses in a message, and each part is read by its place, so
+    nothing a subject holds is read as a sha or a change (finding#4284)."""
+    found, sha, subject = [], "", ""
+    fields = iter(out.split("\0")[:-1])
+    for first, second in zip(fields, fields, strict=True):
+        meta = first.removeprefix("\n")
+        if meta.startswith(":"):
+            was, blob, status = _blobs(meta)
+            found.append(MarkerChange(sha, subject, Entry(status, second, blob), was))
+        else:
+            sha, subject = first, second
     return found
-
-
-def _change(sha: str, subject: str, line: str) -> MarkerChange:
-    """The change one raw diff line of commit ``sha`` (its ``subject``) names: the line
-    before its path read once (:func:`_blobs`)."""
-    meta, _, path = line.partition("\t")
-    was, blob, status = _blobs(meta)
-    return MarkerChange(sha, subject, Entry(status, path, blob), was)
 
 
 def history(root: Path, number: int) -> list[tuple[str, str, str]]:

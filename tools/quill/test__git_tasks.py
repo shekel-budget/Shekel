@@ -276,3 +276,18 @@ def test_a_claims_own_commits_are_read_with_what_their_trailers_name(code):
         tip: found[0], claimed: _git.Stamp(claimed, (landed,), "claim plan#8", ()),
         one: _git.Stamp(one, (claimed,), "piece one", (42, 41)),
         side: _git.Stamp(side, (claimed,), "a drop", (41,))}
+
+
+@pytest.mark.parametrize("subject", ["one\x01Two", "one\x02Two"])
+@pytest.mark.parametrize(("value", "tasks"), [
+    ("plan#12", (12,)), ("plan#12\x01plan#13", ()), ("plan#12\x02junk", ()),
+    ("plan#12\n plan#13", ())], ids=["a task", "a \\x01", "a \\x02", "folded"])
+def test_a_commit_is_read_whole_whatever_its_message_holds(code, subject, value, tasks):
+    """finding#4284: a character git keeps in a subject or a trailer splits no commit's record
+    from its own sha.  A value that is no task's name whole names none, as the commit hook
+    reads it, a value folded over two lines among them."""
+    root, base = code
+    one = commit_files(root, base, f"{subject}\n\nTask: {value}", {"a.py": "a\n"})
+    two = commit_files(root, one, "after\n\nTask: plan#14", {"b.py": "b\n"})
+    assert _git.stamps(root, two) == [_git.Stamp(two, (one,), "after", (14,)),
+                                      _git.Stamp(one, (base,), subject, tasks)]

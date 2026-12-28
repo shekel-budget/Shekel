@@ -320,6 +320,42 @@ def test_the_walk_names_each_blob_before_and_passes_over_merges_when_asked(repo)
     assert found[True] == [(plain, "D", six, lines[six]), *added]
 
 
+def test_a_merge_git_cannot_make_is_a_failure_naming_what_git_said(repo):
+    """finding#4283: git answers a tip it cannot merge with exit 1, as it answers a conflict,
+    and prints nothing, so ``merge`` says it failed and why, and never reads a tree from it."""
+    base = _origin(repo)
+    with pytest.raises(GitError, match="origin/none.*not something we can merge"):
+        _git.merge(repo, (base, "refs/remotes/origin/none"))
+
+
+#: Subjects holding a character git keeps in one and a reader could split a record at, each with
+#: how ``_git`` reads it back: text mode reads a carriage return as a newline.  The last holds a
+#: whole raw diff line naming a marker its commit never touched.
+_ODD_SUBJECTS = {
+    "a start of heading": ("one\x01Two", "one\x01Two"),
+    "a start of text": ("one\x02Two", "one\x02Two"),
+    "a carriage return": ("one\rTwo", "one\nTwo"),
+    "a forged change": (
+        f"one\r:000000 100644 {'0' * 40} {'a' * 40} A\tplan/ships/99",
+        f"one\n:000000 100644 {'0' * 40} {'a' * 40} A\tplan/ships/99"),
+}
+
+
+@pytest.mark.parametrize(("subject", "read"), _ODD_SUBJECTS.values(), ids=_ODD_SUBJECTS)
+def test_no_character_of_a_subject_moves_a_commits_changes(repo, subject, read):
+    """finding#4284: whatever its subject holds, each commit's changes are read under its own
+    sha, none is lost and none is added, the commits beside it in the walk among them."""
+    base = _origin(repo)
+    five = _files(repo, base, "claim plan#5", _marker(5))
+    odd = _files(repo, five, subject, {**_marker(6), **_marker(7)})
+    seven = _files(repo, odd, "Revert plan#7", {_git.marker(7): None})
+    assert [(change.sha, change.subject, change.entry.status, change.entry.path)
+            for change in _git.marker_changes(repo, (seven, f"^{base}"))] == [
+        (seven, "Revert plan#7", "D", _git.marker(7)),
+        (odd, read, "A", _git.marker(6)), (odd, read, "A", _git.marker(7)),
+        (five, "claim plan#5", "A", _git.marker(5))]
+
+
 def test_changes_names_every_entry_at_any_path_with_its_blob_and_no_rename(repo):
     """The change between two commits, at every path: a marker deleted beside an identical
     one added reads as both (a rename read would name one entry), a changed file names its

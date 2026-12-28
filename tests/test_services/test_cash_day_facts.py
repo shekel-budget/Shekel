@@ -41,8 +41,7 @@ from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType
 from app.services import account_service, balance_at, cash_ledger
-from app.services.balance_at import BalanceContext
-from app.services.balance_at._assertions import assertion_corrections
+from app.services.balance_at import assertion_corrections, BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._empty import EMPTY_DICT
 from tests._test_helpers import (

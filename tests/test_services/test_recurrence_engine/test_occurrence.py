@@ -18,7 +18,7 @@ from app.services.recurrence import reauthor_rule, recurrence_spec
 from app.exceptions import RecurrenceConflict
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.recurrence_engine._amounts import DerivedRowFields
+from app.services.recurrence_engine import DerivedRowFields
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST

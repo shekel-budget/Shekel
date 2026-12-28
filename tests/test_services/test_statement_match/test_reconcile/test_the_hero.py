@@ -9,8 +9,8 @@ import pytest
 from app.extensions import db
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
-from app.services.statement_match import Tab, reconcile_page
-from app.services.statement_match._accepted_view import accepted_counts, accepted_register
+from app.services.statement_match import Tab, reconcile_page, accepted_register
+from app.services.statement_match._accepted_view import accepted_counts
 from app.services.bank_agreement import AgreementDay, BankAgreement, ComparedSpan
 from app.services.statement_import import RecordedRun
 from app.services.statement_match._release import acts_of

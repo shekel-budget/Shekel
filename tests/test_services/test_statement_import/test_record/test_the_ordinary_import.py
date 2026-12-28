@@ -16,8 +16,8 @@ from app.services.statement_import import (
     bank_record,
     import_history,
     plan_statement,
+    bank_levels,
 )
-from app.services.statement_import._balance import bank_levels
 from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
 

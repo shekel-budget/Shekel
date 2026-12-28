@@ -4,13 +4,8 @@ from datetime import timedelta
 
 from app.extensions import db
 from app.services import statement_match
-from app.services.statement_match import Tab
-from app.services.statement_match._accepted_view import (
-    REGISTER_LIMIT,
-    accepted_counts,
-    accepted_register,
-)
-from app.services.statement_match._verbs import Verb
+from app.services.statement_match import accepted_register, REGISTER_LIMIT, Tab, Verb
+from app.services.statement_match._accepted_view import accepted_counts
 from app.services.statement_match._release import acts_of
 from app.services.statement_match._scope import no_period_refusal
 

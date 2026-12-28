@@ -16,8 +16,7 @@ from app.services import entry_service, row_valuation, status_seam, transaction_
 from app.services.money_moved import DayKnown, HappenedDay, moved_on, share_of
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.entry_service import EntryDetails
-from app.services.transaction_service._row_rules import settles_from_entries
-from app.services.transaction_service import settle_from_entries
+from app.services.transaction_service import settle_from_entries, settles_from_entries
 from app.utils.dates import display_today
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import in_balance

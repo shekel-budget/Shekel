@@ -16,11 +16,8 @@ from app.models.paycheck_line import PaycheckLine
 from app.services import anchor_service, balance_at, liability_sign
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.investment_projection import AccountPayrollFeed
-from app.services.balance_at import BalanceContext
-from app.services.balance_at._inputs import (
-    _contribution_inputs_for_account,
-    _contribution_inputs_for_accounts,
-)
+from app.services.balance_at import _contribution_inputs_for_account, BalanceContext
+from app.services.balance_at._inputs import _contribution_inputs_for_accounts
 from app.services.balance_at._resolution import configured_loan, resolved_loan
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (

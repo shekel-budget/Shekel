@@ -49,19 +49,14 @@ from app.services.pay_calendar import (
     payday_after,
     planned_paydays_after,
     projected_payday,
+    first_payday_of,
 )
 # Package-PRIVATE on purpose: the producers below have no caller outside the
 # package -- the same reach
 # ``test_pay_calendar_derivation/test_the_boundary_arithmetic.py`` takes for
 # ``_projection``.  step#7460 moves both into the package's own test folder,
 # where the W9910 gate (``shekel-private-module-import``) lets a test do so.
-from app.services.pay_calendar._eras import (
-    first_payday_of,
-    horizon_step,
-    last_step_of,
-    matched_step,
-    step_after,
-)
+from app.services.pay_calendar._eras import horizon_step, last_step_of, matched_step, step_after
 from app.services.pay_calendar._projection import project_period_after
 from app.services.pay_calendar._views import projected_paychecks
 from app.services.pay_rhythm import era_covering

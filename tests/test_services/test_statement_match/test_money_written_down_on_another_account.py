@@ -31,11 +31,9 @@ from app.services.statement_match import (
     as_reviewed,
     file_new_swipes,
     review_set,
-)
-from app.services.statement_match._held_transfers import held_for_transfer
-from app.services.statement_match._pairing import (
     DAY_WINDOW,
 )
+from app.services.statement_match._held_transfers import held_for_transfer
 from app.services.statement_match._reconcile import (
     _unexamined,
 )

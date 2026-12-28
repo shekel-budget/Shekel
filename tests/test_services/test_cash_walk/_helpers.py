@@ -5,8 +5,8 @@
 from decimal import Decimal
 
 from app.extensions import db
+from app.services.balance_at import assertion_corrections
 from app.services.cash_ledger import dated_deltas, walk_cash_ledger
-from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._test_helpers import (
     append_balance_assertion,

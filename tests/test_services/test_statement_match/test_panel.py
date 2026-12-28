@@ -16,24 +16,23 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services.statement_match._card_sections import to_explain_sections
-from app.services.statement_match._cards import parked_card
-from app.services.statement_match._creations import NewEnvelope
-from app.services.statement_match._panel import (
+from app.services.statement_match import (
     AddAct,
     AddTab,
     MatchCandidates,
-)
-from app.services.statement_match._placement import placements_for
-from app.services.statement_match._reads import review_set
-from app.services.statement_match._rule_submission import (
+    NewEnvelope,
+    review_set,
     rule_creating,
     rule_naming,
+    RuleAnswer,
+    RuleView,
+    skip_line,
+    state_rules,
+    Verb,
 )
-from app.services.statement_match._rules import RuleAnswer, RuleView
-from app.services.statement_match._skipping import skip_line
-from app.services.statement_match._stating import state_rules
-from app.services.statement_match._verbs import Verb
+from app.services.statement_match._card_sections import to_explain_sections
+from app.services.statement_match._cards import parked_card
+from app.services.statement_match._placement import placements_for
 from tests._empty import EMPTY_TUPLE
 
 from ._builders import (

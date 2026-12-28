@@ -18,11 +18,11 @@ from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.account_category import is_liability_account
 from app.services.balance_at import BalanceContext
+from app.services.savings_dashboard_service import tile_balance_on
 from app.services.savings_dashboard_service._net_worth import (
     compute_net_worth_series,
     compute_sparklines,
 )
-from app.services.savings_dashboard_service._tile import tile_balance_on
 from app.services.savings_dashboard_service._types import AccountProjection
 
 from tests._test_helpers import all_periods, current_pay_period

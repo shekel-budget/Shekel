@@ -37,9 +37,10 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
-from tests._events import bought, event, matched
+from tests._events import bought, event, match_on, matched, unmatched
 from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, create_account_of_type, derived_span, typed
+from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _KROGER_LINE,
@@ -546,11 +547,13 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             txn, kroger, line = _matched_kroger(seed_user)
             page = _list(auth_client, txn.id, editing=kroger.ref)
             assert (
-                "Ticking CC puts this on Visa and withdraws 1 accepted match, "
-                "so 1 bank line is unexplained again on your statement screen: "
-                f"{_day(seed_user):%-m/%-d} {_KROGER_LINE} -$12.34."
-                in _caption(page)
-            )
+                f"come from the bank's {_day(seed_user):%-m/%-d} -$12.34 line."
+            ) in said(page)
+            assert (
+                "Ticking CC puts this on Visa, unmatches it from that line, and clears the "
+                "day it posted, because that day was Checking's. You can type Visa's day "
+                "after you save."
+            ) in said(page)
             fields, url = _edit_form(page)
             assert ("shown_lines", str(line.id)) in fields
 
@@ -601,13 +604,19 @@ class TestAMatchedPurchaseNamesItsLineFirst:
     def test_a_companions_tick_is_refused_naming_the_purchase(
         self, app, companion_client, seed_user,
     ):
-        """A companion is shown no line: its form names none, and its move is refused."""
+        """A companion is shown no line, and no tick; one from before the match is refused."""
         with app.app_context():
             add_card(seed_user, "Visa")
             txn, kroger, line = _matched_kroger(seed_user, companion_visible=True)
+            unmatched(match_on(line.id))
+            db.session.commit()
+            before = _list(companion_client, txn.id, editing=kroger.ref)
+            matched(line, kroger)
+            db.session.commit()
             page = _list(companion_client, txn.id, editing=kroger.ref)
-            assert "unexplained" not in page
-            fields, url = _edit_form(page)
+            assert all(name != "is_credit" for name, _value in _edit_form(page)[0])
+            assert _KROGER_LINE not in page and "unmatches" not in page
+            fields, url = _edit_form(before)
             assert all(name != "shown_lines" for name, _value in fields)
 
             response = companion_client.patch(url, data=MultiDict(_ticked(fields)))
@@ -639,9 +648,10 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             db.session.commit()
             page = _list(auth_client, txn.id, editing=swipe.ref)
             assert (
-                "Moving this off Visa, by un-ticking CC, withdraws 1 accepted "
-                "match" in _caption(page)
-            )
+                "Moving this off Visa, by un-ticking CC, unmatches it from that line, and "
+                "clears the day it posted, because that day was Visa's. You can type "
+                "Checking's day after you save."
+            ) in said(page)
             fields, url = _edit_form(page)
             assert ("shown_lines", str(line.id)) in fields
 

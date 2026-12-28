@@ -812,7 +812,7 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
 
             early = opened + timedelta(days=10)
             match_two_lines(
-                db.session, account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 

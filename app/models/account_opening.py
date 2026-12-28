@@ -17,7 +17,7 @@ that caused has the same root.**  The balance fold re-derived it as
 
 1. **It moved when an assertion was BACK-DATED.**  Which assertion was "the
    opening" was decided by SORT POSITION -- ``is_opening = index == 0`` over
-   ``(observed_on, created_at, id)`` in ``cash_ledger._events`` -- and
+   ``(observed_on, created_at, id)`` in ``typed_balances._facts`` -- and
    ``anchor_service.resolve_observation_day`` permits a back-dated assertion.
    Recording a balance for a day earlier than any on file silently re-elected
    the opening, recomputed the constant, and moved every pre-opening balance,

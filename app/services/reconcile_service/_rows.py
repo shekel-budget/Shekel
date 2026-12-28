@@ -387,9 +387,10 @@ class Statement:
           ruling#3046).  For a leg it is the card's side's day, and checking's side
           borrows it unless it holds a day of its own (ruling **R-BAL142**), so the
           payment is dated by its own date on both accounts.  Where checking's books
-          already hold that date the settle refuses it, naming the day: its one
-          writer grades every side's day before it writes
-          (:mod:`app.services.money_writer`), whichever door states
+          already hold that date the settle refuses it, naming the day: it
+          grades every side's day before it writes, given
+          (:mod:`app.services.money_writer`) or worked out
+          (``transfer_service._status``), whichever door states
           it, so ``settle_transfer`` stating the card's day from any door is
           refused alike (finding#3050).
 

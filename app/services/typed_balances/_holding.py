@@ -4,7 +4,7 @@
 question the whole balance arc turns on, and until plan step X-f3a it was
 answered by comparing two of the app's own dates:
 ``settled_on <= the latest assertion's observed_on``
-(:meth:`~._amounts.ReconciledThrough.covers`).  The developer's own bank exports
+(:meth:`~app.services.cash_ledger.ReconciledThrough.covers`).  The developer's own bank exports
 measured that guess -- of 55 Checking assertions only 17 equal the bank's
 closing balance for their day, and of 110 movements matched to bank lines on
 exact amount only 33 carry the day the bank posted them -- and
@@ -59,13 +59,13 @@ the purchases not yet in it, so there is no equality to break.
 ruling#5020).  There this rule answers only which typed balance a line is in, for
 what that balance is compared with (``balance_at._assertions.held_by_then``): no day
 money counts from is its to say
-(:meth:`~._walk.CashLedgerWalk.counted_from`).
+(:meth:`~app.services.cash_ledger.CashLedgerWalk.counted_from`).
 
 **The date rule is therefore not a fallback bolted on** -- it is the answer for
 UNKNOWN and the answer wherever the reset denies the record its say, and it
 lives HERE rather than at any call site.  Ruling R-FL's own amendment required
 that much: a link cannot simply REPLACE it, because
-:func:`~._walk.dated_deltas` emits every source and only the
+:func:`~app.services.cash_ledger.dated_deltas` emits every source and only the
 assertion's correction cancels the ones it absorbed.
 
 **Assignment, not a prefix scan.**  Both balance walks advanced a monotonic
@@ -76,13 +76,13 @@ the walks now ask
 per LINE and GROUP by the answer, so the loaders' ordering is a reproducibility
 contract rather than a precondition of the balance.
 
-**This module imports NOTHING from its own package**: every other module of the
-cash ledger may ask the rule.  What it needs of an assertion is the protocol
+**This module imports NOTHING from its own package**, so the loaders beside it may
+ask the rule.  What it needs of an assertion is the protocol
 below, and what it needs of money that moved is one
 :class:`~app.services.money_moved.Side`, never a database row.
 
 Services-boundary discipline: plain data in, plain data out; no Flask import, no
-query, no write.  :func:`~._events.coverage_for` is the one convenience that
+query, no write.  :func:`~._facts.coverage_for` is the one convenience that
 READS, and it lives beside the loader it wraps.
 """
 
@@ -91,17 +91,19 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date
-from typing import Iterable, Protocol
+from typing import TYPE_CHECKING, Iterable, Protocol
 
-from app.services.money_moved import Side
 from app.utils.kinds_of_day import ObservedOn
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.services.money_moved import Side
 
 
 class AssertedStatement(Protocol):
     """What :func:`statement_coverage` needs to know about one assertion.
 
     Its identity and its day, which is all the rule reads:
-    :class:`~._events.CashAnchorFact` satisfies it, and stating it here is what
+    :class:`~._facts.CashAnchorFact` satisfies it, and stating it here is what
     lets this module import nothing from its own package.
 
     Attributes:
@@ -130,7 +132,7 @@ class StatementCoverage:
 
     Attributes:
         anchor_ids: The account's assertion ids in walk order -- the order
-            :func:`~._events.cash_anchor_facts` loads,
+            :func:`~._facts.cash_anchor_facts` loads,
             ``(observed_on, created_at, id)`` ascending.
         observed_days: Each assertion's day, parallel to
             :attr:`anchor_ids` and therefore ASCENDING, which is what lets the
@@ -207,10 +209,10 @@ class StatementCoverage:
 
         **A LATER one named loses to the date rule, and that is a theorem rather
         than a policy, while an assertion is a RESET.**  A balance at date D is the
-        prefix sum of :func:`~._walk.dated_deltas`, which emits each source at the day
-        it counts from and each correction at its assertion's day.  Writing ``P(d)``
-        for that prefix and ``A_j`` for the assertions in day order, the corrections
-        telescope, so
+        prefix sum of :func:`~app.services.cash_ledger.dated_deltas`, which emits each
+        source at the day it counts from and each correction at its assertion's day.
+        Writing ``P(d)`` for that prefix and ``A_j`` for the assertions in day order,
+        the corrections telescope, so
 
             ``P(A_j.day) = A_j.asserted``
               + (sources counted on or before A_j.day)
@@ -304,8 +306,9 @@ class StatementCoverage:
         **The one expression a balance, the ledger and a card's plan order
         money's day against a balance's by** (finding#1338), on the plain dates of
         both: a bisect over the ascending ``observed_days``.  Saving a card payment
-        still compares the days itself (``transfer_service._card_dates``,
-        ``_side_days`` and ``_balance_question``), until step#6237 (finding#6793).
+        still compares a balance's day with the day a payment would move by its dates alone
+        (``transfer_service._card_dates`` and ``_balance_question``), to ask whether that
+        balance is one to name; which balance holds it is asked here.
 
         Args:
             day: The day the money moved, or is planned to.
@@ -354,10 +357,10 @@ class StatementCoverage:
     ) -> "int | None":
         """Return the assertion that holds money a card counts from *day* with no record.
 
-        A bill on a card not marked paid (ruling#2926), and a payment into one as it
-        is being marked, whose day follows from the answer
-        (``transfer_service._card_dates``).  No statement can have been recorded as
-        showing either, so the day answers, by the two rules a recorded side's day is
+        A bill on a card not marked paid (ruling#2926), and a payment into one that nobody
+        gave a day, whose day follows from the answer
+        (``money_moved._worked_out``).  No statement can have been recorded as
+        showing either's day, so the day answers, by the two rules a recorded side's day is
         asked: marking the bill paid on that day moves it into no balance and out of
         none.  Never asked of a payment nobody is marking: that is in no typed balance
         (ruling#6503).
@@ -425,14 +428,14 @@ def statement_coverage(
     """Return the clearing rule for an account, from its assertion facts.
 
     Takes the facts rather than an account id, so a caller already holding them
-    -- a :class:`~._walk.CashLedgerWalk`, whose ``coverage`` this is -- pays no
+    -- a :class:`~app.services.cash_ledger.CashLedgerWalk`, whose ``coverage`` this is -- pays no
     second query, and a caller that
-    does not (:func:`~._events.coverage_for`) has exactly one place that turns
+    does not (:func:`~._facts.coverage_for`) has exactly one place that turns
     an id into them.
 
     Args:
         anchors: The account's assertions in walk order
-            (:func:`~._events.cash_anchor_facts`, ``(observed_on, created_at,
+            (:func:`~._facts.cash_anchor_facts`, ``(observed_on, created_at,
             id)`` ascending).  **The day order is this function's precondition
             and its only one**: :meth:`StatementCoverage.anchor_holding`
             bisects ``observed_days``, so a list not ascending in

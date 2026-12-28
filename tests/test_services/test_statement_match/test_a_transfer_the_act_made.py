@@ -152,7 +152,6 @@ class TestTheRegisterSaysTransferred:
 
         assert group.verb is Verb.TRANSFER
         assert group.created_every_row is True
-        assert group.agrees
         assert [span.text for span in for_accepted(group)] == [
             "Transferred", f"Transfer to {savings.name}",
         ]

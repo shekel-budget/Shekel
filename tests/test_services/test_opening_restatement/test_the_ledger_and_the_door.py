@@ -224,7 +224,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
             db.session.commit()
             early = opened + timedelta(days=10)
             match_two_lines(
-                db.session, account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
             assert earliest_recorded_movement_day(account.id) is None, (
@@ -273,7 +273,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
             db.session.commit()
             early = opened + timedelta(days=10)
             match_two_lines(
-                db.session, account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 

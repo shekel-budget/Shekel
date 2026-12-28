@@ -24,7 +24,7 @@ from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
-from tests._events import bought
+from tests._events import bought, matched
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     add_test_pay_stub,
@@ -147,12 +147,26 @@ def _shop(db, seed_user, periods, world):  # pylint: disable=unused-argument
 
     Pylint: ``unused-argument`` -- ``world`` is asked for so its rows are there to read.
     """
-    return _open_the_shop(db, seed_user, periods[2], bank_took="7.00", bank_holds="993.00")
+    return _open_the_shop(db, seed_user, periods[2], bank=("7.00", "993.00"))
 
 
-def _open_the_shop(db, seed_user, period, *, bank_took, bank_holds):
-    """Make the shop's account, its purchase and the bank's file, which says what it took that
-    day and what it held four days after."""
+@pytest.fixture(
+    name="level_shop", params=[False, True], ids=["unmatched", "matched to its line"],
+)
+def _level_shop(request, db, seed_user, periods):
+    """The same with the bank taking the 5.00 the books say, its line matched or not."""
+    return _open_the_shop(
+        db, seed_user, periods[2], bank=("5.00", "995.00"), matches=request.param,
+    )
+
+
+def _open_the_shop(db, seed_user, period, *, bank, matches=False):
+    """Make the shop's account, its purchase and the bank's file.
+
+    *bank* is what the file says it took that day, and what it held four days after.
+    *matches*: the file's line is matched to the purchase.
+    """
+    bank_took, bank_holds = bank
     opened = period.start_date
     account = create_account_via_service(
         seed_user, db.session, "Checking", "Shop", Decimal("1000.00"), observed_on=opened,
@@ -164,7 +178,7 @@ def _open_the_shop(db, seed_user, period, *, bank_took, bank_holds):
         db.session, seed_user, amount="20.00", name="Errands", category_key="Groceries",
         is_envelope=True, account=account,
     ), period)
-    bought(envelope, Decimal("5.00"), day, bank_day=day)
+    purchase = bought(envelope, Decimal("5.00"), day, bank_day=day)
     db.session.refresh(envelope)
     transaction_service.settle_from_entries(envelope)
     _seed_import(
@@ -172,6 +186,9 @@ def _open_the_shop(db, seed_user, period, *, bank_took, bank_holds):
         lines=[(day, f"-{bank_took}")], period=(opened - _DAY, opened + 6 * _DAY),
     )
     db.session.commit()
+    if matches:
+        matched(BankStatementLine.query.filter_by(account_id=account.id).one(), purchase)
+        db.session.commit()
     return _Shop(
         account=account.id, category=seed_user["categories"]["Groceries"].id, day=day,
         payday=opened,
@@ -230,15 +247,14 @@ def test_a_purchase_the_bank_took_a_day_later(plant_and_read, read_near, shop, f
     assert {name.partition("/")[0] for name in planted.after} == {"owner", *families}
 
 
-def test_a_purchase_a_day_later_ends_an_offset_that_held(
-    plant_and_read, read_near, seed_user, periods, db,
-):
+def test_a_purchase_a_day_later_ends_an_offset_that_held(plant_and_read, read_near, level_shop):
     """The bank took the 5.00 the books say, so they agree on every day: a constant 0.00.
 
     With the 5.00 in the books a day longer they are 5.00 above it that day and level on every
-    other, so no one offset holds.
+    other, so no one offset holds.  Matched, the purchase has its day from its line, and the
+    change is read all the same.
     """
-    shop = _open_the_shop(db, seed_user, periods[2], bank_took="5.00", bank_holds="995.00")
+    shop = level_shop
     read_near(shop.day)
 
     planted = plant_and_read("purchase_bank_day", *_BY_ITS_DAY, "past")
@@ -595,17 +611,17 @@ def test_every_movement_is_renumbered_in_its_order(plant_and_read, records, db, 
                  row.amount, row.version_id)
                 for row in db.session.query(TransactionEntry).order_by(TransactionEntry.id)]
 
-    def matched():
+    def paid_by_each_match():
         """The payment each match names, by what it paid."""
         return db.session.query(
             StatementMatchMember.match_id, TransactionEntry.transaction_id,
         ).join(
             TransactionEntry, TransactionEntry.id == StatementMatchMember.transaction_entry_id,
         ).all()
-    before, named = held(), matched()
+    before, named = held(), paid_by_each_match()
     plant_and_read("loan_payment", "loan")
     after = held()
-    assert len(named) == 1 and matched() == named
+    assert len(named) == 1 and paid_by_each_match() == named
     assert len(before) > 5 and records.car_loan
     assert [row[1:] for row in after] == [row[1:] for row in before]
     assert min(row[0] for row in after) > max(row[0] for row in before)

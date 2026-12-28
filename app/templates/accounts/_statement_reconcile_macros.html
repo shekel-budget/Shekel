@@ -732,8 +732,12 @@ under <strong>{{ add.income_category }}</strong>.
 
     THE GRID IS THE LINE CARD'S, so the two kinds of card line their amounts up
     down one list: facts, amount, sentence, control.  A reader moving between
-    tabs is reading one list five ways, which is the whole direction. -#}
-<div class="rec-card rec-act">
+    tabs is reading one list five ways, which is the whole direction.
+
+    ITS ID IS WHAT AN ITEM'S PAGE LEADS TO (`undo_the_match` in
+    `_withdrawal_macros.html`, ruling#7314): a matched item's amount and day are
+    changed by undoing the match, so that page opens this one at this card. -#}
+<div class="rec-card rec-act" id="act-{{ card.act.match_id }}">
   <div class="rec-summary">
     <div class="rec-facts">
       <div class="rec-merchant">
@@ -777,43 +781,6 @@ under <strong>{{ add.income_category }}</strong>.
       {{ undo_form(action, card.act) }}
     </div>
   </div>
-
-  {% if not card.act.agrees %}
-  {# WHAT CAN UNMAKE AN ACT WITHOUT TOUCHING IT (finding N-349).  Four doors
-     elsewhere in the app delete a row a match names -- deleting a recurring
-     definition's rows, archiving statements in bulk, retiring paydays, and the
-     recurrence retire sweep -- and each leaves the act standing with one fewer
-     row and no word said.  The act is not corrupt: it explains less than it
-     claims, and the honest answer is to re-review it.  `accepted_register`
-     sorts these to the TOP of the tab whatever their age, and this band is
-     what says why they are there.
-
-     THE SENTENCE ALREADY CARRIES "this no longer holds" (`for_accepted`).
-     What this adds is the per-ROW detail for the ONE of `_still_holds`'s two
-     reasons that is per-row and visible: a member whose day has moved off the
-     one the act asserted.  The other -- a sum that no longer matches the bank
-     because a member's figure was corrected or a group lost one -- leaves every
-     surviving row's `agrees` True, so the loop prints nothing and the
-     paragraph above stands alone.  (An act that lost every row was a third
-     until plan step credit_card:CC-5-4a-4 made it unrepresentable.)  That is the honest state: the app knows
-     the act has stopped holding and cannot say which row did it, and Undo
-     puts the question back either way. #}
-  <div class="rec-act-drift">
-    <p class="small mb-1">
-      This no longer holds -- re-review it. Undoing puts its statement line(s)
-      back among the ones to explain.
-    </p>
-    {% for row in card.act.rows %}
-    {% if not row.agrees %}
-    <p class="small mb-0">
-      {{ row.label }} -- now dated
-      <span class="font-mono">{{ row.bank_day.civil if row.bank_day else 'not recorded' }}</span>,
-      not the bank's day.
-    </p>
-    {% endif %}
-    {% endfor %}
-  </div>
-  {% endif %}
 
   {# WHAT THE UNDO WOULD DESTROY, or why it would be refused -- the other half
      of the control in the cell above, from the same derivation.  It spans the

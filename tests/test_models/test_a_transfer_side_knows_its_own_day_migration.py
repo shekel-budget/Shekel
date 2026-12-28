@@ -57,7 +57,6 @@ from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
-from app.services.settle_day import SettleDay
 from app.utils.dates import display_today
 from tests._test_helpers import (
     an_asserted_day,
@@ -397,9 +396,17 @@ class TestTheArms:
         with app.app_context():
             xfer = _transfer(seed_user, seed_periods_today[3], "Pressed")
             _twins_built()
-            _settle_before_the_step(xfer, SettleDay(
-                day=display_today(), basis=SettledDayBasisEnum.BORROWED,
-            ))
+            _settle_before_the_step(xfer, an_entered_day(display_today()))
+            # No enum names this way of knowing a day since step#7250, so by its name.
+            for table, key in (
+                ("transactions", "id"), ("transaction_entries", "transaction_id"),
+            ):
+                db.session.execute(text(
+                    f"UPDATE budget.{table} SET settled_day_basis_id = "
+                    "(SELECT id FROM ref.settled_day_bases WHERE name = 'borrowed') "
+                    f"WHERE {key} = ANY(:ids)"
+                ), {"ids": [twin.id for twin in _shadows(xfer)]})
+            db.session.commit()
 
             assert _arms(xfer) == ("borrowed_kept", "borrowed_kept")
 

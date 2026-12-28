@@ -259,11 +259,8 @@ class TestThePaymentIsTheCardScreensCandidate:
             _accept(seed_user, checking, [line], [txn])
 
             (group,) = accepted_acts(seed_user, checking)
-            (row,) = group.rows
-            assert row.label == "Hotel"
-            assert row.cash_amount == -_HOTEL
-            assert row.bank_day.civil == bank_day
-            assert group.agrees is True
+            assert (group.labels, group.amount) == (("Hotel",), -_HOTEL)
+            assert group.posts_on == bank_day
             assert group.created_every_row is False
 
 

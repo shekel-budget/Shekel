@@ -366,12 +366,12 @@ def import_filed_acts(
 
     **It is the REGISTER's OWN value type**
     (:class:`~._accepted_view.AcceptedGroup`), narrowed.  That list already
-    answers everything a receipt item needs -- what the bank showed, what an
-    Undo would remove and what that is worth, and whether the act still holds
-    -- from :func:`~._release.planned_removals`, which is the door's own
-    derivation rather than a second estimate of it.  A receipt with its own
-    value would be a second description of one act, and the figure on the undo
-    control is exactly where the two must not differ.
+    answers everything a receipt item needs: what the bank showed, and what an
+    Undo would remove and what that is worth, from
+    :func:`~._release.planned_removals`, which is the door's own derivation
+    rather than a second estimate of it.  A receipt with its own value would be
+    a second description of one act, and the figure on the undo control is
+    exactly where the two must not differ.
 
     Args:
         owner_id: The user the route proved owns the account.

@@ -37,8 +37,8 @@ payment back in.  **The card's own line**, matched to a payment already paid, re
 day that said which balances it came after, so the last of them is written down in that act
 too (step#6768).
 
-This leaf READS those facts; the rule over the days is :mod:`._side_days`', which
-stays pure.  Flask-isolated like the rest of the package, and it writes nothing.
+This leaf READS those facts; the rule over the days is the money reader's
+(``money_moved.WorkingOut``).  Flask-isolated like the rest of the package.
 """
 
 from dataclasses import dataclass
@@ -46,10 +46,9 @@ from datetime import date
 from itertools import takewhile
 
 from app.enums import SettledDayBasisEnum
-from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import money_writer
-from app.services.balance_at import card_books_open_on, tick_day_on_a_card
+from app.services.balance_at import card_books_open_on
 from app.services.card_today import date_left_by_a_move
 from app.services.cash_ledger import (
     AmountRule,
@@ -58,91 +57,13 @@ from app.services.cash_ledger import (
     statement_coverage,
     transfer_amount_rule,
 )
-from app.services.money_moved import payment_of
+from app.services.money_moved import PairMoved, payment_of
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import cadence_at, follows_card_due_dates
 from app.services.status_seam import Settlement
-from app.services.transfer_legs import TransferLeg, transfer_sides
-from app.services.transfer_service._side_days import (
-    NO_DAYS,
-    CardDate,
-    PairCardDates,
-    PairDays,
-)
+from app.services.transfer_legs import transfer_sides
+from app.services.transfer_service._side_days import PairDays
 from app.utils.balance_predicates import settled_status_ids
-
-
-def pair_card_dates(
-    legs: "tuple[TransferLeg, TransferLeg]", after: CashAnchorFact | None,
-) -> PairCardDates:
-    """Return the date each side's card keeps this payment on, where the side is a card.
-
-    Args:
-        legs: The transfer's ``(expense, income)`` legs.
-        after: The last balance of the to-side's card the payment is not in, or
-            ``None``.  A card takes payments and sends none, so the from-side has
-            no such balance.
-
-    Returns:
-        Each side's :class:`~._side_days.CardDate`, ``None`` for a side on any
-        other account.
-    """
-    expense, income = legs
-    # Off the RELATIONSHIPS: an endpoint move earlier in this act has assigned
-    # them, and the columns read the old accounts until a flush.
-    transfer = expense.transfer
-    return PairCardDates(
-        expense=_card_date(expense, transfer.from_account, None),
-        income=_card_date(income, transfer.to_account, after),
-    )
-
-
-def _card_date(
-    leg: TransferLeg, account: Account, after: CashAnchorFact | None,
-) -> CardDate | None:
-    """Return the date *account* keeps *leg*'s money on, or ``None`` off a card.
-
-    Its own date is ``None`` for a payment with no date, and for one dated by the
-    card's books' opening, on which no money can be recorded
-    (``cash_ledger._books``): the side then takes the other side's day, as on every
-    other account.  That moves the day and no figure: until it is marked paid a
-    payment is inside no balance of the card's, its opening among them (step#6528), so
-    it comes off the card once either way.  The day itself is the one the card's
-    own reconcile panel records (``balance_at.tick_day_on_a_card``).
-    """
-    opened_on = card_books_open_on(account)
-    if opened_on is None:
-        return None
-    own = tick_day_on_a_card(leg, opened_on=opened_on)
-    if after is None:
-        return CardDate(own=own, after=None)
-    return CardDate(
-        own=own, after=after.observed_on.civil, held_on=_held_since(account, after, own),
-    )
-
-
-def _held_since(
-    card: Account, after: CashAnchorFact, own: date | None,
-) -> date | None:
-    """Return the day of the first balance typed since *after* that holds a payment.
-
-    Asked of the card's one clearing rule
-    (:meth:`~app.services.cash_ledger.StatementCoverage.planned_anchor_holding`),
-    the one the card's balances read for the payment once it is marked.
-
-    Args:
-        card: The card.
-        after: The last balance the payment is not in.
-        own: The payment's own date, or ``None``, which no balance holds it by.
-
-    Returns:
-        That balance's day, or ``None`` where none holds it.
-    """
-    if own is None:
-        return None
-    balances = statement_coverage(cash_anchor_facts(card.id))
-    holder = balances.planned_anchor_holding(own, after.anchor_id)
-    return None if holder is None else balances.day_of(holder).civil
 
 
 def dated_from(transfer: Transfer) -> date:
@@ -218,8 +139,11 @@ class DatedPayment:
     Attributes:
         transfer: The transfer, at its status before the act.
         settlement: What the act records, or ``None`` when it records no figure.
-        before: Each side's day as its record holds it before the act.
-        by_date: Each side's day by the payment's dates alone.
+        recorded: Whether the payment is recorded already.  ``False`` as it is marked paid,
+            for the first time or again.
+        before: The day each side's record holds before the act.
+        given: The day each side has been given once the act lands.
+        by_date: The day each side moved by the payment's dates alone.
         said_on_card: Whether a person said in the act that its balance holds the
             payment: by a day he typed for the card, by a tick on the card's own list,
             or by answering Yes beside the card's bank line.
@@ -227,30 +151,27 @@ class DatedPayment:
 
     transfer: Transfer
     settlement: Settlement | None
+    recorded: bool
     before: PairDays
-    by_date: PairDays
+    given: PairDays
+    by_date: PairMoved
     said_on_card: bool
-
-    @property
-    def first_dated(self) -> bool:
-        """Return whether the act marks the payment paid, for the first time or again."""
-        return self.before == NO_DAYS
 
     @property
     def by_its_line(self) -> bool:
         """Return whether the act matches the card's own bank line."""
-        return self.by_date.income.made_on is not None
+        return self.given.income is not None and self.given.income.made_on is not None
 
     @property
     def replaces_a_day(self) -> bool:
         """Return whether the card's line takes the place of a day the books had.
 
-        ``False`` over a day an undone match left behind, which was that line's and says
-        nothing of the payment.
+        One he typed for the card, or one worked out for it.  ``False`` over a day an undone
+        match left behind, which was that line's and says nothing of the payment.
         """
-        return (
-            self.by_its_line and not self.first_dated
-            and self.before.income.basis is not SettledDayBasisEnum.OBSERVED
+        held = self.before.income
+        return self.by_its_line and self.recorded and (
+            held is None or held.basis is not SettledDayBasisEnum.OBSERVED
         )
 
     def came_after(self, balance: CashAnchorFact) -> bool:
@@ -267,9 +188,11 @@ class DatedPayment:
         """
         read_on = balance.observed_on.civil
         if self.by_its_line:
-            by_then = read_on <= self.by_date.income.day
+            by_then = read_on <= self.by_date.arriving.civil
         else:
-            by_then = self.by_date.income.day <= read_on <= self.by_date.expense.day
+            by_then = (
+                self.by_date.arriving.civil <= read_on <= self.by_date.paying.civil
+            )
         return by_then and _planned_after(self.transfer, self.settlement, balance)
 
 
@@ -303,7 +226,7 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
         return None
     if payment.replaces_a_day:
         return _last_without_it(transfer)
-    if not payment.first_dated or payment.said_on_card:
+    if payment.recorded or payment.said_on_card:
         return named_balance(transfer)
     return next(
         (

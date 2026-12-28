@@ -128,6 +128,7 @@ from ._fence_rulings import (
     _RECURRING_DEFINITION_MODULES,
     _ROW_VALUATION_MODULES,
     _SEAM_PRIVATE_CONTEXT_MODULES,
+    _TYPED_BALANCES_MODULES,
 )
 from .disable_rationale import ShekelDisableRationaleChecker
 from .event_writes import ShekelMoneyMovedWriteChecker
@@ -155,6 +156,7 @@ __all__ = [
     "_RECURRING_DEFINITION_MODULES",
     "_ROW_VALUATION_MODULES",
     "_SEAM_PRIVATE_CONTEXT_MODULES",
+    "_TYPED_BALANCES_MODULES",
     "_is_public_export_surface",
     "_STATUS_SEAM_MODULES",
     "ShekelBalanceSeamChecker",

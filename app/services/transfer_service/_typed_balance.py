@@ -1,8 +1,9 @@
 """
 Shekel Budget App -- Transfer Service: TYPING A CARD'S BALANCE ASKS ABOUT ITS PAYMENTS
 
-The save that stores a balance typed for a card asks, of each unpaid payment the balance
-could hold, whether it is already in it (**ruling#6503**, **ruling#6516**):
+The save that stores a balance typed for a card asks, of each payment the balance could hold
+and does not by what the app knows, whether it is already in it (**ruling#6503**,
+**ruling#6516**):
 
     "You typed $800.00 owed for Jan 17.  Is the $300.00 payment "Pay off Capital One"
     (Jan 16) already in this balance?"
@@ -15,6 +16,10 @@ could hold, whether it is already in it (**ruling#6503**, **ruling#6516**):
 * **No** leaves it unpaid, still to leave the paying account, and names this balance
   (:attr:`~app.models.transfer.Transfer.after_balance_id`).  The next balance asks again.
 * **Unanswered**, nothing is saved, the balance included (:class:`PaymentsUnanswered`).
+
+**One already marked Paid** is asked about where the balance is for a day before he pressed it
+(:mod:`._paid_since`, **ruling#7331**).  Yes links the card's side to this balance and No names
+it, and neither changes its amount or its days.
 
 **The example** (made up).  Checking holds $2,000.00 and an unpaid $200.00 is dated Jan 5.
 $800.00 is typed for the card for Jan 10.  Yes: the $800.00 already counts it, the next
@@ -97,7 +102,7 @@ from app.services.transfer_service._balance_question import (
     read_spelled,
     spelled,
 )
-from app.services.transfer_service._card_dates import dated_from
+from app.services.transfer_service._card_dates import dated_from, say_it_is_not_in
 from app.services.transfer_service._could_hold import (
     filled_in_day,
     has_an_amount_of_its_own,
@@ -138,7 +143,8 @@ class PaymentAnswer:
         shown: The payment as the page showed it (:attr:`PaymentAsked.shown`): an answer
             about a $300.00 payment is none about a $500.00 one.
         already_in: Whether the balance typed already includes the payment.
-        sent_on: The day it was sent, which a Yes marks it Paid on; ``None`` for a No.
+        sent_on: The day it was sent, which a Yes marks it Paid on; ``None`` for a No, and
+            for a payment marked Paid already.
         paying: What a Yes says of the paying account's last balance, or ``None`` where
             the page did not ask (:attr:`YesAsks.paying`).
         amount: What a Yes says was sent, or ``None`` where the page did not ask
@@ -174,7 +180,7 @@ class PaymentAnswer:
 
 @dataclass(frozen=True)
 class YesAsks:
-    """What a Yes about one payment goes on to say.
+    """What a Yes about one unpaid payment goes on to say.
 
     Attributes:
         sent_on: The day it is filled in with, the owner's to change.
@@ -210,7 +216,8 @@ class PaymentAsked:
             set to pay before the balances that are lower.
         dated: The day it is planned for.
         paid_from: The name of the account it leaves.
-        yes: What a Yes goes on to say of it.
+        yes: What a Yes goes on to say of it, or ``None`` for one marked Paid already, which
+            keeps the amount and the days it has.
     """
 
     transfer_id: int
@@ -219,7 +226,12 @@ class PaymentAsked:
     amount: Decimal
     dated: date
     paid_from: str
-    yes: YesAsks
+    yes: YesAsks | None
+
+    @property
+    def asks_amount(self) -> bool:
+        """Return whether a Yes says how much was sent (:attr:`YesAsks.asks_amount`)."""
+        return self.yes is not None and self.yes.asks_amount
 
     @property
     def shown(self) -> str:
@@ -232,7 +244,7 @@ class PaymentAsked:
         so a tick made after he answered asks him again: $350.00 lower is not the question
         $600.00 lower is.
         """
-        shown = self.amount if self.yes.sent is None else self.yes.sent
+        shown = self.yes.sent if self.asks_amount else self.amount
         return f"{self.version_id}-{shown:.2f}"
 
     def answer(self, already_in: bool) -> PaymentAnswer:
@@ -267,7 +279,7 @@ class PaymentAsked:
             The payment's own amount, or the one he gave where the card works it out;
             ``None`` where he gave none, or none above ``$0.00``.
         """
-        if not self.yes.asks_amount:
+        if not self.asks_amount:
             return self.amount
         if answer.amount is None or answer.amount <= ZERO:
             return None
@@ -314,7 +326,7 @@ class PaymentsAsked:
         """
         asked = ()
         for payment in self.in_turn:
-            if payment.yes.asks_amount:
+            if payment.asks_amount:
                 told = _counted_in(asked, answers)
                 left = ZERO if told is None else self.lower_by - told
                 if left <= ZERO:
@@ -550,7 +562,10 @@ def _as_asked(
     calendar = ctx.calendar()
     paying = {
         account.id: last_balance_of(account)
-        for account in {leg.transfer.from_account for leg, _amount, _sent in legs}
+        for account in {
+            leg.transfer.from_account for leg, _amount, _sent in legs
+            if is_projected(leg.transfer)
+        }
     }
     return tuple(
         PaymentAsked(
@@ -564,7 +579,7 @@ def _as_asked(
                 sent_on=filled_in_day(leg.transfer, balance, calendar),
                 paying=paying[leg.transfer.from_account_id],
                 sent=sent,
-            ),
+            ) if is_projected(leg.transfer) else None,
         )
         for leg, amount, sent in legs
     )
@@ -594,12 +609,13 @@ def _already_recorded(
     ):
         return False
     if not answer.already_in:
-        return is_projected(transfer) and transfer.after_balance_id == balance.anchor_id
+        return transfer.after_balance_id == balance.anchor_id
     payment = payment_of(leg_of(transfer, card.id))
-    return (
-        payment is not None
-        and payment.side.balance_id == balance.anchor_id
-        and payment.side.bank_day.civil == answer.sent_on
+    if payment is None or payment.side.balance_id != balance.anchor_id:
+        return False
+    # A Yes about one marked Paid already says no more than that.
+    return answer.sent_on is None or (
+        payment.side.bank_day.civil == answer.sent_on
         and answer.amount in (None, payment.amount)
         and said_the_same(transfer, answer.paying)
     )
@@ -609,6 +625,8 @@ def _record(
     payment: PaymentAsked, balance: CashAnchorFact, answer: PaymentAnswer,
 ) -> None:
     """Store one answer: No names the balance, Yes marks the payment Paid and links it.
+
+    One marked Paid already is only linked.
 
     A Yes stores what was said of the paying account's last balance with it, and of a
     payment the card works out, the amount he says he sent.  Settled without it, the
@@ -632,13 +650,13 @@ def _record(
     said = BalanceAnswer(
         balance_id=balance.anchor_id,
         already_in=answer.already_in,
-        filled_in=payment.yes.sent,
+        filled_in=payment.yes.sent if payment.asks_amount else None,
         sent_on=answer.sent_on,
         paying=answer.paying,
     )
     after_balance_id = key_after(transfer, balance, said)
-    if not answer.already_in:
-        transfer.after_balance_id = after_balance_id
+    if not answer.already_in or payment.yes is None:
+        say_it_is_not_in(transfer, after_balance_id)
         record_answer(transfer, said)
         return
     amount = payment.sent(answer)
@@ -651,7 +669,7 @@ def _record(
         transfer.id, transfer.user_id, side_days=sent,
         submitted=(
             StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
-            if payment.yes.asks_amount else None
+            if payment.asks_amount else None
         ),
     )
     record_answer(transfer, said)

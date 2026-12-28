@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import partial
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
@@ -250,9 +251,16 @@ def _below_this_revision(seed_user):
     step above's downgrade builds the twins (:func:`_twins_built`), and this
     revision's downgrade then files each record back under its side's twin:
     the shape this revision's upgrade meets on production.  Committed;
-    returns the pair.
+    returns the id and the two account ids of each of the pair, since the model
+    cannot be read here: its SELECT reads the bank line matched to either side
+    (step#7250), by the side links this downgrade drops.
     """
-    first, second = _settled_pair(seed_user)
+    first, second = (
+        SimpleNamespace(
+            id=one.id, from_account_id=one.from_account_id, to_account_id=one.to_account_id,
+        )
+        for one in _settled_pair(seed_user)
+    )
     run_migration_callable(_SIDE_RECORD_FIGURE.downgrade, _db.session)
     _twins_built()
     run_migration_callable(_MIGRATION.downgrade, _db.session)

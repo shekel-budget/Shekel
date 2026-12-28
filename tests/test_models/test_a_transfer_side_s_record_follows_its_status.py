@@ -1,12 +1,11 @@
 """Plan step ``balance:X-bi-6-4d-2``, design D8: a side's record follows its transfer's status.
 
 :mod:`app.side_band_infrastructure`'s deferred constraint trigger: a
-transfer's side record is DATED exactly while the transfer is settled, and a
+transfer holds side records exactly while it is settled, and a
 settled transfer records both sides or -- closed at ``$0.00`` -- neither
-(rulings **R-BAL82**, **R-BAL90**, **R-BAL141**).  An un-dated record is
-refused under any transfer, by a CHECK (step#6229;
-``test_a_payment_stands_only_under_a_paid_item.py``), so a transfer that is not
-settled holds no record and no figure at all.  A dated record under an unsettled
+(rulings **R-BAL82**, **R-BAL90**, **R-BAL141**).  A record of a side nobody gave a
+day states none (step#7250), and counts here as one that does.  A transfer that is not
+settled holds no record and no figure at all: one under an unsettled
 transfer (ruling **R-BAL79**'s "counted once" case) is refused here.  So is a
 transfer whose ONE settled figure the records do not match (the figure arm,
 rulings **R-BAL365**, **R-BAL366**): a figure above zero is recorded on both
@@ -32,9 +31,10 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
 from app.side_band_infrastructure import (
-    ALL_ARMS,
     BAND_ARM,
     FIGURE_ARM,
+    PAIR_ARM,
+    ROW_ARM,
     SIDE_BAND_TRIGGERS,
     apply_side_band_infrastructure,
 )
@@ -51,8 +51,8 @@ _MIGRATION = load_migration_module(
 )
 
 #: The rule's two refusals, as the database words them.
-_SETTLED_REFUSED = r"transfer \d+ is settled but its sides hold"
-_UNSETTLED_REFUSED = r"transfer \d+ is not settled but \d+ of its payment records"
+_SETTLED_REFUSED = r"transfer \d+ is settled but holds 1 payment record"
+_UNSETTLED_REFUSED = r"transfer \d+ is not settled but holds \d+ payment record"
 
 
 def _day(seed_user):
@@ -116,8 +116,8 @@ def _clear_figure(xfer):
     )
 
 
-def _record(xfer, seed_user, *, income=False):
-    """Stage one side's payment record of *xfer*, dated on :func:`_day`.
+def _record(xfer, seed_user, *, income=False, dated=True):
+    """Stage one side's payment record of *xfer*, dated on :func:`_day` or not at all.
 
     It states no figure: a side's record never does (ruling **R-BAL366**);
     :func:`_set_figure` plants the transfer's.
@@ -132,8 +132,8 @@ def _record(xfer, seed_user, *, income=False):
         description="Band record",
         purchased_on=day,
         covers_settlement=True,
-        settled_on=day,
-        settled_day_basis_id=an_observed_day(day).basis_id,
+        settled_on=day if dated else None,
+        settled_day_basis_id=an_observed_day(day).basis_id if dated else None,
     )
     _db.session.add(entry)
     return entry
@@ -149,13 +149,14 @@ def _commit_refused(match):
 class TestAnUnsettledTransferHoldsNoRecord:
     """Out of the settled band, neither side holds a record."""
 
-    def test_a_dated_record_under_a_projected_transfer_is_refused(
-        self, app, seed_user,
+    @pytest.mark.parametrize("dated", [True, False], ids=["dated", "no-day"])
+    def test_a_record_under_a_projected_transfer_is_refused(
+        self, app, seed_user, dated,
     ):
-        """R-BAL79's drift: money dated on a transfer that has not settled."""
+        """R-BAL79's drift: money moved on a transfer that has not settled."""
         del app
         xfer = _transfer(seed_user)
-        _record(xfer, seed_user)
+        _record(xfer, seed_user, dated=dated)
         _commit_refused(_UNSETTLED_REFUSED)
 
     def test_reverting_a_transfer_whose_records_stay_dated_is_refused(
@@ -193,14 +194,15 @@ class TestAnUnsettledTransferHoldsNoRecord:
 
 
 class TestASettledTransferRecordsBothSidesOrNeither:
-    """In the settled band, each side holds one dated record, or neither side holds one."""
+    """In the settled band, each side holds one record, or neither side holds one."""
 
-    def test_a_record_on_one_side_only_is_refused(self, app, seed_user):
+    @pytest.mark.parametrize("dated", [True, False], ids=["dated", "no-day"])
+    def test_a_record_on_one_side_only_is_refused(self, app, seed_user, dated):
         """Money that left Checking and never arrived anywhere."""
         del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
-        _record(xfer, seed_user)
+        _record(xfer, seed_user, dated=dated)
         _commit_refused(_SETTLED_REFUSED)
 
     def test_a_paid_transfer_with_no_records_commits(self, app, seed_user):
@@ -211,13 +213,17 @@ class TestASettledTransferRecordsBothSidesOrNeither:
         _set_figure(xfer, Decimal("0.00"))
         _db.session.commit()
 
-    def test_a_paid_transfer_with_both_sides_dated_commits(self, app, seed_user):
-        """CONTROL: the settled shape every settle writes."""
+    @pytest.mark.parametrize(
+        "dated", [(True, True), (True, False), (False, True), (False, False)],
+        ids=["both-dated", "only-the-paying", "only-the-arriving", "neither"],
+    )
+    def test_a_paid_transfer_recorded_on_both_sides_commits(self, app, seed_user, dated):
+        """CONTROL: the settled shapes a settle writes, whichever sides were given a day."""
         del app
         xfer = _transfer(seed_user)
         _set_status(xfer, StatusEnum.DONE)
-        _record(xfer, seed_user)
-        _record(xfer, seed_user, income=True)
+        _record(xfer, seed_user, dated=dated[0])
+        _record(xfer, seed_user, income=True, dated=dated[1])
         _set_figure(xfer, Decimal("500.00"))
         _db.session.commit()
 
@@ -330,14 +336,19 @@ class TestTheRulesAttachments:
             apply_side_band_infrastructure(lambda _sql: None, arms=("nope",))
 
     def test_the_figure_arm_alone_is_refused(self):
-        """The figure arm reads the band's record counts: an arm set without the band is refused."""
-        with pytest.raises(ValueError, match="omits 'band'"):
+        """The figure arm reads record counts one other arm takes: with none, it is refused."""
+        with pytest.raises(ValueError, match="must name exactly one of"):
             apply_side_band_infrastructure(lambda _sql: None, arms=(FIGURE_ARM,))
 
+    def test_both_arms_that_count_are_refused(self):
+        """A database holds one rule for a transfer's records, and never two."""
+        with pytest.raises(ValueError, match="must name exactly one of"):
+            apply_side_band_infrastructure(lambda _sql: None, arms=(BAND_ARM, PAIR_ARM))
+
     def test_the_row_arm_leaves_the_transfer_arms_text_alone(self):
-        """``b7d2e4f19a63``'s check function is head's: the row arm has its own."""
+        """The row arm has a function of its own, whichever arm counts the records."""
         texts = []
-        for arms in ((BAND_ARM, FIGURE_ARM), ALL_ARMS):
+        for arms in ((BAND_ARM, FIGURE_ARM), (BAND_ARM, FIGURE_ARM, ROW_ARM)):
             emitted = []
             apply_side_band_infrastructure(emitted.append, arms=arms)
             texts.append(emitted[0])

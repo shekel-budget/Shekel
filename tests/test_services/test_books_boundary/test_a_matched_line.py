@@ -54,7 +54,7 @@ class TestAMatchedLineBoundsTheBooksToo:
 
             early = opened + timedelta(days=10)
             _match_a_group(
-                account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 
@@ -77,7 +77,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             )
             early = opened + timedelta(days=10)
             _match_a_group(
-                account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
             assert earliest_recorded_movement_day(account.id) is None, (
@@ -105,7 +105,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             )
             early = opened + timedelta(days=10)
             _match_a_group(
-                account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 
@@ -129,7 +129,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             )
             early = opened + timedelta(days=10)
             _match_a_group(
-                account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 
@@ -160,7 +160,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             # ``assert_matched_line_holds_books`` names a bank statement line.
             with refused_by_database_rule("bank statement line"):
                 _match_a_group(
-                    account, seed_user["user"].id, opened,
+                    seed_user, account, opened,
                     opened + timedelta(days=10),
                 )
             db.session.rollback()
@@ -181,7 +181,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             )
             early = opened + timedelta(days=10)
             _match_a_group(
-                account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 
@@ -224,7 +224,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             )
             early = opened + timedelta(days=10)
             _match_a_group(
-                account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
 
@@ -254,7 +254,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             )
             early = opened + timedelta(days=10)
             _match_a_group(
-                account, seed_user["user"].id,
+                seed_user, account,
                 early, early + timedelta(days=10),
             )
             moved_to = early + timedelta(days=1)

@@ -101,6 +101,10 @@ from ._migrations import (
     refused_by_database_rule,
     constraint_name_from,
     load_migration_module,
+    load_init_database_module,
+)
+from ._sides_with_no_day import plant_sides_with_no_day
+from ._step_downs import (
     let_a_due_date_be_empty,
     give_the_bill_row_its_day_back,
     with_the_bill_rows_day_back,
@@ -108,7 +112,7 @@ from ._migrations import (
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,
     step_down_through_the_transfer_column_drop,
-    load_init_database_module,
+    store_a_day_on_each_side,
 )
 from ._users_and_eras import (
     enable_mfa,
@@ -142,7 +146,7 @@ from ._salary_and_entries import (
     make_recurring_raise,
     mark_purchase_settled,
 )
-from ._settlements import settlement_if_settling, leave_a_kept_payment
+from ._settlements import settlement_if_settling, leave_a_kept_payment, spoil_what_is_stored
 from ._rows import (
     add_txn,
     cancelled_by_hand,
@@ -283,13 +287,17 @@ from ._calendar import (
     rebuild_calendar_from_spans,
     pay_periods_hydrated,
 )
+from ._matches import (
+    _A_MATCHED_GROUP,
+    a_match_of,
+    a_match_of_one_purchase,
+    match_two_lines,
+)
 from ._amount_bases_and_stubs import (
     rendered_transfer_amount,
     rendered_due_date,
     amount_basis_for,
     count_amount_bases,
-    _A_MATCHED_GROUP,
-    match_two_lines,
     write_past_the_amount_seam,
     _figure_column_of,
     make_flat_paycheck_line,

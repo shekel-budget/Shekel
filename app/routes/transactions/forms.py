@@ -216,7 +216,6 @@ def render_full_edit(txn, *, page_refusal):
     owner = movement_account.owner_accounts(txn.user_id)
     tender_accounts, tender_account_id = _tender_picker(txn, owner)
     credit_cards = movement_account.credit_cards(txn, owner)
-    payment_withdraws = status_seam.pending_payment_withdrawal(txn)
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
@@ -232,9 +231,10 @@ def render_full_edit(txn, *, page_refusal):
         the_date_must_stay=the_date_must_stay(txn),
         page_refusal=page_refusal,
         # **What a paid row's page says of undoing it** (step#6229): what the
-        # act is called, the payment it takes away, and why it would be refused
-        # where it would.  ``None`` for a row that is not paid, whose body is
-        # the planned one.
+        # act is called, the payment it takes away, the bank line that payment is
+        # matched to, which locks its amount and day (ruling#7314), and why it would
+        # be refused where it would.  ``None`` for a row that is not paid, whose body
+        # is the planned one.
         undo=row_undo(txn, amounts.budgets[txn.id]),
         # **Why a cancelled row may not be planned again**, or ``None``: the
         # reason its card gives where Undo cancel would stand (ruling#6686),
@@ -242,24 +242,6 @@ def render_full_edit(txn, *, page_refusal):
         set_back_refusal=(
             planned_rows_books.revert_refusal(txn) if is_cancelled(txn) else None
         ),
-        # **What the row's payment leaving its matches would WITHDRAW** -- one
-        # read, for the caption under a paid row's boxes and for its Undo's
-        # question.  Undoing takes the payment away (step#6229), a different
-        # "Paid from" pick re-points it (plan step ``credit_card:CC-5-4a-1``,
-        # ruling **R-CC46**), and a ``$0.00`` amount takes it off the books
-        # (plan step ``credit_card:CC-5-4a-3``, rulings **R-CC54** /
-        # **R-CC56**).  Every accepted match names the row's payment, and none
-        # of these keeps it named, so all free the same lines -- said BEFORE
-        # the press, the disclosure a delete makes through its dialog, read
-        # through the seam's own twin of those writes
-        # (``status_seam.pending_payment_withdrawal``, which the grid's cell
-        # asks too, task#3114).  ``None`` for a row holding no payment; a
-        # withdrawal freeing nothing renders nothing.
-        payment_withdraws=payment_withdraws,
-        # Whether a $0.00 amount would be refused, as it is on a row put on a card
-        # (task#5095) or ticked in a typed balance (step#6236), so the caption does
-        # not offer one.
-        zero_is_refused=status_seam.zero_is_refused(txn),
         # **What the card holds once the payment has left it, when that is in
         # credit** (task#3095, ruling#3955): the card's balance today with the
         # payment left out, so a payoff already marked Paid shows as money the

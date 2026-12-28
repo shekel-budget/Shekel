@@ -3,14 +3,12 @@ the settled bound wired to the page.
 """
 
 import re
-from datetime import timedelta
 
 import pytest
 
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
 from tests._events import all_events, event, matches
-from tests._test_helpers import an_entered_day
 from tests.test_services.test_statement_match._builders import (
     an_envelope,
     an_unexplained_outflow,
@@ -159,48 +157,6 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert response.headers["Location"] == _url(
             seed_user["account"].id, "filed_at_import",
         )
-
-    def test_an_act_that_no_longer_holds_is_FIRST_and_says_so(
-        self, auth_client, db, seed_user,
-    ):
-        """The one thing on a settled tab a reader must act on.
-
-        A cascade elsewhere can take a row a match names and leave the act
-        standing, explaining less than it claims -- so such an act sorts above
-        every agreeing one whatever its age, and the card says why.  Staged by
-        the owner's own edit of the day the purchase reached the bank.
-
-        **The OLDER act is the one drifted, and that is the whole case.**
-        ``acts_of`` orders ``created_at DESC, id DESC``, so drifting the newer
-        one leaves it first for a reason that has nothing to do with agreement
-        -- and deleting the sort in ``accepted_register`` left an earlier
-        version of this case green.  Measured 2026-08-31 by adversarial
-        test-quality review, which is also where the fix came from.
-        """
-        envelope = an_envelope(seed_user)
-        drifted = self._an_act(
-            seed_user, db, "Amazon", envelope, by_rule=False,
-        )
-        self._an_act(seed_user, db, "Walmart", envelope, by_rule=False, seq=1)
-        db.session.commit()
-        # An edit that moves a member's day off the one the act asserted is
-        # exactly what `AcceptedGroup.agrees` reports, and it is an ordinary
-        # thing an owner can do.
-        filed_on = event(drifted.entry_id).side.bank_day.day
-        entry_service.update_entry(
-            drifted.entry_id, seed_user["user"].id,
-            settle_day=an_entered_day(filed_on + timedelta(days=3)),
-        )
-        db.session.commit()
-
-        page = _page(auth_client, seed_user, "explained")
-
-        assert page.index("Amazon") < page.index("Walmart"), (
-            "the act that stopped holding must sort above a NEWER one that "
-            "still holds, which is the only thing the sort does"
-        )
-        assert "This no longer holds -- re-review it." in page
-        assert "not the bank's day" in page
 
     def test_an_undo_the_door_would_REFUSE_says_so_and_offers_no_dialog(
         self, auth_client, db, seed_user,

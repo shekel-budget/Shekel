@@ -12,9 +12,8 @@ from decimal import Decimal
 from app.extensions import db
 from app.services import pay_calendar
 from app.services.cash_ledger import derived_amount_basis
-from app.services.money_moved import share_of
 from app.services.statement_match import accept_match, candidates_for
-from app.services.statement_match import RowKind, _accepted_view, _valuation
+from app.services.statement_match import RowKind, _valuation
 from app.services.transaction_service import settle_transaction
 
 from tests._events import payment_of
@@ -148,9 +147,6 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert self._offered_for(seed_user, checking.id, txn) == []
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
-            register = _accepted_view._accepted_row  # pylint: disable=protected-access
-            shown = register(share_of(movement), payment_of(txn).happened_on)
-            assert (shown.cash_amount, shown.agrees) == (-_HOTEL, True)
 
     def test_a_payment_moved_elsewhere_leaves_its_match_and_is_refused_at_re_pricing(
         self, app, seed_user, seed_periods,
@@ -181,8 +177,8 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             accept_match(a_submission(scope, lines=[line], transactions=[txn]), scope)
             db.session.commit()
             (act,) = accepted_acts(seed_user, checking)
-            assert [(row.label, row.cash_amount) for row in act.rows] == [("Hotel", -_HOTEL)]
-            assert act.agrees is True
+            assert (act.labels, act.amount) == (("Hotel",), -_HOTEL)
+            assert paid_on(txn, checking.id) == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is not None
 
             _correct_tender(txn, savings.id, frees=[line])

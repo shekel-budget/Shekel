@@ -122,7 +122,7 @@ class Account(
     # a user-supplied business date and a recording instant can order
     # differently: that confusion cost production ``$4,001.42`` of
     # double-subtracted payments and once tagged a ``$1,307.66`` true-up as the
-    # account's OPENING (``cash_ledger/_events.py``).  It carried no ``id``
+    # account's OPENING (``typed_balances/_facts.py``).  It carried no ``id``
     # either, so it was not total.  Zero readers in ``app/``, ``tests/`` or
     # ``scripts/``, so no figure moved -- it was a wrong rule sitting beside two
     # correct statements of the same question, which is what makes it worth

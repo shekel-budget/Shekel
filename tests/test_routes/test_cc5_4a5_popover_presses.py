@@ -138,7 +138,7 @@ class TestTheSaveIsCheckedAgainstWhatItsCardNamed:
             response = auth_client.patch(f"/transactions/{txn.id}", data=fields)
 
             html = _redrawn(response, f"txn-full-edit-{txn.id}")
-            assert "matched-to-" not in html, "nothing is matched now"
+            assert "bank-line-" not in html, "nothing is matched now"
             _committed()
             row = db.session.get(Transaction, txn.id)
             assert payment_of(row).amount == Decimal("120.00"), "the $120.00 record stands"

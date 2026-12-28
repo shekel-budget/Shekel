@@ -147,7 +147,7 @@ class TestATransferMovementIsReadUnderItsLeg:
                 ) == opening + effect
 
             with refused_by_database_rule(
-                "is not settled but 2 of its payment records are dated",
+                "is not settled but holds 2 payment record",
             ) as caught:
                 _db.session.commit()
             _db.session.rollback()

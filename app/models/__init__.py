@@ -102,6 +102,7 @@ from app.models.statement_match import (
     StatementMatch,
     StatementMatchMember,
 )
+from app.models import _line_word  # what a matched line says, put on the two records it names
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.line_source_id import LineSourceId
 from app.models.coverage_withdrawal import CoverageWithdrawal

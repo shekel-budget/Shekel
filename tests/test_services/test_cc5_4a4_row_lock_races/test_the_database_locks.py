@@ -433,7 +433,7 @@ class TestTheDatabaseLocksTheTransfer:
                 {
                     "t": transfer_id, "f": from_account_id,
                     "to": to_account_id, "o": owner_id, "day": day,
-                    "basis": settled_day_basis_id(SettledDayBasisEnum.BORROWED),
+                    "basis": settled_day_basis_id(SettledDayBasisEnum.ENTERED),
                 },
             )
         return click

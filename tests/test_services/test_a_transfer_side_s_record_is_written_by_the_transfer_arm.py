@@ -31,7 +31,7 @@ import pytest
 from sqlalchemy import event, or_
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
@@ -42,7 +42,7 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.settle_day import recorded_settle_day
 from app.utils.dates import display_today
 from tests._events import (
     BankDay,
@@ -70,7 +70,6 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 
-BORROWED = SettledDayBasisEnum.BORROWED
 _AMOUNT = Decimal("500.00")
 
 
@@ -170,7 +169,10 @@ class TestASettleWritesOneRecordPerSide:
     """Design D3: the arm files each side's payment under the transfer, not a twin."""
 
     def test_a_paid_press_records_both_sides_on_their_endpoints(self, app, seed_user):
-        """One record per side, side-linked, on its endpoint, borrowed today; no figure on it.
+        """One record per side, side-linked, on its endpoint; no figure on it, and no day.
+
+        Nobody gave a day, so each keeps the one Paid was pressed on, which the day it
+        moved is worked out from (step#7250).
 
         The figure and who wrote it are the TRANSFER's, their one home since
         plan step ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
@@ -183,7 +185,6 @@ class TestASettleWritesOneRecordPerSide:
             db.session.commit()
 
             expense, income = _records(xfer.id)
-            today = SettleDay(day=display_today(), basis=BORROWED)
             resolved = ref_cache.movement_figure_source_id(
                 MovementFigureSourceEnum.RESOLVED,
             )
@@ -201,8 +202,8 @@ class TestASettleWritesOneRecordPerSide:
                 assert (record.amount, record.figure_source_id) == (None, None)
                 assert record.description == label
                 assert record.covers_settlement is True
-                assert recorded_settle_day(record) == today
-                assert record.purchased_on == today.day
+                assert recorded_settle_day(record) is None
+                assert record.purchased_on == display_today()
             assert expense.expense_transfer_id == xfer.id
             assert expense.income_transfer_id is None
             assert income.income_transfer_id == xfer.id
@@ -273,7 +274,7 @@ class TestAZeroCloseKeepsNoRecord:
 
 
 class TestACorrectedZeroCloseIsDatedByItsDueDate:
-    """Ruling R-BAL169: no side holds a day, so a correction borrows the due date."""
+    """Ruling R-BAL169: no side holds a day, so a correction takes the due date."""
 
     def test_both_sides_take_the_due_date_as_a_guess(self, app, seed_user):
         """$0.00 close, then $500.00 typed with no day: both sides borrowed on the due date."""

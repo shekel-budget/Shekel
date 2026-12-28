@@ -6,10 +6,14 @@ its own, as it has no category of its own.  It never follows the account's
 class, so a charge on a card and a bill paid from checking both read negative.
 
 **A row's movement holds its figure and a transfer's does not.**  A transfer's
-money is one figure, stored once on the transfer
+money is one figure, the transfer's own
 (:attr:`~app.models.transfer.Transfer.settled_figure`, rulings **R-BAL365** and
 **R-BAL366**), and its two records say where and when it left and arrived.
 :func:`_moved_figure` is the one place the two kinds part.
+
+**While a bank line is matched, the bank says how much** (step#7250): what the line
+comes to, less what its other records moved, for the one record of a match that takes the
+rest (:mod:`app.models._line_word`).  What was put down is read once the match is undone.
 """
 
 from __future__ import annotations
@@ -53,12 +57,12 @@ def _moved_figure(parent: PlanItem, entry: TransactionEntry) -> Decimal:
         entry: The movement.
 
     Returns:
-        The transfer's one settled figure for a side's record, else the
-        movement's own ``amount``.
+        The transfer's one settled figure for a side's record, else the movement's
+        own (``TransactionEntry.moved``).
     """
     if entry.transaction_id is None:
         return parent.transfer.settled_figure
-    return entry.amount
+    return entry.moved
 
 
 def movement_figure_for(parent: PlanItem, cash: Decimal) -> Decimal:

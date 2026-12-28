@@ -2,7 +2,7 @@
 
 **An account's opening equity is the balance at the CLOSE of its ``opened_on``**
 (ruling **balance:R-HG**), exactly the rule
-:attr:`~._events.CashAnchorFact.observed_on` states for a balance assertion
+:attr:`~app.services.typed_balances.CashAnchorFact.observed_on` states for a balance assertion
 (ruling R-DH (a)).  One boundary follows from that, and it can be crossed from
 either side:
 
@@ -52,8 +52,8 @@ is how the ``<`` / ``<=`` distinction ruling **R-HG** turns on comes to differ
 between two of them.  That is why they are read together: "two statements of
 one rule that differ silently is the failure this arc names as its own root
 cause" (:mod:`app.opening_infrastructure`).  The movement half lived in
-:mod:`._events` beside the opening RECORD it reads while it was the only half;
-with a second half it belongs beside its twin instead, and :mod:`._events` goes
+the package's events module beside the opening RECORD it reads while it was the only half;
+with a second half it belongs beside its twin instead, and that module goes
 back to being what its own docstring says it is -- the loaders that build the
 event stream.
 
@@ -97,6 +97,7 @@ from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services.account_projection import is_revolving
 from app.services.liability_sign import worded_balance
+from app.services.money_moved import first_day_worked_out_on
 from app.utils.balance_predicates import owner_declared_clause
 # The ONE comparison every refusal below asks, and re-exported through
 # ``cash_ledger`` under its old name; it lives in a pure leaf since plan step
@@ -107,7 +108,7 @@ from app.opening_infrastructure import (
     MATCHED_LINE_DAYS_SQL, RECORDED_DAYS_SQL,
 )
 
-from ._openings import BooksStart, BooksStartKind, required_books_start
+from ._books_start import BooksStart, BooksStartKind, required_books_start
 
 
 def reject_movement_before_books_open(
@@ -117,13 +118,13 @@ def reject_movement_before_books_open(
 
     The MOVEMENT side of the boundary (plan step X-f3c-2b, finding **N-378**).
     An account's opening equity is what it held at the CLOSE of
-    :attr:`~._openings.CashOpeningFact.opened_on`, so a movement dated on or
+    :attr:`~app.services.typed_balances.CashOpeningFact.opened_on`, so a movement dated on or
     before that day is ALREADY INSIDE the figure, and recording it counts the
     money twice.
 
     **The day is the books START, which for a configured loan is its
     origination** (card step#2436, **ruling#3954**;
-    :func:`~._openings.required_books_start`).  A loan's full amount is what
+    :func:`~app.services.cash_ledger.required_books_start`).  A loan's full amount is what
     it owed at the close of the day it started (**ruling#4040**), so a
     payment dated by then is refused, with a sentence naming the loan's start
     and amount, and a payment after it is accepted whatever the loan's
@@ -176,7 +177,7 @@ def reject_movement_before_books_open(
             (:func:`_movement_refusal`), so a surface renders it verbatim.
         RuntimeError: When the account is no configured loan and carries no
             opening record, propagated from
-            :func:`~._openings.required_books_start` -- a broken invariant,
+            :func:`~app.services.cash_ledger.required_books_start` -- a broken invariant,
             and deliberately not softened here into "then anything is allowed".
     """
     # **Under ``no_autoflush``, and that is a defect plan step X-f3c-2b's own
@@ -326,7 +327,7 @@ def reject_line_before_books_open(
     records that money a second time.
 
     **The day is the books START** (card step#2436, **ruling#3954**;
-    :func:`~._openings.required_books_start`), the one
+    :func:`~app.services.cash_ledger.required_books_start`), the one
     :func:`reject_movement_before_books_open` judges a movement by, so a
     configured loan's line is judged by its origination and its opening
     record bounds nothing.  **The sentence is a cash account's, and only a
@@ -367,7 +368,7 @@ def reject_line_before_books_open(
     Args:
         account_id: The account the line is on, which the refusal names.
         start: Where the account's books start
-            (:class:`~._openings.BooksStart`).  The caller proved ownership
+            (:class:`~._books_start.BooksStart`).  The caller proved ownership
             when it built the pass this came from; nothing is re-scoped here.
         posted_on: The day the bank posted the line.  **The posting day and
             never the transaction day**: a swipe MADE before the books opened
@@ -403,14 +404,16 @@ def reject_line_before_books_open(
 def earliest_recorded_movement_day(account_id: int) -> date | None:
     """Return the first day *account_id* records cash moving, or ``None``.
 
-    ``MIN(settled_on)`` over every payment and purchase, and it is the SAME row set
-    the database constraint counts -- one SQL statement
+    The earlier of two.  **The first day stored** is ``MIN(settled_on)`` over every payment
+    and purchase, the SAME row set the database constraint counts -- one SQL statement
     (:data:`app.opening_infrastructure.RECORDED_DAYS_SQL`), interpolated
     here and into ``budget.assert_account_books_hold_its_movements`` rather
     than written twice.  That is what makes
-    :func:`reject_books_open_on_or_after_movements` refuse exactly what the
+    :func:`reject_books_open_on_or_after_movements` refuse all that the
     trigger refuses, instead of two authors agreeing to keep two queries in
-    step.
+    step.  **The first day worked out** is a transfer's side nobody gave a day
+    (``money_moved.first_day_worked_out_on``), which no column holds and so no constraint
+    can judge (step#7250).
 
     **It asks nothing of the parent's state, and neither does the balance
     fold** (step#6230, ``money_moved.moved_on``): a movement under a
@@ -419,10 +422,9 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
     since the books open once for them all.  The day a row was closed with no payment
     bounds nothing, since no money moved (step#6236).
 
-    **Raw SQL, deliberately, and not the one reader
-    of money that moved** (:mod:`app.services.money_moved`), whose answer is
-    narrower in that way.  The point of the
-    function is to ask the constraint's own question, and the constraint's
+    **Raw SQL for the stored days, deliberately, and not the one reader
+    of money that moved** (:mod:`app.services.money_moved`).  The point is to ask the
+    constraint's own question, and the constraint's
     question exists as a SQL string; rebuilding it out of
     :class:`~app.models.transaction_entry.TransactionEntry` would be a second
     spelling that no gate could grade against the first -- ``duplicate-code``
@@ -432,16 +434,17 @@ def earliest_recorded_movement_day(account_id: int) -> date | None:
         account_id: The account whose movements to bound.
 
     Returns:
-        The earliest ``settled_on`` recorded against the account, or ``None``
-        when it records none.
+        The earliest day money moved on the account, or ``None`` when it records none.
     """
-    return db.session.execute(
+    stored = db.session.execute(
         text(
             f"SELECT MIN(settled_on) FROM ({RECORDED_DAYS_SQL}) "
             "AS movements WHERE account_id = :account_id"
         ),
         {"account_id": account_id},
     ).scalar()
+    worked_out = first_day_worked_out_on(account_id)
+    return min((day for day in (stored, worked_out) if day is not None), default=None)
 
 
 def reject_books_open_on_or_after_movements(
@@ -601,7 +604,7 @@ def reject_loan_start_on_or_after_records(account_id: int, day: date) -> None:
     The OPENING side of the boundary at the loan setup door
     (``routes/loan/params.create_params``; card step#2436,
     **ruling#3954**).  Setting up a loan's terms moves its books start to the
-    loan's origination (:func:`~._openings.books_start`), and a loan's full
+    loan's origination (:func:`~._books_start.books_start`), and a loan's full
     amount is what it owed at the CLOSE of that day (**ruling#4040**), so
     money recorded on or before it is already inside that amount.  Payments
     can be recorded into an account before its loan is set up, which is why

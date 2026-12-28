@@ -75,7 +75,11 @@ from app.routes.transfers._helpers import (
     _xfer_create_schema,
     _xfer_update_schema,
 )
-from app.routes.transfers.forms import open_the_question, redraw_full_edit
+from app.routes.transfers.forms import (
+    ask_in_the_popup,
+    open_the_question,
+    redraw_full_edit,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -602,7 +606,8 @@ def _refused(xfer_id, exc, posted: Posted):
 
     The transfer Save's call of the one decision
     (:func:`app.routes._refused_press.answer_refused_press`): a popover out
-    of date is redrawn (ruling **R-CC128**), and every other refusal is the
+    of date is redrawn (ruling **R-CC128**), one that lacks what an account's opening
+    balance had is told so with what was typed still in it, and every other refusal is the
     designed 400 fragment of the cell or card the press targeted.
 
     Args:
@@ -613,6 +618,8 @@ def _refused(xfer_id, exc, posted: Posted):
     Returns:
         A Flask response tuple.
     """
+    if isinstance(exc, transfer_service.OpeningUnanswered) and posted.from_popover:
+        return ask_in_the_popup(xfer_id, exc)
     return answer_refused_press(
         exc, posted,
         redraw=lambda _facts: redraw_full_edit(xfer_id, exc),

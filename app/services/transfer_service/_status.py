@@ -179,7 +179,7 @@ def _said_of(
     return SaidOfATransfer(
         transfer=transfer, paying=given.expense, arriving=given.income,
         paid_on=_fallback_day(transfer) if paying is None else paying.purchased_on,
-        paying_after_balance_id=None if paying is None else paying.after_balance_id,
+        paying_after_balance_id=legs[0].after_balance_id,
         after_balance_id=transfer.after_balance_id,
     )
 
@@ -227,8 +227,7 @@ def _reject_a_day_inside_an_opening(
     transfer, (paying, arriving) = legs[0].transfer, (leg.record for leg in legs)
     for account, record, came_after, given, other in (
         (
-            transfer.from_account, paying,
-            None if paying is None else paying.after_balance_id,
+            transfer.from_account, paying, legs[0].after_balance_id,
             days.given.expense, days.given.income,
         ),
         (

@@ -555,8 +555,10 @@ class TransactionEntry(
     # cannot say that the bank had yet to take money sent that day; from here on only a
     # later balance holds it (``StatementCoverage.anchor_holding``).  NULL is every other
     # movement, and a payment its day places.  It goes with the record when the payment
-    # is undone, and when a bank line or a typed day dates the money before that balance
-    # (``status_seam._side``).
+    # is undone, but for one about what the account was opened with, which an unpaid
+    # transfer keeps (``Transfer.paying_after_balance_id``) and this record takes as it is
+    # made.  It ends when a bank line or a typed day dates the money before that balance
+    # (``money_writer.state_bank_day``).
     after_balance_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read

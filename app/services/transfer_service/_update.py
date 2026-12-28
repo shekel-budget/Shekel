@@ -46,6 +46,7 @@ from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
     _resolve_endpoints,
 )
+from app.services.transfer_service._opening_question import mark_as_moved
 from app.services.transfer_service._placed import (
     re_place_the_date,
     refile_definition,
@@ -495,6 +496,7 @@ def _apply_transfer_updates(
     # is read before the days and the status are.
     updates["save_asks"] = save_asks(transfer, updates)
     mark_as_sent(transfer, updates, updates["save_asks"])
+    mark_as_moved(transfer, updates)
     # The days a door STATED, by side, against the endpoints this update leaves
     # (the transfer's own account columns name the OLD accounts until the
     # flush after the move below).  Before any write, like every refusal here.
@@ -901,8 +903,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
         opening_answers -- What a person said of whether the balance each account
                           was opened with had this money already, a tuple of
                           :class:`~._balance_question.BalanceAnswer` (step#7251):
-                          a Paid with one unanswered is refused.  OMITTED by a
-                          door that asks nobody.
+                          a Paid with one unanswered is refused, a Yes marks an
+                          unpaid transfer Paid, and a No is kept on one.  OMITTED
+                          by a door that asks nobody.
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

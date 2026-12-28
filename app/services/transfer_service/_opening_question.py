@@ -17,6 +17,10 @@ typed balance has: a Yes is the balance the side's record was found in, a No the
 came after (``money_writer``).  So a bank line posted later ends neither.  A day somebody
 gives the account's own side after its opening does answer it: that money was not in it.
 
+**Asked before it is Paid as well** (**ruling#7409**), and only Paid waits for the answer.  A
+Yes says the money moved, so it marks the transfer Paid (:func:`mark_as_moved`); a No is kept on
+the transfer until Paid makes a record to keep it on (:func:`record_opening_answers`).
+
 **Asked of a transfer planned by the day the account opened** (:mod:`._opening_reach`,
 **ruling#7410**), and of any he has answered about.  A paid one planned later, by the end of the
 next paycheck, says on its own page that it counts on top, for him to change
@@ -47,6 +51,8 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.exceptions import PageOutOfDate, ValidationError
 from app.models.account import Account
 from app.models.transfer import Transfer
@@ -56,7 +62,7 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.money_moved import Side, payments_of
 from app.services.pay_calendar import PayCalendar
 from app.services.settle_day import SettleDay
-from app.services.transfer_legs import transfer_sides
+from app.services.transfer_legs import side_legs, transfer_sides
 from app.services.transfer_service._balance_answer import side_id_of
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
@@ -64,19 +70,30 @@ from app.services.transfer_service._balance_question import (
     BalanceAnswer,
     said_as,
 )
-from app.services.transfer_service._card_dates import dated_from
+from app.services.transfer_service._card_dates import dated_from, say_the_plan_is_not_in
 from app.services.transfer_service._could_hold import could_be_in
 from app.services.transfer_service._opening_reach import (
     asked_of_the_opening,
     reject_one_planned_later,
 )
 from app.services.transfer_service._side_days import PairDays
-from app.utils.balance_predicates import enters_settled_band, settled_status_ids
+from app.utils.balance_predicates import (
+    enters_settled_band,
+    is_projected,
+    settled_status_ids,
+)
+from app.utils.dates import day_with_year_if_not_this
 
 #: What an answer about a balance the account no longer starts from is told.
 ANOTHER_OPENING = (
     "Nothing was saved: this page was out of date. What the account was opened with has "
     "changed since it asked."
+)
+
+#: What a Yes is told beside a Cancelled in the same save.
+_MOVED_AND_CANCELLED = (
+    "Nothing was saved. Money that was already counted has moved, so this transfer cannot be "
+    "cancelled. Answer No to cancel it."
 )
 
 
@@ -85,7 +102,7 @@ class OpeningQuestion:
     """Whether one account's opening balance already had a transfer's money.
 
     Attributes:
-        account_name: The account.
+        account: The account.
         arriving: Whether the money comes into it; ``False`` where it leaves.
         opened_on: The day the account was opened.
         opened_with: The balance as its own form holds it.
@@ -96,7 +113,7 @@ class OpeningQuestion:
             says what counts now.
     """
 
-    account_name: str
+    account: Account
     arriving: bool
     opened_on: date
     opened_with: Decimal
@@ -118,12 +135,17 @@ class OpeningQuestion:
         return BalanceAnswer(self.balance_id, already_counted)
 
     @property
+    def opened_on_in_words(self) -> str:
+        """Return the day as the question names it: ``Dec 24``, with a year not this one."""
+        return day_with_year_if_not_this(self.opened_on)
+
+    @property
     def asked_as(self) -> str:
         """Return what is asked, as part of a sentence saying that it was not answered."""
         verb = "in" if self.arriving else "out of"
         return (
-            f"already {verb} the ${self.opened_with:,.2f} you opened {self.account_name} "
-            f"with on {said_as(self.opened_on)}"
+            f"already {verb} the ${self.opened_with:,.2f} you opened {self.account.name} "
+            f"with on {self.opened_on_in_words}"
         )
 
 
@@ -161,7 +183,7 @@ class _SideAsked:
         account: The account.
         arriving: Whether the money comes into it.
         side: What is recorded of it, or ``None`` for a transfer not paid.
-        kept: The balance a transfer not paid says its money came after, or ``None``.
+        kept: The balance the transfer itself says the money was not in, or ``None``.
     """
 
     account: Account
@@ -186,7 +208,7 @@ class _SideAsked:
         if opening.balance_id is None:
             return None
         return OpeningQuestion(
-            account_name=self.account.name,
+            account=self.account,
             arriving=self.arriving,
             opened_on=opening.opened_on,
             opened_with=liability_sign.shown_figure(
@@ -205,12 +227,17 @@ class _SideAsked:
         )
 
     def left_open(self, planned_for: date) -> OpeningQuestion | None:
-        """Return :meth:`question` unless somebody has given this side a day.
+        """Return :meth:`question` unless a day somebody gave this side is the answer.
+
+        A Yes stands over its bank's later line, so it is said and may be changed still.
 
         Args:
             planned_for: As :meth:`question`.
         """
-        return None if self.dated_itself else self.question(planned_for)
+        question = self.question(planned_for)
+        if question is None or (self.dated_itself and not question.already_counted):
+            return None
+        return question
 
     @property
     def found_in(self) -> int | None:
@@ -356,7 +383,7 @@ def hear_what_was_left(
         )
     if said.balance_id != question.balance_id:
         raise ValidationError(
-            f"This page was out of date: what {question.account_name} was opened with has "
+            f"This page was out of date: what {question.account.name} was opened with has "
             f"changed since it was drawn. {ends}"
         )
     return (said,)
@@ -396,18 +423,46 @@ def _sides_asked(transfer: Transfer) -> tuple[_SideAsked, ...]:
 def _both_sides(transfer: Transfer) -> tuple[_SideAsked, ...]:
     """Return both sides of *transfer*, the account the money leaves first.
 
-    None of one closed at ``$0.00``, which records neither.
+    None of one closed at ``$0.00``, which records neither.  A reader of a paid one loads its
+    records first (:func:`~app.services.transfer_legs.preload_side_records`), else each side's
+    is a query.
     """
     leaving = arriving = None
     if transfer.status_id in settled_status_ids():
-        payments = payments_of(transfer_sides(transfer))
+        payments = payments_of(side_legs(transfer))
         if None in payments:
             return ()
         leaving, arriving = (payment.side for payment in payments)
     return (
-        _SideAsked(transfer.from_account, False, leaving, None),
+        _SideAsked(
+            transfer.from_account, False, leaving, transfer.paying_after_balance_id,
+        ),
         _SideAsked(transfer.to_account, True, arriving, transfer.after_balance_id),
     )
+
+
+def mark_as_moved(transfer: Transfer, updates: "dict[str, object]") -> None:
+    """Turn a Yes about an unpaid transfer into the Paid it means (this step's Decision).
+
+    The $200.00 was already in the $1,000.00 savings was opened with, so it had moved.  Kept
+    on a transfer still to come it would be counted twice, $1,200.00.  A payment into a card
+    is marked Paid by a Yes about the card in the same way
+    (:func:`~._balance_answer.mark_as_sent`).
+
+    Args:
+        transfer: The transfer, before any write.
+        updates: The save's fields, mutated in place: the status becomes Paid.
+
+    Raises:
+        AnswerRefused: The save also cancels the transfer.
+    """
+    if not is_projected(transfer) or not any(
+        answer.already_in for answer in updates.get("opening_answers", ())
+    ):
+        return
+    if updates.get("status_id") == ref_cache.status_id(StatusEnum.CANCELLED):
+        raise AnswerRefused(_MOVED_AND_CANCELLED)
+    updates["status_id"] = ref_cache.status_id(StatusEnum.DONE)
 
 
 def heard_of_openings(
@@ -427,8 +482,7 @@ def heard_of_openings(
         dated: The day the save leaves the transfer planned for.
 
     Returns:
-        The answers to record (:func:`record_opening_answers`), of a transfer the save
-        leaves paid; none otherwise, since an unpaid one is in no balance.
+        The answers to record (:func:`record_opening_answers`).
 
     Raises:
         OpeningUnanswered: The save marks it Paid, or gives a paid one a day for one of its
@@ -437,9 +491,6 @@ def heard_of_openings(
         PageOutOfDate: An answer about a balance the account no longer starts from.
     """
     if "opening_answers" not in updates:
-        return ()
-    status_id = updates.get("status_id", transfer.status_id)
-    if status_id not in settled_status_ids():
         return ()
     said = {answer.balance_id: answer for answer in updates["opening_answers"]}
     heard, unanswered = [], []
@@ -454,7 +505,9 @@ def heard_of_openings(
             unanswered.append(question)
     if said:
         raise PageOutOfDate(ANOTHER_OPENING)
-    marks_paid = enters_settled_band(transfer, status_id)
+    marks_paid = enters_settled_band(
+        transfer, updates.get("status_id", transfer.status_id),
+    )
     if unanswered and (marks_paid or stated.states_a_day):
         raise OpeningUnanswered(unanswered, marks_paid=marks_paid)
     return tuple(heard)
@@ -478,7 +531,7 @@ def _refuse_a_yes_beside_a_day(
     if answer is None or not answer.already_in or question.already_counted:
         return
     raise AnswerRefused(
-        f"Nothing was saved. Money dated {said_as(given.day)} on {question.account_name} was "
+        f"Nothing was saved. Money dated {said_as(given.day)} on {question.account.name} was "
         f"not {question.asked_as}. Change that day, or answer No."
     )
 
@@ -488,8 +541,10 @@ def record_opening_answers(
 ) -> None:
     """Store what :func:`heard_of_openings` heard, on each account's own record.
 
+    On the transfer while it has none, where it can only be a No (:func:`mark_as_moved`).
+
     Args:
-        transfer: The transfer, marked Paid and its records written.
+        transfer: The transfer, the save's status and records written.
         heard: The answers.  A ``$0.00`` close moved no money and keeps none.
     """
     said = {answer.balance_id: answer for answer in heard}
@@ -499,6 +554,8 @@ def record_opening_answers(
         answer = said.get(account_opening_fact(leg.account_id).balance_id)
         side_id = None if answer is None else side_id_of(leg)
         if side_id is None:
+            if answer is not None and transfer.status_id not in settled_status_ids():
+                say_the_plan_is_not_in(leg, answer.balance_id)
             continue
         money_writer.not_in_balance(
             side_id, None if answer.already_in else answer.balance_id,

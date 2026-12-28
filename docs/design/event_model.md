@@ -453,7 +453,8 @@ payment under another name.
   balance: closing a plan is not a sighting of money, so a payment made on it later is in none.
 - `budget.transfers`: `settled_figure` and its source, which become the share, one for one
   (R-BAL383). `after_balance_id` moves to the to side of a paid transfer. An unpaid one keeps its
-  own, since no side exists yet to hold it.
+  own, since no side exists yet to hold it. So it does of what the account it leaves was opened with
+  (`paying_after_balance_id`, step#7251), which Paid already moves onto that side and Undo back.
 - `budget.statement_matches` and `budget.statement_match_members`: when a line was matched, and
   whether a rule did it, move to the side.
 - `ref.settled_day_bases`. The guess it called `borrowed` is gone (step#7250): a side nobody gave a
@@ -490,8 +491,9 @@ refused above the writer, but for that one move, and step#6240 settles each.
   (`Transaction.purchases`, `covering_movements`).
 - `status_seam/`: who stated an amount, which the reader does not say, is read there until
   step#6237.
-- `transfer_service/`: `after_balance_id` of an unpaid transfer, which stays the transfer's. A few
-  reads in the middle of a save, where a query would save the transfer half-made, go at step#6237.
+- `transfer_service/`: what is said of an unpaid transfer's two accounts, `after_balance_id` and
+  `paying_after_balance_id`, which stay the transfer's. A few reads in the middle of a save, where a
+  query would save the transfer half-made, go at step#6237.
 - `statement_match/`, `statement_import/` and `match_withdrawal.py`: the match's own record of which
   lines and which records it joined, which step#6237 moves onto the side.
 - `card_cash_back.py`: `form_key`, by which a form sent twice records one redemption.

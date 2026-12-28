@@ -98,6 +98,12 @@ def forget_unread(account_id: int, opened_with: int) -> dict[int, bool]:
     ):
         said[transfer.id] = False
         transfer.after_balance_id = None
+    for transfer in db.session.query(Transfer).filter(
+        Transfer.from_account_id == account_id,
+        Transfer.paying_after_balance_id.not_in(read),
+    ):
+        said[transfer.id] = False
+        transfer.paying_after_balance_id = None
     for record in db.session.query(TransactionEntry).filter(
         TransactionEntry.account_id == account_id,
         or_(

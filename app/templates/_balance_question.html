@@ -7,6 +7,7 @@
    account's reconcile list, the window a card's balance opens before it is saved and the
    card's own page after it (both through accounts/_payment_questions.html), and a bank
    line's match (accounts/_statement_reconcile_match.html).  So no two ask it differently.
+   What an account was opened with is asked through it too (_opening_question.html).
 
    What each answer does is said under it (ruling#6698): Yes marks the payment Paid on
    the day given, a box of its own, and No leaves it unpaid.  Each is shown while its
@@ -38,20 +39,30 @@
                     A match's is not held: its form is every bank line's.
      held_by -- the id of the amount box whose typed amount alone needs an answer, or none
                     where every save does: the browser then holds the save with neither
-                    chosen only while that box holds another amount. #}
+                    chosen only while that box holds another amount.
+     arriving -- whether the money comes into the account asked about; the answers of one
+                    it leaves say out.
+     held_by_paid -- whether the save waits as it is drawn, where only Paid does
+                    (ruling#7409), or none where that is not the rule.
+     marks_paid -- whether a Yes marks an unpaid transfer Paid, as one with a day does
+                    (static/js/opening_question.js). #}
 {% macro day_box(day, control, starts_here) %}
 <input type="date" class="form-control form-control-sm w-auto" required
        name="{{ day.field }}" id="{{ control }}"
        value="{{ day.value.isoformat() }}" max="{{ day.max.isoformat() }}"
        {%- if starts_here %} autofocus{% endif %}>
 {% endmacro %}
-{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true, amount=none, held_by=none) %}
-{% for already_in, label in [(true, 'Yes, it is already in it'), (false, 'No, not in it')] %}
+{% macro balance_answers(ask, field, control, chosen, day=none, if_not=none, starts_here=false, paying=none, holds_the_save=true, amount=none, held_by=none, arriving=true, held_by_paid=none, marks_paid=false) %}
+{% set labels = [(true, 'Yes, it is already in it'), (false, 'No, not in it')] if arriving
+   else [(true, 'Yes, it was already out'), (false, 'No, not yet')] %}
+{% for already_in, label in labels %}
 {%- set answer_id = control ~ ('-in' if already_in else '-out') %}
 {%- set is_chosen = chosen is not none and chosen == already_in %}
 <div class="form-check">
   <input class="form-check-input" type="radio"
-         {%- if held_by is not none %} data-held-by-amount="{{ held_by }}"{% elif holds_the_save %} required{% endif %}
+         {%- if held_by is not none %} data-held-by-amount="{{ held_by }}"{% elif holds_the_save or held_by_paid %} required{% endif %}
+         {%- if held_by_paid is not none %} data-held-by-paid{% endif %}
+         {%- if already_in and (marks_paid or day is not none) %} data-marks-paid{% endif %}
          name="{{ field }}" id="{{ answer_id }}"
          value="{{ ask.answer(already_in).posted }}"
          {%- if is_chosen %} checked{% endif %}

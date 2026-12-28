@@ -236,10 +236,10 @@ def days_it_was_sent(
     """
     if answer.sent_on is None:
         raise AnswerRefused(_SENT_ON_NO_DAY)
+    _refuse_what_no_opening_answers(transfer, answer)
     sent = status_seam.settle_day_for_status(
         transfer.user_id, ref_cache.status_id(StatusEnum.DONE), answer.sent_on,
     )
-    _refuse_what_no_opening_answers(transfer, answer)
     paying, card = transfer.from_account, transfer.to_account
     arrived = (
         SideDay(card.id, sent) if records_reach(card, answer.sent_on)

@@ -262,6 +262,15 @@ class Transfer(
             ondelete="RESTRICT",
         ),
         db.Index("idx_transfers_after_balance", "after_balance_id"),
+        # The same for the account the money leaves (step#7251).
+        db.ForeignKeyConstraint(
+            ["from_account_id", "paying_after_balance_id"],
+            ["budget.account_anchor_history.account_id",
+             "budget.account_anchor_history.id"],
+            name="fk_transfers_paying_after_balance",
+            ondelete="RESTRICT",
+        ),
+        db.Index("idx_transfers_paying_after_balance", "paying_after_balance_id"),
         # Ad-hoc duplicate prevention (F-050 / C-22).  Without this index
         # a double-submit of the ad-hoc transfer form -- network retry,
         # double-click, browser back-and-resubmit -- creates two parent
@@ -522,6 +531,12 @@ class Transfer(
     # transfer, a payment whose dates say which balance holds it, and one nobody has
     # been asked about: unpaid, it is in none.
     after_balance_id = db.Column(db.Integer, nullable=True)
+    # The balance the account the money LEAVES was opened with, where the owner says it was
+    # not yet out of it, while the transfer is unpaid (step#7251): he can say so before it is
+    # Paid, when no record exists to hold it.  Paid moves it onto the record
+    # (``TransactionEntry.after_balance_id``) and Undo moves it back (``money_writer``), so
+    # one with a record holds none here.  NULL is also every transfer nobody said it of.
+    paying_after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

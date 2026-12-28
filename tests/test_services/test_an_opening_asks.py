@@ -47,6 +47,7 @@ from tests._test_helpers import (
 )
 
 _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
+_LESS_IT = Decimal("800.00")
 
 
 class _Asked:
@@ -107,7 +108,7 @@ class _Asked:
                 self.transfer, calendar_for(self.transfer.user_id),
             )
         return {
-            question.account_name: question.already_counted for question in questions
+            question.account.name: question.already_counted for question in questions
             if question.is_asked is is_asked
         }
 
@@ -305,7 +306,7 @@ class TestWhatPaidDoesWithIt:
 
         asked.pay(3, (savings, True), (checking, False))
         assert asked.reads(savings, 0, 3) == [_THOUSAND, _THOUSAND]
-        assert asked.reads(checking, 0, 3) == [_THOUSAND, Decimal("800.00")]
+        assert asked.reads(checking, 0, 3) == [_THOUSAND, _LESS_IT]
 
     def test_undone_and_paid_again(self, asked):
         """A Yes goes with the payment it was said of, so the next Paid asks again."""
@@ -319,6 +320,129 @@ class TestWhatPaidDoesWithIt:
 
         assert asked.asks(3) == {"The Savings": None}
         asked.refuses(OpeningUnanswered, asked.pay, 3)
+
+
+class TestAnsweredBeforePaid:
+    """$200.00 planned for the day savings opened, saved from its popup and not marked Paid."""
+
+    @pytest.mark.parametrize("status", [None, StatusEnum.PROJECTED])
+    def test_a_yes_marks_it_paid(self, asked, status):
+        """It had moved: $1,000.00, where a plan still to bring it would come to $1,200.00.
+
+        Whatever its Status box says.
+        """
+        savings = asked.open()
+        asked.plan(savings)
+        before = asked.reads(asked.checking, 3)[0]
+        changes = {} if status is None else {"status_id": ref_cache.status_id(status)}
+
+        asked.save(3, (savings, True), **changes)
+
+        assert not is_projected(asked.transfer)
+        assert asked.asks(3) == {"The Savings": True}
+        assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+        assert asked.reads(asked.checking, 3) == [before - Decimal("200.00")]
+
+    def test_a_yes_beside_cancelled_is_refused(self, asked):
+        """One of the two is wrong, and only he knows which."""
+        savings = asked.open()
+        asked.plan(savings)
+
+        assert "Answer No to cancel it." in asked.refuses(
+            AnswerRefused, asked.save, 3, (savings, True),
+            status_id=ref_cache.status_id(StatusEnum.CANCELLED),
+        )
+        assert is_projected(asked.transfer)
+
+    def test_a_yes_for_one_account_asks_of_the_other(self, asked):
+        """It is Paid now, and Paid waits for both."""
+        savings, checking = asked.open(), asked.open("Checking")
+        asked.plan(savings, from_account=checking)
+
+        said = asked.refuses(OpeningUnanswered, asked.save, 3, (savings, True))
+        assert "The Checking" in said and "The Savings" not in said
+
+        asked.save(3, (savings, True), (checking, False))
+        assert asked.reads(savings, 0, 3) == [_THOUSAND, _THOUSAND]
+        assert asked.reads(checking, 0, 3) == [_THOUSAND, _LESS_IT]
+
+    @pytest.mark.parametrize("arrives, reads", [(True, _WITH_IT), (False, _LESS_IT)])
+    def test_a_no_is_kept_until_paid_and_through_an_undo(self, asked, arrives, reads):
+        """He says it once, of either account: Paid with nobody asked, undone, and Paid again."""
+        savings = asked.open()
+        accounts = {"to_account": savings} if arrives else {
+            "to_account": asked.checking, "from_account": savings,
+        }
+        asked.plan(**accounts)
+
+        asked.save(0, (savings, False))
+        assert is_projected(asked.transfer)
+        for _ in range(2):
+            assert asked.asks(3) == {"The Savings": False}
+            with asked.held(3):
+                transfer_service.press_paid(asked.transfer.id, asked.transfer.user_id)
+                db.session.commit()
+            side = side_on(event_of(asked.transfer), savings)
+            assert side.after_balance_id == account_opening_fact(savings.id).balance_id
+            assert asked.asks(3) == {"The Savings": False}
+            assert asked.reads(savings, 0, 3) == [_THOUSAND, reads]
+            transfer_service.undo_transfer(
+                asked.transfer.id, asked.transfer.user_id, press=None,
+            )
+            db.session.commit()
+
+    def test_a_no_changed_to_a_yes(self, asked):
+        """The Yes is what he says now, and the record keeps that alone."""
+        savings = asked.open()
+        asked.plan(asked.checking, from_account=savings)
+        asked.save(0, (savings, False))
+
+        asked.save(3, (savings, True))
+
+        side = side_on(event_of(asked.transfer), savings)
+        assert (side.in_balance_id, side.after_balance_id) == (
+            account_opening_fact(savings.id).balance_id, None,
+        )
+        assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+
+    @pytest.mark.parametrize("arrives", [True, False])
+    def test_the_opening_typed_again_ends_it(self, asked, arrives):
+        """He said it of the $1,000.00, and it is asked of the $900.00."""
+        savings = asked.open()
+        accounts = {"to_account": savings} if arrives else {
+            "to_account": asked.checking, "from_account": savings,
+        }
+        asked.plan(**accounts)
+        asked.save(0, (savings, False))
+
+        asked.retype(savings, "900.00")
+
+        assert asked.asks(3) == {"The Savings": None}
+
+    def test_the_transfer_moved_to_another_account_ends_it(self, asked):
+        """What he said was of savings, which the money no longer leaves."""
+        savings, spare = asked.open(), asked.open("Checking")
+        asked.plan(asked.checking, from_account=savings)
+        asked.save(0, (savings, False))
+
+        asked.save(3, from_account_id=spare.id)
+
+        assert asked.asks(3) == {"The Checking": None}
+
+    def test_a_day_before_the_balance_ends_it(self, asked):
+        """Not out of day 0's $1,000.00; the opening is moved to day -5, and it left on day -2."""
+        savings = asked.open()
+        asked.plan(asked.checking, from_account=savings)
+        asked.save(0, (savings, False))
+        opening_service.apply_opening_restatement(account=savings, opening=BooksOpening(
+            opened_on=asked.day(-5), equity=Decimal("1200.00"), rewards=None,
+        ))
+        db.session.commit()
+        assert asked.asks(3) == {}
+
+        asked.pay(3, side_days=(SideDay(savings.id, an_entered_day(asked.day(-2))),))
+
+        assert side_on(event_of(asked.transfer), savings).after_balance_id is None
 
 
 class TestOnePlannedLater:

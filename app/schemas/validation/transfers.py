@@ -348,10 +348,22 @@ class TransferUpdateSchema(BaseSchema):
     # What a Yes goes on to say: whether the payment was already out of the paying
     # account's typed balance (ruling#6763).
     paying_balance_answer = BalanceAnswerField()
+    # Whether what each account was opened with already had the money (step#7251), which
+    # :meth:`complete_the_answer` makes one ``opening_answers``.
+    opening_answer_from = BalanceAnswerField()
+    opening_answer_to = BalanceAnswerField()
 
     @post_load
     def complete_the_answer(self, data, **_kwargs):
-        """Put on a Yes the day and the amount sent, and the paying account's answer."""
+        """Put on a Yes the day and the amount sent, and the paying account's answer.
+
+        And put what is said of the two openings together, empty where nothing is: this door
+        hears a person, so the service refuses a Paid that lacks one.
+        """
+        data["opening_answers"] = tuple(
+            answer for field in ("opening_answer_from", "opening_answer_to")
+            if (answer := data.pop(field, None)) is not None
+        )
         said = {
             "sent_on": data.pop("balance_sent_on", None),
             "amount": data.pop("balance_sent_amount", None),

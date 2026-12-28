@@ -1,4 +1,5 @@
 {% from "_balance_question.html" import balance_question_fields %}
+{% from "_opening_question.html" import opening_in_popup %}
 {% from "_paid_item_macros.html" import from_the_bank, line_note_id, plan_facts, transfer_undo_question, undo_control %}
 {% from "_withdrawal_macros.html" import padlock, shown_line_ids %}
 {# The body of a PAID transfer's popover (step#6229, the panel of
@@ -89,6 +90,10 @@
      and says which line in place of that caption; one whose line pays other
      items too says so above, where the Undo would be.
 
+     Under a side's box stands what is said of the balance its account was opened with
+     (step#7251, ruling#7411).  Money that was in it has no other day to guess, so that
+     takes the place of a worked-out day's caption.
+
      Changing a box MOVES MONEY on that side: its day is the one its account's
      balance counts it from, and a side with none follows it.  An empty submit
      means "leave it alone" (the schema fields are not ``allow_none``).
@@ -96,6 +101,9 @@
      R-EL), the bounds the seam refuses by. #}
   {% for box in side_boxes %}
   {% set line = undo.matched.on_account(box.account_id) if undo.matched else none %}
+  {% set opening = openings.get(box.account_id) %}
+  {% set opening_id = 'opening-' ~ box.account_id ~ '-of-' ~ xfer.id %}
+  {% set was_in_it = opening is not none and opening.already_counted %}
   <div class="mb-2">
     <label class="form-label mb-0 small" for="{{ box.field }}-{{ xfer.id }}">
       {% if line %}{{ padlock() }} {% endif %}Money moved on, {{ box.account_name }}
@@ -109,10 +117,10 @@
            aria-describedby="{{ line_note_id(line) }}">
            {%- else %}
            class="form-control form-control-sm"
-           {% if box.caption is not none %}aria-describedby="{{ box.field }}-caption-{{ xfer.id }}"{% endif %}
+           {% if was_in_it %}aria-describedby="{{ opening_id }}-said"{% elif box.caption is not none %}aria-describedby="{{ box.field }}-caption-{{ xfer.id }}"{% endif %}
            title="The day your bank actually moved this on {{ box.account_name }}. Correct it if your statement shows a different day. Leaving it empty changes nothing.">
            {%- endif %}
-    {% if box.caption is not none and not line %}
+    {% if box.caption is not none and not line and not was_in_it %}
     <div class="form-text small" id="{{ box.field }}-caption-{{ xfer.id }}">
       {{ box.caption }}
     </div>
@@ -120,6 +128,9 @@
   </div>
   {% if line and not line.others %}
   {{ from_the_bank(line, words="these" if lines | length == 1 else "this day") }}
+  {% endif %}
+  {% if opening is not none %}
+  {{ opening_in_popup(opening, opening_id, true) }}
   {% endif %}
   {% endfor %}
 

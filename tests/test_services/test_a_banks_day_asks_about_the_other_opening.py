@@ -286,7 +286,7 @@ class TestALineMatchedToTheTransfer:
         for said, chosen in ((None, None), (old, None), (bank.said(savings, False), False)):
             pane = bank.pane(line, said=said)
             assert [
-                (ask.question.account_name, ask.chosen) for ask in pane.openings_asked
+                (ask.question.account.name, ask.chosen) for ask in pane.openings_asked
             ] == [("The Savings", chosen)]
             assert pane.owes_an_answer is (chosen is None)
         assert not bank.offers_ok(line)
@@ -389,7 +389,7 @@ class TestATransferAlreadyPaid:
         db.session.rollback()
 
         assert refused.value.facts.startswith("Nothing was saved. Say whether this money was ")
-        assert [one.account_name for one in refused.value.questions] == ["The Savings"]
+        assert [one.account.name for one in refused.value.questions] == ["The Savings"]
         bank.save(21, (savings, True), side_days=left)
         assert bank.reads(savings, 20) == [_THOUSAND]
 
@@ -445,7 +445,7 @@ class TestTheTransferButton:
             bank.pressed(line, savings)
         db.session.rollback()
 
-        assert (drawn.opening.account_name, drawn.opening_chosen) == ("The Savings", None)
+        assert (drawn.opening.account.name, drawn.opening_chosen) == ("The Savings", None)
         assert not matches()
 
     @pytest.mark.parametrize("retyped, chosen", [(False, True), (True, None)])
@@ -524,6 +524,6 @@ class TestATickOnTheListOfChecking:
         )
 
         assert [
-            group.settle.opening_question.account_name for group in offered.groups
+            group.settle.opening_question.account.name for group in offered.groups
             if group.settle is not None and group.settle.key[0] == bank.transfer.id
         ] == ["The Savings"]

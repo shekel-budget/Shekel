@@ -61,7 +61,7 @@ from app.services.money_moved import PairMoved, payment_of
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import cadence_at, follows_card_due_dates
 from app.services.status_seam import Settlement
-from app.services.transfer_legs import transfer_sides
+from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.services.transfer_service._side_days import PairDays
 from app.utils.balance_predicates import settled_status_ids
 
@@ -127,9 +127,22 @@ def say_it_is_not_in(transfer: Transfer, balance_id: int | None) -> None:
         # A close at ``$0.00`` made none either.
         made = transfer_sides(transfer)[1].record
     if made is None:
-        transfer.after_balance_id = balance_id
+        say_the_plan_is_not_in(transfer_sides(transfer)[1], balance_id)
     else:
         money_writer.not_in_balance(made.id, balance_id)
+
+
+def say_the_plan_is_not_in(leg: TransferLeg, balance_id: int | None) -> None:
+    """Write the last balance of *leg*'s account that money still to move was not in.
+
+    Args:
+        leg: A side of a transfer that holds no record of it.
+        balance_id: The balance, or ``None`` for none.
+    """
+    if leg.is_income:
+        leg.transfer.after_balance_id = balance_id
+    else:
+        leg.transfer.paying_after_balance_id = balance_id
 
 
 @dataclass(frozen=True)

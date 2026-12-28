@@ -1,6 +1,7 @@
 {% from "_balance_question.html" import balance_question_fields %}
 {% from "_cancelled_item_macros.html" import cancelled_card %}
 {% from "_due_date_box.html" import due_date_box %}
+{% from "_opening_question.html" import opening_in_popup %}
 {% from "_withdrawal_macros.html" import page_refusal_banner %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
@@ -17,6 +18,8 @@
    where that was the question's answer (``answer_refused``).  ``paid_waits`` is
    Paid pressed before anyone answered (ruling#6698): Status is drawn Paid, so
    the Save that answers does what was pressed.
+   ``openings`` is what is said or asked of the balance each account was opened with
+   (step#7251), by account: ``transfer_service.opening_questions``' answer.
    Optional: leg_account_id -- when opened from a transfer LEG's grid cell
    (plan step balance:X-bi-6-1, ruling R-BAL87: the account that leg is on),
    the form and the quick buttons target that cell,
@@ -140,7 +143,8 @@
     {% set drawn_status_id = STATUS_DONE if paid_waits else xfer.status_id %}
     <div class="mb-2">
       <label class="form-label mb-0 small">Status</label>
-      <select name="status_id" class="form-select form-select-sm">
+      <select name="status_id" class="form-select form-select-sm"
+              data-paid="{{ STATUS_DONE }}">
         {% for s in statuses|sort(attribute='name') %}
         {% set illegal = allowed_ids is not none and s.id not in allowed_ids %}
         <option value="{{ s.id }}"
@@ -151,6 +155,15 @@
         </option>
         {% endfor %}
       </select>
+    </div>
+
+    {# Whether what each account was opened with had the money, under Status, which a Yes
+       turns to Paid.  Always here: a save can raise a question the popup was not drawn
+       with (``transfers/_openings_unanswered.html``). #}
+    <div id="opening-questions-{{ xfer.id }}" data-turns-status>
+      {% for question in openings.values() %}
+      {{ opening_in_popup(question, 'opening-' ~ question.account.id ~ '-of-' ~ xfer.id, false, holds=paid_waits) }}
+      {% endfor %}
     </div>
 
     {# Pay period selector -- move this transfer to a different period;

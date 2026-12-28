@@ -255,6 +255,105 @@ class _Presses(HTMLParser):
             self._form = None
 
 
+class _Held:
+    """What a popup's boxes ask for before the browser sends a press.
+
+    Attributes:
+        boxes: Each box that is ``required`` or has bounds, by name, as it was drawn.
+        paid: What Status posts for Paid, or ``None`` in a popup that has none to turn.
+    """
+
+    def __init__(self):
+        """Start with no box read."""
+        self.boxes: "dict[str, dict[str, str | None]]" = {}
+        self.paid: "str | None" = None
+        #: The answers that wait for Paid, and the Yeses that are one.
+        self._waits_for_paid: "set[str]" = set()
+        self._marks_paid: "set[tuple[str, str]]" = set()
+
+    def read(self, attributes):
+        """Take in one box as the popup draws it."""
+        if "data-held-by-paid" in attributes:
+            self._waits_for_paid.add(attributes["name"])
+        if "data-marks-paid" in attributes:
+            self._marks_paid.add((attributes["name"], attributes["value"]))
+        self.paid = attributes.get("data-paid", self.paid)
+        if attributes.keys() & {"required", "min", "max"}:
+            self.boxes[attributes["name"]] = attributes
+
+    def yeses(self, controls):
+        """The answers in *controls* that mark the transfer Paid."""
+        return [(name, says) for name, says in self._marks_paid if says in controls.get(name, [])]
+
+    def hold(self, controls, pressed):
+        """Refuse to send *controls* where a browser would ask for a box to be put right.
+
+        *pressed* is the value of the button pressed.
+        """
+        pays = bool(
+            pressed == "paid" or self.yeses(controls)
+            or (self.paid and controls.get("status_id") == [self.paid])
+        )
+        required = {name for name, box in self.boxes.items() if "required" in box}
+        required = (required - self._waits_for_paid) | (self._waits_for_paid if pays else set())
+        empty = {name for name in required if not any(controls.get(name, []))}
+        if empty:
+            raise BrowserHoldsThePress(f"the browser asks for {sorted(empty)} first")
+        outside = {
+            name for name in self.boxes
+            if any(self._is_outside(name, value) for value in controls.get(name, []))
+        }
+        if outside:
+            raise BrowserHoldsThePress(f"{sorted(outside)} is outside the bounds its box states")
+
+    def _is_outside(self, name, value):
+        """Whether *value* is past the ``min`` or ``max`` of the box *name*, an empty one never."""
+        box = self.boxes[name]
+        read = Decimal if box.get("type") == "number" else date.fromisoformat
+        return bool(value) and (
+            bool(box.get("min")) and read(value) < read(box["min"])
+            or bool(box.get("max")) and read(value) > read(box["max"])
+        )
+
+
+class _Fieldsets:
+    """The fieldsets a popup's control stands in, and which of them are shut to it."""
+
+    def __init__(self, typed):
+        """Start in none; *typed* is what a test types, by a box's name."""
+        self._typed = typed
+        #: Of each open here, innermost last: whether it is shut, and whether a Change
+        #: button opens it.
+        self._here: "list[tuple[bool, bool]]" = []
+        #: The ids of those a Change button read so far opens.
+        self._changeable: "set[str | None]" = set()
+
+    def enter(self, attributes, is_opened):
+        """Go into one, *is_opened* saying whether a script has opened it by what is typed."""
+        behind_change = "id" in attributes and attributes["id"] in self._changeable
+        follows = attributes.keys() & {"data-shown-by", "data-shown-while-day"}
+        self._here.append((
+            bool(follows or "disabled" in attributes) and not behind_change and not is_opened,
+            behind_change,
+        ))
+
+    def leave(self):
+        """Come out of the innermost."""
+        self._here.pop()
+
+    def shut(self, attributes):
+        """Whether the control drawn with *attributes* here is shut.
+
+        One behind a Change button is open only to a test that types in it.  A Change button
+        itself is noted as it is read, and stands above the fieldset it opens.
+        """
+        self._changeable.add(attributes.get("data-changes-answer"))
+        return any(is_shut for is_shut, _ in self._here) or (
+            any(behind_change for _, behind_change in self._here)
+            and attributes.get("name") not in self._typed
+        )
+
+
 class _PopupControls(EnabledFormControls):
     """What a popup's form posts once *typed* is typed over what it drew.
 
@@ -267,6 +366,11 @@ class _PopupControls(EnabledFormControls):
     it was drawn with, what a Yes gives while that Yes is chosen, and what is asked of
     the paying account while the day in the box it names is by that account's balance.
     The script also makes an answer required while the box it names holds another amount.
+
+    **And what ``static/js/opening_question.js`` does** (step#7251): an answer that waits for
+    Paid is required while the press is one, by its button, by Status or by a Yes that marks
+    the transfer Paid; that Yes, about an opening, turns Status to Paid; and a question shut
+    behind a Change button opens for a test that types in it.
     """
 
     def __init__(self, form_id, typed):
@@ -274,10 +378,9 @@ class _PopupControls(EnabledFormControls):
         self.typed = typed
         self.form: "dict[str, str]" = {"id": form_id}
         self.offered: "dict[str, list[str]]" = {}
-        self.limits: "dict[str, dict[str, str | None]]" = {}
+        self.held = _Held()
         self._boxes: "dict[str, tuple[str, str]]" = {}
-        #: Whether each fieldset open here is shut, innermost last.
-        self._fieldsets: "list[bool]" = []
+        self._fieldsets = _Fieldsets(typed)
 
     def handle_starttag(self, tag, attrs):
         """Read one control by the browser's rules, or pass over it."""
@@ -287,13 +390,10 @@ class _PopupControls(EnabledFormControls):
             self.form = attributes if self._inside else self.form
             return
         if tag == "fieldset":
-            follows = attributes.keys() & {"data-shown-by", "data-shown-while-day"}
-            self._fieldsets.append(
-                bool(follows or "disabled" in attributes) and not self._opens(attributes),
-            )
+            self._fieldsets.enter(attributes, self._opens(attributes))
             return
         if (
-            tag == "button" or any(self._fieldsets)
+            self._fieldsets.shut(attributes) or tag == "button"
             or (tag == "option" and "disabled" in attributes)
         ):
             assert "selected" not in attributes, f"a browser posts no {attributes}"
@@ -305,8 +405,7 @@ class _PopupControls(EnabledFormControls):
             self._boxes[attributes.get("id")] = (attributes["name"], attributes.get("value"))
             if self._types_another(attributes.get("data-held-by-amount")):
                 attributes = {**attributes, "required": None}
-            if attributes.keys() & {"required", "min", "max"}:
-                self.limits[attributes["name"]] = attributes
+            self.held.read(attributes)
         super().handle_starttag(tag, attrs)
         self._inside = stands_in
         if tag == "option" and self._select is not None:
@@ -315,7 +414,7 @@ class _PopupControls(EnabledFormControls):
     def handle_endtag(self, tag):
         """Close a fieldset, and the rest as the shared reader does."""
         if tag == "fieldset":
-            self._fieldsets.pop()
+            self._fieldsets.leave()
         super().handle_endtag(tag)
 
     def _opens(self, attributes):
@@ -352,31 +451,11 @@ class _PopupControls(EnabledFormControls):
                 f"the popup's {name!r} offers {pickable}, not {values}"
             )
             controls[name] = values
+        if self.held.paid and "status_id" not in self.typed and any(
+            name.startswith("opening_answer_") for name, _ in self.held.yeses(controls)
+        ):
+            controls["status_id"] = [self.held.paid]
         return controls
-
-    def hold(self, controls):
-        """Refuse to send *controls* where a browser would ask for a box to be put right."""
-        empty = {
-            name for name, box in self.limits.items()
-            if "required" in box and not any(controls.get(name, []))
-        }
-        if empty:
-            raise BrowserHoldsThePress(f"the browser asks for {sorted(empty)} first")
-        outside = {
-            name for name in self.limits
-            if any(self._is_outside(name, value) for value in controls.get(name, []))
-        }
-        if outside:
-            raise BrowserHoldsThePress(f"{sorted(outside)} is outside the bounds its box states")
-
-    def _is_outside(self, name, value):
-        """Whether *value* is past the ``min`` or ``max`` of the box *name*, an empty one never."""
-        box = self.limits[name]
-        read = Decimal if box.get("type") == "number" else date.fromisoformat
-        return bool(value) and (
-            bool(box.get("min")) and read(value) < read(box["min"])
-            or bool(box.get("max")) and read(value) > read(box["max"])
-        )
 
 
 def press(html, says, **typed):
@@ -416,7 +495,7 @@ def press(html, says, **typed):
     reader.feed(html)
     posted = reader.with_typed()
     if button["holds"] and "novalidate" not in reader.form:
-        reader.hold(posted)
+        reader.held.hold(posted, button["value"])
     if button["name"]:
         posted[button["name"]] = [*posted.get(button["name"], []), button["value"]]
     if button["door"]:

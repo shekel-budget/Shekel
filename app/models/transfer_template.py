@@ -54,13 +54,6 @@ class TransferTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
         {"schema": "budget"},
     )
 
-    # Pylint: ``duplicate-code`` -- Incidental id-PK + from/to-account FK
-    # preamble, shared by structure (not by domain) with the transfer table.
-    # A transfer is a generated instance and a transfer_template is its
-    # blueprint; they are deliberately separate tables (the transfer carries
-    # the shadow-transaction invariants), so extracting a base would couple
-    # them wrongly (coding-standards rule 13).  One-sided disable.
-    # pylint: disable=duplicate-code
     id = db.Column(db.Integer, primary_key=True)
     # The two accounts it is between NOW: see ``TransactionTemplate.newest_account_id``.
     newest_from_account_id = db.Column(

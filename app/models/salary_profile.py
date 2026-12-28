@@ -8,7 +8,7 @@ state, and links to raises and deductions for paycheck calculation.
 from sqlalchemy.orm import Mapped
 
 from app.extensions import db
-from app.models.columns import ActiveFlag, CreatedAt, OwnerId, SortOrder, UpdatedAt
+from app.models.columns import ActiveFlag, CreatedAt, OwnerId, ScenarioId, SortOrder, UpdatedAt
 from app.models.mixins import OptimisticLockMixin
 
 
@@ -138,10 +138,7 @@ class SalaryProfile(OptimisticLockMixin, db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    scenario_id = db.Column(
-        db.Integer, db.ForeignKey("budget.scenarios.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    scenario_id: Mapped[ScenarioId]
     template_id = db.Column(
         db.Integer,
         db.ForeignKey("budget.transaction_templates.id", ondelete="SET NULL"),

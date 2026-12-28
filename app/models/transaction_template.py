@@ -86,12 +86,6 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
         {"schema": "budget"},
     )
 
-    # Pylint: ``duplicate-code`` -- Incidental id-PK + account FK preamble,
-    # shared by structure (not by domain) with the transaction table.  A
-    # transaction is a generated instance and a template is its blueprint;
-    # they are deliberately separate tables, so extracting a base would couple
-    # them wrongly (coding-standards rule 13).  One-sided disable.
-    # pylint: disable=duplicate-code
     id = db.Column(db.Integer, primary_key=True)
     # The account the item is on NOW, named so that no reader takes it for the account of
     # one bill: an earlier one can be on the account the item was moved from

@@ -9,15 +9,16 @@ Most stand at the head of the model's class.  Where one stands decides nothing: 
 order is its migrations', and every reader names the column.
 
 **A foreign key declared here takes PostgreSQL's own name for it**, ``<table>_<column>_fkey``: one
-type serves every table, and a name is one table's.  A table whose key has a name of its own
-declares that key itself.
+type serves every table, and a name is one table's.  A key that carries its table's name is a
+function of it, where two tables share the key (:func:`amount_source_key`,
+:mod:`app.models._definition_owner`), and its model's own where one table has it.
 """
 
 from datetime import datetime
 from typing import Annotated
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func, text
-from sqlalchemy.orm import mapped_column
+from sqlalchemy.orm import MappedColumn, mapped_column
 
 from app.utils.bearer_tokens import TOKEN_HASH_LENGTH
 
@@ -41,6 +42,16 @@ OneToOneAccountId = Annotated[int, mapped_column(
 #: The job a raise or a paycheck line is part of, and goes with.
 SalaryProfileId = Annotated[int, mapped_column(
     Integer, ForeignKey("salary.salary_profiles.id", ondelete="CASCADE"), nullable=False,
+)]
+
+#: The scenario a row is planned in, and goes with.
+ScenarioId = Annotated[int, mapped_column(
+    Integer, ForeignKey("budget.scenarios.id", ondelete="CASCADE"), nullable=False,
+)]
+
+#: How far a row of the plan has got.
+StatusId = Annotated[int, mapped_column(
+    Integer, ForeignKey("ref.statuses.id", ondelete="RESTRICT"), nullable=False,
 )]
 
 #: The place its owner gave a row in a list, lowest first; each list breaks a tie its own way.
@@ -72,3 +83,24 @@ UpdatedAt = Annotated[datetime, mapped_column(
 #: The SHA-256, as lowercase hex, of the token a browser's cookie carries
 #: (:mod:`app.utils.bearer_tokens`).
 TokenHash = Annotated[str, mapped_column(String(TOKEN_HASH_LENGTH), nullable=False)]
+
+
+def amount_source_key(table: str) -> MappedColumn[int | None]:
+    """The relation that prices a row of *table*, or NULL where the row states its own figure.
+
+    RESTRICT: a relation deleted from under a row it prices would leave one that claims a figure
+    it does not have, so the database refuses the delete (ruling **R-FI**).
+
+    Args:
+        table: The table's name, which names the key.
+
+    Returns:
+        The column ``amount_source_id``.
+    """
+    return mapped_column(
+        "amount_source_id", Integer,
+        ForeignKey(
+            "ref.amount_sources.id", name=f"fk_{table}_amount_source_id", ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )

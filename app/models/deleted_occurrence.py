@@ -19,6 +19,11 @@ When a schedule begins again on that date the month takes its new place
 from sqlalchemy.orm import Mapped
 
 from app.extensions import db
+from app.models._definition_owner import (
+    definition_key,
+    one_definition,
+    one_for_each_definition,
+)
 from app.models.columns import CreatedAt
 
 
@@ -44,16 +49,9 @@ class DeletedOccurrence(db.Model):
 
     created_at: Mapped[CreatedAt]
 
-    # Pylint: ``duplicate-code`` -- the two owner keys and their indexes read as
-    # ``template_amount_version``'s do, a schema declaration and no logic; ``recurrence_rule``
-    # says why a mixin over them would leave behind every constraint that gives them meaning.
-    # pylint: disable=duplicate-code
     __tablename__ = "deleted_occurrences"
     __table_args__ = (
-        db.CheckConstraint(
-            "(transaction_template_id IS NULL) <> (transfer_template_id IS NULL)",
-            name="ck_deleted_occurrences_one_owner",
-        ),
+        one_definition(__tablename__),
         db.CheckConstraint(
             "(place_in_line IS NULL) <> (occurs_on IS NULL)",
             name="ck_deleted_occurrences_a_place_or_a_date",
@@ -66,42 +64,21 @@ class DeletedOccurrence(db.Model):
             "on_card_id IS NULL OR on_card_from IS NOT NULL",
             name="ck_deleted_occurrences_a_card_has_its_day",
         ),
-        # A month is deleted once.  Each is also what an item's are loaded by, and partial so
-        # the rows of the other kind of item are not indexed under NULL.
-        db.Index(
-            "uq_deleted_occurrences_transaction_template_id",
-            "transaction_template_id", "place_in_line", "occurs_on",
-            unique=True,
-            postgresql_where=db.text("transaction_template_id IS NOT NULL"),
-            postgresql_nulls_not_distinct=True,
+        # A month is deleted once.
+        one_for_each_definition(
+            "uq_deleted_occurrences_transaction_template_id", "transaction",
+            "place_in_line", "occurs_on",
         ),
-        db.Index(
-            "uq_deleted_occurrences_transfer_template_id",
-            "transfer_template_id", "place_in_line", "occurs_on",
-            unique=True,
-            postgresql_where=db.text("transfer_template_id IS NOT NULL"),
-            postgresql_nulls_not_distinct=True,
+        one_for_each_definition(
+            "uq_deleted_occurrences_transfer_template_id", "transfer",
+            "place_in_line", "occurs_on",
         ),
         {"schema": "budget"},
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    transaction_template_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "budget.transaction_templates.id", ondelete="CASCADE",
-            name="fk_deleted_occurrences_transaction_template_id",
-        ),
-        nullable=True,
-    )
-    transfer_template_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "budget.transfer_templates.id", ondelete="CASCADE",
-            name="fk_deleted_occurrences_transfer_template_id",
-        ),
-        nullable=True,
-    )
+    transaction_template_id: Mapped[int | None] = definition_key(__tablename__, "transaction")
+    transfer_template_id: Mapped[int | None] = definition_key(__tablename__, "transfer")
     place_in_line = db.Column(db.Integer, nullable=True)
     occurs_on = db.Column(db.Date, nullable=True)
     # NULL off a card.  The card's own delete clears the first and leaves the month deleted: the

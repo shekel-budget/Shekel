@@ -4,6 +4,7 @@ regressions, the dashboard with payments, and the nav pills.
 Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL301).
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -415,12 +416,24 @@ class TestLoanDashboardRegression:
     engine and loan UI.
     """
 
-    @pytest.mark.parametrize("account_type,principal,rate,term,max_term", _AMORTIZING_TYPES)
+    #: Each type's contractual payment, P x i / (1 - (1 + i)^-n) to the cent: P the
+    #: table's balance plus the $5,000.00 ``_create_loan_account`` borrows above it, i a
+    #: twelfth of the annual rate, n the term.  The mortgage: $255,000.00 at
+    #: 0.065 / 12 over 360 months is $1,611.77.
+    _MONTHLY_PAYMENT = {
+        AcctTypeEnum.MORTGAGE: "$1,611.77",
+        AcctTypeEnum.AUTO_LOAN: "$566.14",
+        AcctTypeEnum.STUDENT_LOAN: "$518.19",
+        AcctTypeEnum.PERSONAL_LOAN: "$366.19",
+        AcctTypeEnum.HELOC: "$502.07",
+    }
+
+    @pytest.mark.parametrize("account_type,principal,rate,term", _AMORTIZING_TYPES)
     def test_dashboard_renders_for_all_amortizing_types(
         self, auth_client, seed_user, db, seed_periods,
-        account_type, principal, rate, term, max_term,
+        account_type, principal, rate, term,
     ):
-        """Dashboard must render successfully for every amortizing account type.
+        """Every amortizing account type's page shows that loan's monthly payment.
 
         Section 5 may add type-specific dashboard panels.  This ensures
         all existing types continue to work.
@@ -432,13 +445,16 @@ class TestLoanDashboardRegression:
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
         html = resp.data.decode()
-        # Dashboard should display the monthly payment.
-        assert "Monthly" in html or "monthly" in html
+        shown = re.search(
+            r'Monthly P&I</div>\s*<div class="pulse-chip__value font-mono">([^<]*)</div>', html,
+        )
+        assert shown is not None, "the page shows no Monthly P&I"
+        assert shown.group(1) == self._MONTHLY_PAYMENT[account_type]
 
-    @pytest.mark.parametrize("account_type,principal,rate,term,max_term", _AMORTIZING_TYPES)
+    @pytest.mark.parametrize("account_type,principal,rate,term", _AMORTIZING_TYPES)
     def test_payoff_extra_payment_all_types(
         self, auth_client, seed_user, db, seed_periods,
-        account_type, principal, rate, term, max_term,
+        account_type, principal, rate, term,
     ):
         """Payoff calculator extra-payment mode works for all amortizing types.
 

@@ -55,6 +55,7 @@ from tests._test_helpers import (
     add_txn,
     assert_pay_period_invariants,
     bare_expense_template,
+    capture_sql_statements,
     create_savings_account,
     create_settled_transfer,
     freeze_today,
@@ -364,22 +365,6 @@ class TestClassifyScheduleLocks:
     ``.get``-ing it, and that every reason is reachable.*
     """
 
-    def test_an_owner_with_no_paydays_gets_an_empty_map(
-        self, app, bare_user_with_cadence,
-    ):
-        """No periods -> empty dict, and no queries to issue.
-
-        ``bare_user_with_cadence`` since plan step ``pay_calendar:C4-d``: an
-        owner with no ``budget.pay_schedule`` row has no calendar to classify,
-        so this case would be grading ``calendar_for``'s refusal rather than
-        the classifier's empty branch.
-        """
-        with app.app_context():
-            assert pay_period_locks.classify_schedule_locks(
-                calendar_for(bare_user_with_cadence["user"].id),
-                as_of=display_today(),
-            ) == {}
-
     def test_it_keys_every_saved_period_and_nothing_else(
         self, app, db, seed_user,
     ):
@@ -643,12 +628,24 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
     def test_the_lock_door_answers_without_a_query(
         self, app, bare_user_with_cadence,
     ):
-        """An empty calendar classifies to ``{}`` -- there is nothing to ask about."""
+        """An empty calendar classifies to ``{}`` -- there is nothing to ask about.
+
+        ``bare_user_with_cadence`` since plan step ``pay_calendar:C4-d``: an
+        owner with no ``budget.pay_schedule`` row has no calendar to classify,
+        so this case would be grading ``calendar_for``'s refusal rather than
+        the classifier's empty branch.
+        """
         with app.app_context():
-            assert pay_period_locks.classify_schedule_locks(
-                calendar_for(bare_user_with_cadence["user"].id),
-                as_of=display_today(),
-            ) == {}
+            calendar = calendar_for(bare_user_with_cadence["user"].id)
+
+            locks, statements = capture_sql_statements(
+                lambda: pay_period_locks.classify_schedule_locks(
+                    calendar, as_of=display_today(),
+                ),
+            )
+
+            assert locks == {}
+            assert not statements
 
     def test_a_row_less_owner_is_REFUSED_before_any_empty_branch(
         self, app, bare_user,

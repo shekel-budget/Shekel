@@ -28,6 +28,7 @@ from ._helpers import (
     _twin_of,
     _transfer,
     _accounts,
+    _into_savings,
     _COPIED,
     _what_if_scenario,
     _new_category,
@@ -162,12 +163,7 @@ class TestTheUpgrade:
     def test_the_database_refuses_a_twin(self, app, seed_user, seed_periods):
         """A row naming a transfer is refused at the write (ruling R-BAL258)."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             twin = _twin_rows([xfer.id])[0]
             _upgrade()
@@ -186,12 +182,7 @@ class TestTheUpgrade:
     def test_it_refuses_a_twin_another_row_names(self, app, seed_user, seed_periods):
         """A card payback naming a twin refuses the upgrade, writing nothing."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             twin = _twin_of(xfer.id, income=False)
             payback = dict(twin)
@@ -224,12 +215,7 @@ class TestTheUpgrade:
     def test_it_refuses_a_transfer_whose_twins_are_not_a_pair(self, app, seed_user, seed_periods):
         """A transfer missing its income twin refuses the upgrade by name."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             income = _twin_of(xfer.id, income=True)
             db.session.execute(text(
@@ -263,12 +249,7 @@ class TestTheUpgrade:
         die on ``uq_transactions_transfer_type_active``.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             second = _twin_of(xfer.id, income=False)
             second.pop("id")
@@ -415,12 +396,7 @@ class TestTheUpgrade:
         """
         field, income = drift
         with app.app_context():
-            savings, van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, _savings, van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
             twin = _twin_of(xfer.id, income=income)
             values, named = _twin_drift(
@@ -477,12 +453,7 @@ class TestTheUpgrade:
         """
         income, deleted = shape
         with app.app_context():
-            savings = _accounts(seed_user)[0]
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             rent = seed_user["categories"]["Rent"].id
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, category_id=rent,
@@ -592,12 +563,7 @@ class TestTheUpgrade:
         its RV-A1a).  The copied-field refusal names the same twin.
         """
         with app.app_context():
-            savings, van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, _savings, van = _into_savings(seed_user, seed_periods[0])
             rent = seed_user["categories"]["Rent"].id
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, category_id=rent,
@@ -643,12 +609,7 @@ class TestTheUpgrade:
         refusal, option D, decided by the coordinator 2026-10-11).
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             twin = _twin_of(xfer.id, income=True)
             rent = seed_second_user["categories"]["Rent"].id

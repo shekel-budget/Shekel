@@ -73,6 +73,13 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 
 - **Use existing fixtures** from `conftest.py` (`seed_user`, `seed_second_user`,
   `auth_client`, `second_auth_client`, ...). No ad-hoc user setup in test methods.
+- **Ask only for what is read.** A parameter is one the body reads; set-up it needs and does not
+  read goes in one `@pytest.mark.usefixtures(...)` list above it, the state the test runs in: a
+  stopped clock first, named again there when it is the class's, since a test's own list runs before
+  its class's. A fixture asks for such set-up in its body, `request.getfixturevalue("x")`, which
+  runs after its parameters: a clock that must come before rows it reads has both asked for there,
+  in order. `db` is imported, never a parameter; `del x` only hides one.
+  `docs/testing-standards.md`, How a test asks for its set-up.
 - **Check for existing coverage** before writing a new test.
 - **Money that moved is made and checked through `tests/_events/`** (`bought`, `paid`, `matched`,
   `events_of`, ...), never by naming its tables, which step#6237 replaces. The files that still name

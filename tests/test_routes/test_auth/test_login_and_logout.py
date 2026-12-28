@@ -11,10 +11,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import create_app
 from app.extensions import db
 from app.models.user import User
 from tests._guess_records import count_of, locked_until_of, set_record
+from tests._limited_app import limited_app
 from tests._trusted_devices import trust_browser
 from tests._two_factor_sign_in import code_now, redirect_path, two_factor_secret_of
 
@@ -76,60 +76,17 @@ class TestLogin:
             assert b"Invalid email or password" in response.data
 
     @pytest.mark.usefixtures("seed_user")
-    def test_rate_limiting_after_5_attempts(self, app):
-        """POST /login is rate-limited to 5 attempts per 15 minutes.
+    def test_rate_limiting_after_5_attempts(self):
+        """POST /login is rate-limited to 5 attempts per 15 minutes."""
+        guess = {"email": "test@shekel.local", "password": "wrongpassword"}
+        with limited_app() as limited, limited.app_context():
+            browser = limited.test_client()
+            # Make 5 failed login attempts (within the limit).
+            for _ in range(5):
+                browser.post("/login", data=guess)
 
-        ``try``/``finally`` cleanup: the limiter is reset and disabled
-        even when the assertion below fails.  Without this guard a
-        failed assertion would leave ``limiter.enabled = True`` and a
-        populated rate-limit bucket on the Limiter singleton, which
-        every subsequent test on the same xdist worker would
-        inherit -- see ``phase1-flake-investigation.md`` failure
-        shape #1 for the full failure mode.
-        """
-        with app.app_context():
-            # Create a fresh app with rate limiting enabled (the suite disables it).
-            rate_app = create_app("testing")
-            rate_app.config["RATELIMIT_ENABLED"] = True
-
-            # Re-initialize limiter with rate limiting enabled.
-            from app.rate_limits import limiter
-            limiter.enabled = True
-            limiter.init_app(rate_app)
-
-            try:
-                rate_client = rate_app.test_client()
-
-                with rate_app.app_context():
-                    # Make 5 failed login attempts (within the limit).
-                    for _ in range(5):
-                        rate_client.post("/login", data={
-                            "email": "test@shekel.local",
-                            "password": "wrongpassword",
-                        })
-
-                    # 6th attempt should be rate-limited.
-                    response = rate_client.post("/login", data={
-                        "email": "test@shekel.local",
-                        "password": "wrongpassword",
-                    })
-                    assert response.status_code == 429
-            finally:
-                # Clean up: dispose the secondary app's engine to
-                # release connections, clear the rate-limit storage's
-                # counters (so a future test that flips
-                # ``limiter.enabled = True`` without calling
-                # ``init_app`` cannot inherit non-zero counts from
-                # this test -- see Issue 2a of
-                # shekel-audits/security-2026-04-15/c-38-followups.md),
-                # and reset limiter for other tests.  The ``finally``
-                # guarantees this runs even if an assertion above
-                # raised.
-                with rate_app.app_context():
-                    db.engine.dispose()
-                if limiter._storage is not None:  # pylint: disable=protected-access
-                    limiter.reset()
-                limiter.enabled = False
+            # 6th attempt should be rate-limited.
+            assert browser.post("/login", data=guess).status_code == 429
 
     def test_login_nonexistent_email(self, app, client):
         """POST /login with nonexistent email shows the same generic error.

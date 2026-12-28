@@ -13,6 +13,7 @@ from sqlalchemy import text
 from app.extensions import db
 from tests._test_helpers import (
     create_account_of_type,
+    create_transfer,
     load_migration_module,
     run_migration_callable,
 )
@@ -145,6 +146,23 @@ def _accounts(seed_user):
     )
     db.session.commit()
     return savings, van
+
+
+def _into_savings(seed_user, period, **stated):
+    """A planned transfer in *period* from Checking into the first of :func:`_accounts`, committed.
+
+    *stated* is what the case states of it, as its amount.  Returns the transfer
+    and the two accounts.
+    """
+    savings, van = _accounts(seed_user)
+    xfer = create_transfer(seed_user, seed_user["account"], savings, period, **stated)
+    db.session.commit()
+    return xfer, savings, van
+
+
+def _by_side(xfer):
+    """Both twins of *xfer*, every column, each under whether it is the money in."""
+    return {income: _twin_of(xfer.id, income=income) for income in (False, True)}
 
 
 #: The fields the upgrade refuses a twin over, spelled HERE rather than read

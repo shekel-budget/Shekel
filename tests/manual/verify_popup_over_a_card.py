@@ -495,25 +495,29 @@ class TestOpenedFromACard:
         assert "$64" in now["cards"] and "$935.88" in now["plan"]
         phone.says_what_is_stored()
 
-    def test_two_purchases_removed_at_once_let_go_of_it(self, phone, groceries):
+    def test_a_purchase_removed_and_one_added_at_once_let_go_of_it(self, phone, groceries):
         """The first answer draws the list again without the second button, whose answer follows.
 
-        ``$200.00`` with ``$30.00`` and ``$12.00`` bought, both removed.
+        ``$200.00`` with ``$30.00`` bought: that one removed, and ``$12.00`` bought.  A phone
+        deletes the open purchase alone (ruling#7416), so two are never removed at once there.
         """
-        for amount in ("30.00", "12.00"):
-            bought(groceries, Decimal(amount), display_today())
+        bought(groceries, Decimal("30.00"), display_today())
         db.session.commit()
         phone.visit()
         phone.open_from_card(groceries)
-        phone.page.wait_for_selector(f"#txn-popover #entry-list-{groceries.id} form")
+        phone.page.locator("#txn-popover [hx-get*='editing=']").first.click()
+        phone.settle()
         phone.holding = True
-        phone.remove_every_purchase()
+        phone.page.locator("#txn-popover [hx-delete*='/entries/']").click()
+        phone.settle()
+        phone.confirm()
+        phone.buy(groceries, "12.00")
         phone.answer_the_held()
 
         phone.close()
         now = phone.says()
         assert (phone.reads, now["open"]) == (1, False)
-        assert "Groceries $200" in now["cards"]
+        assert "Groceries $12 / $200" in now["cards"]
         phone.says_what_is_stored()
 
     def test_no_answer_at_all_holds_it_for_twenty_seconds(self, phone, bill):

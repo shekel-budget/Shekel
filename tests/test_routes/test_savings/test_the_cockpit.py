@@ -116,7 +116,6 @@ class TestHorizonSerialization:
         """
         # pylint: disable=import-outside-toplevel
         from app.routes.savings import _serialize_horizon
-        from app.services import savings_dashboard_service
         from tests._test_helpers import make_investment_account
         with app.app_context():
             _create_small_loan(

@@ -5,6 +5,12 @@ page renders instead of the pulse: no projectable account, and no pay period cov
 from decimal import Decimal
 
 from app.utils.dates import add_months, display_today
+from tests._test_helpers import (
+    create_loan_account,
+    insert_trueup_event,
+    LoanSpec,
+    start_test_pay_list,
+)
 
 
 # ── Position tracks ──────────────────────────────────────────────────
@@ -102,11 +108,8 @@ class TestDashboardTracks:
         making the rail label read "0% paid".  seed_user has no savings
         goals, so the debt hero is the page's only ``track__pos-num``.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account
-
         with app.app_context():
-            create_loan_account(seed_user, db.session, name="Auto Loan")
+            create_loan_account(seed_user, db.session, LoanSpec(name="Auto Loan"))
             db.session.commit()
 
             resp = auth_client.get("/dashboard")
@@ -146,13 +149,8 @@ class TestDashboardTracks:
         **60% paid** where a template reading the raw field would read "1% paid"
         (``"{:.0f}".format(0.6)``) and position the marker at 0.6% of the rail.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account, insert_trueup_event
-
         with app.app_context():
-            acct = create_loan_account(
-                seed_user, db.session, name="Trued Auto Loan",
-            )
+            acct = create_loan_account(seed_user, db.session, LoanSpec(name="Trued Auto Loan"))
             insert_trueup_event(acct.loan_params, Decimal("400.00"))
             db.session.commit()
 
@@ -189,13 +187,14 @@ class TestDashboardTracks:
         # pylint: disable=import-outside-toplevel
         from app.models.ref import FilingStatus
         from app.models.salary_profile import SalaryProfile
-        from tests._test_helpers import create_loan_account, start_test_pay_list
 
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Auto Loan",
-                principal=Decimal("1000.00"), rate=Decimal("0.05000"),
-                term=24,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Auto Loan", principal=Decimal("1000.00"), rate=Decimal("0.05000"),
+                    term=24,
+                ),
             )
             profile = SalaryProfile(
                 period_end_days_before_payday=6,
@@ -283,12 +282,11 @@ class TestDashboardDegraded:
         """
         # pylint: disable=import-outside-toplevel
         from app.models.account import Account
-        from tests._test_helpers import create_loan_account
 
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Only Mortgage",
-                principal=Decimal("200000.00"),
+                seed_user, db.session,
+                LoanSpec(name="Only Mortgage", principal=Decimal("200000.00")),
             )
             account = db.session.get(Account, seed_user["account"].id)
             account.is_active = False

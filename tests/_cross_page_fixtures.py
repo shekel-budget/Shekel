@@ -16,14 +16,18 @@ from tests._events import bought
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
     create_loan_account,
+    create_loan_with_trueup,
+    create_settled_transfer,
     generate_row_of,
     insert_trueup_event,
+    LoanSpec,
     make_appreciating_account,
     make_expense_template,
     make_investment_account,
     open_books_before_the_first_assertion,
     rebuild_calendar_on,
     restate_opening_equity,
+    StatedBalance,
 )
 
 
@@ -337,9 +341,11 @@ def cross_page_loan_ctx(db, seed_user):
     original_principal = Decimal("240000.00")  # P
     current_balance = Decimal("200000.00")     # C (trued up today); C != P
     loan = create_loan_account(
-        seed_user, db.session, name="Cross-Page Loan",
-        principal=original_principal, term=360,
-        origination_date=date(today.year - 1, 1, 1),
+        seed_user, db.session,
+        LoanSpec(
+            name="Cross-Page Loan", principal=original_principal, term=360,
+            origination_date=date(today.year - 1, 1, 1),
+        ),
     )
     params = db.session.query(LoanParams).filter_by(account_id=loan.id).one()
     insert_trueup_event(params, current_balance, anchor_date=today)
@@ -409,9 +415,11 @@ def cross_page_loan_unpaid_ctx(db, seed_user):
     today = date.today()
     original_principal = Decimal("240000.00")  # P -- never paid down
     loan = create_loan_account(
-        seed_user, db.session, name="Never-Paid Loan",
-        principal=original_principal, rate=Decimal("0.06000"), term=360,
-        origination_date=today - timedelta(days=548),
+        seed_user, db.session,
+        LoanSpec(
+            name="Never-Paid Loan", principal=original_principal, rate=Decimal("0.06000"),
+            term=360, origination_date=today - timedelta(days=548),
+        ),
     )
     db.session.commit()
 
@@ -461,14 +469,6 @@ def cross_page_loan_off_schedule_ctx(db, seed_user):
     four-surface set agrees on the real balance (see
     ``test_all_surfaces_read_the_ledger_off_schedule``).
     """
-    # Pylint: ``import-outside-toplevel`` -- the fixture imports its two test
-    # helpers where it uses them, as it did in ``tests/conftest.py``.
-    # pylint: disable=import-outside-toplevel
-    from tests._test_helpers import (
-        create_loan_with_trueup,
-        create_settled_transfer,
-    )
-
     user = seed_user["user"]
     scenario = seed_user["scenario"]
     today = date.today()
@@ -493,12 +493,10 @@ def cross_page_loan_off_schedule_ctx(db, seed_user):
     # standing for the one payment to clear (ruling R-R103).
     loan = create_loan_with_trueup(
         seed_user, db.session,
-        origination_principal=Decimal("250000.00"),
-        anchor_balance=Decimal("200000.00"),
-        anchor_date=payment_period.start_date - timedelta(days=1),
-        rate=Decimal("0.06000"),
-        origination_date=date(today.year - 2, 1, 1),
-        name="Off-Schedule Loan",
+        LoanSpec(
+            name="Off-Schedule Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(today.year - 2, 1, 1),
+        ), StatedBalance(Decimal("200000.00"), payment_period.start_date - timedelta(days=1)),
     )
     # Settled on its own period start (a past date), so it is visible today under
     # C2's settled-date clock regardless of the UTC/display-tz offset.
@@ -707,9 +705,11 @@ def cross_page_secured_ctx(db, seed_user):
         Decimal("0.03000"),
     )
     mortgage = create_loan_account(
-        seed_user, db.session, name="Cross-Page Mortgage",
-        principal=Decimal("300000.00"), term=360,
-        origination_date=date(today.year - 1, 1, 1),
+        seed_user, db.session,
+        LoanSpec(
+            name="Cross-Page Mortgage", principal=Decimal("300000.00"), term=360,
+            origination_date=date(today.year - 1, 1, 1),
+        ),
     )
     params = db.session.query(LoanParams).filter_by(
         account_id=mortgage.id,

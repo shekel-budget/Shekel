@@ -19,7 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 
 _ORIGINATION = date(2018, 12, 1)
 
@@ -57,7 +57,7 @@ class TestVersionConstraints:
         row, it does not append a second.
         """
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Uq Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Uq Loan"))
             line = _make_line(loan.id)
             _make_version(line.id, _ORIGINATION, Decimal("7403.88"))
             with pytest.raises(IntegrityError):
@@ -71,7 +71,7 @@ class TestVersionConstraints:
         ``(account_id, effective_date)``.
         """
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Two Line Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Two Line Loan"))
             tax = _make_line(loan.id, "Tax")
             ins = _make_line(loan.id, "Insurance")
             _make_version(tax.id, _ORIGINATION, Decimal("7403.88"))
@@ -82,7 +82,7 @@ class TestVersionConstraints:
     def test_negative_annual_amount_rejected(self, app, db, seed_user):
         """``ck_escrow_versions_nonneg_annual_amount`` rejects a negative amount."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Neg Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Neg Loan"))
             line = _make_line(loan.id)
             with pytest.raises(IntegrityError):
                 _make_version(line.id, _ORIGINATION, Decimal("-1.00"))
@@ -90,7 +90,7 @@ class TestVersionConstraints:
     def test_inflation_rate_above_one_rejected(self, app, db, seed_user):
         """``ck_escrow_versions_valid_inflation_rate`` rejects a fraction > 1."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Infl Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Infl Loan"))
             line = _make_line(loan.id)
             version = EscrowComponentVersion(
                 line_id=line.id, effective_date=_ORIGINATION,
@@ -108,7 +108,7 @@ class TestVersionConstraints:
         ``annual_amount`` on it is a contradiction the storage tier rejects.
         """
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Tombstone Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Tombstone Loan"))
             line = _make_line(loan.id)
             with pytest.raises(IntegrityError):
                 _make_version(
@@ -118,9 +118,7 @@ class TestVersionConstraints:
     def test_tombstone_with_zero_amount_allowed(self, app, db, seed_user):
         """A tombstone with ``annual_amount = 0`` is the valid removal form."""
         with app.app_context():
-            loan = create_loan_account(
-                seed_user, db.session, name="Tombstone Zero Loan",
-            )
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Tombstone Zero Loan"))
             line = _make_line(loan.id)
             version = _make_version(
                 line.id, _ORIGINATION, Decimal("0.00"), is_removed=True,
@@ -133,7 +131,7 @@ class TestVersionConstraints:
     def test_is_removed_defaults_false(self, app, db, seed_user):
         """Omitting ``is_removed`` stores a real (non-tombstone) version."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Default Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Default Loan"))
             line = _make_line(loan.id)
             version = EscrowComponentVersion(
                 line_id=line.id, effective_date=_ORIGINATION,
@@ -151,7 +149,7 @@ class TestLineRelationship:
     def test_cascade_delete_line_removes_versions(self, app, db, seed_user):
         """Deleting a line deletes its versions (``ondelete=CASCADE`` + orphan)."""
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Cascade Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Cascade Loan"))
             line = _make_line(loan.id)
             _make_version(line.id, _ORIGINATION, Decimal("7403.88"))
             _make_version(line.id, date(2026, 1, 1), Decimal("8003.88"))

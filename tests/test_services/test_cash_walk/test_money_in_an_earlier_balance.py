@@ -128,17 +128,15 @@ def _line_of(account, day):
     ).one()
 
 
-@pytest.fixture(name="card")
-def _the_card(seed_user, seed_periods):
-    """A card with $1,000.00 bought on it on Jan 3."""
+def a_card_owing_a_thousand(seed_user, seed_periods):
+    """Return a card with $1,000.00 bought on it on Jan 3."""
     card = _card(seed_user)
     _spent(seed_user, card, seed_periods[0], "1000.00", _JAN[3])
     return card
 
 
-@pytest.fixture(name="payment")
-def _the_payment(seed_user, seed_periods, card):
-    """The example: the $200.00 matched to the card's line of Jan 18, naming the $800.00."""
+def the_payment_in_its_balance(seed_user, seed_periods, card):
+    """Return the example's $200.00, matched to the card's line of Jan 18, naming the $800.00."""
     payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
     _true_up(card, "800.00", _JAN[17])
     _seed_import(
@@ -149,6 +147,18 @@ def _the_payment(seed_user, seed_periods, card):
     matched(_line_of(card, _JAN[18]), payment)
     _names(payment, card, 1)
     return payment
+
+
+@pytest.fixture(name="card")
+def _the_card(seed_user, seed_periods):
+    """The example's card."""
+    return a_card_owing_a_thousand(seed_user, seed_periods)
+
+
+@pytest.fixture(name="payment")
+def _the_payment(seed_user, seed_periods, card):
+    """The example's payment."""
+    return the_payment_in_its_balance(seed_user, seed_periods, card)
 
 
 def _owes(seed_user, card, *days):

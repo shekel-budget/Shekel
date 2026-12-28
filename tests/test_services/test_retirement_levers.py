@@ -120,6 +120,8 @@ def _limited(limit, each, *, paychecks=26, cadence_days=14):
 
 
 class TestAnnuityFactor:
+    """What one dollar put in each period grows to by the axis's end."""
+
     def test_zero_return_is_period_count(self):
         """At 0% return AF is exactly the period count.
 
@@ -131,6 +133,7 @@ class TestAnnuityFactor:
         assert _annuity_factor(periods, Decimal("0")) == Decimal("5")
 
     def test_empty_axis_is_zero(self):
+        """With no period to put a dollar in, it grows to nothing."""
         # No periods -> a contribution stream has nowhere to land: AF = 0.
         assert _annuity_factor(
             PeriodWindow(periods=()), Decimal("0.07"),
@@ -182,6 +185,8 @@ class TestAnnuityFactor:
 
 
 class TestContributionOutcome:
+    """What putting in the solved amount, or nothing, does to the plan."""
+
     def test_solved_amount_reaches_full_funding(self):
         """round(shortfall / AF) funds the plan to 1.0000.
 

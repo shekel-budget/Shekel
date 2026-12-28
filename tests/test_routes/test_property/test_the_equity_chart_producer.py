@@ -22,7 +22,9 @@ from tests._test_helpers import (
     freeze_today,
     insert_tracking_start_event,
     insert_trueup_event,
+    LoanSpec,
     make_loan_payment_template,
+    StatedBalance,
 )
 
 from ._helpers import _make_property
@@ -143,9 +145,11 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Paid Off Mortgage",
-                principal=Decimal("200000.00"), term=360,
-                origination_date=add_months(today, -12), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Paid Off Mortgage", principal=Decimal("200000.00"), term=360,
+                    origination_date=add_months(today, -12), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -231,14 +235,18 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods_today, rate=Decimal("0"),
             )
             old = create_loan_account(
-                seed_user, db.session, name="Old",
-                principal=Decimal("300000.00"), term=360,
-                origination_date=add_months(today, -36),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Old", principal=Decimal("300000.00"), term=360,
+                    origination_date=add_months(today, -36),
+                ),
             )
             new = create_loan_account(
-                seed_user, db.session, name="New",
-                principal=Decimal("50000.00"), term=120,
-                origination_date=add_months(today, -1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="New", principal=Decimal("50000.00"), term=120,
+                    origination_date=add_months(today, -1),
+                ),
             )
             old.collateral_account_id = prop.id
             new.collateral_account_id = prop.id
@@ -281,9 +289,11 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Stale",
-                principal=Decimal("100000.00"), term=120,
-                origination_date=add_months(today, -18),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Stale", principal=Decimal("100000.00"), term=120,
+                    origination_date=add_months(today, -18),
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -316,8 +326,10 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Mtg",
-                principal=Decimal("2400.00"), term=36, origination_date=today,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mtg", principal=Decimal("2400.00"), term=36, origination_date=today,
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -340,8 +352,10 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods_today, rate=Decimal("0"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Flat",
-                principal=Decimal("2400.00"), term=24, origination_date=today,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Flat", principal=Decimal("2400.00"), term=24, origination_date=today,
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -378,9 +392,11 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Mortgage",
-                principal=Decimal("240000.00"), term=360,
-                origination_date=date(2025, 11, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("240000.00"), term=360,
+                    origination_date=date(2025, 11, 1), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             # Imported mid-life: tracked from 2026-01-01 at the contract's own
@@ -517,9 +533,11 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Underpaid Mortgage",
-                principal=Decimal("240000.00"), term=360,
-                origination_date=date(2026, 4, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Underpaid Mortgage", principal=Decimal("240000.00"), term=360,
+                    origination_date=date(2026, 4, 1), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             make_loan_payment_template(
@@ -570,9 +588,11 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Retired Mortgage",
-                principal=Decimal("240000.00"), term=360,
-                origination_date=date(2026, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Retired Mortgage", principal=Decimal("240000.00"), term=360,
+                    origination_date=date(2026, 1, 1), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -612,9 +632,11 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Negam Mortgage",
-                principal=Decimal("240000.00"), term=360,
-                origination_date=date(2026, 4, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Negam Mortgage", principal=Decimal("240000.00"), term=360,
+                    origination_date=date(2026, 4, 1), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             make_loan_payment_template(
@@ -676,10 +698,11 @@ class TestPropertyEquityChartProducer:
             )
             # 10-year term from 2005: matured 2015.
             loan = create_loan_account(
-                seed_user, db.session, name="Matured Balloon",
-                principal=Decimal("240000.00"), term=120,
-                origination_date=date(2005, 1, 1), payment_day=1,
-                tracked_balance=Decimal("50000.00"), tracked_from=today,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Matured Balloon", principal=Decimal("240000.00"), term=120,
+                    origination_date=date(2005, 1, 1), payment_day=1,
+                ), tracked=StatedBalance(Decimal("50000.00"), today),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -735,9 +758,11 @@ class TestPropertyEquityChartProducer:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Imported",
-                principal=Decimal("300000.00"), term=360,
-                origination_date=add_months(today, -60), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Imported", principal=Decimal("300000.00"), term=360,
+                    origination_date=add_months(today, -60), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             params = load_loan_params(loan.id)

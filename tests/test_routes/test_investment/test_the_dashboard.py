@@ -568,6 +568,7 @@ class TestTheChartMarkersAskTheWindowWhereTheDateFALLS:
 
     @staticmethod
     def _ctx(retirement_date):
+        """A dashboard on 2026-01-02, a payday, for an owner retiring on *retirement_date*."""
         return _cards_context(
             limit=None, ytd=Decimal("0"), paydays=[date(2026, 1, 2)],
             current_index=0, as_of=date(2026, 1, 2),

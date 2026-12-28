@@ -14,17 +14,22 @@ from app.models.transfer_template import TransferTemplate
 from app.services import transfer_recurrence, transfer_service
 from app.exceptions import RecurrenceConflict
 from app.utils.log_events import EVT_TRANSFER_HARD_DELETED
+from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._events import transferred
-from tests._test_helpers import APP_PACKAGE_DIR, create_account_of_type, make_cadence_rule
-from tests._test_helpers import clear_the_schedule
+from tests._test_helpers import (
+    APP_PACKAGE_DIR,
+    clear_the_schedule,
+    create_account_of_type,
+    LogCapture,
+    make_cadence_rule,
+    state_template_price,
+    transfer_amount,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from app.services.amount_ownership import state_own_amount
-from tests._test_helpers import state_template_price
-from tests._test_helpers import transfer_amount
 
-from ._helpers import make_template_with_rule, _LogCapture
+from ._helpers import make_template_with_rule
 
 
 class TestTransferRegeneration:
@@ -315,7 +320,7 @@ class TestRegenerateDeletionRoutedThroughService:
 
         Returns:
             ``(retired_ids, capture)`` -- the ids the pass should have removed
-            and the :class:`_LogCapture` covering the pass.
+            and the :class:`LogCapture` covering the pass.
         """
         retired_ids = {
             xfer.id for xfer in db.session.query(Transfer).filter_by(
@@ -323,7 +328,7 @@ class TestRegenerateDeletionRoutedThroughService:
             )
         }
         clear_the_schedule(template)
-        with _LogCapture("app.services.transfer_service") as cap:
+        with LogCapture("app.services.transfer_service") as cap:
             created = transfer_recurrence.regenerate_for_template(
                 template, GenerationSchedule.for_period_ids(
                     BalanceContext.build(template.user_id), {p.id for p in seed_periods},

@@ -63,6 +63,7 @@ class TestTheSetIsGroupedByItsParent:
 
     @staticmethod
     def _resolve(seed_user, observed_on=_OBSERVED_ON):
+        """What is outstanding against a balance entered for *observed_on*."""
         return outstanding_set_of(
             _reconciled(seed_user, observed_on=observed_on),
         )

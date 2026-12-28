@@ -20,7 +20,7 @@ from tests._test_helpers import (
     reassert_balance_on,
     restate_account_opening,
 )
-from tests.test_services.test_cash_fold._helpers import _instant
+from tests._settle_days import display_instant
 
 from ._helpers import _ONE_DAY, _BOOKS_OPEN_ON, _EARLY_AS_OF, _view
 
@@ -251,7 +251,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         # seeded account asserts only its origination, dated on the bootstrap
         # day before the calendar, so a case turning on which day was last
         # asserted names it.
-        reassert_balance_on(db.session, account, _instant(2026, 1, 31))
+        reassert_balance_on(db.session, account, display_instant(2026, 1, 31))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[2], "Groceries",
             Decimal("200.00"),
@@ -357,7 +357,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         scenario = seed_user["scenario"]
         append_balance_assertion(
             db.session, account, Decimal("1500.00"),
-            _instant(2026, 3, 1),
+            display_instant(2026, 3, 1),
         )
         db.session.commit()
 
@@ -411,7 +411,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         # It used to be the seeded account's origination re-stamped onto that
         # day; the table is append-only, so the case states the balance it
         # needs on the day it names, which is what an owner does.
-        reassert_balance_on(db.session, account, _instant(2026, 1, 5))
+        reassert_balance_on(db.session, account, display_instant(2026, 1, 5))
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("400.00"),
             settled_on=date(2026, 1, 3), name="pre-assertion spend",

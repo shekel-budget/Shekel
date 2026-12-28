@@ -73,6 +73,7 @@ class _Items:
     """One-time rows and transfers in the owner's first paycheck."""
 
     def __init__(self, seed_user, periods, savings):
+        """Make the rows for this owner, in *periods*, with *savings* a transfer's other side."""
         self.seed_user = seed_user
         self.periods = periods
         self.savings = savings

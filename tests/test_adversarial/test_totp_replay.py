@@ -15,7 +15,8 @@ End-to-end coverage for the two findings closed by commit C-09 of the
     (via the shared ``_helpers`` verifier) when ``verify_totp_code``
     returns ``REPLAY``.
 
-The unit-level coverage in ``tests/test_services/test_mfa_service.py``
+The unit-level coverage in
+``tests/test_services/test_mfa_service/test_a_code_is_used_once.py``
 exercises the verifier in isolation.  This file exercises the route
 glue: the column update is committed across requests, the log event is
 emitted on the right path, the replay-rejection branch returns the
@@ -93,7 +94,7 @@ class TestTotpReplayPreventionAtMfaVerify:
             # ``totp.at(time.time())`` rather than ``totp.now()`` so
             # the code's source-of-truth timestamp matches the one
             # the production verifier consults.  See the explanation
-            # in tests/test_services/test_mfa_service.py.
+            # in tests/test_services/test_mfa_service/test_a_code_is_used_once.py.
             now_unix = int(time.time())
             captured_code = pyotp.TOTP(secret).at(now_unix)
 

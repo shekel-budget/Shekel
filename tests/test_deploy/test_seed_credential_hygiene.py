@@ -21,13 +21,12 @@ from __future__ import annotations
 
 import re
 import textwrap
-from pathlib import Path
 
 import pytest
 import yaml
 
+from tests._repo_root import REPO_ROOT
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # ── Files under assertion ──────────────────────────────────────────
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"

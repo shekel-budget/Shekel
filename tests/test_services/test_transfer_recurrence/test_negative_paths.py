@@ -58,7 +58,7 @@ class TestNegativePaths:
         db.session.flush()
         state_template_price(template, amount)
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence,
             interval_n=rule_kwargs.get("interval_n", 1),
             fires_on_day=rule_kwargs.get("day_of_month"),

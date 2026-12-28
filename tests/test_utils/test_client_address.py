@@ -19,7 +19,6 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 from flask import request
@@ -34,15 +33,13 @@ from app.utils.client_address import (
     believe_forwarded_address_from,
     parse_trusted_networks,
 )
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import capture_sql_statements
 
 NGINX = "172.32.0.4"
 CLIENT = "8.8.8.8"
 FORGED = "6.6.6.6"
 NOT_ON_THE_LIST = "172.33.0.9"
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
 
 def nginx_forwarded(client: str, arrived_with: str | None = None) -> str:
     """Return ``X-Forwarded-For`` as a proxy writes it for *client*.
@@ -96,7 +93,7 @@ class TestParseTrustedNetworks:
     ])
     def test_reads_what_each_compose_file_sets(self, compose_file, bridge):
         """Each compose file's value parses, since a bad one refuses the app's start."""
-        text = (_REPO_ROOT / compose_file).read_text(encoding="utf-8")
+        text = (REPO_ROOT / compose_file).read_text(encoding="utf-8")
         setting = re.search(
             r"^\s*FORWARDED_ALLOW_IPS:\s*(\S+)\s*$", text, re.MULTILINE,
         )
@@ -423,7 +420,7 @@ class TestTheFactoryInstallsIt:
                 "from app.config import BaseConfig; "
                 "print(BaseConfig.FORWARDED_ALLOW_IPS)",
             ],
-            cwd=_REPO_ROOT,
+            cwd=REPO_ROOT,
             env={**os.environ, "FORWARDED_ALLOW_IPS": "172.32.0.0/24"},
             capture_output=True,
             text=True,

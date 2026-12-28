@@ -14,6 +14,7 @@ from tests._test_helpers import (
     create_loan_account,
     freeze_today,
     last_covered_day,
+    LoanSpec,
 )
 
 from ._helpers import (
@@ -94,8 +95,11 @@ class TestPostedLoanBalanceSums:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
 
@@ -482,9 +486,11 @@ class TestPrePeriodAnchor:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, name="Old Loan",
-                principal=Decimal("250000.00"), rate=_RATE, term=360,
-                origination_date=date(2025, 6, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Old Loan", principal=Decimal("250000.00"), rate=_RATE, term=360,
+                    origination_date=date(2025, 6, 1),
+                ),
             )
 
             # A date inside the gap: after origination, before any pay period.

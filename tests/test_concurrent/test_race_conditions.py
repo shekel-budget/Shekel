@@ -97,7 +97,7 @@ def _run_concurrent(app, func_a, func_b, timeout=10):
     """
     barrier = threading.Barrier(2, timeout=timeout)
     results = [None, None]
-    errors = [None, None]
+    errors = {}
 
     def _worker(index, func):
         try:
@@ -117,10 +117,8 @@ def _run_concurrent(app, func_a, func_b, timeout=10):
     assert not t_a.is_alive(), "Thread A did not complete within timeout"
     assert not t_b.is_alive(), "Thread B did not complete within timeout"
 
-    if errors[0]:
-        raise errors[0]
-    if errors[1]:
-        raise errors[1]
+    for index in sorted(errors):
+        raise errors[index]
 
     return results[0], results[1]
 

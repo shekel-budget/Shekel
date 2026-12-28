@@ -19,9 +19,10 @@ import subprocess
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-HOOK = ROOT / "scripts" / "hooks" / "compaction.py"
-SETTINGS = ROOT / ".claude" / "settings.json"
+from tests._repo_root import REPO_ROOT
+
+HOOK = REPO_ROOT / "scripts" / "hooks" / "compaction.py"
+SETTINGS = REPO_ROOT / ".claude" / "settings.json"
 
 SECTION = '"Not yet recorded"'
 BEFORE = {"hook_event_name": "PreCompact", "trigger": "auto",
@@ -46,7 +47,7 @@ def _environment() -> dict[str, str]:
             if not name.startswith("GIT_")}
 
 
-def _run(payload: dict | str, cwd: pathlib.Path = ROOT) -> str:
+def _run(payload: dict | str, cwd: pathlib.Path = REPO_ROOT) -> str:
     """Run the hook in *cwd* as the harness does and return its stdout.
 
     Asserts exit 0 and an empty stderr on EVERY run: exit 2 stops a

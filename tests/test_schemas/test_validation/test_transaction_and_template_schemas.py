@@ -346,7 +346,6 @@ class TestTemplateUpdateSchema:
         data = TemplateUpdateSchema().load({
             "effective_from": "2026-03-01",
         })
-        from datetime import date
         assert data["effective_from"] == date(2026, 3, 1)
 
     def test_effective_from_invalid_date(self):

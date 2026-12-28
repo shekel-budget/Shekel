@@ -15,6 +15,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
 )
 from tests._seed_owner_fixtures import log_in_seed_user
 
@@ -448,9 +449,11 @@ class TestDashboardChartComposer:
         """
         freeze_today(monkeypatch, date(2026, 2, 15))
         loan = create_loan_account(
-            seed_user, db.session, name="March Skipped",
-            principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
-            origination_date=date(2026, 1, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="March Skipped", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2026, 1, 1), payment_day=1,
+            ),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], loan,

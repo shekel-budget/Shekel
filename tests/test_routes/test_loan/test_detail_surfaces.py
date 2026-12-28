@@ -20,7 +20,9 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
     make_loan_payment_template,
+    StatedBalance,
 )
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -143,8 +145,7 @@ class TestPaymentBreakdown:
         assert resp.status_code == 200
         html = resp.data.decode()
         # Extract percentages from "to principal (XX.X%)" pattern.
-        import re as _re
-        pcts = _re.findall(r"to (?:principal|interest|escrow) \((\d+\.\d)%\)", html)
+        pcts = re.findall(r"to (?:principal|interest|escrow) \((\d+\.\d)%\)", html)
         assert len(pcts) == 3, f"Expected 3 percentages, found {len(pcts)}: {pcts}"
         total = sum(Decimal(p) for p in pcts)
         assert total == Decimal("100.0"), (
@@ -398,12 +399,10 @@ class TestLoanDetailMeasuredSurfaces:
         """
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=Decimal("250000.00"),
-            anchor_balance=Decimal("100000.00"),
-            anchor_date=date(2026, 1, 1),
-            rate=Decimal("0.06000"),
-            origination_date=date(2023, 6, 1),
-            name="Measured Mortgage",
+            LoanSpec(
+                name="Measured Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2023, 6, 1),
+            ), StatedBalance(Decimal("100000.00"), date(2026, 1, 1)),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], loan,
@@ -445,12 +444,10 @@ class TestLoanDetailMeasuredSurfaces:
         """
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=Decimal("250000.00"),
-            anchor_balance=Decimal("100000.00"),
-            anchor_date=date(2026, 1, 1),
-            rate=Decimal("0.06000"),
-            origination_date=date(2023, 6, 1),
-            name="Walked Mortgage",
+            LoanSpec(
+                name="Walked Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2023, 6, 1),
+            ), StatedBalance(Decimal("100000.00"), date(2026, 1, 1)),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], loan,
@@ -485,12 +482,10 @@ class TestLoanDetailMeasuredSurfaces:
         """
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=Decimal("250000.00"),
-            anchor_balance=Decimal("100000.00"),
-            anchor_date=date(2026, 1, 1),
-            rate=Decimal("0.06000"),
-            origination_date=date(2023, 6, 1),
-            name="Unpaid Mortgage",
+            LoanSpec(
+                name="Unpaid Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2023, 6, 1),
+            ), StatedBalance(Decimal("100000.00"), date(2026, 1, 1)),
         )
         db.session.commit()
 
@@ -539,12 +534,10 @@ class TestLoanDetailMeasuredSurfaces:
         """
         loan = create_loan_with_trueup(
             seed_user, db.session,
-            origination_principal=Decimal("250000.00"),
-            anchor_balance=Decimal("100000.00"),
-            anchor_date=date(2026, 1, 1),
-            rate=Decimal("0.06000"),
-            origination_date=date(2023, 6, 1),
-            name="Boundary Mortgage",
+            LoanSpec(
+                name="Boundary Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2023, 6, 1),
+            ), StatedBalance(Decimal("100000.00"), date(2026, 1, 1)),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], loan,

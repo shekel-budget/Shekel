@@ -44,6 +44,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    LoanSpec,
     add_escrow_line,
     create_loan_account,
     create_savings_account,
@@ -266,9 +267,11 @@ class TestAScheduledPriceCountsFromItsDay:
 def _loan(seed_user):
     """Return the $12,000.00 loan at 5% over 24 months, originating today."""
     return create_loan_account(
-        seed_user, db.session, name="Car Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-        term=24, origination_date=_TODAY, payment_day=1,
+        seed_user, db.session,
+        LoanSpec(
+            name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=_TODAY, payment_day=1,
+        ),
     )
 
 

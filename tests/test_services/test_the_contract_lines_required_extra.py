@@ -50,7 +50,7 @@ from app.services.loan_ledger import (
     with_contract_charges,
 )
 from app.services.loan_loaders import LoanAnchorFact
-from tests._test_helpers import create_loan_account, first_zero_balance_due
+from tests._test_helpers import create_loan_account, first_zero_balance_due, LoanSpec
 from tests.oracles.loan_monthly_composition import rate_period
 
 _ZERO = Decimal("0.00")
@@ -503,9 +503,11 @@ class TestTheSeamsReader:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Thirty Years",
-                principal=Decimal("200000.00"), rate=Decimal("0.06500"),
-                term=360, origination_date=date(2026, 1, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Thirty Years", principal=Decimal("200000.00"), rate=Decimal("0.06500"),
+                    term=360, origination_date=date(2026, 1, 1), payment_day=1,
+                ),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 1))

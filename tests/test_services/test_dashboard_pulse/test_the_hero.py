@@ -329,7 +329,6 @@ class TestPulseCashFlowViewForAnyKindGridAccount:
                 db.session, seed_user["user"].id, hysa.id,
             )
 
-            scenario = seed_user["scenario"]
             bctx = BalanceContext.build(seed_user["user"].id)
             current = seed_periods[_CURRENT_IDX]
             cash = balance_at.cash_balance_map(hysa, bctx)
@@ -381,7 +380,6 @@ class TestPulseCashFlowViewForAnyKindGridAccount:
                 db.session, seed_user["user"].id, inv.id,
             )
 
-            scenario = seed_user["scenario"]
             bctx = BalanceContext.build(seed_user["user"].id)
             # The kind-correct scalar (the bug's hero) compounds the anchor
             # forward; assert the divergence is real before locking the fix.

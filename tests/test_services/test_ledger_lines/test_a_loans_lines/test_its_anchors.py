@@ -28,6 +28,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_tracking_start_event,
     last_covered_day,
+    LoanSpec,
     read_pass,
 )
 
@@ -82,9 +83,11 @@ class TestTrackingStartOpening:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, name="Mid-life Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mid-life Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 _loan_params(loan), Decimal("100000.00"), date(2026, 1, 5),
@@ -135,9 +138,11 @@ class TestTrackingStartOpening:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Mid-life Loan 2",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mid-life Loan 2", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 _loan_params(loan), Decimal("100000.00"), date(2026, 1, 5),
@@ -177,8 +182,11 @@ class TestTheAnchorsBookTheOwedBalance:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
 

@@ -59,7 +59,7 @@ def _create_profile(seed_user):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(db.session, template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -82,7 +82,6 @@ def _create_other_user_profile():
     Returns:
         dict with keys: user, profile.
     """
-    from datetime import date as _date  # pylint: disable=import-outside-toplevel
 
     other_user = User(
         email="other@shekel.local",
@@ -98,7 +97,7 @@ def _create_other_user_profile():
     # The owner's calendar, so the account factory can resolve an anchor
     # period without raising ValidationError.
     # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    _bootstrap = open_owner_calendar(other_user.id, _date(2024, 1, 5))[0]
+    _bootstrap = open_owner_calendar(other_user.id, date(2024, 1, 5))[0]
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     account = account_service.create_account(
@@ -136,7 +135,7 @@ def _create_other_user_profile():
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(db.session, template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -368,7 +367,7 @@ def _create_second_user_salary_profile(second_user_data):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(db.session, template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -420,7 +419,7 @@ def _create_inactive_profile(seed_user, name="Old Job"):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(db.session, template)
     profile = SalaryProfile(
         period_end_days_before_payday=6,
         user_id=seed_user["user"].id,

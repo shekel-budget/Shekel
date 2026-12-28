@@ -25,6 +25,7 @@ from app.services import account_service
 
 from tests._stub_period import stub_period_on
 from tests._test_helpers import (
+    LoanSpec,
     cadence_payload,
     create_loan_account,
     loan_params_for,
@@ -118,10 +119,11 @@ def _create_mortgage_account_with_params(seed_user):
         2024-01-01 at 6.5% over 360 months, and its ``LoanParams`` row.
     """
     acct = create_loan_account(
-        seed_user, db.session, name="XSS Test Mortgage",
-        principal=Decimal("200000"), rate=Decimal("0.065"), term=360,
-        origination_date=date(2024, 1, 1), payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="XSS Test Mortgage", principal=Decimal("200000"), rate=Decimal("0.065"), term=360,
+            origination_date=date(2024, 1, 1), payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     return acct, loan_params_for(db.session, acct.id)
 

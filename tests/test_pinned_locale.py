@@ -9,15 +9,15 @@ is the factory's, not a configuration class's (whose tests are the package
 module-length ceiling when this one was written.
 """
 
-from pathlib import Path
 
 import pytest
 
 import app as app_package
 from app import PINNED_LOCALE, create_app
 from app.config import DevConfig, ProdConfig
+from tests._repo_root import REPO_ROOT
 
-_DOCKERFILE = Path(__file__).resolve().parents[1] / "Dockerfile"
+_DOCKERFILE = REPO_ROOT / "Dockerfile"
 
 
 class TestTheFactoryRequiresThePinnedLocale:

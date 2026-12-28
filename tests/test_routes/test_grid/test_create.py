@@ -131,7 +131,6 @@ class TestBornProjected:
     ):
         """POST /transactions carrying a settled status_id still creates Projected."""
         with app.app_context():
-            from app import ref_cache
             from app.enums import StatusEnum
 
             expense_type = db.session.query(TransactionType).filter_by(
@@ -164,7 +163,6 @@ class TestBornProjected:
     ):
         """POST /transactions/inline carrying a settled status_id creates Projected."""
         with app.app_context():
-            from app import ref_cache
             from app.enums import StatusEnum
 
             expense_type = db.session.query(TransactionType).filter_by(
@@ -393,8 +391,6 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
     @staticmethod
     def _envelope_txn(seed_user, period):
         """A Projected envelope row, so the card renders the entries block."""
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
 
         txn = one_off_row_of(
             period,

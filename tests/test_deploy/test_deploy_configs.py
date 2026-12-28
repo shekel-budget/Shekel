@@ -18,9 +18,9 @@ says whether a run may use its daemon, and once admitted they never skip
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
 
 import pytest
+from tests._repo_root import REPO_ROOT
 from tests.test_deploy._compose import (
     BASE_COMPOSE,
     NGINX_TEST_IMAGE,
@@ -31,7 +31,6 @@ from tests.test_deploy._compose import (
     service,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
 
 BUNDLED_NGINX_CONF = DEPLOY_DIR / "nginx-bundled" / "nginx.conf"

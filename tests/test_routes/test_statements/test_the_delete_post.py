@@ -719,7 +719,6 @@ class TestTheDeletePost:
         """
         from app.models.ref import AccountType
         from app.services import account_service
-        from decimal import Decimal
 
         checking_type = (
             db.session.query(AccountType).filter_by(name="Checking").one()

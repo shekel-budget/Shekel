@@ -54,6 +54,7 @@ from app.services.recurring_transfer_query import (
 from app.services.template_amount_service import owns_its_amount
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     record_paydays_across_a_hole,
     rhythm_of,
@@ -81,9 +82,10 @@ def _loan(seed_user, escrow_annual=None):
     """Create the controlled short loan, optionally escrowing, and its context."""
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     if escrow_annual is not None:
         params = loan_params_for(db.session, account.id)
@@ -646,20 +648,22 @@ class TestTheEscrowPairingFoldsToTheSameBalance:
         that is current, which is the loan it now builds.
         """
         escrowing = create_loan_account(
-            seed_user, db.session, name="Escrowing",
-            principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-            origination_date=_AS_OF, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Escrowing", principal=_PRINCIPAL, rate=_RATE, term=_TERM,
+                origination_date=_AS_OF, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         add_escrow_line(
             db.session, escrowing.id, "Property Tax", Decimal("7403.88"),
             effective_date=_AS_OF,
         )
         bare = create_loan_account(
-            seed_user, db.session, name="No Escrow",
-            principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-            origination_date=_AS_OF, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="No Escrow", principal=_PRINCIPAL, rate=_RATE, term=_TERM,
+                origination_date=_AS_OF, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         db.session.flush()
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)

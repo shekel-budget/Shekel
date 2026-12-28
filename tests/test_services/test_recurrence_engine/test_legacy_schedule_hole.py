@@ -596,7 +596,7 @@ class TestALegacyScheduleHole:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 

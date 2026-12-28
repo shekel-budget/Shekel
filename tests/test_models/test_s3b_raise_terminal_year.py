@@ -457,7 +457,7 @@ class TestTheColumnIsLiveAndNullIsTheIdentity:
         """
         with app.app_context():
             profile = _make_profile(seed_user)
-            row = self._row(profile.id, 2031)
+            self._row(profile.id, 2031)
             basis = PayrollBasis(profile, calendar_for(profile.user_id))
             assert (
                 basis.base_pay_on(date(2040, 12, 1)).per_paycheck

@@ -35,17 +35,15 @@ downgrades (``c5d6e7f8a901``, ``c9f4b1e78d02``) mention a stamp in their
 docstrings, and a scan of the downgrade's whole source took both.
 """
 import ast
-import pathlib
 import re
 
 import pytest
 
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 #: Where Alembic's revisions live.
-_VERSIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_VERSIONS_DIR = REPO_ROOT / "migrations" / "versions"
 
 #: What every re-stamp instruction names, whatever its spelling: the command's
 #: word (``flask db stamp``, ``alembic stamp``) or the table SQL writes

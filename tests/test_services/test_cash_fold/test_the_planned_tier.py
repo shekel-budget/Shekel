@@ -12,6 +12,7 @@ from app.services import pay_period_write
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.pay_calendar import calendar_for
 from tests._events import bought
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     make_its_typed_balance_set_it,
     rhythm_of,
@@ -27,7 +28,7 @@ from tests._test_helpers import (
     read_pass,
 )
 
-from ._helpers import _instant, _fold, _opened_at
+from ._helpers import _fold, _opened_at
 
 
 class TestThePlannedTier:
@@ -64,10 +65,10 @@ class TestThePlannedTier:
         scenario = seed_user["scenario"]
         as_of = date(2026, 4, 2)
         with today_is(as_of):
-            _opened_at(account, _instant(2026, 1, 1))
+            _opened_at(account, display_instant(2026, 1, 1))
             append_balance_assertion(
                 db.session, account, Decimal("2932.41"),
-                _instant(2026, 4, 2, 12, 57, 8),
+                display_instant(2026, 4, 2, 12, 57, 8),
             )
             create_settled_cash_transaction(
                 seed_user, seed_periods[6], Decimal("108.15"),
@@ -98,7 +99,7 @@ class TestThePlannedTier:
         04-03 and fail.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         add_txn(
             db.session, seed_user, seed_periods[6], "future bill", "75.00",
             due_date=date(2026, 4, 8),
@@ -128,7 +129,7 @@ class TestThePlannedTier:
         still read $1,000.00.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         assert last_covered_day(seed_periods[6]) == date(2026, 4, 9)
         add_txn(
             db.session, seed_user, seed_periods[6], "stray due date", "90.00",
@@ -155,7 +156,7 @@ class TestThePlannedTier:
         $1,000.00 on 04-23, $970.00 from 04-24.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         assert seed_periods[8].start_date == date(2026, 4, 24)
         transfer = create_transfer(
             seed_user, account,
@@ -182,7 +183,7 @@ class TestThePlannedTier:
         Hand-computed: ``1000.00 + 1200.00 - 450.00 = 1750.00`` from 04-08.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         add_txn(
             db.session, seed_user, seed_periods[6], "paycheck", "1200.00",
             is_income=True, due_date=date(2026, 4, 8),
@@ -237,7 +238,7 @@ class TestThePlannedTier:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 3, 19))
+        _opened_at(account, display_instant(2026, 3, 19))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[6], "Groceries",
             Decimal("200.00"),
@@ -302,7 +303,7 @@ class TestThePlannedTier:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 3, 19))
+        _opened_at(account, display_instant(2026, 3, 19))
         txn = create_envelope_txn(
             seed_user, db.session, seed_periods[6], "Groceries",
             Decimal("200.00"),
@@ -351,7 +352,7 @@ class TestThePlannedTier:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         last = seed_periods[-1]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         add_txn(
             db.session, seed_user, last, "projected bill", "250.00",
             due_date=date(2026, 6, 15),
@@ -483,7 +484,7 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
         identical.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         appended = pay_period_write.record_paydays(
             user_id=seed_user["user"].id,
             first_payday=date(2026, 1, 2),

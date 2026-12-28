@@ -15,6 +15,8 @@ from tests._test_helpers import (
     all_periods,
     append_balance_assertion,
     create_account_of_type,
+    create_loan_account,
+    LoanSpec,
     settle_instant_on,
 )
 from app.models.interest_params import InterestParams
@@ -380,12 +382,13 @@ class TestAnchorDifference:
         editable -- and the region answers the same sentence ``anchor_form`` and
         ``true_up`` do rather than a balance nobody may assert here.
         """
-        from tests._test_helpers import create_loan_account  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Preview Gate Loan",
-                principal=Decimal("10000.00"), rate=Decimal("0.05000"),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Preview Gate Loan", principal=Decimal("10000.00"),
+                    rate=Decimal("0.05000"),
+                ),
             )
             db.session.commit()
 

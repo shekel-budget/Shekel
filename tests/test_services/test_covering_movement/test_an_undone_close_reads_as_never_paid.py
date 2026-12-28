@@ -78,6 +78,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
     def test_carry_forward_rolls_the_whole_budget(
         self, app, seed_user, seed_periods,
     ):
+        """Carry forward finds ``$0.00`` spent and ``$100.00`` left over."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             preview = carry_forward_service.preview_carry_forward(
@@ -119,6 +120,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
     def test_the_dashboards_still_due_reads_the_whole_budget(
         self, app, seed_user, seed_periods,
     ):
+        """The dashboard still counts the whole ``$100.00`` as due."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             assert _row_still_due(
@@ -128,6 +130,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
     def test_the_grids_sums_list_and_refresh_read_no_purchases(
         self, app, seed_user, seed_periods,
     ):
+        """The grid adds up no purchases for it and lists none, before a refresh and after."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             budgets = {envelope.id: Decimal("100.00")}
@@ -152,6 +155,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
     def test_the_dashboards_progress_reads_no_purchases(
         self, app, seed_user, seed_periods,
     ):
+        """The dashboard shows it as tracked, with no total spent."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             progress = _entry_progress_fields(envelope, Decimal("100.00"))

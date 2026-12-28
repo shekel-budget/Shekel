@@ -4,6 +4,7 @@ no account.
 
 from datetime import date
 from decimal import Decimal
+from tests._settle_days import display_instant
 
 from tests._test_helpers import (
     account_never_asserted,
@@ -12,7 +13,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
 )
 
-from ._helpers import _instant, _fold, _BOOKS_OPEN_ON, _opened_at
+from ._helpers import _fold, _BOOKS_OPEN_ON, _opened_at
 
 
 class TestScope:
@@ -32,7 +33,7 @@ class TestScope:
         from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         other = Scenario(
             user_id=seed_user["user"].id, name="What if", is_baseline=False,
         )
@@ -59,7 +60,7 @@ class TestScope:
         Checking's fold at $1,000.00 on 04-08.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("50.00"),
         )
@@ -97,7 +98,7 @@ class TestTotality:
         became the figure ``budget.account_openings`` holds.*
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
+        _opened_at(account, display_instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("500.00"),
             settled_on=date(2026, 1, 15), name="between-books-and-assertion",
@@ -150,7 +151,7 @@ class TestTotality:
     ):  # pylint: disable=unused-argument
         """Asking about no dates answers about no dates."""
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         db.session.commit()
 
         assert _fold(account, scenario, []) == {}
@@ -164,7 +165,7 @@ class TestTotality:
         2026-04-08 reads $750.00 on 04-08 and still $750.00 in 2040.
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         add_txn(
             db.session, seed_user, seed_periods[6], "bill", "250.00",
             due_date=date(2026, 4, 8),
@@ -194,7 +195,7 @@ class TestTotality:
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa", Decimal("-300.00"),
         )
-        _opened_at(card, _instant(2026, 1, 1))
+        _opened_at(card, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("75.00"),
             account=card, settled_on=date(2026, 3, 1), name="charge",

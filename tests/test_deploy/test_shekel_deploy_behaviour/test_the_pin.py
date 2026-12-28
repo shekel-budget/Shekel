@@ -17,17 +17,9 @@ import pytest
 from tests.test_deploy._repository import image_address
 
 from ._helpers import (
-    _EARLIER_HOME,
-    _refused_before_the_pre_flight,
-    _OLD,
-    _OLD_DIGEST,
-    _NEW,
-    _NEW_DIGEST,
-    _flat,
-    _said,
-    _refusal,
-    _MIGRATION_BEARING,
-    _NO_MIGRATIONS,
+    Command, Machine, _COMPOSE_FAILS, _EARLIER_HOME, _HEALTHY, _MIGRATION_BEARING, _NEW,
+    _NEW_DIGEST, _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _UNHEALTHY, _flat, _refusal,
+    _refused_before_the_pre_flight, _said,
 )
 
 
@@ -57,7 +49,7 @@ class TestTheRunningImageIsNamedByThePin:
     def test_the_pre_flight_lists_the_running_image_where_it_is_held(self, stack):
         """The CURRENT listing runs the pin's reference, the daemon's own copy, and the deploy
         writes the target's whole reference."""
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert [call for call in calls if call.startswith("run ") and _OLD in call], (
@@ -68,7 +60,7 @@ class TestTheRunningImageIsNamedByThePin:
         assert stack.pin == _NEW, _said(result, calls)
 
     @pytest.mark.parametrize(
-        "failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+        "failure", [_UNHEALTHY, _COMPOSE_FAILS],
         ids=["health-check", "compose"],
     )
     def test_a_failed_deploy_puts_back_the_reference_it_replaced(self, stack, failure):
@@ -76,7 +68,7 @@ class TestTheRunningImageIsNamedByThePin:
         other line of ``.env`` as it was."""
         env_text = f"BEFORE=1\nSHEKEL_IMAGE={_OLD}\nAFTER=2\n"
         stack.env_file.write_text(env_text, encoding="utf-8")
-        result = stack.run(**failure, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=failure)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "REFUSING to roll back" not in result.stdout + result.stderr, (
@@ -87,7 +79,7 @@ class TestTheRunningImageIsNamedByThePin:
     def test_the_restore_a_refusal_prints_returns_to_the_pin_s_own_reference(self, stack):
         """A release whose step 3 committed: the restore it names returns to the pin's
         reference, not a digest under a variable the override reads no longer."""
-        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers=_UNHEALTHY)
         calls = stack.invocations
         refusal = _refusal(result.stdout + result.stderr)
         assert stack.pin == _NEW, _said(result, calls)
@@ -95,7 +87,7 @@ class TestTheRunningImageIsNamedByThePin:
 
     def test_the_dry_run_names_both_references(self, stack):
         """What it would deploy, from where, and what it would replace, each whole."""
-        result = stack.run(dry_run=True, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(dry_run=True))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert f"current pin: {_OLD}\n" in result.stdout, _said(result, calls)
@@ -109,7 +101,7 @@ class TestTheRunningImageIsNamedByThePin:
         """The control, the state after a move: running and target at the one address."""
         here = f"{image_address()}@{_OLD_DIGEST}"
         stack.env_file.write_text(f"SHEKEL_IMAGE={here}\n", encoding="utf-8")
-        result = stack.run(health="unhealthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_UNHEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert f"rolling back to {here} ..." in result.stdout, _said(result, calls)
@@ -118,7 +110,7 @@ class TestTheRunningImageIsNamedByThePin:
     def test_the_same_digest_at_another_address_is_a_pin_to_move(self, stack):
         """Not "nothing to do": the reference differs, so the deploy runs and writes it."""
         moved = f"{image_address()}@{_OLD_DIGEST}"
-        result = stack.run(target=_OLD_DIGEST, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(target=_OLD_DIGEST), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert "nothing to do" not in result.stdout, _said(result, calls)
@@ -127,9 +119,8 @@ class TestTheRunningImageIsNamedByThePin:
     def test_a_target_whose_address_docker_would_refuse_is_never_written(self, stack):
         """A capital in the address: refused before the pre-flight, the dump and the pin."""
         capitalised = "registry.example/Earlier-Home/shekel"
-        result = stack.run(
-            settings={"SHEKEL_IMAGE_REPO": capitalised}, **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS,
+                           machine=Machine(settings={"SHEKEL_IMAGE_REPO": capitalised}))
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
@@ -161,7 +152,7 @@ class TestTheLayoutBeforeIsRefused:
         """No call past the daemon check, no dump, and ``.env`` untouched."""
         env_text = f"SHEKEL_IMAGE_DIGEST={_OLD_DIGEST}\nOTHER=1\n"
         stack.env_file.write_text(env_text, encoding="utf-8")
-        result = stack.run(args=args, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(args=args))
         calls = stack.invocations
         said = _flat(result.stderr)
         assert result.returncode == 1, _said(result, calls)
@@ -179,7 +170,7 @@ class TestTheLayoutBeforeIsRefused:
         """The old line still there: refused before the pull, naming what is left to do."""
         env_text = f"SHEKEL_IMAGE_DIGEST={_OLD_DIGEST}\nSHEKEL_IMAGE={_OLD}\n"
         stack.env_file.write_text(env_text, encoding="utf-8")
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         calls = stack.invocations
         said = _flat(result.stderr)
         assert result.returncode == 1, _said(result, calls)
@@ -197,7 +188,7 @@ class TestTheLayoutBeforeIsRefused:
         stack.env_file.write_text(
             f"SHEKEL_IMAGE_DIGEST={_OLD_DIGEST}\nSHEKEL_IMAGE={_OLD}\n", encoding="utf-8",
         )
-        result = stack.run(dry_run=True, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(dry_run=True))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert f"current pin: {_OLD}\n" in result.stdout, _said(result, calls)
@@ -208,7 +199,7 @@ class TestTheLayoutBeforeIsRefused:
         stack.env_file.write_text(
             f"SHEKEL_IMAGE_DIGEST=sha256:{'c' * 64}\nSHEKEL_IMAGE={_OLD}\n", encoding="utf-8",
         )
-        result = stack.run(args=["--dump-only"])
+        result = stack.run(command=Command(args=["--dump-only"]))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert len(stack.dumps) == 1, _said(result, calls)

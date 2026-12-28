@@ -12,21 +12,22 @@ from app.utils.log_events import (
     EVT_TRANSFER_RECURRENCE_CONFLICTS_RESOLVED,
     EVT_TRANSFER_UPDATED,
 )
+from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
-    record_paydays_across_a_hole,
-    rhythm_of,
     create_account_of_type,
     create_transfer,
+    LogCapture,
     make_cadence_rule,
+    record_paydays_across_a_hole,
+    rhythm_of,
+    state_template_price,
+    transfer_amount,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from app.services.amount_ownership import state_own_amount
-from tests._test_helpers import state_template_price
-from tests._test_helpers import transfer_amount
 
-from ._helpers import make_template_with_rule, _LogCapture
+from ._helpers import make_template_with_rule
 
 
 def _transfer_as_stored(db, transfer_id):
@@ -247,7 +248,6 @@ class TestTransferResolveConflicts:
             state_own_amount(xfer_a, Decimal("999.99"))
 
             # Create transfer for user B (needs their own periods).
-            from app.services import pay_period_service
             periods_b = record_paydays_across_a_hole(
                 user_id=second_user["user"].id,
                 first_payday=seed_periods[0].start_date,
@@ -315,7 +315,7 @@ class TestTransferResolveConflicts:
             assert db.session.get(Transfer, live_id).transfer_template_id is None
             before = _transfer_as_stored(db, live_id)
 
-            with _LogCapture("app.services.transfer_recurrence") as cap:
+            with LogCapture("app.services.transfer_recurrence") as cap:
                 transfer_recurrence.resolve_conflicts(
                     [live_id], "update", BalanceContext.build(seed_user["user"].id),
                 )
@@ -364,7 +364,7 @@ class TestResolveConflictsServiceRouting:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence,
             interval_n=rule_kwargs.get("interval_n", 1),
         )
@@ -401,7 +401,7 @@ class TestResolveConflictsServiceRouting:
             # X-au-f), so the DEFINITION states the price this case asserts and
             # the row lands on it by reading its series.
             state_template_price(template, Decimal("200.00"))
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_recurrence.resolve_conflicts(
                     [xfer.id], action="update",
                     ctx=BalanceContext.build(seed_user["user"].id),
@@ -494,7 +494,7 @@ class TestResolveConflictsServiceRouting:
             # X-au-f), so the DEFINITION states the price this case asserts and
             # the row lands on it by reading its series.
             state_template_price(template, Decimal("250.00"))
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_recurrence.resolve_conflicts(
                     ids, action="update",
                     ctx=BalanceContext.build(seed_user["user"].id),

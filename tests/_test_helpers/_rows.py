@@ -4,8 +4,9 @@ generates in a period, a one-off's row, and the statuses a row stores.
 
 from decimal import Decimal
 
+from tests._settle_days import default_settle_day
+
 from ._prices_and_rules import leftover_answer_for
-from ._settle_days_and_sides import default_settle_day
 
 
 def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -63,8 +64,9 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     Returns:
         The created :class:`~app.models.transaction.Transaction` (flushed).
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import StatusEnum, TxnTypeEnum
     from app.utils.balance_predicates import settled_status_ids
@@ -294,7 +296,8 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
             key ``fk_transactions_owner_period`` that would refuse the row's
             INSERT after the definition had already been minted.
     """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
+    # Pylint: ``import-outside-toplevel`` -- the module convention.
+    # pylint: disable=import-outside-toplevel
     from app.services.one_off import OneOffToPlace, place_one_off
     from app.services.pay_calendar import calendar_for
 
@@ -397,7 +400,8 @@ def generate_transfer_of(template, period):
         NotFoundError: From the same door -- an endpoint or the template
             itself is not the owner's.
     """
-    # pylint: disable=import-outside-toplevel  -- see generate_row_of
+    # Pylint: ``import-outside-toplevel`` -- see generate_row_of
+    # pylint: disable=import-outside-toplevel
     from app.services import transfer_recurrence
     return _the_one_row_the_engine_writes(transfer_recurrence, template, period)
 
@@ -427,7 +431,8 @@ def _the_one_row_the_engine_writes(engine, template, period):
         RecurrenceWindowError: *period* is not one of the owner's saved periods.
         BaselineMissingError: The owner has no baseline scenario.
     """
-    # pylint: disable=import-outside-toplevel  -- see generate_row_of
+    # Pylint: ``import-outside-toplevel`` -- see generate_row_of
+    # pylint: disable=import-outside-toplevel
     from app.services.balance_at import BalanceContext
     from app.services.generation_schedule import GenerationSchedule
     if template.recurrence_rule is None:
@@ -465,7 +470,8 @@ def unheld_status_id(db_session):
     Returns:
         The id.
     """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
+    # Pylint: ``import-outside-toplevel`` -- the module convention.
+    # pylint: disable=import-outside-toplevel
     from app.models.ref import Status
     return max(status_id for (status_id,) in db_session.query(Status.id)) + 1
 
@@ -484,7 +490,8 @@ def cancelled_by_hand(db_session, txn):
     Returns:
         The row, read back.
     """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
+    # Pylint: ``import-outside-toplevel`` -- the module convention.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import StatusEnum
     from app.models.transaction import Transaction

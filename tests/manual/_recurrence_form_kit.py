@@ -2,8 +2,10 @@
 
 What every drive in ``verify_recurrence_form.py`` and its sibling
 ``verify_line_cadence_form.py`` reads the form through: where the dev app
-answers and which database it writes, the record of checks, the paced settle,
-and the readers that ask a real ``FormData`` what the browser would post.
+answers and which database it writes, the browser signed in to it, the record of
+checks, the paced settle, and the readers that ask a real ``FormData`` what the
+browser would post.  ``verify_retirement_rail_refusal.py`` drives another page
+through the first three.
 
 Split out of ``verify_recurrence_form.py`` when that script passed 1,000 lines
 (task#2680; ruling R-IR, the session that breaks a module splits it).  Every
@@ -12,8 +14,13 @@ drive finds the reason each reader exists beside it.
 """
 import os
 import subprocess
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
+
+from playwright.sync_api import BrowserContext, ConsoleMessage, Page, sync_playwright
 
 #: Where the dev app answers.  The bridge-gateway bind, matching
 #: ``save_dev_session.py`` -- the cookie is host-scoped THERE, so shooting
@@ -132,6 +139,80 @@ def _check(label: str, passed: bool, detail: str = "") -> None:
           + ("" if passed else f" -- {detail}"))
     if not passed:
         _failures.append(f"{label}: {detail}")
+
+
+class _SignedIn(NamedTuple):
+    """A browser signed in to the dev app.
+
+    Attributes:
+        context: The browser's context, which a crafted request is sent through.
+        page: Its one page.
+        console: Every error the page has logged or raised so far.
+    """
+
+    context: BrowserContext
+    page: Page
+    console: list[str]
+
+
+@contextmanager
+def _signed_in(
+    path: str, meant: Callable[[ConsoleMessage], bool] = lambda message: False,
+) -> Iterator[_SignedIn]:
+    """Open *path* in Chromium with the session ``save_dev_session.py`` saved.
+
+    The script exits 2, its status for a precondition not met, when there is no
+    saved session or the app no longer lets it in.
+
+    Args:
+        path: The page to open first, from the app's root.
+        meant: Whether a drive caused this console error itself, so it is not kept.
+
+    Yields:
+        The browser, its page and what the page's console has said.
+    """
+    if not SESSION_STATE.exists():
+        print(f"No saved session at {SESSION_STATE}.\n"
+              "Run: python tests/manual/save_dev_session.py", file=sys.stderr)
+        sys.exit(2)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(storage_state=str(SESSION_STATE))
+        page = context.new_page()
+        console: list[str] = []
+        page.on("pageerror", lambda error: console.append(str(error)))
+        page.on("console", lambda message: console.append(message.text)
+                if message.type == "error" and not meant(message) else None)
+        page.goto(f"{DEV_BASE_URL}{path}", wait_until="domcontentloaded")
+        if "/login" in page.url:
+            print("Session expired. Re-run save_dev_session.py", file=sys.stderr)
+            sys.exit(2)
+        yield _SignedIn(context, page, console)
+        browser.close()
+
+
+def _check_console(console: list[str]) -> None:
+    """Print every error in *console*, and record as a check that there was none.
+
+    A blocked inline style is a console error and nothing else, so a page can
+    lose one under a green suite.
+    """
+    print(f"\n=== console errors: {len(console)} ===")
+    for message in console:
+        print(f"   {message}")
+    _check("no console errors", not console, "; ".join(console[:2]))
+
+
+def _verdict() -> int:
+    """Print every check that failed, and return the script's exit status."""
+    print("\n" + "=" * 62)
+    if _failures:
+        print(f"FAILURES ({len(_failures)}):")
+        for failure in _failures:
+            print(f"  - {failure}")
+        return 1
+    print("ALL CHECKS PASSED")
+    return 0
 
 
 def _may_write(what: str) -> bool:

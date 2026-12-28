@@ -17,7 +17,7 @@ from app.services.recurrence import (
     rule_occurrences,
 )
 from app.services.recurring_definition import resolved_definition
-from tests._test_helpers import create_loan_account, insert_trueup_event, loan_params_for
+from tests._test_helpers import create_loan_account, insert_trueup_event, loan_params_for, LoanSpec
 
 from ._helpers import (
     ORIGINATION,
@@ -282,10 +282,11 @@ class TestTheOtherTwoDerivedShapes:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Never Clears",
-                principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=ORIGINATION,
-                payment_day=PAYMENT_DAY,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Never Clears", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=ORIGINATION, payment_day=PAYMENT_DAY,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),
@@ -322,10 +323,12 @@ class TestTheOtherTwoDerivedShapes:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Clears At Maturity",
-                principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=ORIGINATION,
-                payment_day=PAYMENT_DAY,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Clears At Maturity", principal=Decimal("240000.00"),
+                    rate=Decimal("0.06000"), term=360, origination_date=ORIGINATION,
+                    payment_day=PAYMENT_DAY,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),

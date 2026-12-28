@@ -29,8 +29,6 @@ referential-trigger ORDER -- something no reading of the schema settles.
 """
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -52,37 +50,19 @@ from tests._test_helpers import (
     relax_pay_schedule_shift_not_null,
     restore_pay_period_derived_columns,
     rewind_pay_schedule_rhythm,
+    load_migration_module,
 )
-
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
-
-
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a module (no ``__init__.py`` there).
-
-    The same loader ``test_rf16_paycheck_count_migration`` uses, which is this
-    repository's established pattern for driving a migration's own callables
-    from a test.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
 
 #: The key's own revision, loaded so its shipped callables are what this file
 #: drives.  Hand-written DDL standing in for them would be a second statement
 #: of the migration that could drift from it without failing anything.
-_M_C4B2 = _load_migration(
+_M_C4B2 = load_migration_module(
     "f1c8b3d5e920_an_owner_with_paydays_has_a_cadence.py"
 )
 
 #: The revision whose ``downgrade()`` meets this key: it drops
 #: ``budget.pay_schedule`` outright while ``budget.pay_periods`` survives.
-_M_PHASE1 = _load_migration(
+_M_PHASE1 = load_migration_module(
     "af8254074bef_phase1_create_budget_pay_schedule_.py"
 )
 

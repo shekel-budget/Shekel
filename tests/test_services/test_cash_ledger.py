@@ -159,7 +159,6 @@ class TestResolveAnchor:
         """
         with app.app_context():
             account = seed_user["account"]
-            period_id = seed_user["bootstrap_period"].id
             today = display_today()
 
             current = _make_anchor_history(
@@ -233,15 +232,14 @@ class TestResolveAnchor:
         """
         with app.app_context():
             account = seed_user["account"]
-            period_id = seed_user["bootstrap_period"].id
             today = display_today()
 
-            newer = _make_anchor_history(
+            _make_anchor_history(
                 account_id=account.id,
                 anchor_balance=Decimal("2500.00"),
                 observed_on=today,
             )
-            older = _make_anchor_history(
+            _make_anchor_history(
                 account_id=account.id,
                 anchor_balance=Decimal("4444.44"),
                 observed_on=today - timedelta(days=7),
@@ -295,7 +293,6 @@ class TestResolveAnchor:
         """
         with app.app_context():
             account = seed_user["account"]
-            bootstrap_period_id = seed_user["bootstrap_period"].id
 
             _make_anchor_history(
                 account_id=account.id,

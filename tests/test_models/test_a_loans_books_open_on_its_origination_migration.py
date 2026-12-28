@@ -12,7 +12,6 @@ run through the revision's own helpers against the real schema.
 from __future__ import annotations
 
 import ast
-import pathlib
 from datetime import date
 from decimal import Decimal
 
@@ -27,16 +26,16 @@ from app.opening_infrastructure import (
     apply_opening_functions,
     apply_opening_infrastructure,
 )
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     give_the_bill_row_its_day_back,
     load_migration_module,
+    LoanSpec,
 )
 
-_MIGRATIONS = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS = REPO_ROOT / "migrations" / "versions"
 
 #: The revision under test.
 _REVISION_FILE = "e5b2c8a41f73_a_set_up_loans_books_open_on_its_origination.py"
@@ -117,8 +116,8 @@ class TestTheLoanRevisionCensusesBothDirections:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Clean Loan",
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(name="Clean Loan", origination_date=date(2026, 1, 1)),
             )
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], loan,
@@ -163,9 +162,11 @@ class TestTheLoanRevisionCensusesBothDirections:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Closing In April",
-                principal=Decimal("200000.00"), term=360,
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closing In April", principal=Decimal("200000.00"), term=360,
+                    origination_date=date(2026, 1, 1),
+                ),
             )
             # periods[8] starts 2026-04-24: the installment is after the
             # origination either way, while the money moves on 2026-03-10.
@@ -213,8 +214,8 @@ class TestTheLoanRevisionCensusesBothDirections:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Matched On Its Record",
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(name="Matched On Its Record", origination_date=date(2026, 1, 1)),
             )
             paid_on = date(2026, 3, 13)
             create_settled_transfer(

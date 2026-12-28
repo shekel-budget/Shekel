@@ -16,7 +16,9 @@ import pytest
 
 from tests._repo_root import REPO_ROOT
 
-from ._helpers import _OLD, _NEW, _said, _flat, _NO_MIGRATIONS, _write_tree
+from ._helpers import (
+    Command, Machine, _HEALTHY, _NEW, _NO_MIGRATIONS, _OLD, _flat, _said, _write_tree,
+)
 
 
 def _refused(stack, result, entry: pathlib.Path, why: str) -> None:
@@ -84,7 +86,7 @@ class TestAPathOthersCanWriteStopsTheRun:
         where, bits = _OPENED[name]
         path = where(stack)
         path.chmod(path.stat().st_mode | bits)
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         _refused(stack, result, path, "is writable by another account")
 
     def test_the_settings_file_writable_by_another_account_is_refused(self, stack):
@@ -96,7 +98,7 @@ class TestAPathOthersCanWriteStopsTheRun:
             encoding="utf-8",
         )
         settings.chmod(0o666)
-        result = stack.run(settings_file=False, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings_file=False), answers=_HEALTHY)
         _refused(stack, result, settings, "is writable by another account")
 
     def test_an_entry_deep_in_the_stack_s_folder_is_refused(self, stack):
@@ -105,7 +107,7 @@ class TestAPathOthersCanWriteStopsTheRun:
         deep.parent.mkdir()
         deep.write_text("x\n", encoding="utf-8")
         deep.chmod(0o646)
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         _refused(stack, result, deep, "is writable by another account")
 
     def test_a_folder_of_the_stack_that_cannot_be_listed_is_refused(self, stack):
@@ -115,7 +117,7 @@ class TestAPathOthersCanWriteStopsTheRun:
         closed.mkdir()
         closed.chmod(0o000)
         try:
-            result = stack.run(health="healthy", **_NO_MIGRATIONS)
+            result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         finally:
             closed.chmod(0o700)
         _refused(stack, result, stack.shekel_dir, "holds an entry this account cannot list")
@@ -126,8 +128,8 @@ class TestAPathOthersCanWriteStopsTheRun:
         tokens = stack.root / "tokens"
         tokens.mkdir()
         tokens.chmod(0o777)
-        result = stack.run(settings={"SHEKEL_NTFY_TOKEN_FILE": str(tokens / "token")},
-                           health="healthy", **_NO_MIGRATIONS)
+        settings = {"SHEKEL_NTFY_TOKEN_FILE": str(tokens / "token")}
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings), answers=_HEALTHY)
         _refused(stack, result, tokens, "is writable by another account")
 
 
@@ -146,8 +148,9 @@ class TestTheAlertsTokenIsTheStacksOwn:
         curl.write_text("#!/usr/bin/env bash\n" f"printf '%s\\n' \"$@\" >>'{log}'\n",
                         encoding="utf-8")
         curl.chmod(0o755)
-        result = stack.run(settings={"SHEKEL_NTFY_TOKEN_FILE": None}, health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           machine=Machine(settings={"SHEKEL_NTFY_TOKEN_FILE": None}),
+                           answers=_HEALTHY)
         assert result.returncode == 0, _said(result, stack.invocations)
         assert "Authorization: Bearer the-stack-s-token" in (
             log.read_text(encoding="utf-8").splitlines()), _said(result, stack.invocations)
@@ -165,7 +168,7 @@ class TestLinksAreFollowedAndJudged:
         target.write_text("services: {}\n", encoding="utf-8")
         elsewhere.chmod(0o777)
         (stack.shekel_dir / "docker-compose.yml").symlink_to(target)
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         _refused(stack, result, elsewhere, "is writable by another account")
 
     def test_a_link_to_the_script_from_an_open_folder_is_refused(self, stack):
@@ -175,8 +178,8 @@ class TestLinksAreFollowedAndJudged:
         launcher.mkdir()
         (launcher / "shekel-deploy").symlink_to(stack.script)
         launcher.chmod(0o777)
-        result = stack.run(script=launcher / "shekel-deploy", health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=launcher / "shekel-deploy"),
+                           answers=_HEALTHY)
         _refused(stack, result, launcher, "is writable by another account")
 
     def test_a_relative_link_through_a_folder_above_is_followed(self, stack):
@@ -190,8 +193,8 @@ class TestLinksAreFollowedAndJudged:
         open_folder.chmod(0o777)
         link = stack.bin_dir / "docker-link"
         link.symlink_to(pathlib.Path("..") / "shared" / "docker")
-        result = stack.run(settings={"SHEKEL_DOCKER": str(link)}, health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings={"SHEKEL_DOCKER": str(link)}),
+                           answers=_HEALTHY)
         _refused(stack, result, open_folder, "is writable by another account")
 
 
@@ -205,7 +208,7 @@ class TestAStickyFolderAbove:
         sticky.mkdir()
         sticky.chmod(0o1777)
         script = _write_tree(sticky / "tree")
-        result = stack.run(script=script, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=script), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -213,7 +216,7 @@ class TestAStickyFolderAbove:
     def test_a_sticky_open_folder_a_run_writes_into_is_refused(self, stack):
         """The dumps' folder of mode 1777: another account could put a name there first."""
         stack.backup_dir.chmod(0o1777)
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         _refused(stack, result, stack.backup_dir, "is writable by another account")
 
 
@@ -234,7 +237,7 @@ class TestTheSettingsFileTakesOneShape:
         settings = stack.tree / "deploy" / "shekel-deploy.conf"
         own = "".join(f"{key}={value}\n" for key, value in stack.settings().items())
         settings.write_text(own + "".join(f"{line}\n" for line in lines), encoding="utf-8")
-        result = stack.run(settings_file=False, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings_file=False), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         number = len(stack.settings()) + len(lines)
@@ -248,7 +251,7 @@ class TestTheSettingsFileTakesOneShape:
         settings = stack.tree / "deploy" / "shekel-deploy.conf"
         own = "".join(f"{key}={value}\n" for key, value in stack.settings().items())
         settings.write_text(own + "# a comment\n\nSHEKEL_DIR=/elsewhere\n", encoding="utf-8")
-        result = stack.run(settings_file=False, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings_file=False), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         number = len(stack.settings()) + 3
@@ -260,8 +263,9 @@ class TestTheSettingsFileTakesOneShape:
         """No expansion and nothing run: a value holding ``$(...)`` is a path that holds it,
         so the stack's folder named so is one that does not exist, and nothing ran."""
         marker = stack.root / "ran"
-        result = stack.run(settings={"SHEKEL_DIR": f"$(touch {marker})"}, health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           machine=Machine(settings={"SHEKEL_DIR": f"$(touch {marker})"}),
+                           answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert not marker.exists(), _said(result, calls)

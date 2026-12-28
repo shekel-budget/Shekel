@@ -14,6 +14,7 @@ class FakeBracket:
     """Minimal stand-in for one rung of the law's ladder, an ``app.tax_law.Bracket``."""
 
     def __init__(self, min_income, max_income, rate, sort_order):
+        """Tax *rate* on income between *min_income* and *max_income*."""
         self.min_income = min_income
         self.max_income = max_income
         self.rate = rate
@@ -29,6 +30,7 @@ class _FakeChildTier:
     """
 
     def __init__(self, agi_min, agi_max, deduction_per_child):
+        """Allow *deduction_per_child* for income from *agi_min* to *agi_max*."""
         self.agi_min = agi_min
         self.agi_max = agi_max
         self.deduction_per_child = deduction_per_child
@@ -52,6 +54,7 @@ class FakeFederalRules:
         brackets=None,
         child_credit_refundable_cap=Decimal("1700"),
     ):
+        """Hold a year's deduction, its credits and its *brackets*, none unless given."""
         self.standard_deduction = standard_deduction
         self.child_credit_amount = child_credit_amount
         self.other_dependent_credit_amount = other_dependent_credit_amount
@@ -89,6 +92,7 @@ class _FakeStateTaxRules:
     """Minimal ``tax_config_service.StateTaxRules`` for negative path tests."""
 
     def __init__(self, flat_rate="0.045"):
+        """Tax a flat *flat_rate*."""
         self.flat_rate = Decimal(str(flat_rate))
         self.tax_type = TaxTypeEnum.FLAT
 
@@ -97,6 +101,7 @@ class _FakeFicaRules:
     """Minimal ``app.tax_law.FicaRules`` for negative path tests."""
 
     def __init__(self):
+        """Hold a year's two rates, its ``$168,600`` wage base and the surtax."""
         self.ss_rate = Decimal("0.062")
         self.ss_wage_base = Decimal("168600")
         self.medicare_rate = Decimal("0.0145")
@@ -117,6 +122,7 @@ class _FicaRules184500:
     """
 
     def __init__(self):
+        """Hold 2026's figures: its wage base is ``$184,500``."""
         self.ss_rate = Decimal("0.062")
         self.ss_wage_base = Decimal("184500")
         self.medicare_rate = Decimal("0.0145")
@@ -157,6 +163,7 @@ class _FakeNCStateTaxRules:
     """2026 NC as ``tax_config_service.StateTaxRules`` (flat 3.99%, std ded 12,750)."""
 
     def __init__(self, flat_rate="0.0399", standard_deduction="12750"):
+        """Tax *flat_rate* on what is over *standard_deduction*."""
         self.flat_rate = Decimal(flat_rate)
         self.standard_deduction = Decimal(standard_deduction)
         self.tax_type = TaxTypeEnum.FLAT

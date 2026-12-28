@@ -7,7 +7,7 @@ from decimal import Decimal
 from ._salary_and_entries import make_salary_profile
 from ._prices_and_rules import make_line_cadence_rule
 from ._read_passes import transfer_amount
-from ._settle_days_and_sides import figure_source_columns, settle_day_columns
+from tests._settle_days import figure_source_columns, settle_day_columns
 from ._templates import create_envelope_txn
 
 

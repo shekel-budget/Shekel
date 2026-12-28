@@ -35,6 +35,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_savings_account,
     generate_transfer_of,
+    LoanSpec,
     make_cadence_rule,
     make_income_template,
     make_loan_payment_template,
@@ -372,9 +373,11 @@ class TestThePayerStopsAtTheLoansPayoff:
         again through 2026-12-31.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Van Loan",
-            principal=Decimal("3000.00"), rate=Decimal("0.00000"), term=3,
-            origination_date=date(2026, 4, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van Loan", principal=Decimal("3000.00"), rate=Decimal("0.00000"), term=3,
+                origination_date=date(2026, 4, 1), payment_day=1,
+            ),
         )
         template = make_loan_payment_template(
             db.session, seed_user, loan, amount="1000.00",
@@ -412,9 +415,11 @@ class TestThePayerStopsAtTheLoansPayoff:
         for the loan's whole plan would move it -$1,000.00 on 05-01 as well.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Van Loan",
-            principal=Decimal("3000.00"), rate=Decimal("0.00000"), term=3,
-            origination_date=date(2026, 4, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van Loan", principal=Decimal("3000.00"), rate=Decimal("0.00000"), term=3,
+                origination_date=date(2026, 4, 1), payment_day=1,
+            ),
         )
         make_loan_payment_template(
             db.session, seed_user, loan, amount="1000.00",

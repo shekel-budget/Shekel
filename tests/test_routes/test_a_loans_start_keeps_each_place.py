@@ -39,6 +39,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
     months_deleted,
 )
@@ -74,9 +75,12 @@ def _on_mar_20():
 def _loan(seed_user, originated, payment_day=1):
     """A $200,000.00 mortgage from *originated*, due on *payment_day*."""
     loan = create_loan_account(
-        seed_user, db.session, name="Mortgage", principal=Decimal("200000.00"),
-        rate=Decimal("0.05000"), term=360, origination_date=originated,
-        payment_day=payment_day, account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.05000"), term=360,
+            origination_date=originated, payment_day=payment_day,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     db.session.commit()
     return loan

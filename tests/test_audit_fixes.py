@@ -746,8 +746,7 @@ class TestSelfTransferRejection:
         assert resp.status_code == 422
 
         # Verify no transfer was created.
-        from app.models.transfer import Transfer as XferModel
-        count = db.session.query(XferModel).filter_by(
+        count = db.session.query(Transfer).filter_by(
             user_id=seed_user["user"].id,
         ).count()
         assert count == 0

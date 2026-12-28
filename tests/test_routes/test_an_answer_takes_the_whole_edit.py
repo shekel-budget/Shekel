@@ -37,6 +37,7 @@ from tests._test_helpers import (
     bind_rule_to_loan,
     create_account_of_type,
     create_loan_account,
+    LoanSpec,
     make_loan_payment_template,
     month_brought_back,
     restate_account_opening,
@@ -126,9 +127,11 @@ def _paying(seed_user, kind):
 def _paying_off_a_loan(seed_user):
     """$1,200.00 at 3% from Jan 15, $402.00 typed for the 15th: three payments clear it."""
     loan = create_loan_account(
-        seed_user, db.session, name="Closes In April",
-        principal=Decimal("1200.00"), rate=Decimal("0.03000"), term=3,
-        origination_date=date(2026, 1, 15), payment_day=15,
+        seed_user, db.session,
+        LoanSpec(
+            name="Closes In April", principal=Decimal("1200.00"), rate=Decimal("0.03000"), term=3,
+            origination_date=date(2026, 1, 15), payment_day=15,
+        ),
     )
     template = make_loan_payment_template(
         db.session, seed_user, loan, amount="402.00", derive_from_loan=False,

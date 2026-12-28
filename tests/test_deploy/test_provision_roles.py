@@ -46,7 +46,8 @@ from typing import IO
 
 import pytest
 
-from tests.test_deploy._compose import REPO_ROOT, hardening_args, service
+from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import hardening_args, service
 from tools.ci.deploy_runs import NOT_THE_OWNERS
 
 pytestmark = pytest.mark.docker

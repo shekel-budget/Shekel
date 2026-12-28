@@ -6,7 +6,6 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
-from app.extensions import db
 from app.models.account import Account
 from app.models.interest_params import InterestParams
 from app.models.ref import AccountType

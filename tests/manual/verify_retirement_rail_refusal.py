@@ -30,29 +30,21 @@ are not met.  Paced to the dev app's real Valkey limiter (30/minute on each
 page per signed-in browser):
 every field change fires one readiness GET after the 500 ms debounce.
 """
-import os
-import subprocess
 import sys
 import time
-from pathlib import Path
 
-from playwright.sync_api import Error as PlaywrightError, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 
-#: Where the dev app answers -- the bridge-gateway bind ``save_dev_session.py``
-#: scopes its cookie to.
-DEV_BASE_URL = "http://172.32.0.1:5000"
+from _recurrence_form_kit import DEV_BASE_URL, _check, _signed_in, _sql, _verdict
 
-#: The database THE APP IS POINTED AT (see ``_recurrence_form_kit.py`` for
-#: why this must not be hard-coded to ``shekel``).
-DEV_DATABASE = os.environ.get("VERIFY_DEV_DATABASE", "shekel")
-
-#: The storage state ``save_dev_session.py`` writes.
-SESSION_STATE = Path(__file__).resolve().parent / ".dev_session_state.json"
-
-#: The debounce is 500 ms and the readiness GET derives several pictures;
-#: this is the wait for one change to be answered and swapped, and the run's
-#: rate budget (about eight changes in all).
+#: The least time between two changes, which keeps the run inside the readiness
+#: GET's rate limit.  Longer than the page's 500 ms debounce, so by its end the
+#: change's request is out, and :func:`_settle` then waits for the answer.
 SETTLE_MS = 3000
+
+#: The longest wait for one answer: a request the page aborted still runs on
+#: the server, so the one after it takes its own time and the rest of that one's.
+ANSWER_MS = 30000
 
 #: One recurring-raise row of the rail (a Save form since salary:S3-f-3).
 ROW = 'form[data-assumption="raise_terminal_year"]'
@@ -85,25 +77,20 @@ DESIGNED_422_LINES = (
 #: the request's own afterRequest, raised as an error, and sendAbort.
 DESIGNED_ABORT_LINES = ("htmx:afterRequest", "htmx:sendAbort")
 
-_failures: list[str] = []
 
+def _settle(page) -> None:
+    """Wait for the change just made to be answered and its answer swapped in.
 
-def _sql(query: str) -> list[str]:
-    """Return the rows of one query against the dev database, pipe-separated."""
-    completed = subprocess.run(
-        ["docker", "exec", "shekel-dev-db", "psql", "-U", "shekel_user",
-         "-d", DEV_DATABASE, "-tAF|", "-c", query],
-        capture_output=True, text=True, check=True,
+    Never a fixed time alone: an edit made while an answer is out aborts it, so
+    a slow answer would cost the next step a refusal it grades and add an abort
+    nobody provoked.
+    """
+    page.wait_for_timeout(SETTLE_MS)
+    page.wait_for_function(
+        "() => !document.getElementById('readiness-refresh')"
+        ".classList.contains('htmx-request')",
+        timeout=ANSWER_MS,
     )
-    return [line for line in completed.stdout.strip().split("\n") if line]
-
-
-def _check(label: str, passed: bool, detail: str = "") -> None:
-    """Record one assertion and print it."""
-    print(f"   {'PASS' if passed else 'FAIL'}  {label}"
-          + ("" if passed else f" -- {detail}"))
-    if not passed:
-        _failures.append(f"{label}: {detail}")
 
 
 def _row_state(page, raise_id: str) -> dict:
@@ -163,9 +150,9 @@ def _drive_refusal(page, raise_id: str, effective: int, at_load: dict) -> None:
     the message on THIS row, retargeted -- the card untouched, no reload, the
     SWR box as it was, focus where it was."""
     page.select_option(f'select[name="raise_end_mode_{raise_id}"]', "year")
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     page.fill(f'input[name="raise_end_year_{raise_id}"]', str(effective - 1))
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     refused = _row_state(page, raise_id)
     _check("the refused year is marked invalid on its row", refused["yearInvalid"], str(refused))
     _check("the row carries the ONE end-year rule's sentence",
@@ -196,7 +183,7 @@ def _drive_correction(
     _check("the caret survived the rail swap at the end of the value",
            at_once["year"] == f"{effective - 1}0", at_once["year"])
     page.fill(f'input[name="raise_end_year_{raise_id}"]', str(probe_year))
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     accepted = _row_state(page, raise_id)
     _check("an accepted year leaves the row clean", not accepted["yearInvalid"]
            and accepted["message"] is None, str(accepted))
@@ -208,7 +195,7 @@ def _drive_swr(page, raise_id: str, at_load: dict) -> None:
     """4. The SWR box: 150 is refused on the box (the ``max`` fences only a
     form submit); the raise row stays clean; restoring it clears at once."""
     page.fill("#assump-swr", "150")
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     swr = _swr_state(page)
     _check("an SWR outside its range is refused on the box", swr["invalid"]
            and bool(swr["message"]), str(swr))
@@ -220,12 +207,12 @@ def _drive_swr(page, raise_id: str, at_load: dict) -> None:
     # is refused again by the server's next answer (R-SAL34).
     page.fill("#assump-swr", "151")
     _check("the SWR refusal retired on edit", not _swr_state(page)["invalid"])
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     _check("the server re-states a refusal the edit retired while the value is still bad",
            _swr_state(page)["invalid"], str(_swr_state(page)))
     page.fill("#assump-swr", at_load["swr"]["value"])
     _check("the SWR refusal retired on the correcting edit", not _swr_state(page)["invalid"])
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
 
 
 def _drive_in_flight(page, raise_id: str, probe_year: int) -> None:
@@ -264,7 +251,8 @@ def _drive_in_flight(page, raise_id: str, probe_year: int) -> None:
         [year_box, KEYSTROKE_AT_MS, OBSERVE_AT_MS],
     )
     page.fill(year_box, "2")
-    page.wait_for_timeout(OBSERVE_AT_MS + 2 * int(HOLD_SECONDS * 1000) + SETTLE_MS)
+    page.wait_for_timeout(OBSERVE_AT_MS + 2 * int(HOLD_SECONDS * 1000))
+    _settle(page)
     midway = page.evaluate("() => window.__midway")
     _check("the keystroke aborted the request in flight", len(aborted) == 1,
            f"{len(aborted)} aborted readiness requests")
@@ -275,7 +263,7 @@ def _drive_in_flight(page, raise_id: str, probe_year: int) -> None:
            final["year"] == "20" and final["yearInvalid"], str(final))
     page.unroute(lambda url: "/retirement/readiness" in url, hold)
     page.fill(year_box, str(probe_year))
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     _check("the corrected year is accepted after the in-flight sequence",
            not _row_state(page, raise_id)["yearInvalid"] and _has_deltas(page))
 
@@ -284,7 +272,7 @@ def _drive_restore(page, raise_id: str, before: dict) -> None:
     """5. The stored pair, submitted verbatim, is the stored plan again."""
     page.select_option(f'select[name="raise_end_mode_{raise_id}"]', before["mode"])
     page.fill(f'input[name="raise_end_year_{raise_id}"]', before["year"])
-    page.wait_for_timeout(SETTLE_MS)
+    _settle(page)
     _check("the restored pair is the stored plan again", not _has_deltas(page))
 
 
@@ -333,26 +321,7 @@ def _drive(page) -> tuple[int, int]:
 
 def main() -> int:
     """Drive the rail and report."""
-    if not SESSION_STATE.exists():
-        print(f"No saved session at {SESSION_STATE}.\n"
-              "Run: python tests/manual/save_dev_session.py", file=sys.stderr)
-        return 2
-
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        context = browser.new_context(storage_state=str(SESSION_STATE))
-        page = context.new_page()
-        console: list[str] = []
-        page.on("pageerror", lambda e: console.append(str(e)))
-        page.on("console",
-                lambda m: console.append(m.text) if m.type == "error" else None)
-
-        page.goto(f"{DEV_BASE_URL}/retirement", wait_until="domcontentloaded")
-        if "/login" in page.url:
-            print("Session expired. Re-run save_dev_session.py", file=sys.stderr)
-            browser.close()
-            return 2
-
+    with _signed_in("/retirement") as (_, page, console):
         provoked, aborts = _drive(page)
 
         # A designed 422 is reported by the browser and by htmx, two lines
@@ -360,9 +329,9 @@ def main() -> int:
         # counted, not excused.  Anything else -- a blocked inline style, a
         # script error, a 500, a 429 from the limiter -- fails the run.
         designed = [m for m in console if m.startswith(DESIGNED_422_LINES)]
-        aborted = [m for m in console if m in DESIGNED_ABORT_LINES]
+        aborted = [m for m in console if m.startswith(DESIGNED_ABORT_LINES)]
         other = [m for m in console
-                 if not m.startswith(DESIGNED_422_LINES) and m not in DESIGNED_ABORT_LINES]
+                 if not m.startswith(DESIGNED_422_LINES + DESIGNED_ABORT_LINES)]
         print(f"\n=== console: {len(designed)} designed-422 lines, "
               f"{len(aborted)} abort lines, {len(other)} other ===")
         for message in other:
@@ -372,16 +341,7 @@ def main() -> int:
         _check(f"the {aborts} abort is the only one reported",
                len(aborted) == 2 * aborts, f"{len(aborted)} lines")
         _check("no other console errors", not other, "; ".join(other[:2]))
-        browser.close()
-
-    print("\n" + "=" * 62)
-    if _failures:
-        print(f"FAILURES ({len(_failures)}):")
-        for failure in _failures:
-            print(f"  - {failure}")
-        return 1
-    print("ALL CHECKS PASSED")
-    return 0
+    return _verdict()
 
 
 if __name__ == "__main__":

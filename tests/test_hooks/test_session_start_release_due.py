@@ -17,7 +17,9 @@ import subprocess
 
 import pytest
 
-HOOK = pathlib.Path(__file__).resolve().parents[2] / "scripts/hooks/session-start.sh"
+from tests._repo_root import REPO_ROOT
+
+HOOK = REPO_ROOT / "scripts/hooks/session-start.sh"
 #: Settings no developer's own git configuration may change under these tests.
 _ISOLATED = ("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
              "-c", "user.name=t", "-c", "user.email=t@example.com")

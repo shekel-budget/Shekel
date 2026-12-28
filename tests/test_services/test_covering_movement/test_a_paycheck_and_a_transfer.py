@@ -84,6 +84,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
     def test_a_paycheck_settles_with_a_movement_reading_PLUS_figure(
         self, app, seed_user, seed_periods,
     ):
+        """A ``$2,572.78`` paycheck, received, is one movement of ``+$2,572.78``."""
         with app.app_context():
             txn = _paycheck(seed_user, seed_periods[0])
             _settle(txn)
@@ -215,6 +216,7 @@ class TestATransferIsCoveredOnBothLegs:
     def test_each_leg_holds_one_movement_in_its_own_direction(
         self, app, seed_user, seed_periods,
     ):
+        """A ``$500.00`` transfer, paid, is one dated movement on each of its two sides."""
         with app.app_context():
             xfer, expense, income = _settled_pair(seed_user, seed_periods[0])
             moved = event_of(xfer)
@@ -389,6 +391,7 @@ class TestATransferIsCoveredOnBothLegs:
     def test_a_settle_day_correction_moves_both_movements(
         self, app, seed_user, seed_periods,
     ):
+        """A paid transfer re-dated three days earlier moves both sides' bank days there."""
         with app.app_context():
             xfer, _, _ = _settled_pair(seed_user, seed_periods[0])
             corrected = event_of(xfer).sides[0].bank_day.day - timedelta(days=3)
@@ -433,6 +436,7 @@ class TestATransfersMovementsFollowItsLifecycle:
     def test_a_hard_deleted_transfer_takes_its_movements_with_it(
         self, app, seed_user, seed_periods,
     ):
+        """Deleting a paid transfer for good leaves no payment behind."""
         with app.app_context():
             xfer, _, _ = _settled_pair(seed_user, seed_periods[0])
             db.session.commit()
@@ -482,6 +486,7 @@ class TestALoanPaymentReStatedAtZeroMovesTheLoansPosition:
     def test_a_zero_close_is_worth_nothing_to_the_loan_and_moves_its_position(
         self, app, seed_user, seed_periods,
     ):
+        """Its ``$1,910.95`` payment closed at ``$0.00``, a paid-off loan owes ``$1,004.17``."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session)
             db.session.flush()

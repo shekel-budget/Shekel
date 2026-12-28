@@ -54,6 +54,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._repo_root import REPO_ROOT
+
 #: The class whose construction is the write.
 _MODEL_NAME = "AccountOpening"
 
@@ -69,7 +71,7 @@ _MODEL_MODULE = "app/models/account_opening.py"
 
 def _repo_root() -> Path:
     """Return the repository root, from this file's own location."""
-    return Path(__file__).resolve().parents[2]
+    return REPO_ROOT
 
 
 def _aliases_bound_to_the_model(tree: ast.AST) -> set[str]:

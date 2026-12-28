@@ -10,7 +10,7 @@ from html import unescape
 from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 
-from tests._test_helpers import create_account_of_type, create_loan_account
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -93,8 +93,7 @@ def _create_small_loan(seed_user, name="Test Loan",
     loan in a state production could not produce.*
     """
     return create_loan_account(
-        seed_user, db.session, name=name, principal=principal,
-        rate=rate, term=term,
+        seed_user, db.session, LoanSpec(name=name, principal=principal, rate=rate, term=term),
     )
 
 

@@ -17,14 +17,8 @@ from __future__ import annotations
 import pytest
 
 from ._helpers import (
-    _NEW,
-    _OLD,
-    _NO_MIGRATIONS,
-    _as_read,
-    _commit,
-    _said,
-    _verifies,
-    _version,
+    Command, Machine, _HEALTHY, _NEW, _NO_MIGRATIONS, _OLD, _UNHEALTHY, _as_read, _commit, _said,
+    _verifies, _version,
 )
 
 
@@ -81,7 +75,7 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
     def test_the_target_s_own_files_deploy(self, stack):
         """The package built from the target's commit, its files unchanged: deployed, after
         pacman was asked both questions of production's package and the target's label read."""
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -98,7 +92,8 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         """The package built from another commit: refused after the signature check and before
         the pre-flight starts a container, naming both commits and the install of the
         target's."""
-        result = stack.run(health="healthy", installed=_version(_ELSEWHERE), **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         _refused_with_nothing_changed(
             stack, result,
             f"they are commit {_ELSEWHERE}'s (homelab-shekel {_version(_ELSEWHERE)}), and {_NEW} "
@@ -113,27 +108,29 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         """A version naming only the commit's first 12 characters is another commit's: the two
         are compared whole (ruling#5434)."""
         short = _commit(_NEW)[:12]
-        result = stack.run(health="healthy", installed=f"r8641.{short}-1", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": f"r8641.{short}-1"})
         _refused_with_nothing_changed(
             stack, result, f"they are commit {short}'s (homelab-shekel r8641.{short}-1)")
 
     def test_the_dry_run_refuses_too(self, stack):
         """The release's dry run says so before the deploy would."""
-        result = stack.run(dry_run=True, installed=_version(_ELSEWHERE), **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(dry_run=True),
+                           answers={"FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         _refused_with_nothing_changed(stack, result, f"they are commit {_ELSEWHERE}'s")
         assert "dry-run: would" not in result.stdout, _said(result, stack.invocations)
 
     def test_the_emergency_command_refuses_too(self, stack):
         """The emergency command skips the signature check alone."""
-        result = stack.run(script=stack.unchecked, health="healthy",
-                           installed=_version(_ELSEWHERE), **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=stack.unchecked),
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         _refused_with_nothing_changed(stack, result, f"they are commit {_ELSEWHERE}'s")
         assert _verifies(stack.cosign_log) == [], _said(result, stack.invocations)
 
     def test_no_installed_package_is_refused(self, stack):
         """No ``homelab-shekel`` at all: pacman's own error, then the refusal naming the
         install."""
-        result = stack.run(health="healthy", installed="", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": ""})
         _refused_with_nothing_changed(
             stack, result,
             f"pacman names no installed homelab-shekel, and {_NEW} was built from "
@@ -145,7 +142,7 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
 
     def test_a_version_naming_no_commit_is_refused(self, stack):
         """A version not of the shape the installer writes names no commit to compare."""
-        result = stack.run(health="healthy", installed="2.0-1", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": "2.0-1"})
         _refused_with_nothing_changed(
             stack, result,
             "pacman's line for homelab-shekel, 'homelab-shekel 2.0-1', names no commit")
@@ -153,7 +150,7 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
     def test_a_file_changed_since_the_install_is_refused(self, stack):
         """The target's commit's package, a file of it changed since: refused, with pacman's
         lines, naming the install of the same commit, which puts the file back."""
-        result = stack.run(health="healthy", files_changed=_CHANGED, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, "FAKE_FILES_CHANGED": _CHANGED})
         _refused_with_nothing_changed(
             stack, result,
             f"they are commit {_commit(_NEW)}'s, {_NEW}'s own, and pacman finds files of them "
@@ -168,7 +165,7 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
     def test_an_image_naming_no_whole_commit_is_refused(self, stack, label):
         """A label that is not a whole commit id: refused, naming no install, and pacman is not
         asked."""
-        result = stack.run(health="healthy", target_commit=label, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, "FAKE_TARGET_COMMIT": label})
         _refused_with_nothing_changed(
             stack, result, f"{_NEW} names no commit in its {_LABEL} label (it holds '{label}')")
         assert "shekel-install" not in result.stderr, _said(result, stack.invocations)
@@ -176,7 +173,7 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
 
     def test_a_label_that_cannot_be_read_is_refused(self, stack):
         """docker cannot answer: what cannot be read cannot be said to match."""
-        result = stack.run(health="healthy", label_rc="1", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, "FAKE_LABEL_RC": "1"})
         _refused_with_nothing_changed(
             stack, result, f"the commit {_NEW} was built from could not be read.")
         assert stack.pacman_calls == [], _said(result, stack.invocations)
@@ -204,8 +201,8 @@ class TestARollbackWarns:
         """``--rollback`` to the previous image, the files still the failed target's: returned
         to, healthy, with the warning."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
-        result = stack.run(rollback=_OLD, health="healthy",
-                           installed=_version(_commit(_NEW)), **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": _version(_commit(_NEW))})
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -214,7 +211,7 @@ class TestARollbackWarns:
     def test_the_automatic_rollback_warns(self, stack):
         """A target that never reports healthy: re-pinned to the previous image, which is
         warned of, the files being the target's."""
-        result = stack.run(health="unhealthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_UNHEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -222,7 +219,7 @@ class TestARollbackWarns:
 
     def test_the_revert_after_a_failed_up_warns(self, stack):
         """The deploy's own ``up`` failing: reverted to the previous image, warned of."""
-        result = stack.run(compose_rc="1", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={"FAKE_COMPOSE_RC": "1"})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -237,8 +234,8 @@ class TestARunWithNothingToDo:
         """The pin already the target, the files another commit's: refused, the record not
         written and no signature checked."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
-        result = stack.run(health="healthy", recorded=[], installed=_version(_ELSEWHERE),
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(recorded=[]),
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert f"they are commit {_ELSEWHERE}'s" in _as_read(result.stderr), (
@@ -251,8 +248,8 @@ class TestARunWithNothingToDo:
     def test_a_rollback_with_nothing_to_do_warns(self, stack):
         """``--rollback`` to the pin itself, the files another commit's: warned of, and nothing
         to do."""
-        result = stack.run(rollback=_OLD, health="healthy", installed=_version(_ELSEWHERE),
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         _warned(result, _OLD)
@@ -264,7 +261,8 @@ class TestADumpAsksNothingOfThem:
 
     def test_dump_only_asks_pacman_and_the_label_nothing(self, stack):
         """No pacman call and no label read, whatever is installed."""
-        result = stack.run(args=["--dump-only"], installed=_version(_ELSEWHERE))
+        result = stack.run(command=Command(args=["--dump-only"]),
+                           answers={"FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pacman_calls == [], _said(result, calls)

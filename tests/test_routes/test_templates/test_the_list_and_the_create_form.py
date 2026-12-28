@@ -14,6 +14,7 @@ from tests._test_helpers import (
     cadence_payload,
     create_loan_account,
     leftover_answer_for,
+    LoanSpec,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -354,8 +355,10 @@ class TestTemplateCreate:
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session,
-                principal=Decimal("200000.00"), rate=Decimal("0.06"),
-                origination_date=date(2026, 1, 1), name="Loan Template Target",
+                LoanSpec(
+                    name="Loan Template Target", principal=Decimal("200000.00"),
+                    rate=Decimal("0.06"), origination_date=date(2026, 1, 1),
+                ),
             )
             db.session.commit()
             txn_type = db.session.query(TransactionType).filter_by(

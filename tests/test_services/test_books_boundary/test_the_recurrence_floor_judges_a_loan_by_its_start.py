@@ -38,6 +38,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_loan_with_a_late_opening_record,
     loan_params_for,
+    LoanSpec,
     months_deleted,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import (
@@ -182,8 +183,8 @@ class TestALoanStartingAfterEveryRecord:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                origination_date=_ORIGINATED,
+                seed_user, db.session,
+                LoanSpec(principal=_PRINCIPAL, origination_date=_ORIGINATED),
             )
             savings = _account_opened_early(seed_user, name="Savings")
             template = _monthly_save_into(seed_user, seed_periods, loan)

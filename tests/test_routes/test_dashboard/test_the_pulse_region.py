@@ -370,7 +370,6 @@ class TestDashboardPulseRendering:
             # (``docs/plans/verification.md`` #2).
             cur = seed_periods_today[4]
             assert cur.start_date <= date.today() <= last_covered_day(cur)
-            nxt = seed_periods_today[5]
             peak_period = seed_periods_today[6]
             one_off_row_of(
                 peak_period,

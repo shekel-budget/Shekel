@@ -545,7 +545,6 @@ class TestObligationsAggregator:
         property of the calendar rather than of an owner.
         """
         from app.services import savings_goal_service
-        from app.services.pay_calendar import PayCadence as _Cadence
         from app.utils import money
 
         # 1. The month denominator is still one named constant in one module.
@@ -564,9 +563,9 @@ class TestObligationsAggregator:
 
         # 3. The one derivation, at the three cadences a real schedule uses.
         #    round(365.2425 / days): 14 -> 26, 7 -> 52, 30 -> 12.
-        assert _Cadence(FixedDays(14)).periods_per_year == Decimal("26")
-        assert _Cadence(FixedDays(7)).periods_per_year == Decimal("52")
-        assert _Cadence(FixedDays(30)).periods_per_year == Decimal("12")
+        assert PayCadence(FixedDays(14)).periods_per_year == Decimal("26")
+        assert PayCadence(FixedDays(7)).periods_per_year == Decimal("52")
+        assert PayCadence(FixedDays(30)).periods_per_year == Decimal("12")
 
         # 4. The aggregator reads THAT value and nothing else: a cadence the
         #    old constant would have called 26 answers 52 here.  A duck-typed
@@ -582,7 +581,7 @@ class TestObligationsAggregator:
         weekly = _pass(
             date(2026, 5, 20), cadence_days=7, user_id=_STAND_IN_OWNER,
         )
-        assert weekly.calendar().cadence == _Cadence(FixedDays(7))
+        assert weekly.calendar().cadence == PayCadence(FixedDays(7))
         assert obligations_aggregator.committed_monthly(
             [weekly_template], weekly,
         ) == Decimal("433.33")

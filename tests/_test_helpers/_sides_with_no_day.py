@@ -20,7 +20,7 @@ from app.models.transfer_template import TransferTemplate
 
 from ._accounts import create_account_via_service
 from ._anchors import append_balance_assertion
-from ._settle_days_and_sides import settled_day_basis_id
+from tests._settle_days import settled_day_basis_id
 from ._transfers import create_settled_transfer
 
 #: The days a balance is typed for the card, counted from the day its books open.  Two on

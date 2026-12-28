@@ -23,15 +23,14 @@ admitted it never skips (finding#4712).
 """
 from __future__ import annotations
 
-from pathlib import Path
 
 import pytest
 import yaml
 
+from tests._repo_root import REPO_ROOT
 from tests.test_deploy._compose import load_compose, rendered
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
 
 BASE_COMPOSE = REPO_ROOT / "docker-compose.yml"

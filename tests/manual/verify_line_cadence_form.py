@@ -64,19 +64,19 @@ are not met.
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
-
-import _recurrence_form_kit as shared
 from _recurrence_form_kit import (
     DEV_BASE_URL,
+    DEV_DATABASE,
     NEWEST_TERMS,
     POST_SPACING_SECONDS,
-    SESSION_STATE,
     WRITE,
     _check,
+    _check_console,
     _settle,
+    _signed_in,
     _sql,
     _unit_ids,
+    _verdict,
     _visible,
 )
 from _recurrence_form_weekday import (
@@ -152,7 +152,10 @@ def _open_add_form(page) -> None:
 
 
 def _drive_add_form(page, profile_id: int) -> None:
-    """Check the add form's cadence controls show, hide and post as the script links them."""
+    """Check the add form's cadence controls show, hide and post as the script links them.
+
+    One visit, its parts in order: each starts from what the one before it left.
+    """
     print(f"\n=== deduction add form: /salary/{profile_id}/edit ===")
     page.goto(f"{DEV_BASE_URL}/salary/{profile_id}/edit", wait_until="domcontentloaded")
     page.wait_for_selector("#recurrence_unit", state="attached")
@@ -181,7 +184,14 @@ def _drive_add_form(page, profile_id: int) -> None:
            page.evaluate("() => document.getElementById('starts_on').value === ''"),
            "a date is prefilled")
 
-    # --- does not repeat: the dependent rows hidden, nothing posted ------
+    _check_does_not_repeat(page)
+    _drive_paychecks(page, units)
+    _drive_months_and_years(page, units)
+    _drive_reset(page)
+
+
+def _check_does_not_repeat(page) -> None:
+    """Check a fresh form: "Does not repeat", its dependent rows hidden, nothing posted."""
     posted = _posted(page)
     _check("A: 'Does not repeat' is selected on a fresh form",
            posted["recurrence_unit"] == [""], str(posted))
@@ -200,7 +210,9 @@ def _drive_add_form(page, profile_id: int) -> None:
     _check("A: the span rows are hidden while 'Does not repeat'",
            not _visible(page, "recurrence-fields"), "the container is visible")
 
-    # --- paychecks: interval + ceiling shown, one inert placement -------
+
+def _drive_paychecks(page, units: dict[str, str]) -> None:
+    """Choose paychecks: the interval and ceiling show, with one inert placement."""
     page.locator("#recurrence_unit").select_option(units["paychecks"])
     _settle(page)
     posted = _posted(page)
@@ -234,7 +246,9 @@ def _drive_add_form(page, profile_id: int) -> None:
     _check("A: a typed ceiling of 2 posts exactly once",
            _posted(page)["max_per_month"] == ["2"], str(_posted(page)))
 
-    # --- months: ceiling hidden AND disabled, two placements to choose ---
+
+def _drive_months_and_years(page, units: dict[str, str]) -> None:
+    """Choose months, years and paychecks again: a ceiling is paychecks' alone, and is kept."""
     page.locator("#recurrence_unit").select_option(units["months"])
     _settle(page)
     posted = _posted(page)
@@ -250,7 +264,6 @@ def _drive_add_form(page, profile_id: int) -> None:
     _check("A: the placement row is shown for months",
            _visible(page, "field-placement"), "hidden")
 
-    # --- years: the same shape as months ---------------------------------
     page.locator("#recurrence_unit").select_option(units["years"])
     _settle(page)
     posted = _posted(page)
@@ -261,13 +274,14 @@ def _drive_add_form(page, profile_id: int) -> None:
            posted["interval_n"] == ["1"] and len(posted["recurrence_placement"]) == 1,
            str(posted))
 
-    # --- back to paychecks: the ceiling typed before the detour survives -
     page.locator("#recurrence_unit").select_option(units["paychecks"])
     _settle(page)
     _check("A: the typed ceiling survived the months/years detour",
            _posted(page)["max_per_month"] == ["2"], str(_posted(page)))
 
-    # --- the Add Deduction toggle RESETS the form, script state included -
+
+def _drive_reset(page) -> None:
+    """Press Add Deduction twice, which RESETS the form, script state included."""
     page.click('[data-toggle-target="add-line-form"]')
     page.wait_for_timeout(400)
     page.click('[data-toggle-target="add-line-form"]')
@@ -463,16 +477,41 @@ def _drive_write_pass(page, profile_id: int) -> None:
     page.wait_for_selector("#recurrence_unit", state="attached")
     _open_add_form(page)
     units = _unit_ids(page)
-    before = len(_rows(page))
+    added = _drive_add(page, units)
+    if added is None:
+        return
+    _drive_swapped_in_form(page, units)
+    spanned = _drive_span_edit(page, added)
+    if spanned is None:
+        return
+    _drive_monthly_edit(page, units, spanned)
+    _drive_weekday_edit(page)
+    _drive_delete(page, added["id"])
 
-    # --- add: the 24 shape, through the real submit --------------------
+
+def _marked(page) -> list[dict[str, str]]:
+    """Return the rows this script added, as :func:`_rows` reads them."""
+    return [row for row in _rows(page) if row["name"] == MARK]
+
+
+def _drive_add(page, units: dict[str, str]) -> dict[str, str] | None:
+    """Add the marked line, at most two paychecks a month, through the real submit.
+
+    Args:
+        page: The Playwright page, its add form open.
+        units: The form's units, by label.
+
+    Returns:
+        The new row, or ``None`` when the add made none.
+    """
+    before = len(_rows(page))
     _fill_line(page, MARK, units, "2")
     _submit_and_settle(page)
-    rows = [r for r in _rows(page) if r["name"] == MARK]
+    rows = _marked(page)
     _check("W: the add swapped the section in with the new row", len(rows) == 1,
            f"{len(rows)} marked rows; {len(_rows(page))} rows (was {before})")
     if not rows:
-        return
+        return None
     added = rows[0]
     _check("W: the new row's Frequency cell reads the 24 shape",
            added["phrase"] == "Every paycheck (at most 2 a month)", added["phrase"])
@@ -487,8 +526,11 @@ def _drive_write_pass(page, profile_id: int) -> None:
     )
     _check("W: one rule with a ceiling of 2 was written for the line",
            len(stored) == 1 and stored[0].startswith("2|"), str(stored))
+    return added
 
-    # --- the SWAPPED-IN add form is linked: the script re-ran ------------
+
+def _drive_swapped_in_form(page, units: dict[str, str]) -> None:
+    """Check that the add form the save swapped in is linked: the script ran again."""
     _open_add_form(page)
     posted = _posted(page)
     _check("W: the swapped-in add form opens on 'Does not repeat' with nothing else posted",
@@ -502,10 +544,21 @@ def _drive_write_pass(page, profile_id: int) -> None:
     _check("W: after the swap, choosing paychecks shows the ceiling row",
            _visible(page, "field-max-per-month"), "hidden")
 
-    # --- give the new row a SPAN through its edit form (R18-c) -----------
-    # A typed start on a paycheck cadence is placed on the payday of the
-    # period holding it, so the stored start is read back off the row rather
-    # than compared to what was typed; the stop is stored as typed.
+
+def _drive_span_edit(page, added: dict[str, str]) -> dict[str, str] | None:
+    """Give the new row a SPAN through its edit form (R18-c), and read it back.
+
+    A typed start on a paycheck cadence is placed on the payday of the period
+    holding it, so the stored start is read back off the row rather than
+    compared to what was typed; the stop is stored as typed.
+
+    Args:
+        page: The Playwright page, on the salary edit page.
+        added: The row :func:`_drive_add` made.
+
+    Returns:
+        The row as it stands with its span, or ``None`` when the edit lost it.
+    """
     _drive_edit_prefill(page, added, "W[edit prefill after swap]")
     page.fill("#starts_on", "2026-10-01")
     page.evaluate(
@@ -523,10 +576,10 @@ def _drive_write_pass(page, profile_id: int) -> None:
            and posted["end_date"] == ["2026-11-30"] and posted["max_occurrences"] == [],
            str(posted))
     _submit_and_settle(page)
-    rows = [r for r in _rows(page) if r["name"] == MARK]
+    rows = _marked(page)
     _check("W: the span edit swapped the section in", len(rows) == 1, str(rows))
     if not rows:
-        return
+        return None
     spanned = rows[0]
     stored = _sql(
         "SELECT s.starts_on, r.end_date, r.max_occurrences, s.max_per_month "
@@ -551,11 +604,21 @@ def _drive_write_pass(page, profile_id: int) -> None:
     _drive_edit_prefill(page, spanned, "W[edit prefill of the spanned row]")
     page.click('[data-toggle-target="add-line-form"]')
     page.wait_for_timeout(400)
+    return spanned
 
-    # --- edit the new row to monthly, through the swapped-in form -------
-    # With the start box CLEARED and the bound put back to never: a cleared
-    # box is the derived default again (the 1st of the opening's month), and
-    # the stop goes with the mode -- the stored row says both.
+
+def _drive_monthly_edit(page, units: dict[str, str], spanned: dict[str, str]) -> None:
+    """Edit the row to monthly through the swapped-in form, its span taken off.
+
+    With the start box CLEARED and the bound put back to never: a cleared box is
+    the derived default again (the 1st of the opening's month), and the stop goes
+    with the mode -- the stored row says both.
+
+    Args:
+        page: The Playwright page, on the salary edit page.
+        units: The form's units, by label.
+        spanned: The row as :func:`_drive_span_edit` left it.
+    """
     _drive_edit_prefill(page, spanned, "W[edit prefill before the monthly edit]")
     page.locator("#recurrence_unit").select_option(units["months"])
     _settle(page)
@@ -574,7 +637,7 @@ def _drive_write_pass(page, profile_id: int) -> None:
            and posted["end_date"] == [] and posted["max_occurrences"] == [],
            str(posted))
     _submit_and_settle(page)
-    rows = [r for r in _rows(page) if r["name"] == MARK]
+    rows = _marked(page)
     _check("W: the edit swapped the section in", len(rows) == 1, str(rows))
     if rows:
         _check("W: the row's Frequency cell now reads the monthly shape and no span",
@@ -595,8 +658,6 @@ def _drive_write_pass(page, profile_id: int) -> None:
     _check("W: the SAME rule row now starts on a 1st with no ceiling and no stop",
            len(stored) == 1 and stored[0].startswith("|")
            and stored[0].endswith("-01|"), str(stored))
-    _drive_weekday_edit(page)
-    _drive_delete(page, added["id"])
 
 
 def _drive_delete(page, line_id: str) -> None:
@@ -619,7 +680,7 @@ def _drive_delete(page, line_id: str) -> None:
     page.wait_for_timeout(int(POST_SPACING_SECONDS * 1000))
     page.wait_for_selector("#recurrence_unit", state="attached")
     _check("W: the delete swapped the section in without the row",
-           not [r for r in _rows(page) if r["name"] == MARK], "the row survived")
+           not _marked(page), "the row survived")
     _check("W: the delete took the rule with it",
            _sql(
                "SELECT count(*) FROM budget.recurrence_rules r "
@@ -639,7 +700,7 @@ def _drive_weekday_edit(page) -> None:
         page: The Playwright page, on the salary edit page, the marked line
             monthly.
     """
-    rows = [r for r in _rows(page) if r["name"] == MARK]
+    rows = _marked(page)
     if not rows:
         return
     _drive_edit_prefill(page, rows[0], "W[edit prefill before the weekday edit]")
@@ -650,7 +711,7 @@ def _drive_weekday_edit(page) -> None:
            posted["starts_on"] == [THIRD_TUESDAY] and posted["repeats_on"] == ["from_start"],
            str(posted))
     _submit_and_settle(page)
-    rows = [r for r in _rows(page) if r["name"] == MARK]
+    rows = _marked(page)
     _check("W: the weekday edit swapped the section in", len(rows) == 1, str(rows))
     if not rows:
         return
@@ -690,30 +751,13 @@ def main() -> int:
         0 when every check passes, 1 on failure, 2 when the preconditions are
         not met.
     """
-    if not SESSION_STATE.exists():
-        print(f"No saved session at {SESSION_STATE}.\n"
-              "Run: python tests/manual/save_dev_session.py", file=sys.stderr)
-        return 2
-    if WRITE and shared.DEV_DATABASE == "shekel":
+    if WRITE and DEV_DATABASE == "shekel":
         print("VERIFY_WRITE=1 against the shared dev database 'shekel' is refused: "
               "point the app at a clone and set VERIFY_DEV_DATABASE to its name.",
               file=sys.stderr)
         return 2
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        context = browser.new_context(storage_state=str(SESSION_STATE))
-        page = context.new_page()
-        console: list[str] = []
-        page.on("pageerror", lambda e: console.append(str(e)))
-        page.on("console",
-                lambda m: console.append(m.text) if m.type == "error" else None)
-
-        page.goto(f"{DEV_BASE_URL}/salary", wait_until="domcontentloaded")
-        if "/login" in page.url:
-            print("Session expired. Re-run save_dev_session.py", file=sys.stderr)
-            browser.close()
-            return 2
+    with _signed_in("/salary") as (_, page, console):
         edit_links = page.evaluate(
             """() => Array.from(document.querySelectorAll('a[href*="/salary/"]'))
                      .map(a => a.getAttribute('href'))
@@ -721,7 +765,6 @@ def main() -> int:
         )
         if not edit_links:
             print("The session's user has no salary profile to edit.", file=sys.stderr)
-            browser.close()
             return 2
         profile_id = int(edit_links[0].rstrip("/").split("/")[-2])
 
@@ -736,24 +779,8 @@ def main() -> int:
         else:
             print("\n(write pass skipped: set VERIFY_WRITE=1 against a clone to run it)")
 
-        print(f"\n=== console errors: {len(console)} ===")
-        for message in console:
-            print(f"   {message}")
-        _check("no console errors", not console, "; ".join(console[:2]))
-        browser.close()
-
-    print("\n" + "=" * 62)
-    # Pylint: ``protected-access`` -- the failures are the shared kit's
-    # record, which every ``_check`` imported from it appends to; reading it
-    # here is this drive reporting the checks it ran through that module.
-    failures = shared._failures  # pylint: disable=protected-access
-    if failures:
-        print(f"FAILURES ({len(failures)}):")
-        for failure in failures:
-            print(f"  - {failure}")
-        return 1
-    print("ALL CHECKS PASSED")
-    return 0
+        _check_console(console)
+    return _verdict()
 
 
 if __name__ == "__main__":

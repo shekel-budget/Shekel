@@ -29,8 +29,10 @@ from tests._records_oracle import paid_transfers_effect, settled_transfer_effect
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
+    LoanSpec,
     seam_confirmed_rows,
     SPLIT_LOAN,
+    StatedBalance,
 )
 
 
@@ -121,10 +123,10 @@ def _make_loan(
     """
     return create_loan_with_trueup(
         user, _db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=anchor_balance, anchor_date=anchor_date, rate=rate,
-        origination_date=origination_date, name=name,
-        escrow_annual=escrow_annual, payment_day=payment_day,
+        LoanSpec(
+            name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
+            origination_date=origination_date, payment_day=payment_day,
+        ), StatedBalance(anchor_balance, anchor_date), escrow_annual=escrow_annual,
     )
 
 

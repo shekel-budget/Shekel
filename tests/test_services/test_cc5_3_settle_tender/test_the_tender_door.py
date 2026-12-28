@@ -24,6 +24,7 @@ from tests._ledger_reads import ledger_net
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
+    LoanSpec,
     typed,
 )
 
@@ -227,7 +228,7 @@ class TestTheTenderGate:
         """
         with app.app_context():
             outsiders = [
-                create_loan_account(seed_user, db.session, name="Car Loan"),
+                create_loan_account(seed_user, db.session, LoanSpec(name="Car Loan")),
                 create_account_of_type(seed_user, db.session, "401(k)", "Work 401k"),
                 create_account_of_type(seed_user, db.session, "CD", "12-month CD"),
                 create_account_of_type(seed_user, db.session, "Property", "House"),

@@ -49,6 +49,7 @@ from tests._test_helpers import (
     insert_trueup_event,
     load_migration_module,
     loan_params_for,
+    LoanSpec,
 )
 
 
@@ -182,9 +183,11 @@ def test_r20_backfill_records_the_unasserted_stated_balance_once(
     """
     with app.app_context():
         probe = create_loan_account(
-            seed_user, db.session, name="R20 probe",
-            principal=Decimal("1.00"), term=12,
-            origination_date=date(2024, 1, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="R20 probe", principal=Decimal("1.00"), term=12,
+                origination_date=date(2024, 1, 1), payment_day=1,
+            ),
         )
         setup_day = db.session.execute(text(
             "SELECT (created_at AT TIME ZONE 'America/New_York')::date "
@@ -197,24 +200,32 @@ def test_r20_backfill_records_the_unasserted_stated_balance_once(
         assert abs(setup_day - db_today) <= timedelta(days=1)
 
         midlife = create_loan_account(
-            seed_user, db.session, name="R20 midlife",
-            principal=Decimal("32402.45"), term=72,
-            origination_date=date(2024, 1, 1), payment_day=14,
+            seed_user, db.session,
+            LoanSpec(
+                name="R20 midlife", principal=Decimal("32402.45"), term=72,
+                origination_date=date(2024, 1, 1), payment_day=14,
+            ),
         )
         sameday = create_loan_account(
-            seed_user, db.session, name="R20 sameday",
-            principal=Decimal("32402.45"), term=72,
-            origination_date=setup_day, payment_day=14,
+            seed_user, db.session,
+            LoanSpec(
+                name="R20 sameday", principal=Decimal("32402.45"), term=72,
+                origination_date=setup_day, payment_day=14,
+            ),
         )
         blank = create_loan_account(
-            seed_user, db.session, name="R20 blank",
-            principal=Decimal("32402.45"), term=72,
-            origination_date=date(2024, 1, 1), payment_day=14,
+            seed_user, db.session,
+            LoanSpec(
+                name="R20 blank", principal=Decimal("32402.45"), term=72,
+                origination_date=date(2024, 1, 1), payment_day=14,
+            ),
         )
         legacy = create_loan_account(
-            seed_user, db.session, name="R20 legacy",
-            principal=Decimal("32402.45"), term=72,
-            origination_date=date(2024, 1, 1), payment_day=14,
+            seed_user, db.session,
+            LoanSpec(
+                name="R20 legacy", principal=Decimal("32402.45"), term=72,
+                origination_date=date(2024, 1, 1), payment_day=14,
+            ),
         )
         db.session.execute(text(
             "INSERT INTO budget.loan_anchor_events "
@@ -225,9 +236,11 @@ def test_r20_backfill_records_the_unasserted_stated_balance_once(
             "s": ref_cache.loan_anchor_source_id(LoanAnchorSourceEnum.ORIGINATION),
         })
         trued = create_loan_account(
-            seed_user, db.session, name="R20 trued",
-            principal=Decimal("32402.45"), term=72,
-            origination_date=date(2024, 1, 1), payment_day=14,
+            seed_user, db.session,
+            LoanSpec(
+                name="R20 trued", principal=Decimal("32402.45"), term=72,
+                origination_date=date(2024, 1, 1), payment_day=14,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, trued.id), Decimal("17020.47"),

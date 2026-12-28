@@ -29,7 +29,6 @@ exist:
 from __future__ import annotations
 
 import ast
-import pathlib
 from datetime import timedelta
 from decimal import Decimal
 
@@ -49,10 +48,9 @@ from app.opening_infrastructure import (
     apply_opening_infrastructure,
     remove_opening_infrastructure,
 )
+from tests._repo_root import REPO_ROOT
 
-_MIGRATIONS = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS = REPO_ROOT / "migrations" / "versions"
 
 #: The matched-line arm's own object names, as they appear in emitted SQL.
 _MATCHED_LINE_OBJECTS = (

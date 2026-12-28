@@ -54,7 +54,6 @@ restore into a ``PendingRollbackError`` that replaces the real error.
 """
 from __future__ import annotations
 
-import pathlib
 import re
 from contextlib import ExitStack, contextmanager
 from typing import NamedTuple
@@ -63,6 +62,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 
@@ -350,9 +350,7 @@ def _revisions_at_or_before(head: str) -> set[str]:
         ``{head}`` plus every ancestor of it; a head with no matching file
         yields just itself, which fails the caller's membership check loudly.
     """
-    versions_dir = (
-        pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-    )
+    versions_dir = REPO_ROOT / "migrations" / "versions"
     parents: dict[str, str | None] = {}
     for path in versions_dir.glob("*.py"):
         source = path.read_text(encoding="utf-8")

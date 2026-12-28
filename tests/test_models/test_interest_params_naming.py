@@ -23,12 +23,9 @@ never dropped, double-firing into ``system.audit_log`` on every
 Audit reference: M-1 of
 shekel-audits/security-2026-04-15/model-migration-drift.md.
 """
-# pylint: disable=redefined-outer-name  -- pytest fixture pattern
 from __future__ import annotations
 
 from sqlalchemy import text
-
-from app.extensions import db
 
 
 class TestInterestParamsNaming:

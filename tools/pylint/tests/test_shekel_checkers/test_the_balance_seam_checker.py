@@ -156,9 +156,9 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
         package split does not drag its entries into the cluster scope.
         """
         node = self._function_def(
-            "def liability_owed_at_dates(liabilities, scenario, dates, current):\n"
+            "def forward_balances(held_today, ctx, sample_dates, levers=None):\n"
             "    return {}\n",
-            "app.services.balance_at._liability",
+            "app.services.balance_at._forward",
         )
         with self.assertNoMessages():
             self.checker.visit_functiondef(node)

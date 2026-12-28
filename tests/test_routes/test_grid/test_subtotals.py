@@ -32,7 +32,6 @@ class TestInlineSubtotalRows:
         """Grid contains subtotal-row-income and subtotal-row-expense rows."""
         with app.app_context():
             # Create transactions so the sections render.
-            from app.models.ref import TransactionType
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             current = current_pay_period(seed_user["user"].id)
@@ -70,7 +69,6 @@ class TestInlineSubtotalRows:
     def test_subtotal_values_correct(self, app, auth_client, seed_user, seed_periods_today):
         """Subtotal rows show correct per-period totals."""
         with app.app_context():
-            from app.models.ref import TransactionType
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
             current = current_pay_period(seed_user["user"].id)
@@ -106,7 +104,6 @@ class TestInlineSubtotalRows:
     def test_subtotal_excludes_cancelled(self, app, auth_client, seed_user, seed_periods_today):
         """Cancelled transactions are excluded from subtotals."""
         with app.app_context():
-            from app.models.ref import TransactionType
             cancelled = db.session.query(Status).filter_by(name="Cancelled").one()
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
             current = current_pay_period(seed_user["user"].id)
@@ -151,7 +148,6 @@ class TestNetCashFlowRow:
 
     def _seed_txns(self, seed_user, seed_periods_today, income_amt, expense_amt):
         """Helper: create income + expense in the current/first visible period."""
-        from app.models.ref import TransactionType
         income_type = db.session.query(TransactionType).filter_by(name="Income").one()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
         current = current_pay_period(seed_user["user"].id)
@@ -233,7 +229,6 @@ class TestFooterCondensation:
     def test_subtotals_still_present_in_tbody(self, app, db, auth_client, seed_user, seed_periods_today):
         """Tbody subtotal and net cash flow rows survive footer condensation."""
         with app.app_context():
-            from app.models.ref import TransactionType
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
             current = current_pay_period(seed_user["user"].id)
             if not current:

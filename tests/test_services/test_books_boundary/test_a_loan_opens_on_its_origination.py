@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     create_settled_transfer,
+    LoanSpec,
     match_two_lines,
     open_books_before_the_first_assertion,
     refused_by_database_rule,
@@ -119,7 +120,7 @@ def _paid_loan(db, seed_user, seed_periods, name):
         The committed loan :class:`~app.models.account.Account`.
     """
     loan = create_loan_account(
-        seed_user, db.session, name=name, origination_date=_ORIGINATED,
+        seed_user, db.session, LoanSpec(name=name, origination_date=_ORIGINATED),
     )
     _pay_into(seed_user, loan, seed_periods[5])
     db.session.commit()
@@ -255,8 +256,8 @@ class TestTheArmsJudgeALoanByItsOrigination:
         and a later record, which the record alone would refuse."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Statement Loan",
-                origination_date=_ORIGINATED,
+                seed_user, db.session,
+                LoanSpec(name="Statement Loan", origination_date=_ORIGINATED),
             )
             _record_opening(db, loan, date(2026, 3, 20))
             db.session.commit()
@@ -274,8 +275,8 @@ class TestTheArmsJudgeALoanByItsOrigination:
         """FIRING CONTROL for the matched-line arm on a loan."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Early Statement",
-                origination_date=_ORIGINATED,
+                seed_user, db.session,
+                LoanSpec(name="Early Statement", origination_date=_ORIGINATED),
             )
             with refused_by_database_rule(
                 r"bank statement line .* books open \(2026-01-01\)",

@@ -42,9 +42,10 @@ The token appears in prose: docstrings that explain the rule name
 """
 
 import ast
-from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parents[2] / "app"
+from tests._repo_root import REPO_ROOT
+
+APP_DIR = REPO_ROOT / "app"
 
 
 #: Werkzeug's ``MultiDict`` methods that take a ``type`` coercion, mapped to

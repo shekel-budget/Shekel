@@ -27,7 +27,6 @@ the window its installment charges for.
 """
 
 import importlib
-import pathlib
 import pkgutil
 from dataclasses import dataclass
 from datetime import date
@@ -54,15 +53,13 @@ from app.services.loan_ledger import (
 from app.services.loan_ledger._charges import contract_charges
 from app.utils import money
 from app.utils.money import installment_interest
-from tests._test_helpers import create_loan_account
+from tests._repo_root import REPO_ROOT
+from tests._test_helpers import create_loan_account, LoanSpec
 from tests.oracles.loan_monthly_composition import rate_period
 
 _MONTHLY = InterestAccrualConventionEnum.MONTHLY_1_12
 _ORIGINATION = date(2026, 1, 15)
 _PRINCIPAL = Decimal("100000.00")
-
-# Anchored to THIS file, so the census grades the tree from any working directory.
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 #: Every module that calls the one interest producer, by the walk it is: the
 #: one replay (the posted ledger, the plan's timeline, the contract line, the
@@ -361,9 +358,11 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         balance the extra $200 leaves after the first bill still to come.
         """
         create_loan_account(
-            seed_user, db.session, name="Van", principal=Decimal("25000.00"),
-            rate=Decimal("0.05500"), term=60, origination_date=date(2025, 1, 1),
-            payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van", principal=Decimal("25000.00"), rate=Decimal("0.05500"), term=60,
+                origination_date=date(2025, 1, 1), payment_day=15,
+            ),
         )
         db.session.commit()
 
@@ -402,9 +401,11 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         made no projection call.
         """
         account = create_loan_account(
-            seed_user, db.session, name="Van", principal=Decimal("25000.00"),
-            rate=Decimal("0.05500"), term=60, origination_date=date(2025, 1, 1),
-            payment_day=15,
+            seed_user, db.session,
+            LoanSpec(
+                name="Van", principal=Decimal("25000.00"), rate=Decimal("0.05500"), term=60,
+                origination_date=date(2025, 1, 1), payment_day=15,
+            ),
         )
         db.session.commit()
 
@@ -434,7 +435,7 @@ def _every_app_module() -> dict[str, ModuleType]:
     every module beneath it skipped.
     """
     modules = {"app": importlib.import_module("app")}
-    for info in pkgutil.walk_packages([str(_REPO_ROOT / "app")], prefix="app."):
+    for info in pkgutil.walk_packages([str(REPO_ROOT / "app")], prefix="app."):
         modules[info.name] = importlib.import_module(info.name)
     return modules
 

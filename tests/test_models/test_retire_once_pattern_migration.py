@@ -35,17 +35,17 @@ their shadow transactions unchanged).
 from __future__ import annotations
 
 import ast
-import pathlib
 
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 _MIGRATION_FILENAME = "d4a71f6e30bb_retire_the_once_recurrence_pattern.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
 _MIGRATION_SOURCE = (
-    pathlib.Path(__file__).resolve().parents[2]
+    REPO_ROOT
     / "migrations" / "versions" / _MIGRATION_FILENAME
 ).read_text(encoding="utf-8")
 

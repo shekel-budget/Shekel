@@ -7,7 +7,7 @@ typed covers its day (ruling#5020, step#1226), so a case about the footer types 
 balance AFTER its file, as he does: import, match, then type.
 
 **What is graded here and what is graded one layer down.**  The service suites
-own the money -- ``tests/test_services/test_outstanding_difference.py`` owns
+own the money -- ``tests/test_services/test_outstanding_difference/`` owns
 the subtraction and its scope, and
 ``tests/test_services/test_bank_agreement/`` owns the span verdict and its
 four firing controls.  This file owns what a browser can reach: that the card

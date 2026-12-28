@@ -15,6 +15,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.savings_dashboard_service._types import AccountProjection
 
 from tests._events import bought
+from tests._test_helpers import create_loan_account, LoanSpec, StatedBalance
 
 
 def _derived_period(period_id, period_index=None):
@@ -87,11 +88,12 @@ def _create_small_loan(seed_user, db_session, name="Test Loan",
     factory + params + origination-event + rate dance lives in
     ``tests/_test_helpers``, not duplicated per suite).
     """
-    from tests._test_helpers import create_loan_account  # pylint: disable=import-outside-toplevel
     return create_loan_account(
-        seed_user, db_session, name=name,
-        principal=principal, rate=rate, term=term,
-        origination_date=date(2026, 1, 1), payment_day=1,
+        seed_user, db_session,
+        LoanSpec(
+            name=name, principal=principal, rate=rate, term=term,
+            origination_date=date(2026, 1, 1), payment_day=1,
+        ),
     )
 
 
@@ -181,17 +183,15 @@ def _add_mortgage_account(
         The new mortgage Account.
     """
     # pylint: disable=import-outside-toplevel
-    from datetime import date as _date
     from app.enums import AcctTypeEnum
-    from tests._test_helpers import create_loan_account
 
     return create_loan_account(
-        seed_user, db.session, name="Home Mortgage",
-        principal=balance, rate=Decimal("0.06500"), term=360,
-        origination_date=origination_date or _date(2025, 1, 1), payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
-        tracked_balance=balance if tracked_from is not None else None,
-        tracked_from=tracked_from,
+        seed_user, db.session,
+        LoanSpec(
+            name="Home Mortgage", principal=balance, rate=Decimal("0.06500"), term=360,
+            origination_date=origination_date or date(2025, 1, 1), payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ), tracked=None if tracked_from is None else StatedBalance(balance, tracked_from),
     )
 
 

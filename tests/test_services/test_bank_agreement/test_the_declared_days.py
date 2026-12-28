@@ -18,12 +18,8 @@ import pytest
 from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match._hero import hero as statement_hero
+from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_outstanding_difference import (
-    _assert_balance,
-    _opened_on,
-    _settle,
-)
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _day, _agreement
@@ -44,13 +40,13 @@ def _a_file_quiet_at_both_ends(seed_user, seed_periods, db):
     Each line has its row, and the file states ``$425.00`` for its last day:
     ``500.00 - 50.00 - 25.00``, which is what the books produce too.
     """
-    account = _opened_on(seed_user, date(2026, 3, 1))
+    account = an_account_opened_on(seed_user, date(2026, 3, 1))
     _seed_import(
         db, account, stated="425.00", effective_on=_LAST,
         proved=True, lines=_LINES, period=(_FIRST, _LAST),
     )
     for day, amount in _LINES:
-        _settle(
+        a_row_settled_on(
             seed_user, seed_periods[4], amount.lstrip("-"), day,
             account=account,
         )
@@ -118,7 +114,7 @@ class TestAQuietDeclaredDayIsCompared:
         """
         with app.app_context():
             account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
-            _settle(seed_user, seed_periods[4], "10.00", day, account=account)
+            a_row_settled_on(seed_user, seed_periods[4], "10.00", day, account=account)
             db.session.commit()
 
             agreement = _compared_with(account, seed_user)
@@ -136,7 +132,7 @@ class TestAQuietDeclaredDayIsCompared:
         """
         with app.app_context():
             account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
-            _assert_balance(seed_user, db, "425.00", _LAST, account=account)
+            a_balance_typed_on(seed_user, db, "425.00", _LAST, account=account)
             db.session.commit()
 
             resolved = service.outstanding_difference(
@@ -157,12 +153,12 @@ class TestAQuietDeclaredDayIsCompared:
         statements page listed the file.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="500.00", effective_on=_LAST,
                 period=(_FIRST, _LAST),
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "10.00", date(2026, 3, 6),
                 account=account,
             )
@@ -185,7 +181,7 @@ class TestAQuietDeclaredDayIsCompared:
         Mar 9 are quiet and still compared: ``4 + 5 = 9`` days.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, lines=[(date(2026, 3, 3), "-5.00")],
                 period=(_FIRST, date(2026, 3, 5)), file_name="a.ofx",
@@ -215,7 +211,7 @@ class TestWhereTheDrawnDaysStop:
         """The file runs five days past today, its one line on Mar 5."""
         with app.app_context():
             today = BalanceContext.build(seed_user["user"].id).as_of
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, lines=[(date(2026, 3, 5), "-5.00")],
                 period=(_FIRST, today + timedelta(days=5)),
@@ -266,7 +262,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
         """
         with app.app_context():
             account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[4], "10.00", date(2026, 3, 12),
                 account=account,
             )
@@ -295,7 +291,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
         one observation repeated, not evidence the movements are right.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 9))
+            account = an_account_opened_on(seed_user, date(2026, 3, 9))
             _seed_import(
                 db, account, stated="400.00", effective_on=_LAST,
                 proved=True, lines=_LINES, period=(_FIRST, _LAST),
@@ -318,13 +314,13 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
         day from Mar 2 through the quiet end.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 3, 1))
+            account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="400.00", effective_on=_LAST,
                 proved=True, lines=_LINES, period=(_FIRST, _LAST),
             )
             for day, amount in _LINES:
-                _settle(
+                a_row_settled_on(
                     seed_user, seed_periods[4], amount.lstrip("-"), day,
                     account=account,
                 )

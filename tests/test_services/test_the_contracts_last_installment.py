@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from app.services.installment_calendar import final_installment_date
 from app.services.loan_ledger import LoanCalendars
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec, StatedBalance
 
 
 class TestAMidLifeImportKeepsItsNotesLastInstallment:
@@ -40,11 +40,11 @@ class TestAMidLifeImportKeepsItsNotesLastInstallment:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Imported Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.06000"),
-                term=27, origination_date=date(2024, 12, 31), payment_day=31,
-                tracked_balance=Decimal("6000.00"),
-                tracked_from=date(2026, 6, 15),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Imported Loan", principal=Decimal("12000.00"), rate=Decimal("0.06000"),
+                    term=27, origination_date=date(2024, 12, 31), payment_day=31,
+                ), tracked=StatedBalance(Decimal("6000.00"), date(2026, 6, 15)),
             )
 
             calendar = LoanCalendars().contract_of(loan.id).calendar

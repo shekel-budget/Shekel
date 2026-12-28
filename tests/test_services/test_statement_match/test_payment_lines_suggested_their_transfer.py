@@ -37,6 +37,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
     create_transfer,
+    LoanSpec,
     on_both_sides,
     open_books_before_the_first_assertion,
 )
@@ -326,10 +327,11 @@ class TestOnlyATransferIntoACardOrALoan:
         """
         start = seed_user["bootstrap_period"].start_date
         loan = create_loan_account(
-            seed_user, db.session, name="Car Loan",
-            principal=Decimal("20000.00"), rate=Decimal("0.06000"), term=60,
-            origination_date=start - timedelta(days=31),
-            payment_day=_day(seed_user).day,
+            seed_user, db.session,
+            LoanSpec(
+                name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.06000"), term=60,
+                origination_date=start - timedelta(days=31), payment_day=_day(seed_user).day,
+            ),
         )
         transfer = create_transfer(
             seed_user, seed_user["account"], loan,

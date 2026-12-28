@@ -15,6 +15,8 @@ from app.services.projection_inputs import load_investment_params_for_accounts
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     create_hysa_account,
     create_loan_account,
     create_settled_transfer,
@@ -169,12 +171,11 @@ def _make_mortgage(
     this suite ran on the no-ledger fallback -- a path production never takes.
     """
     acct = create_loan_account(
-        seed_user, db.session, name=name, principal=balance,
-        rate=Decimal("0.06500"), term=360,
-        origination_date=origination_date, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
-        tracked_balance=balance if tracked_from is not None else None,
-        tracked_from=tracked_from,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=balance, rate=Decimal("0.06500"), term=360,
+            origination_date=origination_date, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ), tracked=None if tracked_from is None else StatedBalance(balance, tracked_from),
     )
     return acct, loan_params_for(db.session, acct.id)
 
@@ -221,10 +222,12 @@ def _paid_then_trued_loan(seed_user, db_session, periods):
     # installment from origination is charged now, so the 2025-01-01 it
     # carried until then read as twelve unpaid months ahead of that payment.
     loan = create_loan_account(
-        seed_user, db_session, name="Paid Then Trued",
-        principal=Decimal("250000.00"), rate=Decimal("0.06000"),
-        term=360, origination_date=date(2026, 1, 1), payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db_session,
+        LoanSpec(
+            name="Paid Then Trued", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(2026, 1, 1), payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     # Settled payments due 2026-02-01 (period 1) and 2026-03-01 (period 3);
     # both pay periods have begun by the frozen 2026-03-20, so the replay

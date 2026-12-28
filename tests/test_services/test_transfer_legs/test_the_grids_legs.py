@@ -183,6 +183,7 @@ class TestTheGridLoaderDrawsTheSetsSide:
     def test_a_transfer_with_one_endpoint_in_the_set_shows_from_that_side(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """A checking to savings transfer shows as money out on checking's grid alone."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -283,6 +284,7 @@ class TestTheLegMapProducers:
     def test_a_projected_leg_is_priced_and_records_nothing(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """A planned ``$250.00`` side is priced at ``$250.00``, and has no recorded figure."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -381,6 +383,7 @@ class TestALegIsValuedAsItsParent:
     def test_a_planned_leg_is_worth_its_parents_plan_and_records_nothing(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """A planned side counts at its ``$250.00``, and asking what it recorded is refused."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -503,6 +506,7 @@ class TestALegsSettleDay:
     def test_a_planned_leg_answers_none_and_one_with_no_due_date_its_day(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """A planned side has no payment; one paid on 2026-02-17 says that day."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -534,6 +538,7 @@ class TestTheSetsTransferHalf:
     def test_the_clause_selects_a_transfer_touching_any_member_and_no_other(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """Checking's own transfer is selected, and one between two savings accounts is not."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)

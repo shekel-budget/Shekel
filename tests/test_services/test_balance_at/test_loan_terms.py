@@ -24,6 +24,8 @@ from tests._test_helpers import (
     insert_tracking_start_event,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
+    StatedBalance,
 )
 
 from ._helpers import (
@@ -135,9 +137,11 @@ class TestLoanTermsAreScenarioIndependent:
     def _loan(self, db, seed_user, periods):
         """A resolvable 24-month $12,000 loan at 5%, originated 2026-01-01."""
         return create_loan_account(
-            seed_user, db.session, name="Terms Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 1, 1),
+            seed_user, db.session,
+            LoanSpec(
+                name="Terms Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+                origination_date=date(2026, 1, 1),
+            ),
         )
 
     def _drop_baseline(self, db, seed_user):
@@ -256,9 +260,12 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
         """February stays estimated at $292,068.11 though the first row reads Feb 22."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Imported Mortgage",
-                principal=Decimal("300000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2024, 1, 22), payment_day=22,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Imported Mortgage", principal=Decimal("300000.00"),
+                    rate=Decimal("0.06000"), term=360, origination_date=date(2024, 1, 22),
+                    payment_day=22,
+                ),
             )
             db.session.commit()
             insert_tracking_start_event(
@@ -295,9 +302,12 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
         """No tracking start: the record starts at origination, so no month is estimated."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="In-app Mortgage",
-                principal=Decimal("300000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2026, 1, 22), payment_day=22,
+                seed_user, db.session,
+                LoanSpec(
+                    name="In-app Mortgage", principal=Decimal("300000.00"),
+                    rate=Decimal("0.06000"), term=360, origination_date=date(2026, 1, 22),
+                    payment_day=22,
+                ),
             )
             db.session.commit()
 
@@ -320,11 +330,12 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Tracked On Its Due Day",
-                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
-                term=3, origination_date=date(2025, 10, 15), payment_day=15,
-                tracked_balance=Decimal("1004.17"),
-                tracked_from=date(2025, 12, 15),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Tracked On Its Due Day", principal=Decimal("3000.00"),
+                    rate=Decimal("0.05000"), term=3, origination_date=date(2025, 10, 15),
+                    payment_day=15,
+                ), tracked=StatedBalance(Decimal("1004.17"), date(2025, 12, 15)),
             )
 
             ctx = BalanceContext.build(seed_user["user"].id, date(2026, 1, 2))
@@ -369,9 +380,11 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Matured Loan",
-                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
-                term=3, origination_date=date(2025, 10, 15), payment_day=15,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Matured Loan", principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                    term=3, origination_date=date(2025, 10, 15), payment_day=15,
+                ),
             )
             house = create_account_of_type(
                 seed_user, db.session, AcctTypeEnum.PROPERTY.value, "House",
@@ -430,9 +443,11 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Recast Loan",
-                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
-                term=6, origination_date=date(2025, 8, 15), payment_day=15,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Recast Loan", principal=Decimal("3000.00"), rate=Decimal("0.05000"),
+                    term=6, origination_date=date(2025, 8, 15), payment_day=15,
+                ),
             )
             house = create_account_of_type(
                 seed_user, db.session, AcctTypeEnum.PROPERTY.value, "House",
@@ -521,9 +536,12 @@ class TestNoPaymentMovesTheRecordedStart:
         freeze_today(monkeypatch, date(2026, 3, 25))
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Imported Mortgage",
-                principal=Decimal("300000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2024, 1, 22), payment_day=22,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Imported Mortgage", principal=Decimal("300000.00"),
+                    rate=Decimal("0.06000"), term=360, origination_date=date(2024, 1, 22),
+                    payment_day=22,
+                ),
             )
             db.session.commit()
             insert_tracking_start_event(
@@ -561,9 +579,11 @@ class TestNoPaymentMovesTheRecordedStart:
     def _corrected_loan(db, seed_user, seed_periods):
         """Ruling R-R113's loan with its three payments, corrected by a TRUE-UP on Apr 1."""
         loan = create_loan_account(
-            seed_user, db.session, name="Kept in the app",
-            principal=Decimal("20000.00"), rate=Decimal("0.06000"), term=24,
-            origination_date=date(2025, 12, 22), payment_day=22,
+            seed_user, db.session,
+            LoanSpec(
+                name="Kept in the app", principal=Decimal("20000.00"), rate=Decimal("0.06000"),
+                term=24, origination_date=date(2025, 12, 22), payment_day=22,
+            ),
         )
         db.session.commit()
         for period_index, paid_on in (

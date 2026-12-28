@@ -69,6 +69,8 @@ from tests._test_helpers import (
     insert_tracking_start_event,
     last_covered_day,
     leftover_answer_for,
+    LoanSpec,
+    StatedBalance,
 )
 
 # The controlled loan terms, shared with B1's hand-computed suite
@@ -87,14 +89,13 @@ _RATE = Decimal("0.06")
 _BEFORE_ALL = date(2024, 12, 31)
 
 
-def _make_loan(seed_user, db, **kwargs):
+def _make_loan(seed_user, db, *, escrow_annual=None):
     """Build the controlled trued-up loan (origination + a user true-up)."""
     return create_loan_with_trueup(
         seed_user, db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=_ANCHOR_BALANCE, anchor_date=_ANCHOR_DATE,
-        rate=_RATE, origination_date=_ORIGINATION_DATE, name="Oracle Loan",
-        **kwargs,
+        LoanSpec(name="Oracle Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                 origination_date=_ORIGINATION_DATE),
+        StatedBalance(_ANCHOR_BALANCE, _ANCHOR_DATE), escrow_annual=escrow_annual,
     )
 
 
@@ -156,9 +157,11 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = create_loan_account(
-                seed_user, db.session, name="Import Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Import Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 loan_loaders.load_loan_params(loan.id),
@@ -274,10 +277,10 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         with app.app_context():
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=_ORIGINATION_PRINCIPAL,
-                anchor_balance=Decimal("1000.00"), anchor_date=_ANCHOR_DATE,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
-                name="Payoff Loan",
+                LoanSpec(
+                    name="Payoff Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ), StatedBalance(Decimal("1000.00"), _ANCHOR_DATE),
             )
             _settle(
                 seed_user, db, loan, seed_periods[1], amount=Decimal("1500.00"),
@@ -317,10 +320,10 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         with app.app_context():
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=_ORIGINATION_PRINCIPAL,
-                anchor_balance=_ANCHOR_BALANCE, anchor_date=date(2026, 3, 15),
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
-                name="Pre-Anchor Loan",
+                LoanSpec(
+                    name="Pre-Anchor Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ), StatedBalance(_ANCHOR_BALANCE, date(2026, 3, 15)),
             )
             _settle(
                 seed_user, db, loan, seed_periods[1], amount=Decimal("2000.00"),
@@ -523,9 +526,11 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Fold Guard Loan",
-                principal=Decimal("200000.00"), rate=_RATE,
-                origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Fold Guard Loan", principal=Decimal("200000.00"), rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
             expense = db.session.query(TransactionType).filter_by(

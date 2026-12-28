@@ -27,7 +27,6 @@ that step dropped.*
 """
 from __future__ import annotations
 
-import pathlib
 from datetime import date
 from decimal import Decimal
 
@@ -49,6 +48,7 @@ from app.services.pay_period_locks import PeriodLockReason
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.utils.dates import display_today
 from tests._events import event_of
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
@@ -99,7 +99,7 @@ def _repo_path(relative_path):
     Returns:
         The absolute :class:`pathlib.Path`.
     """
-    return pathlib.Path(__file__).resolve().parents[2] / relative_path
+    return REPO_ROOT / relative_path
 
 
 def _lock(period, as_of):

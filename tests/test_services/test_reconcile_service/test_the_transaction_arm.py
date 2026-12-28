@@ -12,7 +12,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import SettleNoun
 from app.utils.dates import display_today
 from tests._events import payment_of
-from tests._test_helpers import outstanding_set_of
+from tests._test_helpers import capture_sql_statements, outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
 
 from ._helpers import (
@@ -616,6 +616,24 @@ class TestTheTransactionArm:
     def test_an_empty_submission_is_a_no_op(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
-        """Ticking nothing settles nothing, and issues no query."""
+        """Ticking nothing settles nothing, and looks for no item.
+
+        Neither the row arm nor the transfer arm asks the database for one.
+        The one thing the save may ask is the account, to learn whether it is
+        a card, whose list takes unticked payments too.
+        """
         with app.app_context():
-            assert self._settle(seed_user, []) == 0
+            statement = _reconciled(seed_user)
+
+            landed, asked = capture_sql_statements(
+                lambda: reconcile_service.record_reconciliation(
+                    statement,
+                    reconcile_service.Ticks(
+                        entry_ids=set(), transaction_ids=set(), corrections={},
+                        transfer_ids=set(), transfer_corrections={},
+                    ),
+                ),
+            )
+
+            assert landed == 0
+            assert not [sql for sql, _ in asked if "FROM budget.accounts" not in sql]

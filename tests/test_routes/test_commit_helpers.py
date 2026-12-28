@@ -383,6 +383,11 @@ class TestRegenerateCommitOrReport:
             assert isinstance(response, Response)
             assert response.status_code == 302
             assert "/templates/new" in response.headers["Location"]
+            record = caplog.records[-1]
+            assert record.getMessage() == (
+                "user_id=7 failed test mutation on row 42"
+            )
+            assert record.exc_info is not None
             assert get_flashed_messages(with_categories=True) == [
                 ("danger", "Something went wrong saving the test object."),
             ]

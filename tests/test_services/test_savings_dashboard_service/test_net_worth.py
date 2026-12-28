@@ -167,9 +167,8 @@ class TestNetWorthSeries:
         """Series leads with the honest history tail, then the forward run.
 
         ``seed_periods_today`` places today in period index 4 of a
-        10-period window and anchors the seed Checking account at period
-        index 0.  Checking is a PLAIN (cash) account, so the honest history
-        reaches back to its anchor (index 0): the tail is the 4 elapsed
+        10-period window.  The seed Checking account is a PLAIN (cash) one,
+        which shortens no history: the tail is the 4 elapsed
         periods (indices 0-3, fewer than the 6-period cap) and the forward
         run is indices 4-9, so the series spans all 10 periods and
         ``current_index`` -- the count of leading history points, the

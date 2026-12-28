@@ -7,6 +7,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, unskip_line
 from app.services.statement_match._undisposed import skipped_among
 
+from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     an_import,
@@ -93,8 +94,14 @@ class TestSkippedAmongAnswersAnEmptySubmission:
         line = an_unexplained_outflow(seed_user)
         db.session.flush()
         _skip(seed_user, line)
+        account_id = seed_user["account"].id
 
-        assert skipped_among(frozenset(), seed_user["account"].id) == frozenset()
+        skipped, asked = capture_sql_statements(
+            lambda: skipped_among(frozenset(), account_id),
+        )
+
+        assert skipped == frozenset()
+        assert not asked
 
     def test_it_answers_only_the_ids_it_was_ASKED_about(
         self, app, db, seed_user,

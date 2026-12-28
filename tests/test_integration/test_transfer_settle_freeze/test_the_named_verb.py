@@ -1,6 +1,5 @@
 """The named settle verb, and a transfer's offer is what its re-settle books."""
 
-import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -173,7 +172,7 @@ class TestTheNamedVerbItself:
     # rather than for the subset a predicate happened to select.
 
     def test_a_manual_payment_with_NO_extra_books_its_series_price(
-        self, app, db, seed_user, seed_periods, caplog,
+        self, app, db, seed_user, seed_periods,
     ):
         """A manual payment with no extra books what its DEFINITION states.
 
@@ -183,19 +182,7 @@ class TestTheNamedVerbItself:
         What survives is the money half, which is the half that could ever fail.
 
         A MANUAL payment with no standing extra books exactly what its transfer
-        states, so nothing was derived over the operator's head and there is
-        nothing to record.  The deleted ``LoanPricing.live_cash`` answered
-        ``None`` for this shape -- its candidate map admitted only derive-mode
-        payments and manual ones carrying an extra -- so the old
-        ``frozen is not None`` predicate emitted nothing here.
-
-        **A first replacement asked the amount model for the RULE**
-        (``AmountRule.LOAN_PAYMENT``), which is true of ANY transfer whose
-        template carries a settings row, so the event began firing on settles
-        where no derivation decided anything -- wider than what it replaced, and
-        contradicting the sentence the code writes about itself.  An adversarial
-        review of this step found it.  The predicate compares the BOOKED figure
-        against the transfer's own, which reproduces the old extension exactly.
+        states: nothing is derived over the operator's head.
         """
         with app.app_context():
             xfer = _derived_loan_transfer(seed_user, seed_periods)
@@ -203,9 +190,8 @@ class TestTheNamedVerbItself:
             xfer.template.settings.extra_principal = Decimal("0.00")
             db.session.commit()
 
-            with caplog.at_level(logging.INFO):
-                transfer_service.settle_transfer(xfer.id, seed_user["user"].id)
-                db.session.commit()
+            transfer_service.settle_transfer(xfer.id, seed_user["user"].id)
+            db.session.commit()
 
             # It books what its DEFINITION states, so nothing was derived over
             # anybody's head.  The log assertion that stood beside this went
@@ -248,17 +234,15 @@ class TestTheNamedVerbItself:
             assert event_of(xfer).amount == _LIVE_PITI
 
     def test_a_settle_carrying_a_CORRECTION_books_the_humans_figure(
-        self, app, db, seed_user, seed_periods, caplog,
+        self, app, db, seed_user, seed_periods,
     ):
         """A human's correction beats the derivation and is what gets booked.
 
         **Renamed at plan step X-au-f** with the event (ruling **R-BAL12**).
 
-        A human's correction beats the freeze, so the figure booked is theirs
-        and no freeze happened.  Without this the event could be emitted on
-        every settle of a loan payment and still pass its sibling above.  Each
-        side's figure is read off its record, not its twin row (ruling
-        R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
+        The loan asks $1,499.10 and the owner types $1,512.44: the $1,512.44
+        is booked.  Each side's figure is read off its record, not its twin
+        row (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
             xfer = _derived_loan_transfer(seed_user, seed_periods)

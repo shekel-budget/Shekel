@@ -40,12 +40,14 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
     an ANCHOR FAMILY router until plan step R8-a, which deleted it).  The two agree everywhere except ``Monthly First``, whose
     occurrences ARE days of the month even though its anchor is a paycheck --
     so under that placement the producer recorded no nominal day and the reader
-    then answered the CLAMPED day.
+    then answered the CLAMPED day.  It is asked the unit alone since, so a
+    placement cannot reach it.
     """
 
     #: ``(label, placement)``: both placements a MONTH-unit loan payment can
-    #: carry.  Swept rather than sampled because the defect was visible on
-    #: exactly one of them, and a case fixed on the wrong one passes.
+    #: carry, for the READER, which is handed one.  Swept rather than sampled
+    #: because the defect was visible on exactly one of them, and a case fixed
+    #: on the wrong one passes.
     _PLACEMENTS = (
         ("the paycheck covering the date", PeriodPlacementEnum.CONTAINING_DATE),
         (
@@ -54,10 +56,7 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
         ),
     )
 
-    @pytest.mark.parametrize("label,placement", _PLACEMENTS)
-    def test_a_day_31_payment_records_its_nominal_day(
-        self, app, seed_user, db, label, placement,  # pylint: disable=unused-argument
-    ):
+    def test_a_day_31_payment_records_its_nominal_day(self):
         """Originate 2026-03-10 with ``payment_day`` 31: April clamps it to 30.
 
         ``first_installment_date`` answers the ``payment_day`` of the month
@@ -70,19 +69,18 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
         PAYCHECK a period early in every month whose schedule puts a payday on
         the 30th, on a mortgage-sized debit, for the life of the loan.
         """
-        with app.app_context():
-            params = SimpleNamespace(
-                origination_date=date(2026, 3, 10),
-                payment_day=31,
-                account_id=1,
-            )
+        params = SimpleNamespace(
+            origination_date=date(2026, 3, 10),
+            payment_day=31,
+            account_id=1,
+        )
 
-            start = loan_recurrence_sync.loan_cadence_start(
-                RecurrenceUnitEnum.MONTH, params,
-            )
+        start = loan_recurrence_sync.loan_cadence_start(
+            RecurrenceUnitEnum.MONTH, params,
+        )
 
-            assert start.starts_on == date(2026, 4, 30), label
-            assert start.nominal_day == 31, label
+        assert start.starts_on == date(2026, 4, 30)
+        assert start.nominal_day == 31
 
     @pytest.mark.parametrize("label,placement", _PLACEMENTS)
     def test_the_reader_then_answers_the_day_the_contract_names(

@@ -4,6 +4,7 @@ regressions, the dashboard with payments, and the nav pills.
 Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL301).
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -16,6 +17,7 @@ from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
 
+from tests._csrf_tokens import without_csrf_tokens
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -33,6 +35,13 @@ from ._helpers import (
     _AMORTIZING_TYPES,
     _create_transfer_to_loan,
 )
+
+
+def _payoff_chips(html):
+    """Return the payoff result's chips, ``{label: value}``."""
+    return dict(re.findall(
+        r'loan-result-chip__label">([^<]*)</div>\s*<div[^>]*>\s*([^<]*?)\s*</div>', html,
+    ))
 
 
 # ── Dashboard Tests ──────────────────────────────────────────────────
@@ -251,7 +260,7 @@ class TestLoanDashboard:
         assert b'value="60"' in resp.data
 
     def test_dashboard_shows_payoff_calculator(self, auth_client, seed_user, db, seed_periods):
-        """Dashboard renders the "pay off sooner" lever (with its slider) for all loan types."""
+        """Dashboard renders the "pay off sooner" lever, with its slider."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
@@ -259,11 +268,11 @@ class TestLoanDashboard:
         assert b'data-slider-group="payoff"' in resp.data
 
     def test_dashboard_shows_icon_from_account_type(self, auth_client, seed_user, db, seed_periods):
-        """Dashboard renders the correct icon class from account_type."""
+        """The page's heading carries its account type's icon, a mortgage's house."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
-        assert b"bi-house" in resp.data
+        assert '<i class="bi bi-house"></i> My Mortgage</h4>' in resp.text
 
 
 # ── Account Creation Redirect Tests ──────────────────────────────────
@@ -415,12 +424,39 @@ class TestLoanDashboardRegression:
     engine and loan UI.
     """
 
-    @pytest.mark.parametrize("account_type,principal,rate,term,max_term", _AMORTIZING_TYPES)
+    #: Each type's contractual payment, P x i / (1 - (1 + i)^-n) to the cent: P the
+    #: table's balance plus the $5,000.00 ``_create_loan_account`` borrows above it, i a
+    #: twelfth of the annual rate, n the term.  The mortgage: $255,000.00 at
+    #: 0.065 / 12 over 360 months is $1,611.77.
+    _MONTHLY_PAYMENT = {
+        AcctTypeEnum.MORTGAGE: "$1,611.77",
+        AcctTypeEnum.AUTO_LOAN: "$566.14",
+        AcctTypeEnum.STUDENT_LOAN: "$518.19",
+        AcctTypeEnum.PERSONAL_LOAN: "$366.19",
+        AcctTypeEnum.HELOC: "$502.07",
+    }
+
+    #: Each type's New Payoff, Months Saved and Interest Saved at $200.00 more a month,
+    #: walked by hand from the table's balance on 2026-01-01.  Each installment charges a
+    #: twelfth of the rate on what is owed, to the cent; February's and March's are past on
+    #: the frozen day and pay :attr:`_MONTHLY_PAYMENT` alone; from April $200.00 is on top;
+    #: and the contract's last installment takes all that is left.  The car loan saves no
+    #: month: $25,000.00 at month 24 of 60 is behind its schedule, so the $200.00 only
+    #: shrinks a last payment that is still January 2029's.
+    _WITH_200_MORE = {
+        AcctTypeEnum.MORTGAGE: ("May 2047", "80", "$84,342.39"),
+        AcctTypeEnum.AUTO_LOAN: ("Jan 2029", "0", "$488.96"),
+        AcctTypeEnum.STUDENT_LOAN: ("Feb 2032", "23", "$2,943.76"),
+        AcctTypeEnum.PERSONAL_LOAN: ("Sep 2027", "4", "$294.08"),
+        AcctTypeEnum.HELOC: ("Dec 2033", "58", "$10,850.16"),
+    }
+
+    @pytest.mark.parametrize("account_type,principal,rate,term", _AMORTIZING_TYPES)
     def test_dashboard_renders_for_all_amortizing_types(
         self, auth_client, seed_user, db, seed_periods,
-        account_type, principal, rate, term, max_term,
+        account_type, principal, rate, term,
     ):
-        """Dashboard must render successfully for every amortizing account type.
+        """Every amortizing account type's page shows that loan's monthly payment.
 
         Section 5 may add type-specific dashboard panels.  This ensures
         all existing types continue to work.
@@ -432,18 +468,21 @@ class TestLoanDashboardRegression:
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
         html = resp.data.decode()
-        # Dashboard should display the monthly payment.
-        assert "Monthly" in html or "monthly" in html
+        shown = re.search(
+            r'Monthly P&I</div>\s*<div class="pulse-chip__value font-mono">([^<]*)</div>', html,
+        )
+        assert shown is not None, "the page shows no Monthly P&I"
+        assert shown.group(1) == self._MONTHLY_PAYMENT[account_type]
 
-    @pytest.mark.parametrize("account_type,principal,rate,term,max_term", _AMORTIZING_TYPES)
+    @pytest.mark.parametrize("account_type,principal,rate,term", _AMORTIZING_TYPES)
     def test_payoff_extra_payment_all_types(
         self, auth_client, seed_user, db, seed_periods,
-        account_type, principal, rate, term, max_term,
+        account_type, principal, rate, term,
     ):
         """Payoff calculator extra-payment mode works for all amortizing types.
 
-        Verifies months saved, interest saved, and new payoff date are
-        present in the response.
+        The result shows the new payoff date, the months saved and the
+        interest saved, each the loan's own.
         """
         acct = _create_loan_account(
             seed_user, db.session, account_type, f"Test {account_type.value}",
@@ -454,17 +493,22 @@ class TestLoanDashboardRegression:
             data={"mode": "extra_payment", "extra_monthly": "200.00"},
         )
         assert resp.status_code == 200
-        html = resp.data.decode()
-        # Response must contain savings metrics.
-        assert "saved" in html.lower() or "interest" in html.lower()
+        assert _payoff_chips(resp.text) == dict(zip(
+            ("New Payoff", "Months Saved", "Interest Saved"),
+            self._WITH_200_MORE[account_type],
+            strict=True,
+        ))
 
     def test_payoff_target_date_returns_required_payment(
         self, auth_client, seed_user, db, seed_periods,
     ):
         """Target-date mode returns the extra monthly payment needed.
 
-        Verifies the payoff calculator correctly handles the target_date
-        code path and returns a numeric result.
+        Walked by hand: $250,000.00 on 2026-01-01 at 6.5%, a twelfth of it
+        charged on each installment, to the cent.  February's and March's are
+        past on the frozen day and pay the contract's $1,611.77 alone.  With
+        $629.41 more from April, June 2040's installment leaves nothing owed;
+        with $629.40 it leaves $1.81.
         """
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -473,11 +517,11 @@ class TestLoanDashboardRegression:
         )
         assert resp.status_code == 200
         html = resp.data.decode()
-        # Should contain a dollar amount for the required extra payment.
-        assert "$" in html or "extra" in html.lower()
         # No recurring plan exists, so the raw single-number display
         # renders -- not the plan-aware reframe.
-        assert "Required Extra Monthly Payment" in html
+        assert re.search(
+            r"Required Extra Monthly Payment</div>\s*<div[^>]*>\s*\$629\.41\s*</div>", html,
+        )
         assert "Current Plan" not in html
 
     def test_payoff_target_date_with_plan_shows_reframed_answer(
@@ -523,8 +567,9 @@ class TestLoanDashboardRegression:
     def test_payoff_zero_extra_payment_shows_standard_metrics(
         self, auth_client, seed_user, db, seed_periods,
     ):
-        """Zero extra payment should return standard schedule metrics
-        with zero months saved and zero interest saved.
+        """Zero extra payment returns the contract's own payoff, and saves nothing.
+
+        360 installments from July 1 2023: the last is June 2053's.
         """
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -532,10 +577,9 @@ class TestLoanDashboardRegression:
             data={"mode": "extra_payment", "extra_monthly": "0.00"},
         )
         assert resp.status_code == 200
-        html = resp.data.decode()
-        # With zero extra, months saved should be 0.
-        assert "0 months" in html.lower() or "0 mo" in html.lower() or \
-               "$0" in html
+        assert _payoff_chips(resp.text) == {
+            "New Payoff": "Jun 2053", "Months Saved": "0", "Interest Saved": "$0.00",
+        }
 
     def test_payoff_invalid_mode_does_not_crash(
         self, auth_client, seed_user, db, seed_periods,
@@ -579,12 +623,12 @@ class TestLoanDashboardRegression:
             Decimal("200000.00"), Decimal("0.06000"), 360,
             date(2024, 1, 1), 1,
         )
-        # User A tries to access User B's dashboard.
-        resp = auth_client.get(f"/accounts/{other_acct.id}/loan")
-        # Must not return 200 -- should redirect or return 404.
-        assert resp.status_code in (302, 404)
-        if resp.status_code == 200:
-            pytest.fail("IDOR: User A could view User B's loan dashboard")
+        theirs = auth_client.get(f"/accounts/{other_acct.id}/loan")
+        missing = auth_client.get("/accounts/999999/loan")
+
+        assert theirs.status_code == 404
+        assert missing.status_code == 404
+        assert without_csrf_tokens(theirs.text) == without_csrf_tokens(missing.text)
 
 
 class TestLoanDashboardWithPayments:
@@ -596,20 +640,20 @@ class TestLoanDashboardWithPayments:
     step balance:X-bi-6-4b), and pass it to the amortization engine.
     """
 
-    def test_dashboard_no_payments_backward_compat(
+    def test_dashboard_no_payments_shows_the_stated_balance(
         self, auth_client, seed_user, db, seed_periods,
     ):
-        """Dashboard with no transfers renders identically to pre-5.1 behavior.
-
-        This complements the Commit #0 regression tests by explicitly
-        verifying the payment integration code path produces the same
-        output when no payments exist.
-        """
+        """With no transfers the page owes what was stated, and nothing is paid."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
-        html = resp.data.decode()
-        assert "Balance owed" in html
+        owed = re.search(r"Balance owed[\s\S]*?(\$[\d,]+\.\d{2})", resp.text)
+        assert owed is not None, "the page shows no Balance owed"
+        assert owed.group(1) == "$250,000.00"
+        for label in ("Interest paid, YTD", "Principal paid, YTD"):
+            assert re.search(
+                label + r"</div>\s*<div[^>]*>\s*\$0\.00\s*</div>", resp.text,
+            ), label
 
     def test_dashboard_with_confirmed_payments(
         self, auth_client, seed_user, db, seed_periods,
@@ -676,10 +720,12 @@ class TestLoanDashboardWithPayments:
     def test_payoff_extra_payment_with_history(
         self, auth_client, seed_user, db, seed_periods,
     ):
-        """Payoff calculator extra payment mode works with payment history.
+        """The payoff result starts from what a settled payment left owed.
 
-        The calculator should not crash when a settled payment into the
-        loan account exists.
+        Walked by hand: the $1,580.00 pays February's interest of $1,354.17
+        and leaves $249,774.17.  March's installment pays the contract's
+        $1,611.77, and from April $200.00 more is on top: May 2047, not June
+        2053.
         """
         acct = _create_mortgage(seed_user, db.session)
         _create_transfer_to_loan(
@@ -693,8 +739,9 @@ class TestLoanDashboardWithPayments:
             data={"mode": "extra_payment", "extra_monthly": "200.00"},
         )
         assert resp.status_code == 200
-        html = resp.data.decode()
-        assert "saved" in html.lower() or "interest" in html.lower()
+        assert _payoff_chips(resp.text) == {
+            "New Payoff": "May 2047", "Months Saved": "73", "Interest Saved": "$83,959.06",
+        }
 
     def test_payoff_target_date_with_history(
         self, auth_client, seed_user, db, seed_periods,
@@ -726,6 +773,8 @@ class TestLoanDashboardWithPayments:
         The dashboard output should match the no-payments case.
         """
         acct = _create_mortgage(seed_user, db.session)
+        without = auth_client.get(f"/accounts/{acct.id}/loan")
+        assert without.status_code == 200
         _create_transfer_to_loan(
             seed_user, acct, seed_periods[1], Decimal("1580.00"),
             status_enum=StatusEnum.CANCELLED,
@@ -734,8 +783,7 @@ class TestLoanDashboardWithPayments:
 
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
-        html = resp.data.decode()
-        assert "Balance owed" in html
+        assert without_csrf_tokens(resp.text) == without_csrf_tokens(without.text)
 
 
 # ── Nav-Pills Consistency Tests ─────────────────────────────────────

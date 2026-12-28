@@ -160,16 +160,14 @@ class TestNonRecurringRows:
         # 100.00 * 26 / 12 = 216.666... -> 216.67
         assert view.expenses.subtotal.monthly == Decimal("216.67")
 
-    def test_non_repeating_row_logs_no_unknown_pattern_warning(
+    def test_non_repeating_row_logs_no_warning(
         self, seed_user, seed_periods_today, caplog,
     ):
-        """A rule-less definition emits no 'unknown pattern' warning.
+        """A rule-less definition is ordinary, so drawing it warns of nothing.
 
-        ``_next_occurrence`` returns on the rule-less branch before reaching
-        the reverse matcher, which logged that warning for any pattern it had no
-        branch for.  Until plan step R2e-3 a second guard was needed beside it
-        for the ``Once`` pattern, which the matcher also had no branch
-        for -- so a one-time definition logged it on EVERY render without one.
+        While a one-time definition had a pattern of its own, the matcher then
+        in use would have logged it as unknown on EVERY render, but for a guard
+        on the page.
         """
         once = _create_expense(seed_user, None, Decimal("999.00"), name="OneTime")
 
@@ -177,7 +175,7 @@ class TestNonRecurringRows:
             recurring_view.build_view(
                 [], [once], [], _ctx(seed_user),
             )
-        assert "Unknown recurrence pattern" not in caplog.text
+        assert not caplog.records
 
     def test_no_rule_row_present_but_blank(self, seed_user, seed_periods_today):
         """A template with no recurrence rule appears with a blank equivalent."""

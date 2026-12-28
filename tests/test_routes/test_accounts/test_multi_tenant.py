@@ -9,6 +9,7 @@ from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
+from tests._csrf_tokens import without_csrf_tokens
 
 from ._helpers import _login_as
 
@@ -108,6 +109,9 @@ class TestAccountTypeMultiTenantOwnership:
             follow_redirects=True,
         )
         assert ghost_response.status_code == 404
+        assert without_csrf_tokens(response.text) == without_csrf_tokens(
+            ghost_response.text,
+        )
 
         # The original row is unchanged.
         with app.app_context():
@@ -118,7 +122,7 @@ class TestAccountTypeMultiTenantOwnership:
     def test_owner_b_cannot_delete_owner_a_custom_type(
         self, app, db, seed_user, second_user,
     ):
-        """A cross-owner delete returns the same flash as a missing row.
+        """A cross-owner delete returns the same page as a missing row.
 
         The companion to the rename test: confirms the ownership
         guard fires on the delete path too.  Without the guard
@@ -141,8 +145,16 @@ class TestAccountTypeMultiTenantOwnership:
             f"/accounts/types/{type_id}/delete",
             follow_redirects=True,
         )
+        ghost_response = owner_b_client.post(
+            "/accounts/types/9999999/delete",
+            follow_redirects=True,
+        )
 
         assert response.status_code == 404
+        assert ghost_response.status_code == 404
+        assert without_csrf_tokens(response.text) == without_csrf_tokens(
+            ghost_response.text,
+        )
 
         with app.app_context():
             assert db.session.get(AccountType, type_id) is not None

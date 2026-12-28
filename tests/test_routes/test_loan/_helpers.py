@@ -246,13 +246,14 @@ def _parse_band_chart(html):
 
 # ── Section 5 Regression Baseline ──────────────────────────────────────
 
-# All five amortizing account types with realistic parameters.
+# All five amortizing account types with realistic parameters: the balance
+# tracking starts at, the annual rate and the term in months.
 _AMORTIZING_TYPES = [
-    (AcctTypeEnum.MORTGAGE, Decimal("250000.00"), Decimal("0.06500"), 360, 600),
-    (AcctTypeEnum.AUTO_LOAN, Decimal("25000.00"), Decimal("0.05000"), 60, 120),
-    (AcctTypeEnum.STUDENT_LOAN, Decimal("45000.00"), Decimal("0.04500"), 120, 300),
-    (AcctTypeEnum.PERSONAL_LOAN, Decimal("10000.00"), Decimal("0.08000"), 48, 120),
-    (AcctTypeEnum.HELOC, Decimal("50000.00"), Decimal("0.07250"), 180, 360),
+    (AcctTypeEnum.MORTGAGE, Decimal("250000.00"), Decimal("0.06500"), 360),
+    (AcctTypeEnum.AUTO_LOAN, Decimal("25000.00"), Decimal("0.05000"), 60),
+    (AcctTypeEnum.STUDENT_LOAN, Decimal("45000.00"), Decimal("0.04500"), 120),
+    (AcctTypeEnum.PERSONAL_LOAN, Decimal("10000.00"), Decimal("0.08000"), 48),
+    (AcctTypeEnum.HELOC, Decimal("50000.00"), Decimal("0.07250"), 180),
 ]
 
 

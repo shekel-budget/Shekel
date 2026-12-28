@@ -39,7 +39,7 @@ Counted on the copy. The ratio is what the design has to answer:
 | 5 | The figure on a closed card | fix | medium |
 | 6 | "Mark Paid" on an envelope | fix | high |
 | 7 | The open card's purchases | fix | medium |
-| 8 | The add-purchase form | keep | - |
+| 8 | The add-purchase form | fix | high |
 
 ## Surface 1: What is coming
 
@@ -87,10 +87,12 @@ Counted on the copy. The ratio is what the design has to answer:
   alone. With no purchase recorded it books the whole plan as spent
   (`transaction_service/_settle.py`, `settle_transaction`), and the envelope then takes none.
   Neither is said, and the companion cannot undo either: only the owner may change a paid row.
-- **Evidence:** of the ten envelopes the companion closed since June, four had money left, and two
-  of those, closed in one minute, had most of it.
-- **Verdict:** fix the words. What the button does is unchanged here: step#6534 builds Finish and
-  its undo.
+- **Evidence:** the companion says they press it by accident while adding a purchase, and that the
+  owner then has to undo it. It sits right under the add form. Of the ten envelopes the companion
+  closed since June, the owner reopened three the same day.
+- **Verdict:** fix. It stands apart from the add form, at the foot of the card, asks first and says
+  where the money left goes, and the companion can undo it (ruling#7345). What closing does to the
+  money is unchanged here. The owner's own "Mark Paid" stays as it is.
 
 ## Surface 7: The open card's purchases
 
@@ -98,12 +100,19 @@ Counted on the copy. The ratio is what the design has to answer:
 - **Actually shows:** the lines run into the card's edge, with no padding. Under each purchase the
   bank has, the same two-line sentence says who can delete it (ruling#808), so nine purchases say it
   nine times. A paid card opens onto an empty grey bar, where its button was.
-- **Verdict:** fix the padding, and draw no bar with nothing in it. Saying the sentence once is put
-  to the owner, whose pick it was.
+- **Verdict:** fix the padding, draw no bar with nothing in it, and say the sentence once for each
+  envelope, with a lock on each purchase it is about (ruling#7345).
 
 ## Surface 8: The add-purchase form
 
 - **Should show:** the shortest way to record a purchase.
-- **Actually shows:** the form the owner has, below the purchases. It is what the companion comes
-  for, and it works.
-- **Verdict:** keep. Nothing they do today changes or gets harder.
+- **Actually shows:** the form the owner has, below every purchase already there, so it moves
+  further down as an envelope is used. The amount box is small, the card is a small checkbox marked
+  "CC", and the button that saves is a small "+". Charge or refund, the date and every account the
+  owner pays from take as much room as the amount.
+- **Evidence:** all 75 purchases the companion has added were charges, and 73 carried the day they
+  were added. The other two were dated five days back. They pay from checking or the credit card.
+- **Verdict:** fix. The form comes first in an open envelope: a large amount, the store, one large
+  button each for checking and the card, and a wide "Add purchase". A refund and another day stay,
+  behind one small link. The owner's phone page gets the same form, with their other accounts behind
+  the link (ruling#7345).

@@ -291,6 +291,10 @@ BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
 #: says was sent, followed by the transfer's id (step#7183).
 SENT_AMOUNT_PREFIX = "transfer_sent_amount-"
 
+#: The form field that answers :attr:`OutstandingTransaction.opening_question`, followed by
+#: the transfer's id (step#7251).
+OPENING_ANSWER_PREFIX = "transfer_opening_answer-"
+
 
 @dataclass(frozen=True)
 class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
@@ -438,6 +442,15 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             :data:`SENT_AMOUNT_PREFIX` followed by :attr:`tick_id`.
         """
         return f"{SENT_AMOUNT_PREFIX}{self.tick_id}"
+
+    @property
+    def opening_answer_field(self) -> str:
+        """Return the form field name of this offer's :attr:`opening_question`.
+
+        Returns:
+            :data:`OPENING_ANSWER_PREFIX` followed by :attr:`tick_id`.
+        """
+        return f"{OPENING_ANSWER_PREFIX}{self.tick_id}"
 
     @property
     def control_id(self) -> str:

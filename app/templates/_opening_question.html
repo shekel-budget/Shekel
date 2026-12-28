@@ -31,6 +31,29 @@ Already {{ 'in' if question.arriving else 'out of' }} the {{ figure }} {{ opened
 Not {{ 'in' if question.arriving else 'yet out of' }} the {{ figure }} {{ opened }} {{ on_day }}.
 {% endif %}
 {% endmacro %}
+{# The question where a bank's day marks the transfer Paid, or moves the other side's day: the
+   list "Has your bank taken these yet?" and a bank line on the Reconcile page.  Each asks as
+   its row is ticked or its account picked, and only of one nobody has answered.
+
+   Expected:
+     field   -- the name the answer posts under.
+     control -- the prefix of its ids.
+     chosen  -- the answer drawn chosen, or none.
+     holds_the_save -- whether the browser holds the form's save until this is answered.
+                A bank line's is not held: its form is every line's.
+     tick_id -- the tick it waits for, which ``static/js/balance_question.js`` watches, or
+                none where it is drawn for a ticked row alone.
+     space   -- the margins it stands in. #}
+{% macro opening_of_a_line(question, field, control, chosen=none, holds_the_save=false, tick_id=none, space="") %}
+<fieldset class="rec-row-asks{% if space %} {{ space }}{% endif %}"
+          {%- if tick_id is not none %} data-asks-of-tick="{{ tick_id }}" hidden disabled{% endif %}>
+  <legend class="form-label mb-1">{{ opening_legend(question) }}</legend>
+  {{ balance_answers(
+       question, field, control, chosen, arriving=question.arriving,
+       holds_the_save=holds_the_save,
+     ) }}
+</fieldset>
+{% endmacro %}
 {# One account's question in a transfer's popup: open while it waits for an answer
    (ruling#7409), else what counts, with a Change button that opens it on that answer
    (ruling#7411, ``static/js/opening_question.js``).

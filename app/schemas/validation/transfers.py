@@ -248,6 +248,21 @@ class MatchedPaymentAnswerSchema(BaseSchema):
         return data["transfer_id"], answer
 
 
+class MatchedOpeningAnswerSchema(BaseSchema):
+    """Validates what a MATCH says of what a transfer's other account was opened with (step#7251).
+
+    Loads the pair ``(transfer id, BalanceAnswer)``.
+    """
+
+    transfer_id = RowId(required=True)
+    opening_answer = BalanceAnswerField(required=True)
+
+    @post_load
+    def pair(self, data, **_kwargs):
+        """Return the transfer with its answer."""
+        return data["transfer_id"], data["opening_answer"]
+
+
 class TransferUpdateSchema(BaseSchema):
     """Validates PATCH data for updating a transfer (inline edit).
 

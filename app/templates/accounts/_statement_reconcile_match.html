@@ -1,5 +1,6 @@
 {% from "_money_macros.html" import money %}
 {% from "_balance_question.html" import balance_answers %}
+{% from "_opening_question.html" import opening_of_a_line %}
 
 {% macro payment_question(opened, ask, option_id=none) %}
 {#- WHETHER THE CARD'S BALANCE ALREADY HAD THIS PAYMENT (ruling#6760), the same Yes or No
@@ -83,6 +84,10 @@
   <span class="rec-row-figure font-mono">{{ money(row.cash_amount) }}</span>
   {% for ask in opened.asks if ask.row.transfer_id == row.transfer_id %}
   {{ payment_question(opened, ask) }}
+  {% endfor %}
+  {% for ask in opened.openings_asked if ask.row.transfer_id == row.transfer_id %}
+  {% set names = opened.line.line_id ~ '-' ~ row.transfer_id %}
+  {{ opening_of_a_line(ask.question, 'opening_answer-' ~ names, 'opening-answer-' ~ names, ask.chosen) }}
   {% endfor %}
 </div>
 {%- endmacro %}

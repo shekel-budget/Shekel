@@ -28,7 +28,11 @@ from app.schemas.validation._helpers import (
     RowId,
     _normalize_empty_inputs,
 )
-from app.schemas.validation.transfers import MatchedPaymentAnswerSchema
+from app.schemas.validation.transfers import (
+    BalanceAnswerField,
+    MatchedOpeningAnswerSchema,
+    MatchedPaymentAnswerSchema,
+)
 from app.services.statement_import import supported_sources
 from app.services.statement_match import (
     NEW_ENVELOPE,
@@ -465,6 +469,12 @@ class StatementMatchSchema(BaseSchema):
         fields.Nested(MatchedPaymentAnswerSchema),
         required=False, load_default=list,
     )
+    #: What was said of the balance each transfer's other account was opened with
+    #: (step#7251).
+    openings = fields.List(
+        fields.Nested(MatchedOpeningAnswerSchema),
+        required=False, load_default=list,
+    )
     #: What this match's CONSENT control submitted: the DIFFERENCE it states
     #: it was REVIEWED against, and the member it lands on, as ONE value
     #: (plan steps ``bank_import:X-f6d-4`` and ``X-gp``; rulings **R-FN** and
@@ -775,6 +785,9 @@ class StatementTransferSchema(BaseSchema):
     #: Which month a payment into a loan pays, or absent where none was
     #: asked: the door says whether the account needed one.
     loan_month = LoanMonthField(required=False)
+    #: Whether what the other account was opened with already had the money, or
+    #: absent where none was asked (step#7251), as the month above is.
+    opening_answer = BalanceAnswerField(required=False)
 
 
 class StatementSkipSchema(BaseSchema):

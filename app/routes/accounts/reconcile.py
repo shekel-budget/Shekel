@@ -61,16 +61,17 @@ from app.models.account import Account
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._check_message import ticked_message
+from app.routes.accounts._form_answers import answers_under
 from app.schemas.validation.transactions import MarkDoneSchema
 from app.services import (
     cash_ledger,
     liability_sign,
     reconcile_service,
-    transfer_service,
 )
 from app.services.account_projection import is_revolving, typed_balance_sets_it
 from app.services.account_resolver import holds_anchored_cash
 from app.services.balance_at import BalanceContext
+from app.services.transfer_service import BalanceAnswer
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import parse_row_id, parse_row_ids
 from app.utils.error_fragments import flatten_schema_errors
@@ -214,7 +215,7 @@ def submitted_ticks(form: MultiDict) -> "reconcile_service.Ticks":
 
 def submitted_balance_answers(
     form,
-) -> "dict[int, transfer_service.BalanceAnswer]":
+) -> dict[int, BalanceAnswer]:
     """Return ``{transfer id: answer}`` for the answers the panel posted.
 
     Whether the balance typed for a card already includes a payment: on the paying
@@ -237,19 +238,15 @@ def submitted_balance_answers(
     Raises:
         ValidationError: The box of that amount holds none (:func:`_submitted_amounts`).
     """
-    prefix = reconcile_service.BALANCE_ANSWER_PREFIX
     sent = _submitted_amounts(form, reconcile_service.SENT_AMOUNT_PREFIX)
-    answers = {}
-    for field, raw in form.items(multi=True):
-        if not field.startswith(prefix):
-            continue
-        transfer_id = parse_row_id(field[len(prefix):])
-        answer = transfer_service.BalanceAnswer.read(raw)
-        if transfer_id is not None and answer is not None:
-            answers[transfer_id] = replace(
-                answer, amount=sent.get(transfer_id) if answer.already_in else None,
-            )
-    return answers
+    return {
+        transfer_id: replace(
+            answer, amount=sent.get(transfer_id) if answer.already_in else None,
+        )
+        for transfer_id, answer in answers_under(
+            form, reconcile_service.BALANCE_ANSWER_PREFIX, BalanceAnswer.read,
+        ).items()
+    }
 
 
 #: What the panel says after it is drawn again from CURRENT state, so the
@@ -762,6 +759,10 @@ def record_reconciliation(account_id):
         recorded = reconcile_service.record_reconciliation(
             statement, ticks,
             balance_answers=submitted_balance_answers(request.form),
+            # Whether what each transfer's other account was opened with had it (step#7251).
+            opening_answers=answers_under(
+                request.form, reconcile_service.OPENING_ANSWER_PREFIX, BalanceAnswer.read,
+            ),
         )
         db.session.commit()
     except (ValidationError, StaleDataError) as refused:

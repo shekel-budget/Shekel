@@ -327,6 +327,18 @@ class TestWhatPaidDoesWithIt:
         assert asked.asks(3) == {"The Savings": None}
         asked.refuses(OpeningUnanswered, asked.pay, 3)
 
+    def test_set_back_to_planned_beside_the_yes_it_was_drawn_with(self, asked):
+        """The Yes says nothing new, so what he presses is what happens."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, (savings, True))
+
+        asked.save(
+            3, (savings, True), status_id=ref_cache.status_id(StatusEnum.PROJECTED),
+        )
+
+        assert is_projected(asked.transfer)
+
 
 class TestAnsweredBeforePaid:
     """$200.00 planned for the day savings opened, saved from its popup and not marked Paid."""

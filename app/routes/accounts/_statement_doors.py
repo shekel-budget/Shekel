@@ -482,6 +482,7 @@ def submitted_match(submitted) -> MatchSubmission:
         # says and what the door refuses where a difference would be written.
         consent=submitted["consent"],
         answers=dict(submitted["answers"]),
+        openings=dict(submitted["openings"]),
     )
 
 
@@ -620,6 +621,7 @@ def _transfer_creations(items: "list[dict]") -> "tuple[TransferCreation, ...]":
             other_account_id=item["other_account_id"],
             separate_from=frozenset(item.get("separate_from", ())),
             loan_month=item.get("loan_month"),
+            opening_answer=item.get("opening_answer"),
         )
         for item in items
     )

@@ -405,20 +405,24 @@ class TestWhatShowsAfterwards:
         assert words.count("(a guess)") == 1
 
     @pytest.mark.parametrize("already", [True, False])
-    def test_undone_with_the_question_open(self, into, already):
+    @pytest.mark.parametrize("account, field", [
+        ("into", "opening_answer_to"), ("out_of", "opening_answer_from"),
+    ])
+    def test_undone_with_the_question_open(self, request, account, field, already):
         """Change, an answer, then Undo: the payment goes, and what was said over it with it.
 
         Every button posts the open question.  Heard, a Yes would mark it Paid again.
         """
-        into.pays(_said(into.savings, True))
+        popup = request.getfixturevalue(account)
+        popup.pays(_said(popup.savings, True))
 
-        response = into.press(
-            "Undo payment", opening_answer_to=_said(into.savings, already).posted,
+        response = popup.press(
+            "Undo payment", **{field: _said(popup.savings, already).posted},
         )
 
         assert response.status_code == 200
-        assert is_projected(into.row)
-        assert into.row.after_balance_id is None
+        assert is_projected(popup.row)
+        assert (popup.row.after_balance_id, popup.row.paying_after_balance_id) == (None, None)
 
     def test_a_yes_shows_beside_the_line_its_bank_posted_later(self, into):
         """Savings' own line of Jan 17: it was in the $1,000.00 all the same, and he may say no."""

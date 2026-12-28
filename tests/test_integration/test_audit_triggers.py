@@ -30,8 +30,7 @@ def _get_audit_rows(table_name=None, operation=None):
         query += " AND operation = :operation"
         params["operation"] = operation
     query += " ORDER BY id"
-    result = db.session.execute(db.text(query), params)
-    return [dict(row._mapping) for row in result]
+    return [dict(row) for row in db.session.execute(db.text(query), params).mappings()]
 
 
 def _create_transaction(seed_user, seed_periods):

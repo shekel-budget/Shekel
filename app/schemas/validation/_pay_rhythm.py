@@ -643,7 +643,7 @@ class RhythmFormMixin:
     payday_control: str
 
     @pre_load
-    def clear_blank_rhythm_inputs(self, data, **kwargs):
+    def clear_blank_rhythm_inputs(self, data, **_kwargs):
         """Map each blank nullable input to an explicit ``None``.
 
         An HTML form submits every control it renders, so the arms the owner
@@ -661,7 +661,7 @@ class RhythmFormMixin:
 
         Args:
             data: The incoming payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
 
         Returns:
             The payload with blank nullable inputs set to ``None``.
@@ -669,7 +669,7 @@ class RhythmFormMixin:
         return _clear_nullable_empties(self, data)
 
     @validates_schema
-    def validate_rhythm(self, data, **kwargs):
+    def validate_rhythm(self, data, **_kwargs):
         """Refuse a rhythm no calendar can derive (**R-PC54**).
 
         On the three pay-period doors this buys field attribution.
@@ -681,12 +681,12 @@ class RhythmFormMixin:
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
         """
         validate_derivable_rhythm(data, self.payday_control)
 
     @post_load
-    def build_rhythm(self, data, **kwargs):
+    def build_rhythm(self, data, **_kwargs):
         """Replace the rhythm's wire keys with the value they state.
 
         The payload's ``rhythm`` is a :class:`~app.services.pay_rhythm.Rhythm`
@@ -702,7 +702,7 @@ class RhythmFormMixin:
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
 
         Returns:
             The payload, with ``rhythm`` in place of the wire keys.

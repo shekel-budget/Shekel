@@ -33,9 +33,7 @@ _LIST = REPO_ROOT / "tools/pylint/tests/not_yet_clean.txt"
 _SETTINGS = [
     ("disable", "too-few-public-methods, missing-type-doc, redundant-returns-doc"),
     ("enable", "useless-suppression"),
-    ("good-names", "id,db,bp,app,fs,e,f,i,j,k,n,v,_initialized,"
-                   "do_GET,do_POST,do_CONNECT"),
-    ("ignored-argument-names", "_.*|^ignored_|^unused_|^kwargs$"),
+    ("good-names", "do_GET,do_POST,do_CONNECT"),
     ("init-hook", (
         "'import sys, os; sys.path.insert(0, os.path.abspath(\"tools/pylint\")); "
         "sys.path.insert(0, os.path.abspath(\".\")); "
@@ -134,7 +132,7 @@ def test_the_configuration_silences_no_more_than_it_does_today():
     ("max-line-length=99", "max-line-length=300"),
     ("[DESIGN]", "[DESIGN]\nmax-args=9"),
     ("[MAIN]", "[MAIN]\ndisable=too-many-instance-attributes"),
-    ("|^kwargs$", "|^kwargs$|^data$"),
+    ("=do_GET,do_POST,do_CONNECT", "=do_GET,do_POST,do_CONNECT,db"),
     ("    redundant-returns-doc", "    redundant-returns-doc,\n    unused-import"),
 ], ids=[
     "a limit raised", "a limit set", "a second disable", "a name excused", "a rule turned off",

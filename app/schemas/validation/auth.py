@@ -165,7 +165,7 @@ class _AuthFormSchema(BaseSchema):
     """
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Strip whitespace and lowercase the email before field validation."""
         return _normalize_auth_form(data)
 
@@ -292,12 +292,12 @@ class RegisterSchema(DefaultedRhythmFields, _AuthFormSchema):
     # against ``_normalize_empty_inputs`` now lives on the mixin's hook.
 
     @validates_schema
-    def validate_password_bytes(self, data, **kwargs):
+    def validate_password_bytes(self, data, **_kwargs):
         """Reject passwords longer than bcrypt's 72-byte UTF-8 limit."""
         _verify_password_bytes(data.get("password"))
 
     @validates_schema
-    def validate_confirm_matches(self, data, **kwargs):
+    def validate_confirm_matches(self, data, **_kwargs):
         """Require ``confirm_password`` to equal ``password``."""
         if data.get("password") != data.get("confirm_password"):
             raise ValidationError(
@@ -343,12 +343,12 @@ class ChangePasswordSchema(BaseSchema):
     confirm_password = fields.String(required=True)
 
     @validates_schema
-    def validate_new_password_bytes(self, data, **kwargs):
+    def validate_new_password_bytes(self, data, **_kwargs):
         """Reject new passwords longer than bcrypt's 72-byte UTF-8 limit."""
         _verify_password_bytes(data.get("new_password"), field_name="new_password")
 
     @validates_schema
-    def validate_confirm_matches(self, data, **kwargs):
+    def validate_confirm_matches(self, data, **_kwargs):
         """Require ``confirm_password`` to equal ``new_password``."""
         if data.get("new_password") != data.get("confirm_password"):
             raise ValidationError(
@@ -397,7 +397,7 @@ class MfaVerifySchema(BaseSchema):
     trust_device = fields.Boolean(load_default=False)
 
     @pre_load
-    def strip_codes(self, data, **kwargs):
+    def strip_codes(self, data, **_kwargs):
         """Strip whitespace from totp_code and backup_code before validation.
 
         The schema's max-length checks would otherwise reject a code
@@ -426,7 +426,7 @@ class MfaConfirmSchema(BaseSchema):
     )
 
     @pre_load
-    def strip_codes(self, data, **kwargs):
+    def strip_codes(self, data, **_kwargs):
         """Strip whitespace from totp_code before length validation."""
         return _strip_code_field(dict(data), "totp_code")
 
@@ -458,7 +458,7 @@ class ReauthSchema(BaseSchema):
     )
 
     @pre_load
-    def strip_codes(self, data, **kwargs):
+    def strip_codes(self, data, **_kwargs):
         """Strip whitespace from totp_code before length validation."""
         return _strip_code_field(dict(data), "totp_code")
 
@@ -485,7 +485,7 @@ class CompanionCreateSchema(BaseSchema):
     """
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Strip whitespace and lowercase the email before field validation."""
         return _normalize_auth_form(data)
 
@@ -501,7 +501,7 @@ class CompanionCreateSchema(BaseSchema):
     password_confirm = fields.String(required=True)
 
     @validates_schema
-    def validate_password_bytes(self, data, **kwargs):
+    def validate_password_bytes(self, data, **_kwargs):
         """Reject passwords longer than bcrypt's 72-byte UTF-8 limit."""
         password = data.get("password") or ""
         if len(password.encode("utf-8")) > _AUTH_PASSWORD_MAX_BYTES:
@@ -512,7 +512,7 @@ class CompanionCreateSchema(BaseSchema):
             )
 
     @validates_schema
-    def validate_password_match(self, data, **kwargs):
+    def validate_password_match(self, data, **_kwargs):
         """Require password_confirm to equal password."""
         if data.get("password") != data.get("password_confirm"):
             raise ValidationError(
@@ -531,7 +531,7 @@ class CompanionEditSchema(BaseSchema):
     """
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Strip whitespace and lowercase the email before field validation."""
         return _normalize_auth_form(data)
 
@@ -544,7 +544,7 @@ class CompanionEditSchema(BaseSchema):
     password_confirm = fields.String(load_default="")
 
     @validates_schema
-    def validate_password_change(self, data, **kwargs):
+    def validate_password_change(self, data, **_kwargs):
         """Validate the password fields only when a new password is given.
 
         Blank password fields mean "no change" and pass silently.  Any

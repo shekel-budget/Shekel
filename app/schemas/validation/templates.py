@@ -65,7 +65,7 @@ class TemplateCreateSchema(
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None.
 
         HTML forms always submit every <input> element, even hidden ones,
@@ -94,7 +94,7 @@ class TemplateCreateSchema(
     # due day (ruling R-R96: a rule's own day is the day its rows are due).
 
     @validates_schema
-    def validate_a_cadence_is_chosen(self, data, **kwargs):
+    def validate_a_cadence_is_chosen(self, data, **_kwargs):
         """Refuse a transaction template stated with no cadence (**R-BAL23**).
 
         On a CREATE the unit is required outright: absent and empty are the
@@ -111,7 +111,7 @@ class TemplateCreateSchema(
             raise ValidationError(A_CADENCE_IS_REQUIRED, "recurrence_unit")
 
     @validates_schema
-    def validate_no_card_due_dates(self, data, **kwargs):
+    def validate_no_card_due_dates(self, data, **_kwargs):
         """Refuse an expense or income definition on a card's due dates.
 
         A due date is a day a card's terms decide, and this definition pays no
@@ -157,7 +157,7 @@ class TemplateUpdateSchema(NextDueFieldsMixin, TemplateCreateSchema):
     leftover_start_period_id = RowId()
 
     @validates_schema
-    def validate_a_cadence_is_chosen(self, data, **kwargs):
+    def validate_a_cadence_is_chosen(self, data, **_kwargs):
         """Refuse CLEARING the cadence; an omitted unit leaves it alone.
 
         The update half of :meth:`TemplateCreateSchema.validate_a_cadence_is_chosen`.

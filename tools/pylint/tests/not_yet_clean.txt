@@ -1,4 +1,3 @@
-app/db_transaction.py
 app/models/deleted_occurrence.py
 app/models/mixins.py
 app/models/recurrence_rule.py

@@ -307,7 +307,7 @@ class PayHistorySchema(BaseSchema):
     history_opens_on = history_opens_on_field(load_default=None)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Map the cleared date input's ``""`` to an explicit ``None``."""
         return _normalize_empty_inputs(self, data)
 

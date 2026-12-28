@@ -551,7 +551,7 @@ class RecurrenceCadenceFieldsMixin:
     )
 
     @validates_schema
-    def validate_cadence_is_storable(self, data, **kwargs):
+    def validate_cadence_is_storable(self, data, **_kwargs):
         """Reject a submitted cadence the closed pattern set cannot store.
 
         See :func:`validate_authorable_cadence` for the reasoning: the
@@ -565,7 +565,7 @@ class RecurrenceCadenceFieldsMixin:
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
 
         Raises:
             ValidationError: The triple has no closed-set pattern to be stored
@@ -574,7 +574,7 @@ class RecurrenceCadenceFieldsMixin:
         validate_authorable_cadence(data)
 
     @validates_schema
-    def validate_ceiling_fits_the_unit(self, data, **kwargs):
+    def validate_ceiling_fits_the_unit(self, data, **_kwargs):
         """Reject a per-month ceiling on any repeat but one by paycheck.
 
         **The submission's half of the ``(unit, max_per_month)`` pair** that
@@ -593,7 +593,7 @@ class RecurrenceCadenceFieldsMixin:
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
 
         Raises:
             ValidationError: The pair contradicts itself.
@@ -730,7 +730,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
     date_box_is_next_due: bool = False
 
     @validates_schema
-    def validate_repeats_on_fits_the_start(self, data, **kwargs):
+    def validate_repeats_on_fits_the_start(self, data, **_kwargs):
         """Reject a "repeating on" choice the submitted first occurrence does not allow.
 
         **The submission's half of the pair** that
@@ -764,7 +764,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
 
         Raises:
             ValidationError: The pair contradicts itself.
@@ -777,7 +777,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
         _require_offerable_reading(unit, starts_on, reading)
 
     @validates_schema
-    def validate_recurrence_states_a_start(self, data, **kwargs):
+    def validate_recurrence_states_a_start(self, data, **_kwargs):
         """Reject a chosen cadence with no first occurrence beside it.
 
         ``budget.recurrence_stretches.starts_on`` is ``NOT NULL`` from plan step
@@ -818,7 +818,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
 
         Raises:
             ValidationError: A cadence was chosen and no ``starts_on`` given.
@@ -832,7 +832,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
         raise ValidationError(RECURRENCE_NEEDS_A_START)
 
     @post_load
-    def build_recurrence_submission(self, data, **kwargs):
+    def build_recurrence_submission(self, data, **_kwargs):
         """Replace every recurrence control with the ONE submission they state.
 
         Two steps, in the one order they can run in.  The closing bound's
@@ -860,7 +860,7 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's hook contract.
+            **_kwargs: Marshmallow's hook contract.
 
         Returns:
             The payload, its recurrence controls replaced by the one

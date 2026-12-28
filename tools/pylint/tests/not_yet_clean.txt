@@ -1,8 +1,5 @@
 app/models/deleted_occurrence.py
-app/models/mixins.py
 app/models/recurrence_rule.py
-app/models/statement_import.py
-app/models/transaction.py
 app/models/transaction_template.py
 app/models/transfer.py
 app/models/transfer_template.py

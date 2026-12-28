@@ -115,7 +115,7 @@ class TestLoanBalanceTrueUp:
 
         The page shows the seam's balance, the fold of the loan's walk
         (``ctx.current_owed``), and the walk resets the running balance at
-        each anchor in :func:`~app.utils.dates.anchor_chronology_key` order,
+        each anchor in :attr:`~app.services.loan_loaders.LoanAnchorFact.chronology_key` order,
         so the last anchor it meets decides the balance.  This verifies the
         walk reads the freshly-written event.  *The loan resolver picked the
         latest anchor and replayed from it until plan step recurrence:R16-e

@@ -20,6 +20,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from itertools import permutations
+from operator import attrgetter
 
 from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
@@ -27,7 +28,6 @@ from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.services import loan_ledger, loan_loaders
-from app.utils.dates import anchor_chronology_key
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
     create_loan_account,
@@ -55,7 +55,7 @@ class TestLoadLoanAnchorFacts:
         params' origination date and original principal, dated with the
         earliest possible UTC instant so any same-day true-up outranks it
         in the ``(anchor_date, created_at, event_id)`` chronology
-        (:func:`app.utils.dates.anchor_chronology_key`).
+        (:attr:`~app.services.loan_loaders.LoanAnchorFact.chronology_key`).
         """
         with app.app_context():
             loan = create_loan_account(
@@ -184,7 +184,7 @@ class TestLoadLoanAnchorFacts:
         LATEST-created is the last reset and governs.  A later-committed
         $180,000 correction on 2025-05-01 supersedes the earlier
         $185,000/2025-05-01 assertion: it is the greatest by
-        :func:`app.utils.dates.anchor_chronology_key`, the order the walk
+        :attr:`~app.services.loan_loaders.LoanAnchorFact.chronology_key`, the order the walk
         resets in (``loan_resolver.select_latest_anchor`` took that ``max()``
         until task#4165).
 
@@ -218,7 +218,7 @@ class TestLoadLoanAnchorFacts:
             assertions = [fact for fact in facts if not fact.is_opening]
             assert len(assertions) == 2
             assert all(fact.is_tracking_start for fact in assertions)
-            latest = max(facts, key=anchor_chronology_key)
+            latest = max(facts, key=attrgetter("chronology_key"))
             assert latest.is_tracking_start is True
             assert latest.anchor_balance == Decimal("180000.00")
             assert latest.anchor_date == date(2025, 5, 1)
@@ -227,7 +227,7 @@ class TestLoadLoanAnchorFacts:
         """A true-up dated ON the origination date is the latest anchor.
 
         The governing anchor is the greatest by
-        :func:`app.utils.dates.anchor_chronology_key`, the order the walk
+        :attr:`~app.services.loan_loaders.LoanAnchorFact.chronology_key`, the order the walk
         resets in (the resolver's replay anchor until plan step
         recurrence:R16-e, read by ``loan_resolver.select_latest_anchor`` until
         task#4165).  The synthesized opening carries the earliest
@@ -250,7 +250,7 @@ class TestLoadLoanAnchorFacts:
             db.session.commit()
 
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
-            latest = max(facts, key=anchor_chronology_key)
+            latest = max(facts, key=attrgetter("chronology_key"))
             assert latest.is_opening is False
             assert latest.anchor_balance == Decimal("240000.00")
 
@@ -311,7 +311,7 @@ class TestTheOneAnchorChronology:
     def test_the_last_fact_the_loader_returns_is_the_greatest_by_the_key(self, app, seed_user):
         """The loader's LAST fact and the key's ``max()`` are the same row.
 
-        Both read :func:`app.utils.dates.anchor_chronology_key`, so this is one
+        Both read :attr:`~app.services.loan_loaders.LoanAnchorFact.chronology_key`, so this is one
         rule seen from two ends: the loader sorts ascending by it, and the
         governing anchor is its ``max()``.  Pinned because the walk depends on
         the identity -- it resets the running balance at each anchor in the
@@ -342,7 +342,7 @@ class TestTheOneAnchorChronology:
 
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
             assert len(facts) == 3
-            assert max(facts, key=anchor_chronology_key) is facts[-1]
+            assert max(facts, key=attrgetter("chronology_key")) is facts[-1]
             # ...and it is the 2025-08-01 row, not the later-INSERTED 04-01 one.
             assert facts[-1].anchor_date == date(2025, 8, 1)
             assert facts[-1].anchor_balance == Decimal("175000.00")
@@ -425,12 +425,12 @@ class TestTheOneAnchorChronology:
             # Under the total key the later INSERT governs -- the same "last
             # one recorded is that day's closing balance" rule this table's
             # write door (``loan_anchor_service._governing_loan_anchor``) applies.
-            governing = max(facts, key=anchor_chronology_key)
+            governing = max(facts, key=attrgetter("chronology_key"))
             assert governing is tied[1]
             assert governing.anchor_balance == Decimal("140000.00")
             # ...and order no longer decides it.
             assert max(
-                list(reversed(facts)), key=anchor_chronology_key,
+                list(reversed(facts)), key=attrgetter("chronology_key"),
             ) is governing
 
             # The walk resets on the anchors in stream order, so its LAST
@@ -455,7 +455,7 @@ class TestTheOneAnchorChronology:
                 loan.id, seed_user["scenario"].id, tie_day,
             ) == Decimal("140000.00")
             assert max(
-                facts, key=anchor_chronology_key,
+                facts, key=attrgetter("chronology_key"),
             ).anchor_balance == posted_loan_balance_at(
                 loan.id, seed_user["scenario"].id, tie_day,
             )
@@ -519,7 +519,7 @@ class TestTheOneAnchorChronology:
 class TestTheChronologyKeyItself:
     """The key as a pure function, over every permutation -- no database.
 
-    :func:`app.utils.dates.anchor_chronology_key` is the ONE definition the
+    :attr:`~app.services.loan_loaders.LoanAnchorFact.chronology_key` is the ONE definition the
     loader sorts by and the walk resets in (the resolver read it too until
     task#4165), so the property that matters is a property of the KEY: it totally orders a loan's
     assertions, and every one of its three terms is load-bearing.  Testing that through the
@@ -559,12 +559,12 @@ class TestTheChronologyKeyItself:
         ]
         expected = [11, 12, 13, 14]
         for order in permutations(facts):
-            ordered = sorted(order, key=anchor_chronology_key)
+            ordered = sorted(order, key=attrgetter("chronology_key"))
             assert [fact.event_id for fact in ordered] == expected
             # The other end of the same rule: its max IS that last row, from
             # any input order.  This is the identity the walk relies on.
             assert max(
-                order, key=anchor_chronology_key,
+                order, key=attrgetter("chronology_key"),
             ).event_id == expected[-1]
 
     def test_each_term_decides_when_the_ones_before_it_are_equal(self):
@@ -573,18 +573,21 @@ class TestTheChronologyKeyItself:
         late = datetime(2026, 6, 1, tzinfo=timezone.utc)
         # anchor_date leads: a LATER business day wins despite an earlier
         # recording instant and a lower id.
-        assert anchor_chronology_key(
-            self._fact(date(2025, 9, 1), early, 1),
-        ) > anchor_chronology_key(self._fact(date(2025, 3, 1), late, 99))
+        assert (
+            self._fact(date(2025, 9, 1), early, 1).chronology_key
+            > self._fact(date(2025, 3, 1), late, 99).chronology_key
+        )
         # created_at breaks an equal date.
-        assert anchor_chronology_key(
-            self._fact(date(2025, 5, 1), late, 1),
-        ) > anchor_chronology_key(self._fact(date(2025, 5, 1), early, 99))
+        assert (
+            self._fact(date(2025, 5, 1), late, 1).chronology_key
+            > self._fact(date(2025, 5, 1), early, 99).chronology_key
+        )
         # event_id breaks an equal date AND instant -- the term X-an-b added,
         # and the only thing separating two rows written in one transaction.
-        assert anchor_chronology_key(
-            self._fact(date(2025, 5, 1), late, 99),
-        ) > anchor_chronology_key(self._fact(date(2025, 5, 1), late, 98))
+        assert (
+            self._fact(date(2025, 5, 1), late, 99).chronology_key
+            > self._fact(date(2025, 5, 1), late, 98).chronology_key
+        )
 
     def test_the_synthesized_origination_sorts_below_a_same_day_assertion(self, app, seed_user):
         """The sentinels do their job: origination first, on its own date.
@@ -608,9 +611,7 @@ class TestTheChronologyKeyItself:
 
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
             assert [fact.is_opening for fact in facts] == [True, False]
-            assert anchor_chronology_key(facts[0]) < anchor_chronology_key(
-                facts[1],
-            )
+            assert facts[0].chronology_key < facts[1].chronology_key
 
 
 class TestLoadLoanAccountIdsForUser:

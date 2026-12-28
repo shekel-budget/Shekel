@@ -308,8 +308,12 @@ def _named_by(
             continue
         key = answer_key(row)
         moving = None if dates is None else dates.moves(row)
-        if dates is not None and dates.is_on_its_own_day(row):
-            if dates.names(row) or schedule.is_left_over(row, effective_from):
+        if dates is not None and dates.is_on_its_own_day(
+            row.place_in_line, row.occurs_on,
+        ):
+            if dates.names(row.place_in_line, row.occurs_on) or schedule.is_left_over(
+                row, effective_from,
+            ):
                 kept[row.id] = _kept_on_its_day(row)
         elif moving is not None:
             goes_to[row.id] = moving.period

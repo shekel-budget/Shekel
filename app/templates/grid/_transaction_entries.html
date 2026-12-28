@@ -358,7 +358,8 @@
       room: the store is what tells one purchase from another, and it wraps
       rather than being cut.  Everything else is on the second.
 
-      On a phone all of it is the pencil's press area, and the X is in what it opens
+      On a phone all of it is the pencil's press area, so it holds no other control: the
+      X, and the way to a match that keeps it from being deleted, are in what it opens
       (ruling#7416; components.css, A PURCHASE ON A PHONE).  While a form is open the
       other rows are no buttons there, since opening one redraws the list and what was
       typed in the form is lost. -#}
@@ -452,7 +453,7 @@
     </div>
     {% if withheld and owner_viewing %}
     <div class="txn-card-meta" id="matched-{{ entry_list_host_id }}-{{ line.id }}">
-      Shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}. To delete it, {{ undo_the_match(match) }} first.
+      Shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}.<span class="d-none d-md-inline"> To delete it, {{ undo_the_match(match) }} first.</span>
     </div>
     {% endif %}
   </div>

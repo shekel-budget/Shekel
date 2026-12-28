@@ -21,7 +21,6 @@ Preconditions: Playwright's Chromium for the pinned version (``playwright instal
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from decimal import Decimal
-from itertools import combinations
 from typing import NamedTuple
 
 import pytest
@@ -40,7 +39,7 @@ from tests.manual._app_window import COMPUTER, AppWindow, chromium
 #: The least a thumb needs each way (WCAG 2.5.5, Apple's guidelines).
 THUMB = 44
 
-#: A phone upright, a common one and the narrowest the app is drawn for.
+#: A phone upright: a common one, and a narrow one.
 PHONES = {390: {"width": 390, "height": 844}, 360: {"width": 360, "height": 740}}
 
 #: Where a phone draws the list.
@@ -49,23 +48,34 @@ PLACES = ("card", "sheet", "companion")
 #: A store as long as the longest on record, 33 letters: it wraps on a narrow phone.
 _LONG_STORE = "Farmers market stand by the river"
 
-#: Each thing in the list a finger can press or type in, and where: a stretched button's area is
-#: its row, a tick's is its box and its label, and what is not drawn is left out.
-_PRESSED = """(list) => {
-    const box = (r) => ({left: r.left, top: r.top, right: r.right, bottom: r.bottom});
-    const drawn = (e) => e.checkVisibility({visibilityProperty: true});
-    const area = (e) => {
-        if (getComputedStyle(e, '::after').position === 'absolute') {
-            return box(e.closest('.purchase').getBoundingClientRect());
-        }
-        if (e.type !== 'checkbox') return box(e.getBoundingClientRect());
-        return box(e.closest('.form-check').getBoundingClientRect());
+#: How far apart, in pixels, the points are that ask what a tap reaches.
+_STEP = 2
+
+#: Each control the list shows, and where a tap reaches it, asked of the page point by point: a
+#: stretched button or label is reached where it is stretched to, and one under another is not.
+_PRESSED = """(list, step) => {
+    const reached = (x, y) => {
+        const at = document.elementFromPoint(x, y)?.closest('button, a, input, select, label');
+        return at?.control || at;
     };
     return Array.from(list.querySelectorAll('button, input:not([type=hidden]), select'))
-        .filter((e) => drawn(e) && !e.closest('.purchase-form'))
-        .map((e) => ({
-            what: e.ariaLabel || e.name || e.textContent.trim() || e.className, ...area(e),
-        }));
+        .filter((e) => e.checkVisibility({visibilityProperty: true}))
+        .filter((e) => !e.closest('.purchase-form') && !e.disabled)
+        .map((e) => {
+            e.scrollIntoView({block: 'center', behavior: 'instant'});
+            const middle = e.getBoundingClientRect().top + e.offsetHeight / 2;
+            const top = Math.max(0, middle - 120), end = Math.min(innerHeight, middle + 120);
+            const xs = [], ys = [];
+            for (let y = top; y < end; y += step)
+                for (let x = 0; x < innerWidth; x += step)
+                    if (reached(x, y) === e) { xs.push(x); ys.push(y); }
+            return {
+                what: e.ariaLabel || e.name || e.textContent.trim() || e.className,
+                points: xs.length,
+                width: Math.max(...xs) - Math.min(...xs) + step,
+                height: Math.max(...ys) - Math.min(...ys) + step,
+            };
+        });
 }"""
 
 
@@ -133,8 +143,16 @@ class Purchases(AppWindow):
         return [name.strip() for name in names]
 
     def pressed(self) -> list[dict]:
-        """Each control of the list and its press area."""
-        return self.list.evaluate(_PRESSED)
+        """Each control of the list and where a tap reaches it."""
+        return self.list.evaluate(_PRESSED, _STEP)
+
+    def in_view(self, target: Locator) -> bool:
+        """Whether all of *target* is on the screen, and a tap at its foot reaches it."""
+        return target.evaluate("""(e) => {
+            const r = e.getBoundingClientRect();
+            const foot = document.elementFromPoint(r.left + r.width / 2, r.bottom - 4);
+            return r.top >= 0 && r.bottom <= innerHeight && e.contains(foot);
+        }""")
 
 
 @pytest.fixture(name="world")
@@ -189,12 +207,16 @@ def _shown(app, browser, auth_client, world) -> Iterator[Callable[..., Purchases
         window.close()
 
 
-def _overlaps(one: dict, other: dict) -> bool:
-    """Whether two press areas share any of the screen, a touching edge aside."""
-    return (
-        min(one["right"], other["right"]) - max(one["left"], other["left"]) > 0.5
-        and min(one["bottom"], other["bottom"]) - max(one["top"], other["top"]) > 0.5
-    )
+def _too_small(pressed: list[dict]) -> list[dict]:
+    """The controls a thumb could miss: under 44 pixels a way, or with a hole in what it covers.
+
+    A rounded corner takes a few points from a full one.
+    """
+    return [
+        one for one in pressed
+        if one["width"] < THUMB or one["height"] < THUMB
+        or one["points"] * _STEP ** 2 < 0.95 * one["width"] * one["height"]
+    ]
 
 
 def _amounts(envelope: Transaction) -> dict[str, Decimal]:
@@ -209,7 +231,7 @@ class TestAThumbOnAPhone:
     """Each place a phone draws the list, at each width."""
 
     @pytest.mark.parametrize("opened", [False, True], ids=["closed", "open"])
-    def test_each_press_area_fits_a_thumb_and_no_two_overlap(self, shown, place, width, opened):
+    def test_a_tap_reaches_each_control_over_a_thumbs_width(self, shown, place, width, opened):
         """The card's own add form, above the list, is step#7082's and is not graded here."""
         purchases = shown(place, width)
         if opened:
@@ -218,15 +240,18 @@ class TestAThumbOnAPhone:
         pressed = purchases.pressed()
 
         assert pressed
-        assert not [
-            one for one in pressed
-            if one["right"] - one["left"] < THUMB or one["bottom"] - one["top"] < THUMB
-        ]
-        assert not [
-            (one["what"], other["what"]) for one, other in combinations(pressed, 2)
-            if _overlaps(one, other)
-        ]
+        assert not _too_small(pressed)
         assert purchases.page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    def test_what_a_tap_opens_is_on_the_screen(self, shown, place, width):
+        """From a row at the screen's foot, its form was drawn below the edge."""
+        purchases = shown(place, width)
+        purchases.row("Kroger").evaluate(
+            "(row) => row.scrollIntoView({block: 'end', behavior: 'instant'})")
+
+        purchases.tap_the_store("Kroger")
+
+        assert purchases.in_view(purchases.form)
 
     def test_a_tap_on_the_store_opens_it_and_save_saves_it(self, shown, world, place, width):
         """The farthest from the pencil a finger can land."""
@@ -267,9 +292,9 @@ class TestAThumbOnAPhone:
         assert sorted(purchases.stores()) == sorted([_LONG_STORE, "Aldi"])
 
 
-@pytest.mark.parametrize("place", ["card", "sheet"])
-def test_the_link_in_a_row_still_leads_to_the_match(shown, seed_user, world, place):
-    """Kroger and Aldi share a bank line: the row opens, and the link in it goes to the match."""
+@pytest.fixture(name="one_line")
+def _one_line(seed_user, world) -> None:
+    """Kroger and Aldi share a bank line of $17.34, so neither can be deleted."""
     matched(
         a_bank_line(
             seed_user, an_import(seed_user), amount="-17.34", posted_on=display_today(),
@@ -278,11 +303,20 @@ def test_the_link_in_a_row_still_leads_to_the_match(shown, seed_user, world, pla
         world.kroger, world.aldi,
     )
     db.session.commit()
+
+
+@pytest.mark.usefixtures("one_line")
+@pytest.mark.parametrize("place", ["card", "sheet"])
+def test_a_purchase_that_shares_its_line_leads_to_the_match_once_open(shown, place):
+    """The row is one press, with no link in it; the form it opens holds the link."""
     purchases = shown(place)
+    assert not _too_small(purchases.pressed())
+    assert not purchases.list.locator(".purchase a:visible").count()
 
-    purchases.tap(purchases.row("Kroger").get_by_role("link", name="undo the match"))
+    purchases.tap_the_store("Kroger")
+    purchases.form.get_by_text("To delete it, undo the match first.").get_by_role("link").tap()
 
-    assert "#act-" in purchases.page.url
+    purchases.page.wait_for_url("**#act-*")
 
 
 def test_a_computer_keeps_the_pencil_and_the_x(shown, world):

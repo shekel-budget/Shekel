@@ -187,6 +187,16 @@
             .classList.remove('collapsed');
     });
 
+    // A purchase opened near the foot of a phone's screen has its form,
+    // and the Save and Delete under it, below the edge: it is brought to
+    // the middle (ruling#7416).  Only the press that opens one does it, a
+    // read that names it: a refused save draws the form again where it was.
+    document.body.addEventListener('htmx:afterSettle', function(e) {
+        if (!narrow.matches || e.detail.requestConfig.verb !== 'get') return;
+        var opened = e.target.querySelector('.purchase-edit');
+        if (opened) opened.scrollIntoView({ block: 'center' });
+    });
+
     // Jump-to-period <select> submit (Commit 10 of the mobile-first
     // v3 implementation).  The select sits inside the "This Period"
     // tab-pane (`#mobile-this-period`) and lists every visible

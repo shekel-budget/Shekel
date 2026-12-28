@@ -653,7 +653,7 @@
 /* =============================================
    A PURCHASE ON A PHONE (grid/_transaction_entries.html, ruling#7416)
    The whole purchase opens it: its pencil's press area is stretched over
-   the row, and a link in the row stands above that.  By width and not by
+   the row, as a tick's label is over its line.  By width and not by
    host, since the list in the bottom sheet and in a computer's popup is
    one answer.  What it opens is laid out for a thumb: each control 44px
    tall, and nothing typed under 16px, or an iPhone zooms the page in.
@@ -676,11 +676,6 @@
 
   .purchase:has(.purchase-opens:active) {
     background-color: rgba(var(--shekel-accent-rgb), 0.10);
-  }
-
-  .purchase a {
-    position: relative;
-    z-index: 1;
   }
 
   /* Another purchase's form is open: hidden, so the marks beside it stay put. */
@@ -707,6 +702,7 @@
 
   .purchase-edit .form-check,
   .purchase-add .form-check {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -731,6 +727,13 @@
     flex: 1;
     font-size: 1rem;
     line-height: 44px;
+  }
+
+  .purchase-edit .form-check-label::after,
+  .purchase-add .form-check-label::after {
+    content: "";
+    position: absolute;
+    inset: 0;
   }
 
   .purchase-add .btn {

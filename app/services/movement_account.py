@@ -524,7 +524,7 @@ def the_card(
         what: What goes on the card, for the refusals' sentences: the row's
             name for a press, the purchase's description for a tick.
         again: The act the owner repeats once a card is added, ending the
-            no-card sentence: ``"press Credit"`` or ``"tick CC"``.
+            no-card sentence: ``"press Credit"`` or ``"tick the credit card box"``.
 
     Returns:
         The card's :class:`~app.models.account.Account`.

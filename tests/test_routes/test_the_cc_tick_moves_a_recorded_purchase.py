@@ -222,7 +222,7 @@ class TestTheTickMovesThePurchase:
 
         The form draws "Which card" with the purchase's card selected, so an
         un-tick posts it back (``_details.tick_edit``'s echo rule); refusing it
-        as "a card is picked but CC is not ticked" would refuse every un-tick.
+        as "a card is picked but the box is not ticked" would refuse every un-tick.
         """
         with app.app_context():
             add_card(seed_user, "Visa")
@@ -268,7 +268,7 @@ class TestTheTickMovesThePurchase:
             )
 
             assert response.status_code == 400
-            assert "A card is picked for Kroger but CC is not ticked" in (
+            assert "A card is picked for Kroger but the credit card box is not ticked" in (
                 html_lib.unescape(response.get_data(as_text=True))
             )
             assert _stored(swipe.ref) == (visa.id, None)

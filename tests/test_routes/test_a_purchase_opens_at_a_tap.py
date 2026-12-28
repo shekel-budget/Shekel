@@ -14,16 +14,14 @@ from typing import NamedTuple
 import pytest
 
 from app.enums import CardItemKindEnum
-from app.extensions import db
 from app.models.transaction import Transaction
 from tests._card_items import charged_under
 from tests._cards import add_card
 from tests._events import Event, bought, matched, purchases_of
+from tests._purchase_list import groceries_envelope, list_html, list_page, list_url
 from tests._repo_root import REPO_ROOT
 from tests._statement_rows import a_bank_line, an_import
 from tests._two_sizes import says_on_a_computer, says_on_a_phone
-from tests._test_helpers import generate_row_of, make_expense_template
-from tests.figures.page import parsed
 
 #: What a press sends and asks, whichever button it is.
 _THE_PRESS = ("hx-delete", "hx-target", "hx-swap", "hx-vals", "hx-confirm")
@@ -49,14 +47,7 @@ def _payday(seed_user):
 @pytest.fixture(name="shopping")
 def _shopping(seed_user, payday):
     """$12.34 at Kroger and $5.00 at Aldi, in a $300.00 envelope the companion sees too."""
-    groceries = generate_row_of(
-        make_expense_template(
-            db.session, seed_user, amount="300.00", name="Groceries",
-            category_key="Groceries", is_envelope=True, companion_visible=True,
-        ),
-        seed_user["bootstrap_period"],
-    )
-    db.session.commit()
+    groceries = groceries_envelope(seed_user)
     return Shopping(
         groceries,
         bought(groceries, Decimal("12.34"), payday, description="Kroger"),
@@ -78,20 +69,9 @@ def _on_the_bank(seed_user, payday):
     return match
 
 
-def _drawn(client, row, opened=None):
-    """The purchase list of *row* as the server draws it, *opened*'s form in its place."""
-    db.session.commit()
-    response = client.get(
-        f"/transactions/{row.id}/entries",
-        query_string={} if opened is None else {"editing": opened},
-    )
-    assert response.status_code == 200
-    return response.get_data(as_text=True)
-
-
 def _list(client, row, opened=None):
     """The purchase list of *row* as a tree of elements, *opened*'s form in its place."""
-    return parsed(_drawn(client, row, opened))
+    return list_page(client, list_url(row, opened))
 
 
 def _open(page):
@@ -180,6 +160,19 @@ class TestWhereNothingMayDeleteIt:
         assert [link.tag for link in why.children] == ["a"]
         assert not _deletes(page)
 
+    def test_on_a_phone_the_way_to_the_match_is_in_the_form_alone(
+        self, auth_client, shopping, on_the_bank,
+    ):
+        """The whole row opens the purchase there, so a link in it could not be told from it."""
+        on_the_bank("-17.34", shopping.kroger, shopping.aldi)
+
+        closed = list_html(auth_client, list_url(shopping.groceries))
+
+        assert "with 1 other item. To delete it, undo the match first." in (
+            says_on_a_computer(closed))
+        assert "with 1 other item." in says_on_a_phone(closed)
+        assert "undo the match" not in says_on_a_phone(closed)
+
     def test_a_companion_is_told_whose_it_is_to_do(
         self, companion_client, shopping, on_the_bank,
     ):
@@ -232,7 +225,7 @@ class TestTheFormOnAPhone:
         add_card(seed_user)
         on_the_bank("-12.34", shopping.kroger)
 
-        page = _drawn(auth_client, shopping.groceries, opened=shopping.kroger.ref)
+        page = list_html(auth_client, list_url(shopping.groceries, shopping.kroger.ref))
 
         phone, computer = says_on_a_phone(page), says_on_a_computer(page)
         assert "Posted Credit card Save Cancel" in phone
@@ -255,7 +248,7 @@ class TestTheFormOnAPhone:
             publix,
         )
 
-        page = _drawn(auth_client, shopping.groceries, opened=publix.ref)
+        page = list_html(auth_client, list_url(shopping.groceries, publix.ref))
 
         assert "Moving this off Visa, by un-ticking Credit card, unmatches it" in (
             says_on_a_phone(page))

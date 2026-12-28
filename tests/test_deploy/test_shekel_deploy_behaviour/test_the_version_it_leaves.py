@@ -17,9 +17,9 @@ from typing import NamedTuple
 import pytest
 
 from ._helpers import (
-    Command, Machine, Schema, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS,
-    _OLD, _OLD_SHORT, _UNHEALTHY, _UNSIGNED, _as_read, _image_id, _leave_unsigned, _refusal, _said,
-    _verifies,
+    Command, Machine, Schema, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NEW_SHORT,
+    _NO_MIGRATIONS, _OLD, _OLD_SHORT, _UNHEALTHY, _UNSIGNED, _as_read, _image_id, _leave_unsigned,
+    _refusal, _said, _verifies,
 )
 from .test_the_emergency_command import _alerts, _titles
 
@@ -224,12 +224,15 @@ class TestAWayBackToAVersionThatWasDownSaysSo:
 
     @_EACH_END
     def test_neither_says_it_of_one_that_ran_healthy(self, stack, ends):
-        """The control: production as a deploy usually finds it."""
+        """The control: production as a deploy usually finds it.  The release itself failed, which
+        is asked first: a run that refused to start also exits 1, and sends no alert to read."""
         _leave_unsigned(stack)
         settings, log = _alerts(stack)
         result = ends.run(stack, settings, {})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
+        assert f"{_NEW_SHORT} did not report healthy within" in result.stdout, (
+            _said(result, calls))
         assert "NOT running healthy" not in result.stdout, _said(result, calls)
         assert "NOT running healthy" not in log.read_text(encoding="utf-8"), (
             _said(result, calls))

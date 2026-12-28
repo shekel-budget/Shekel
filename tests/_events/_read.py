@@ -13,7 +13,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date
 
-from sqlalchemy import Row, inspect, or_, select, text
+from sqlalchemy import Row, func, inspect, or_, select, text
 
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
@@ -162,7 +162,11 @@ def _kept_on_a_card(
         not_in: The balance typed for the card that the payment was not in, or ``None``.
     """
     opened_on = db.session.execute(
-        select(AccountOpening.opened_on).where(AccountOpening.account_id == account_id)
+        select(func.coalesce(AccountOpening.opened_on, AccountAnchorHistory.observed_on))
+        .outerjoin(
+            AccountAnchorHistory, AccountAnchorHistory.id == AccountOpening.balance_id,
+        )
+        .where(AccountOpening.account_id == account_id)
         .order_by(AccountOpening.id.desc()).limit(1)
     ).scalar_one()
     if due is not None and due <= opened_on:

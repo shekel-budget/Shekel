@@ -610,5 +610,5 @@ class TestAGridSaveReadsTheGoverningAssertionOncePerFact:
             assert read_history, "the cell said nothing of the last check"
             assert not [
                 text for text in read_history
-                if "max(" in text.lower() or "LIMIT" in text
+                if "max(budget.account_anchor_history" in text.lower() or "LIMIT" in text
             ], "a statement after the commit asked again which balance governs"

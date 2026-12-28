@@ -8,6 +8,7 @@ import pytest
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
 from app.exceptions import ValidationError
+from app.extensions import db as _db
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import (
     account_opening_fact,
@@ -24,11 +25,36 @@ from app.utils.dates import display_today
 from tests._events import payment_of
 from tests._test_helpers import (
     account_never_asserted,
+    append_balance_assertion,
     create_account_of_type,
     create_settled_cash_transaction,
+    settle_instant_on,
 )
 
 from ._helpers import _ONE_DAY, _openings, _cash_account, _opening_count
+
+
+def _said_by_its_owner(account):
+    """*account*, its opening stated again as it stands through the door, so it names a balance.
+
+    The factory re-opens an account's books with no door in front of it, so the row it leaves
+    names none.
+    """
+    standing = account_opening_fact(account.id)
+    assert standing.balance_id is None
+    assert apply_opening_restatement(
+        account=account,
+        opening=BooksOpening(standing.opened_on, standing.opening_equity, rewards=None),
+    ) is OpeningRestatementOutcome.RESTATED
+    return account
+
+
+def _type_a_balance_on_it(account):
+    """Type $900.00 for ten days after *account* opened: a balance no opening named."""
+    append_balance_assertion(
+        _db.session, account, Decimal("900.00"),
+        settle_instant_on(account_opening_fact(account.id).opened_on + timedelta(days=10)),
+    )
 
 
 class TestTheWriter:
@@ -124,7 +150,7 @@ class TestTheWriter:
         statement somebody made.
         """
         with app.app_context():
-            account = _cash_account(seed_user, "Idempotent")
+            account = _said_by_its_owner(_cash_account(seed_user, "Idempotent"))
             standing = account_opening_fact(account.id)
             before = _opening_count(account)
             db.session.commit()
@@ -415,6 +441,7 @@ class TestTheDaysItRefuses:
         """
         with app.app_context():
             account = _cash_account(seed_user, "PastAnAssertion")
+            _type_a_balance_on_it(account)
             first = earliest_assertion_day(account.id)
             assert first is not None, "the fixture asserted no balance"
             before = _opening_count(account)
@@ -433,10 +460,8 @@ class TestTheDaysItRefuses:
     ):  # pylint: disable=unused-argument
         """Equality is legal, and it is the ORDINARY case rather than an edge.
 
-        ``account_service.create_account`` writes the origination opening and
-        the origination assertion for the SAME day, so every account starts
-        life exactly here -- three of the developer's nine still sit there.
-        Refusing equality would make the factory's own output unrestatable.
+        The first balance typed after an account's opening says what it held on its
+        own day, and the opening may say that one anew.
 
         Paired with the case above so the comparison cannot be off by one in
         either direction: a ``>=`` written for ``>`` fails this one and a
@@ -444,6 +469,7 @@ class TestTheDaysItRefuses:
         """
         with app.app_context():
             account = _cash_account(seed_user, "OnTheAssertion")
+            _type_a_balance_on_it(account)
             first = earliest_assertion_day(account.id)
 
             outcome = apply_opening_restatement(

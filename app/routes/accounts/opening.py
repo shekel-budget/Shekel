@@ -214,9 +214,9 @@ def _opening_ceilings(
         ))
     if earliest_assertion is not None:
         ceilings.append(OpeningCeiling(
-            # NOT minus a day: an opening EQUAL to the earliest assertion is
-            # what every account is created holding, so the last legal day is
-            # that day itself.
+            # NOT minus a day: a balance and an opening each say what the
+            # account held at the close of their day, so the two may share one
+            # and the last legal day is that day itself.
             day=earliest_assertion,
             said=(
                 "You have already recorded a balance for this account on "

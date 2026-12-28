@@ -25,10 +25,14 @@ _ONE_DAY = timedelta(days=1)
 #: Every ``budget.account_openings`` row an account carries, oldest RECORDING
 #: first, read straight out of SQL.  The append-only claim is about rows that
 #: SURVIVE a restatement, so the count and the order are read rather than
-#: inferred from what the loader hands back.
+#: inferred from what the loader hands back.  The day and the figure are the balance's
+#: where the row names one (step#7251).
 _ALL_OPENINGS = (
-    "SELECT id, opened_on, opening_equity, source_id FROM "
-    "budget.account_openings WHERE account_id = :a ORDER BY created_at, id"
+    "SELECT o.id, o.balance_id, coalesce(o.opened_on, h.observed_on) AS opened_on, "
+    "coalesce(o.opening_equity, h.anchor_balance) AS opening_equity, o.source_id "
+    "FROM budget.account_openings o "
+    "LEFT JOIN budget.account_anchor_history h ON h.id = o.balance_id "
+    "WHERE o.account_id = :a ORDER BY o.created_at, o.id"
 )
 
 

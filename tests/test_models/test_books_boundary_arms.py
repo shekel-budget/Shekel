@@ -83,7 +83,7 @@ _LOAN_ORIGINATION_OBJECTS = (
 
 #: The revision that declares every arm the module knows, which the two
 #: scripts' :data:`ALL_ARMS` must equal.
-_HEAD_ARMS_REVISION = "f0efafc440bd_a_bills_day_is_its_payments.py"
+_HEAD_ARMS_REVISION = "b41f7e29d6c8_an_opening_names_the_balance_he_typed.py"
 
 #: The books day, as the CREATE that installs its body names it.
 _BOOKS_DAY_CREATE = (
@@ -623,6 +623,7 @@ class TestAFromScratchDatabaseMatchesAMigratedOne:
         )
         assert declared == {
             "RECORDED_MONEY_ARM", "MATCHED_LINE_ARM", "LOAN_ORIGINATION_ARM",
+            "NAMED_BALANCE_ARM",
         }, declared
         assert len(declared) == len(ALL_ARMS), (
             f"the head revision installs {len(declared)} arm(s) while the "

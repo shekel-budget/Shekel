@@ -54,7 +54,8 @@ loan's ``origination_date`` (ruling#3954): the loan's balance starts there
 and its ``budget.account_openings`` row decides nothing.  For every other
 account it is the GOVERNING ``account_openings.opened_on``.  That loan rule is
 the LOAN-ORIGINATION arm, and a revision declares it like any other
-(:data:`LOAN_ORIGINATION_ARM`).
+(:data:`LOAN_ORIGINATION_ARM`).  And where the governing record names a balance
+the owner typed, its day is that balance's (:data:`NAMED_BALANCE_ARM`, step#7251).
 
 The invariant spans SEVEN tables and two directions, so PostgreSQL cannot
 state it as a row-level CHECK:
@@ -271,6 +272,7 @@ from ._base import (
     LOAN_ORIGINATION_ARM,
     MATCHED_LINE_ARM,
     MOVEMENT_ARM,
+    NAMED_BALANCE_ARM,
     RECORDED_MONEY_ARM,
     GOVERNING_ORDER_SQL,
     _BOOKS_HOLD_FUNCTION,
@@ -339,6 +341,7 @@ __all__ = [
     "MATCHED_LINE_ARM",
     "MATCHED_LINE_DAYS_SQL",
     "MOVEMENT_ARM",
+    "NAMED_BALANCE_ARM",
     "RECORDED_DAYS_SQL",
     "RECORDED_MONEY_ARM",
     "SETTLED_MOVEMENTS_SQL",

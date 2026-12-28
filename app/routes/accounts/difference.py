@@ -122,7 +122,7 @@ def _preview_submission() -> _Previewed | None:
       the field is ``required=True`` for the save, and asking the schema to
       relax exactly that one requirement is narrower than a second parser.
     * **A blank date box** is ``None``, which the caller resolves to the user's
-      today through the same :func:`~app.services.anchor_service.resolve_observation_day`
+      today through the same :func:`~app.services.anchor_service.observation_day_for`
       the write door uses (ruling R-ER).  The default is NOT applied here: a
       route that invented the day would be the second answer to "when is an
       assertion dated" that ruling deleted.
@@ -251,9 +251,7 @@ def _previewed_day(
     if refusal is not None:
         return None, refusal
     try:
-        return anchor_service.resolve_observation_day(
-            current_user.id, form.observed_on,
-        ), None
+        return anchor_service.observation_day_for(account, form.observed_on), None
     except ValidationError as exc:
         return None, str(exc)
 

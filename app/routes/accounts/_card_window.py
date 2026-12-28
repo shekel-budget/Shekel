@@ -158,9 +158,8 @@ def drawn_again(
             can say.
     """
     has_to_tell = cash_anchor_service.what_a_card_has_to_tell(
-        typed.card, typed.balance, anchor_service.resolve_observation_day(
-            typed.card.user_id, typed.observed_on,
-        ),
+        typed.card, typed.balance,
+        anchor_service.observation_day_for(typed.card, typed.observed_on),
     )
     return designed_error(
         render_template(
@@ -228,7 +227,7 @@ def balance_questions(account_id: int) -> ResponseReturnValue:
         told = told_in_the_window(request.form)
         asked = cash_anchor_service.what_a_card_is_asked(
             card, typed.balance,
-            anchor_service.resolve_observation_day(card.user_id, typed.observed_on),
+            anchor_service.observation_day_for(card, typed.observed_on),
             told.ticked,
         ).asked
     except (ValidationError, StaleDataError) as refused:

@@ -58,10 +58,12 @@ from app.utils.dates import display_today
 from tests._events import payment_of
 from tests._test_helpers import (
     account_never_asserted,
+    append_balance_assertion,
     match_two_lines,
     create_account_of_type,
     create_settled_cash_transaction,
     make_cadence_rule,
+    settle_instant_on,
     state_template_price,
     leftover_answer_for,
 )
@@ -80,6 +82,17 @@ def _restate(client, account_id, opened_on, equity):
         },
         follow_redirects=True,
     )
+
+
+def _type_a_balance_after_it_opened(account):
+    """Type $900.00 for thirty days after *account* opened: a balance no opening named."""
+    append_balance_assertion(
+        db.session, account, Decimal("900.00"),
+        settle_instant_on(
+            cash_ledger.account_opening_fact(account.id).opened_on + timedelta(days=30),
+        ),
+    )
+    db.session.commit()
 
 
 def _account_with_a_planned_bill(seed_user, seed_periods):
@@ -294,7 +307,11 @@ class TestTheDoor:
         """
         with app.app_context():
             account_id = seed_user["account"].id
+            opened = cash_ledger.account_opening_fact(account_id)
+            # The fixture's own opening names no balance, so the first is the owner's word.
+            _restate(auth_client, account_id, opened.opened_on, opened.opening_equity)
             standing = cash_ledger.account_opening_fact(account_id)
+            assert standing.balance_id is not None
 
             resp = _restate(
                 auth_client, account_id,
@@ -507,6 +524,7 @@ class TestWhatTheCardSAYS:
         """
         with app.app_context():
             account = seed_user["account"]
+            _type_a_balance_after_it_opened(account)
             first = cash_ledger.earliest_assertion_day(account.id)
             assert cash_ledger.earliest_recorded_movement_day(account.id) is None, (
                 "this case isolates the ASSERTION term; the fixture has a "
@@ -519,8 +537,8 @@ class TestWhatTheCardSAYS:
 
             html = auth_client.get(f"/accounts/{account.id}/edit").data.decode()
 
-            # NOT minus a day: an opening EQUAL to the earliest assertion is
-            # what every account is created holding.
+            # NOT minus a day: a balance and an opening each say what the
+            # account held at the close of their day, and may be of one day.
             assert f'max="{first.isoformat()}"' in html
             assert "already recorded a balance" in html
 
@@ -830,6 +848,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
         """
         with app.app_context():
             account = seed_user["account"]
+            _type_a_balance_after_it_opened(account)
             first_assertion = cash_ledger.earliest_assertion_day(account.id)
             create_settled_cash_transaction(
                 seed_user, seed_periods[1], Decimal("25.00"),
@@ -899,8 +918,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
     ):  # pylint: disable=unused-argument
         """FIRING CONTROL for the TIE, which is the ordinary case and not an edge.
 
-        ``account_service.create_account`` writes the origination opening and
-        its assertion on ONE day, so a fresh account ties the clock bound
+        An account added today, and a second balance typed for it before the day is
+        out, ties the clock bound
         against the assertion bound at today -- and ``min`` keeps the FIRST
         minimum, which is the clock's.  A first draft of this refactor gave
         the clock entry the template's old ``{% else %}`` sentence, "This
@@ -917,6 +936,13 @@ class TestTheCeilingNamesTheBoundThatBinds:
                     name="Brand New",
                     anchor_balance=Decimal("100.00"),
                 ),
+            )
+            db.session.commit()
+            assert cash_ledger.earliest_assertion_day(account.id) is None, (
+                "the balance the account opened with stands in the way of saying it again"
+            )
+            append_balance_assertion(
+                db.session, account, Decimal("120.00"), settle_instant_on(display_today()),
             )
             db.session.commit()
             assert cash_ledger.earliest_assertion_day(

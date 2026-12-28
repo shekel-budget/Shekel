@@ -9,8 +9,9 @@ payment ``closed_on``.  Graded here, in both directions:
 * down and up again leaves the schema and every closed day as they were;
 * the key the new column stands under, which holds a closed day to a settled row.
 
-Every item is made by the app's own acts at head.  Below it the mapped classes name columns the
-table has not, so those reads are SQL.
+Every item is made by the app's own acts at head, and each case then steps down past step#7251's
+revision (``have_each_opening_state_itself``), as a downgrade walks them.  Below it the mapped
+classes name columns the table has not, so those reads are SQL.
 """
 
 from datetime import timedelta
@@ -33,6 +34,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_envelope_txn,
     generate_row_of,
+    have_each_opening_state_itself,
     load_migration_module,
     make_expense_template,
     restate_account_opening,
@@ -114,6 +116,7 @@ def _made(seed_user):
     )
     in_balance(balance, ticked)
     db.session.commit()
+    have_each_opening_state_itself(db.session)
     return Made(
         bill.id, elsewhere.id, ticked.id, envelope.id, nothing.id, waiting.id, day, balance.id,
     )

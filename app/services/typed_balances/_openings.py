@@ -22,7 +22,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from sqlalchemy import Select, func, select, tuple_
+from sqlalchemy.sql.elements import ColumnElement
+
 from app.extensions import db
+from app.models.account import AccountAnchorHistory
 from app.models.account_opening import AccountOpening
 from app.utils.dates import utc_instant
 
@@ -48,11 +52,18 @@ class CashOpeningFact:
     Attributes:
         opening_id: The ``budget.account_openings`` row's own id -- the
             restatement this fact is, so a reader can tell two apart.
-        account_id: The account whose books these are.
-        opened_on: The civil day the books opened.  The worked-out
+        balance_id: The typed balance this opening is
+            (``budget.account_anchor_history.id``), or ``None`` where nobody typed
+            one: an opening a migration worked out, or one stated before
+            step#7251 on a day with none.  Whether money was already in what the
+            books opened with is said against this balance, so an opening that
+            names none can be told nothing.
+        opened_on: The civil day the books opened: the named balance's day, or the
+            row's own.  The worked-out
             ledger's ``account_opening`` correction is dated on it, which is
             what stops a back-dated assertion re-dating that correction.
-        opening_equity: The capital the books opened with, LEDGER-NATIVE and
+        opening_equity: The capital the books opened with, the named balance's
+            figure or the row's own, LEDGER-NATIVE and
             in the same sign convention as
             :attr:`CashAnchorFact.anchor_balance`.
         source_id: ``ref.account_opening_sources.id`` -- whether a human stated
@@ -78,7 +89,7 @@ class CashOpeningFact:
     """
 
     opening_id: int
-    account_id: int
+    balance_id: int | None
     opened_on: date
     opening_equity: Decimal
     source_id: int
@@ -151,11 +162,13 @@ def governing_openings(
     takes one scope, as :mod:`app.services.money_moved` does for movements), so the
     per-account doors above and below and the owner's walks
     (:func:`~app.services.cash_ledger.owner_cash_records`) read one statement of which row
-    governs.  The rows arrive ``id`` DESC and the first per account is
-    kept: the greatest id, :func:`governing_account_opening`'s order and its
-    reason (an ``ORDER BY id DESC LIMIT 1`` over one account until
-    task#2648).  One statement whatever the number of accounts, and none for
-    no account.
+    governs (:func:`_governing_ids`).  One statement whatever the number of
+    accounts, and none for no account.
+
+    **The day and the figure are the named balance's, where the row names one**
+    (step#7251), and the row's own where it does not: the one place Python asks which,
+    as ``budget.account_books_opened_on`` is SQL's
+    (``app.opening_infrastructure.NAMED_BALANCE_ARM``).
 
     Args:
         account_ids: The accounts whose openings to load.
@@ -167,20 +180,24 @@ def governing_openings(
     if not account_ids:
         return {}
     rows = (
-        db.session.query(AccountOpening)
-        .filter(AccountOpening.account_id.in_(account_ids))
-        .order_by(AccountOpening.id.desc())
+        db.session.query(AccountOpening, AccountAnchorHistory)
+        .outerjoin(
+            AccountAnchorHistory, AccountAnchorHistory.id == AccountOpening.balance_id,
+        )
+        .filter(
+            AccountOpening.account_id.in_(account_ids),
+            AccountOpening.id.in_(_governing_ids()),
+        )
         .all()
     )
-    governing: dict[int, AccountOpening] = {}
-    for row in rows:
-        governing.setdefault(row.account_id, row)
     return {
         row.account_id: CashOpeningFact(
             opening_id=row.id,
-            account_id=row.account_id,
-            opened_on=row.opened_on,
-            opening_equity=Decimal(str(row.opening_equity)),
+            balance_id=row.balance_id,
+            opened_on=row.opened_on if balance is None else balance.observed_on,
+            opening_equity=Decimal(str(
+                row.opening_equity if balance is None else balance.anchor_balance
+            )),
             source_id=row.source_id,
             # Normalised the same way ``cash_anchor_facts`` normalises an
             # assertion's instant: PostgreSQL hands back an aware value, and
@@ -194,8 +211,56 @@ def governing_openings(
                 else Decimal(str(row.opening_rewards))
             ),
         )
-        for row in governing.values()
+        for row, balance in rows
     }
+
+
+def _governing_ids() -> Select:
+    """Return the id of each account's governing opening: the greatest it carries.
+
+    The order :func:`governing_account_opening` states and argues.  SQL's half is
+    ``app.opening_infrastructure.GOVERNING_ORDER_SQL``.
+    """
+    return select(func.max(AccountOpening.id)).group_by(AccountOpening.account_id)
+
+
+def from_the_opening_on_clause() -> ColumnElement[bool]:
+    """Return the clause keeping the typed balances an account's books hold.
+
+    **An account's books start at its opening, so its typed balances do too** (step#7251).
+    Where the opening names the balance it is, every balance before that one, in the order
+    they close (``observed_on``, ``created_at``, ``id``), is left out.  Two kinds can stand
+    there: what an earlier opening of the account named, and one typed the same day before
+    the opening was typed again.  $1,000.00 typed for Oct 20 and then $800.00, as what the
+    books opened with, leaves the $1,000.00 the first balance of that day: money moved by
+    then would be held by it, and be missing from what the opening is said to hold.
+
+    An account whose opening names no balance keeps every one it has.
+
+    Correlated to :class:`~app.models.account.AccountAnchorHistory`, and composed with
+    :func:`~app.utils.balance_predicates.owner_declared_clause` by each reader of the
+    owner's balances.
+
+    Returns:
+        The clause.
+    """
+    opening = AccountAnchorHistory.__table__.alias("opening_balance")
+    return ~(
+        select(1)
+        .select_from(AccountOpening)
+        .join(opening, opening.c.id == AccountOpening.balance_id)
+        .where(
+            AccountOpening.account_id == AccountAnchorHistory.account_id,
+            AccountOpening.id.in_(_governing_ids()),
+            tuple_(
+                AccountAnchorHistory.observed_on,
+                AccountAnchorHistory.created_at,
+                AccountAnchorHistory.id,
+            ) < tuple_(opening.c.observed_on, opening.c.created_at, opening.c.id),
+        )
+        .correlate(AccountAnchorHistory)
+        .exists()
+    )
 
 
 def account_opening_fact(account_id: int) -> CashOpeningFact:

@@ -90,11 +90,12 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import func, text
+from sqlalchemy import exists, func, text
 
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
+from app.models.account_opening import AccountOpening
 from app.services.account_projection import is_revolving
 from app.services.liability_sign import worded_balance
 from app.services.money_moved import first_day_worked_out_on
@@ -679,14 +680,18 @@ def earliest_assertion_day(account_id: int) -> "date | None":
     at, or on checking the first one the records are compared with -- a later
     assertion cannot be the one an opening jumps over first.
 
+    **But not a balance an opening named** (step#7251).  Adding an account for Oct 10
+    types one, and so does each change to what it opened with.  Typing the opening again
+    for Oct 15 says that one anew; it is no balance standing in the way of its own
+    correction, and one the books have moved past is read no more
+    (``typed_balances.from_the_opening_on_clause``).
+
     Args:
         account_id: The account whose assertions to bound against.
 
     Returns:
-        The earliest ``observed_on`` on the account, or ``None`` when it
-        carries no assertion at all -- a broken invariant elsewhere
-        (``account_service.create_account`` writes one), and an honest empty
-        answer here.
+        The earliest ``observed_on`` on the account, or ``None`` when the only
+        balances typed for it are what its openings said.
     """
     return db.session.query(
         func.min(AccountAnchorHistory.observed_on)
@@ -696,6 +701,7 @@ def earliest_assertion_day(account_id: int) -> "date | None":
         # is no typed balance, so it bounds nothing here (plan step
         # ``balance:X-bj-1``; the narrowing every cash reader composes).
         owner_declared_clause(),
+        ~exists().where(AccountOpening.balance_id == AccountAnchorHistory.id),
     ).scalar()
 
 

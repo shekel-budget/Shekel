@@ -6,7 +6,6 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from app.enums import AccountOpeningSourceEnum
 from app.services import account_service, opening_service
 
 
@@ -35,7 +34,6 @@ def _books_open_on(db, seed_user, day, equity="1000.00"):
             opened_on=day, equity=Decimal(equity),
             rewards=None,
         ),
-        source=AccountOpeningSourceEnum.USER_DECLARED,
     )
     db.session.flush()
     return day

@@ -124,6 +124,20 @@ that is not revolving
 (:func:`app.services.opening_service.stage_account_opening`), and the check
 here bounds only the figure itself.
 
+**An opening the owner states NAMES the balance they typed, and then holds no day and no
+figure of its own** (step#7251, its first Decision).  Adding an account, or typing its
+opening again, states one thing: what it held at the close of a day.  That is what a
+typed balance is, and it was stored twice, here and in ``account_anchor_history``, with
+nothing linking the two; so whether money moved near that day was already in it had
+nowhere to be said.  ``balance_id`` names the typed balance, whose day and figure are then
+this opening's, and a transfer's side says it was in that balance, or not yet in it, by the
+two links it has for every other one (``transaction_entries.reconciled_by_id``,
+``after_balance_id``).  ``ck_account_openings_named_or_stated`` holds the two apart: a row
+names a balance, or it states both.  **The rows that state both are the older ones**: those
+a migration worked out, for which nobody typed a balance, and those stated before
+step#7251 on a day with none.  The day and figure are asked of
+:func:`app.services.typed_balances.governing_openings`, never of these columns.
+
 **Append-only, latest governs -- the same shape as its two siblings.**
 :class:`~app.models.account.AccountAnchorHistory` records what a bank said and
 :class:`~app.models.loan_anchor_event.LoanAnchorEvent` records what a loan owed;
@@ -214,14 +228,19 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
     its place in that order); earlier rows are the restatement history.
 
     Attributes:
+        balance_id: The typed balance this opening is, of this account
+            (``fk_account_openings_balance``), or ``None`` where the row states
+            its own day and figure.
         opened_on: The civil day the account's books opened -- the day this
             equity was the whole of what the account held.  A recorded fact,
             not ``min(assertion.observed_on)``, which is what let a back-dated
-            assertion re-date the opening.
+            assertion re-date the opening.  ``None`` where :attr:`balance_id`
+            names the balance whose day it is.
         opening_equity: The capital the books opened with, LEDGER-NATIVE and
             signed exactly as an assertion's ``anchor_balance`` is (ruling
             R-J: the walk never branches on account class, and neither does
-            this).  ``Decimal`` money, never ``float``.
+            this).  ``Decimal`` money, never ``float``.  ``None`` where
+            :attr:`balance_id` names the balance whose figure it is.
         source_id: Where the figure came from --
             :class:`~app.enums.AccountOpeningSourceEnum` through
             ``ref.account_opening_sources``.  A ``migration_derived`` figure is
@@ -263,20 +282,42 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
             "opening_rewards IS NULL OR opening_rewards >= 0",
             name="ck_account_openings_opening_rewards",
         ),
+        # One home for the day and the figure (rule 14): the balance named, or this row.
+        db.CheckConstraint(
+            "num_nonnulls(opened_on, opening_equity)"
+            " = CASE WHEN balance_id IS NULL THEN 2 ELSE 0 END",
+            name="ck_account_openings_named_or_stated",
+        ),
+        # Onto ``uq_anchor_history_account_id``, as a side's own links are, so an opening
+        # cannot name another account's balance.  NO ACTION and not RESTRICT: deleting an
+        # account takes both rows in one statement, in whichever order, and RESTRICT
+        # refuses the balance's before the opening's is gone.
+        db.ForeignKeyConstraint(
+            ["account_id", "balance_id"],
+            ["budget.account_anchor_history.account_id",
+             "budget.account_anchor_history.id"],
+            name="fk_account_openings_balance",
+            ondelete="NO ACTION",
+        ),
         {"schema": "budget"},
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    opened_on = db.Column(db.Date, nullable=False)
+    # NULL where the row states its own day and figure (the module docstring).
+    balance_id = db.Column(db.Integer, nullable=True)
+    # NULL, with the figure, exactly where ``balance_id`` is not
+    # (``ck_account_openings_named_or_stated``): the day is the balance's.
+    opened_on = db.Column(db.Date, nullable=True)
     # NO sign CHECK, and its absence is a statement rather than an omission.
     # The figure is LEDGER-NATIVE: positive for an asset's opening capital and
     # negative for a liability's (the Van Loan's derived opening is
     # ``-$531.94``), and ruling **R-J** forbids this tier branching on account
     # class -- so there is no sign rule to write down.  ``Numeric(12, 2)`` and
-    # NOT NULL are the constraints the quantity actually has.  Contrast
+    # the check that a row names a balance or states both are the constraints
+    # the quantity actually has.  Contrast
     # ``loan_anchor_events.anchor_balance``, which carries ``>= 0`` because a
     # loan's OWED is positive-only by construction.
-    opening_equity = db.Column(db.Numeric(12, 2), nullable=False)
+    opening_equity = db.Column(db.Numeric(12, 2), nullable=True)
     source_id = db.Column(
         db.Integer,
         db.ForeignKey(
@@ -296,7 +337,7 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
 
     def __repr__(self):
         return (
-            f"<AccountOpening account={self.account_id} "
+            f"<AccountOpening account={self.account_id} balance={self.balance_id} "
             f"opened_on={self.opened_on} equity={self.opening_equity} "
             f"rewards={self.opening_rewards}>"
         )

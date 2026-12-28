@@ -25,7 +25,7 @@ case that only proved the refusal would pass just as well against a blanket arm
 that breaks disposal, which is why the cascade case sits beside it.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -48,13 +48,16 @@ from app.models.account_opening import (
 from app.models.append_only import AppendOnlyViolation
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
+from app.services.cash_ledger import account_opening_fact
 from tests._test_helpers import (
+    append_balance_assertion,
     append_only_guard_lifted,
     create_account_of_type,
     create_loan_account,
     insert_trueup_event,
     LoanSpec,
     refused_by_database_rule,
+    settle_instant_on,
 )
 
 
@@ -176,13 +179,24 @@ class TestTheDatabaseRefusesEverySpelling:
     def test_a_bulk_delete_is_refused_while_the_account_stands(
         self, app, db, seed_user,
     ):
-        """The DELETE arm's refusing half, on the spelling the listener misses."""
+        """The DELETE arm's refusing half, on the spelling the listener misses.
+
+        A balance typed after the account opened: one an opening of it names is refused
+        sooner, by the key that names it (step#7251).
+        """
         with app.app_context():
             account = seed_user["account"]
+            opening = account_opening_fact(account.id)
+            typed = append_balance_assertion(
+                db.session, account, Decimal("900.00"),
+                settle_instant_on(opening.opened_on + timedelta(days=30)),
+            )
+            db.session.commit()
+            typed_id = typed.id
 
             with refused_by_database_rule("append-only"):
-                db.session.query(AccountAnchorHistory).filter_by(
-                    account_id=account.id,
+                db.session.query(AccountAnchorHistory).filter(
+                    AccountAnchorHistory.id == typed_id,
                 ).delete(synchronize_session=False)
                 # The refusal lands at COMMIT, not at the statement: since
                 # X-f3c-2d the delete arm is a DEFERRED constraint trigger,
@@ -193,8 +207,8 @@ class TestTheDatabaseRefusesEverySpelling:
             db.session.rollback()
 
             assert db.session.query(AccountAnchorHistory).filter_by(
-                account_id=account.id,
-            ).count() >= 1
+                id=typed_id,
+            ).count() == 1
 
     def test_every_named_table_carries_every_arm(self, app, db, seed_user):
         """The census: every table x three arms, none assumed.

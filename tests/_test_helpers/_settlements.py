@@ -147,7 +147,7 @@ def leave_a_kept_payment(item):
     db.session.expire_all()
 
 
-def spoil_what_is_stored(record_ids, *, day=9, amount=1000):
+def spoil_what_is_stored(record_ids, *, day=9, amount=1000, bought=None):
     """Make matched records store another day and amount than their bank line gives them.
 
     What a match writes into a record is the bank's day and amount again, so a test that they
@@ -159,9 +159,10 @@ def spoil_what_is_stored(record_ids, *, day=9, amount=1000):
         day: How many days later the stored day is made; ``None`` takes it away.
         amount: How many dollars are added to the stored amount, which for one side of a
             transfer is the transfer's own.
+        bought: The day a purchase is stored as bought, or ``None`` to leave it.
     """
     db.session.flush()
-    named = {"ids": list(record_ids), "days": day, "dollars": amount}
+    named = {"ids": list(record_ids), "days": day, "dollars": amount, "bought": bought}
     if day is None:
         db.session.execute(text(
             "UPDATE budget.transaction_entries SET settled_on = NULL, "
@@ -172,6 +173,10 @@ def spoil_what_is_stored(record_ids, *, day=9, amount=1000):
             "UPDATE budget.transaction_entries SET settled_on = settled_on + :days, "
             "purchased_on = CASE WHEN covers_settlement THEN purchased_on + :days "
             "ELSE purchased_on END WHERE id = ANY(:ids)"
+        ), named)
+    if bought is not None:
+        db.session.execute(text(
+            "UPDATE budget.transaction_entries SET purchased_on = :bought WHERE id = ANY(:ids)"
         ), named)
     db.session.execute(text(
         "UPDATE budget.transaction_entries SET amount = amount + :dollars WHERE id = ANY(:ids)"

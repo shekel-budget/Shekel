@@ -236,6 +236,7 @@ from app.services.transfer_legs._leg import (
     side_legs,
     side_movements,
     transfer_side_leg,
+    was_out_by_then,
 )
 from app.services.transfer_legs._records import (
     grid_transfer_legs,
@@ -280,4 +281,5 @@ __all__ = [
     "transfer_movement_rows",
     "transfer_side_leg",
     "transfer_sides",
+    "was_out_by_then",
 ]

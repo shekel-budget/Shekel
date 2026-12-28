@@ -19,9 +19,9 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.settle_day import SettleDay
-from app.services.transfer_legs import leg_label
+from app.services.transfer_legs import leg_label, was_out_by_then
 
-from ._bank_day import owner_denies, was_out_by_then
+from ._bank_day import owner_denies
 from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
@@ -145,7 +145,9 @@ def _sides_of_a_transfer(
     paid_to, came_from = leg_label(transfer.from_account, transfer.to_account)
     # What he said while it was unpaid is the record's from here on.
     not_out_of, transfer.paying_after_balance_id = transfer.paying_after_balance_id, None
-    if was_out_by_then(not_out_of, paying.bank_day):
+    if was_out_by_then(
+        not_out_of, None if paying.bank_day is None else paying.bank_day.day,
+    ):
         not_out_of = None
     return (
         TransactionEntry(

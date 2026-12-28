@@ -39,7 +39,12 @@ from typing import TYPE_CHECKING
 from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
-from app.services.bank_line_days import day_made, first_day_made, first_day_sent
+from app.services.bank_line_days import (
+    day_made,
+    first_day_made,
+    first_day_sent,
+    is_refuted,
+)
 from app.services.settle_day import SettleDay
 
 from ._sides import MatchSides
@@ -352,7 +357,7 @@ def corrected_purchase_day(
     # no test.
     if row.kind is not RowKind.PURCHASE or row.expected_on is None:
         return None
-    if row.expected_on <= days.posted_first:
+    if not is_refuted(row.expected_on, days.posted_first):
         return None
     # Refuted.  The bank's own stated day where it has one, else the day it
     # posted -- the tightest day the owner's own assertion supports.  It is NOT

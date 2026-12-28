@@ -16,7 +16,7 @@ figure, so a sum with one sign wrong cannot come out right:
 Together, on one line of checking's: 500.00 + 30.00 + 20.00 - 25.00 - 40.00 - 50.00 = $435.00.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
@@ -31,6 +31,7 @@ from app.services.money_moved import (
     moved_on,
     on_its_way,
     payment_of,
+    purchases_of,
     spent_on,
 )
 from app.services.statement_match import ReviewScope, accept_match
@@ -42,6 +43,7 @@ from tests._match_submission import a_submission
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
+    append_balance_assertion,
     capture_sql_statements,
     create_account_of_type,
     create_settled_transfer,
@@ -250,6 +252,94 @@ class TestAlone:
         assert [
             one.id for one in db.session.query(Transfer).filter(holds_money(Transfer))
         ] == [transfer.id]
+
+
+class TestTheDayItWasBought:
+    """His own day, unless the bank took the money before it (step#7252).
+
+    Each purchase is matched and then made to store day 4 as the day he bought it.
+    """
+
+    def _bought(self, books, *posted_and_stated):
+        """Match the $40.00 purchase to lines, each ``(day posted, day stated or None)``."""
+        seed_user, last = books.seed_user, len(posted_and_stated) - 1
+        purchase = events.bought(books.groceries, Decimal("40.00"), _day(seed_user))
+        held = an_import(seed_user, books.checking)
+        scope = ReviewScope.build(
+            BalanceContext.build(seed_user["user"].id), books.checking.id,
+        )
+        accept_match(a_submission(scope, entries=[purchase], lines=[
+            a_bank_line(
+                seed_user, held, amount="-1.00" if at < last else f"-{40 - last}.00",
+                posted_on=_day(seed_user, posted),
+                transaction_on=None if stated is None else _day(seed_user, stated),
+            )
+            for at, (posted, stated) in enumerate(posted_and_stated)
+        ]), scope)
+        spoil_what_is_stored([purchase.ref], day=None, bought=_day(seed_user, 4))
+        db.session.commit()
+
+    @pytest.mark.parametrize("lines, bought", [
+        pytest.param([(6, 5)], 4, id="posted after it: his own, whatever day the line states"),
+        pytest.param([(4, 1)], 4, id="posted on it: his own"),
+        pytest.param([(3, 1)], 1, id="posted before it: the day the line states"),
+        pytest.param([(3, None)], 3, id="posted before it, no day stated: the day it posted"),
+        pytest.param([(3, 9)], 3, id="a day stated after the posting is not believed"),
+        pytest.param([(3, 2), (6, 5)], 2, id="two lines, his day between: the first refutes it"),
+        pytest.param([(5, 3), (6, 1)], 4, id="two lines, both after it: his own"),
+    ])
+    def test_the_bank_answers_only_where_it_refutes_his(self, books, seed_user, lines, bought):
+        """What every reader of the purchase is told."""
+        self._bought(books, *lines)
+
+        (share,) = purchases_of(books.groceries)
+
+        assert share.happened.day == _day(seed_user, bought)
+
+    def test_a_list_is_by_the_day_shown(self, books, seed_user):
+        """Bought day 4 by his word and day 1 by the bank's: listed before one of day 2."""
+        milk = events.bought(books.groceries, Decimal("3.00"), _day(seed_user, 2))
+        db.session.commit()
+        self._bought(books, (3, 1))
+
+        listed = [share.side.id for share in purchases_of(books.groceries)]
+
+        assert listed[-1] == milk.ref and len(listed) == 2
+
+
+class TestNotYetOutOfABalance:
+    """What he said of checking's balance stands, and a line dated before it answers (step#7252).
+
+    $50.00 sent to Savings, and checking's balance typed for day 4.  He says the $50.00 had not
+    left it yet.
+    """
+
+    @pytest.mark.parametrize("posted, stands", [
+        pytest.param(3, False, id="taken the day before: it was out of that balance"),
+        pytest.param(4, True, id="taken that day: the line does not say the hour"),
+        pytest.param(5, True, id="taken the day after: it was in it still"),
+    ])
+    def test_the_line_answers_while_it_is_matched(self, books, seed_user, posted, stands):
+        """And what he said is there again once the match is undone."""
+        transfer, record = books.make("sent")
+        line = books.match(books.checking, "-50.00", transfer, after=posted)
+        typed_for = append_balance_assertion(
+            db.session, books.checking, "1000.00",
+            datetime.combine(_day(seed_user, 4), time(17), tzinfo=UTC),
+        ).id
+        money_writer.not_in_balance(record, typed_for)
+        db.session.commit()
+
+        assert self._said_of(transfer, books) == (typed_for if stands else None)
+
+        events.unmatched(events.match_on(line.id))
+
+        assert self._said_of(transfer, books) == typed_for
+
+    @staticmethod
+    def _said_of(transfer, books):
+        """The balance *transfer*'s money is said to have been in still, as readers ask it."""
+        return payment_of(leg_of(transfer, books.checking.id)).side.after_balance_id
 
 
 class TestAmongOthers:

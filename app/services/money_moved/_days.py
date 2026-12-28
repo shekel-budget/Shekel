@@ -9,7 +9,10 @@ payment a day of its own, changes what is here and no caller.
 
 from __future__ import annotations
 
+from datetime import date
+
 from app.models.transaction_entry import TransactionEntry
+from app.services.bank_line_days import bought_day
 from app.services.settle_day import recorded_settle_day
 from app.utils.kinds_of_day import MovedOn
 
@@ -39,7 +42,9 @@ def _happened(
 ) -> HappenedDay:
     """Return the day *entry*'s money was spent or paid, and how that is known.
 
-    A purchase records the day it was made.  A payment is taken to have happened
+    A purchase records the day it was bought, and that day answers unless a bank line matched
+    to it had taken the money before then (:func:`~app.services.bank_line_days.bought_day`,
+    step#7252).  A payment is taken to have happened
     on the day the bank took it **on the same side**: a bill's records no other,
     and a transfer's two sides can carry different bank days, each answering for
     its own account.
@@ -55,5 +60,19 @@ def _happened(
         one or has it worked out.
     """
     if not entry.covers_settlement:
-        return HappenedDay(entry.purchased_on, DayKnown.OWN)
+        return HappenedDay(_bought_on(entry), DayKnown.OWN)
     return HappenedDay(bank_day.civil, DayKnown.BY_THE_BANK)
+
+
+def _bought_on(purchase: TransactionEntry) -> date:
+    """Return the day *purchase* was bought, by its own word and its bank lines'.
+
+    Args:
+        purchase: The purchase, matched or not.
+    """
+    if purchase.line_posted_first is None:
+        return purchase.purchased_on
+    return bought_day(
+        purchase.purchased_on,
+        posted_first=purchase.line_posted_first, made_on=purchase.line_spent_on,
+    )

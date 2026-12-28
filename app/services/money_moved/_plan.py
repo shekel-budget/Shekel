@@ -115,10 +115,9 @@ def recorded_for(plan: Transaction) -> list[Share]:
         plan: The plan row.
 
     Returns:
-        One :class:`~._share.Share` each, in the order a list shows
-        (``TransactionEntry.listed_order``).
+        One :class:`~._share.Share` each, in the order a list shows (:func:`_as_listed`).
     """
-    return shares_for([(entry, plan) for entry in plan.entries])
+    return _as_listed(shares_for([(entry, plan) for entry in plan.entries]))
 
 
 def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:
@@ -128,10 +127,24 @@ def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:
         plan: A plan row; a transfer or one of its legs, which holds none.
 
     Returns:
-        One :class:`~._share.Share` per purchase, by the day it was made and then the order
-        it was recorded (``TransactionEntry.listed_order``), the order a list shows.
+        One :class:`~._share.Share` per purchase, in the order a list shows
+        (:func:`_as_listed`).
     """
-    return shares_for([(entry, plan) for entry in plan.purchases])
+    return _as_listed(shares_for([(entry, plan) for entry in plan.purchases]))
+
+
+def _as_listed(shares: list[Share]) -> list[Share]:
+    """Return what was recorded for one plan in the order a person reads it.
+
+    By the day each was BOUGHT, not the day the bank took it: the list is read back as "what
+    I spent on this envelope".  The day shown, so one its bank line dates earlier stands there
+    (step#7252), which no column could be sorted by.  Then in the order they were entered: the
+    day alone leaves one day's purchases in no order (step#2289).
+
+    Args:
+        shares: One plan's purchases, or its payment.
+    """
+    return sorted(shares, key=lambda share: (share.happened.day, share.side.id))
 
 
 def payment_of(plan: PlanItem) -> Share | None:

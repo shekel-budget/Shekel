@@ -165,8 +165,9 @@ class TestNonRecurringRows:
     ):
         """A rule-less definition is ordinary, so drawing it warns of nothing.
 
-        The page once logged "Unknown recurrence pattern" for a one-time
-        definition on EVERY render, from a reverse matcher that is deleted.
+        While a one-time definition had a pattern of its own, the matcher then
+        in use would have logged it as unknown on EVERY render, but for a guard
+        on the page.
         """
         once = _create_expense(seed_user, None, Decimal("999.00"), name="OneTime")
 

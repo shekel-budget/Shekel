@@ -63,7 +63,7 @@ def test_a_claim_sends_the_done_file_it_writes_as_its_tasks_and_as_done(check, c
 def test_a_done_file_landed_before_is_sent_as_done_and_not_as_written(check, code):
     """Card 7 landed on dev with task 12's piece; a person then moved task 12 under card 9.
     card/9, cut from that dev, writes no done file for task 12, but M's tree holds the one
-    card 7 landed, so task 12 is sent as done, as sync reads it, and never as written: the door
+    card 7 landed, so task 12 is sent as done and never as written: the door
     judges card 9 owing it nothing."""
     root, base = code
     point_dev(root, landed := merge(root, base, built(root, base, 7, 12), "Merge card/7"))

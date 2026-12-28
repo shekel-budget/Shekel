@@ -1,8 +1,9 @@
 """What a release of ``dev`` would move (:func:`tools.quill._versions.versions_waiting`,
-ruling#2829, ruling#2876): the one question the daily job's mention and ``quill next`` both ask, of
-the remote-tracking ``main`` against ``dev``, over every file that pins versions.  Throwaway
-repositories; ``tools/release/test__changes.py`` grades the walk's every shape through the
-release tool's listing, which reads it too."""
+ruling#2829, ruling#2876): the one question the daily job's mention, the notice told to the plan
+tracker and the session-start hook's line each ask, of the remote-tracking ``main`` against
+``dev``, over every file that pins versions. Throwaway repositories;
+``tools/release/test__changes.py`` grades the walk's every shape through the release tool's
+listing, which reads it too."""
 from __future__ import annotations
 
 import pytest

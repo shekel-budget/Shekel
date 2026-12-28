@@ -237,8 +237,8 @@ def test_a_claims_own_commits_are_read_with_what_their_trailers_name(code):
     ("plan#12\n plan#13", ())], ids=["a task", "a \\x01", "a \\x02", "folded"])
 def test_a_commit_is_read_whole_whatever_its_message_holds(code, subject, value, tasks):
     """finding#4284: a character git keeps in a subject or a trailer splits no commit's record
-    from its own sha.  A value that is no task's name whole names none, as the commit hook
-    reads it, a value folded over two lines among them."""
+    from its own sha.  A value holding more than a task's name names none: one of these
+    characters, or a second line folded onto it."""
     root, base = code
     one = commit_files(root, base, f"{subject}\n\nTask: {value}", {"a.py": "a\n"})
     two = commit_files(root, one, "after\n\nTask: plan#14", {"b.py": "b\n"})

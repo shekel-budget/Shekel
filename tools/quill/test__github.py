@@ -90,8 +90,9 @@ def test_rest_raises_with_the_status_on_an_error():
 
 
 def test_graphql_raises_on_errors_reported_inside_a_200():
-    """GraphQL reports a refused mutation with status 200 and an ``errors`` list."""
-    session = _session([], answered(200, {"data": None, "errors": [{"message": "nope"}]}))
+    """GraphQL reports a refused mutation with status 200 and an ``errors`` list beside a
+    ``data`` object holding null for what it refused, so the errors alone say it was."""
+    session = _session([], answered(200, {"data": {"x": None}, "errors": [{"message": "nope"}]}))
     with pytest.raises(GitHubError, match="nope"):
         GitHub("t", session).graphql("mutation { x }")
 

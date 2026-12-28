@@ -210,7 +210,7 @@ def merge(root: Path, tips: tuple[str, str]) -> Merged:
 
     Raises:
         GitError: When the merge fails.  Git answers a tip it cannot merge with exit 1, as it
-            answers a conflict, but prints no tree (measured 2026-12-28, git 2.56), so an
+            answers a conflict, but prints no tree (measured 2026-12-28, git 2.98), so an
             answer holding none is a failure whatever its status.
     """
     one, other = tips

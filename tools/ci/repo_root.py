@@ -1,4 +1,4 @@
-"""The repository's root, as every tool and its tests find it: one home (rule 14)."""
+"""The repository's root, for the modules of ``tools/`` and their tests to import."""
 from __future__ import annotations
 
 from pathlib import Path

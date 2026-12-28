@@ -457,6 +457,13 @@ def test_what_shipped_is_read_of_the_two_tips_named(repo):
     assert _shipped(repo, (change, _git.tracking(_git.MAIN)))[0] == {5, 9}
 
 
+def test_a_sentence_names_a_branch_and_a_commit_short():
+    """The landing check's sentences name a tip by it: a remote-tracking branch as a person
+    writes it, a commit by its first twelve characters."""
+    assert _git.shown("refs/remotes/origin/dev") == "origin/dev"
+    assert _git.shown("0123456789abcdef0123456789abcdef01234567") == "0123456789ab"
+
+
 def test_an_instant_is_written_in_utc_to_the_second():
     """The scan alerts and the daily workflow audit name when they ran by it, whatever offset
     the clock they read was in: 9:30:15 PM at -05:00 is 2:30:15 the next morning in UTC."""

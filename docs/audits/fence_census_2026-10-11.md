@@ -270,8 +270,8 @@ tracker's to say (`quill show step#N`), not this table's.
 ## Fences outside the 90 that another check was to replace
 
 The census planned to replace these rather than delete them. What is still true of that on
-2026-12-22; the rest of the list has shipped, the last of T-51 and T-53 with quill's old GitHub
-client, which `8fe920ad4` deleted. A check that takes a fence's place and reads our own text is a
+2026-12-22; the rest of the list has shipped, the last of T-51 and T-53 on 2026-12-28, when
+`8fe920ad4` deleted quill's old GitHub client. A check that takes a fence's place and reads our own text is a
 fence too, so ruling#5824 ends it as well.
 
 - T-40, the count of read passes per render: step#1125 puts a rule over the service modules in its

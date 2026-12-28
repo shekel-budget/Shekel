@@ -49,13 +49,12 @@ on 2026-10-26 ended in an ``AttributeError`` instead of a ``failed:`` line,
 finding#1812).  Refused to a WRITE, it says GitHub answered the write, so GitHub is read
 back before the command runs again.
 
-**A failure names the read it cut short** (step#1809 item 3): each read CI's landing check, the
-release tool and the update tools make runs inside :func:`reading`, which notes what it was
-reading, and its page, on the error that ends it, and every printer of a failure prints it as
-:func:`_exits.described` writes it, one line.
+**A failure names the read it cut short** (step#1809 item 3): a read made inside
+:func:`reading` notes what it was reading, and its page, on the error that ends it, and every
+printer of a failure prints it as :func:`_exits.described` writes it, one line.
 
 Nothing in this module reads or writes the code repository.  Its tests feed it
-recorded responses and never call GitHub.
+scripted responses and never call GitHub.
 """
 from __future__ import annotations
 
@@ -220,7 +219,7 @@ class GitHub:
     """GitHub's REST and GraphQL APIs under one bearer token, or none.
 
     ``session`` is any object with ``requests.Session.request``'s signature;
-    the tests pass one that replays recorded responses.  ``sleep`` and ``clock``
+    the tests pass one that replays scripted responses.  ``sleep`` and ``clock``
     wait out a rate limit (the module docstring); tests pass ones that do not wait.
     """
 

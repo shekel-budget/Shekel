@@ -38,14 +38,11 @@ load-plugins=pylint.extensions.docparams,shekel_checkers
 max-line-length=99
 
 [MESSAGES CONTROL]
-# The two rules still turned off, and each is to come on (step#7270, by Josh's word:
-# "Remove every pylint disable").  No other may join them, and no setting in this file may
+# The one rule still turned off, and it is to come on (step#7270, by Josh's word:
+# "Remove every pylint disable").  No other may join it, and no setting in this file may
 # change, but by an edit of tools/pylint/tests/test_no_suppression.py too, which holds each
 # one's value.
 disable=
-    # On at step#7306.  Measured 2026-12-27: 33 classes in app/, none of them a model:
-    # configuration classes, column mixins, Protocols, marshmallow Meta classes, logging filters.
-    too-few-public-methods,
     # On at step#7305.  pylint takes a type hint in place of the docstring's type, so this
     # reports a parameter that has neither: 748 functions in app/ on 2026-12-27.
     missing-type-doc

@@ -57,6 +57,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 # Pylint: ``wrong-import-position`` -- this import must FOLLOW the ``sys.path``
 # line above, which is what makes this checkout's ``tools`` the one imported.
 # pylint: disable=wrong-import-position
+from _recurrence_form_kit import _check, _verdict  # noqa: E402
 from tools.dev_sign_in import (  # noqa: E402
     sign_in_with_dev_key, why_not_signed_in,
 )
@@ -117,20 +118,6 @@ def _governing_balance(page, account_id):
     return cell.strip().lstrip("$").replace(",", "")
 
 
-class _Report:
-    """Collect PASS / FAIL lines and remember whether anything failed."""
-
-    def __init__(self):
-        """Start with nothing graded and nothing failed."""
-        self.failed = False
-
-    def check(self, ok, label, detail=""):
-        """Record one graded expectation."""
-        self.failed = self.failed or not ok
-        mark = "PASS" if ok else "FAIL"
-        print(f"  [{mark}] {label}{f'  -- {detail}' if detail else ''}")
-
-
 def _login(page, args):
     """Sign in, the password then the dev key's code, failing loudly rather than going on.
 
@@ -156,7 +143,6 @@ def _record_balance(page, balance):
 def main(argv=None):
     """Run every check and return a process exit code."""
     args = _parse_args(argv or sys.argv[1:])
-    report = _Report()
     errors = []
 
     with sync_playwright() as pw:
@@ -175,43 +161,48 @@ def main(argv=None):
         # 1 + 2: a write that moves no figure is acknowledged, VISIBLY.
         _record_balance(page, governing)
         toasts = page.locator(f"{MOUNT} .toast")
-        report.check(toasts.count() == 1, "a no-change write is acknowledged",
-                     f"{toasts.count()} toast(s)")
+        _check(
+            "a no-change write is acknowledged",
+            toasts.count() == 1,
+            f"{toasts.count()} toast(s)",
+        )
         if toasts.count():
             classes = page.evaluate(
                 f"document.querySelector('{MOUNT} .toast').className",
             )
-            report.check(
+            _check(
+                "the toast is SHOWN, not merely in the DOM",
                 "show" in classes.split(),
-                "the toast is SHOWN, not merely in the DOM", classes,
+                classes,
             )
-            report.check(
+            _check(
+                "Bootstrap holds an instance for it",
                 page.evaluate(
                     "!!bootstrap.Toast.getInstance("
                     f"document.querySelector('{MOUNT} .toast'))",
                 ),
-                "Bootstrap holds an instance for it",
             )
             text = toasts.first.inner_text()
-            report.check(
+            _check(
+                "the copy names what happened",
                 "Balance recorded" in text or "Balance confirmed" in text,
-                "the copy names what happened", text.split("\n")[0].strip(),
+                text.split("\n")[0].strip(),
             )
 
         # 3: a second save STACKS rather than destroying the first.
         _record_balance(page, governing)
-        report.check(
-            page.locator(f"{MOUNT} .toast").count() == 2,
+        _check(
             "a second save stacks beside the first",
+            page.locator(f"{MOUNT} .toast").count() == 2,
             f"{page.locator(f'{MOUNT} .toast').count()} toast(s)",
         )
         # The second is ruling R-EQ's idempotent re-assert: same balance, same
         # day, nothing written -- so it must not claim to have recorded one.
         if page.locator(f"{MOUNT} .toast").count() == 2:
             second = page.locator(f"{MOUNT} .toast").nth(1).inner_text()
-            report.check(
-                "Balance confirmed" in second,
+            _check(
                 "an idempotent re-assert does not claim to have recorded",
+                "Balance confirmed" in second,
                 second.split("\n")[0].strip(),
             )
 
@@ -222,16 +213,15 @@ def main(argv=None):
         # mount's child count: since plan step X-f2-b the mount IS the
         # ``.toast-container``, so a page rendered with a flash message has
         # children that were never this probe's subject.
-        report.check(
-            page.locator(f"{MOUNT} [data-toast-auto-show]").count() == 0,
+        _check(
             "the acknowledgements clear themselves after the autohide",
+            page.locator(f"{MOUNT} [data-toast-auto-show]").count() == 0,
         )
 
-        report.check(not errors, "no page errors", "; ".join(errors))
+        _check("no page errors", not errors, "; ".join(errors))
         browser.close()
 
-    print("\nFAILED\n" if report.failed else "\nOK\n")
-    return 1 if report.failed else 0
+    return _verdict()
 
 
 if __name__ == "__main__":

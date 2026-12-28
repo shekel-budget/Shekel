@@ -110,53 +110,52 @@ PAGE_FACTS = """
 """
 
 
-class Recorder:
-    """Session-long listeners whose bucket is swapped per page load or click.
+#: What a page has reported since its last load or click: ``console`` errors and warnings,
+#: ``page_errors``, the exceptions nothing caught, and ``vendor_requests`` with their statuses.
+type _Seen = dict[str, list[str | dict[str, str | int]]]
 
-    Attached once to the page; ``start(label)`` opens a fresh bucket that
-    every console error, uncaught page error and vendor response lands in
-    until the next ``start``.  A CSP violation is read off the page
-    (``window.__cspViolations``) by the caller, since it accrues in the
-    document rather than in an event the driver sees.
+
+def _fresh() -> _Seen:
+    """Return lists that have seen nothing yet."""
+    return {"console": [], "page_errors": [], "vendor_requests": []}
+
+
+def _listen(page: Page) -> _Seen:
+    """Return what *page* reports from here on, for the session's life.
+
+    Each page load or click puts :func:`_fresh` lists in it first, so what comes in until the
+    next one does is that one's.  A CSP violation is read off the page
+    (``window.__cspViolations``) by the caller, since it accrues in the document rather than
+    in an event the driver sees.
     """
+    seen = _fresh()
 
-    def __init__(self, page: Page) -> None:
-        """Attach the three listeners to ``page`` for the session's life."""
-        self.bucket: dict = self._empty()
-        page.on("console", self._on_console)
-        page.on("pageerror", lambda err: self.bucket["page_errors"].append(str(err)))
-        page.on("response", self._on_response)
-
-    @staticmethod
-    def _empty() -> dict:
-        """A fresh bucket: nothing seen yet."""
-        return {"console": [], "page_errors": [], "vendor_requests": []}
-
-    def start(self) -> None:
-        """Open a fresh bucket for the next page load or click."""
-        self.bucket = self._empty()
-
-    def _on_console(self, msg) -> None:
+    def on_console(msg) -> None:
         """Keep errors and warnings; the rest is noise."""
         if msg.type in ("error", "warning"):
-            self.bucket["console"].append({"type": msg.type, "text": msg.text})
+            seen["console"].append({"type": msg.type, "text": msg.text})
 
-    def _on_response(self, resp) -> None:
+    def on_response(resp) -> None:
         """Keep every vendored-asset response with its status."""
         if "/static/vendor/" in resp.url:
-            self.bucket["vendor_requests"].append({"url": resp.url, "status": resp.status})
+            seen["vendor_requests"].append({"url": resp.url, "status": resp.status})
+
+    page.on("console", on_console)
+    page.on("pageerror", lambda err: seen["page_errors"].append(str(err)))
+    page.on("response", on_response)
+    return seen
 
 
-def _drive_page(page: Page, rec: Recorder, base_url: str, path: str) -> dict:
+def _drive_page(page: Page, seen: _Seen, base_url: str, path: str) -> dict:
     """Load one page and return its record (see the module docstring)."""
-    rec.start()
+    seen.update(_fresh())
     response = page.goto(f"{base_url}{path}", wait_until="networkidle")
     facts = page.evaluate(PAGE_FACTS)
     return {
         "path": path,
         "status": response.status if response else None,
         "final_url": page.url,
-        **rec.bucket,
+        **seen,
         **facts,
     }
 
@@ -183,7 +182,7 @@ def _settle(page: Page) -> bool:
     return True
 
 
-def _click_and_expect_change(page: Page, rec: Recorder, selector: str, watched: str) -> dict:
+def _click_and_expect_change(page: Page, seen: _Seen, selector: str, watched: str) -> dict:
     """Click ``selector`` and report whether ``watched``'s HTML changed.
 
     The htmx buttons the leaf edited swap ``#tab-content`` or
@@ -197,7 +196,7 @@ def _click_and_expect_change(page: Page, rec: Recorder, selector: str, watched: 
     # with a full navigation, which is what a submit button would cause;
     # the URL alone cannot tell them apart (the analytics pills push URLs).
     page.evaluate("() => { window.__driveMarker = true; window.__cspViolations = []; }")
-    rec.start()
+    seen.update(_fresh())
     page.locator(selector).first.click()
     settled = _settle(page)
     after = page.evaluate(f"() => document.querySelector('{watched}')?.outerHTML")
@@ -208,12 +207,12 @@ def _click_and_expect_change(page: Page, rec: Recorder, selector: str, watched: 
         "settled": settled,
         "navigated": not page.evaluate("() => window.__driveMarker === true"),
         "cspViolations": page.evaluate("() => window.__cspViolations || []"),
-        **rec.bucket,
+        **seen,
     }
 
 
 def _click_each(
-    page: Page, rec: Recorder, label: str, selectors: tuple[str, ...], watched: str
+    page: Page, seen: _Seen, label: str, selectors: tuple[str, ...], watched: str
 ) -> list[dict]:
     """Click every selector in order and record each outcome.
 
@@ -229,26 +228,26 @@ def _click_each(
         if page.locator(selector).count() == 0:
             results.append({"page": label, "selector": selector, "absent": True})
             continue
-        results.append({"page": label, **_click_and_expect_change(page, rec, selector, watched)})
+        results.append({"page": label, **_click_and_expect_change(page, seen, selector, watched)})
     return results
 
 
-def _drive_theme_toggle(page: Page, rec: Recorder, base_url: str) -> list[dict]:
+def _drive_theme_toggle(page: Page, seen: _Seen, base_url: str) -> list[dict]:
     """base.html: the theme toggle (app.js) flips ``data-bs-theme``."""
     page.goto(f"{base_url}/dashboard", wait_until="networkidle")
-    results = _click_each(page, rec, "/dashboard", ("#theme-toggle",), "html")
+    results = _click_each(page, seen, "/dashboard", ("#theme-toggle",), "html")
     if results[0].get("changed"):
         # Flip it back so the drive leaves the saved preference where it was.
         page.click("#theme-toggle")
     return results
 
 
-def _drive_analytics(page: Page, rec: Recorder, base_url: str) -> list[dict]:
+def _drive_analytics(page: Page, seen: _Seen, base_url: str) -> list[dict]:
     """analytics.html, the calendar partials and the statements toggle."""
     page.goto(f"{base_url}/analytics", wait_until="networkidle")
     results = _click_each(
         page,
-        rec,
+        seen,
         "/analytics",
         tuple(
             f"button.nav-link:has-text('{label}')" for label in ("Calendar", "Statements", "Taxes")
@@ -261,7 +260,7 @@ def _drive_analytics(page: Page, rec: Recorder, base_url: str) -> list[dict]:
     _settle(page)
     results += _click_each(
         page,
-        rec,
+        seen,
         "/analytics calendar",
         (
             "#tab-content button:has-text('Year')",
@@ -277,7 +276,7 @@ def _drive_analytics(page: Page, rec: Recorder, base_url: str) -> list[dict]:
     _settle(page)
     results += _click_each(
         page,
-        rec,
+        seen,
         "/analytics statements",
         (
             "#tab-content button:has-text('Balance Sheet')",
@@ -291,7 +290,7 @@ def _drive_analytics(page: Page, rec: Recorder, base_url: str) -> list[dict]:
     return results
 
 
-def _drive_templates(page: Page, rec: Recorder, base_url: str) -> list[dict]:
+def _drive_templates(page: Page, seen: _Seen, base_url: str) -> list[dict]:
     """templates/list.html: the Monthly / Per-paycheck toggle.
 
     hx-post on each button sends that button's own ``name=unit`` (the
@@ -311,14 +310,14 @@ def _drive_templates(page: Page, rec: Recorder, base_url: str) -> list[dict]:
     other = "per_paycheck" if original == "monthly" else "monthly"
     return _click_each(
         page,
-        rec,
+        seen,
         "/templates",
         tuple(f"[data-unit-value='{unit}']" for unit in (other, original)),
         "#recurring-body",
     )
 
 
-def _drive_debt_strategy(page: Page, rec: Recorder, base_url: str) -> list[dict]:
+def _drive_debt_strategy(page: Page, seen: _Seen, base_url: str) -> list[dict]:
     """debt_strategy/dashboard.html: the calculation draws the chart.
 
     ``#strategy-form`` posts to ``debt_strategy.calculate`` (compute only,
@@ -328,7 +327,7 @@ def _drive_debt_strategy(page: Page, rec: Recorder, base_url: str) -> list[dict]
     """
     page.goto(f"{base_url}/debt-strategy", wait_until="networkidle")
     results = _click_each(
-        page, rec, "/debt-strategy", ("#strategy-form button[type='submit']",), "#results"
+        page, seen, "/debt-strategy", ("#strategy-form button[type='submit']",), "#results"
     )
     facts = page.evaluate(PAGE_FACTS)
     results[0]["canvases"] = facts["canvases"]
@@ -337,7 +336,7 @@ def _drive_debt_strategy(page: Page, rec: Recorder, base_url: str) -> list[dict]
     return results
 
 
-def _drive_grid_entries(page: Page, rec: Recorder, base_url: str) -> list[dict]:
+def _drive_grid_entries(page: Page, seen: _Seen, base_url: str) -> list[dict]:
     """grid/_transaction_entries.html: the pencil (hx-get) opens the edit
     form in place.  The delete button is NOT clicked.
 
@@ -359,21 +358,21 @@ def _drive_grid_entries(page: Page, rec: Recorder, base_url: str) -> list[dict]:
         page.click(f"[aria-controls='{expansion}']")
         page.wait_for_selector("button[aria-label='Edit entry']:visible", timeout=8000)
         outcome = _click_and_expect_change(
-            page, rec, "button[aria-label='Edit entry']:visible", host
+            page, seen, "button[aria-label='Edit entry']:visible", host
         )
         return [{"page": "/grid entries (mobile)", **outcome}]
     finally:
         page.set_viewport_size({"width": 1440, "height": 900})
 
 
-def _drive_interactions(page: Page, rec: Recorder, base_url: str) -> list[dict]:
+def _drive_interactions(page: Page, seen: _Seen, base_url: str) -> list[dict]:
     """Click the buttons the leaf edited and record each outcome."""
     return (
-        _drive_theme_toggle(page, rec, base_url)
-        + _drive_analytics(page, rec, base_url)
-        + _drive_templates(page, rec, base_url)
-        + _drive_debt_strategy(page, rec, base_url)
-        + _drive_grid_entries(page, rec, base_url)
+        _drive_theme_toggle(page, seen, base_url)
+        + _drive_analytics(page, seen, base_url)
+        + _drive_templates(page, seen, base_url)
+        + _drive_debt_strategy(page, seen, base_url)
+        + _drive_grid_entries(page, seen, base_url)
     )
 
 
@@ -499,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         context.add_init_script(CSP_HOOK)
         page = context.new_page()
-        rec = Recorder(page)
+        seen = _listen(page)
         page.goto(f"{args.base_url}/dashboard", wait_until="networkidle")
         if "/login" in page.url:
             print(
@@ -509,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             browser.close()
             return 2
-        records = [_drive_page(page, rec, args.base_url, path) for path, _ in pages]
+        records = [_drive_page(page, seen, args.base_url, path) for path, _ in pages]
         for record, (_, charts_expected) in zip(records, pages):
             if charts_expected and record["chartInstances"] < record["canvases"]:
                 record["console"].append(
@@ -519,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"{record['chartInstances']} Chart instance(s): a chart did not draw",
                     }
                 )
-        interactions = _drive_interactions(page, rec, args.base_url)
+        interactions = _drive_interactions(page, seen, args.base_url)
         browser.close()
 
     findings = _grade(records, interactions)

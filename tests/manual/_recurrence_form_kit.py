@@ -5,7 +5,8 @@ What every drive in ``verify_recurrence_form.py`` and its sibling
 answers and which database it writes, the browser signed in to it, the record of
 checks, the paced settle, and the readers that ask a real ``FormData`` what the
 browser would post.  ``verify_retirement_rail_refusal.py`` drives another page
-through the first three.
+through the first three, and ``verify_anchor_ack.py`` keeps its checks in the
+third.
 
 Split out of ``verify_recurrence_form.py`` when that script passed 1,000 lines
 (task#2680; ruling R-IR, the session that breaks a module splits it).  Every

@@ -24,6 +24,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import money_writer, status_seam
+from app.services.balance_at import BalanceContext
 from app.services.money_moved import (
     holds_money,
     moved_on,
@@ -31,6 +32,7 @@ from app.services.money_moved import (
     payment_of,
     spent_on,
 )
+from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_legs import leg_of
 from tests import _events as events
 from tests._test_helpers import (
@@ -44,7 +46,11 @@ from tests.test_events._plans import a_plan, day_of, savings_of
 
 # Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line.
 # pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_submission,
+    an_import,
+)
 
 
 class _Books:
@@ -200,6 +206,24 @@ class TestAlone:
         }
         assert on_its_way(books.checking.id, seed_user["scenario"].id) == []
 
+    def test_of_two_lines_it_is_both_amounts_on_the_later_day(self, books, seed_user):
+        """$25.00 taken on day 2 and $15.00 on day 5: a $40.00 purchase, gone by day 5."""
+        purchase, record = books.make("purchase")
+        held = an_import(seed_user, books.checking)
+        scope = ReviewScope.build(
+            BalanceContext.build(seed_user["user"].id), books.checking.id,
+        )
+        accept_match(a_submission(scope, entries=[purchase], lines=[
+            a_bank_line(seed_user, held, amount=amount, posted_on=day_of(seed_user, after))
+            for amount, after in (("-25.00", 2), ("-15.00", 5))
+        ]), scope)
+        db.session.commit()
+        spoil_what_is_stored([record])
+
+        assert books.read(books.checking) == {
+            record: (Decimal("-40.00"), day_of(seed_user, 5)),
+        }
+
     def test_a_query_of_transfers_reads_the_line_too(self, books):
         """$0.00 stored, $50.00 on the line: money moved for it."""
         transfer, record = books.make("sent")
@@ -248,6 +272,31 @@ class TestAmongOthers:
         books.match(books.savings, "80.00", transfer, gift, after=3)
         spoil_what_is_stored([sent, gift.ref])
 
+        assert books.read(books.savings) == {
+            books.record_of(transfer, books.savings): (Decimal("50.00"), day_of(seed_user, 3)),
+            gift.ref: (Decimal("30.00"), day_of(seed_user, 3)),
+        }
+
+    def test_a_transfer_sharing_both_its_lines_moved_what_it_stores(self, books, seed_user):
+        """Water shares Checking's $75.00 with a $50.00 transfer, the gift Savings' $80.00.
+
+        Neither line says how much the transfer was, so what it stores does: 75.00 - 50.00 =
+        $25.00 of water, and 80.00 - 50.00 = $30.00 of gift.
+        """
+        transfer, sent = books.make("sent")
+        water, paid = books.make("bill")
+        gift = events.paid(
+            a_plan(seed_user, "Gift", "30.00", is_income=True, account=books.savings),
+            on=day_of(seed_user),
+        )
+        books.match(books.checking, "-75.00", transfer, water)
+        books.match(books.savings, "80.00", transfer, gift, after=3)
+        spoil_what_is_stored([paid, gift.ref])
+
+        assert books.read(books.checking) == {
+            sent: (Decimal("-50.00"), day_of(seed_user, 2)),
+            paid: (Decimal("-25.00"), day_of(seed_user, 2)),
+        }
         assert books.read(books.savings) == {
             books.record_of(transfer, books.savings): (Decimal("50.00"), day_of(seed_user, 3)),
             gift.ref: (Decimal("30.00"), day_of(seed_user, 3)),

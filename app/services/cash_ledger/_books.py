@@ -124,7 +124,7 @@ def reject_movement_before_books_open(
 
     **The day is the books START, which for a configured loan is its
     origination** (card step#2436, **ruling#3954**;
-    :func:`~app.services.typed_balances.required_books_start`).  A loan's full amount is what
+    :func:`~app.services.cash_ledger.required_books_start`).  A loan's full amount is what
     it owed at the close of the day it started (**ruling#4040**), so a
     payment dated by then is refused, with a sentence naming the loan's start
     and amount, and a payment after it is accepted whatever the loan's
@@ -177,7 +177,7 @@ def reject_movement_before_books_open(
             (:func:`_movement_refusal`), so a surface renders it verbatim.
         RuntimeError: When the account is no configured loan and carries no
             opening record, propagated from
-            :func:`~app.services.typed_balances.required_books_start` -- a broken invariant,
+            :func:`~app.services.cash_ledger.required_books_start` -- a broken invariant,
             and deliberately not softened here into "then anything is allowed".
     """
     # **Under ``no_autoflush``, and that is a defect plan step X-f3c-2b's own
@@ -327,7 +327,7 @@ def reject_line_before_books_open(
     records that money a second time.
 
     **The day is the books START** (card step#2436, **ruling#3954**;
-    :func:`~app.services.typed_balances.required_books_start`), the one
+    :func:`~app.services.cash_ledger.required_books_start`), the one
     :func:`reject_movement_before_books_open` judges a movement by, so a
     configured loan's line is judged by its origination and its opening
     record bounds nothing.  **The sentence is a cash account's, and only a

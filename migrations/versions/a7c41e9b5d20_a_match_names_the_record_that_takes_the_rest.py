@@ -24,7 +24,8 @@ several records, 9 have one the bank stated and 2 have none.
 **It is required**, so a match that explains a line by no record cannot be stored; the upgrade
 refuses one by name.
 
-**No balance, date or amount moves**: nothing reads the column yet.
+**No balance, date or amount moves**: every line equals its records on the day this runs, so the
+record named here reads the amount it stores.
 
 The downgrade drops both.  What it loses is worked out again by the upgrade.
 """

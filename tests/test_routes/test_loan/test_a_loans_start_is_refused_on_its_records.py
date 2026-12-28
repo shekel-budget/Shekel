@@ -278,7 +278,7 @@ class TestALoansStartIsRefusedOnItsRecords:
         early = date(2026, 2, 19)
         account = _unconfigured_loan(seed_user, db, "Matched Before It Started")
         match_two_lines(
-            db.session, account, seed_user["user"].id,
+            seed_user, account,
             early, early + timedelta(days=12),
         )
         assert earliest_recorded_movement_day(account.id) is None, (

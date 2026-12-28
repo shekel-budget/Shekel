@@ -8,7 +8,9 @@ import sqlalchemy.exc
 from app.audit_infrastructure import AUDITED_TABLES
 from app.models.statement_match import StatementMatch
 
-from ._helpers import _MIGRATION
+from tests._test_helpers import a_match_of_one_purchase
+
+from ._helpers import _MIGRATION, _a_transaction, _an_entry
 
 
 class TestTheMigrationAndTheAuditListAgree:
@@ -110,9 +112,11 @@ class TestAnActRecordsWhoConsentedToIt:
         agreed to this*.  A door added later that simply did not think about
         consent would record that they had given it.
         """
+        purchase = _an_entry(db, seed_user, _a_transaction(db, seed_user))
         db.session.add(StatementMatch(
             account_id=seed_user["account"].id,
             user_id=seed_user["user"].id,
+            rest_entry_id=purchase.id,
         ))
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
@@ -135,14 +139,9 @@ class TestAnActRecordsWhoConsentedToIt:
         """
         written = {}
         for applied in (False, True):
-            match = StatementMatch(
-                account_id=seed_user["account"].id,
-                user_id=seed_user["user"].id,
-                filed_at_import=applied,
-            )
-            db.session.add(match)
-            db.session.flush()
-            written[applied] = match.id
+            written[applied] = a_match_of_one_purchase(
+                seed_user, filed_at_import=applied,
+            ).id
 
         db.session.expire_all()
         stored = {

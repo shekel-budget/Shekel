@@ -166,7 +166,7 @@ class ReconciledThrough:
     X-f3a-1's** (ruling **R-FL**).  This was "the ONE statement of the question
     this whole arc turns on", and for a CASH line it no longer is: whether the
     bank showed a transaction or a purchase is a RECORDED fact, asked through
-    :class:`~._clearing.StatementCoverage`, because the developer's own bank
+    :class:`~app.services.typed_balances.StatementCoverage`, because the developer's own bank
     exports measured the date comparison wrong on 70% of matched movements.
     What is left here is the case R-FL calls not an exception -- a payroll
     contribution (R-Z) and a modelled accrual (R-L / R-Y) are not lines anyone
@@ -182,7 +182,7 @@ class ReconciledThrough:
     one of the two this type now exists for.
 
     **The two days it stands between are types too** (finding#1338):
-    :attr:`~._events.CashAnchorFact.observed_on` and a side's bank day
+    :attr:`~app.services.typed_balances.CashAnchorFact.observed_on` and a side's bank day
     (``money_moved.Side.bank_day``) were plain ``date`` fields until step#6231,
     so ``x <= fact.observed_on`` compiled in any module.  It raises now
     (:mod:`app.utils.kinds_of_day`).

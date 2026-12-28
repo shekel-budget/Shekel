@@ -378,16 +378,16 @@ class TestWhatTheUndoLEAVESStanding:
         assert released.removed_cash == Decimal("-57.96")
         assert _balance_on(seed_user, read_on) == before
 
-    def test_a_leftover_whose_payment_the_owner_moved_away_stays(
+    def test_a_leftover_goes_to_no_other_account_while_its_line_is_shared(
         self, app, db, seed_user,
     ):
         """The undo asks no account, and this is what makes that safe (step#6233).
 
         Two bills of $100.00 and $80.00 against one line of -$190.00 leave
-        $10.00, which the match records as a row of its own: undone now, it would
-        take that -$10.00 back.  The owner says it was paid from Savings.  Its
-        payment leaves the match and the row is one they have changed, so the
-        undo keeps it and takes nothing off either account.
+        $10.00, which the match records as a row of its own.  The owner says it was
+        paid from Savings: refused, since the two bills alone are not the $190.00
+        (ruling#563).  So the undo finds it where the match put it, and takes that
+        -$10.00 back.
         """
         opened = seed_user["bootstrap_period"].start_date
         savings = add_savings(seed_user, observed_on=opened)
@@ -413,24 +413,27 @@ class TestWhatTheUndoLEAVESStanding:
             Transaction.category_id.is_(None),
         ).one()
 
-        with match_press.Press(match_press.Shown(frozenset())) as press:
-            transaction_service.apply_requested_status(
-                leftover, leftover.status_id,
-                stated=transaction_service.StatedRecord(
-                    tender_account_id=savings.id,
-                ),
-                press=press,
-            )
-        db.session.commit()
+        with pytest.raises(ValidationError, match="with 2 other items"):
+            with match_press.Press(match_press.Shown(frozenset())) as press:
+                transaction_service.apply_requested_status(
+                    leftover, leftover.status_id,
+                    stated=transaction_service.StatedRecord(
+                        tender_account_id=savings.id,
+                    ),
+                    press=press,
+                )
+        db.session.rollback()
+        assert paid_on(leftover, savings.id) == Decimal("0.00")
+        assert paid_on(leftover, seed_user["account"].id) == Decimal("-10.00")
+
+        leftover_id = leftover.id
         released = _release(seed_user, accepted.match_id)
         db.session.commit()
 
         assert (released.removed_rows, released.removed_cash) == (
-            0, Decimal("0.00"),
+            1, Decimal("-10.00"),
         )
-        assert db.session.get(Transaction, leftover.id) is not None
-        assert paid_on(leftover, savings.id) == Decimal("-10.00")
-        assert paid_on(leftover, seed_user["account"].id) == Decimal("0.00")
+        assert db.session.get(Transaction, leftover_id) is None
 
     def test_a_match_between_EXISTING_rows_removes_nothing(
         self, app, db, seed_user,

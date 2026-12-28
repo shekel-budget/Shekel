@@ -128,6 +128,7 @@ from app.services.status_seam._covering import (
     say_when_closed,
 )
 from app.services.status_seam._side import (
+    SideDays,
     sync_side_records,
 )
 from app.services.status_seam._way_back import (
@@ -137,7 +138,6 @@ from app.services.status_seam._way_back import (
     reject_an_undo_of_nothing,
     undo_act,
     undo_refusal,
-    zero_is_refused,
 )
 from app.services.status_seam._seam import (
     apply_status_change,
@@ -153,6 +153,7 @@ __all__ = [
     "pending_payment_withdrawal",
     "record_clearing",
     "say_when_closed",
+    "SideDays",
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
@@ -170,7 +171,6 @@ __all__ = [
     "reject_an_undo_of_nothing",
     "undo_act",
     "undo_refusal",
-    "zero_is_refused",
     "deleted_row_payment_refusal",
     "reject_figure_without_settled_status",
     "reject_tender_without_settled_status",

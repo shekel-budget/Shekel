@@ -330,8 +330,9 @@ def corrected_purchase_day(
 
     **Only a PURCHASE has this second day.**  A payment's bank day is its only
     clock, and its plan's pay period -- not a date column -- is what says when
-    it was budgeted (its stored ``purchased_on`` IS its settle day, ruling **R-BAL39**,
-    and the row's door moves both together).
+    it was budgeted (a bill's stored ``purchased_on`` IS its settle day, ruling **R-BAL39**,
+    and the row's door moves both together; a transfer keeps the day Paid was pressed there,
+    which no match corrects).
 
     Args:
         row: The member being moved.

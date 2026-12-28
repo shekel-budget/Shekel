@@ -574,22 +574,11 @@ def for_accepted(group: "AcceptedGroup") -> "tuple[Span, ...]":
         group: The :class:`~._accepted_view.AcceptedGroup`.
 
     Returns:
-        The spans.  A group that no longer HOLDS says so in the trailing
-        phrase, because that is the one thing about a settled act a reader
-        must act on (:attr:`~._accepted_view.AcceptedGroup.agrees`).
+        The spans: the verb, then the one record it names, or how many there
+        are and the first few.  A match names one at least
+        (:class:`~app.models.statement_match.StatementMatchMember`).
     """
-    labels = tuple(row.label for row in group.rows)
-    spans: "list[Span]" = [Span.words(group.verb.past, Ink.VERB)]
-    if len(labels) == 1:
-        spans.append(Span.words(labels[0], Ink.STRONG))
-    elif labels:
-        spans.extend(_named_rows(labels))
-    else:
-        # **A match can outlive every row it named** -- a cascade takes the
-        # members with the purchase or the pay period -- and that is exactly
-        # the state ``agrees`` reports.  The sentence says so rather than
-        # ending on the verb alone.
-        spans.append(Span.words("rows that no longer exist", Ink.STRONG))
-    if not group.agrees:
-        spans.append(Span.words("this no longer holds", Ink.MUTED))
-    return tuple(spans)
+    verb = Span.words(group.verb.past, Ink.VERB)
+    if len(group.labels) == 1:
+        return (verb, Span.words(group.labels[0], Ink.STRONG))
+    return (verb, *_named_rows(group.labels))

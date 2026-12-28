@@ -160,6 +160,14 @@ def check_balance_anomalies(session):
         # shadow's status or ``is_deleted`` differed from its transfer's, so
         # the change listed nothing new there.  The schedule bounds are a CTE
         # because both arms read them.
+        #
+        # **A side nobody gave a day stores none since step#7250**, and is
+        # graded by the day the app works out for it off a card: the other
+        # side's, else the day the transfer was paid, which the paying side's
+        # record keeps (``money_moved._worked_out``, whose rule this spells
+        # again because raw SQL cannot call it).  A card's side with no day is
+        # not listed: it counts from the payment's own date, and the paying
+        # side's line already names a transfer paid outside the schedule.
         ("BA-06", "warning",
          "Settled transactions and transfer legs whose settle day no pay "
          "period covers", f"""
@@ -190,16 +198,27 @@ def check_balance_anomalies(session):
               AND (COALESCE(e.settled_on, t.closed_on) < sched.first_day
                    OR COALESCE(e.settled_on, t.closed_on) > sched.last_day)
             UNION ALL
-            SELECT NULL::integer, x.id, e.account_id, x.user_id, e.settled_on,
+            SELECT NULL::integer, x.id, e.account_id, x.user_id, moved.day,
                    sched.first_day, sched.last_day
             FROM budget.transfers x
             JOIN ref.statuses s ON s.id = x.status_id{TRANSFER_LEG_RECORDS_JOIN}
             JOIN sched ON sched.user_id = x.user_id
+            JOIN budget.accounts a ON a.id = e.account_id
+            JOIN ref.account_types k ON k.id = a.account_type_id
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(
+                           e.settled_on, MAX(side.settled_on),
+                           MAX(side.purchased_on) FILTER (
+                               WHERE side.expense_transfer_id = x.id)
+                       ) AS day
+                FROM budget.transaction_entries side
+                WHERE x.id IN (side.expense_transfer_id, side.income_transfer_id)
+            ) moved
             WHERE x.is_deleted = FALSE
               AND s.is_settled = TRUE
-              AND e.settled_on IS NOT NULL
-              AND (e.settled_on < sched.first_day
-                   OR e.settled_on > sched.last_day)
+              AND (e.settled_on IS NOT NULL OR NOT k.has_revolving_credit)
+              AND (moved.day < sched.first_day
+                   OR moved.day > sched.last_day)
             ORDER BY transaction_id NULLS LAST, transfer_id, account_id
         """),
         ("BA-05", "warning",

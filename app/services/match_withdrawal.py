@@ -6,19 +6,18 @@ module answers what that comes to before it happens, for the screens that must s
 for the writer that must check it (:mod:`app.services.money_writer`).  **It writes nothing**
 since step#6235: the writer frees the lines, by the split below.
 
-**A match goes only when it would be left naming NO RECORD AT ALL**
-(:func:`_loses_every_row`).  That is the narrowest condition that reaches the goal, and two
-adversarial reviews measured what a wider one costs (2026-08-25): withdrawing on the loss of
-ANY member destroyed a group match that was still two-thirds true, and the other two rows
-were silently un-matched while keeping the days it had given them.  A partial loss is what
-:attr:`~app.services.statement_match.AcceptedGroup.agrees` is for: it fails the SUM, tints
-the match amber and offers the Undo.
+**A match goes whole, or the act is refused** (**ruling#563**).  It goes where the act takes
+its every record (:func:`_loses_every_row`).  Where it names another too, the writer refuses
+(``money_writer.release``) and says to undo the match first: the bank's line would be left
+explained by less than it is, and un-matching the others with it would keep on them the days
+the match gave them.
 
 **Which acts free a line:** a purchase, a row or a transfer deleted (ruling **R-CC75**); a
 payment undone, or corrected to ``$0.00`` (step#6229, finding **CC-358**); and a payment
 moved to another account (ruling **R-CC46**), since a match asserts that THIS account's bank
-line is the movement.  The refused alternative kept the owner's correction from happening
-while a match stood, naming the match page's Undo as the remedy.  Nothing that marks an item
+line is the movement.  Each does where the record is its line's one record; the amount or
+the day of a matched one is not changed at all while the match stands (step#7250).  Nothing
+that marks an item
 Paid frees one: an unpaid item holds no payment.  And no statement can empty a match behind
 this module's back: a row holding money that moved is history the bulk doors keep, and
 neither key between a match and a record cascades (rulings **R-CC54**,
@@ -89,20 +88,27 @@ class NamedLine:
 
 
 @dataclass(frozen=True)
-class StandingMatch:
-    """An accepted act a removal takes a movement out of and leaves standing.
+class NamedMatch:
+    """One accepted match of a record a page draws: its lines, and where it is undone.
 
-    A payment can share its match with others: one bank line that paid two
-    bills.  Taking one out leaves the act on the rest (:func:`_loses_every_row`)
-    and its line explained by less than it was, so a paid item's page and its
-    Undo question say so before the press (step#6229).
+    A matched record's amount and the day its money moved are the bank line's, and no save
+    changes either until the match is undone (**ruling#563**, step#7250), so a page names the
+    line beside what it locks and leads to the match (**ruling#7314**).
 
     Attributes:
-        lines: The bank lines the act names, which stay explained.
-        others: How many app-side items it keeps: at least one, or the act
-            would be withdrawn.
+        match_id: The match, which its own Undo names.
+        account_id: The account whose statement its lines are on: for a transfer's match,
+            the side it says something of.
+        filed_at_import: Whether an import made it with no press, which is the tab of the
+            Reconcile page that lists it.
+        lines: The bank lines it names, by the day the bank posted them.
+        others: How many items it names besides the ones asked about.  ``0`` where the
+            match goes with them; one or more, and taking them out is refused.
     """
 
+    match_id: int
+    account_id: int
+    filed_at_import: bool
     lines: "tuple[NamedLine, ...]"
     others: int
 
@@ -117,8 +123,7 @@ class MatchWithdrawal:
     exactly that, and two derivations would let the two disagree.
 
     Attributes:
-        matches: How many accepted acts are withdrawn.
-        lines: The bank lines that become unexplained again.
+        freed: The matches withdrawn, whose lines become unexplained again.
         kept_rows: How many rows those acts had CREATED that the owner still
             has after the press (the plans the press deletes are not
             among them, ruling **R-CC84**) -- reported rather than silent, because a row the owner
@@ -130,16 +135,46 @@ class MatchWithdrawal:
             kept while both it and its purchase went.  ``0`` for every act on
             the developer's database, which carry no creation records at all
             (the relation postdates them).
-        standing: The acts that lose a movement and keep another
-            (:class:`StandingMatch`).  They free no line, so no page posts
-            one back for them and :class:`~app.services.match_press.Press`
-            compares none.
+        standing: The matches that name another item too, for which the press
+            is refused (:attr:`NamedMatch.others`): one bank line that paid two bills.
+            They free no line, so no page posts one back for them and
+            :class:`~app.services.match_press.Press` compares none.
     """
 
-    matches: int
-    lines: "tuple[NamedLine, ...]"
+    freed: "tuple[NamedMatch, ...]"
     kept_rows: int
-    standing: "tuple[StandingMatch, ...]"
+    standing: "tuple[NamedMatch, ...]"
+
+    @property
+    def matches(self) -> int:
+        """Return how many accepted matches are withdrawn."""
+        return len(self.freed)
+
+    @property
+    def lines(self) -> "tuple[NamedLine, ...]":
+        """Return the bank lines that become unexplained again, a day's as imported."""
+        return _in_order(line for match in self.freed for line in match.lines)
+
+    @property
+    def named(self) -> "tuple[NamedMatch, ...]":
+        """Return every match the records are in, freed or left standing."""
+        return self.freed + self.standing
+
+    def on_account(self, account_id: int) -> "NamedMatch | None":
+        """Return the match that says when the money moved on one account, or ``None``.
+
+        For a transfer, whose two sides are each matched on their own account's statement
+        or not at all.
+
+        Args:
+            account_id: The side's account.
+
+        Returns:
+            Its match: one at most, since a record is in one match and a side is one record.
+        """
+        return next(
+            (match for match in self.named if match.account_id == account_id), None,
+        )
 
     @property
     def frees_a_line(self) -> bool:
@@ -153,7 +188,7 @@ class MatchWithdrawal:
     @property
     def names_a_line(self) -> bool:
         """Return whether any bank line is matched here, freed or left standing."""
-        return self.frees_a_line or bool(self.standing)
+        return bool(self.named)
 
     @property
     def line_ids(self) -> "frozenset[int]":
@@ -167,14 +202,19 @@ class MatchWithdrawal:
         return frozenset(line.line_id for line in self.lines)
 
 
+def _in_order(lines: "Iterable[NamedLine]") -> "tuple[NamedLine, ...]":
+    """Return *lines* by the day the bank posted them, a day's in the order imported."""
+    return tuple(sorted(lines, key=lambda line: (line.posted_on, line.line_id)))
+
+
 def _partition(
     acts: "list[StatementMatch]", entry_ids: "set[int]",
 ) -> "tuple[list[StatementMatch], list[StatementMatch]]":
     """Split *acts* into those these movements EMPTY and those that survive.
 
     An act is emptied when every app-side member it holds is in the going set
-    (:func:`_loses_every_row`) -- so a group that keeps a row keeps its act,
-    and the ``agrees`` flag is what re-reviews it.  ONE spelling of the split
+    (:func:`_loses_every_row`); one that keeps a row is what the writer
+    refuses the press for.  ONE spelling of the split
     for the reads (:func:`pending_for_removal`, :func:`pending_for_each`) and
     the writer (:func:`matches_split`), so what a dialog promises and what
     the press frees are one derivation.
@@ -203,8 +243,8 @@ def matches_split(
 ) -> "tuple[list[StatementMatch], list[StatementMatch]]":
     """Return the matches these records leave with nothing, and those that keep another.
 
-    What the writer frees lines by (``money_writer.release``), and what every read here
-    says first.
+    What the writer frees lines by, and refuses by (``money_writer.release``), and what
+    every read here says first.
 
     Args:
         side_ids: The records leaving their matches (``money_moved.Side.id``).
@@ -220,8 +260,8 @@ def _acts_naming(entry_ids: "set[int]") -> "list[StatementMatch]":
 
     Two statements.  The first finds every act naming any of the going
     movements; the second loads those acts with both relations, which is what
-    both the emptied acts (withdrawn whole) and the surviving ones (a member
-    taken out of the loaded collection) are read off.
+    both the emptied acts (withdrawn whole) and the surviving ones (what else
+    each names) are read off.
 
     **A member names a MOVEMENT, so the going MOVEMENTS are the whole
     question** (plan step ``credit_card:CC-5-4a-2``, ruling **R-CC45**): a
@@ -342,23 +382,29 @@ def _named_lines(acts: "list[StatementMatch]") -> "dict[int, NamedLine]":
     }
 
 
-def _lines_in_order(
-    acts: "list[StatementMatch]", lines: "dict[int, NamedLine]",
-) -> "tuple[NamedLine, ...]":
-    """Return the lines *acts* name, by the day the bank posted them.
+def _named_match(
+    act: "StatementMatch", entry_ids: "set[int]", lines: "dict[int, NamedLine]",
+) -> NamedMatch:
+    """Return *act* as a page names it.
 
     Args:
-        acts: The acts, with ``members`` loaded.
-        lines: :func:`_named_lines` over *acts* or over a superset of them.
+        act: The match, with ``members`` loaded.
+        entry_ids: The records asked about, which are not among its others.
+        lines: :func:`_named_lines` over *act* or over a superset of it.
 
     Returns:
-        Their lines, a day's in the order they were imported.
+        Its :class:`NamedMatch`.
     """
-    return tuple(
-        sorted(
-            (lines[line_id] for line_id in _line_ids_of(acts)),
-            key=lambda line: (line.posted_on, line.line_id),
-        )
+    return NamedMatch(
+        match_id=act.id,
+        account_id=act.account_id,
+        filed_at_import=act.filed_at_import,
+        lines=_in_order(lines[line_id] for line_id in _line_ids_of([act])),
+        others=sum(
+            1 for member in act.members
+            if member.bank_statement_line_id is None
+            and member.transaction_entry_id not in entry_ids
+        ),
     )
 
 
@@ -373,8 +419,8 @@ def _summarise(
 
     Args:
         split: :func:`_partition`'s ``(emptied, surviving)``: the acts to
-            withdraw and the acts that lose a member, each with ``members``
-            and ``creations`` loaded.
+            withdraw and the acts that name another record too, each with
+            ``members`` and ``creations`` loaded.
         transaction_ids: Row ids the press takes from the owner -- deleted,
             or a recurring occurrence it empties and hides (ruling
             **R-CC84**) -- so a creation that names one is not reported as
@@ -387,22 +433,16 @@ def _summarise(
             only a transfer's delete hands one over, and no page captions it.
 
     Returns:
-        Their :class:`MatchWithdrawal`, its lines ordered by the day the
-        bank posted them, and the matches it leaves standing by their id.
+        Their :class:`MatchWithdrawal`, the matches in the order they were made.
     """
     emptied, surviving = split
     return MatchWithdrawal(
-        matches=len(emptied),
-        lines=_lines_in_order(emptied, lines),
+        freed=tuple(
+            _named_match(act, entry_ids, lines)
+            for act in sorted(emptied, key=lambda act: act.id)
+        ),
         standing=tuple(
-            StandingMatch(
-                lines=_lines_in_order([act], lines),
-                others=sum(
-                    1 for member in act.members
-                    if member.bank_statement_line_id is None
-                    and member.transaction_entry_id not in entry_ids
-                ),
-            )
+            _named_match(act, entry_ids, lines)
             for act in sorted(surviving, key=lambda act: act.id)
         ),
         kept_rows=sum(
@@ -485,11 +525,10 @@ def pending_for_movements(side_ids: "Iterable[int]") -> MatchWithdrawal:
     reason it takes a set.
 
     Like the delete dialog it names the ACTS the removal empties and the
-    lines those free, and apart from them each GROUP act that keeps another
-    row (:attr:`MatchWithdrawal.standing`): the act takes this member out of
-    it and its ``agrees`` flag turns amber on the register.  A paid item's
-    page says both (step#6229); the purchase list and the delete dialog say
-    the freed lines alone (step#6620).
+    lines those free, and apart from them each GROUP act that names another
+    row too (:attr:`MatchWithdrawal.standing`), for which the press is refused
+    (**ruling#563**), so each page gives that reason where its button would stand
+    (**ruling#7314**).
     The purchase list reads the same derivation for many purchases at once
     (:func:`pending_for_each`, plan step ``credit_card:CC-5-4a-5``, ruling
     **R-CC80**).

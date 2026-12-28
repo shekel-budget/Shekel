@@ -194,7 +194,7 @@ def undo_refusal(row: StatusBearingRow) -> Optional[str]:
     )
 
 
-def zero_is_refused(row: Transaction) -> bool:
+def _zero_is_refused(row: Transaction) -> bool:
     """Return whether what moved on *row* cannot be corrected to $0.00.
 
     Two facts are the payment's alone, and $0.00 books no payment, so they would go with it.
@@ -212,7 +212,6 @@ def zero_is_refused(row: Transaction) -> bool:
     corrected to $0.00 and then to $40.00, the bill was ticked in nothing, and the page said
     the bank had $40.00 less than the records.
 
-    The popover asks it, so that its caption offers no $0.00 the save would refuse.
     step#1041 refuses $0.00 for every payment, and ends this.
 
     Args:
@@ -232,7 +231,7 @@ def zero_is_refused(row: Transaction) -> bool:
 
 
 def reject_nothing_moved(row: Transaction, settlement: Optional[Settlement]) -> None:
-    """Refuse a record of $0.00 where :func:`zero_is_refused` says so, and say what to do.
+    """Refuse a record of $0.00 where :func:`_zero_is_refused` says so, and say what to do.
 
     A payment that did not happen is taken back by the act that says so, in the words its
     button says (:func:`undo_act`).  Where that act would be refused (:func:`undo_refusal`)
@@ -249,7 +248,7 @@ def reject_nothing_moved(row: Transaction, settlement: Optional[Settlement]) -> 
         AmountUnresolvable: From :func:`undo_refusal`.
         UnsupportedStateError: From :func:`undo_refusal`.
     """
-    if settlement is None or settlement.amount != ZERO or not zero_is_refused(row):
+    if settlement is None or settlement.amount != ZERO or not _zero_is_refused(row):
         return
     if is_put_on_a_card(row):
         where = f"on {card_paid_on(row).name}"

@@ -439,8 +439,7 @@ class ActCard:
 
     Attributes:
         act: The :class:`~._accepted_view.AcceptedGroup` -- what the bank
-            showed, what it named, whether it still holds, and what an Undo
-            would destroy.
+            showed, what it named, and what an Undo would destroy.
         sentence: The past-tense sentence (:func:`~._sentence.for_accepted`).
 
     **Two fields and not a flattened copy**, because everything else the
@@ -480,10 +479,7 @@ class ActCard:
             falls -- which is the whole reason it is here and not a length
             comparison in Jinja.
         """
-        labels = tuple(row.label for row in self.act.rows)
-        if len(labels) <= 1:
-            return ()
-        return labels[NAMED_ROW_LIMIT:]
+        return self.act.labels[NAMED_ROW_LIMIT:]
 
 
 @dataclass(frozen=True)
@@ -508,11 +504,11 @@ class SkipCard:
 
     **It is NOT an** :class:`ActCard`, and the distinction is a field rather
     than a preference: that value carries an
-    :class:`~._accepted_view.AcceptedGroup`, whose ``rows``, ``removes`` and
-    ``agrees`` a skip has none of -- there is no app row to hold, nothing for
-    an Undo to remove (:func:`~._skipping.unskip_line`), and nothing that could
-    stop agreeing.  Reusing it would mean three empty fields and a template one
-    condition away from printing *Undo removes 0 row(s)* over a decision.
+    :class:`~._accepted_view.AcceptedGroup`, whose ``labels`` and ``removes``
+    a skip has none of -- there is no app row to name, and nothing for an Undo
+    to remove (:func:`~._skipping.unskip_line`).  Reusing it would mean two
+    empty fields and a template one condition away from printing *Undo removes
+    0 row(s)* over a decision.
 
     **It is NOT a** :class:`LineCard` **either**, though both print a bank
     line: that value carries a :class:`~._panel.VerbPanel` and an OK, and a

@@ -252,13 +252,17 @@ for the next one. Row 5 is why money never arrives before it has left.
 and a payment's is its due date (`app/services/balance_at/_cash_plan.py`, `_own_date`). This holds
 for a ticked item (row 3; ruling#2926, ruling#3046) and for a payment whose card side has no
 evidence (row 6; ruling#4906). In row 6 it is never later than the day the money left the other
-account, and a day the owner stated for the other side is taken as it is. `CardDate.keeps` and
-`borrowed_day` in `app/services/transfer_service/_side_days.py` are the whole rule today, with what
-a typed balance does to it. They stop storing their answer, and the rule does not change.
+account, and a day the owner stated for the other side is taken as it is.
+`app/services/money_moved/_worked_out.py` is the whole of row 6, with what a typed balance does to
+it, and it works the day out each time the money is read (step#7250). A payment said not to be in
+one balance is not in a later one typed for a day before Paid was pressed until the owner says so,
+and that balance's save asks him (ruling#7331): $300.00 marked paid on Jan 20, and then $500.00
+typed for Jan 19 and said to have it, leaves the card owing $500.00 (finding#6793). One typed for
+the day Paid was pressed or later has it, however late the other bank takes the money.
 
 **The link to a balance is a fact of its own** and may stand beside a line or a stated day. Two
 balances can share a day, and the link says which of them holds the money
-(`app/services/cash_ledger/_clearing.py`).
+(`app/services/typed_balances/_holding.py`).
 
 **Which balance holds a side is asked apart from the bank's day** (step#6768). A bank can post money
 days after a typed balance already had it: $200.00 is sent to a card and $800.00 typed for it on Jan
@@ -278,7 +282,8 @@ bank takes it on Oct 6.
 | Oct 5 | Oct 5 | waiting | $1,000.00 | $880.00 |
 | Oct 6, matched to the bank's line | Oct 5 | Oct 6, from the line | $880.00 | $880.00 |
 
-Both days are kept, and neither is stored twice. Today the match overwrites the 5th.
+Both days are kept, and neither is stored twice. Today the match overwrites the 5th on a bill, and a
+transfer keeps it (step#7250).
 
 **Worked, with no statements on the far side.** $500.00 leaves checking for savings. Paid is pressed
 on Oct 5 and checking's line posts on Oct 6. Savings imports nothing, so its side stores nothing and
@@ -429,7 +434,8 @@ payment under another name.
   own, since no side exists yet to hold it.
 - `budget.statement_matches` and `budget.statement_match_members`: when a line was matched, and
   whether a rule did it, move to the side.
-- `ref.settled_day_bases`, and the stored guess it calls `borrowed`.
+- `ref.settled_day_bases`. The guess it called `borrowed` is gone (step#7250): a side nobody gave a
+  day stores none.
 - The six triggers of `app/side_band_infrastructure.py`. They keep "settled" agreeing across three
   places, and here nothing says it but the plan's state.
 
@@ -471,8 +477,9 @@ refused above the writer, but for that one move, and step#6240 settles each.
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the
 share. And the day money moved and the day a typed balance was true are two types that refuse to be
 compared (`app/utils/kinds_of_day.py`), so balances, the ledger and a card's plan ask the one rule
-which balance holds which money (`StatementCoverage`). Saving a card payment does not yet: it
-compares plain dates itself until step#6237 stops storing guessed days (finding#6793).
+which balance holds which money (`StatementCoverage`), and so does the day worked out for a card's
+payment. A save of one still puts plain dates against the card's balances, to say which of them it
+came after (`transfer_service/_card_dates.py`, `_balance_question.py`).
 
 ## 10. What is proved, and what step#6237 must prove first
 

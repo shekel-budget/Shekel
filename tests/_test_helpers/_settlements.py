@@ -1,10 +1,14 @@
-"""The settlement a status change carries, and a payment kept as the app kept one before
-step#6229.
+"""The settlement a status change carries, a payment kept as the app kept one before
+step#6229, and a matched record whose stored day and amount are not its bank line's.
 """
 
+from sqlalchemy import text
+
+from app.extensions import db
 from tests._settle_days import typed
 
 from ._prices_and_rules import priced_alone
+from ._step_downs import step_down_through_the_payment_rule
 
 
 def settlement_if_settling(txn, new_status_id, submitted=None):
@@ -108,13 +112,9 @@ def leave_a_kept_payment(item):
     # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
     # convention every helper in this module follows.
     # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
-
     from app import ref_cache
     from app.enums import StatusEnum
-    from app.extensions import db
     from app.models.transfer import Transfer
-    from tests._test_helpers._migrations import step_down_through_the_payment_rule
 
     step_down_through_the_payment_rule(db.session)
     db.session.flush()
@@ -144,4 +144,41 @@ def leave_a_kept_payment(item):
         ),
         {"id": item.id, "projected": ref_cache.status_id(StatusEnum.PROJECTED)},
     )
+    db.session.expire_all()
+
+
+def spoil_what_is_stored(record_ids, *, day=9, amount=1000):
+    """Make matched records store another day and amount than their bank line gives them.
+
+    What a match writes into a record is the bank's day and amount again, so a test that they
+    are READ from the line has to make the two differ, which no door does (**ruling#563**).
+    The session forgets what it holds.  The caller commits.
+
+    Args:
+        record_ids: The records' ids.
+        day: How many days later the stored day is made; ``None`` takes it away.
+        amount: How many dollars are added to the stored amount, which for one side of a
+            transfer is the transfer's own.
+    """
+    db.session.flush()
+    named = {"ids": list(record_ids), "days": day, "dollars": amount}
+    if day is None:
+        db.session.execute(text(
+            "UPDATE budget.transaction_entries SET settled_on = NULL, "
+            "settled_day_basis_id = NULL WHERE id = ANY(:ids)"
+        ), named)
+    else:
+        db.session.execute(text(
+            "UPDATE budget.transaction_entries SET settled_on = settled_on + :days, "
+            "purchased_on = CASE WHEN covers_settlement THEN purchased_on + :days "
+            "ELSE purchased_on END WHERE id = ANY(:ids)"
+        ), named)
+    db.session.execute(text(
+        "UPDATE budget.transaction_entries SET amount = amount + :dollars WHERE id = ANY(:ids)"
+    ), named)
+    db.session.execute(text(
+        "UPDATE budget.transfers SET settled_figure = settled_figure + :dollars WHERE id IN ("
+        "SELECT coalesce(expense_transfer_id, income_transfer_id) "
+        "FROM budget.transaction_entries WHERE id = ANY(:ids))"
+    ), named)
     db.session.expire_all()

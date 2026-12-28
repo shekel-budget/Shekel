@@ -7,6 +7,7 @@ definition with no rule places, and ad-hoc transfers that name no definition.
 """
 
 
+from sqlalchemy import func
 from sqlalchemy.ext.hybrid import hybrid_property
 
 from app.extensions import db
@@ -412,8 +413,8 @@ class Transfer(
     # Transfer arm alone (:mod:`app.services.status_seam._side`).
     #
     # PRIVATE and double-underscored, for the seal ``__amount`` states: read
-    # through :attr:`settled_figure`, write through
-    # :attr:`settled_figure_pair`.
+    # through :attr:`settled_figure`, which a matched bank line answers first,
+    # write through :attr:`settled_figure_pair`.
     __settled_figure = db.Column("settled_figure", db.Numeric(12, 2))
     # WHO WROTE the settled figure: the ``ref.movement_figure_sources`` row
     # (``resolved`` / ``typed`` / ``observed``), RESTRICT for the reason
@@ -437,6 +438,9 @@ class Transfer(
         settled_figure_from_columns,
         __settled_figure, __settled_figure_source_id,
     )
+    #: What a loaded transfer reads off the bank line matched to either side.  The two acts
+    #: that join and free a line expire it (``money_writer._bank_line``).
+    READS_OFF_ITS_LINE = ("_Transfer__line_amount",)
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     category_id = db.Column(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
@@ -602,15 +606,25 @@ class Transfer(
     def settled_figure(self):
         """Return what this transfer's money moved once it settled, or ``None``.
 
-        The read-only projection of :attr:`settled_figure_pair`, a hybrid for
-        the reason :attr:`amount` is one: a query filters by it by the class
-        name (``money_moved.holds_money``).
+        What the bank line matched to either of its sides says (step#7250,
+        :mod:`app.models._line_word`), else the figure stored
+        (:attr:`settled_figure_pair`).  A hybrid for the reason :attr:`amount`
+        is one: a query filters by it by the class name
+        (``money_moved.holds_money``).
 
         Returns:
-            The stored figure (``0.00`` for a close of nothing, ruling
+            The figure (``0.00`` for a close of nothing, ruling
             **R-BAL365**), or ``None`` when no figure is stored.
         """
+        if self.__line_amount is not None:
+            return self.__line_amount
         return self.__settled_figure
+
+    @settled_figure.inplace.expression
+    @classmethod
+    def _settled_figure_in_sql(cls):
+        """:attr:`settled_figure` for a query: the same two answers, in the same order."""
+        return func.coalesce(cls.__line_amount, cls.__settled_figure)
 
     @hybrid_property
     def settled_figure_source_id(self):

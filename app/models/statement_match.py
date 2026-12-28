@@ -50,14 +50,10 @@ bank past it (:class:`~app.services.statement_match._landing
 hand-types the net; the plan figures those rows hold today sit ABOVE the bank
 on the first three paydays he typed, so no reason is stated here.*
 
-**Agreement is DERIVED, never stored, and a stale match is not a corrupt one.**
-Nothing here records the day the match asserted: that is ``max(posted_on)`` over
-the member lines, and each member row carries it in its own ``settled_on``.  A
-user who later moves a day by hand puts the group out of agreement with the
-bank, and the review screen's own
-:class:`~app.services.statement_match.AcceptedGroup` carries an ``agrees`` flag
-that SHOWS it rather than a release nobody can see -- the repair door finding
-**N-302** says a refusal owes.
+**A match cannot stop agreeing with the bank.**  Nothing here records the day it
+asserted: that is ``max(posted_on)`` over the member lines, and the day and the
+amount of each record it names are read from those lines
+(:mod:`app.models._line_word`, step#7250).
 """
 
 from app.extensions import db
@@ -135,6 +131,13 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     (:func:`~app.services.statement_match.file_new_swipes`): the column shipped
     one leaf ahead of it on purpose, so the step that MOVED MONEY carried no
     schema change.
+
+    **``rest_entry_id`` says which of its records takes what the others leave**
+    (step#7250).  A bank line says what its records come to together, so each
+    amount but one is the record's own and that one is the line less the
+    others.  A match of one record names that record.  The key is to one of
+    this match's OWN members, so it cannot name a record the match does not
+    hold; it is deferred because a match is stored before its members.
     """
 
     __tablename__ = "statement_matches"
@@ -155,15 +158,33 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
             name="fk_statement_matches_owner",
             ondelete="CASCADE",
         ),
+        # The record that takes the rest is one of this match's own.  Checked
+        # at COMMIT: the match is stored before its members, and deleting it
+        # takes them with it.
+        db.ForeignKeyConstraint(
+            ["id", "rest_entry_id"],
+            ["budget.statement_match_members.match_id",
+             "budget.statement_match_members.transaction_entry_id"],
+            name="fk_statement_matches_rest_member",
+            ondelete="NO ACTION", deferrable=True, initially="DEFERRED",
+            use_alter=True,
+        ),
         db.Index("idx_statement_matches_account", "account_id"),
         {"schema": "budget"},
     )
 
-    id = db.Column(db.Integer, primary_key=True)
+    # Said, because ``fk_statement_matches_rest_member`` holds this column too:
+    # SQLAlchemy numbers no key column that is part of a foreign key unless
+    # told to, and a database built from the models would have no sequence.
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     filed_at_import = db.Column(db.Boolean, nullable=False)
+    # NOT NULL, so a match that explains a line by no record cannot be stored.
+    rest_entry_id = db.Column(db.Integer, nullable=False)
 
+    # The two tables name each other, so which key this follows is said.
     members = db.relationship(
         "StatementMatchMember", back_populates="match",
+        foreign_keys="[StatementMatchMember.match_id, StatementMatchMember.account_id]",
         cascade="all, delete-orphan", passive_deletes=True,
     )
     creations = db.relationship(
@@ -249,10 +270,9 @@ class StatementMatchMember(db.Model):
     (finding **CC-363**).  Both ends are closed now, so there is nothing for
     that predicate to catch and it is deleted: an ordinary delete never
     reaches this key, because the ONE act that takes a movement off the books
-    (:func:`app.services.money_writer.remove`) takes it out of every match first
-    -- withdrawing an act left naming no app row and saying which line it
-    freed, or leaving a group smaller for its ``agrees`` flag
-    (:class:`~app.services.statement_match.AcceptedGroup`) to report -- and
+    (:func:`app.services.money_writer.remove`) first withdraws an act that
+    names no other app row, saying which line it freed, and refuses to take
+    one of several out of an act (**ruling#563**) -- and
     the doors that deleted rows as a side effect keep a row holding a
     movement instead.  So an act naming only lines is unrepresentable rather
     than filtered, and the key refusing is a defect's loud failure, never a
@@ -323,6 +343,12 @@ class StatementMatchMember(db.Model):
             ["budget.transaction_entries.id",
              "budget.transaction_entries.account_id"],
             name="fk_statement_match_members_entry_account",
+        ),
+        # What ``fk_statement_matches_rest_member`` names, so the record that
+        # takes the rest of a match's line is a member of that match.
+        db.UniqueConstraint(
+            "match_id", "transaction_entry_id",
+            name="uq_statement_match_members_match_entry",
         ),
         # One subject, at most one match.  Partial, because one of the two
         # columns is NULL on every row and a NULL is not a claim.

@@ -38,7 +38,7 @@ from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import CashAnchorFact, required_books_start
 from app.services.money_moved import Side
-from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
+from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.services.transfer_service._balance_question import (
@@ -340,7 +340,7 @@ def _typed_for_the_card(transfer: Transfer, stated: PairDays) -> date | None:
     """Return the day a person types for the card's side in a save, or ``None``.
 
     One typed for the card, or for the paying account while the card has no day of its
-    own and so takes it (:func:`~._side_days.borrowed_day`).
+    own and so moved on it (``money_moved.WorkingOut``).
 
     Args:
         transfer: The transfer, before any write.
@@ -681,8 +681,7 @@ def _has_a_day_of_its_own(transfer: Transfer) -> bool:
         transfer: The transfer.
 
     Returns:
-        ``False`` where the card's side borrows its day or holds none.
+        ``False`` where its day is worked out, and where it holds none.
     """
     record = transfer_sides(transfer)[1].record
-    day = None if record is None else recorded_settle_day(record)
-    return day is not None and is_evidence(day)
+    return record is not None and recorded_settle_day(record) is not None

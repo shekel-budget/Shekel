@@ -1,7 +1,9 @@
 """
 Shekel Budget App -- The card's list: PAYMENTS ALREADY MARKED PAID
 
-A balance typed for a card holds every payment marked paid and dated on or before it.
+A balance typed for a card holds every payment marked paid and dated on or before it, but for
+one said not to be in an earlier balance and marked paid after this one's day: that one the
+save asks about instead (ruling#7331, ``transfer_service._paid_since``).
 A card's website can lag: a payment marked paid on Jan 16 may not be in
 the balance it shows on Jan 17, and nothing said so to the app.  So the "Has your bank
 taken these yet?" list that opens when a balance is typed for a card also shows the
@@ -159,12 +161,12 @@ def _shown_already(side: Side) -> bool:
     """Return whether the card has shown the payment *side* received.
 
     One linked to a balance on a day of the card's own is one he ticked here, or
-    marked Paid by saying the balance had it, so it is shown already.  Linked on a day
-    borrowed from the paying account, he said only that the balance had it.
+    marked Paid by saying the balance had it, so it is shown already.  Linked with no day
+    of the card's own, he said only that the balance had it.
     """
     if side.balance_id is None:
         return side.bank_day.basis is SettledDayBasisEnum.OBSERVED
-    return side.bank_day.basis is not SettledDayBasisEnum.BORROWED
+    return side.bank_day.basis is not None
 
 
 def leave_out(

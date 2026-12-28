@@ -15,11 +15,12 @@ old Credit shape's columns, which this revision's statements still name.  So
 each case steps down through it first (``below_the_old_credit_drop``, every
 module's ``pytestmark``), plants the lines there and runs this revision's
 ``upgrade`` again (:func:`upgrade`), or drives one of its module-level acts
-directly.  **Two later changes are put back for the write alone**, since the
+directly.  **Three later changes are put back for the write alone**, since the
 doors the twin below is made through read today's columns
 (:func:`the_columns_it_knew`): step#1038's ``f1a6c93e7b20`` renamed the flag this
-revision writes on ``budget.statement_matches``, and step#5217's ``fbd22e3dc59d``
-dropped the one it writes and reads on ``budget.transfer_templates``.
+revision writes on ``budget.statement_matches``, step#5217's ``fbd22e3dc59d``
+dropped the one it writes and reads on ``budget.transfer_templates``, and
+step#7250's ``a7c41e9b5d20`` requires one on a match that it never knew.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30 2026 and on
 to May 8, every one in the past.  The owner's card (:func:`tests._cards.add_card`)
@@ -73,6 +74,11 @@ _THE_RENAME = load_migration_module(
 #: step#5217's drop of ``budget.transfer_templates.is_active`` for the day it was archived.
 _THE_ARCHIVE_DAY = load_migration_module(
     "fbd22e3dc59d_a_definition_keeps_the_day_it_was_archived.py"
+)
+
+#: step#7250's column on a match: which of its records takes the rest of its line.
+_THE_REST = load_migration_module(
+    "a7c41e9b5d20_a_match_names_the_record_that_takes_the_rest.py"
 )
 
 #: What Capital One names a payment made to its card, one of the words its
@@ -210,11 +216,12 @@ def admitted():
 
 
 def the_columns_it_knew():
-    """Put back the two columns this revision's statements name, committed.
+    """Put back what this revision's statements name, and take off what they do not, committed.
 
     By the later revisions' own ``downgrade``, newest first, so what this one meets is the
     schema as it left it.  No definition is read through its model until they are gone again.
     """
+    run_migration_callable(_THE_REST.downgrade, db.session)
     run_migration_callable(_THE_ARCHIVE_DAY.downgrade, db.session)
     run_migration_callable(_THE_RENAME.downgrade, db.session)
 
@@ -223,10 +230,10 @@ def upgrade():
     """Run the revision's ``upgrade`` on the test connection, committed; expire the session.
 
     With the columns it names back for the write and today's after it, as a deploy runs the
-    three, so the case reads through today's models on either side.
+    four, so the case reads through today's models on either side.
     """
     the_columns_it_knew()
-    for step in (M, _THE_RENAME, _THE_ARCHIVE_DAY):
+    for step in (M, _THE_RENAME, _THE_ARCHIVE_DAY, _THE_REST):
         run_migration_callable(step.upgrade, db.session)
     db.session.expire_all()
 

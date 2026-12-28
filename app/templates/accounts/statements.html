@@ -426,22 +426,15 @@
       </thead>
       <tbody>
         {% for group in filed_at_import %}
-        <tr {% if not group.agrees %}class="table-warning"{% endif %}>
+        <tr>
           <td class="text-nowrap font-mono small">{{ group.posts_on }}</td>
           <td class="text-end fw-semibold text-nowrap">{{ money(group.amount) }}</td>
           <td class="small">
             {% for description in group.descriptions %}
             <div class="text-body-secondary">{{ description }}</div>
             {% endfor %}
-            {% for row in group.rows %}
-            <div>
-              {{ row.label }}
-              {% if not row.agrees %}
-              <span class="text-warning-emphasis">
-                -- now dated {{ row.bank_day.civil if row.bank_day else 'not recorded' }}, not the bank's day
-              </span>
-              {% endif %}
-            </div>
+            {% for label in group.labels %}
+            <div>{{ label }}</div>
             {% endfor %}
           </td>
           <td class="text-end">

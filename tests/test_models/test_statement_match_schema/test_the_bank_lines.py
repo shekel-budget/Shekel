@@ -4,7 +4,7 @@ import pytest
 import sqlalchemy.exc
 
 from tests._explained import payment_is_explained
-from tests._test_helpers import load_migration_module
+from tests._test_helpers import load_migration_module, run_migration_callable
 
 from ._helpers import (
     _another_account,
@@ -16,14 +16,19 @@ from ._helpers import (
     _an_entry,
 )
 
+#: step#7250's revision, which requires a match to name one of its own records.
+_THE_REST = load_migration_module(
+    "a7c41e9b5d20_a_match_names_the_record_that_takes_the_rest.py",
+)
+
 
 class TestAMatchMayNotLoseItsBankLines:
     """Plan step **bank_import:X-f6a-4**: the asymmetry is the whole point.
 
-    Losing APP ROWS is visible -- ``AcceptedGroup.agrees`` asks whether any row
-    is left before it asks anything else -- so those keys still CASCADE, and
-    refusing there would refuse an ordinary delete because of a record the user
-    cannot see from the row they are deleting.
+    Losing APP ROWS was visible, so those keys still cascaded when this was
+    written, and refusing there would have refused an ordinary delete because of
+    a record the user cannot see from the row they are deleting.  They are NO
+    ACTION now, and the act that takes a row off the books withdraws the match.
 
     Losing BANK LINES was not visible.  A match with no line asserts nothing
     about a bank, so ``accepted_groups`` cannot render it and no release button
@@ -106,11 +111,23 @@ class TestAMatchMayNotLoseItsBankLines:
         A whole-account delete cascades to ``statement_matches`` (taking its
         members) and to ``statement_imports`` (taking its lines) inside ONE
         statement, and only the deferred check tolerates that ordering.
+
+        Staged below step#7250's revision.  A match has held a record since,
+        and the record refuses its account's delete before this key is asked.
         """
         other = _another_account(db, seed_user, name="Doomed Checking")
         line = _a_line(db, seed_user, account=other)
-        match = _a_match(db, seed_user, account=other)
-        _a_member(db, match, bank_statement_line_id=line.id)
+        run_migration_callable(_THE_REST.downgrade, db.session)
+        match_id = db.session.execute(db.text(
+            "WITH act AS ("
+            "  INSERT INTO budget.statement_matches (account_id, user_id, filed_at_import) "
+            "  VALUES (:account, :owner, false) RETURNING id) "
+            "INSERT INTO budget.statement_match_members "
+            "  (match_id, account_id, bank_statement_line_id) "
+            "SELECT id, :account, :line FROM act RETURNING match_id"
+        ), {
+            "account": other.id, "owner": seed_user["user"].id, "line": line.id,
+        }).scalar_one()
 
         db.session.execute(db.text(
             "DELETE FROM budget.accounts WHERE id = :id"
@@ -118,7 +135,7 @@ class TestAMatchMayNotLoseItsBankLines:
         db.session.flush()
 
         assert _rows(db, "budget.bank_statement_lines", line.id) == 0
-        assert _rows(db, "budget.statement_matches", match.id) == 0
+        assert _rows(db, "budget.statement_matches", match_id) == 0
         assert _rows(db, "budget.statement_match_members", None,
                      "account_id", other.id) == 0
 
@@ -182,9 +199,8 @@ class TestTheMigrationRepairsWhatTheConstraintCannotSee:
         movement = _an_entry(
             db, seed_user, _a_transaction(db, seed_user), covers_settlement=True,
         )
-        held = _a_match(db, seed_user)
+        held = _a_match(db, seed_user, holding=movement)
         _a_member(db, held, bank_statement_line_id=line.id)
-        _a_member(db, held, transaction_entry_id=movement.id)
         db.session.flush()
 
         db.session.execute(db.text(self._REPAIR))

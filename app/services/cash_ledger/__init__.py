@@ -11,8 +11,9 @@ question                        here                      loan analog
 ==============================  ========================  ======================
 what is stored?                 :mod:`._facts`            ``loan_loaders``
 what moved, when?               :mod:`~app.services.money_moved` (one reader for both)
-what balance was typed?         :mod:`._events`           ``loan_ledger._events``
-where do books open?            :mod:`._books`            (no loan analog)
+what balance was typed?         :mod:`~app.services.typed_balances` ``loan_ledger._events``
+where do books open?            :mod:`._books_start`      (no loan analog)
+what day may they hold?         :mod:`._books`            (no loan analog)
 what IS the amount?             :mod:`._amount_source`    (see below)
 what was carried into it?       :mod:`._carry`            (no loan analog)
 what would a row be worth?      :mod:`._definition_cash`  (see below)
@@ -20,7 +21,7 @@ what does a pass derive live?   :mod:`._amount_basis`     (no loan analog)
 what does a loan resolve to?    :mod:`._loan_pricing`     (no loan analog)
 what does an installment cost?  :mod:`._loan_installment` ``loan_resolver``
 what was it worth?              :mod:`._amounts`          ``loan_ledger._replay``
-did the bank show it?           :mod:`._clearing`         (no loan analog)
+did the bank show it?           :mod:`~app.services.typed_balances` (no loan analog)
 in what order?                  :mod:`._walk`             ``loan_ledger._walk``
 what does the plan move?        :mod:`._flows`            (a peer reduction)
 ==============================  ========================  ======================
@@ -154,9 +155,9 @@ is facts (what happened, in the order it happened); the FOLD that samples those
 facts at a date is the seam's, exactly as plan step D-fold split the loan pair.
 
 **The walk (plan step X-a, ruling R-H).**  :mod:`._walk` puts the account's
-ONE event stream together -- every balance ASSERTION (:mod:`._events`) and all
+ONE event stream together -- every balance ASSERTION and all
 the money the bank took (:mod:`app.services.money_moved`, step#6231) -- and
-:mod:`._clearing` answers which assertion
+:mod:`app.services.typed_balances` answers which assertion
 CLEARED each source (ruling **R-FL**), falling to the first assertion dated on
 or after it where no statement is recorded as having shown it (ruling R-DH).
 **Whether an assertion SETS the account's balance or only checks it is the walk's
@@ -208,6 +209,19 @@ from app.services.row_valuation import settled_amounts_by_key
 # What money that moved is worth lives a tier down for the same reason, and is
 # re-exported for the statement packages that ask it beside a row's worth.
 from app.services.money_moved import movement_cash_leg, movement_figure_for
+# The balances an owner typed for an account, its opening and which balance holds
+# what live a tier down since step#7250: the reader of money that moved asks them,
+# and this package imports that reader.
+from app.services.typed_balances import (
+    CashAnchorFact,
+    CashOpeningFact,
+    StatementCoverage,
+    account_opening_fact,
+    cash_anchor_facts,
+    coverage_for,
+    governing_account_opening,
+    statement_coverage,
+)
 # The loan-pricing leaf FIRST, because it is the bottom of this package's
 # pricing line: ``_loan_installment`` -> ``_loan_pricing`` -> ``_amount_basis``
 # -> ``_amount_source``, and the block below reads in tier order.
@@ -267,7 +281,13 @@ from ._cash_leg import (
     off_statement_sum,
     posted_purchase_sum,
 )
-from ._clearing import StatementCoverage, statement_coverage
+from ._books_start import (
+    BooksStart,
+    BooksStartKind,
+    books_start,
+    books_starts,
+    required_books_start,
+)
 from ._books import (
     books_hold,
     earliest_assertion_day,
@@ -280,7 +300,6 @@ from ._books import (
     reject_loan_start_on_or_after_records,
     reject_movement_before_books_open,
 )
-from ._events import CashAnchorFact, cash_anchor_facts, coverage_for
 from ._facts import (
     AnchorPoint,
     governing_anchor,
@@ -290,16 +309,6 @@ from ._facts import (
     resolve_anchor,
 )
 from ._flows import planned_deltas
-from ._openings import (
-    BooksStart,
-    BooksStartKind,
-    CashOpeningFact,
-    account_opening_fact,
-    books_start,
-    books_starts,
-    governing_account_opening,
-    required_books_start,
-)
 from ._walk import (
     CashLedgerWalk,
     OwnerCashRecords,

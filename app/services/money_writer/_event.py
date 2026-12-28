@@ -22,6 +22,7 @@ from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label
 
 from ._bank_day import owner_denies
+from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
 
@@ -44,7 +45,9 @@ class NewSide:
 
     Attributes:
         account_id: The account.
-        bank_day: The day its bank took it, or ``None`` where it has not been seen to.
+        bank_day: The day its bank took it.  ``None`` for a purchase it has not been seen to
+            take, and for a transfer's side nobody gave a day, which is worked out as it is
+            read (``money_moved``).
     """
 
     account_id: int
@@ -61,8 +64,9 @@ class NewEvent:
             companion's name.
         name: What it is called.  A transfer's sides are each named for the other account,
             so none is given.
-        own_day: The day it happened where the owner says one, which is a purchase's.
-            ``None`` for a payment, known by its bank day alone.
+        own_day: The day it happened where that is kept: the day a purchase was made, or
+            the day a transfer was paid, which places a side nobody gave a day.  ``None``
+            for a bill's payment, known by its bank day alone.
         form_key: The add form's key, which a second press of it repeats.
     """
 
@@ -158,18 +162,23 @@ def _common(
 ) -> dict[str, object]:
     """Return the columns every new record states alike.
 
+    A payment given its bank's day is said to have happened on it, a transfer's side among
+    them: Paid is often pressed days after the bank took the money, and no record's bank day
+    is before the day it happened (``ck_transaction_entries_settled_not_before_purchase``).
+
     Args:
         plan: What it moved for, whose owner it is filed under.
         side: Its account and day.
         said: What is said of the event.
     """
     day = side.bank_day
+    is_purchase = isinstance(plan, Transaction) and said.own_day is not None
     return {
         "account_id": side.account_id,
         "owner_id": plan.user_id,
         "user_id": said.by_user_id,
-        "covers_settlement": said.own_day is None,
-        "purchased_on": day.day if said.own_day is None else said.own_day,
+        "covers_settlement": not is_purchase,
+        "purchased_on": said.own_day if is_purchase or day is None else day.day,
         "settled_on": None if day is None else day.day,
         "settled_day_basis_id": None if day is None else day.basis_id,
     }
@@ -195,9 +204,15 @@ def edit(
 
     Returns:
         Whether anything was written.
+
+    Raises:
+        ValidationError: When *figure* is another amount and a bank line is matched to the
+            record, or to a transfer's other side.  Nothing is written.
     """
     (row,) = records([side_id])
     transfer = transfer_of(row)
+    if figure is not None:
+        _reject_another_amount_while_matched(row, transfer, figure.amount)
     if transfer is not None:
         changed = _name_the_sides(transfer)
         changed = (figure is not None and _state_figure(transfer, figure)) or changed
@@ -216,6 +231,31 @@ def edit(
     if changed:
         raise_plans_version(row)
     return changed
+
+
+def _reject_another_amount_while_matched(
+    row: TransactionEntry, transfer: Transfer | None, amount: Decimal,
+) -> None:
+    """Refuse an amount other than the one recorded where the bank's line gives it.
+
+    A transfer moved one amount, so a line matched on either of its accounts gives it.  The
+    amount recorded is the one the pages show, which a matched line gives.
+
+    Args:
+        row: The record.
+        transfer: The transfer it is a side of, or ``None``.
+        amount: The amount stated.
+
+    Raises:
+        ValidationError: As :func:`~._matched.reject_unsaying_the_bank`.
+    """
+    if transfer is None:
+        recorded, sides = row.moved, [row]
+    else:
+        recorded = transfer.settled_figure
+        sides = [*transfer.expense_movements, *transfer.income_movements]
+    if amount != recorded:
+        reject_unsaying_the_bank([side.id for side in sides], BanksWord.AMOUNT)
 
 
 def _assign(row: TransactionEntry, stated: dict[str, object]) -> bool:

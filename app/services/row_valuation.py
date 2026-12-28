@@ -304,7 +304,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
 
     **Three readers once admitted a row of ANY status and CAUGHT this
     refusal**, and they are gone with the seventh.  ``statement_match``'s
-    ``_accepted_view._accepted_row``, ``_release._subject_removal`` and
+    accepted matches (``_accepted_view``), ``_release._subject_removal`` and
     ``._container_removal`` reached here through ``settled_cash_leg`` and
     caught the refusal by name, because they render the review page and a
     raise there would make the screen permanently unreachable for the account

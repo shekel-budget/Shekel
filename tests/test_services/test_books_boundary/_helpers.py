@@ -110,7 +110,7 @@ def _an_account_with_no_movement(seed_user, name, opened_on):
     return account
 
 
-def _match_a_group(account, owner_id, early, late):
+def _match_a_group(seed_user, account, early, late):
     """Match two bank lines on *account*, posted *early* and *late*.
 
     **The SQL lives in ``tests/_test_helpers/_amount_bases_and_stubs.py``,
@@ -120,9 +120,9 @@ def _match_a_group(account, owner_id, early, late):
     row set, so three copies were three places for that to drift silently.
 
     Args:
+        seed_user: The seeded user bundle.
         account: The :class:`~app.models.account.Account` to match on.
-        owner_id: Its owner.
         early: The earlier line's posting day.
         late: The later one's.
     """
-    match_two_lines(_db.session, account, owner_id, early, late)
+    match_two_lines(seed_user, account, early, late)

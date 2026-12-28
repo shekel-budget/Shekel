@@ -5,6 +5,9 @@ other day's are not.  Both days are in one paycheck and one month, so no total o
 what is held at the end of either: this speaks for every family but ``page``, whose pages it does
 not read.
 
+A purchase matched to a bank line has its day from that line (step#7250), so its match is undone
+first, which moves nothing: the day it is left with is the line's.
+
 The purchase is one the bank's own record covers on both days, or the bank's side could not show
 it, on an account the grid can show, or ``cash`` could not.  No balance was typed on either, which
 would restate the books that day and hide it.  And the books are as far from the bank on both, so
@@ -36,6 +39,10 @@ AND NOT EXISTS (
     SELECT 1 FROM budget.account_anchor_history b WHERE b.account_id = e.account_id
     AND b.observed_on BETWEEN e.settled_on AND e.settled_on + 1)
 ORDER BY e.settled_on DESC, e.id DESC
+"""
+_LET_GO_OF_ITS_LINE = """
+DELETE FROM budget.statement_matches WHERE id IN (
+    SELECT match_id FROM budget.statement_match_members WHERE transaction_entry_id = %s)
 """
 _A_DAY_LATER = "UPDATE budget.transaction_entries SET settled_on = settled_on + 1 WHERE id = %s"
 
@@ -80,6 +87,7 @@ def planted(figures, records):
             and all(figures.get(name, "None") != "None" for name in compared)
             and len({figures[f"bank/{purchase.account}/{on}/off_by"] for on in days}) == 1
         ):
+            records.execute(_LET_GO_OF_ITS_LINE, (purchase.id,))
             records.execute(_A_DAY_LATER, (purchase.id,))
             return _becomes(figures, purchase, *days)
     return None

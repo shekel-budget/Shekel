@@ -126,8 +126,8 @@ def shares_named(matches: Sequence[StatementMatch]) -> dict[int, list[Share]]:
     """Return the records each of *matches* names, as the one reader answers them.
 
     What each is worth, when the bank took it and what it was for, for every
-    question asked of an act: whether it still holds, what to call its rows, and
-    which of what it made it is about.  **Asked of every act at once**: the reader
+    question asked of an act: what to call its rows, and which of what it made
+    it is about.  **Asked of every act at once**: the reader
     asks one query for the days of a card's payments (step#6768), and a page of acts
     asking it act by act would send one for each.
 
@@ -196,8 +196,8 @@ def acts_of(
     """Return match acts WHOLE, newest first, in one read.
 
     **The ONE loader, because an act is only readable with both of its
-    relations** (plan step ``bank_import:X-f6f``): what it NAMES decides
-    whether it still holds, and what it CREATED decides what an undo would take
+    relations** (plan step ``bank_import:X-f6f``): what it NAMES is what the
+    card says it was, and what it CREATED decides what an undo would take
     back.  Two callers need exactly that -- the register's accepted list and
     the import page's delete preview -- and they spelled the same query with the
     same two eager loads until pylint's ``duplicate-code`` said so.  A third

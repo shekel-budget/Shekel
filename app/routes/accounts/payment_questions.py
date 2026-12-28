@@ -1,9 +1,10 @@
 """
-Shekel Budget App -- the questions about a card's unpaid payments
+Shekel Budget App -- the questions about a card's payments
 
-A card's balance is saved with an answer for each unpaid payment it could already hold
-(**ruling#6503**, **ruling#6516**, **ruling#7165**).  This draws those questions, each box
-as he left it or filled in, and reads the answers a page posts.  They stand in the window
+A card's balance is saved with an answer for each payment it could already hold, unpaid
+(**ruling#6503**, **ruling#6516**, **ruling#7165**) or marked Paid since (**ruling#7331**).
+This draws those questions, each box as he left it or filled in, and reads the answers a page
+posts.  They stand in the window
 over the balance's form (:mod:`app.routes.accounts._card_window`), and on the card's own page
 where one comes up once the balance is saved (:mod:`app.routes.card.balance_question`).
 """
@@ -19,6 +20,7 @@ from app.services.transfer_service import (
     PaymentAsked,
     PaymentsAsked,
     PaymentsUnanswered,
+    YesAsks,
 )
 from app.utils.account_validation import _payment_answer_schema
 from app.utils.digit_strings import parse_row_id
@@ -89,7 +91,8 @@ class PaymentQuestion:
         control: The prefix of its controls' ids.
         chosen: The answer given already, where the question is drawn again; ``None`` until
             there is one, and for one given before the payment last changed.
-        yes: What stands in the boxes its Yes opens.
+        yes: What stands in the boxes its Yes opens; ``None`` where it opens none, the payment
+            marked Paid already.
         error: Why the answer was refused, or ``None``.
         starts_here: Whether the cursor starts on it: the one the refusal is about, else
             the first still to be answered.
@@ -98,7 +101,7 @@ class PaymentQuestion:
     payment: PaymentAsked
     control: str
     chosen: bool | None
-    yes: YesBoxes
+    yes: YesBoxes | None
     error: str | None
     starts_here: bool
 
@@ -207,20 +210,31 @@ def _question(
         error: Why that was refused, or ``None``.
         starts_here: Whether the cursor starts on it.
     """
-    chosen = paying_chosen = None
-    sent_on, sent, is_wrong = payment.yes.sent_on, payment.yes.sent, False
+    return PaymentQuestion(
+        payment=payment, control=control,
+        chosen=None if answer is None else answer.already_in,
+        yes=None if payment.yes is None else _yes_boxes(payment, payment.yes, answer),
+        error=error, starts_here=starts_here,
+    )
+
+
+def _yes_boxes(
+    payment: PaymentAsked, asks: YesAsks, answer: PaymentAnswer | None,
+) -> YesBoxes:
+    """Return what stands in the boxes a Yes about an unpaid payment opens.
+
+    Args:
+        payment: The payment.
+        asks: What its Yes goes on to say.
+        answer: What was said of it, or ``None``.
+    """
+    sent_on, sent, is_wrong, paying_chosen = asks.sent_on, asks.sent, False, None
     if answer is not None:
-        chosen = answer.already_in
         sent_on = sent_on if answer.sent_on is None else answer.sent_on
         sent = sent if answer.amount is None else answer.amount
         is_wrong = answer.already_in and payment.sent(answer) is None
-        if payment.yes.paying is not None:
-            paying_chosen = payment.yes.paying.heard(answer.paying)
-    return PaymentQuestion(
-        payment=payment, control=control, chosen=chosen,
-        yes=YesBoxes(
-            sent_on, AmountBox(sent, is_wrong) if payment.yes.asks_amount else None,
-            paying_chosen,
-        ),
-        error=error, starts_here=starts_here,
+        if asks.paying is not None:
+            paying_chosen = asks.paying.heard(answer.paying)
+    return YesBoxes(
+        sent_on, AmountBox(sent, is_wrong) if payment.asks_amount else None, paying_chosen,
     )

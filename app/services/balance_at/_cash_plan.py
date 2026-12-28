@@ -51,7 +51,7 @@ from app.services.cash_ledger import (
     planned_deltas,
     transfer_amount_rule,
 )
-from app.services.money_moved import Share
+from app.services.money_moved import Share, own_date_on_a_card
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent_of
 from app.utils.books_boundary import books_hold, first_movement_day
@@ -751,7 +751,7 @@ def tick_day_on_a_card(
     What the card's reconcile panel offers *item* by and a tick on it records
     (task#2958; ruling#3046 for a payment into the card, on both accounts),
     and the day a payment into the card marked from its paying account keeps on
-    the card (ruling#4906; ``transfer_service._card_dates``).
+    the card (ruling#4906; ``money_moved.own_date_on_a_card``, asked here for one).
     The item's own date (:func:`_own_date`), so the panel offers nothing a
     statement before that date could not show, and records for each item the
     fold counts from its own date the day it counts it from, ticked or not.  A
@@ -780,6 +780,8 @@ def tick_day_on_a_card(
         the card's books' opening, on which nothing can be recorded, but for a
         purchase, which counts from the day after it.
     """
+    if isinstance(item, TransferLeg):
+        return own_date_on_a_card(item.due_date, opened_on)
     own = OwnDay.on_books_from(item, _own_date(item), opened_on)
     return own.day if own is not None and own.moves else None
 

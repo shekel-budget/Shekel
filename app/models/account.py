@@ -5,27 +5,19 @@ Tracks checking and savings accounts with anchor balance history
 for the true-up workflow.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
     install_append_only_guards,
 )
-from app.models.mixins import (
-    AccountScopedMixin,
-    CreatedAtMixin,
-    IsActiveMixin,
-    OptimisticLockMixin,
-    SortOrderMixin,
-    TimestampMixin,
-    UserScopedMixin,
-)
+from app.models.columns import AccountId, ActiveFlag, CreatedAt, OwnerId, SortOrder, UpdatedAt
+from app.models.mixins import OptimisticLockMixin
 from app.utils.dates import display_today
 
 
-class Account(
-    UserScopedMixin, SortOrderMixin, IsActiveMixin, OptimisticLockMixin,
-    TimestampMixin, db.Model,
-):
+class Account(OptimisticLockMixin, db.Model):
     """A financial account (checking or savings) owned by a user.
 
     Optimistic locking: ``version_id`` is the SQLAlchemy
@@ -43,6 +35,12 @@ class Account(
     accompanying migration runs ALTER TABLE; new rows insert with
     version_id = 1 on either path (default or explicit).
     """
+
+    user_id: Mapped[OwnerId]
+    sort_order: Mapped[SortOrder]
+    is_active: Mapped[ActiveFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "accounts"
     __table_args__ = (
@@ -144,7 +142,7 @@ class Account(
     # ``test_clearing_link_schema.TestWhatDeletingOneCosts`` among them.
     #
     # ``passive_deletes=True`` leaves the disposal to
-    # :class:`~app.models.mixins.AccountScopedMixin`'s ``ON DELETE CASCADE``,
+    # :data:`~app.models.columns.AccountId`'s ``ON DELETE CASCADE``,
     # which PostgreSQL executes without loading a row into the session -- the
     # same path ``AccountOpening`` and ``LoanAnchorEvent`` already take, and
     # they take it by having no relationship here at all.  ``delete-orphan``
@@ -182,7 +180,7 @@ class Account(
         return f"<Account {self.name} ({self.id})>"
 
 
-class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
+class AccountAnchorHistory(db.Model):
     """THE LEVEL RELATION: every observation that an account held a balance on a day.
 
     **One relation for both observers, and that is ruling R-IS as built by
@@ -329,6 +327,9 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     table's two kinds of row are told apart by :attr:`statement_import_id`,
     which every reader that cares composes as a predicate (see above).
     """
+
+    account_id: Mapped[AccountId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "account_anchor_history"
     __table_args__ = (

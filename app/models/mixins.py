@@ -1,328 +1,21 @@
 """
-Shekel Budget App -- Shared Model Mixins
+Shekel Budget App -- What more than one kind of row can do
 
-Centralizes column declarations that would otherwise repeat verbatim
-across many model files.  SQLAlchemy mixins produce DDL identical to
-inline column declarations; the only effect is to keep the canonical
-definition in one place so a future change (e.g. timezone choice,
-default precision) is a single edit instead of N edits.
-
-Mixins are NOT registered in ``app/models/__init__.py`` -- they
-represent shared declarations, not concrete tables.
+:class:`ArchivedOnMixin`, a definition put away and brought back, and
+:class:`OptimisticLockMixin`, a row that can be open in two forms at once, each hold a
+column and what is done with it.  A column alone is a type, not a mixin
+(:mod:`app.models.columns`).  :func:`is_out_of_date` is the one test of a form
+drawn before a later save, and :func:`reject_settle_instant` the one rule of a
+day money moved on.
 """
 
 from datetime import date, datetime
 
 from sqlalchemy import ColumnElement, inspect
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import Mapped, declared_attr
+from sqlalchemy.orm import declared_attr
 
 from app.extensions import db
-from app.utils.bearer_tokens import TOKEN_HASH_LENGTH
-
-
-class UserScopedMixin:
-    """Owning-user foreign key for per-user data tables.
-
-    Adds one column:
-
-      ``user_id`` -- INTEGER NOT NULL, ``FK auth.users.id ON DELETE
-                     CASCADE``.  Identifies the user who owns the row.
-
-    **The CASCADE does not make a user deletable, and a first version of
-    this line said it did** ("deleting a user cascades to every row they
-    own").  A user holding transactions cannot be deleted at all:
-    ``budget.transactions.user_id`` is ``ON DELETE RESTRICT`` (see
-    :class:`app.models.transaction.Transaction` for that ruling), so the
-    statement dies there.  Driven 2026-09-02 on a clone of the
-    developer's DEV database -- 9 accounts, 63 pay periods, 1,057
-    transactions -- at plan step ``pay_calendar:C13-a``'s revision:
-    ``DELETE FROM auth.users WHERE id = 1`` raises ``violates RESTRICT
-    setting of foreign key constraint "fk_transactions_user_id"``, under
-    both referential-trigger orderings.
-
-    *Two things a first version of this paragraph got wrong, and both are
-    one mistake -- a measurement quoted without saying which side of a
-    same-day schema change it was taken on.*  It quoted the
-    ``transactions_account_id_fkey`` refusal, which is what the PRE-C13-a
-    schema raises and not this one; and it called that database "a clone
-    of production", where production holds 1,028 transactions and 1,057
-    is the dev clone.
-
-    Nothing in ``app/`` deletes a user, so this is the shape of a door
-    nobody has built rather than a live defect -- but the CASCADE here
-    describes what the column does when it is REACHED, and never a
-    guarantee about the statement.
-
-    Applied to the user-owned tables whose ``user_id`` is exactly this
-    shape: a NOT NULL CASCADE FK with no ``unique`` qualifier and
-    PostgreSQL's default constraint name.  Six ``user_id`` columns are
-    deliberately EXCLUDED because their DDL differs:
-
-      * ``ref.*`` per-user override rows (``AccountType``) -- the FK is
-        ``ON DELETE RESTRICT`` and ``nullable=True`` (a NULL ``user_id``
-        marks a seeded, system-owned row).
-      * ``auth.user_settings`` / ``auth.mfa_configs`` -- 1:1 satellite
-        tables whose ``user_id`` carries ``unique=True``.
-      * ``budget.transactions`` -- the FK is ``ON DELETE RESTRICT``; see
-        below.
-      * ``auth.known_devices`` and ``auth.sign_ins`` -- their migrations
-        named the FK ``fk_<table>_user_id`` (``b7e4c19a2d60`` renamed
-        ``fk_trusted_devices_user_id`` with its table), so the mixin's
-        default-named FK would diverge; :class:`BrowserTokenMixin` declares
-        theirs.
-
-    ``Transaction`` HAS a ``user_id`` since plan step
-    ``pay_calendar:C13-a`` (ruling **R-PC32**) -- until then it had none
-    at all and was scoped by walking ``pay_period_id`` / ``account_id``
-    -- but it is a FOURTH exclusion, on the same ground as the first:
-    its ``ondelete`` is ``RESTRICT``, not ``CASCADE`` (developer,
-    2026-09-02).  Reusing this mixin there was measured to convert
-    ``DELETE FROM auth.users`` from refused into a statement that empties
-    the database; the column comment on
-    :class:`app.models.transaction.Transaction` carries the table of
-    driven results and the ruling.
-
-    DDL-ORDERING NOTE (differs from the end-positioned mixins below).
-    SQLAlchemy renders mixin columns AFTER a class's own columns, so
-    extracting this previously-second column moves ``user_id`` to the
-    tail of the emitted ``CREATE TABLE``.  This is NOT byte-identical to
-    the prior inline declaration -- unlike :class:`OptimisticLockMixin`
-    et al., whose columns already sat at the table tail.  It is
-    nonetheless safe here, and the correct verification standard for
-    this mixin is **order-independent equivalence + an empty Alembic
-    autogenerate diff**, not byte-identical DDL, because column ORDER is
-    load-bearing nowhere in this project:
-
-      * the test suite clones the Alembic-migrated ``shekel_test_template``
-        (column order comes from the migration chain, not the model);
-      * no code or test does positional row/column access on these
-        tables (the ORM addresses every column by name);
-      * the documented ``db.create_all()`` <-> migration alignment
-        invariant is about CONSTRAINT NAMES and existence, never order.
-
-    Alembic autogenerate compares columns by name, so the reorder
-    produces no migration.  If the auth-FK policy ever changes (e.g. a
-    different ``ondelete``, or an added FK index), it is now a single
-    edit here instead of ~15.
-    """
-
-    user_id = db.Column(
-        db.Integer, db.ForeignKey("auth.users.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-
-
-def _owner_key_named_for(model: type) -> Mapped[int]:
-    """Return a ``user_id`` column whose foreign key carries *model*'s own table name.
-
-    Args:
-        model: The class being mapped.
-
-    Returns:
-        The column.
-    """
-    return db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "auth.users.id",
-            name=f"fk_{model.__tablename__}_user_id",
-            ondelete="CASCADE",
-        ),
-        nullable=False,
-    )
-
-
-class BrowserTokenMixin:
-    """The owning user and the token hash of a row a browser's cookie names.
-
-    Adds two columns:
-
-      ``user_id``    -- INTEGER NOT NULL, ``FK auth.users.id ON DELETE
-                        CASCADE``, named ``fk_<table>_user_id``: whose row.
-                        A deleted user's rows name nobody.
-      ``token_hash`` -- VARCHAR(64) NOT NULL: the SHA-256, as lowercase hex,
-                        of the token the browser's cookie carries
-                        (:mod:`app.utils.bearer_tokens`).
-
-    Used by :class:`~app.models.known_device.KnownDevice` (the device
-    cookie's record) and :class:`~app.models.sign_in.SignIn` (the session
-    cookie's), the two rows a browser names by a token.  It exists because
-    adding ``auth.sign_ins`` (ruling#3925) made the two tables'
-    identical declarations of these columns a pylint ``duplicate-code``
-    finding, the same cleanup :class:`SoftDeleteOverridableMixin` is.
-
-    ``user_id`` is worked out for each class (:func:`_owner_key_named_for`)
-    because its foreign key carries a per-table NAME: a shared ``ForeignKey``
-    object would give both tables one constraint name.  The hash's UNIQUE and
-    CHECK stay in each table's ``__table_args__``, whose names are per table
-    too.  Same mid-table reorder and order-independence argument as
-    :class:`UserScopedMixin`.
-    """
-
-    token_hash = db.Column(db.String(TOKEN_HASH_LENGTH), nullable=False)
-    user_id = declared_attr(_owner_key_named_for)
-
-
-class AccountScopedMixin:
-    """Owning-account foreign key for per-account satellite tables.
-
-    Adds one column:
-
-      ``account_id`` -- INTEGER NOT NULL, ``FK budget.accounts.id ON
-                        DELETE CASCADE``.  Identifies the account a
-                        history/feature/goal row belongs to; deleting the
-                        account cascades to the row.
-
-    Applied ONLY to tables whose ``account_id`` is exactly this shape: a
-    NOT NULL CASCADE FK with no ``unique`` qualifier and the
-    convention-generated FK name.  These ``account_id`` blocks are
-    byte-identical across several per-account tables and form a
-    duplicate-code clique that one-sided disables cannot resolve, so
-    centralizing them here is the structural fix.
-
-    EXCLUDES tables whose ``account_id`` differs:
-
-      * ``loan_params`` / ``investment_params`` -- ``unique=True`` (1:1
-        with the account): the unique-FK clique, centralized in the sibling
-        :class:`AccountScopedUniqueMixin` rather than here.
-      * ``transaction`` / ``transaction_template`` -- ``ON DELETE
-        RESTRICT`` (a transaction must not silently vanish with its
-        account).
-      * ``interest_params`` -- carries an explicit ``fk_*`` constraint
-        name, so a convention-named mixin FK would diverge.
-
-    Same mid-table reorder + order-independence argument as
-    :class:`UserScopedMixin` (column order is load-bearing nowhere here).
-    """
-
-    account_id = db.Column(
-        db.Integer, db.ForeignKey("budget.accounts.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-
-
-class AccountScopedUniqueMixin:
-    """Owning-account foreign key for 1:1 per-account satellite tables.
-
-    Adds one column:
-
-      ``account_id`` -- INTEGER NOT NULL UNIQUE, ``FK budget.accounts.id
-                        ON DELETE CASCADE``.  The ``unique`` qualifier makes
-                        the satellite row one-to-one with the account (one
-                        ``LoanParams`` / ``InvestmentParams`` per account);
-                        deleting the account cascades to the row.
-
-    The unique variant of :class:`AccountScopedMixin`.  Applied to
-    ``loan_params`` and ``investment_params``, whose ``account_id`` blocks
-    are byte-identical (NOT NULL, CASCADE, ``unique=True``, convention-
-    generated names) -- the unique-FK clique :class:`AccountScopedMixin`
-    documents deferring.  Same mid-table reorder + order-independence
-    argument as :class:`UserScopedMixin` (column order is load-bearing
-    nowhere; ``flask db migrate`` autogenerate sees no diff, and the
-    per-table unique index name derives from the table at mapping time).
-    """
-
-    account_id = db.Column(
-        db.Integer, db.ForeignKey("budget.accounts.id", ondelete="CASCADE"),
-        nullable=False, unique=True,
-    )
-
-
-class SalaryProfileScopedMixin:
-    """Owning salary-profile foreign key for per-profile child tables.
-
-    Adds one column:
-
-      ``salary_profile_id`` -- INTEGER NOT NULL, ``FK
-                               salary.salary_profiles.id ON DELETE
-                               CASCADE``.  Deleting the profile cascades
-                               to the raise / paycheck line row.
-
-    Applied to ``salary_raise`` and ``paycheck_line``, whose
-    ``salary_profile_id`` blocks are byte-identical duplicate code
-    (``calibration_override`` was a third until plan step salary:S11-d
-    dropped its table, and ``ytd_tax_checkpoint`` until step#2637 dropped
-    its).  EXCLUDES
-    ``pension_profile``, whose FK is ``ON DELETE SET NULL`` and
-    ``nullable=True`` (a pension can outlive the linked salary profile),
-    ``pay_stub``, whose FK is ``ON DELETE RESTRICT`` (a transcribed stub
-    is a record, so a profile holding one cannot be deleted; plan step
-    salary:S11-a), and ``salary_pay_entry``, whose migration named its FK
-    ``fk_pay_entries_salary_profile_id`` where this one takes PostgreSQL's
-    default name; production holds the migration's (finding#1858).
-
-    Same mid-table reorder + order-independence argument as
-    :class:`UserScopedMixin`.
-    """
-
-    salary_profile_id = db.Column(
-        db.Integer,
-        db.ForeignKey("salary.salary_profiles.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-
-
-class SortOrderMixin:
-    """User-controlled display-ordering column.
-
-    Adds one column:
-
-      ``sort_order`` -- INTEGER NOT NULL DEFAULT 0.  A user-assignable
-                        rank used to order rows in lists, and in the
-                        category dropdowns until step#1928 sorts them;
-                        lower sorts first, each reader breaking ties its
-                        own way: salary profiles by name, a profile's
-                        lines by id, the order they were added
-                        (task#3148).
-
-    Applied to every table whose ``sort_order`` is exactly this shape
-    (accounts, categories, salary profiles, both template tables and
-    paycheck lines).  Like :class:`UserScopedMixin`
-    this is a mid-table column, so extracting it reorders the column to
-    the table tail; the same order-independence argument applies (see
-    :class:`UserScopedMixin` -- order is load-bearing nowhere here, so
-    the standard is order-independent equivalence + empty autogenerate
-    diff, not byte-identical DDL).
-    """
-
-    sort_order = db.Column(
-        db.Integer, nullable=False, default=0, server_default=db.text("0"),
-    )
-
-
-class IsActiveMixin:
-    """Soft-enable / archive flag.
-
-    Adds one column:
-
-      ``is_active`` -- BOOLEAN NOT NULL DEFAULT TRUE.  False archives the
-                       row: it stops driving new work (an inactive
-                       account is hidden) while its historical rows remain
-                       valid.
-
-    Distinct from :class:`SoftDeleteOverridableMixin`'s ``is_deleted``:
-    ``is_active`` is a forward-looking enable switch the user toggles,
-    whereas ``is_deleted`` hides a row with its archived item.  Applied to every
-    table whose ``is_active`` is exactly this shape.  Same mid-table
-    reorder + order-independence argument as :class:`UserScopedMixin`.
-
-    EXCLUDES the two definition tables, which store the day each was archived
-    (:class:`ArchivedOnMixin`).
-
-    EXCLUDES :class:`~app.models.user.User`.  ``User`` inherits
-    Flask-Login's ``UserMixin``, which defines ``is_active`` as a
-    property returning ``True``.  ``User`` declares its ``is_active``
-    Column inline so the class attribute overrides that property; routing
-    it through this mixin instead would put ``UserMixin.is_active`` ahead
-    of the mixin Column in the MRO and silently shadow the database
-    column.  ``User.is_active`` therefore stays inline by design.
-    """
-
-    is_active = db.Column(
-        db.Boolean, nullable=False, default=True,
-        server_default=db.text("true"),
-    )
 
 
 class ArchivedOnMixin:
@@ -372,94 +65,26 @@ class ArchivedOnMixin:
         return since
 
 
-class TimestampMixin:
-    """Audit-trail timestamps for mutable rows.
+def is_out_of_date(drawn_at: int | None, version: int) -> bool:
+    """Whether something was saved again after the form now being saved was drawn.
 
-    Adds two columns:
+    A form carries the version its row had when the page was drawn.  The row's moves on when the
+    row is written, so a change held in another table moves it only where its writer says so
+    (:meth:`OptimisticLockMixin.bump_for_its_rows`).  Any difference is out of date, a version
+    ahead of the row's too: a restored database holds an older one, and the form was not drawn
+    from it.
 
-      ``created_at`` -- TIMESTAMPTZ NOT NULL DEFAULT NOW().  Set once
-                        at INSERT time by the database default.
-      ``updated_at`` -- TIMESTAMPTZ NOT NULL DEFAULT NOW(), refreshed
-                        to NOW() on every UPDATE via SQLAlchemy's
-                        ``onupdate`` hook.
+    Args:
+        drawn_at: The version the form sent, or ``None`` where it sent none.
+        version: The version held now.
 
-    Use on tables where rows are edited after creation (most user
-    data: accounts, transactions, settings, etc.).  For append-only
-    history/event tables where ``updated_at`` would be misleading,
-    use :class:`CreatedAtMixin` instead.
+    Returns:
+        ``True`` where they differ.  ``False`` where the form sent none, since nothing says when it
+        was drawn: **that form writes over a save made since**, and only one made while this
+        request runs is refused, as the row is written (:class:`OptimisticLockMixin`).  So every
+        form sends its version, and a door that must have one refuses a form without it first.
     """
-
-    created_at = db.Column(
-        db.DateTime(timezone=True), nullable=False, server_default=db.func.now(),
-    )
-    updated_at = db.Column(
-        db.DateTime(timezone=True),
-        nullable=False,
-        server_default=db.func.now(),
-        onupdate=db.func.now(),
-    )
-
-
-class CreatedAtMixin:
-    """Single-timestamp variant for append-only history rows.
-
-    Adds one column:
-
-      ``created_at`` -- TIMESTAMPTZ NOT NULL DEFAULT NOW().
-
-    Use on tables that record events at a moment in time and never
-    update afterwards: anchor history, rate history, pay periods,
-    salary raises, etc.  A separate
-    ``updated_at`` would be misleading on these rows because they
-    are not edited after the initial INSERT -- amendment is modeled
-    as a new row, not an update of an existing row.
-    """
-
-    created_at = db.Column(
-        db.DateTime(timezone=True), nullable=False, server_default=db.func.now(),
-    )
-
-
-class SoftDeleteOverridableMixin:
-    """The flags for a row its owner changed by hand, and one hidden with its item.
-
-    Adds two columns -- both ``BOOLEAN NOT NULL DEFAULT FALSE``:
-
-      ``is_override`` -- True when the row was manually edited and
-                         must NOT be regenerated/overwritten by the
-                         recurrence engine.
-      ``is_deleted``  -- True while the row is hidden with its
-                         archived item, and nothing else: an
-                         un-archive brings it back, and the cash
-                         valuation and balance-relevant queries
-                         treat it as absent meanwhile.  A month its
-                         owner DELETED is no hidden row but a record
-                         on the item, and its row is gone
-                         (``app/models/deleted_occurrence.py``,
-                         step#5217).
-
-    Used by :class:`Transaction` and :class:`Transfer`.  The columns
-    are declared at class level (NOT via ``@declared_attr``) so the
-    SQLAlchemy DDL is byte-identical to the pre-mixin inline
-    declarations; ``flask db migrate --autogenerate`` against a
-    migrated schema must produce an empty diff.
-
-    Do NOT apply this mixin to (Transaction|Transfer)Template -- the
-    template tables have ``archived_on`` instead (an archived template
-    stops generating new rows but its historical rows remain valid).  Adding
-    ``is_override`` / ``is_deleted`` to the template tables would be
-    a schema change, not a refactor, and is out of scope for the
-    duplicate-code cleanup the audit's Issue 1 names.
-    """
-
-    is_override = db.Column(
-        db.Boolean, nullable=False, default=False,
-        server_default=db.text("false"),
-    )
-    is_deleted = db.Column(
-        db.Boolean, nullable=False, default=False,
-        server_default=db.text("false"),
-    )
+    return drawn_at is not None and drawn_at != version
 
 
 class OptimisticLockMixin:
@@ -506,6 +131,13 @@ class OptimisticLockMixin:
     def __mapper_args__(cls):
         """Map the version counter so each subclass locks on its own copy."""
         return {"version_id_col": cls.version_id}
+
+    def changed_since(self, drawn_at: int | None) -> bool:
+        """Whether this row was saved again after a form was drawn at *drawn_at*.
+
+        :func:`is_out_of_date`, asked of this row's version.  What a page then says is the page's.
+        """
+        return is_out_of_date(drawn_at, self.version_id)
 
     def bump_for_its_rows(self) -> None:
         """Advance the counter for a change held in ANOTHER table's rows.

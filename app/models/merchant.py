@@ -67,7 +67,7 @@ the import, and keep the merchants permanently, once per upload.  That is the
 hazard ``_stating._refuse_unknown_merchants`` was written for, which MOVED here
 when the rule's key became a foreign key, and an adversarial security review
 measured it on 2026-08-25.  An account's deletion takes every merchant through
-:class:`~app.models.mixins.AccountScopedMixin`'s cascade.
+:data:`~app.models.columns.AccountId`'s cascade.
 
 **Both referrers name it with the DEFAULT ``NO ACTION``, and the pair of
 consequences was measured rather than reasoned about.**  On a clone of the
@@ -96,16 +96,18 @@ sources ever name ONE merchant is a real question with a real subject now, and
 it opens when a SECOND source exists to disagree with the first.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import AccountScopedMixin
+from app.models.columns import AccountId
 
 
-class Merchant(AccountScopedMixin, db.Model):
+class Merchant(db.Model):
     """One merchant this account's statements have named.
 
     Columns:
         account_id -- the account whose statements name it
-            (:class:`~app.models.mixins.AccountScopedMixin`).
+            (:data:`~app.models.columns.AccountId`).
         name -- what the SOURCE calls it, verbatim.  **Not case-folded and not
             normalized**: two spellings from one bank are two merchants, which
             is honest -- deciding that ``Amazon`` and ``AMAZON`` are one is a
@@ -124,6 +126,8 @@ class Merchant(AccountScopedMixin, db.Model):
     derived value beside no reconciler is the root cause several of this
     project's arcs exist to remove.
     """
+
+    account_id: Mapped[AccountId]
 
     __tablename__ = "merchants"
     __table_args__ = (

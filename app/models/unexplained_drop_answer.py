@@ -25,11 +25,13 @@ that balance contradicts it, and its row goes.
 Writes and reads: :mod:`app.services.transfer_service._open_drop` alone.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin
+from app.models.columns import CreatedAt
 
 
-class UnexplainedDropAnswer(CreatedAtMixin, db.Model):
+class UnexplainedDropAnswer(db.Model):
     """One balance typed for a card, whose drop no planned payment explains.
 
     Attributes:
@@ -38,6 +40,8 @@ class UnexplainedDropAnswer(CreatedAtMixin, db.Model):
         anchor_id: The balance, a ``budget.account_anchor_history`` row the owner typed.
             Nothing his balances were lower by up to it is asked about again.
     """
+
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "unexplained_drop_answers"
     __table_args__ = (

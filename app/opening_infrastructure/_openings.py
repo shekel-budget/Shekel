@@ -291,7 +291,7 @@ $$ LANGUAGE plpgsql
 #:
 #: **The DELETE arm cannot make an account undeletable, and the reason is an
 #: FK asymmetry rather than the predicate's own care.**  Disposing of an
-#: account CASCADEs its openings away (``AccountScopedMixin.account_id`` is
+#: account CASCADEs its openings away (``account_openings.account_id`` is
 #: ``ON DELETE CASCADE``) while ``budget.transactions.account_id`` is ON
 #: DELETE **RESTRICT** -- so an account that still records a movement cannot
 #: be deleted at all, and one that can be has no movement for the surviving

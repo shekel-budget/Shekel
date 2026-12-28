@@ -42,15 +42,17 @@ and the ``__table_args__`` comment below for what the deleted index could not
 express.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
     install_append_only_guards,
 )
-from app.models.mixins import AccountScopedMixin, CreatedAtMixin
+from app.models.columns import AccountId, CreatedAt
 
 
-class LoanAnchorEvent(AccountScopedMixin, CreatedAtMixin, db.Model):
+class LoanAnchorEvent(db.Model):
     """Append-only dated balance assertion for a loan account.
 
     Read by the loan resolver (Commit 13) which selects the most
@@ -84,6 +86,9 @@ class LoanAnchorEvent(AccountScopedMixin, CreatedAtMixin, db.Model):
       :func:`app.services.loan_loaders.load_standing_loan_assertions`, never
       this table directly.
     """
+
+    account_id: Mapped[AccountId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "loan_anchor_events"
     __table_args__ = (

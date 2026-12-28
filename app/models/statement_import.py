@@ -37,7 +37,7 @@ adapter has to invert anything.
 from sqlalchemy import ScalarSelect, and_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import column_property
+from sqlalchemy.orm import Mapped, column_property
 
 from app.extensions import db
 from app.models._statement_import_table_args import (
@@ -47,15 +47,10 @@ from app.models._statement_import_table_args import (
     statement_line_sighting_table_args,
 )
 from app.models.merchant import Merchant
-from app.models.mixins import (
-    AccountScopedMixin,
-    CreatedAtMixin,
-    UserScopedMixin,
-)
+from app.models.columns import AccountId, CreatedAt, OwnerId
 
 
-class AccountExternalIdentity(AccountScopedMixin, UserScopedMixin,
-                              CreatedAtMixin, db.Model):
+class AccountExternalIdentity(db.Model):
     """Which account at a SOURCE is this Shekel account.
 
     Ruling **R-FP**: the importer "needs a one-time account mapping -- the
@@ -73,9 +68,9 @@ class AccountExternalIdentity(AccountScopedMixin, UserScopedMixin,
     (``40943820``).
 
     Columns:
-        account_id  -- the Shekel account (from :class:`AccountScopedMixin`).
-        user_id     -- its owner (from :class:`UserScopedMixin`), held equal to
-                       the account's by ``fk_account_external_identities_owner``
+        account_id  -- the Shekel account (:data:`~app.models.columns.AccountId`).
+        user_id     -- its owner (:data:`~app.models.columns.OwnerId`), held equal
+                       to the account's by ``fk_account_external_identities_owner``
                        so it is a co-located key rather than a copy.  It exists
                        because UNIQUENESS IS PER OWNER: see below.
         source_id   -- the adapter the identity was read by
@@ -91,6 +86,10 @@ class AccountExternalIdentity(AccountScopedMixin, UserScopedMixin,
     one ``account_id`` is the truthful record: each says what its own source
     calls this account.
     """
+
+    account_id: Mapped[AccountId]
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "account_external_identities"
     __table_args__ = account_external_identity_table_args
@@ -112,8 +111,7 @@ class AccountExternalIdentity(AccountScopedMixin, UserScopedMixin,
         )
 
 
-class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
-                      db.Model):
+class StatementImport(db.Model):
     """One act of importing a statement, and the window it DECLARES.
 
     The provenance every sighting points back to: who imported what, when,
@@ -126,8 +124,8 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
 
     Columns:
         account_id   -- the account the statement is for
-                        (:class:`AccountScopedMixin`).
-        user_id      -- who performed the import (:class:`UserScopedMixin`).
+                        (:data:`~app.models.columns.AccountId`).
+        user_id      -- who performed the import (:data:`~app.models.columns.OwnerId`).
         source_id    -- the adapter that parsed the file.
         file_name    -- the uploaded file's own name, for the user to recognise
                         the import by.  Provenance only; nothing keys on it.
@@ -211,6 +209,10 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     level row's; every balance derives.
     """
 
+    account_id: Mapped[AccountId]
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
+
     __tablename__ = "statement_imports"
     __table_args__ = statement_import_table_args
 
@@ -288,7 +290,7 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         )
 
 
-class BankStatementLine(AccountScopedMixin, db.Model):
+class BankStatementLine(db.Model):
     """One line a bank showed, recorded as the bank stated it.
 
     The app's own record of a line it did not author.  Nothing here is derived
@@ -317,7 +319,7 @@ class BankStatementLine(AccountScopedMixin, db.Model):
 
     Columns:
         account_id   -- the account the line belongs to
-                        (:class:`AccountScopedMixin`, since X-f6b-1: it
+                        (:data:`~app.models.columns.AccountId`, since X-f6b-1: it
                         reached the account through its import's composite
                         key before, and the import no longer owns it); every
                         sighting's two composite keys hold the sighting's
@@ -444,16 +446,17 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     line.
     """
 
+    # A direct CASCADE key since X-f6b-1.  The line reached the account through
+    # ``fk_bank_statement_lines_import_account`` while an import owned it; a
+    # line held by sightings has no single import to reach through, and a row
+    # whose account is a bare integer until its first sighting arrives is a row
+    # a writer can put on the wrong account.
+    account_id: Mapped[AccountId]
+
     __tablename__ = "bank_statement_lines"
     __table_args__ = bank_statement_line_table_args
 
     id = db.Column(db.Integer, primary_key=True)
-    # ``account_id`` is the mixin's: a direct CASCADE key since X-f6b-1.  The
-    # line reached the account through ``fk_bank_statement_lines_import_
-    # account`` while an import owned it; a line held by sightings has no
-    # single import to reach through, and a row whose account is a bare
-    # integer until its first sighting arrives is a row a writer can put on
-    # the wrong account.
     posted_on = db.Column(db.Date, nullable=False)
     amount = db.Column(db.Numeric(12, 2), nullable=False)
     # NO server default, deliberately.  A default on a component of the

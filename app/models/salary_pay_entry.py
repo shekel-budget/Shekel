@@ -5,11 +5,14 @@ What ONE paycheck pays from a dated payday on: the salary's stored fact since
 plan step salary:X-av-3a.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import OptimisticLockMixin, TimestampMixin
+from app.models.columns import CreatedAt, UpdatedAt
+from app.models.mixins import OptimisticLockMixin
 
 
-class SalaryPayEntry(OptimisticLockMixin, TimestampMixin, db.Model):
+class SalaryPayEntry(OptimisticLockMixin, db.Model):
     """One entry of a salary profile's pay list: from *payday* on, *amount* a paycheck.
 
     **The salary's one stored fact** (plan step salary:X-av-3a, rulings
@@ -56,6 +59,9 @@ class SalaryPayEntry(OptimisticLockMixin, TimestampMixin, db.Model):
             forecast raise landing after that day.
     """
 
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
     __tablename__ = "pay_entries"
     __table_args__ = (
         db.CheckConstraint("amount > 0", name="ck_pay_entries_positive_amount"),
@@ -77,11 +83,9 @@ class SalaryPayEntry(OptimisticLockMixin, TimestampMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     payday = db.Column(db.Date, nullable=False)
     amount = db.Column(db.Numeric(12, 2), nullable=False)
-    # Declared here rather than taken from SalaryProfileScopedMixin, whose
-    # key takes PostgreSQL's default name: migration 70680a4a7405 named this
-    # one, and production holds that name (finding#1858).  Last of the class's
-    # own columns, where the mixin's rendered, so the models emit the table's
-    # columns in the order they did.
+    # Declared here rather than as a ``SalaryProfileId``, whose key takes
+    # PostgreSQL's default name: migration 70680a4a7405 named this one, and
+    # production holds that name (finding#1858).
     salary_profile_id = db.Column(
         db.Integer,
         db.ForeignKey(

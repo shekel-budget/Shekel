@@ -166,8 +166,8 @@ def handle_stale_form_conflict(
 ) -> Response:
     """Optimistic-locking PRE-FLUSH, form-side conflict handler (F-26).
 
-    :func:`handle_stale_conflict`'s mirror for the
-    ``submitted_version != template.version_id`` branch that fires BEFORE the
+    :func:`handle_stale_conflict`'s mirror for a form the row says is out of date
+    (:meth:`~app.models.mixins.OptimisticLockMixin.changed_since`), BEFORE the
     commit attempt.  Logs both the submitted and current counters so
     post-mortem analysis can reconstruct the race (matching the byte-identical
     pre-extraction log messages on both the templates and transfers update

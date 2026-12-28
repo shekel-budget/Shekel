@@ -13,11 +13,10 @@ moved to the supersession model in :mod:`app.models.escrow_line` (an
 versions), so this module no longer hosts escrow.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import (
-    AccountScopedMixin,
-    CreatedAtMixin,
-)
+from app.models.columns import AccountId, CreatedAt
 
 #: The one-rate-per-effective-date key, named ONCE where the table declares
 #: it: the loan's door reads the name to translate a collision into a refusal
@@ -26,7 +25,7 @@ from app.models.mixins import (
 RATE_HISTORY_UNIQUE_CONSTRAINT = "uq_rate_history_account_effective_date"
 
 
-class RateHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
+class RateHistory(db.Model):
     """Historical record of an account's rate changes, one per effective date.
 
     A variable-rate loan's rate periods (``monthly_pi`` is the recast P&I a
@@ -53,6 +52,9 @@ class RateHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     collision into a refusal -- no loan door edits or removes a
     row, so a loan's correction path does not exist yet.
     """
+
+    account_id: Mapped[AccountId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "rate_history"
     __table_args__ = (

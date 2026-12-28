@@ -83,12 +83,10 @@ true instead of a join a reader could skip.
 
 from decimal import Decimal
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import (
-    AccountScopedMixin,
-    TimestampMixin,
-    UserScopedMixin,
-)
+from app.models.columns import AccountId, CreatedAt, OwnerId, UpdatedAt
 from app.utils.dates import (
     CALENDAR_DATE_MAX,
     CALENDAR_DATE_MIN,
@@ -103,8 +101,7 @@ from app.utils.dates import (
 CREDIT_CARD_TERMS_UNIQUE_CONSTRAINT = "uq_credit_card_params_account_effective_date"
 
 
-class CreditCardParams(AccountScopedMixin, UserScopedMixin,
-                       TimestampMixin, db.Model):
+class CreditCardParams(db.Model):
     """One version of the terms of a revolving credit account.
 
     Columns, and what each is FOR:
@@ -155,9 +152,9 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
           (CC-11); NULL means not tracked, so a stored value is above zero.
 
     ``account_id`` (NOT NULL, CASCADE) is
-    :class:`~app.models.mixins.AccountScopedMixin`'s -- not UNIQUE, since a
+    :data:`~app.models.columns.AccountId`'s -- not UNIQUE, since a
     card holds one row per effective date; ``user_id`` is
-    :class:`~app.models.mixins.UserScopedMixin`'s and is bound to the
+    :data:`~app.models.columns.OwnerId`'s and is bound to the
     account's owner by ``fk_credit_card_params_owner`` below.  No ORM
     relationship to the account is declared: the tables carrying this two-key
     construction (``account_external_identities``, ``merchant_rules``,
@@ -176,6 +173,11 @@ class CreditCardParams(AccountScopedMixin, UserScopedMixin,
     :func:`~app.services.account_projection.is_revolving` FIRST and read
     these rows second; their existence alone never means "this is a card".
     """
+
+    account_id: Mapped[AccountId]
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "credit_card_params"
     __table_args__ = (

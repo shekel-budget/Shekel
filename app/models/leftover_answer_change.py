@@ -23,11 +23,13 @@ holds it equal to the item's own type, so it is no second home of that fact, and
 allows.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin
+from app.models.columns import CreatedAt, UpdatedAt
 
 
-class LeftoverAnswerChange(TimestampMixin, db.Model):
+class LeftoverAnswerChange(db.Model):
     """An item's answer for money left over, from one day on.
 
     Columns:
@@ -39,6 +41,9 @@ class LeftoverAnswerChange(TimestampMixin, db.Model):
           from.  At most one change a day for an item.
       ``leftover_answer_id``      -- the answer from then on.
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "leftover_answer_changes"
     __table_args__ = (

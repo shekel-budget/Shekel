@@ -33,9 +33,11 @@ persisted somewhere.  What changed is that "somewhere" is one era row per
 rhythm rather than three columns here.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.config import DEFAULT_PAY_PERIOD_HORIZON
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin, UserScopedMixin
+from app.models.columns import CreatedAt, OwnerId
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 
 # ``history_opens_on``'s window is NOT declared here, and that is the point of
@@ -51,7 +53,7 @@ from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 # :mod:`app.models.pay_era` since plan step ``pay_calendar:C17-a``.
 
 
-class PaySchedule(UserScopedMixin, CreatedAtMixin, db.Model):
+class PaySchedule(db.Model):
     """A user's owner-level pay-schedule configuration.
 
     Exactly one row per user, enforced by ``uq_pay_schedule_user``
@@ -91,9 +93,9 @@ class PaySchedule(UserScopedMixin, CreatedAtMixin, db.Model):
                           whole rule; in one sentence, it is the FLOOR on
                           the backward payday rhythm and ``NULL`` means NOT
                           STATED, which counts only the recorded paydays.
-      ``user_id`` -- from :class:`UserScopedMixin` (CASCADE FK to
+      ``user_id`` -- whose schedule (CASCADE FK to
                           ``auth.users.id``).
-      ``created_at`` -- from :class:`CreatedAtMixin`.
+      ``created_at`` -- :data:`~app.models.columns.CreatedAt`'s.
 
     Relationships:
 
@@ -105,6 +107,9 @@ class PaySchedule(UserScopedMixin, CreatedAtMixin, db.Model):
                           join is the key, since the column carries a second
                           key to ``auth.users`` as well.
     """
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "pay_schedule"
     __table_args__ = (
@@ -187,7 +192,7 @@ class PaySchedule(UserScopedMixin, CreatedAtMixin, db.Model):
     history_opens_on = db.Column(db.Date, nullable=True)
     # The owner's eras, ascending.  ``primaryjoin`` spells the join on
     # ``user_id`` because the era table carries TWO keys on that column -- the
-    # mixin's to ``auth.users`` and ``fk_pay_eras_schedule`` to this row --
+    # one to ``auth.users`` and ``fk_pay_eras_schedule`` to this row --
     # and the ORM cannot pick the relationship's path between them unasked.
     # ``viewonly``: an era is written and retired by
     # ``pay_schedule_service`` alone, never through this collection.
@@ -198,8 +203,6 @@ class PaySchedule(UserScopedMixin, CreatedAtMixin, db.Model):
         viewonly=True,
         lazy="select",
     )
-    # user_id (UserScopedMixin) and created_at (CreatedAtMixin) render
-    # at the table tail; see the mixin docstrings for the DDL contract.
 
     def __repr__(self):
         return (

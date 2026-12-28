@@ -109,7 +109,7 @@ def governing_account_opening(account_id: int) -> CashOpeningFact | None:
     opening.  Its replacement led on ``created_at``, justified as "set by the
     database on INSERT and therefore monotone in recording order" -- **which is
     false, and plan step X-f3c-2b-2a's review measured what it cost.**
-    :class:`app.models.mixins.CreatedAtMixin` defaults the column to
+    :data:`app.models.columns.CreatedAt` defaults the column to
     ``db.func.now()``, and PostgreSQL's ``now()`` is ``transaction_timestamp()``
     -- the instant the transaction BEGAN.  Two restatements from two tabs can
     therefore commit in the opposite order to their instants, and the second

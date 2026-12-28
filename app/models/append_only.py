@@ -71,7 +71,7 @@ def install_append_only_guards(model, error: type[AppendOnlyViolation]) -> None:
 
     **The DELETE guard does not interfere with disposing of an ACCOUNT, an
     IMPORT, a LEVEL or a STATEMENT.**  Every guarded table carries
-    :class:`~app.models.mixins.AccountScopedMixin`'s ``ON DELETE CASCADE``
+    :data:`~app.models.columns.AccountId`'s ``ON DELETE CASCADE``
     foreign key, a bank level cascades with its import, a release with its
     level and a loan statement's withdrawal with the statement, and a cascade
     is executed by PostgreSQL without loading a row into

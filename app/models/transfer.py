@@ -9,25 +9,27 @@ definition with no rule places, and ad-hoc transfers that name no definition.
 
 from sqlalchemy import ScalarSelect, func
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import column_property
+from sqlalchemy.orm import Mapped, column_property
 
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
 from app.models._due_date import DueDatedMixin
 from app.models.amount_ownership import from_columns
 from app.models.settled_figure import settled_figure_from_columns
-from app.models.mixins import (
-    OptimisticLockMixin,
-    SoftDeleteOverridableMixin,
-    TimestampMixin,
-    UserScopedMixin,
+from app.models.columns import (
+    CreatedAt,
+    DeletedFlag,
+    OverrideFlag,
+    OwnerId,
+    ScenarioId,
+    StatusId,
+    UpdatedAt,
+    amount_source_key,
 )
+from app.models.mixins import OptimisticLockMixin
 
 
-class Transfer(
-    DueDatedMixin, UserScopedMixin, OptimisticLockMixin,
-    SoftDeleteOverridableMixin, TimestampMixin, db.Model,
-):
+class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
     """A transfer between two accounts within a pay period.
 
     Optimistic locking: ``version_id`` is the SQLAlchemy
@@ -43,6 +45,12 @@ class Transfer(
     own ``version_id`` columns.  See commit C-18 of the 2026-04-15
     security remediation plan.
     """
+
+    user_id: Mapped[OwnerId]
+    is_override: Mapped[OverrideFlag]
+    is_deleted: Mapped[DeletedFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "transfers"
     __table_args__ = (
@@ -329,23 +337,8 @@ class Transfer(
         ),
         nullable=False,
     )
-    # Pylint: ``duplicate-code`` -- Incidental scenario_id + status_id FK
-    # pair, shared by structure (not by domain) with the transaction table
-    # -- both are budget events living in a scenario with a status.  They
-    # are deliberately separate tables (a transfer moves money between two
-    # accounts, a row is one account's), so a shared base would couple them
-    # wrongly (coding-standards rule 13).  One-sided disable: the transaction
-    # block stays un-disabled.
-    # pylint: disable=duplicate-code
-    scenario_id = db.Column(
-        db.Integer,
-        db.ForeignKey("budget.scenarios.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    status_id = db.Column(
-        db.Integer, db.ForeignKey("ref.statuses.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
+    scenario_id: Mapped[ScenarioId]
+    status_id: Mapped[StatusId]
     transfer_template_id = db.Column(
         db.Integer,
         db.ForeignKey("budget.transfer_templates.id", ondelete="SET NULL"),
@@ -382,21 +375,11 @@ class Transfer(
     __amount = db.Column("amount", db.Numeric(12, 2))
     # WHICH RELATION prices this transfer, or NULL when it owns its own figure
     # (ruling **R-FI**, plan step X-au-c1).  Only ``template`` is meaningful here
-    # -- a transfer has no parent transfer -- and RESTRICT is for the reason the
-    # transaction twin states: a vanishing ref row would convert a derived
-    # transfer into one claiming to own an amount it does not have.
+    # -- a transfer has no parent transfer.
     #
     # **PRIVATE since plan step X-au-k**, for the reason its partner states,
     # and double-underscored for the same seal.
-    __amount_source_id = db.Column(
-        "amount_source_id",
-        db.Integer,
-        db.ForeignKey(
-            "ref.amount_sources.id",
-            name="fk_transfers_amount_source_id",
-            ondelete="RESTRICT",
-        ),
-    )
+    __amount_source_id: Mapped[int | None] = amount_source_key(__tablename__)
     # THE PAIR ABOVE, AS ONE ATTRIBUTE (plan step **X-au-k**), and the twin of
     # ``Transaction.amount_ownership`` -- see that attribute for why the pair
     # is one assignment and why ``ck_transfers_amount_ownership`` stays.  The
@@ -442,7 +425,6 @@ class Transfer(
     #: What a loaded transfer reads off the bank line matched to either side.  The two acts
     #: that join and free a line expire it (``money_writer._bank_line``).
     READS_OFF_ITS_LINE = ("_Transfer__line_amount",)
-    # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     category_id = db.Column(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )

@@ -24,11 +24,13 @@ come.
 kind of item, and neither can hold the other's.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin
+from app.models.columns import CreatedAt
 
 
-class BillEndedAccount(CreatedAtMixin, db.Model):
+class BillEndedAccount(db.Model):
     """The account a bill or an income was on, up to one day.
 
     Columns:
@@ -37,6 +39,8 @@ class BillEndedAccount(CreatedAtMixin, db.Model):
       ``until_day``               -- the last day it held, at most one set a day.
       ``account_id``              -- the account.
     """
+
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "bill_ended_accounts"
     __table_args__ = (
@@ -77,7 +81,7 @@ class BillEndedAccount(CreatedAtMixin, db.Model):
         )
 
 
-class TransferEndedAccounts(CreatedAtMixin, db.Model):
+class TransferEndedAccounts(db.Model):
     """The two accounts a transfer moved money between, up to one day.
 
     Both are kept though only one of them changed: which two a transfer moves money between
@@ -90,6 +94,8 @@ class TransferEndedAccounts(CreatedAtMixin, db.Model):
       ``from_account_id``      -- the account the money left.
       ``to_account_id``        -- the account it went to.
     """
+
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "transfer_ended_accounts"
     __table_args__ = (

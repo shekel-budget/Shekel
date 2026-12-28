@@ -133,6 +133,49 @@ class TestAPathOthersCanWriteStopsTheRun:
         _refused(stack, result, tokens, "is writable by another account")
 
 
+def _stand_in(stack, function: str) -> None:
+    """Have *function* stand in for a builtin or a program the run uses, from before it checks
+    the stack's folder.
+
+    The script starts itself again with an environment of its own, so nothing put in the
+    caller's reaches it.  The stack's own copy of ``scripts/_container_lib.sh`` does: the
+    script loads it first, and bash finds a function before a builtin or a program.
+
+    Args:
+        stack: The stack whose copy of the file gains the function.
+        function: Its definition, as bash.
+    """
+    loaded = stack.tree / "scripts" / "_container_lib.sh"
+    loaded.write_text(f"{loaded.read_text(encoding='utf-8')}\n{function}\n", encoding="utf-8")
+
+
+class TestTheStacksFolderIsJudgedOnAWholeList:
+    """The entries of the stack's folder come from a list ``find`` makes, which says itself that
+    it is whole (step#6712).  Bash can lose how a program it read from ended, once in a while and
+    more often on a busy machine, so what it answers of one decides nothing."""
+
+    def test_a_shell_that_lost_how_find_ended_still_deploys(self, stack):
+        """``wait`` answers 127 of every child, as bash does of one whose end it lost: the list
+        is whole and nothing in the folder is another account's, so the deploy goes through."""
+        _stand_in(stack, 'wait() { builtin wait "$@"; return 127; }')
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+
+    @pytest.mark.parametrize("function", [
+        "find() { return 127; }",
+        'find() { /usr/bin/find "$@"; return 1; }',
+        'find() { /usr/bin/find "$@"; kill -9 "$BASHPID"; }',
+    ], ids=["missing", "failed-at-its-end", "killed-at-its-end"])
+    def test_a_list_find_did_not_finish_is_refused(self, stack, function):
+        """No list, or one that names every entry and whose ``find`` then failed or was killed:
+        nothing says it is whole, so the run refuses, naming the stack's folder."""
+        _stand_in(stack, function)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
+        _refused(stack, result, stack.shekel_dir, "holds an entry this account cannot list")
+
+
 class TestTheAlertsTokenIsTheStacksOwn:
     """The alerts go with production's own token, in the stack's secrets folder (ruling#5544),
     root's as everything there is, so no other account can empty it and silence an alert."""

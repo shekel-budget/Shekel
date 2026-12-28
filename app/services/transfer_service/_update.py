@@ -711,7 +711,7 @@ def settle_transfer(
     *,
     submitted: StatedFigure | None = None,
     side_days: "tuple[SideDay, ...]" = (),
-    opening_answers: "tuple[BalanceAnswer, ...] | None" = None,
+    opening_answers: "tuple[BalanceAnswer, ...]" = (),
 ) -> bool:
     """Settle a transfer: both legs and the parent, on the day the money moved.
 
@@ -752,8 +752,7 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
-        opening_answers: As :func:`update_transfer`'s, or ``None`` from a door that asks
-            nobody.
+        opening_answers: As :func:`update_transfer`'s.
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -771,13 +770,13 @@ def settle_transfer(
         ValidationError: On an illegal transition, an unresolvable
             derivation, or the seam's settle-day refusals.
     """
-    updates = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
+    updates = {
+        "status_id": ref_cache.status_id(StatusEnum.DONE), "opening_answers": opening_answers,
+    }
     if submitted is not None:
         updates["figure"] = submitted
     if side_days:
         updates["side_days"] = side_days
-    if opening_answers is not None:
-        updates["opening_answers"] = opening_answers
     _, corrected = _apply_transfer_updates(
         transfer_id, user_id, updates, settle_only=True,
     )
@@ -903,9 +902,10 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
         opening_answers -- What a person said of whether the balance each account
                           was opened with had this money already, a tuple of
                           :class:`~._balance_question.BalanceAnswer` (step#7251):
-                          a Paid with one unanswered is refused, a Yes marks an
-                          unpaid transfer Paid, and a No is kept on one.  OMITTED
-                          by a door that asks nobody.
+                          a Yes marks an unpaid transfer Paid, and a No is kept on
+                          one.  OMITTED where nothing was said, and a Paid, or a
+                          day for a side of a paid one, that needs an answer is
+                          then refused whoever asks for it.
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

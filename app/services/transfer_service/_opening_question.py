@@ -476,8 +476,8 @@ def heard_of_openings(
 
     Args:
         transfer: The transfer, before any write.
-        updates: The save's fields.  ``opening_answers`` is present where the door hears a
-            person, and holds what he said, each answer naming its balance.
+        updates: The save's fields.  ``opening_answers`` holds what he said, each answer naming
+            its balance, and is left out by a save with nothing said.
         stated: The days the save states, by side.
         dated: The day the save leaves the transfer planned for.
 
@@ -490,9 +490,15 @@ def heard_of_openings(
         AnswerRefused: A Yes beside a day he gives the same account.
         PageOutOfDate: An answer about a balance the account no longer starts from.
     """
-    if "opening_answers" not in updates:
+    said = {
+        answer.balance_id: answer for answer in updates.get("opening_answers", ())
+    }
+    marks_paid = enters_settled_band(
+        transfer, updates.get("status_id", transfer.status_id),
+    )
+    must_know = marks_paid or stated.states_a_day
+    if not said and not must_know:
         return ()
-    said = {answer.balance_id: answer for answer in updates["opening_answers"]}
     heard, unanswered = [], []
     for question in _left_open(transfer, dated):
         answer = said.pop(question.balance_id, None)
@@ -505,10 +511,7 @@ def heard_of_openings(
             unanswered.append(question)
     if said:
         raise PageOutOfDate(ANOTHER_OPENING)
-    marks_paid = enters_settled_band(
-        transfer, updates.get("status_id", transfer.status_id),
-    )
-    if unanswered and (marks_paid or stated.states_a_day):
+    if unanswered and must_know:
         raise OpeningUnanswered(unanswered, marks_paid=marks_paid)
     return tuple(heard)
 

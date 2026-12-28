@@ -23,7 +23,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
-from app.services import opening_service, transfer_service
+from app.services import money_writer, opening_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening
@@ -49,6 +49,15 @@ from tests._test_helpers import (
 
 _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
 _LESS_IT = Decimal("800.00")
+
+
+def as_paid_before_it_asked(transfer, account):
+    """Take back what was said of *account*'s opening, as a transfer paid before step#7251 is."""
+    [side] = [
+        leg for leg in transfer_sides(transfer) if leg.record.account_id == account.id
+    ]
+    money_writer.not_in_balance(side.record.id, None)
+    db.session.commit()
 
 
 class _Asked:
@@ -592,12 +601,34 @@ class TestWhatItRefuses:
         with asked.held(3), pytest.raises(OpeningUnanswered):
             transfer_service.press_paid(asked.transfer.id, asked.transfer.user_id)
 
-    def test_a_door_that_asks_nobody_the_day_it_opened(self, asked):
-        """The day worked out for savings is inside its opening, so it could count twice."""
+    @pytest.mark.parametrize("on", [0, 3])
+    def test_whatever_marks_it_paid_and_says_nothing(self, asked, on):
+        """The settle and the save, with no word of an answer: refused as a press is."""
         asked.plan(asked.open())
+        named = asked.transfer.id, asked.transfer.user_id
+        paid = ref_cache.status_id(StatusEnum.DONE)
 
-        with asked.held(0), pytest.raises(ValidationError, match="The Savings's books open"):
-            transfer_service.settle_transfer(asked.transfer.id, asked.transfer.user_id)
+        with asked.held(on), pytest.raises(OpeningUnanswered):
+            transfer_service.settle_transfer(*named)
+        db.session.rollback()
+        with asked.held(on), pytest.raises(OpeningUnanswered):
+            transfer_service.update_transfer(*named, status_id=paid)
+        db.session.rollback()
+
+        assert is_projected(asked.transfer)
+
+    def test_whatever_dates_a_paid_one_and_says_nothing(self, asked):
+        """Paid before the app asked, then given checking's day by a save with no answer."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, (savings, False))
+        as_paid_before_it_asked(asked.transfer, savings)
+
+        with asked.held(4), pytest.raises(OpeningUnanswered):
+            transfer_service.update_transfer(
+                asked.transfer.id, asked.transfer.user_id,
+                side_days=(SideDay(asked.checking.id, an_entered_day(asked.day(2))),),
+            )
 
     @pytest.mark.parametrize("had, reads", [(True, _THOUSAND), (False, _WITH_IT)])
     def test_what_he_said_holds_for_the_saves_that_ask_nobody(self, asked, had, reads):

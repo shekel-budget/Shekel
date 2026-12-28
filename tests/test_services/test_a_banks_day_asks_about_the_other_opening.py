@@ -19,7 +19,7 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import cash_ledger, reconcile_service, transfer_service
+from app.services import cash_ledger, reconcile_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.cash_ledger import account_opening_fact
@@ -50,7 +50,7 @@ from tests._events import event_of, matches, side_on
 from tests._match_submission import a_submission
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, an_observed_day
-from tests.test_services.test_an_opening_asks import _Asked
+from tests.test_services.test_an_opening_asks import _Asked, as_paid_before_it_asked
 
 _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
 
@@ -354,18 +354,17 @@ class TestTheCardsOwnLine:
 
 
 class TestATransferAlreadyPaid:
-    """Marked Paid by an act that asked nobody, or planned after savings opened."""
+    """Marked Paid before the app asked, or planned after savings opened."""
 
     @_ANSWERS
     def test_a_line_matched_to_it_asks(self, bank, had_it, reads):
         """Its savings side has no day of its own, so checking's line dates it."""
         savings = bank.open()
         bank.plan(savings)
-        transfer_service.settle_transfer(
-            bank.transfer.id, bank.transfer.user_id,
-            side_days=(SideDay(bank.checking.id, an_entered_day(bank.day(2))),),
-        )
-        db.session.commit()
+        bank.pay(20, (savings, False), side_days=(
+            SideDay(bank.checking.id, an_entered_day(bank.day(2))),
+        ))
+        as_paid_before_it_asked(bank.transfer, savings)
         line = bank.line(1)
 
         with pytest.raises(ValidationError, match="Nothing was changed"):
@@ -380,8 +379,8 @@ class TestATransferAlreadyPaid:
         """Paid with nobody asked, then dated the day savings opened."""
         savings = bank.open()
         bank.plan(savings)
-        transfer_service.settle_transfer(bank.transfer.id, bank.transfer.user_id)
-        db.session.commit()
+        bank.pay(20, (savings, False))
+        as_paid_before_it_asked(bank.transfer, savings)
         left = (SideDay(bank.checking.id, an_observed_day(bank.day(0))),)
 
         with pytest.raises(OpeningUnanswered) as refused:
@@ -409,9 +408,10 @@ class TestATransferAlreadyPaid:
 
     def test_a_save_that_gives_no_day_asks_nothing(self, bank):
         """A note is saved on one nobody has answered for."""
-        bank.plan(bank.open())
-        transfer_service.settle_transfer(bank.transfer.id, bank.transfer.user_id)
-        db.session.commit()
+        savings = bank.open()
+        bank.plan(savings)
+        bank.pay(3, (savings, False))
+        as_paid_before_it_asked(bank.transfer, savings)
 
         bank.save(3, notes="moved for the car")
 

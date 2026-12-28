@@ -97,9 +97,9 @@ def test_an_unpaid_one_is_asked_once_at_the_end(transfers, tmp_path):
 
 
 def test_the_rest_say_what_they_said(transfers, tmp_path):
-    """Paid: planned for the fifth payday, or its own day in savings typed.
+    """Paid: planned for the fifth payday, its own day in savings typed, or into a card.
 
-    Unpaid: planned the day after savings opened, or into a card.
+    Unpaid: planned the day after savings opened.
     """
     typed_day = transfer_service.SideDay(
         transfers.accounts["Savings"].id, an_entered_day(transfers.day(1)))
@@ -107,8 +107,8 @@ def test_the_rest_say_what_they_said(transfers, tmp_path):
     _becomes(tmp_path, _PAID, dict.fromkeys((
         transfers.page_of(_INTO, transfers.day(payday=4), 4),
         transfers.page_of(_INTO, transfers.day(1), 3, side_days=(typed_day,)),
+        transfers.page_of(("checking", "Credit Card"), transfers.day(1), 2),
     ), _PAID))
-    _becomes(tmp_path, _UNPAID, dict.fromkeys((
-        transfers.page_of(_INTO, transfers.day(1), 5, is_paid=False),
-        transfers.page_of(("checking", "Credit Card"), transfers.day(1), 2, is_paid=False),
-    ), _UNPAID))
+    _becomes(tmp_path, _UNPAID, {
+        transfers.page_of(_INTO, transfers.day(1), 5, is_paid=False): _UNPAID,
+    })

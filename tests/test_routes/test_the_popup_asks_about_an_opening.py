@@ -39,6 +39,7 @@ from tests._test_helpers import (
     create_transfer,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_services.test_an_opening_asks import as_paid_before_it_asked
 
 _JAN_16, _JAN_17, _JAN_19 = date(2026, 1, 16), date(2026, 1, 17), date(2026, 1, 19)
 
@@ -448,9 +449,9 @@ class TestWhatShowsAfterwards:
         assert into.reads(into.savings, _JAN_19) == Decimal("1000.00")
 
     def test_a_day_typed_for_the_other_account_waits_for_the_answer(self, into):
-        """Paid through a door that asks nobody, it still asks, and that day needs to know."""
-        transfer_service.settle_transfer(into.row.id, into.row.user_id)
-        db.session.commit()
+        """Paid before the app asked, it still asks, and that day needs to know."""
+        into.pays(_said(into.savings, False))
+        as_paid_before_it_asked(into.row, into.savings)
         assert _INTO in into.says()
 
         response = into.press("Save", settled_on_from=_JAN_17.isoformat())

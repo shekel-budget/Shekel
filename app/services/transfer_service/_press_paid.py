@@ -35,6 +35,5 @@ def press_paid(transfer_id: int, user_id: int) -> None:
         transfer_id, user_id, {
             "status_id": ref_cache.status_id(StatusEnum.DONE),
             "balance_answer": None,
-            "opening_answers": (),
         }, settle_only=True,
     )

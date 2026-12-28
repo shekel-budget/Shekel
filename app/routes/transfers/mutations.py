@@ -242,11 +242,9 @@ def update_transfer(xfer_id):
     # a figure with no companion is refused.
     amount_authored = figure_was_authored(data, "amount")
     # Another amount typed, or Paid, asks whether the card's typed balance already
-    # includes the payment (ruling#5127, ruling#6698), and Paid whether what each account
-    # was opened with had the money (step#7251): this says the page could answer, and
-    # did not.
+    # includes the payment (ruling#5127, ruling#6698): this says the page could
+    # answer, and did not.
     data.setdefault("balance_answer", None)
-    data.setdefault("opening_answers", ())
     # The companion is popped HERE because it is not a field: ``update_transfer``
     # silently ignores unknown kwargs, so leaving it in the bag would let a key
     # this door is responsible for vanish without anyone noticing.

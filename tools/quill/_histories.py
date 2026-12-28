@@ -13,17 +13,11 @@ door is a stand-in (:class:`Door`) keeping git's facts of each merge it is asked
 (:class:`_ci_door.Merge`, spelled by :func:`sent`) and answering what a test gives it: the
 tests grade the facts each history sends and how each answer ends, and the tracker's own tests
 grade the sentences it answers (``shekel-tracker:tests/test_landing.py``).  The door's client
-on the wire is graded apart (``test__ci_door.py``, ``tools/ci/test_plan_door.py``).
-
-The cards quill's ``sync`` reads in ``test_landing_findings.py``, once a history lands and is
-reverted, are nodes in the shape GitHub answers a read without the board (:func:`card_node`,
-:func:`tracker`), held key for key to the recorded lookup's by ``test_landing.py`` and, with a
-blocker, to the recorded node of one by ``test_landing_findings.py``.  Nothing here calls GitHub
-or the door.
+on the wire is graded apart (``test__ci_door.py``, ``tools/ci/test_plan_door.py``).  Nothing here
+calls GitHub or the door.
 """
 from __future__ import annotations
 
-import copy
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -31,69 +25,9 @@ from tools.ci.scratch import commit, commit_files, point_dev, point_main, reposi
 from tools.quill._ci_door import Merge
 from tools.quill._git import doing_file, marker, task_file
 from tools.quill.landing import PullRequest, main
-from tools.quill.setup_tracker import PLAN
 
 #: When the tests' claims are made, and when a later one is.
 MON, TUE = "2026-10-19T13:00:00Z", "2026-10-20T09:30:00Z"
-
-#: A person's login, whose close is a decision of theirs.
-PERSON = "SaltyReformed"
-
-
-def key_paths(value, prefix=""):
-    """Every key path in ``value``: a dict's keys, joined by dots, a list's items as ``[]``;
-    how a node built here is held key for key to one GitHub answered."""
-    if isinstance(value, dict):
-        return set().union(*({prefix + key} | key_paths(item, f"{prefix}{key}.")
-                             for key, item in value.items()))
-    if isinstance(value, list):
-        return set().union(set(), *(key_paths(item, prefix.rstrip(".") + "[].")
-                                    for item in value))
-    return set()
-
-
-def _issue(number):
-    """A link to card ``number`` of the plan's tracker, as a node names one."""
-    return {"number": number, "repository": {"nameWithOwner": PLAN.full_name}}
-
-
-def card_node(number, kind="step", parent=None, labels=("balance",), blocked_by=()):
-    """Open card ``number``'s node as GitHub answers the card-only reader (no board items),
-    never closed or reopened, holding no issue field value (the landing check reads no arc),
-    blocked by the cards numbered ``blocked_by``, its sub-issues left for :func:`tracker` to
-    fill from the cards naming it their parent."""
-    return {
-        "id": f"I_{number}", "number": number, "fullDatabaseId": str(1000 + number),
-        "title": f"card {number}", "state": "OPEN", "stateReason": None,
-        "issueType": {"name": kind} if kind else None,
-        "labels": {"totalCount": len(labels), "nodes": [{"name": name} for name in labels]},
-        "issueFieldValues": {"totalCount": 0, "nodes": []},
-        "parent": _issue(parent) if parent else None,
-        "subIssues": {"totalCount": 0, "nodes": []},
-        "blockedBy": {"totalCount": len(blocked_by), "nodes": [_issue(n) for n in blocked_by]},
-        "timelineItems": {"nodes": []},
-    }
-
-
-def closed(node, reason, closer):
-    """``node`` closed as ``reason`` (``COMPLETED``, ``NOT_PLANNED``) by the login ``closer``."""
-    return {**node, "state": "CLOSED", "stateReason": reason,
-            "timelineItems": {"nodes": [{"__typename": "ClosedEvent",
-                                         "actor": {"login": closer}}]}}
-
-
-def tracker(*cards):
-    """The tracker holding ``cards``, by number, each card's sub-issues the cards naming it
-    their parent, as GitHub lists them."""
-    nodes = {node["number"]: copy.deepcopy(node) for node in cards}
-    for node in nodes.values():
-        if node["parent"]:
-            listed = nodes[node["parent"]["number"]]["subIssues"]
-            listed["nodes"].append({"number": node["number"], "state": node["state"],
-                                    "issueType": node["issueType"],
-                                    "repository": node["parent"]["repository"]})
-            listed["totalCount"] += 1
-    return nodes
 
 
 def answering(asked: list[Merge], *refusals: str, fails: Exception | None = None

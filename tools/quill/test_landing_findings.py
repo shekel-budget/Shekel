@@ -18,14 +18,9 @@ from __future__ import annotations
 import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
-from tools.quill._git import marker, shipped
-from tools.quill._histories import MON, answering, card_node, claim, closed, judging
-from tools.quill._histories import key_paths, landed, merge, never, sent, start, tracker
-from tools.quill._histories import verdict
-from tools.quill._recorded import recording
-from tools.quill._state import sync_plan
-from tools.quill._tracker import card_from
-from tools.quill.setup_tracker import APP_LOGIN, PLAN
+from tools.quill._git import TIPS, marker, markers_in, merged_tree
+from tools.quill._histories import MON, answering, claim, judging, landed, merge, never, sent
+from tools.quill._histories import start, verdict
 
 
 @pytest.fixture(name="code")
@@ -56,26 +51,15 @@ def _fixed(root, on, finding):
                         {f"f{finding}.txt": "fix\n", marker(finding): f"fixed {MON}\n"})
 
 
+def _shipped(root):
+    """Every card git says shipped: each whose marker the merge of ``dev`` and ``main`` holds."""
+    return markers_in(root, merged_tree(root, TIPS))[0]
+
+
 def _foreign(head):
     """Rule 5's refusal of finding 12's marker, which ``head``, no claim, adds."""
     return (f"REFUSED -- plan/ships/12: {head} adds it, but only card 12's own claim, card/12, "
             "may record it")
-
-
-# ------------------------------------------------------- the stand-in, held to GitHub's answer
-
-
-def test_a_blocker_is_shaped_as_github_answers_one():
-    """The recorded node of finding #221, blocked by step #220 (``recorded/blocking.json``): a
-    node :func:`card_node` builds with a blocker and, as #221 was recorded, no label holds
-    exactly #221's key paths, less its board items, so quill's ``sync`` reads the revert's
-    cards (:func:`test_a_revert_of_the_steps_merge_reopens_each_finding_it_marked`) as it reads
-    GitHub's."""
-    exchanges = recording("blocking")["exchanges"]
-    node = next(exchange["answer"]["data"]["repository"]["c221"] for exchange in exchanges
-                if "c221: issue(number: 221)" in ((exchange["body"] or {}).get("query") or ""))
-    assert key_paths(card_node(221, "finding", labels=(), blocked_by=(220,))) == {
-        path for path in key_paths(node) if not path.startswith("projectItems")}
 
 
 # ------------------------------------------------------------- rule 5: whose claim may write it
@@ -158,25 +142,18 @@ def test_a_finding_shipped_from_its_own_branch_is_sent_as_shipped(check, code):
 
 def test_a_revert_of_the_steps_merge_reopens_each_finding_it_marked(check, code):
     """Josh's "A revert of the step reopens them": card/7 lands card 7 with finding 12's
-    marker, and sync would close both; a revert of its merge deletes both markers, which
-    passes from any branch (rule 2), the door never asked, and git then says neither shipped,
-    so sync reopens both, each closed by the tool."""
+    marker, and git says both shipped; a revert of its merge deletes both markers, which
+    passes from any branch (rule 2), the door never asked, and git then says neither did."""
     root, base = code
     tip = _fixed(root, claim(root, base, 7)[1], 12)
     assert check(base, tip, "card/7", door=answering([]))[0] == 0
     point_dev(root, dev := merge(root, base, tip, "Merge card/7"))
-    assert {7, 12} <= shipped(root).cards
+    assert _shipped(root) == {7, 12}
     reverted = commit_files(root, dev, "Revert card/7", {
         marker(7): None, marker(12): None, "w7.txt": None, "f12.txt": None})
     assert check(dev, reverted, "revert-7")[:2] == (0, verdict("revert-7", 2, 0) + "\n")
     point_dev(root, merge(root, dev, reverted, "Merge revert-7"))
-    assert not {7, 12} & shipped(root).cards
-    cards = {node["number"]: card_from({**node, "projectItems": {"totalCount": 0, "nodes": []}},
-                                       PLAN, "board", APP_LOGIN)
-             for node in tracker(closed(card_node(7), "COMPLETED", APP_LOGIN),
-                                 closed(card_node(12, "finding", blocked_by=(7,)), "COMPLETED",
-                                        APP_LOGIN)).values()}
-    assert sync_plan(cards, shipped(root).cards, {}).reopen == [7, 12]
+    assert not _shipped(root)
 
 
 def test_the_records_door_passes_another_cards_marker_from_a_claim_as_from_any_branch(check,

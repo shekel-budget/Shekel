@@ -10,6 +10,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 
+from tools.quill._exits import described
 from tools.quill._github import (
     API,
     CUT_OFF,
@@ -22,6 +23,7 @@ from tools.quill._github import (
     app_credentials,
     app_jwt,
     installation_token,
+    paged,
 )
 from tools.quill.stand_in_session import answered, session_of
 
@@ -32,9 +34,12 @@ def _session(sent, *answers):
     left = list(answers)
 
     def request(method, url, **kwargs):
-        """Keep the request; answer with the next."""
+        """Keep the request; answer with the next, or raise it where it is a failure."""
         sent.append((method, url, kwargs))
-        return left.pop(0)
+        answer = left.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     return session_of(request)
 
@@ -536,6 +541,66 @@ def test_a_write_github_cut_off_is_sent_once_and_says_to_read_it_back(method, pa
                                           "may have done it.*read the tracker back") as raised:
         _client(session, slept).rest(method, path, body)
     assert (raised.value.status, slept, len(sent)) == (status, [], 1)
+
+
+def test_a_write_left_unanswered_is_sent_once_and_says_to_read_it_back():
+    """Review s56 M3: a write unanswered in time may have been done, as one cut off may: the
+    failure is ``requests``' own, sent once, its note naming the write and saying to read it
+    back."""
+    sent = []
+    session = _session(sent, requests.ReadTimeout("Read timed out."), answered(200, {"ok": 1}))
+    with pytest.raises(requests.ReadTimeout) as failed:
+        _client(session, []).rest("POST", "/repos/o/r/issues", {"title": "t"})
+    assert len(sent) == 1
+    assert described(failed.value) == (
+        f"Read timed out.; while writing POST {API}/repos/o/r/issues, which is never re-sent, as "
+        "GitHub may have done it before the answer was lost: read the tracker back before "
+        "running the command again")
+
+
+def test_a_read_left_unanswered_is_not_re_sent_and_says_nothing_of_a_write():
+    """Only a cut-off (502, 503, 504) is re-sent: a read unanswered in time is raised as it
+    came, with no note, since nothing was written."""
+    sent = []
+    session = _session(sent, requests.ReadTimeout("Read timed out."), answered(200, {"ok": 1}))
+    with pytest.raises(requests.ReadTimeout) as failed:
+        _client(session, []).rest("GET", "/repos/o/r")
+    assert (len(sent), described(failed.value)) == (1, "Read timed out.")
+
+
+def _page(nodes, cursor=None):
+    """One page of a connection ``things``: its nodes, and the cursor of the page after it (None
+    on the last)."""
+    return answered(200, {"data": {"things": {
+        "nodes": nodes, "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}}}})
+
+
+def _walk(session):
+    """The walk of ``things`` over ``session``, a page a request (:func:`paged`)."""
+    github = _client(session, [])
+    return paged(lambda after: github.graphql("query($after: String) { things }", after=after),
+                 lambda answer: answer["things"], "the things")
+
+
+def test_a_walk_reads_each_page_after_the_last_ones_cursor():
+    """The first page is asked with no cursor and each later one with the cursor the page before
+    gave, until a page says none follows: every node in order, and the last answer beside them."""
+    sent = []
+    nodes, last = _walk(_session(sent, _page([1, 2], "one"), _page([3], "two"), _page([4])))
+    assert nodes == [1, 2, 3, 4]
+    assert last["things"]["nodes"] == [4]
+    assert [each[2]["json"]["variables"]["after"] for each in sent] == [None, "one", "two"]
+
+
+@pytest.mark.parametrize(("failure", "kind"), [
+    (requests.ReadTimeout("Read timed out."), requests.ReadTimeout),
+    (answered(200, {"data": None}), GitHubError)], ids=["unanswered", "no data"])
+def test_a_walk_that_fails_names_what_it_read_and_the_page(failure, kind):
+    """``requests``' message names the host and GitHub's the request, neither the read: a page's
+    failure says which walk and which page it ended (step#1809)."""
+    with pytest.raises(kind) as failed:
+        _walk(_session([], _page([1], "one"), failure))
+    assert described(failed.value).endswith("; while reading the things, page 2")
 
 
 def test_a_500_to_a_read_is_no_cut_off_and_is_raised_at_once():

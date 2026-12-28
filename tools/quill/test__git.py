@@ -1,15 +1,10 @@
-"""The tracker tool's own git calls, read from throwaway repositories under pytest's tmp_path.
-
-Quill reads no trailer (``Ships:``, ``Reopens:``) since the ship marker (X-cx's M1, ruling
-``balance:R-BAL359``), and step X-cx's S3b deleted the trailer reader (ruling
-``balance:R-BAL389``).  The marker and the claim are read and written here against a
-real bare ``origin`` (:func:`_origin`), so the pushes, the lease and the fetch run as git runs
-them.
+"""How the ship markers are read from git (:mod:`tools.quill._git`; ruling
+``balance:R-BAL359``), over throwaway repositories under pytest's tmp_path, each with a real bare
+``origin`` (:func:`_origin`), so the fetch runs as git runs it.
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -20,9 +15,6 @@ from tools.ci.scratch import commit_files as _files
 from tools.ci.scratch import point_dev as _dev
 from tools.ci.scratch import run as _run
 from tools.quill import _git
-
-#: When the tests' claims are made, and when a later one is.
-_MON, _TUE = datetime(2026, 10, 19, 13, 0, tzinfo=UTC), datetime(2026, 10, 20, 9, 30, tzinfo=UTC)
 
 
 @pytest.fixture(name="repo")
@@ -52,24 +44,28 @@ def _merge(work, tree_of, *parents, message="merge"):
                 "-m", message)
 
 
-def _deny(work, refused):
-    """A ``pre-receive`` hook in ``work``'s bare ``origin`` refusing every push that writes
-    a ref the shell test ``refused`` (over ``$new`` and ``$ref``) holds for."""
-    hook = Path(_run(work, "remote", "get-url", "origin")) / "hooks" / "pre-receive"
-    hook.write_text("#!/bin/sh\nwhile read old new ref; do\n"
-                    f"  if {refused}; then echo refused >&2; exit 1; fi\ndone\n")
-    hook.chmod(0o755)
-
-
 def _marker(number, when="2026-10-19T13:00:00Z"):
     """``{plan/ships/<number>: its line}``, a marker as a claim writes it."""
     return {_git.marker(number): f"claimed {when}\n"}
 
 
+def _shipped(work, tips=_git.TIPS):
+    """What the merge of ``tips`` (``dev`` and ``main`` unless named) says shipped, as the
+    release tool reads it: the cards whose markers it holds, and each other entry there."""
+    return _git.markers_in(work, _git.merged_tree(work, tips))
+
+
+def _changes_of(work, number):
+    """Each change the walk of ``dev``'s and ``main``'s history lists of card ``number``'s
+    marker, newest first: its status, its commit and that commit's subject."""
+    return [(change.entry.status, change.sha, change.subject)
+            for change in _git.marker_changes(work) if change.entry.path == _git.marker(number)]
+
+
 def test_what_shipped_is_the_merge_of_dev_and_main(repo):
     """R-BAL359: a hotfix's marker on ``main`` counts before ``main`` is merged into ``dev``; a
     marker ``dev`` deleted (a revert) is unshipped before the release; anything under
-    ``plan/ships/`` that is no card's marker is a HISTORY line, never a card."""
+    ``plan/ships/`` that is no card's marker is named apart, never a card."""
     base = _origin(repo)
     both = _files(repo, base, "five shipped", _marker(5))
     _push(repo, both, "dev")
@@ -80,15 +76,12 @@ def test_what_shipped_is_the_merge_of_dev_and_main(repo):
     _push(repo, dev, "dev")
     _push(repo, _files(repo, both, "hotfix nine", _marker(9)), "main")
     _git.fetch(repo)
-    found = _git.shipped(repo)
-    assert found.cards == {7, 9}
-    assert [line.split(" ")[0] for line in found.history] == ["plan/ships/8/inner",
-                                                             "plan/ships/notes"]
+    assert _shipped(repo) == ({7, 9}, ("plan/ships/8/inner", "plan/ships/notes"))
 
 
 def test_every_card_a_marker_ever_named_is_read_after_its_revert(repo):
-    """``sync`` reopens a card the tool showed shipped once a revert deletes its marker, so
-    the cards whose marker any commit on ``dev`` or ``main`` ever touched are read: a
+    """The records-only door (the landing check's rule 6) passes no card ever marked before,
+    so the cards whose marker any commit on ``dev`` or ``main`` ever touched are read: a
     reverted one with them, an entry that is no card's marker never."""
     base = _origin(repo)
     shipped = _files(repo, base, "ship five and a stray", {**_marker(5),
@@ -96,7 +89,7 @@ def test_every_card_a_marker_ever_named_is_read_after_its_revert(repo):
     _push(repo, _files(repo, shipped, "Revert five", {_git.marker(5): None}), "dev")
     _push(repo, _files(repo, base, "hotfix nine", _marker(9)), "main")
     _git.fetch(repo)
-    assert _git.shipped(repo).cards == {9}
+    assert _shipped(repo)[0] == {9}
     assert _git.ever_marked(repo) == {5, 9}
 
 
@@ -149,56 +142,51 @@ def _a_resolution_alone_adds_and_another_deletes(work, base):
     _shipped_then_reverted_then_merged_in, _hotfix_reverted_on_main_then_released,
     _a_resolution_drops_a_side_marker, _a_resolution_alone_adds_and_another_deletes])
 def test_every_marker_any_commit_held_is_read_however_the_merges_hide_it(repo, history):
-    """M1's review H1: ``sync`` reopens a card the tool closed as shipped only if the walk
-    of the markers' history names it, and git's default walk lost three of these.  The one
-    walk names the card in ``ever_marked`` and in ``history`` alike (one producer), and the
-    card is not shipped now."""
+    """M1's review H1: git's default walk lost three of these cards.  The one walk of the
+    markers' history lists each one's changes, so ``ever_marked`` names it, and the card is
+    not shipped now."""
     number = history(repo, _origin(repo))
     _git.fetch(repo)
-    assert number not in _git.shipped(repo).cards
+    assert number not in _shipped(repo)[0]
     assert number in _git.ever_marked(repo)
-    assert _git.history(repo, number)
+    assert _changes_of(repo, number)
 
 
 def test_a_marker_moved_to_another_name_reads_deleted_and_added(repo):
     """Read with no rename detection (git's own default finds one): card 5's marker moved to
     card 6's name is 5 deleted and 6 added, so the walk names 6, which shipped only through
-    the move -- what lets ``sync`` read every card shipped now from the walk alone."""
+    the move."""
     five = _files(repo, _origin(repo), "claim plan#5", _marker(5))
     moved = _files(repo, five, "move", {_git.marker(5): None, **_marker(6)})
     _push(repo, moved, "dev")
     _git.fetch(repo)
-    assert _git.shipped(repo).cards == {6}
+    assert _shipped(repo)[0] == {6}
     assert _git.ever_marked(repo) == {5, 6}
-    assert _git.history(repo, 5) == [("D", moved, "move"), ("A", five, "claim plan#5")]
-    assert _git.history(repo, 6) == [("A", moved, "move")]
+    assert _changes_of(repo, 5) == [("D", moved, "move"), ("A", five, "claim plan#5")]
+    assert _changes_of(repo, 6) == [("A", moved, "move")]
 
 
 def test_a_marker_named_with_a_leading_zero_is_no_cards(repo):
-    """``plan/ships/007`` names no card (a card's number has no leading zero): a HISTORY
-    line, never card 7, shipped or ever marked."""
+    """``plan/ships/007`` names no card (a card's number has no leading zero): it is named
+    apart, never card 7, shipped or ever marked."""
     _push(repo, _files(repo, _origin(repo), "zero", {"plan/ships/007": "claimed x\n"}), "dev")
     _git.fetch(repo)
-    found = _git.shipped(repo)
-    assert (found.cards, [line.split(" ")[0] for line in found.history]) == (
-        frozenset(), ["plan/ships/007"])
+    assert _shipped(repo) == (frozenset(), ("plan/ships/007",))
     assert not _git.ever_marked(repo)
 
 
-def test_a_read_brings_what_another_clone_pushed(repo):
-    """M1's review M2: dev and main move on GitHub and other sessions claim from other
-    clones, so what this clone reads is what its own fetch brings -- dev's marker, main's,
-    and a claim whose commit this clone has never held."""
+def test_a_fetch_brings_what_another_clone_pushed_to_dev_and_main(repo):
+    """M1's review M2: dev and main move on GitHub, so what this clone reads is what its own
+    fetch brings, dev's marker and main's, each held by a commit it never made."""
     _origin(repo)
     other = scratch.elsewhere(repo)
     base = _run(other, "rev-parse", _git.tracking(_git.DEV))
     _run(other, "push", "--quiet", "origin", f"{_files(other, base, 'dev', _marker(5))}:dev",
          f"{_files(other, base, 'hotfix', _marker(9))}:main")
-    claimed = _git.claim(other, 11, _git.tracking(_git.DEV), _MON)
     assert _run(repo, "rev-parse", _git.tracking(_git.DEV)) == base
-    reads = _git.read(repo)
-    assert reads.shipped.cards == {5, 9}
-    assert {number: claim.sha for number, claim in reads.claims.items()} == {11: claimed}
+    assert not _shipped(repo)[0]
+    _git.fetch(repo)
+    assert _shipped(repo)[0] == {5, 9}
 
 
 def test_a_marker_deleted_beside_an_identical_one_added_is_no_rename(repo):
@@ -210,21 +198,21 @@ def test_a_marker_deleted_beside_an_identical_one_added_is_no_rename(repo):
     _push(repo, _files(repo, base, "main", _marker(5, "2026-10-20T09:30:00Z")), "main")
     _git.fetch(repo)
     with pytest.raises(GitError, match="conflict on plan/ships/5"):
-        _git.shipped(repo)
+        _shipped(repo)
 
 
 def test_a_conflict_on_a_marker_refuses_to_answer_and_one_elsewhere_does_not(repo):
     """Two claims' markers for one card meeting in the merge leave its record unknown, so
-    ``shipped`` refuses; a conflict in code only leaves every marker readable."""
+    ``merged_tree`` refuses; a conflict in code only leaves every marker readable."""
     base = _origin(repo)
     _push(repo, _files(repo, base, "dev", {"README": "dev\n", **_marker(4)}), "dev")
     _push(repo, _files(repo, base, "main", {"README": "main\n", **_marker(6)}), "main")
     _git.fetch(repo)
-    assert _git.shipped(repo).cards == {4, 6}
+    assert _shipped(repo)[0] == {4, 6}
     _push(repo, _files(repo, base, "main again", _marker(4, "2026-10-20T09:30:00Z")), "main")
     _git.fetch(repo)
     with pytest.raises(GitError, match="conflict on plan/ships/4"):
-        _git.shipped(repo)
+        _shipped(repo)
 
 
 def test_a_merge_names_each_marker_that_conflicts_and_only_merged_tree_refuses_it(repo):
@@ -458,260 +446,41 @@ def test_ever_claimed_reads_every_claim_and_released_claim_the_tracking_refs_nam
     assert _git.ever_claimed(repo) == {12, 13}
 
 
-def test_shipped_reads_the_merge_of_the_two_tips_it_is_named(repo):
+def test_what_shipped_is_read_of_the_two_tips_named(repo):
     """The landing check reads what will have shipped once a pull request's merge and the
     other branch meet: the merge of the commit and main it names, never dev and main."""
     base = _origin(repo)
     _push(repo, _files(repo, base, "hotfix", _marker(9)), "main")
     change = _files(repo, base, "claim plan#5", _marker(5))
     _git.fetch(repo)
-    assert _git.shipped(repo).cards == {9}
-    assert _git.shipped(repo, (change, _git.tracking(_git.MAIN))).cards == {5, 9}
+    assert _shipped(repo)[0] == {9}
+    assert _shipped(repo, (change, _git.tracking(_git.MAIN)))[0] == {5, 9}
 
 
-def test_a_claim_is_created_once_and_read_with_its_marker(repo):
-    """The claim's push is create-only: a second claim, a fast-forward a plain push would take,
-    is ClaimTaken; the claim read back names its tip, when it was committed and when its
-    marker says it was claimed.  Its commit adds the marker and nothing else."""
-    base = _origin(repo)
-    sha = _git.claim(repo, 12, _git.tracking(_git.DEV), _MON)
-    assert _run(repo, "diff", "--name-status", base, sha) == "A\tplan/ships/12"
-    assert _run(repo, "cat-file", "blob", f"{sha}:plan/ships/12") == "claimed 2026-10-19T13:00:00Z"
-    assert _git.on_origin(repo) == {12: sha}
-    with pytest.raises(_git.ClaimTaken):
-        _git.claim(repo, 12, sha, _TUE)
-    reads = _git.read(repo)
-    claim = reads.claims[12]
-    assert (claim.sha, claim.claimed, claim.branch) == (sha, "2026-10-19T13:00:00Z", "card/12")
-    assert datetime.fromisoformat(claim.committed)
-    assert reads.shipped.cards == frozenset()
-
-
-def test_the_same_claim_pushed_again_is_taken(repo, monkeypatch):
-    """Session 8's row 2: git answers a push of the very commit the branch holds as up to date
-    (``=``), exit 0, without testing the lease.  Two sessions of one machine claiming the same
-    card on the same base in the same second write that same commit (same base, marker,
-    identity and instants), so the second is refused as taken, never handed the first's claim
-    (M1's review L7).  The expected answer changed on the developer's approval, CLAUDE.md rule
-    5's exception (``plan-tracker-2026-10-22/m1_rule5_identical_claim.md``)."""
-    _origin(repo)
-    for variable in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"):
-        monkeypatch.setenv(variable, "2026-10-19T13:00:00+00:00")
-    first = _git.claim(repo, 3, _git.tracking(_git.DEV), _MON)
-    with pytest.raises(_git.ClaimTaken):
-        _git.claim(repo, 3, _git.tracking(_git.DEV), _MON)
-    assert _git.on_origin(repo) == {3: first}
-
-
-def test_a_claim_push_origin_refuses_is_a_failure_not_a_claim_taken(repo):
-    """M1's review L2: only a lease's ``stale info`` (or this very commit there already)
-    means another session holds the card; origin refusing the push (a hook, a ruleset) is
-    a failed call, and no claim stands."""
-    _origin(repo)
-    _deny(repo, 'case "$ref" in refs/heads/card/*) true;; *) false;; esac')
-    with pytest.raises(GitError, match="pre-receive hook declined") as failed:
-        _git.claim(repo, 2, _git.tracking(_git.DEV), _MON)
-    assert not isinstance(failed.value, _git.ClaimTaken)
-    assert not _git.on_origin(repo)
-
-
-def test_only_a_card_number_under_card_is_a_claim_and_merged_work_is_none(repo):
-    """``card/x`` and ``card/007`` name no card; a ``card/N`` whose tip ``dev`` or ``main``
-    holds is merged work whose branch outlived its merge, not a claim."""
-    base = _origin(repo)
-    for branch in ("card/x", "card/007", "feat/y"):
-        _push(repo, base, branch)
-    merged = _git.claim(repo, 8, _git.tracking(_git.DEV), _MON)
-    _push(repo, merged, "dev")
-    hotfix = _git.claim(repo, 9, _git.tracking(_git.MAIN), _MON)
-    _push(repo, hotfix, "main")
-    live = _git.claim(repo, 10, _git.tracking(_git.DEV), _MON)
-    assert _git.on_origin(repo) == {8: merged, 9: hotfix, 10: live}
-    assert list(_git.read(repo).claims) == [10]
-
-
-def test_origin_tips_lists_dev_main_and_each_card_branch_in_one_listing(repo):
-    """``quill watch``'s one listing (step#1861 item 7): ``dev``, ``main`` and each
-    ``card/N``, by its name on ``origin``, with its tip; a branch whose name only ENDS like
-    one of them (``ls-remote`` matches a pattern's tail), ``card/x``, ``card/007`` and any
-    other branch are passed over; and ``on_origin`` reads the same claims from it as from a
-    listing of its own."""
-    base = _origin(repo)
-    for branch in ("card/x", "card/007", "feat/y", "x/refs/heads/dev", "old/main"):
-        _push(repo, base, branch)
-    live = _git.claim(repo, 10, _git.tracking(_git.DEV), _MON)
-    dev = _files(repo, base, "dev moved", {"work": "x\n"})
-    _push(repo, dev, "dev")
-    tips = _git.origin_tips(repo)
-    assert tips == {"dev": dev, "main": base, "card/10": live}
-    assert _git.on_origin(repo, tips) == _git.on_origin(repo) == {10: live}
-
-
-def test_a_claim_tip_without_its_marker_reads_no_claim_instant(repo):
-    """A ``card/N`` someone pushed by hand, holding no marker for N, is still a claim (origin
-    holds the branch), with no instant to report."""
-    base = _origin(repo)
-    _push(repo, _files(repo, base, "by hand", {"work": "x\n"}), "card/4")
-    assert _git.read(repo).claims[4].claimed is None
-
-
-def test_a_claim_tip_holding_a_directory_for_its_marker_reads_no_claim_instant(repo):
-    """M1's review L9: the marker is read only as the file it is; a ``plan/ships/4``
-    directory at the tip of a ``card/4`` pushed by hand is no marker, so no instant."""
-    base = _origin(repo)
-    _push(repo, _files(repo, base, "by hand", {"plan/ships/4/inner": "claimed x\n"}), "card/4")
-    assert _git.read(repo).claims[4].claimed is None
-
-
-def test_check_out_writes_no_upstream(repo):
-    """The claim's local branch tracks nothing, so the shared configuration gains no
-    ``branch.card/N`` section."""
-    _origin(repo)
-    sha = _git.claim(repo, 5, _git.tracking(_git.DEV), _MON)
-    assert _git.check_out(repo, 5, sha) is None
-    assert _run(repo, "symbolic-ref", "--short", "HEAD") == "card/5"
-    assert _git.has_branch(repo, "card/5") and not _git.has_branch(repo, "card/6")
-    assert "branch.card/5" not in _run(repo, "config", "--list")
-
-
-def test_a_release_keeps_the_work_and_deletes_only_the_tip_it_read(repo):
-    """The work moves to ``released/N/<instant>`` first; the delete names the tip read, so a
-    newer push survives a release read before it, and is named."""
-    _origin(repo)
-    sha = _git.claim(repo, 6, _git.tracking(_git.DEV), _MON)
-    newer = _files(repo, sha, "more work", {"work": "x\n"})
-    _push(repo, newer, "card/6")
-    with pytest.raises(GitError, match="moved since it was read"):
-        _git.release(repo, 6, sha, _MON)
-    assert _git.on_origin(repo) == {6: newer}
-    kept = _git.release(repo, 6, newer, _TUE)
-    assert kept == "released/6/20261020T093000Z"
-    assert not _git.on_origin(repo)
-    assert _run(repo, "ls-remote", "origin", f"refs/heads/{kept}").split("\t")[0] == newer
-
-
-def test_a_release_origin_refuses_to_delete_says_so_not_that_it_moved(repo):
-    """M1's review L6: the delete refused by origin, not by the lease, keeps the claim and
-    names the refusal; "moved since it was read" is the lease's answer alone.  The work is
-    kept either way."""
-    _origin(repo)
-    sha = _git.claim(repo, 6, _git.tracking(_git.DEV), _MON)
-    _deny(repo, '[ "$new" = 0000000000000000000000000000000000000000 ]')
-    with pytest.raises(GitError, match="pre-receive hook declined") as failed:
-        _git.release(repo, 6, sha, _TUE)
-    assert "moved" not in str(failed.value)
-    assert _git.on_origin(repo) == {6: sha}
-    assert _run(repo, "ls-remote", "origin", "refs/heads/released/6/*").split("\t")[0] == sha
-
-
-def test_history_lists_each_commit_that_touched_the_marker(repo):
-    """``show``'s history: the claim's commit that added it, the revert that deleted it, newest
-    first, on ``dev`` or ``main``."""
-    _origin(repo)
-    sha = _git.claim(repo, 2, _git.tracking(_git.DEV), _MON)
-    _push(repo, sha, "dev")
-    revert = _files(repo, sha, "Revert claim plan#2", {_git.marker(2): None})
-    _push(repo, revert, "dev")
-    _git.fetch(repo)
-    assert _git.history(repo, 2) == [("D", revert, "Revert claim plan#2"),
-                                     ("A", sha, "claim plan#2")]
-
-
-def test_a_branch_starts_at_the_commit_it_grew_from(repo, monkeypatch):
-    """Review cp3 M-2: ``spec-history --since <branch>`` starts where the work started, the
-    author date of the dev commit the branch's oldest own commit sits on; a branch with no
-    commit off dev is its own start."""
-    dated = {}
-    for name, when, parents in (("fork", "2026-09-30T12:00:00-04:00", ()),
-                                ("first", "2026-10-01T09:00:00-04:00", ("fork",)),
-                                ("dev", "2026-10-02T09:00:00-04:00", ("fork",)),
-                                ("tip", "2026-10-03T09:00:00-04:00", ("first",))):
-        monkeypatch.setenv("GIT_AUTHOR_DATE", when)
-        dated[name] = _commit(repo, name, parents=[dated[p] for p in parents])
-    _dev(repo, dated["dev"])
-    _run(repo, "update-ref", "refs/heads/feature", dated["tip"])
-    assert _git.started(repo, "feature") == "2026-09-30T12:00:00-04:00"
-    _run(repo, "update-ref", "refs/heads/fresh", dated["dev"])
-    assert _git.started(repo, "fresh") == "2026-10-02T09:00:00-04:00"
+def test_an_instant_is_written_in_utc_to_the_second():
+    """The scan alerts and the daily workflow audit name when they ran by it, whatever offset
+    the clock they read was in: 9:30:15 PM at -05:00 is 2:30:15 the next morning in UTC."""
+    evening = datetime(2026, 12, 27, 21, 30, 15, 999_999, tzinfo=timezone(timedelta(hours=-5)))
+    assert _git.instant(evening) == "2026-12-28T02:30:15Z"
 
 
 @pytest.mark.parametrize("kind", ["tag", "branch"])
-def test_a_reference_named_like_dev_does_not_move_where_a_branch_started(repo, monkeypatch,
-                                                                         kind):
+def test_a_reference_named_like_dev_does_not_stand_in_for_it(repo, kind):
     """Git resolves the short name ``origin/dev`` to a tag or a local branch of that name
-    before the remote-tracking branch, and CI's checkout fetches every tag: one at the
-    branch's own tip would leave it no commit of its own, so its window would start at its
-    tip and hide every spec edit since the work began.  ``dev`` is read by its full name
-    (:func:`tools.ci.gitcmd.tracking`), as every other reader of it asks.  The control: the
-    short name IS shadowed."""
-    dated = {}
-    for name, when, parents in (("fork", "2026-09-30T12:00:00-04:00", ()),
-                                ("tip", "2026-10-03T09:00:00-04:00", ("fork",))):
-        monkeypatch.setenv("GIT_AUTHOR_DATE", when)
-        dated[name] = _commit(repo, name, parents=[dated[p] for p in parents])
-    _dev(repo, dated["fork"])
-    _run(repo, "update-ref", "refs/heads/feature", dated["tip"])
-    _run(repo, kind, _git.DEV, dated["tip"])
-    assert _run(repo, "rev-parse", _git.DEV) == dated["tip"], "control: the short name is shadowed"
-    assert _git.started(repo, "feature") == "2026-09-30T12:00:00-04:00"
-
-
-def test_a_branch_holding_a_merge_starts_at_the_earliest_line_it_grew_from(repo, monkeypatch):
-    """Review cp4 L-5: a merge listing a peer line FIRST put that line's base first, so the
-    branch's own commit b1 fell outside the window; every line it grew from counts."""
-    dated = {}
-    for name, when, parents in (("d0", "2026-09-01T00:00:00-04:00", ()),
-                                ("b1", "2026-09-02T00:00:00-04:00", ("d0",)),
-                                ("b2", "2026-09-03T00:00:00-04:00", ("b1",)),
-                                ("d5", "2026-09-05T00:00:00-04:00", ("d0",)),
-                                ("p1", "2026-09-06T00:00:00-04:00", ("d5",)),
-                                ("p2", "2026-09-07T00:00:00-04:00", ("p1",)),
-                                ("m", "2026-09-09T00:00:00-04:00", ("p2", "b2"))):
-        monkeypatch.setenv("GIT_AUTHOR_DATE", when)
-        dated[name] = _commit(repo, name, parents=[dated[p] for p in parents])
-    _dev(repo, dated["d5"])
-    _run(repo, "update-ref", "refs/heads/feature", dated["m"])
-    assert _git.started(repo, "feature") == "2026-09-01T00:00:00-04:00"
-    _run(repo, "update-ref", "refs/heads/feature",
-         _commit(repo, "m2", parents=[dated["b2"], dated["p2"]]))
-    assert _git.started(repo, "feature") == "2026-09-01T00:00:00-04:00"
-
-
-def test_a_branch_with_a_root_of_its_own_starts_at_that_root(repo, monkeypatch):
-    """A line no dev commit lies under (an orphan root) has no boundary; its root is where
-    that line's work started."""
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-09-10T00:00:00-04:00")
-    _dev(repo, _commit(repo, "dev"))
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-09-01T00:00:00-04:00")
-    root = _commit(repo, "orphan")
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-09-05T00:00:00-04:00")
-    _run(repo, "update-ref", "refs/heads/feature", _commit(repo, "work", parents=[root]))
-    assert _git.started(repo, "feature") == "2026-09-01T00:00:00-04:00"
-
-
-def test_a_branch_starts_at_the_earliest_of_every_line_it_grew_from(repo, monkeypatch):
-    """A dev commit under one line and an orphan root under another: the earlier of the two,
-    whichever git lists last."""
-    dated = {}
-    for name, when, parents in (("d", "2026-09-01T00:00:00-04:00", ()),
-                                ("b1", "2026-09-03T00:00:00-04:00", ("d",)),
-                                ("r", "2026-09-05T00:00:00-04:00", ()),
-                                ("w", "2026-09-06T00:00:00-04:00", ("r",)),
-                                ("m", "2026-09-07T00:00:00-04:00", ("w", "b1"))):
-        monkeypatch.setenv("GIT_AUTHOR_DATE", when)
-        dated[name] = _commit(repo, name, parents=[dated[p] for p in parents])
-    _dev(repo, dated["d"])
-    _run(repo, "update-ref", "refs/heads/feature", dated["m"])
-    assert _git.started(repo, "feature") == "2026-09-01T00:00:00-04:00"
-
-
-def test_author_date_is_when_the_commit_was_first_written(repo, monkeypatch):
-    """``spec-history --since <ref>`` reads the AUTHOR date, ISO with its offset: a rebase
-    or amend moves the committer date later and would narrow the window."""
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-10-01T09:00:00-04:00")
-    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-10-03T09:00:00-04:00")
-    sha = _commit(repo, "base")
-    assert _git.author_date(repo, sha) == "2026-10-01T09:00:00-04:00"
+    before the remote-tracking branch, and CI's checkout fetches every tag.  ``dev`` is read by
+    its full name (:func:`tools.ci.gitcmd.tracking`), so one holding another marker changes
+    nothing: not what shipped, not the markers' history, not which commits are a claim's own.
+    The control: the short name IS shadowed."""
+    base = _origin(repo)
+    five = _files(repo, base, "claim plan#5", _marker(5))
+    _push(repo, five, "dev")
+    _git.fetch(repo)
+    six = _files(repo, five, "claim plan#6", _marker(6))
+    _run(repo, kind, _git.DEV, six)
+    assert _run(repo, "rev-parse", _git.DEV) == six, "control: the short name is shadowed"
+    assert _shipped(repo)[0] == {5}
+    assert _git.ever_marked(repo) == {5}
+    assert [stamp.sha for stamp in _git.stamps(repo, six)] == [six]
 
 
 # -- an environment bound to another repository reaches nothing but the directory named ----------
@@ -720,8 +489,8 @@ def test_author_date_is_when_the_commit_was_first_written(repo, monkeypatch):
 def test_a_bound_environment_reaches_no_repository_but_the_one_named(binding, tmp_path,
                                                                      monkeypatch):
     """The incident's mechanism replayed onto a sentinel: every write the tests' builder makes
-    and every git call this module makes -- the fetch, the record's merge, the markers'
-    history, the claim's objects, push and branch, the release's two pushes -- lands in the
+    and every git call this module makes -- the fetch, the merge of the record, its trees, the
+    markers' history, the claim's commits and what is in progress on it -- lands in the
     directory named, every answer is that directory's, and the sentinel -- its refs, config,
     HEADs and indexes -- is byte-identical afterwards.  The sentinel is proven bound, and its
     indexes not empty (review cp3 M-1's control), before it is handed over
@@ -729,43 +498,22 @@ def test_a_bound_environment_reaches_no_repository_but_the_one_named(binding, tm
     are held the same way in ``tools/ci/test_gitcmd.py``."""
     sentinel, before = scratch.bound_sentinel(tmp_path, binding, monkeypatch.setenv)
     work = scratch.repository(tmp_path, "work")
-    _origin(work)
-    sha = _git.claim(work, 3, _git.tracking(_git.DEV), _MON)
-    assert _git.check_out(work, 3, sha) is None
-    reads = _git.read(work)
-    assert (list(reads.claims), reads.shipped.cards) == ([3], frozenset())
-    _push(work, sha, "dev")
+    base = _origin(work)
+    claimed = _files(work, base, "claim plan#3", _marker(3))
+    begun = _files(work, claimed, "start plan#4\n\nTask: plan#4", {_git.doing_file(3): "plan#4\n"})
+    _run(work, "update-ref", "refs/remotes/origin/card/3", begun)
+    line = _run(work, "rev-parse", f"{claimed}:{_git.marker(3)}")
+    assert _git.checked_out(work) is None
+    assert _git.ever_claimed(work) == {3}
+    assert _git.in_progress(work, begun, 3) == 4
+    assert [stamp.tasks for stamp in _git.stamps(work, begun)] == [(4,), ()]
+    assert _git.blob_at(work, begun, _git.marker(3)) == line
+    assert _git.changes(work, base, claimed) == (_git.Entry("A", _git.marker(3), line),)
+    _push(work, claimed, "dev")
     _git.fetch(work)
-    assert _git.shipped(work).cards == {3}
-    assert _git.history(work, 3) == [("A", sha, "claim plan#3")]
+    assert _shipped(work) == ({3}, ())
+    assert _changes_of(work, 3) == [("A", claimed, "claim plan#3")]
     assert _git.ever_marked(work) == {3}
-    assert _git.author_date(work, sha)
-    assert _git.release(work, 3, sha, _TUE).startswith("released/3/")
-    assert _git.has_branch(work, "card/3")
+    assert _git.landings(work, claimed) == {(_git.marker(3), line): (_git.Took(claimed, None),)}
 
     assert scratch.sentinel_state(sentinel) == before
-
-
-def test_a_rebased_branch_starts_at_its_earliest_own_commit(repo, monkeypatch):
-    """Review cp4b L5: a rebase keeps an own commit's author date and moves it onto a newer
-    base, so the base's date alone opened the window after the commit was written."""
-    dated = {}
-    for name, when, parents in (("d0", "2026-09-01T00:00:00-04:00", ()),
-                                ("d9", "2026-09-09T00:00:00-04:00", ("d0",)),
-                                ("b1", "2026-09-02T00:00:00-04:00", ("d9",))):
-        monkeypatch.setenv("GIT_AUTHOR_DATE", when)
-        dated[name] = _commit(repo, name, parents=[dated[p] for p in parents])
-    _dev(repo, dated["d9"])
-    _run(repo, "update-ref", "refs/heads/feature", dated["b1"])
-    assert _git.started(repo, "feature") == "2026-09-02T00:00:00-04:00"
-
-
-def test_the_start_is_the_earliest_moment_whatever_each_dates_offset(repo, monkeypatch):
-    """Review cp4b G4: dates written in different offsets compare as moments, not as text
-    (``+05:00`` 09-02 01:00 is 09-01 20:00 UTC, before ``-04:00`` 09-01 22:00)."""
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-09-01T22:00:00-04:00")
-    base = _commit(repo, "dev")
-    _dev(repo, base)
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-09-02T01:00:00+05:00")
-    _run(repo, "update-ref", "refs/heads/feature", _commit(repo, "own", parents=[base]))
-    assert _git.started(repo, "feature") == "2026-09-02T01:00:00+05:00"

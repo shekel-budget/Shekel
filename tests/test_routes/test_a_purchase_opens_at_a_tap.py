@@ -237,6 +237,7 @@ class TestTheFormOnAPhone:
         phone, computer = says_on_a_phone(page), says_on_a_computer(page)
         assert "Posted Credit card Save Cancel" in phone
         assert "Ticking Credit card puts this on Visa, unmatches it from that line" in phone
+        assert "CC" not in phone, "the add form under it has one tick of the same name"
         assert "Ticking CC puts this on Visa, unmatches it from that line" in computer
         assert "Credit card" not in computer
 
@@ -287,6 +288,6 @@ def test_every_class_the_list_draws_for_a_phone_has_its_rule(auth_client, shoppi
 
     assert ours == {
         "purchase", "purchase-opens", "purchase-waits",
-        "purchase-edit", "purchase-edit-day", "purchase-edit-acts",
+        "purchase-edit", "purchase-edit-day", "purchase-edit-acts", "purchase-add",
     }
     assert ours <= set(re.findall(r"\.(purchase[\w-]*)", css))

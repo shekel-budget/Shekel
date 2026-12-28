@@ -705,26 +705,37 @@
     display: block;
   }
 
-  .purchase-edit .form-check {
+  .purchase-edit .form-check,
+  .purchase-add .form-check {
     display: flex;
-    flex: 1 0 100%;
     align-items: center;
     gap: 0.5rem;
     margin-right: 0;
     padding-left: 0;
   }
 
-  .purchase-edit .form-check-input {
+  .purchase-edit .form-check {
+    flex: 1 0 100%;
+  }
+
+  .purchase-edit .form-check-input,
+  .purchase-add .form-check-input {
     float: none;
     width: 1.25rem;
     height: 1.25rem;
     margin: 0;
   }
 
-  .purchase-edit .form-check-label {
+  .purchase-edit .form-check-label,
+  .purchase-add .form-check-label {
     flex: 1;
     font-size: 1rem;
     line-height: 44px;
+  }
+
+  .purchase-add .btn {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* Save stays first for a keyboard and stands last for a thumb. */

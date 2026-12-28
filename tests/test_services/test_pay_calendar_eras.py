@@ -51,10 +51,10 @@ from app.services.pay_calendar import (
     projected_payday,
 )
 # Package-PRIVATE on purpose: the producers below have no caller outside the
-# package, and the W9910 gate (``shekel-private-module-import``) runs over
-# ``app/`` and ``scripts/``, not this tree -- the same reach
+# package -- the same reach
 # ``test_pay_calendar_derivation/test_the_boundary_arithmetic.py`` takes for
-# ``_projection``.
+# ``_projection``.  step#7460 moves both into the package's own test folder,
+# where the W9910 gate (``shekel-private-module-import``) lets a test do so.
 from app.services.pay_calendar._eras import (
     first_payday_of,
     horizon_step,

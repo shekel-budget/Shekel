@@ -122,8 +122,7 @@ def parse_baseline(blob: str) -> dict[str, list[int]]:
 # makes the control say something -- a harness that cannot SEE the code under
 # test is the failure the verification standard's third clause names
 # (``docs/plans/verification.md``).  ``_reading`` is package-private to
-# ``app/`` (the W9910 checker runs on ``pylint app/``); a test naming it is
-# naming the thing it is testing.
+# ``app/``, and a helper naming it is naming the thing it is measuring.
 #
 # **``compute_due_date`` follows the same rule since plan step R10-a**, and it
 # had to start doing so at that step: ``recurrence_engine`` was a flat module

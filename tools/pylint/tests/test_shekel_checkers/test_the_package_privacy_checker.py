@@ -1,7 +1,6 @@
 """The package privacy checker, ``shekel-private-module-import``.
 
-A package's private modules are private.  The balance arc's D-gate
-(docs/audits/balance_architecture/README.md): a module
+A package's private modules are private, the balance arc's D-gate: a module
 outside package ``P`` may not import ``P._x``, nor any name from
 it, in any spelling -- including ``from P._x import name``, the form the
 stock ``import-private-name`` extension is fail-open for (finding N-26),
@@ -102,19 +101,22 @@ def _app_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An ``app`` package on disk, for the cases that turn on real files of it.
 
     ``app.dgate_pages`` holds two public files, ``writes`` with a private name
-    and ``closes`` beside it, and a private one, ``_shared``.  No real package of
-    ``app`` has that name, so nothing astroid remembers of it can stand in for one.
+    and ``closes`` beside it, a private one, ``_shared``, and a private folder,
+    ``_kept``, with a public file in it.  No real package of ``app`` has that name,
+    so nothing astroid remembers of it can stand in for one.
 
     Returns:
         The folder of ``app.dgate_pages``.
     """
     pages = tmp_path / "app" / "dgate_pages"
-    pages.mkdir(parents=True)
+    (pages / "_kept").mkdir(parents=True)
     (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
     (pages / "__init__.py").write_text("", encoding="utf-8")
     (pages / "writes.py").write_text("_settle = object()\n", encoding="utf-8")
     (pages / "closes.py").write_text("", encoding="utf-8")
     (pages / "_shared.py").write_text("_card = object()\n", encoding="utf-8")
+    (pages / "_kept" / "__init__.py").write_text("", encoding="utf-8")
+    (pages / "_kept" / "leaf.py").write_text("_card = object()\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     return pages
 
@@ -880,10 +882,16 @@ class TestAPrivateNameOfTheApp(_Asked):
             "app.dgate_pages.closes", app_tree / "closes.py",
         ) == [("app.dgate_pages.writes._settle", "app.dgate_pages.writes")]
 
-    def test_a_private_files_names_are_its_packages(self, app_tree: Path) -> None:
-        """What a private file defines, the files of its package pass round freely."""
+    @pytest.mark.parametrize("private", ["_shared", "_kept.leaf"])
+    def test_a_private_files_names_are_its_packages(
+        self, app_tree: Path, private: str,
+    ) -> None:
+        """What a private file defines, the files of its package pass round freely.
+
+        So is a public file's inside a private folder: the folder is what is private.
+        """
         assert not self.refused(
-            "from app.dgate_pages._shared import _card",
+            f"from app.dgate_pages.{private} import _card",
             "app.dgate_pages.closes", app_tree / "closes.py",
         )
 

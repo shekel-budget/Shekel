@@ -102,8 +102,8 @@ from decimal import Decimal
 # Python puts the SCRIPT's own directory on ``sys.path``, not the working
 # directory, so ``app`` is not importable when this is run as
 # ``.venv/bin/python tests/manual/verify_savings_producers.py``: this loads the
-# app in-process because the figures it dumps are PRODUCER calls, not a rendered
-# page.
+# app in-process because the figures it dumps are PRODUCER calls, all but the
+# chart and the sparklines, which it reads off the page the app draws.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 # Pylint: ``wrong-import-position`` -- these must follow the path bootstrap
@@ -116,6 +116,7 @@ from app.services import balance_at, dashboard_service
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
+from tests.figures.owners import on_its_own
 from tests.manual.forged_sign_in import signed_in_client
 
 #: One account's sparkline on the page: whose it is, and its points.
@@ -472,21 +473,41 @@ def _tracks(section):
     return out
 
 
-def _drawn(app, user_id, accounts):
+def _savings_page(app, user_id):
+    """The ``/savings`` page as the app draws it for one owner."""
+    return signed_in_client(app, user_id).get("/savings").get_data(as_text=True)
+
+
+def _drawn(app, user_id, data):
     """The net worth chart and the sparklines, as ``/savings`` hands them to the browser.
 
     The page is asked, not the two functions of its route module that write them:
     those are the module's own, and what the canvas is given is what this file
-    means to dump.  A page that answers anything else stops the run here.
+    means to dump.  It is asked with no app context of :func:`main`'s to be found,
+    where Flask-Login would keep the first owner and answer every later one with
+    their page.
+
+    Raises:
+        SystemExit: The page does not hold what ``data`` gives it to draw: a chart
+            where there is a paycheck to chart, and a sparkline for each account
+            that has one.  Markup this file no longer reads would otherwise dump
+            as nothing, before a change and after it, and compare equal.
     """
-    page = signed_in_client(app, user_id).get("/savings").get_data(as_text=True)
-    ids = {account.name: account.id for account in accounts}
+    page = on_its_own(_savings_page, app, user_id)
+    chart = re.search(r"data-chart='([^']*)'", page)
+    points = {html.unescape(name): drawn for name, drawn in _SPARKLINE.findall(page)}
+    names = {_get(ad, "account").id: _get(ad, "account").name for ad in data["account_data"]}
+    charted = bool(_get(_get(data["net_worth"], "series"), "periods"))
+    lined = {names[account_id] for account_id in data["sparklines"]}
+    if bool(chart) != charted or points.keys() != lined:
+        raise SystemExit(
+            f"/savings drew user {user_id} a chart: {bool(chart)}, and {len(points)} "
+            f"sparklines; its figures ask for a chart: {charted}, and {len(lined)}. "
+            "Nothing was written.")
     return {
-        "chart_json": json.loads(html.unescape(
-            re.search(r"data-chart='([^']*)'", page).group(1))),
+        "chart_json": json.loads(html.unescape(chart.group(1))) if chart else None,
         "sparkline_points": {
-            str(ids[html.unescape(name)]): points
-            for name, points in _SPARKLINE.findall(page)
+            str(account_id): points[names[account_id]] for account_id in data["sparklines"]
         },
     }
 
@@ -593,7 +614,7 @@ def _dump_user(app, user_id):
             for account_id, values in sorted(data["sparklines"].items())
         },
         # The presentation boundary: the exact JSON the canvas carries.
-        **_drawn(app, user_id, [_get(ad, "account") for ad in account_data]),
+        **_drawn(app, user_id, data),
         # The narrow producers, each answering over its own restricted
         # load -- the "identical figures by construction" promise, measured.
         # There were four until plan step X-u deleted the second debt one.

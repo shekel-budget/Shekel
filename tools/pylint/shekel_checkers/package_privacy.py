@@ -1,9 +1,9 @@
 """Package privacy: ``shekel-private-module-import`` (W9910).
 
-The structural gate of the balance arc's Phase D
-(``docs/audits/balance_architecture/README.md``, step D-gate): **what a package
-keeps private is private.** A module outside package ``P`` may not import
-``P._x``, nor any name from it, in any spelling:
+The structural gate of the balance arc's Phase D (step D-gate, recorded in
+``docs/audits/balance_architecture/archive/loan_arc_as_built_2026-07-26.md``):
+**what a package keeps private is private.** A module outside package ``P`` may
+not import ``P._x``, nor any name from it, in any spelling:
 
 * ``from P._x import name`` -- the form pylint's stock ``import-private-name``
   extension (C2701) does NOT flag (measured on pylint 4.0.5, finding N-26),
@@ -300,7 +300,7 @@ class ShekelPackagePrivacyChecker(BaseChecker):
             "surface instead",
             "shekel-private-module-import",
             "What a package keeps private is private (balance arc Phase D, "
-            "docs/audits/balance_architecture/README.md): every balance "
+            "step D-gate): every balance "
             "producer now lives as a private submodule of "
             "app.services.balance_at, so the one rule that makes that "
             "boundary structural -- for it and for every other package -- is "

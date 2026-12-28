@@ -71,7 +71,7 @@ from app.services.opening_service import OpeningRestatementOutcome
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import StrandedRow, first_row_an_opening_strands
 from app.services.recurrence import RecurrenceGenerationError, RecurrenceResolutionError
-from app.utils.account_validation import _opening_schema
+from app.utils.account_validation import opening_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 from app.utils.error_fragments import flatten_schema_errors
@@ -573,12 +573,12 @@ def restate_opening(account_id):
     if classify_account(account) is AccountProjectionKind.AMORTIZING:
         return _restatement_failure(account_id, LOAN_OPENING_REFUSAL)
 
-    errors = _opening_schema.validate(request.form)
+    errors = opening_schema.validate(request.form)
     if errors:
         return _restatement_failure(
             account_id, flatten_schema_errors(errors),
         )
-    data = _opening_schema.load(request.form)
+    data = opening_schema.load(request.form)
     stale = _stale_form_refusal(account, data)
     if stale is not None:
         return _restatement_failure(account_id, stale)

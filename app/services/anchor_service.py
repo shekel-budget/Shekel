@@ -184,7 +184,7 @@ and it was a second definition of "the opening" beside the positional one
 
 One consequence is worth stating where the rule lives: **the amortizing-kind
 refusal is no longer duplicated at a route validator.**
-``_validate_update_account`` carried its own copy because that door reached the
+``validate_update_account`` carried its own copy because that door reached the
 stager without passing ``apply_anchor_true_up``'s gate; with the door gone,
 :class:`~app.services.cash_anchor_service.AmortizingAccountAnchorError` is raised in
 one place.

@@ -40,7 +40,7 @@ from app.routes.transactions._helpers import (
     _door_naming_a_gone_row,
     _error_transaction_response,
 )
-from app.routes.transactions.mutations import _mark_done_regular
+from app.routes.transactions.mutations import mark_done_regular
 from app.schemas.validation import EnvelopeCloseSchema, TransactionReopenSchema
 from app.services import status_seam, transaction_service
 from app.services.entry_service import build_entry_sums_dict
@@ -127,7 +127,7 @@ def close_envelope(txn, target):
         return _error_transaction_response(
             txn.id, _out_of_date(txn.name, "it was not closed"), card, status=409,
         )
-    return _mark_done_regular(txn, None, card)
+    return mark_done_regular(txn, None, card)
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/reopen", methods=["POST"])

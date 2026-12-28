@@ -309,7 +309,7 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
 
     # **The three excepts cover the WHOLE tail, commit included, and they were
     # split by the order the phases were written in rather than by a
-    # decision** -- the same unification :func:`_mark_done_regular` records.
+    # decision** -- the same unification :func:`mark_done_regular` records.
     # The status verb raises the designed ``ValidationError`` (a 400), and the
     # field write's autoflush (below) and the commit raise the concurrency
     # ``StaleDataError`` (a 409) and an ``IntegrityError``.  The verb's ledger
@@ -657,7 +657,7 @@ def delete_transaction(txn_id):
     return "", 200, {"HX-Trigger": "gridRefresh"}
 
 
-def _mark_done_regular(txn, submitted, target):
+def mark_done_regular(txn, submitted, target):
     """Settle a transaction.
 
     **The rule this used to hold is now a SERVICE verb** --
@@ -802,7 +802,7 @@ def mark_done(txn, target):
     # spellings of one rule that agreed by reading.  It is now
     # ``transaction_service.settled_status_id``, inside the verb.
 
-    return _mark_done_regular(txn, submitted, target)
+    return mark_done_regular(txn, submitted, target)
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/cancel", methods=["POST"])

@@ -41,7 +41,7 @@ from app.services import cash_ledger, loan_anchor_service, opening_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.utils.account_validation import (
     INVALID_COLLATERAL_LINK,
-    _validate_collateral_link,
+    validate_collateral_link,
 )
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -738,7 +738,7 @@ def update_collateral(account_id):
     behaviours.  Both were found by adversarial review of the first build.
 
     Every value that DOES name an id is validated by
-    :func:`app.utils.account_validation._validate_collateral_link`
+    :func:`app.utils.account_validation.validate_collateral_link`
     (same-owner Asset target, no self-link, source is an amortizing
     liability) before it is written.
     """
@@ -761,7 +761,7 @@ def update_collateral(account_id):
             flash(*INVALID_COLLATERAL_LINK)
             return redirect(url_for("loan.dashboard", account_id=account_id))
 
-    failure = _validate_collateral_link(
+    failure = validate_collateral_link(
         collateral_account_id, account, current_user.id,
     )
     if failure is not None:

@@ -35,14 +35,14 @@ see until then.  What the pages draw is ``tests/test_routes/test_every_dropdown_
 """
 
 import re
-from pathlib import Path
 
 import pytest
 from jinja2 import Environment, nodes
 
 from tests._dropdowns import Dropdown, Line, read_dropdowns
+from tests._repo_root import REPO_ROOT
 
-_TEMPLATES = Path(__file__).resolve().parents[2] / "app" / "templates"
+_TEMPLATES = REPO_ROOT / "app" / "templates"
 
 _BY_DATE = "paychecks, months, years or days of a month, in the order they come"
 _BY_NUMBER = "numbers, in the order they count"

@@ -32,8 +32,6 @@ which is the coverage that remains.
 # pylint: disable=redefined-outer-name
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 from datetime import date
 from decimal import Decimal
 
@@ -46,7 +44,8 @@ from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.models.ref import AccountType
 from app.services import account_service
-from tests._test_helpers import insert_origination_rate
+from tests._repo_root import REPO_ROOT
+from tests._test_helpers import insert_origination_rate, load_migration_module
 
 
 # ---------------------------------------------------------------------------
@@ -55,21 +54,10 @@ from tests._test_helpers import insert_origination_rate
 # ---------------------------------------------------------------------------
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
 
 
-def _load_migration(filename):
-    """Load an Alembic migration module by path via importlib."""
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M_LOAN_BACKFILL = _load_migration(
+_M_LOAN_BACKFILL = load_migration_module(
     "d3d25212504b_create_loan_anchor_events_table_for_.py"
 )
 

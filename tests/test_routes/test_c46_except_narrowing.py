@@ -559,7 +559,6 @@ class TestInvestmentInvalidOperationCatch:
                 "investment routes to exercise their narrow catch."
             )
 
-            from app.models.account import Account
             account = account_service.create_account(
                 account_service.AccountSpec(
                     user_id=seed_user["user"].id,

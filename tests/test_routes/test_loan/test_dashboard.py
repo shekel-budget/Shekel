@@ -22,6 +22,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     insert_tracking_start_event,
     loan_params_for,
+    LoanSpec,
 )
 
 from ._helpers import (
@@ -75,10 +76,12 @@ class TestLoanDashboard:
         ``ctx.state.current_balance`` renders that value and turns this red.
         """
         acct = create_loan_account(
-            seed_user, db.session, name="Broken Mortgage",
-            principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-            term=360, origination_date=date(2026, 1, 1), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Broken Mortgage", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2026, 1, 1), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         checking = create_account_of_type(
             seed_user, db.session, "Checking", "Chk",
@@ -139,10 +142,12 @@ class TestLoanDashboard:
         ``loan_recurrence_sync.loan_cadence_start`` answer once.
         """
         acct = create_loan_account(
-            seed_user, db.session, name="Closing In April",
-            principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-            term=360, origination_date=date(2026, 4, 15), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Closing In April", principal=Decimal("200000.00"), rate=Decimal("0.05000"),
+                term=360, origination_date=date(2026, 4, 15), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         db.session.commit()
 
@@ -168,10 +173,11 @@ class TestLoanDashboard:
         assertion).
         """
         acct = create_loan_account(
-            seed_user, db.session, name="Imported Mortgage",
-            principal=Decimal("250000.00"), rate=Decimal("0.06000"),
-            term=360, origination_date=date(2023, 6, 1),
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Imported Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2023, 6, 1), account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         insert_tracking_start_event(
             loan_params_for(db.session, acct.id),

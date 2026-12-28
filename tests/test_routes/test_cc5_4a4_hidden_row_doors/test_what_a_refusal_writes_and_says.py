@@ -2,8 +2,8 @@
 purchase removal is the list's banner and not a 500 (CC-376).
 
 The card payback's refusals of a purchase write, and the sentences naming the payback in dollars
-(review 6's M3, review 7's L4, review 8's L5), were graded here until the payback sync they belonged
-to went at step#1034's task#5585 (ruling#5552).
+(review 6's M3, review 7's L4, review 8's L5), were graded here until the payback sync they
+belonged to went at step#1034's task#5585 (ruling#5552).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from tests._events import events_of, payment_of, planted, purchases_of
 from tests._test_helpers import amount_basis_for
 from tests.test_services.test_statement_match._builders import a_transaction
 
-from ._helpers import _occurrence, _settle
+from ._helpers import _occurrence, _the_hotel
 
 
 def _settle_by(verb, row, basis):
@@ -48,18 +48,22 @@ class _FlushRecorder:
     """Record what each flush of the test's session would write, while open."""
 
     def __init__(self):
+        """Start with nothing flushed."""
         self.flushed = []
         self._session = None
 
     def _record(self, flushing, _context, _instances):
+        """Keep the class names of the rows this flush would update."""
         self.flushed.append(sorted(type(o).__name__ for o in flushing.dirty))
 
     def __enter__(self):
+        """Listen to the test's session."""
         self._session = db.session()
         event.listen(self._session, "before_flush", self._record)
         return self
 
     def __exit__(self, *_exc):
+        """Stop listening."""
         event.remove(self._session, "before_flush", self._record)
 
 
@@ -91,10 +95,7 @@ class TestTheHiddenRowsWordsFlushNothing:
         before anything is staged, because building it reads the database
         and that read may flush.
         """
-        template, hotel = _occurrence(
-            seed_user, period, name="Hotel", amount="120.00",
-            is_envelope=False,
-        )
+        template, hotel = _the_hotel(seed_user, period)
         _template, phone = _occurrence(
             seed_user, period, name="Phone", amount="80.00",
             is_envelope=False,
@@ -215,11 +216,7 @@ class TestARefusedRemovalIsTheListsBanner:
         """
         with app.app_context():
             period = seed_periods_today[3]
-            _template, bill = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
-            _settle(bill, period.start_date)
+            _template, bill = _the_hotel(seed_user, period, paid=True)
             bill_id = bill.id
             record_id = payment_of(bill).ref
 

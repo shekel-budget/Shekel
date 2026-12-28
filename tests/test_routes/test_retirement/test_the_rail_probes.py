@@ -279,6 +279,7 @@ class TestTheRailRegionIsSpelledOnce:
 
     @staticmethod
     def _source(relative):
+        """The text of the file at *relative*, from the repository's root."""
         return (REPO_ROOT / relative).read_text()
 
     def test_the_rail_region_selector_matches_every_spelling(self):

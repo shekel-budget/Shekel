@@ -24,10 +24,13 @@ import subprocess
 
 import pytest
 
-HOOK = pathlib.Path(__file__).resolve().parents[2] / "scripts/hooks/session-start.sh"
+from tests._repo_root import REPO_ROOT
+
+HOOK = REPO_ROOT / "scripts/hooks/session-start.sh"
 
 
 def _git(cwd: pathlib.Path, *args: str) -> None:
+    """Run git with *args* in *cwd*; a command that fails raises."""
     subprocess.run(("git", "-C", str(cwd), *args), check=True,
                    capture_output=True, text=True)
 
@@ -55,6 +58,7 @@ def _checkouts(tmp_path):
 
 
 def _run(cwd: pathlib.Path) -> str:
+    """What the hook prints when a session starts in *cwd*, having exited 0."""
     done = subprocess.run(("bash", str(HOOK)), cwd=str(cwd),
                           capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr

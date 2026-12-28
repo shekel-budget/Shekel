@@ -21,6 +21,8 @@ from app.services.retirement_gap_calculator import (
 
 
 class TestCalculateGap:
+    """The gap between what retiring needs each month and what the pension and savings give."""
+
     def test_shortfall_when_projected_below_required(self):
         """Projected savings of $500k fall short of ~$1.025M required.
 

@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._repo_root import REPO_ROOT
 from tests.test_scripts._shell import (
     docker_stub,
     every_function_text,
@@ -34,9 +35,8 @@ from tests.test_scripts._shell import (
     section_text,
 )
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_BACKUP_LIB = _REPO_ROOT / "scripts" / "_backup_lib.sh"
-_VERIFY = _REPO_ROOT / "scripts" / "verify_backup.sh"
+_BACKUP_LIB = REPO_ROOT / "scripts" / "_backup_lib.sh"
+_VERIFY = REPO_ROOT / "scripts" / "verify_backup.sh"
 
 #: The database container's compose labels in the stub.
 _LABELS = {

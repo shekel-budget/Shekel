@@ -70,7 +70,6 @@ class TestPayPeriodGenerateSchema:
         data = PayPeriodGenerateSchema().load({
             "start_date": "2026-03-01",
         })
-        from datetime import date
         assert data["start_date"] == date(2026, 3, 1)
         assert data["num_periods"] == 52   # Default.
         assert data["rhythm"].cadence == FixedDays(14)  # Default.
@@ -150,7 +149,6 @@ class TestPayHistorySchema:
 
     def test_a_stated_day_loads_as_a_date(self):
         """THE CONTROL: the field is read, not merely tolerated."""
-        from datetime import date
         assert PayHistorySchema().load(
             {"history_opens_on": "2024-06-03"},
         )["history_opens_on"] == date(2024, 6, 3)

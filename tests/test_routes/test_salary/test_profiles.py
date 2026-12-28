@@ -27,7 +27,7 @@ from tests._form_controls import rendered_form_controls
 from tests._salary_forms import create_through_the_form
 from tests._stub_period import stub_period_on
 from tests._test_helpers import (
-    create_account_of_type, create_loan_account, era_of, rhythm_of, NO_TAX_LAW,
+    LoanSpec, create_account_of_type, create_loan_account, era_of, rhythm_of, NO_TAX_LAW,
 )
 
 from ._helpers import _create_profile, _create_other_user_profile, _respace_paydays
@@ -461,9 +461,11 @@ class TestProfileCreate:
             ):
                 acct.is_active = False
             loan = create_loan_account(
-                seed_user, db.session, name="Only Loan",
-                principal=Decimal("200000.00"), rate=Decimal("0.06"),
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Only Loan", principal=Decimal("200000.00"), rate=Decimal("0.06"),
+                    origination_date=date(2026, 1, 1),
+                ),
             )
             db.session.commit()
             filing_status = db.session.query(FilingStatus).filter_by(
@@ -510,9 +512,11 @@ class TestProfileCreate:
                 acct.is_active = False
             db.session.flush()
             loan = create_loan_account(
-                seed_user, db.session, name="First Loan",
-                principal=Decimal("200000.00"), rate=Decimal("0.06"),
-                origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="First Loan", principal=Decimal("200000.00"), rate=Decimal("0.06"),
+                    origination_date=date(2026, 1, 1),
+                ),
             )
             savings_type = db.session.query(AccountType).filter_by(
                 name="Savings",

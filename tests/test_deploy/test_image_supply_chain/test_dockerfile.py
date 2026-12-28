@@ -12,11 +12,10 @@ import tomllib
 import pytest
 
 from app.utils.dates import DISPLAY_TIMEZONE
+from tests.test_deploy._dockerfile import DOCKERFILE, PYTHON_BASE_PATTERN
 from tests.test_deploy.test_uv_build_hashes import BUILD_HASHES_SETTING, PYPROJECT
 
 from ._helpers import (
-    DOCKERFILE,
-    PYTHON_BASE_PATTERN,
     PYTHON_VERSION_FILE,
     UV_STAGE_PATTERN,
     _instructions,

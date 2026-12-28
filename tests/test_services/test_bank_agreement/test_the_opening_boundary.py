@@ -6,8 +6,8 @@ from decimal import Decimal
 from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
+from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._test_helpers import create_account_of_type, make_its_typed_balance_set_it
-from tests.test_services.test_outstanding_difference import _assert_balance, _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _agreement, _day
@@ -127,13 +127,13 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
         empty and the only thing that could disagree is the opening day.
         """
         with app.app_context():
-            account = _opened_on(seed_user, date(2026, 2, 2))
+            account = an_account_opened_on(seed_user, date(2026, 2, 2))
             _seed_import(
                 db, account,
                 lines=[(date(2026, 2, 2), "-25.00"),
                        (date(2026, 2, 4), "-40.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[2], "40.00", date(2026, 2, 4),
                 account=account,
             )
@@ -180,7 +180,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 1, 3), "-10.00")],
             )
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[0], "10.00", date(2026, 1, 3),
                 account=late,
             )
@@ -226,7 +226,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         Returns:
             The new account.
         """
-        account = _opened_on(seed_user, date(2026, 2, 2), typed)
+        account = an_account_opened_on(seed_user, date(2026, 2, 2), typed)
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
@@ -316,7 +316,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         """
         with app.app_context():
             account = self._first_import(seed_user, db, "510.00")
-            _settle(
+            a_row_settled_on(
                 seed_user, seed_periods[2], "40.00", date(2026, 2, 3),
                 account=account,
             )
@@ -357,7 +357,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             account = self._first_import(seed_user, db, "510.00")
             for amount, day in (("40.00", date(2026, 2, 3)),
                                 ("5.00", date(2026, 2, 6))):
-                _settle(
+                a_row_settled_on(
                     seed_user, seed_periods[2], amount, day,
                     account=account,
                 )
@@ -420,7 +420,7 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
         """
         with app.app_context():
             account = make_its_typed_balance_set_it(
-                _opened_on(seed_user, date(2026, 2, 2), "510.00"),
+                an_account_opened_on(seed_user, date(2026, 2, 2), "510.00"),
             )
             _seed_import(
                 db, account, stated="430.00", effective_on=date(2026, 2, 5),
@@ -432,11 +432,11 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
             )
             for day, amount in ((date(2026, 2, 3), "40.00"),
                                 (date(2026, 2, 5), "5.00")):
-                _settle(
+                a_row_settled_on(
                     seed_user, seed_periods[2], amount, day,
                     account=account,
                 )
-            _assert_balance(
+            a_balance_typed_on(
                 seed_user, db, "440.00", date(2026, 2, 4), account=account,
             )
             db.session.commit()
@@ -517,7 +517,7 @@ class TestADayNoImportCoversIsNotCompared:
                 (seed_periods[0], "30.00", date(2026, 1, 10)),
                 (seed_periods[1], "15.00", date(2026, 1, 20)),
             ):
-                _settle(seed_user, period, amount, day, account=late)
+                a_row_settled_on(seed_user, period, amount, day, account=late)
             db.session.commit()
 
             agreement = bank_agreement.bank_agreement(

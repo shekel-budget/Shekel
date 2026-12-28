@@ -11,6 +11,7 @@ from decimal import Decimal
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
+from tests._test_helpers import create_loan_account, freeze_today, LoanSpec, StatedBalance
 
 
 class TestBuildTrendPeriods:
@@ -379,15 +380,15 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
         """
         # pylint: disable=import-outside-toplevel
         from app.services import balance_at
-        from tests._test_helpers import create_loan_account, freeze_today
 
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Paid-off car",
-                principal=Decimal("20000.00"), term=60,
-                origination_date=date(2024, 1, 22), payment_day=22,
-                tracked_balance=Decimal("0.00"), tracked_from=date(2026, 4, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Paid-off car", principal=Decimal("20000.00"), term=60,
+                    origination_date=date(2024, 1, 22), payment_day=22,
+                ), tracked=StatedBalance(Decimal("0.00"), date(2026, 4, 1)),
             )
             assert balance_at.loan_contract_installments(
                 loan, BalanceContext.build(seed_user["user"].id),
@@ -418,17 +419,14 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
         and ignoring the tracking start (reading the origination) would leave
         the history at the cap, beginning Jan 29.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account, freeze_today
-
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Tracked car",
-                principal=Decimal("20000.00"), term=60,
-                origination_date=date(2024, 1, 22), payment_day=22,
-                tracked_balance=Decimal("15000.00"),
-                tracked_from=date(2026, 3, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Tracked car", principal=Decimal("20000.00"), term=60,
+                    origination_date=date(2024, 1, 22), payment_day=22,
+                ), tracked=StatedBalance(Decimal("15000.00"), date(2026, 3, 1)),
             )
 
             series = self._series(seed_user)

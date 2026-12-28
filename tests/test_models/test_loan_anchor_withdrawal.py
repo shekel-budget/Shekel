@@ -37,6 +37,7 @@ from tests._test_helpers import (
     create_loan_account,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     refused_by_database_rule,
 )
 
@@ -44,8 +45,11 @@ from tests._test_helpers import (
 def _loan(db, owner, name="Withdrawal Loan"):
     """A committed loan for *owner*, originated well before its statements."""
     return create_loan_account(
-        owner, db.session, name=name, principal=Decimal("24000.00"),
-        term=60, origination_date=date(2025, 1, 15), payment_day=15,
+        owner, db.session,
+        LoanSpec(
+            name=name, principal=Decimal("24000.00"), term=60, origination_date=date(2025, 1, 15),
+            payment_day=15,
+        ),
     )
 
 

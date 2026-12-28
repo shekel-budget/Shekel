@@ -209,11 +209,6 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
             _make_salary_template(seed_user, profile)
             tax_law(self._law_2026_only())
 
-            periods = all_periods(user_id)
-            period_2027 = next(
-                p for p in periods if p.start_date.year == 2027
-            )
-
             derived = _derived(user_id)
             derived_2027 = next(
                 p for p in derived if p.start_date.year == 2027

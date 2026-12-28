@@ -70,6 +70,7 @@ from ._helpers import (
     _mortgage,
     _priced_template,
     _priced_transfer_template,
+    _loaded,
     _salary_template,
     _template_row,
     _template_transfer,
@@ -219,22 +220,6 @@ def _statements_for(door, items, basis, *, expired):
         _db.session.commit()
     _priced, statements = capture_sql_statements(lambda: door(items, basis))
     return _tables(statements)
-
-
-def _loaded(table, ids, *options):
-    """The *table* objects *ids* loaded afresh with *options* alone, ascending by id.
-
-    The session is emptied first, so nothing a previous step loaded is in
-    its identity map; the caller holds the list, as a caller pricing it does.
-    """
-    _db.session.expunge_all()
-    return (
-        _db.session.query(table)
-        .options(*options)
-        .filter(table.id.in_(ids))
-        .order_by(table.id)
-        .all()
-    )
 
 
 def _legs_loaded(ids, *options):

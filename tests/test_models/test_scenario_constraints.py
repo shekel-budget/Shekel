@@ -20,13 +20,11 @@ defective caller that bypasses the route.
 Audit reference: H-2 of
 shekel-audits/security-2026-04-15/model-migration-drift.md.
 """
-# pylint: disable=redefined-outer-name  -- pytest fixture pattern
 from __future__ import annotations
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db
 from app.models.scenario import Scenario
 
 

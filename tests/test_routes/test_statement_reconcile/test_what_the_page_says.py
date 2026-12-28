@@ -6,9 +6,9 @@ import re
 from datetime import date, datetime, timezone
 
 from app.services.transaction_service import settle_transaction
+from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests._cards import add_savings
 from tests._test_helpers import an_entered_day
-from tests.test_services.test_outstanding_difference import _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -691,7 +691,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
         Returns:
             The rendered page, as text.
         """
-        account = _opened_on(seed_user, date(2026, 2, 2))
+        account = an_account_opened_on(seed_user, date(2026, 2, 2))
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
@@ -699,7 +699,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
                    (date(2026, 2, 2), "-10.00")],
         )
         if late is not None:
-            _settle(seed_user, seed_periods[4], "40.00", late,
+            a_row_settled_on(seed_user, seed_periods[4], "40.00", late,
                     account=account)
         db.session.commit()
         response = auth_client.get(_url(account.id))

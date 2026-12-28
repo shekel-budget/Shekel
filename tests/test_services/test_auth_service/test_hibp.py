@@ -54,6 +54,7 @@ class _FakeHibpResponse:
     """
 
     def __init__(self, text, status_code=200):
+        """Answer *text* with *status_code*."""
         self.text = text
         self.status_code = status_code
 

@@ -29,6 +29,7 @@ from tests._test_helpers import (
     create_loan_account,
     end_bound_payload,
     freeze_today,
+    LoanSpec,
     make_cadence_rule,
     make_loan_payment_template,
     make_transfer_template,
@@ -493,9 +494,11 @@ class TestThePreviewIsBoundedByTheLoansPayoff:
         freeze_today(monkeypatch, self._TODAY)
         seed_schedule_at_cadence(14, num_periods=70)
         loan = create_loan_account(
-            seed_user, db.session, name="Preview Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-            term=24, origination_date=self._TODAY,
+            seed_user, db.session,
+            LoanSpec(
+                name="Preview Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=self._TODAY,
+            ),
         )
         payment = make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()

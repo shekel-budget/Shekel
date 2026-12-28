@@ -65,6 +65,8 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
+    StatedBalance,
 )
 
 
@@ -243,10 +245,10 @@ class TestTheLoanRulesNameKeys:
         with app.app_context():
             loan = create_loan_with_trueup(
                 seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Keys Loan",
+                LoanSpec(
+                    name="Keys Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
             )
             create_settled_transfer(
                 seed_user, _db.session, seed_user["account"], loan,
@@ -304,10 +306,10 @@ class TestTheLoanRulesNameKeys:
         with app.app_context():
             loan = create_loan_with_trueup(
                 seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Payoff Keys Loan",
+                LoanSpec(
+                    name="Payoff Keys Loan", principal=Decimal("250000.00"),
+                    rate=Decimal("0.06000"), term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
             )
             create_settled_transfer(
                 seed_user, _db.session, seed_user["account"], loan,
@@ -414,10 +416,10 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                 _assert_on(account, "1150.00", days_after_opening=1, seconds=1)
             loan = create_loan_with_trueup(
                 seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Own Lines Loan",
+                LoanSpec(
+                    name="Own Lines Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
                 escrow_annual=Decimal("1200.00"),
             )
             xfer = create_settled_transfer(

@@ -34,6 +34,7 @@ from tests._test_helpers import (
     add_txn,
     create_loan_account,
     create_savings_account,
+    LoanSpec,
     make_salary_profile,
     restate_account_opening,
 )
@@ -353,9 +354,11 @@ class TestAnOpeningIsReFiled:
         with app.app_context():
             user_id = seed_user["user"].id
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=date(2020, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=date(2020, 1, 1),
+                ),
             )
             db.session.commit()
             head = _added_head(user_id, 2)
@@ -401,9 +404,11 @@ class TestNoWorkedOutTotalMoves:
             user_id = seed_user["user"].id
             checking = seed_user["account"]
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=date(2020, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=date(2020, 1, 1),
+                ),
             )
             _monthly_transfer_from(seed_user, loan, date(2025, 11, 24))
             db.session.commit()

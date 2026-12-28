@@ -4,7 +4,9 @@ appreciating and investment accounts.
 
 from decimal import Decimal
 
-from ._loans import insert_trueup_event, create_loan_account, loan_params_for
+from tests._cadences import MONTHLY
+
+from ._loans import LoanSpec, insert_trueup_event, create_loan_account, loan_params_for
 from ._anchors import open_books_before_the_first_assertion
 from ._prices_and_rules import state_template_price, make_cadence_rule
 
@@ -116,7 +118,7 @@ def make_loan_payment_template(
             derivation answers; in manual mode it is the figure stated.
         derive_from_loan: The settings row's mode.
         extra_principal: The settings row's standing monthly overpayment.
-        cadence: The :class:`~tests.oracles.recurrence_baseline.ShapeCadence`
+        cadence: The :class:`~tests._cadences.ShapeCadence`
             to author.  ``None`` -- the default -- authors what the loan door
             (``routes/loan/payment_transfer.py``) authors: a MONTHLY rule on
             the loan's own ``payment_day``, its start bound to the first
@@ -172,7 +174,6 @@ def make_loan_payment_template(
     # takes.
     if cadence is None:
         from app.services.loan_loaders import load_loan_params
-        from tests.oracles.recurrence_baseline import MONTHLY
 
         # An amortizing account with NO params is not a loan the door can
         # bind to (``bind_rule_to_loan`` is a no-op for it); the rule is
@@ -231,15 +232,12 @@ def make_retired_loan_payment(
     Returns:
         ``(loan, template)``, committed.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from tests.oracles.recurrence_baseline import MONTHLY
-
     loan = create_loan_account(
-        seed_user, db_session, name=name,
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-        origination_date=origination_date, payment_day=payment_day,
+        seed_user, db_session,
+        LoanSpec(
+            name=name, principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=origination_date, payment_day=payment_day,
+        ),
     )
     insert_trueup_event(
         loan_params_for(db_session, loan.id), Decimal("0.00"),

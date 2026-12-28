@@ -16,16 +16,15 @@ unset) so no other database can be reached.
 """
 from __future__ import annotations
 
-import pathlib
 import subprocess
 import sys
 
 from sqlalchemy import text
 
 from tests._production_child import production_env
+from tests._repo_root import REPO_ROOT
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_SCRIPT = _REPO_ROOT / "scripts" / "seed_ref_tables.py"
+_SCRIPT = REPO_ROOT / "scripts" / "seed_ref_tables.py"
 
 
 class TestTheRepairToolRepairs:
@@ -49,7 +48,7 @@ class TestTheRepairToolRepairs:
             env=production_env(
                 db.engine.url.render_as_string(hide_password=False),
             ),
-            cwd=_REPO_ROOT, capture_output=True, text=True, timeout=25,
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=25,
             check=False,
         )
 

@@ -47,6 +47,8 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
+    StatedBalance,
 )
 
 # Inside seed_periods' last paycheck, after every paycheck a case files in.
@@ -77,10 +79,10 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
     checking = seed_user["account"]
     first = create_loan_with_trueup(
         seed_user, _db.session,
-        origination_principal=Decimal("250000.00"),
-        anchor_balance=Decimal("100000.00"),
-        anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-        origination_date=date(2025, 1, 1), name="First Loan",
+        LoanSpec(
+            name="First Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
+            origination_date=date(2025, 1, 1),
+        ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
         escrow_annual=Decimal("2400.00"),
     )
     add_escrow_line(
@@ -93,10 +95,10 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
     ))
     second = create_loan_with_trueup(
         seed_user, _db.session,
-        origination_principal=Decimal("50000.00"),
-        anchor_balance=Decimal("45000.00"),
-        anchor_date=date(2026, 1, 20), rate=Decimal("0.04000"),
-        origination_date=date(2025, 6, 1), name="Second Loan",
+        LoanSpec(
+            name="Second Loan", principal=Decimal("50000.00"), rate=Decimal("0.04000"), term=360,
+            origination_date=date(2025, 6, 1),
+        ), StatedBalance(Decimal("45000.00"), date(2026, 1, 20)),
     )
     withdrawn = insert_trueup_event(
         loan_params_for(_db.session, second.id), Decimal("44000.00"),

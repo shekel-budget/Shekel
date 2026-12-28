@@ -41,6 +41,7 @@ from app.services.carry_forward_service import (
 )
 from app.utils.balance_predicates import is_projected
 from app.utils.log_events import EVT_TRANSFER_UPDATED
+from tests._test_helpers import LogCapture
 from tests.test_routes.test_card_repeating_row_moved import (
     _date_box,
     _reads,
@@ -61,7 +62,6 @@ from tests.test_services.test_card_payment_price import (
     _spend,
     _type_over,
 )
-from tests.test_services.test_service_log_events._helpers import _LogCapture
 
 _ZERO = Decimal("0.00")
 _FIFTY = Decimal("50.00")
@@ -503,7 +503,7 @@ class TestThePopup:
         _, payoff = _owed(seed_user, seed_periods)
         rows = [_row_of(payoff, day).id for day in (_JAN_16, _JAN_30)]
 
-        with _LogCapture("app.services.transfer_service") as log:
+        with LogCapture("app.services.transfer_service") as log:
             response = _save(
                 auth_client, _row_of(payoff, _JAN_16),
                 pay_period_id=str(seed_periods[3].id),

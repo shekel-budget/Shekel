@@ -9,7 +9,7 @@ from decimal import Decimal
 from app.services.cash_ledger import amounts_by_key
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
-from tests._test_helpers import create_loan_account, priced_alone
+from tests._test_helpers import create_loan_account, LoanSpec, priced_alone
 
 from ._helpers import (
     ORIGINATION,
@@ -144,10 +144,12 @@ class TestOnePassIsAFixedPoint:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Closes On The Cent",
-                principal=Decimal("3000.00"), rate=Decimal("0.05000"),
-                term=TERM_MONTHS, origination_date=ORIGINATION,
-                payment_day=PAYMENT_DAY,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closes On The Cent", principal=Decimal("3000.00"),
+                    rate=Decimal("0.05000"), term=TERM_MONTHS, origination_date=ORIGINATION,
+                    payment_day=PAYMENT_DAY,
+                ),
             )
             template = _payment(db.session, seed_user, loan)
             db.session.commit()

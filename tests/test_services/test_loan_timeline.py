@@ -42,6 +42,7 @@ from tests._test_helpers import (
     generate_transfer_of,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
     on_both_sides,
 )
@@ -56,9 +57,11 @@ _AS_OF = date(2026, 6, 15)
 def _loan(seed_user, db, name="Delinquent"):
     """A $200,000 loan at 6% over 30 years, due on the 1st, originated 2026-01-01."""
     return create_loan_account(
-        seed_user, db.session, name=name,
-        principal=_PRINCIPAL, rate=_RATE, term=360,
-        origination_date=_ORIGINATION, payment_day=1,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=_PRINCIPAL, rate=_RATE, term=360, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
 
 
@@ -320,9 +323,11 @@ class TestThePassSeesTheFactsVisibleByItsAsOf:
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 3, 20))
             loan = create_loan_account(
-                seed_user, db.session, name="Closing In April",
-                principal=_PRINCIPAL, rate=_RATE, term=360,
-                origination_date=date(2026, 4, 15), payment_day=15,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closing In April", principal=_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=date(2026, 4, 15), payment_day=15,
+                ),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id, date(2026, 3, 20))

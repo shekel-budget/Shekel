@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum, TaxTypeEnum
+from app.enums import BusinessDayShiftEnum, CalcMethodEnum, PaycheckLineKindEnum, TaxTypeEnum
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.pay_rhythm import Era, FixedDays, Rhythm
 from app.services.payroll_basis import PayrollBasis
@@ -43,6 +43,7 @@ class FakeRaise:
     def __init__(self, percentage=None, flat_amount=None,
                  effective_date=date(2026, 3, 1),
                  is_recurring=False, terminal_year=None):
+        """A raise of *percentage* or *flat_amount*, starting on *effective_date*."""
         self.percentage = Decimal(str(percentage)) if percentage else None
         self.flat_amount = Decimal(str(flat_amount)) if flat_amount else None
         # The day the raise starts (plan step salary step#3048,
@@ -86,12 +87,18 @@ def _period(start_date, period_id=1):
 
 
 class FakeLineKind:
+    """A line kind's stand-in, holding its name."""
+
     def __init__(self, name="pre_tax_deduction"):
+        """Hold *name*."""
         self.name = name
 
 
 class FakeCalcMethod:
+    """A calculation method's stand-in, holding its name."""
+
     def __init__(self, name="flat"):
+        """Hold *name*."""
         self.name = name
 
 
@@ -117,8 +124,7 @@ class FakeRule:
 
     def __init__(self, *, unit, placement, starts_on, interval_n=1,
                  max_per_month=None, user_id=_STAND_IN_OWNER):
-        # pylint: disable=import-outside-toplevel
-        from app import ref_cache
+        """Repeat every *interval_n* of *unit* from *starts_on*, with no end."""
         self.user_id = user_id
         self.unit_id = ref_cache.recurrence_unit_id(unit)
         self.placement_id = ref_cache.period_placement_id(placement)
@@ -171,6 +177,7 @@ class FakeDeduction:
                  inflation_enabled=False, inflation_rate=None,
                  inflation_effective_month=None, is_active=True,
                  annual_cap=None):
+        """A line of *amount*, on every paycheck unless *recurrence_rule* says which."""
         self.name = name
         self.amount = Decimal(str(amount))
         # The line's cadence (plan step salary:R15-b): a :class:`FakeRule`,
@@ -186,8 +193,6 @@ class FakeDeduction:
         # uncapped.  Mirrors the real model column the calculator clamps on.
         self.annual_cap = Decimal(str(annual_cap)) if annual_cap is not None else None
         # Resolve integer IDs from the ref_cache for ID-based comparisons.
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import CalcMethodEnum, PaycheckLineKindEnum  # pylint: disable=import-outside-toplevel
         _timing_map = {e.value: e for e in PaycheckLineKindEnum}
         _method_map = {e.value: e for e in CalcMethodEnum}
         self.paycheck_line_kind_id = ref_cache.paycheck_line_kind_id(_timing_map[paycheck_line_kind])
@@ -195,7 +200,10 @@ class FakeDeduction:
 
 
 class FakeBracket:
+    """A federal bracket's stand-in: its two ends, its rate and its place."""
+
     def __init__(self, min_income, max_income, rate, sort_order):
+        """Tax *rate* on income between *min_income* and *max_income*."""
         self.min_income = min_income
         self.max_income = max_income
         self.rate = rate
@@ -203,10 +211,13 @@ class FakeBracket:
 
 
 class FakeFederalRules:
+    """A stand-in for one filing status's federal rules, which withholds on them too."""
+
     def __init__(self, standard_deduction=Decimal("15000"),
                  child_credit_amount=Decimal("2000"),
                  other_dependent_credit_amount=Decimal("500"),
                  brackets=None):
+        """Hold a year's deduction, its two credits and its *brackets*, none unless given."""
         self.standard_deduction = standard_deduction
         self.child_credit_amount = child_credit_amount
         self.other_dependent_credit_amount = other_dependent_credit_amount
@@ -236,6 +247,7 @@ class FakeStateTaxRules:
     """
 
     def __init__(self, flat_rate="0.045", standard_deduction="0.00"):
+        """Tax *flat_rate* on what is over *standard_deduction*."""
         self.state_code = "XX"
         self.flat_rate = Decimal(str(flat_rate))
         self.standard_deduction = Decimal(standard_deduction)
@@ -249,9 +261,12 @@ class FakeStateTaxRules:
 
 
 class FakeFicaRules:
+    """A stand-in for a year's Social Security and Medicare rules."""
+
     def __init__(self, ss_rate="0.062", ss_wage_base="168600",
                  medicare_rate="0.0145", medicare_surtax_rate="0.009",
                  medicare_surtax_threshold="200000"):
+        """Hold the two rates, the wage base and the surtax with its threshold."""
         self.ss_rate = Decimal(str(ss_rate))
         self.ss_wage_base = Decimal(str(ss_wage_base))
         self.medicare_rate = Decimal(str(medicare_rate))
@@ -323,6 +338,7 @@ class FakeProfile:
                  additional_income=0, additional_deductions=0,
                  extra_withholding=0, qualifying_children=0,
                  other_dependents=0, *, user_id=_STAND_IN_OWNER):
+        """Pay *pay* each paycheck from *pay_from*, with *raises* and *lines* where given."""
         self.user_id = user_id
         self.pay_entries = [FakePayEntry(pay_from, Decimal(str(pay)))]
         # The job's pay periods end six days before payday

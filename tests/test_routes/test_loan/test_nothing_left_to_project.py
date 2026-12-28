@@ -22,6 +22,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
     state_end,
 )
@@ -40,10 +41,11 @@ _UNTRUE = (
 def _loan(seed_user, db, originated):
     """The module's loan, originated on *originated* with nothing recurring."""
     return create_loan_account(
-        seed_user, db.session, name="Note",
-        principal=Decimal("20000.00"), rate=Decimal("0.06"), term=36,
-        origination_date=originated, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Note", principal=Decimal("20000.00"), rate=Decimal("0.06"), term=36,
+            origination_date=originated, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
 
 

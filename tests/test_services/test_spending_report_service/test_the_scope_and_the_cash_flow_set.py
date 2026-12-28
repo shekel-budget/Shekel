@@ -108,7 +108,6 @@ class TestScopeAndContracts:
 
     def test_invalid_window_raises(self, app, seed_user):
         """An unknown window type raises ValueError (shared validator)."""
-        import pytest
         with app.app_context():
             with pytest.raises(ValueError, match="Invalid window_type"):
                 compute_spending_report(

@@ -82,7 +82,9 @@ path-scoped must-knows; a fact lives in one tier and the other tiers point at it
 ### Style and Linting
 
 - **Pylint compliance is mandatory.** Run `pylint app/ --fail-on=E,F` after every change. Do not
-  decrease the current score.
+  decrease the current score. `tests/` still holds old faults, so a change there may add none, and
+  no disable: `python -m tools.ci.tests_lint` compares it with the `dev` commit the branch holds
+  (step#2000), at an edit, at a commit and in CI.
 
 - **Fix Pylint violations, never suppress them.** A comment that silences pylint (`disable=`,
   `disable-next=`, `skip-file`) is refused in every file that is clean, and so is a limit raised or

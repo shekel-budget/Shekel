@@ -14,9 +14,11 @@ from app.services import template_amount_service, transfer_legs
 from app.services.amount_ownership import declare_derived
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from tests._test_helpers import (
+    LoanSpec,
     add_escrow_line,
     create_loan_account,
     create_savings_account,
+    create_transfer,
     current_pay_period,
     generate_row_of,
     generate_transfer_of,
@@ -234,22 +236,13 @@ def _legs_of(xfer):
     ]
 
 
-def _priced_transfer_template(
-    seed_user, *, cadence=EVERY_PERIOD, fires_on_day=None, name="Money Market",
-):
-    """A transfer template, checking to its own savings, whose series states two prices.
+def _unpriced_transfer_template(seed_user, name="Money Market"):
+    """A transfer template, checking to a savings account of its own, whose series is empty.
 
-    The transfer twin of :func:`_priced_template`.  It builds its destination,
-    a savings account at ``$5,000.00``, because no case varies it: each built
-    that same account by hand and passed it in until task#4145, and a case
-    that names it reads the template's ``to_account_id``.  The account is
-    *name* and the definition ``"<name> Contribution"``, both unique per
-    owner, so the one case holding several definitions names each (
-    step#4093's count of statements over two definitions).  The price
-    is stated through ``template_amount_service.set_amount``, the one write
-    door, at the two dates the module's constants name.  Every-paycheck by
-    default; the one case whose subject is the transfer's OWN date against
-    its period's start states a MONTHLY *cadence* and the day.
+    The transfer twin of :func:`_seriesless_template`, but that it repeats on no schedule yet.  It
+    builds its destination, *name* at ``$5,000.00``, because no case varies it; one that names it
+    reads the template's ``newest_to_account_id``.  The definition is ``"<name> Contribution"``.
+    Both names are unique per owner, so a case holding several names each.
     """
     savings = create_savings_account(
         seed_user, db.session, name, Decimal("5000.00"),
@@ -262,6 +255,32 @@ def _priced_transfer_template(
     )
     db.session.add(template)
     db.session.flush()
+    return template
+
+
+def _adhoc_transfer(seed_user, period):
+    """A one-off ``$75.00`` in *period*, checking to a savings account of its own."""
+    savings = create_savings_account(
+        seed_user, db.session, "Money Market", Decimal("5000.00"),
+    )
+    return create_transfer(
+        seed_user, seed_user["account"], savings, period, amount=Decimal("75.00"),
+    )
+
+
+def _priced_transfer_template(
+    seed_user, *, cadence=EVERY_PERIOD, fires_on_day=None, name="Money Market",
+):
+    """A transfer template, checking to its own savings, whose series states two prices.
+
+    The transfer twin of :func:`_priced_template`, over the template and the
+    destination :func:`_unpriced_transfer_template` builds.  The price
+    is stated through ``template_amount_service.set_amount``, the one write
+    door, at the two dates the module's constants name.  Every-paycheck by
+    default; the one case whose subject is the transfer's OWN date against
+    its period's start states a MONTHLY *cadence* and the day.
+    """
+    template = _unpriced_transfer_template(seed_user, name)
     template_amount_service.set_amount(
         template, _OLD_PRICE, effective_on=_PRICE_ROSE_ON,
     )
@@ -307,10 +326,11 @@ def _mortgage(seed_user, escrow_annual=Decimal("3600.00"), *, name="Live Mortgag
     P&I = amortize(200000, 0.06, 360) = 1,199.10; escrow = 3,600 / 12 = 300.00.
     """
     loan = create_loan_account(
-        seed_user, db.session, name=name,
-        principal=Decimal("200000.00"), rate=Decimal("0.06000"),
-        term=360, origination_date=date(2026, 1, 1), payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=Decimal("200000.00"), rate=Decimal("0.06000"), term=360,
+            origination_date=date(2026, 1, 1), payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     params = loan_params_for(db.session, loan.id)
     add_escrow_line(
@@ -430,3 +450,25 @@ def _declare_loan_payment_derived(xfer):
     which is why a finding's claim is re-measured before its remedy is built.
     """
     return _declare_transfer_derived(xfer)
+
+
+def _loaded(table, ids, *options, expired=False):
+    """The *table* objects *ids* loaded afresh with *options* alone, ascending by id.
+
+    The session is emptied first, so nothing a previous step loaded is in
+    its identity map.  *expired* commits after the load, which expires every
+    attribute of every one.  The caller HOLDS the list while it is priced: the
+    identity map holds weak references, and one nothing holds is fetched
+    again, rightly.
+    """
+    db.session.expunge_all()
+    loaded = (
+        db.session.query(table)
+        .options(*options)
+        .filter(table.id.in_(ids))
+        .order_by(table.id)
+        .all()
+    )
+    if expired:
+        db.session.commit()
+    return loaded

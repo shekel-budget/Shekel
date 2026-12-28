@@ -349,6 +349,7 @@ class TestInputValidation:
     """Defensive validation raises domain-specific exceptions."""
 
     def test_negative_gross_pay(self, single_bracket_set):
+        """A paycheck of ``-$100`` is refused."""
         with pytest.raises(InvalidGrossPayError):
             calculate_federal_withholding(
                 gross_pay=Decimal("-100"),
@@ -357,6 +358,7 @@ class TestInputValidation:
             )
 
     def test_zero_pay_periods(self, single_bracket_set):
+        """A year of 0 paychecks is refused."""
         with pytest.raises(InvalidPayPeriodsError):
             calculate_federal_withholding(
                 gross_pay=Decimal("2000"),
@@ -365,6 +367,7 @@ class TestInputValidation:
             )
 
     def test_negative_pay_periods(self, single_bracket_set):
+        """A year of -1 paychecks is refused."""
         with pytest.raises(InvalidPayPeriodsError):
             calculate_federal_withholding(
                 gross_pay=Decimal("2000"),
@@ -373,6 +376,7 @@ class TestInputValidation:
             )
 
     def test_none_bracket_set(self):
+        """A filing status with no brackets is refused."""
         with pytest.raises(InvalidFilingStatusError):
             calculate_federal_withholding(
                 gross_pay=Decimal("2000"),
@@ -381,6 +385,7 @@ class TestInputValidation:
             )
 
     def test_negative_qualifying_children(self, single_bracket_set):
+        """A W-4 claiming -1 children is refused."""
         with pytest.raises(InvalidDependentCountError):
             calculate_federal_withholding(
                 gross_pay=Decimal("2000"),
@@ -390,6 +395,7 @@ class TestInputValidation:
             )
 
     def test_negative_other_dependents(self, single_bracket_set):
+        """A W-4 claiming -2 other dependents is refused."""
         with pytest.raises(InvalidDependentCountError):
             calculate_federal_withholding(
                 gross_pay=Decimal("2000"),
@@ -485,14 +491,17 @@ class TestApplyMarginalBrackets:
     """Direct tests for the bracket iteration logic."""
 
     def test_empty_brackets(self):
+        """With no brackets there is no tax on ``$50,000``."""
         result = _apply_marginal_brackets(Decimal("50000"), [])
         assert result == Decimal("0")
 
     def test_zero_taxable_income(self):
+        """There is no tax on ``$0``."""
         result = _apply_marginal_brackets(Decimal("0"), _single_brackets())
         assert result == Decimal("0")
 
     def test_negative_taxable_income(self):
+        """There is no tax on ``-$1,000``, never a negative one."""
         result = _apply_marginal_brackets(Decimal("-1000"), _single_brackets())
         assert result == Decimal("0")
 

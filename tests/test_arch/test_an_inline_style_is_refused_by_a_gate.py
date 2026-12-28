@@ -46,16 +46,10 @@ from __future__ import annotations
 import subprocess
 import sys
 import uuid
-from pathlib import Path
 
 import pytest
 
-#: The repository root -- ``tests/test_arch/<this file>`` is three levels down.
-#: Resolved from ``__file__`` rather than from the working directory, because
-#: the value has to be the tree the test itself lives in: several worktrees of
-#: this project run suites at once, and a cwd-derived root can name another
-#: lane's checkout and grade its rules file instead of this one's.
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+from tests._repo_root import REPO_ROOT
 
 #: The shape N-405 shipped: a style attribute with a Jinja expression AFTER it,
 #: which is the one form djlint's own H021 does not match.
@@ -79,12 +73,12 @@ def _lint(markup: str) -> subprocess.CompletedProcess:
     Returns:
         The finished ``djlint --lint`` process.
     """
-    fixture = _REPO_ROOT / f".djlint-fixture-{uuid.uuid4().hex}.html"
+    fixture = REPO_ROOT / f".djlint-fixture-{uuid.uuid4().hex}.html"
     fixture.write_text(markup, encoding="utf-8")
     try:
         return subprocess.run(
             [sys.executable, "-m", "djlint", str(fixture), "--lint"],
-            capture_output=True, text=True, cwd=_REPO_ROOT, check=False,
+            capture_output=True, text=True, cwd=REPO_ROOT, check=False,
         )
     finally:
         fixture.unlink(missing_ok=True)
@@ -100,7 +94,7 @@ class TestTheInlineStyleGateExistsAndFires:
         djlint would report nothing and exit 0 for the same reason it does on
         clean markup.
         """
-        rules = _REPO_ROOT / ".djlint_rules.yaml"
+        rules = REPO_ROOT / ".djlint_rules.yaml"
 
         assert rules.is_file(), (
             f"{rules} is missing: the inline-style gate is a rules FILE, and "

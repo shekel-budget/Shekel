@@ -30,7 +30,6 @@ forged.
 from __future__ import annotations
 
 import logging
-import pathlib
 import re
 import textwrap
 
@@ -49,13 +48,13 @@ from app.enums import StatementSourceEnum
 from app.models.category import Category
 from app.ref_seeds import ACCT_TYPE_SEEDS
 from scripts.build_test_db_image import template_checks
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     load_init_database_module,
     refused_by_database_rule,
 )
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_VERSIONS_DIR = _REPO_ROOT / "migrations" / "versions"
+_VERSIONS_DIR = REPO_ROOT / "migrations" / "versions"
 _INIT_DB = load_init_database_module()
 
 _PROBE_REVISION = "xcvprobe0001"
@@ -101,8 +100,8 @@ _REFUSED_AT_COMMIT = (
 
 def _real_head() -> str:
     """Return the head revision of the repository's own migration chain."""
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(_REPO_ROOT / "migrations"))
+    config = Config(str(REPO_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(REPO_ROOT / "migrations"))
     return ScriptDirectory.from_config(config).get_current_head()
 
 
@@ -664,7 +663,7 @@ def _empty_the_database(db) -> None:
     ))
     db.session.execute(text("DROP TABLE public.alembic_version"))
     db.session.execute(text(
-        (_REPO_ROOT / "scripts" / "init_db.sql").read_text(encoding="utf-8")
+        (REPO_ROOT / "scripts" / "init_db.sql").read_text(encoding="utf-8")
     ))
     db.session.commit()
 

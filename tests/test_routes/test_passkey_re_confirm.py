@@ -23,7 +23,6 @@ Graded here:
 * a passkey account's password and code still re-confirm.
 """
 
-import json
 import logging
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser

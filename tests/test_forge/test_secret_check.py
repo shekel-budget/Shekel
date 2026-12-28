@@ -38,9 +38,10 @@ import tomllib
 import pytest
 import yaml
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-CHECK = ROOT / "forge/gitea/secret-check"
-COMPOSE = ROOT / "forge/gitea/docker-compose.yml"
+from tests._repo_root import REPO_ROOT
+
+CHECK = REPO_ROOT / "forge/gitea/secret-check"
+COMPOSE = REPO_ROOT / "forge/gitea/docker-compose.yml"
 #: Where the compose file mounts the check's folder in Gitea's container.
 _MOUNTED = "/srv/secret-check"
 #: A committer for the working clone. Each ``-c`` reaches every git the push starts, the server's
@@ -95,7 +96,7 @@ def _settings() -> dict[str, str]:
     that every git it runs reads."""
     read = configparser.ConfigParser(delimiters=("=",), interpolation=None,
                                      allow_unnamed_section=True)
-    read.read_string((ROOT / "forge/gitea/config/app.ini").read_text(encoding="utf-8"))
+    read.read_string((REPO_ROOT / "forge/gitea/config/app.ini").read_text(encoding="utf-8"))
     return dict(read["git.config"])
 
 

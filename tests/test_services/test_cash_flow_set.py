@@ -47,6 +47,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_savings_account,
     create_transfer,
+    LoanSpec,
     one_off_row_of,
 )
 
@@ -120,9 +121,11 @@ class TestResolveCashFlowSet:
             closed = _card(seed_user, "Closed Card")
             closed.is_active = False
             create_loan_account(
-                seed_user, db.session, name="Van Loan",
-                principal=Decimal("15000.00"), rate=Decimal("0.05000"),
-                term=60,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Van Loan", principal=Decimal("15000.00"), rate=Decimal("0.05000"),
+                    term=60,
+                ),
             )
             db.session.commit()
 
@@ -236,9 +239,11 @@ class TestResolveCashFlowSet:
                 anchor_balance=Decimal("10.00"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Van Loan",
-                principal=Decimal("15000.00"), rate=Decimal("0.05000"),
-                term=60,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Van Loan", principal=Decimal("15000.00"), rate=Decimal("0.05000"),
+                    term=60,
+                ),
             )
             db.session.commit()
 

@@ -34,16 +34,15 @@ this file is what keeps the mechanism honest after it.
 import argparse
 import re
 import shlex
-from pathlib import Path
 
 import pytest
 import yaml
 
+from tests._repo_root import REPO_ROOT
 from tests._shard import SHARD_ENV, apply_shard, parse_shard, shard_of
 
-_REPO = Path(__file__).resolve().parents[2]
-_SUITE = _REPO / "tests"
-_WORKFLOWS = _REPO / ".github" / "workflows"
+_SUITE = REPO_ROOT / "tests"
+_WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 
 
 class _Item:
@@ -221,7 +220,7 @@ def _spares_the_suite(arguments):
         parser.add_argument(f"-{option}", action="append")
     words = shlex.split(arguments)
     named = parser.parse_known_intermixed_args(words)[0].paths
-    paths = [(_REPO / path).resolve() for path in named]
+    paths = [(REPO_ROOT / path).resolve() for path in named]
     return bool(named) and words[0] == named[0] and all(
         path.exists() and not path.is_relative_to(_SUITE) and not _SUITE.is_relative_to(path)
         for path in paths

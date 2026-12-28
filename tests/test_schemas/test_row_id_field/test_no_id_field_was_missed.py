@@ -105,9 +105,10 @@ class TestNoIdFieldWasMissed:
         the strict side, and one that returned something else entirely would
         mean the scan is grading a token that names nothing.
         """
-        # pylint: disable=import-outside-toplevel -- resolved here so the
+        # Pylint: ``import-outside-toplevel`` -- resolved here so the
         # registry in ``_helpers.py`` stays a plain frozenset of names.  The rhythm's
         # factories moved to ``_pay_rhythm`` at plan step pay_calendar:C17-d-3.
+        # pylint: disable=import-outside-toplevel
         from app.schemas.validation import _pay_rhythm, pay_periods
 
         modules = {
@@ -564,8 +565,9 @@ class TestNoIdFieldWasMissed:
         integer.  Otherwise the cheapest way past the sweep would be to
         register a lax integer builder as "not an integer".
         """
-        # pylint: disable=import-outside-toplevel -- resolved here so the
+        # Pylint: ``import-outside-toplevel`` -- resolved here so the
         # registry in ``_helpers.py`` stays a plain frozenset of names.
+        # pylint: disable=import-outside-toplevel
         from app.schemas.validation import _pay_rhythm, accounts, auth, pay_periods
 
         modules = {

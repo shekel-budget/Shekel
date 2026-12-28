@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_loan_account,
     insert_tracking_start_event,
     insert_trueup_event,
+    LoanSpec,
 )
 
 _PRINCIPAL = Decimal("250000.00")
@@ -60,8 +61,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             facts = loan_loaders.load_loan_anchor_facts(_params(loan))
 
@@ -85,8 +88,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             # Seed a legacy ORIGINATION-source row (the retired write), as the
             # real loans still carry; the loader must not read it.
@@ -120,8 +125,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("200000.00"), date(2026, 2, 15),
@@ -148,8 +155,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_tracking_start_event(
                 _params(loan), Decimal("180000.00"), date(2025, 6, 1),
@@ -192,8 +201,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_tracking_start_event(
                 _params(loan), Decimal("185000.00"), date(2025, 5, 1),
@@ -234,8 +245,10 @@ class TestLoadLoanAnchorFacts:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("240000.00"), _ORIGINATION,
@@ -277,8 +290,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("180000.00"), date(2025, 9, 1),
@@ -321,8 +336,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("175000.00"), date(2025, 8, 1),
@@ -372,8 +389,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             tie_day = date(2025, 6, 1)
             shared_instant = datetime(
@@ -473,8 +492,10 @@ class TestTheOneAnchorChronology:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             tie_day = date(2025, 7, 1)
             insert_trueup_event(_params(loan), Decimal("160000.00"), tie_day)
@@ -590,8 +611,10 @@ class TestTheChronologyKeyItself:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_PRINCIPAL,
-                rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_PRINCIPAL, rate=Decimal("0.06000"), origination_date=_ORIGINATION,
+                ),
             )
             insert_trueup_event(
                 _params(loan), Decimal("240000.00"), _ORIGINATION,
@@ -623,11 +646,9 @@ class TestLoadLoanAccountIdsForUser:
         owner-scoped, not global.
         """
         with app.app_context():
-            loan_a = create_loan_account(seed_user, _db.session, name="Loan A")
-            loan_b = create_loan_account(seed_user, _db.session, name="Loan B")
-            loan_c = create_loan_account(
-                seed_second_user, _db.session, name="Loan C",
-            )
+            loan_a = create_loan_account(seed_user, _db.session, LoanSpec(name="Loan A"))
+            loan_b = create_loan_account(seed_user, _db.session, LoanSpec(name="Loan B"))
+            loan_c = create_loan_account(seed_second_user, _db.session, LoanSpec(name="Loan C"))
             _db.session.commit()
 
             assert loan_loaders.load_loan_account_ids_for_user(

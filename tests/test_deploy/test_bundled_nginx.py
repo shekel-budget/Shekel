@@ -24,9 +24,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_deploy._compose import REPO_ROOT, hardening_args, service
+from tests.test_deploy import _echo_upstream
+from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import hardening_args, service
 from tests.test_deploy._dockerfile import python_base_image
-from tests.test_deploy.test_proxy_trust_and_headers import _echo_upstream
 
 pytestmark = pytest.mark.docker
 

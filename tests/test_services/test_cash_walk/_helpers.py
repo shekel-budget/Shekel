@@ -2,14 +2,12 @@
 ``tests/test_services/test_cash_walk.py``, moved verbatim by ``tools/split``.
 """
 
-from datetime import datetime, timezone
 from decimal import Decimal
 
 from app.extensions import db
 from app.services.cash_ledger import dated_deltas, walk_cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
-from app.utils.dates import DISPLAY_TIMEZONE
 from tests._test_helpers import (
     append_balance_assertion,
     open_books_before_the_first_assertion,
@@ -17,28 +15,6 @@ from tests._test_helpers import (
     reassert_balance_on,
     restate_account_opening,
 )
-
-
-def _instant(year, month, day, hour=0, minute=0, second=0):
-    """Return the aware-UTC instant of a wall-clock moment on the USER's day.
-
-    The arguments are read as the DISPLAY timezone -- the clock the user is
-    actually looking at -- and converted to UTC for storage, which is the
-    direction production runs in: the settle day and ``created_at`` are stamped
-    when the user acts and stored UTC.
-
-    **It read them as UTC until ruling R-DH (b)** (2026-07-31), and the default
-    ``hour=0`` then meant midnight UTC -- 7pm or 8pm the PREVIOUS Eastern day.
-    So a fixture writing ``date(2026, 1, 15)`` to mean "this settled on the
-    15th" pinned an event the fold correctly places on the 14th, and five tests
-    in this class asserted figures for a day their own setup had not built.
-    Reading the arguments as Eastern makes the helper mean what every call site
-    already said it meant, and it preserves same-day ORDERING exactly: two
-    moments on one day shift by the same offset.
-    """
-    return datetime(
-        year, month, day, hour, minute, second, tzinfo=DISPLAY_TIMEZONE,
-    ).astimezone(timezone.utc)
 
 
 def _opened_at(account, at, books_open_on=None):

@@ -27,15 +27,15 @@ from app.utils.log_events import (
     EVT_TRANSFER_RECURRENCE_REGENERATED,
 )
 from tests._test_helpers import (
+    leftover_answer_for,
+    LogCapture,
     make_every_period_rule,
     one_off_row_of,
     record_paydays_across_a_hole,
     rhythm_of,
     start_test_pay_list,
-    leftover_answer_for,
 )
 
-from ._helpers import _LogCapture
 
 
 # ── Pay periods ────────────────────────────────────────────────────
@@ -53,7 +53,7 @@ class TestPayPeriodServiceLogging:
         ``pay_calendar:C17-c-2a``), and the tree helper that builds such a
         state emits nothing.
         """
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.pay_period_write",
         ) as cap:
             created = pay_period_write.record_paydays(
@@ -85,12 +85,13 @@ class TestRecurrenceEngineLogging:
 
     def test_generate_emits_event(self, app, db, seed_user, _recurrence_setup, seed_periods):
         """generate_for_template emits ``recurrence_generated`` with count."""
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.recurrence_engine",
         ) as cap:
             created = recurrence_engine.generate_for_template(
                 _recurrence_setup, GenerationSchedule.for_period_ids(
-                    BalanceContext.build(_recurrence_setup.user_id), {p.id for p in seed_periods[:3]},
+                    BalanceContext.build(_recurrence_setup.user_id),
+                    {p.id for p in seed_periods[:3]},
                 ),
                 seed_user["scenario"].id,
             )
@@ -122,15 +123,17 @@ class TestRecurrenceEngineLogging:
         with app.app_context():
             recurrence_engine.generate_for_template(
                 _recurrence_setup, GenerationSchedule.for_period_ids(
-                    BalanceContext.build(_recurrence_setup.user_id), {p.id for p in seed_periods[:3]},
+                    BalanceContext.build(_recurrence_setup.user_id),
+                    {p.id for p in seed_periods[:3]},
                 ),
                 seed_user["scenario"].id,
             )
             db.session.commit()
-            with _LogCapture("app.services.recurrence_engine") as cap:
+            with LogCapture("app.services.recurrence_engine") as cap:
                 recurrence_engine.regenerate_for_template(
                     _recurrence_setup, GenerationSchedule.for_period_ids(
-                        BalanceContext.build(_recurrence_setup.user_id), {p.id for p in seed_periods[:3]},
+                        BalanceContext.build(_recurrence_setup.user_id),
+                        {p.id for p in seed_periods[:3]},
                     ),
                     seed_user["scenario"].id,
                 )
@@ -155,9 +158,10 @@ class TestRecurrenceEngineLogging:
         re-prices later -- so the outcome alone cannot see it.  Named by an
         adversarial review of that step.
         """
-        # pylint: disable=import-outside-toplevel  -- the salary models and the
+        # Pylint: ``import-outside-toplevel`` -- the salary models and the
         # archive service are not this module's subject and would put the
         # paycheck stack on every logging test's load path.
+        # pylint: disable=import-outside-toplevel
         from app.models.ref import FilingStatus
         # Pylint: ``import-outside-toplevel`` -- see above.
         from app.models.salary_profile import SalaryProfile
@@ -204,7 +208,7 @@ class TestRecurrenceEngineLogging:
             db.session.flush()
             profile = template.salary_profiles[0]
 
-            with _LogCapture("app.services.salary_profile_service") as cap:
+            with LogCapture("app.services.salary_profile_service") as cap:
                 frozen = salary_profile_service.archive_profile(profile)
 
             assert frozen == len(created) == 3
@@ -219,12 +223,13 @@ class TestRecurrenceEngineLogging:
         seed_second_user,
     ):
         """A scenario from another user emits ``cross_user_blocked``."""
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.recurrence_engine",
         ) as cap:
             created = recurrence_engine.generate_for_template(
                 _recurrence_setup, GenerationSchedule.for_period_ids(
-                    BalanceContext.build(_recurrence_setup.user_id), {p.id for p in seed_periods[:1]},
+                    BalanceContext.build(_recurrence_setup.user_id),
+                    {p.id for p in seed_periods[:1]},
                 ),
                 seed_second_user["scenario"].id,
             )
@@ -238,7 +243,7 @@ class TestRecurrenceEngineLogging:
 
     def test_resolve_conflicts_keep_emits_event(self, app, db, seed_user):
         """resolve_conflicts(action='keep') emits the resolution event."""
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.recurrence_engine",
         ) as cap:
             recurrence_engine.resolve_conflicts(
@@ -283,7 +288,7 @@ class TestRecurrenceEngineLogging:
         s2_txn.is_override = True
         db.session.commit()
 
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.recurrence_engine",
         ) as cap:
             recurrence_engine.resolve_conflicts(
@@ -326,7 +331,7 @@ class TestCarryForwardLogging:
         )
         db.session.commit()
 
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.carry_forward_service",
         ) as cap:
             count = carry_forward_service.carry_forward_unpaid(

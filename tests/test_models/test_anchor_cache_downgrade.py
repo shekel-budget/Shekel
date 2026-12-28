@@ -40,7 +40,6 @@ from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
 from tests._test_helpers import (
     derived_span,
-    last_covered_day,
     load_migration_module,
     restore_pay_period_derived_columns,
 )

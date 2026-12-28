@@ -47,7 +47,7 @@ class TestReturnRateClarity:
         self, auth_client, seed_user, db, seed_periods_today,
     ):
         """Each retirement account row shows its configured annual return rate."""
-        account, params = _create_retirement_account(seed_user, db.session)
+        _create_retirement_account(seed_user, db.session)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id
         ).first()
@@ -67,7 +67,7 @@ class TestReturnRateClarity:
         self, auth_client, seed_user, db, seed_periods_today,
     ):
         """Multiple accounts with different rates each show their own rate."""
-        acct1, params1 = _create_retirement_account(
+        _create_retirement_account(
             seed_user, db.session, type_name="401(k)",
         )
         # Create a second account with a different rate.
@@ -150,7 +150,6 @@ class TestReturnRateClarity:
     ):
         """A user-created Retirement type with is_pretax=True is flagged
         as traditional (pre-tax) in the gap analysis projections."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
         from app.services.retirement_plan import (
             load_retirement_inputs,
@@ -206,7 +205,6 @@ class TestReturnRateClarity:
         self, app, auth_client, seed_user, db, seed_periods_today,
     ):
         """A Retirement type with is_pretax=False is NOT flagged as traditional."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
         from app.services.retirement_plan import (
             load_retirement_inputs,

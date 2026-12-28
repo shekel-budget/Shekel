@@ -8,7 +8,7 @@ from flask import template_rendered
 
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import add_months
-from tests._test_helpers import create_loan_account, insert_tracking_start_event
+from tests._test_helpers import create_loan_account, insert_tracking_start_event, LoanSpec
 
 from ._helpers import _make_property
 
@@ -52,9 +52,11 @@ class TestPropertyDetailChartContext:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Mtg",
-                principal=Decimal("2400.00"), term=24,
-                origination_date=date.today(),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mtg", principal=Decimal("2400.00"), term=24,
+                    origination_date=date.today(),
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -93,9 +95,11 @@ class TestPropertyDetailChartContext:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Imported",
-                principal=Decimal("300000.00"), term=360,
-                origination_date=add_months(today, -60), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Imported", principal=Decimal("300000.00"), term=360,
+                    origination_date=add_months(today, -60), payment_day=1,
+                ),
             )
             loan.collateral_account_id = prop.id
             params = load_loan_params(loan.id)
@@ -132,9 +136,11 @@ class TestPropertyDetailChartContext:
                 db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
-                seed_user, db.session, name="Mtg",
-                principal=Decimal("2400.00"), term=24,
-                origination_date=date.today(),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mtg", principal=Decimal("2400.00"), term=24,
+                    origination_date=date.today(),
+                ),
             )
             loan.collateral_account_id = prop.id
             db.session.commit()

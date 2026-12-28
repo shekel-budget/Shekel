@@ -9,7 +9,6 @@ from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer_template import TransferTemplate
-from app.services import balance_at
 from app.services.balance_at._plan import PlannedPayment
 from tests.oracles.loan_forward_fold import HandPlan
 from tests._test_helpers import (
@@ -19,6 +18,7 @@ from tests._test_helpers import (
     first_zero_balance_due,
     last_covered_day,
     loan_params_for,
+    LoanSpec,
     make_cadence_rule,
 )
 from tests.oracles.loan_monthly_composition import accrual_charge
@@ -73,10 +73,11 @@ def _plan(payments, *, rate="0.00", escrow="0.00"):
 def _create_loan(seed_user, period, origination_date, *, name):
     """Create a fixed mortgage originating on *origination_date*, anchored to *period*."""
     account = create_loan_account(
-        seed_user, db.session, name=name,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=origination_date, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=_PRINCIPAL, rate=_RATE, term=_TERM,
+            origination_date=origination_date, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     return account, loan_params_for(db.session, account.id)
 

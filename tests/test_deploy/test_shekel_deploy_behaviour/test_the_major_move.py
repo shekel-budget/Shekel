@@ -16,8 +16,9 @@ import subprocess
 import pytest
 
 from ._helpers import (
-    _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS, _OLD, _as_read, _commit, _said,
-    _STEP_3_ROLLED_BACK, _stopped_while_it_stalls, _version,
+    Command, Machine, Schema, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS,
+    _OLD, _STEP_3_ROLLED_BACK, _UNHEALTHY, _as_read, _commit, _said, _stopped_while_it_stalls,
+    _version,
 )
 from ._stub_database import DATABASE, ROWS, STARTS, VOLUME
 from .test_the_emergency_command import _alerts, _titles
@@ -149,8 +150,8 @@ class TestTheDeployMovesTheDatabase:
     def test_it_moves_the_data_and_then_deploys(self, stack):
         """19 alone is in the volume, holding what 18 held, and the release runs on it."""
         settings, alerts = _alerts(stack)
-        result = stack.run(health="healthy", answers=_TO_19, settings=settings,
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings),
+                           answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert _clusters(stack) == ["19"], said
@@ -166,7 +167,7 @@ class TestTheDeployMovesTheDatabase:
         18's files are deleted only once 19 has been started from the volume it stays in.  The copy
         is on the disk before it is given 19's place, and that place before 18's files are deleted,
         so a power cut leaves 19 there only when it is whole, and 18 whole until then."""
-        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **_TO_19})
         calls = stack.invocations
         said = _said(result, calls)
         at = -1
@@ -186,14 +187,14 @@ class TestTheDeployMovesTheDatabase:
     def test_no_client_reaches_the_copy_while_it_is_checked(self, stack):
         """18's address is free from its stop, and docker gives it to the next start: the copy's,
         which so listens inside its container alone.  In its place 19 listens as 18 did."""
-        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert (stack.root / STARTS).read_text(encoding="utf-8").splitlines() == [
             f"{_NEXT} 19 open", f"{_NEXT} 19 closed", f"{DATABASE} 19 open"], said
 
     def test_before_18_stops_it_says_how_to_start_it_if_it_is_cut_off(self, stack):
         """The volume tells which major to start, and where it is and both commands are given."""
-        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         told = _as_read(result.stdout.split("If this run is cut off", 1)[1])
         assert f"sudo ls {stack.root / 'volumes' / VOLUME} " in told, said
@@ -204,8 +205,9 @@ class TestTheDeployMovesTheDatabase:
 
     def test_an_app_already_down_does_not_stop_the_move(self, stack):
         """It is not stopped, the data moves, and the release starts it."""
-        result = stack.run(health="healthy", found_health="unhealthy",
-                           answers={**_TO_19, "FAKE_APP_RUNNING": "false"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={**_HEALTHY, "FAKE_FOUND_HEALTH": "unhealthy", **_TO_19,
+                                    "FAKE_APP_RUNNING": "false"})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert not [call for call in stack.invocations if call == "stop -t 60 probe-app"], said
@@ -213,8 +215,8 @@ class TestTheDeployMovesTheDatabase:
 
     def test_a_migrate_container_still_running_is_stopped_before_the_dump(self, stack):
         """The dump would miss what it went on to write."""
-        result = stack.run(health="healthy", answers=_TO_19, migrate_running="true",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={**_HEALTHY, "FAKE_MIGRATE_RUNNING": "true", **_TO_19})
         calls = stack.invocations
         said = _said(result, calls)
         assert _first(calls, "stop -t 60 probe-migrate", said) < _first(
@@ -222,8 +224,9 @@ class TestTheDeployMovesTheDatabase:
 
     def test_a_rollback_under_older_files_moves_it_back(self, stack):
         """19 runs and the files pin 18: the same act, the other way."""
-        result = stack.run(rollback=_NEW, health="healthy", answers={
-            "FAKE_SERVER_MAJOR": "19", "FAKE_PINNED_MAJOR": "18"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_NEW),
+                           answers={**_HEALTHY, "FAKE_SERVER_MAJOR": "19",
+                                    "FAKE_PINNED_MAJOR": "18"})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert _clusters(stack) == ["18"], said
@@ -233,7 +236,7 @@ class TestTheDeployMovesTheDatabase:
     def test_what_a_run_cut_off_left_is_cleared_first(self, stack):
         """A container, its volume, a half-made copy and a stale 19 in the volume, each holding
         other rows: none of it reaches the database that runs."""
-        stack.run(dry_run=True, answers=_TO_19, **_NO_MIGRATIONS)
+        stack.run(_NO_MIGRATIONS, command=Command(dry_run=True), answers=_TO_19)
         for folder in (f"{_NEXT}/19", f"{VOLUME}/incoming", f"{VOLUME}/19"):
             stale = stack.root / "volumes" / folder / "docker"
             stale.mkdir(parents=True)
@@ -241,7 +244,7 @@ class TestTheDeployMovesTheDatabase:
             (stale / "contents").write_text("table budget.stale 1 rows ffff\n", encoding="utf-8")
         (stack.root / "databases" / _NEXT).write_text(
             f"19 exited {stack.root}/volumes/{_NEXT}/19/docker\n", encoding="utf-8")
-        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert _clusters(stack) == ["19"], said
@@ -250,8 +253,9 @@ class TestTheDeployMovesTheDatabase:
 
     def test_old_files_that_cannot_be_deleted_stop_nothing(self, stack):
         """The release goes on, and the command that deletes them is printed."""
-        result = stack.run(health="healthy", answers={
-            **_TO_19, "FAKE_FAILS": "rm -rf /var/lib/postgresql/18"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={**_HEALTHY, **_TO_19,
+                                    "FAKE_FAILS": "rm -rf /var/lib/postgresql/18"})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert _server(stack) == ["19", "running"], said
@@ -297,14 +301,14 @@ class TestAFailureBringsTheOldDatabaseBack:
         """Nothing is lost, whichever step it was, and a second deploy then moves it."""
         settings, alerts = _alerts(stack)
         settings["SHEKEL_DB_START_TIMEOUT_S"] = "1"
-        result = stack.run(health="healthy", answers={**_TO_19, **answers}, settings=settings,
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings),
+                           answers={**_HEALTHY, **_TO_19, **answers})
         _is_as_it_was(stack, result, alerts)
 
         stack.log.write_text("", encoding="utf-8")
-        again = stack.run(health="healthy", settings=settings, answers={
-            **_TO_19, "FAKE_LOADED": _contents(stack, "18").split("\n", 1)[1]},
-            **_NO_MIGRATIONS)
+        again = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings),
+                          answers={**_HEALTHY, **_TO_19,
+                                   "FAKE_LOADED": _contents(stack, "18").split("\n", 1)[1]})
         said = _said(again, stack.invocations)
         assert again.returncode == 0, said
         assert _clusters(stack) == ["19"], said
@@ -317,7 +321,7 @@ class TestAFailureBringsTheOldDatabaseBack:
             self, stack, differs, where, stopped):
         """What was loaded is compared while 18 still runs, so a difference there never stops it.
         The copy is compared in the volume, the last check before 18's files are deleted."""
-        result = stack.run(answers={**_TO_19, **differs}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_TO_19, **differs})
         said = _said(result, stack.invocations)
         assert f"PostgreSQL 19 does not hold what 18 does, {where}:" in result.stderr, said
         assert (f"stop -t 60 {DATABASE}" in stack.invocations) is stopped, said
@@ -326,7 +330,7 @@ class TestAFailureBringsTheOldDatabaseBack:
 
     def test_a_difference_is_named(self, stack):
         """The refusal prints the line of each side that differs, and no line that agrees."""
-        result = stack.run(answers={**_TO_19, **_LOADED_WRONG}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_TO_19, **_LOADED_WRONG})
         said = _said(result, stack.invocations)
         assert "-shekel: table budget.transactions 3 rows aaaa" in result.stderr, said
         assert "+shekel: table budget.transactions 3 rows bbbb" in result.stderr, said
@@ -334,7 +338,7 @@ class TestAFailureBringsTheOldDatabaseBack:
 
     def test_a_server_that_stops_is_not_waited_for(self, stack):
         """The run ends on the stop, with two minutes of its wait left, and shows the log."""
-        result = stack.run(answers={**_TO_19, "FAKE_NEXT_DIES": "1"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_TO_19, "FAKE_NEXT_DIES": "1"})
         said = _said(result, stack.invocations)
         assert f"{_NEXT} is not running." in result.stdout, said
         assert "PostgreSQL 19 did not start (above)." in result.stderr, said
@@ -342,15 +346,16 @@ class TestAFailureBringsTheOldDatabaseBack:
 
     def test_it_says_how_to_put_the_files_back(self, stack):
         """18 runs under files that pin 19, so the install of the old version's is named."""
-        result = stack.run(answers={**_TO_19, "FAKE_FAILS": "cp -a"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_TO_19, "FAKE_FAILS": "cp -a"})
         said = _said(result, stack.invocations)
         assert "start nothing here with docker compose" in _as_read(result.stdout), said
         assert f"sudo shekel-install {_commit(_OLD)}" in result.stdout, said
 
     def test_an_app_that_was_down_is_left_down(self, stack):
         """The way back starts what the run stopped and nothing else."""
-        result = stack.run(found_health="unhealthy", answers={
-            **_TO_19, "FAKE_APP_RUNNING": "false", "FAKE_FAILS": "cp -a"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={"FAKE_FOUND_HEALTH": "unhealthy", **_TO_19,
+                                    "FAKE_APP_RUNNING": "false", "FAKE_FAILS": "cp -a"})
         said = _said(result, stack.invocations)
         assert result.returncode == 1, said
         assert _server(stack) == ["18", "running"], said
@@ -360,9 +365,9 @@ class TestAFailureBringsTheOldDatabaseBack:
     def test_a_way_back_that_fails_says_shekel_is_down_and_how_to_start_it(self, stack):
         """18's container does not start again: its files are whole, and the command is given."""
         settings, alerts = _alerts(stack)
-        result = stack.run(settings=settings, answers={
-            **_TO_19, "FAKE_FAILS": "cp -a", "FAKE_ALWAYS_FAILS": f"restart -t 60 {DATABASE}"},
-            **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings),
+                           answers={**_TO_19, "FAKE_FAILS": "cp -a",
+                                    "FAKE_ALWAYS_FAILS": f"restart -t 60 {DATABASE}"})
         said = _said(result, stack.invocations)
         assert result.returncode == 1, said
         assert _clusters(stack) == ["18"], said
@@ -386,19 +391,22 @@ class TestAFailureBringsTheOldDatabaseBack:
         rename is done and before the run has said so, 19 is in its place and still goes: 18 runs
         again beside it, and the next ``up`` would start 19 without the rows written since."""
         settings, alerts = _alerts(stack)
-        result = _stopped_while_it_stalls(stack, answers={**_TO_19, **stalls}, settings=settings,
-                                          **_NO_MIGRATIONS)
+        result = _stopped_while_it_stalls(stack, _NO_MIGRATIONS,
+                                          machine=Machine(settings=settings),
+                                          answers={**_TO_19, **stalls})
         _is_as_it_was(stack, result, alerts, status=143)
 
 
     def test_a_name_left_on_the_network_does_not_stop_the_next_move(self, stack):
         """The disk filled during the copy, so docker keeps the name of the container that made it,
         and would refuse the way back's next container and the next deploy's."""
-        result = _stopped_while_it_stalls(stack, health="healthy", answers={
-            **_TO_19, "FAKE_VOLUME_STALLS": "cp -a", "FAKE_DISK_FILLED": "1"}, **_NO_MIGRATIONS)
+        result = _stopped_while_it_stalls(stack, _NO_MIGRATIONS,
+                                          answers={**_HEALTHY, **_TO_19,
+                                                   "FAKE_VOLUME_STALLS": "cp -a",
+                                                   "FAKE_DISK_FILLED": "1"})
         said = _said(result, stack.invocations)
         assert result.returncode == 143 and "WARN: the copy in" not in result.stdout, said
-        again = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        again = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **_TO_19})
         said = _said(again, stack.invocations)
         assert again.returncode == 0 and _clusters(stack) == ["19"], said
 
@@ -421,11 +429,11 @@ def _says_the_files_stay(result, said: str) -> None:
 class TestAFailureAfterTheMoveReturnsTheAppAlone:
     """The database is moved and checked, so it stays on 19 with the same rows."""
 
-    @pytest.mark.parametrize("failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+    @pytest.mark.parametrize("failure", [_UNHEALTHY, _COMPOSE_FAILS],
                              ids=["unhealthy", "compose"])
     def test_the_previous_version_runs_on_19(self, stack, failure):
         """The ordinary rollback: the pin is the old version's and the database 19's."""
-        result = stack.run(answers=_TO_19, **failure, **_STEP_3_ROLLED_BACK)
+        result = stack.run(_STEP_3_ROLLED_BACK, answers={**_TO_19, **failure})
         said = _said(result, stack.invocations)
         assert result.returncode == 1, said
         assert stack.pin == _OLD, said
@@ -443,8 +451,10 @@ class TestAFailureAfterTheMoveReturnsTheAppAlone:
         env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
         folder.chmod(0o555)
         try:
-            result = stack.run(answers=_TO_19, health="healthy", settings={
-                **settings, "SHEKEL_ENV_FILE": str(env_file)}, **_NO_MIGRATIONS)
+            result = stack.run(_NO_MIGRATIONS,
+                               machine=Machine(settings={**settings,
+                                                         "SHEKEL_ENV_FILE": str(env_file)}),
+                               answers={**_HEALTHY, **_TO_19})
         finally:
             folder.chmod(0o755)
         said = _said(result, stack.invocations)
@@ -458,7 +468,7 @@ class TestAFailureAfterTheMoveReturnsTheAppAlone:
 
     def test_a_refused_rollback_names_the_restore_as_before(self, stack):
         """Migrations committed on 19 and then a failure: the restore, onto 19."""
-        result = stack.run(health="unhealthy", answers=_TO_19, **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers={**_UNHEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert "REFUSING to roll back." in result.stdout, said
         assert f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'" in result.stdout, said
@@ -499,21 +509,23 @@ class TestALaterRunSaysWhichMajorTheFilesMustPin:
     #: The files in place: the release's.
     _ITS_FILES = _version(_commit(_NEW))
 
-    def _moved(self, stack, **how) -> None:
+    def _moved(self, stack, schema: Schema, ends: dict[str, str]) -> None:
         """Make the release that moves it, and clear the log.
 
         Args:
             stack: The stack.
-            **how: How it ends, as ``stack.run`` takes it.
+            schema: The release's migrations.
+            ends: How it ends, as the stub's answers.
         """
-        result = stack.run(answers=_TO_19, **how)
+        result = stack.run(schema, answers={**_TO_19, **ends})
         assert _server(stack) == ["19", "running"], _said(result, stack.invocations)
         stack.log.write_text("", encoding="utf-8")
 
     def test_the_restore_after_a_refused_rollback(self, stack):
         """The restore that refusal names, back to the old version, on 19."""
-        self._moved(stack, health="unhealthy", **_MIGRATION_BEARING)
-        result = _restore(stack, stack.dumps[0], installed=self._ITS_FILES, answers=self._ON_19)
+        self._moved(stack, _MIGRATION_BEARING, _UNHEALTHY)
+        result = _restore(stack, stack.dumps[0],
+                          answers={"FAKE_INSTALLED_VERSION": self._ITS_FILES, **self._ON_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0 and stack.pin == _OLD, said
         assert _server(stack) == ["19", "running"], said
@@ -522,30 +534,32 @@ class TestALaterRunSaysWhichMajorTheFilesMustPin:
     @pytest.mark.parametrize("dry_run", [False, True], ids=["rollback", "dry-run"])
     def test_a_rollback_by_hand(self, stack, dry_run):
         """The release ran healthy and is left later, by hand."""
-        self._moved(stack, health="healthy", **_NO_MIGRATIONS)
-        result = stack.run(rollback=_OLD, health="healthy", dry_run=dry_run,
-                           installed=self._ITS_FILES, answers=self._ON_19, **_NO_MIGRATIONS)
+        self._moved(stack, _NO_MIGRATIONS, _HEALTHY)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD, dry_run=dry_run),
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": self._ITS_FILES,
+                                    **self._ON_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0 and stack.pin == (_NEW if dry_run else _OLD), said
         _names_the_install_for(result, "19", said)
 
     def test_a_rollback_by_hand_with_nothing_to_do(self, stack):
         """The release failed and was rolled back, and the rollback is then asked for again."""
-        self._moved(stack, health="unhealthy", **_NO_MIGRATIONS)
-        result = stack.run(rollback=_OLD, health="healthy", installed=self._ITS_FILES,
-                           answers=self._ON_19, **_NO_MIGRATIONS)
+        self._moved(stack, _NO_MIGRATIONS, _UNHEALTHY)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": self._ITS_FILES,
+                                    **self._ON_19})
         said = _said(result, stack.invocations)
         assert "already at target; nothing to do." in result.stdout, said
         _names_the_install_for(result, "19", said)
 
-    @pytest.mark.parametrize("failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+    @pytest.mark.parametrize("failure", [_UNHEALTHY, _COMPOSE_FAILS],
                              ids=["unhealthy", "compose"])
     def test_a_second_release_that_fails(self, stack, failure):
         """The first was rolled back, on 19, and the second moves nothing: the old version is
         returned to again, by a run that knows of no move."""
-        self._moved(stack, health="unhealthy", **_NO_MIGRATIONS)
-        result = stack.run(target="sha256:" + "f" * 64, answers=self._ON_19, **failure,
-                           **_NO_MIGRATIONS)
+        self._moved(stack, _NO_MIGRATIONS, _UNHEALTHY)
+        result = stack.run(_NO_MIGRATIONS, command=Command(target="sha256:" + "f" * 64),
+                           answers={**self._ON_19, **failure})
         said = _said(result, stack.invocations)
         assert result.returncode == 1 and stack.pin == _OLD, said
         assert "Leave the installed files in place" not in result.stdout, said
@@ -554,8 +568,9 @@ class TestALaterRunSaysWhichMajorTheFilesMustPin:
     def test_a_rollback_by_hand_that_moves_it_names_the_major_it_moves_to(self, stack):
         """The release failed before its move, so 18 runs, under files that pin 19: this run moves
         the database, and the old version's files would bring none up after it."""
-        result = stack.run(rollback=_OLD, health="healthy", installed=self._ITS_FILES,
-                           answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": self._ITS_FILES,
+                                    **_TO_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0 and _server(stack) == ["19", "running"], said
         assert "sudo shekel-install" in result.stdout, said
@@ -565,16 +580,16 @@ class TestALaterRunSaysWhichMajorTheFilesMustPin:
 
     def test_a_move_that_did_not_finish_names_the_major_brought_back(self, stack):
         """18 runs again, so files that pin 18 are the ones to install."""
-        result = stack.run(answers={**_TO_19, "FAKE_FAILS": "cp -a"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_TO_19, "FAKE_FAILS": "cp -a"})
         said = _said(result, stack.invocations)
         assert _server(stack) == ["18", "running"], said
         _names_the_install_for(result, "18", said)
 
     def test_a_rollback_under_the_version_s_own_files_names_none(self, stack):
         """Nothing is warned of, so there is nothing to install."""
-        self._moved(stack, health="healthy", **_NO_MIGRATIONS)
-        result = stack.run(rollback=_OLD, health="healthy", answers=self._ON_19,
-                           **_NO_MIGRATIONS)
+        self._moved(stack, _NO_MIGRATIONS, _HEALTHY)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, **self._ON_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert "shekel-install" not in result.stdout, said
@@ -582,9 +597,9 @@ class TestALaterRunSaysWhichMajorTheFilesMustPin:
 
     def test_a_version_naming_no_commit_is_warned_of_and_names_none(self, stack):
         """Its image says no commit, so there is no install to name."""
-        self._moved(stack, health="healthy", **_NO_MIGRATIONS)
-        result = stack.run(rollback=_OLD, health="healthy", target_commit="",
-                           answers=self._ON_19, **_NO_MIGRATIONS)
+        self._moved(stack, _NO_MIGRATIONS, _HEALTHY)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, "FAKE_TARGET_COMMIT": "", **self._ON_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert "WARN: production's installed files are not those of the commit" in (
@@ -601,8 +616,8 @@ class TestTheDataFollowsTheFilesAtTheSameVersion:
 
     def test_a_rollback_to_the_version_at_the_pin_moves_it(self, stack):
         """Not "nothing to do": the next start by those files would bring no database up."""
-        result = stack.run(rollback=_OLD, health="healthy", answers=self._BACK_TO_18,
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, **self._BACK_TO_18})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert "nothing to do" not in result.stdout, said
@@ -614,8 +629,8 @@ class TestTheDataFollowsTheFilesAtTheSameVersion:
 
     def test_its_dry_run_says_so_and_moves_nothing(self, stack):
         """The plan names the move, and 19 goes on running."""
-        result = stack.run(rollback=_OLD, health="healthy", dry_run=True,
-                           answers=self._BACK_TO_18, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD, dry_run=True),
+                           answers={**_HEALTHY, **self._BACK_TO_18})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert "nothing to do" not in result.stdout, said
@@ -625,8 +640,8 @@ class TestTheDataFollowsTheFilesAtTheSameVersion:
 
     def test_a_major_that_cannot_be_read_is_not_nothing_to_do(self, stack):
         """Refused, since whether the two agree is not known."""
-        result = stack.run(rollback=_OLD, health="healthy",
-                           answers={"FAKE_FAILS": "SHOW server_version_num"}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, "FAKE_FAILS": "SHOW server_version_num"})
         said = _said(result, stack.invocations)
         assert result.returncode == 1, said
         assert "nothing to do" not in result.stdout, said
@@ -640,9 +655,10 @@ class TestTheNextDeployDeletesWhatACutOffMoveLeft:
     @staticmethod
     def _cut_off(stack) -> None:
         """Make that run, and show that it left them."""
-        result = _stopped_while_it_stalls(
-            stack, health="healthy", answers={
-                **_TO_19, "FAKE_VOLUME_STALLS": "rm -rf /var/lib/postgresql/18"}, **_NO_MIGRATIONS)
+        result = _stopped_while_it_stalls(stack, _NO_MIGRATIONS,
+                                          answers={**_HEALTHY, **_TO_19,
+                                                   "FAKE_VOLUME_STALLS":
+                                                       "rm -rf /var/lib/postgresql/18"})
         said = _said(result, stack.invocations)
         assert result.returncode == 143, said
         assert _server(stack) == ["19", "running"] and _clusters(stack) == ["18", "19"], said
@@ -654,7 +670,7 @@ class TestTheNextDeployDeletesWhatACutOffMoveLeft:
         """19 alone is left, holding what it held, and the release runs on it."""
         self._cut_off(stack)
         held = _contents(stack, "19")
-        result = stack.run(health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **_TO_19})
         calls = stack.invocations
         said = _said(result, calls)
         assert result.returncode == 0 and stack.pin == _NEW, said
@@ -666,7 +682,8 @@ class TestTheNextDeployDeletesWhatACutOffMoveLeft:
     def test_its_dry_run_says_so_and_deletes_nothing(self, stack):
         """Both are there after it."""
         self._cut_off(stack)
-        result = stack.run(health="healthy", dry_run=True, answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(dry_run=True),
+                           answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert f"A move that was cut off left a copy of it, {_NEXT}: this deploy deletes that" in (
@@ -680,7 +697,8 @@ class TestTheNextDeployDeletesWhatACutOffMoveLeft:
         self._cut_off(stack)
         held = _contents(stack, "19")
         dumps = stack.dumps
-        result = stack.run(rollback=_OLD, health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0 and stack.pin == _OLD, said
         assert "already at target; nothing to do." in result.stdout, said
@@ -692,8 +710,8 @@ class TestTheNextDeployDeletesWhatACutOffMoveLeft:
     def test_the_dry_run_of_one_says_so_and_deletes_nothing(self, stack):
         """Both are there after it."""
         self._cut_off(stack)
-        result = stack.run(rollback=_OLD, health="healthy", dry_run=True, answers=_TO_19,
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD, dry_run=True),
+                           answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 0, said
         assert "already at target; nothing to do." in result.stdout, said
@@ -706,13 +724,14 @@ class TestTheNextDeployDeletesWhatACutOffMoveLeft:
     def test_what_cannot_be_deleted_stops_nothing_and_is_met_again(self, stack, fails):
         """The release runs, the copy's volume stays as the sign, and the next run deletes it."""
         self._cut_off(stack)
-        result = stack.run(health="healthy", answers={**_TO_19, "FAKE_ALWAYS_FAILS": fails},
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={**_HEALTHY, **_TO_19, "FAKE_ALWAYS_FAILS": fails})
         said = _said(result, stack.invocations)
         assert result.returncode == 0 and stack.pin == _NEW, said
         assert "WARN: not all of it could be deleted" in result.stdout, said
         assert (stack.root / "volumes" / _NEXT).exists(), said
-        again = stack.run(rollback=_OLD, health="healthy", answers=_TO_19, **_NO_MIGRATIONS)
+        again = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                          answers={**_HEALTHY, **_TO_19})
         said = _said(again, stack.invocations)
         assert again.returncode == 0 and _clusters(stack) == ["19"], said
         _nothing_of_the_copy(stack, said)
@@ -726,8 +745,8 @@ class TestAMoveTheDiskHasNoRoomForIsRefused:
     @pytest.mark.parametrize("dry_run", [False, True], ids=["deploy", "dry-run"])
     def test_with_nothing_changed(self, stack, answers, dry_run):
         """The app is not stopped, and no dump is taken."""
-        result = stack.run(health="healthy", dry_run=dry_run, answers={**_TO_19, **answers},
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(dry_run=dry_run),
+                           answers={**_HEALTHY, **_TO_19, **answers})
         calls = stack.invocations
         said = _said(result, calls)
         assert result.returncode == 1, said
@@ -738,20 +757,20 @@ class TestAMoveTheDiskHasNoRoomForIsRefused:
 
     def test_it_says_how_much_is_free_and_how_much_is_asked(self, stack):
         """293,999 kB is 287 whole MB, and 294,000 kB is 287.1, asked for as 288."""
-        result = stack.run(answers={**_TO_19, **_NO_ROOM}, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_TO_19, **_NO_ROOM})
         assert "has 287 MB free, and moving it to PostgreSQL 19 asks for 288 MB, 3 times" in (
             _as_read(result.stderr)), _said(result, stack.invocations)
 
     def test_just_enough_is_enough(self, stack):
         """294,000 kB free: it moves."""
-        result = stack.run(health="healthy", answers={**_TO_19, "FAKE_ROOM": "98000\n294000"},
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           answers={**_HEALTHY, **_TO_19, "FAKE_ROOM": "98000\n294000"})
         assert result.returncode == 0 and _clusters(stack) == ["19"], _said(
             result, stack.invocations)
 
     def test_a_deploy_that_moves_nothing_asks_for_none(self, stack):
         """Equal majors on the same disk: it deploys."""
-        result = stack.run(health="healthy", answers=_NO_ROOM, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **_NO_ROOM})
         assert result.returncode == 0, _said(result, stack.invocations)
 
 
@@ -760,7 +779,7 @@ class TestNothingMovesOtherwise:
 
     def test_equal_majors_move_nothing(self, stack):
         """The app is not stopped, and no container or volume is made."""
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         calls = stack.invocations
         said = _said(result, calls)
         assert result.returncode == 0, said
@@ -772,7 +791,7 @@ class TestNothingMovesOtherwise:
 
     def test_a_dry_run_says_it_would_move_and_moves_nothing(self, stack):
         """Said in the pre-flight and in the plan."""
-        result = stack.run(dry_run=True, answers=_TO_19, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(dry_run=True), answers=_TO_19)
         calls = stack.invocations
         said = _said(result, calls)
         assert result.returncode == 0, said
@@ -791,7 +810,7 @@ class TestNothingMovesOtherwise:
     ], ids=["no-major-named", "an-empty-major", "no-number", "no-server", "no-image"])
     def test_a_major_that_cannot_be_read_refuses_the_deploy(self, stack, answers):
         """Never guessed: nothing is dumped, stopped or pinned."""
-        result = stack.run(health="healthy", answers=answers, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, **answers})
         calls = stack.invocations
         said = _said(result, calls)
         assert result.returncode == 1, said
@@ -816,7 +835,8 @@ class TestARestoreIsRefusedWhileTheMajorsDiffer:
     def test_it_names_no_install_before_that_refusal_s(self, stack):
         """The files are another commit's than the version's, which is said, and what to install
         is the refusal's alone to say."""
-        result = _restore(stack, _dump(stack), answers=_TO_19, installed=_version(_commit(_NEW)))
+        result = _restore(stack, _dump(stack),
+                          answers={"FAKE_INSTALLED_VERSION": _version(_commit(_NEW)), **_TO_19})
         _changed_nothing(stack, result)
         said = _said(result, stack.invocations)
         assert "WARN: production's installed files are not those of the commit" in (

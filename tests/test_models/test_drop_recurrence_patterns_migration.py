@@ -50,19 +50,19 @@ re-upgraded.
 from __future__ import annotations
 
 import ast
-import pathlib
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
 _MIGRATION_FILENAME = "b2e9a47c3f18_drop_the_closed_pattern_sets_table.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
 _MIGRATION_SOURCE = (
-    pathlib.Path(__file__).resolve().parents[2]
+    REPO_ROOT
     / "migrations" / "versions" / _MIGRATION_FILENAME
 ).read_text(encoding="utf-8")
 

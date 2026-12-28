@@ -15,6 +15,8 @@ It reads only; it opens no transaction of its own and writes nothing.
 import sys
 from datetime import date
 
+from _dump_kit import write_lines
+
 from app import create_app
 from app.extensions import db
 from app.models.account import Account
@@ -65,9 +67,7 @@ def main(out_path):
                         f"interest {year} "
                         f"{balance_at.loan_interest_in_year(account, ctx, year)}"
                     )
-    with open(out_path, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
-    print(f"{len(lines)} lines -> {out_path}")
+    write_lines(out_path, lines)
 
 
 if __name__ == "__main__":

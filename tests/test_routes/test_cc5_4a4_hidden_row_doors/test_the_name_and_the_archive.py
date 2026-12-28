@@ -23,14 +23,8 @@ from tests._test_helpers import (
 from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
 
 from ._helpers import (
-    _occurrence,
-    _holds_nothing_and_locks_nothing,
-    _is_gone_and_locks_nothing,
-    _is_the_deleted_cell,
-    _a_purchase_form,
-    _SURFACES,
-    _press,
-    _is_the_gone_answer,
+    _a_purchase_form, _a_stale_checkmark_is_told_it_is_gone, _delete,
+    _holds_nothing_and_locks_nothing, _is_the_gone_answer, _occurrence, _press, _SURFACES,
 )
 
 
@@ -176,15 +170,12 @@ class TestAnArchivedItemsRowSaysArchived:
             period = seed_periods_today[3]
             template, row = self._gym(seed_user, period)
             row_id, user_id = row.id, seed_user["user"].id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            _delete(auth_client, row_id)
             assert auth_client.post(
                 f"/templates/{template.id}/archive",
             ).status_code == 302
 
-            response = auth_client.post(f"/transactions/{row_id}/mark-done")
-
-            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
     def test_a_row_deleted_after_the_archive_no_longer_exists(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -213,10 +204,7 @@ class TestAnArchivedItemsRowSaysArchived:
                 query_string=dialog_delete_values(auth_client, row_id),
             ).status_code == 200
 
-            response = auth_client.post(f"/transactions/{row_id}/mark-done")
-
-            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
     def test_a_deactivated_salary_profiles_row_no_longer_exists(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -259,12 +247,9 @@ class TestAnArchivedItemsRowSaysArchived:
             db.session.expire_all()
             assert db.session.get(TransactionTemplate, template_id).is_active is False
             assert db.session.get(Transaction, row_id).is_deleted is False
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            _delete(auth_client, row_id)
 
-            response = auth_client.post(f"/transactions/{row_id}/mark-done")
-
-            _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
     def test_the_settle_verb_says_archived(
         self, app, db, auth_client, seed_user, seed_periods_today,

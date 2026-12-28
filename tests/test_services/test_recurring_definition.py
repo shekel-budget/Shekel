@@ -55,6 +55,7 @@ from app.services.recurring_definition import (
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     create_account_of_type,
     create_loan_account,
@@ -111,8 +112,7 @@ def _loan(seed_user, db_session, **kwargs):
         "term": 24,
         "origination_date": _TODAY,
     }
-    defaults.update(kwargs)
-    return create_loan_account(seed_user, db_session, **defaults)
+    return create_loan_account(seed_user, db_session, LoanSpec(**{**defaults, **kwargs}))
 
 
 def _second_transfer_into(seed_user, db_session, loan):

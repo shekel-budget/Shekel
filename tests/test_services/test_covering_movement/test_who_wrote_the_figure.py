@@ -302,6 +302,7 @@ class TestThePurchaseDoorsStateTheSource:
     """Who wrote the figure, by the door that wrote it."""
 
     def test_a_hand_typed_purchase_is_typed(self, app, seed_user, seed_periods):
+        """A ``$12.79`` purchase typed in by hand has a figure a person wrote."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             entry = entry_service.create_entry(
@@ -326,6 +327,7 @@ class TestThePurchaseDoorsStateTheSource:
     def test_a_human_amount_edit_makes_a_bank_figure_typed(
         self, app, seed_user, seed_periods,
     ):
+        """A bank line's purchase retyped as ``$12.97`` becomes a figure a person wrote."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
@@ -414,6 +416,7 @@ class TestThePurchaseDoorsStateTheSource:
     def test_a_day_only_edit_on_the_owners_word_leaves_the_source_alone(
         self, app, seed_user, seed_periods,
     ):
+        """A bank line's purchase given another day keeps a figure the bank wrote."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             entry = _born_from_a_line(seed_user, envelope, seed_periods[0].start_date)
@@ -454,6 +457,7 @@ class TestTheRecordIsMarkedAndTheSeamsAlone:
     def test_the_entry_doors_refuse_the_record(
         self, app, seed_user, seed_periods,
     ):
+        """A payment can be neither edited nor deleted through the purchase doors, and stays."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             _settle(envelope)
@@ -552,6 +556,7 @@ class TestTheCatalogueIsSeededAndResolvable:
 
     @pytest.mark.parametrize("member", list(MovementFigureSourceEnum))
     def test_each_member_resolves(self, app, member):
+        """Each kind of source has a row of its own."""
         with app.app_context():
             assert isinstance(_source(member), int)
 
@@ -593,6 +598,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
     def test_a_typed_correction_reads_typed_off_its_movement(
         self, app, seed_user, seed_periods,
     ):
+        """A bill paid at a typed ``$150.00`` reads back as ``$150.00``, written by a person."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
             _settle(txn, submitted=typed(Decimal("150.00")))
@@ -644,6 +650,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
     def test_a_derived_zero_record_is_a_close_of_nothing(
         self, app, seed_user, seed_periods,
     ):
+        """A ``$0.00`` bill ticked paid holds no movement, and its record states no figure."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0], "0.00")
             _settle(txn)
@@ -657,6 +664,7 @@ class TestTheRecordTakesTheSourceOffTheMovement:
     def test_a_purchases_record_reads_no_source(
         self, app, seed_user, seed_periods,
     ):
+        """An envelope paid from its ``$12.79`` purchase has a record that states no figure."""
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             entry_service.create_entry(

@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     insert_trueup_event,
+    LoanSpec,
     read_pass,
     typed,
 )
@@ -86,9 +87,11 @@ class TestASkippedMonthIsTheNextPaymentsArrears:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, _db.session, name="Never Paid",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
-                origination_date=_ORIGINATION_DATE, payment_day=1,
+                seed_user, _db.session,
+                LoanSpec(
+                    name="Never Paid", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE, payment_day=1,
+                ),
             )
             xfer = _settle_payment(
                 seed_user, loan, seed_periods[_P1], Decimal("1000.00"),

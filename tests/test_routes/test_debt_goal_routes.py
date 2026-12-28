@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     freeze_today,
+    LoanSpec,
 )
 
 #: Inside ``seed_periods`` (2026-01-02 .. 2026-05-21), so a tile has a period.
@@ -52,9 +53,11 @@ def _car_loan(seed_user):
     figure worked by hand, which the render assertions below compare against.
     """
     return create_loan_account(
-        seed_user, db.session, name="Car Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.00000"),
-        term=24, origination_date=date(2026, 1, 1),
+        seed_user, db.session,
+        LoanSpec(
+            name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.00000"), term=24,
+            origination_date=date(2026, 1, 1),
+        ),
     )
 
 

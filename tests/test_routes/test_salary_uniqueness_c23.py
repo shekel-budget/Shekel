@@ -32,7 +32,6 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models.category import Category
 from app.models.paycheck_line import PaycheckLine
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import (
     CalcMethod, PaycheckLineKind, FilingStatus,
     RaiseType, TransactionType,
@@ -99,7 +98,7 @@ def _create_profile(seed_user):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(db.session, template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,

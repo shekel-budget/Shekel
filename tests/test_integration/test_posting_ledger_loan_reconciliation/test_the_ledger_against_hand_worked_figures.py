@@ -22,6 +22,7 @@ from tests._records_oracle import posted_purchase_effect, settled_transfer_effec
 from tests._test_helpers import (
     create_loan_account,
     insert_tracking_start_event,
+    LoanSpec,
 )
 
 from ._helpers import (
@@ -59,8 +60,11 @@ def _make_tracking_start_loan(
     tracking balance and never on the origination principal.
     """
     loan = create_loan_account(
-        user, _db.session, name=name, principal=_ORIGINATION_PRINCIPAL,
-        rate=rate, origination_date=_ORIGINATION_DATE, term=360,
+        user, _db.session,
+        LoanSpec(
+            name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
+            origination_date=_ORIGINATION_DATE,
+        ),
     )
     insert_tracking_start_event(
         loan_loaders.load_loan_params(loan.id), tracking_balance, tracking_date,

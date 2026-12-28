@@ -11,7 +11,7 @@ import pytest
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
-from app.models.transfer_template import TransferTemplate
+from app.routes.grid._items import build_amount_maps
 from app.services import salary_row_pricing
 from app.services.cash_ledger import (
     AmountBasis,
@@ -24,10 +24,9 @@ from app.services.cash_ledger import (
     is_loan_payment_definition,
 )
 from app.services.cash_ledger import transfer_amount_rule
-from tests._test_helpers import add_txn, create_savings_account, priced_alone
-from tests.test_services.test_card_payment_price import _card, _works_out
-from app.routes.grid._items import build_amount_maps
 from app.services.row_valuation import settled_contribution
+from tests._test_helpers import add_txn, priced_alone
+from tests.test_services.test_card_payment_price import _card, _works_out
 
 from ._helpers import (
     _OLD_PRICE,
@@ -39,6 +38,7 @@ from ._helpers import (
     _template_row,
     _legs_of,
     _priced_transfer_template,
+    _unpriced_transfer_template,
     _template_transfer,
     _loan_payment,
     _derive_mode_payment_to_a_non_loan,
@@ -126,7 +126,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         assert estimate == Decimal("1450.00")
 
     def test_an_empty_series_refuses_and_names_the_subject(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """No contract fallback: the estimate refuses exactly where the row would.
 
@@ -135,26 +135,18 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         refused, and the message names what was being priced rather than a
         row id it does not have.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Never Priced", Decimal("5000.00"),
-        )
-        template = TransferTemplate(
-            user_id=seed_user["user"].id,
-            newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=savings.id,
-            name="Never Stated",
-        )
-        db.session.add(template)
-        db.session.flush()
+        template = _unpriced_transfer_template(seed_user, "Never Priced")
         basis = _basis_for(seed_user)
         row = DefinitionRow(
             template=template, due_date=date(2026, 2, 1),
             period_start=seed_periods[0].start_date,
-            to_account_id=savings.id,
+            to_account_id=template.newest_to_account_id,
             series_number=None,
         )
 
-        with pytest.raises(AmountUnresolvable, match="price series holds NO FIRST PRICE") as caught:
+        with pytest.raises(
+            AmountUnresolvable, match="price series holds NO FIRST PRICE",
+        ) as caught:
             _estimate(row, basis, "template 7's occurrence 2026-02-01")
         assert "template 7's occurrence 2026-02-01" in str(caught.value)
 

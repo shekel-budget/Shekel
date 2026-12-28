@@ -31,8 +31,9 @@ import textwrap
 
 import pytest
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-_VERIFY_SCRIPT = _REPO_ROOT / "deploy" / "verify_prod_deploy.sh"
+from tests._repo_root import REPO_ROOT
+
+_VERIFY_SCRIPT = REPO_ROOT / "deploy" / "verify_prod_deploy.sh"
 
 #: What a good deploy answers: each URL's status and Location, as the probe
 #: prints them.

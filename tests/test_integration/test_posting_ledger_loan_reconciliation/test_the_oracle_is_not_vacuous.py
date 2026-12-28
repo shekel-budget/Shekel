@@ -62,10 +62,7 @@ class TestOracleIsNotVacuous:
                 loan.id, scenario_id,
             ) == Decimal("100500.00")
 
-            real_read = _ledger_reads.worked_out_lines
-            monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
-                line for line in real_read(*args) if line.key.kind not in _LOAN_KINDS
-            ])
+            _ledger_reads.keep_only(monkeypatch, lambda line: line.key.kind not in _LOAN_KINDS)
 
             assert _per_loan_correction_net(
                 loan.id, scenario_id,
@@ -89,11 +86,9 @@ class TestOracleIsNotVacuous:
             db.session.commit()
             assert trial_balance(db.session) == Decimal("0.00")
 
-            real_read = _ledger_reads.worked_out_lines
-            monkeypatch.setattr(_ledger_reads, "worked_out_lines", lambda *args: [
-                line for line in real_read(*args)
-                if line.key.kind is not LedgerAccountKindEnum.LOAN_INTEREST
-            ])
+            _ledger_reads.keep_only(
+                monkeypatch, lambda line: line.key.kind is not LedgerAccountKindEnum.LOAN_INTEREST,
+            )
 
             assert trial_balance(db.session) == Decimal("-500.00")
 

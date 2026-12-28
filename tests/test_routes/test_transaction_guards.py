@@ -20,6 +20,7 @@ from app.services import transfer_service
 from app.services import account_service
 from tests._events import events_of, payment_of
 from tests._test_helpers import (
+    LoanSpec,
     rendered_due_date,
     create_account_of_type,
     create_loan_account,
@@ -30,7 +31,6 @@ from tests._test_helpers import (
 )
 from app.models.amount_ownership import AmountOwnership
 from tests._cards import add_card
-from tests._events import payment_of
 
 
 def _create_savings(seed_user):
@@ -265,7 +265,6 @@ class TestDueDatePatch:
     def test_patch_due_date_override(self, app, auth_client, seed_user, seed_periods_today):
         """PATCH due_date updates the transaction's due_date."""
         with app.app_context():
-            from datetime import date
             expense = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             txn = one_off_row_of(
@@ -307,7 +306,6 @@ class TestDueDatePatch:
         (``test_both_sides_show_the_row_in_every_field_the_table_names``).
         """
         with app.app_context():
-            from datetime import date
 
             transfer = _create_test_transfer(seed_user, seed_periods_today)
             transfer_id = transfer.id
@@ -333,7 +331,6 @@ class TestDueDatePatch:
     ):
         """PATCH only due_date leaves amount, status, notes unchanged."""
         with app.app_context():
-            from datetime import date
             projected = db.session.query(Status).filter_by(name="Projected").one()
             expense = db.session.query(TransactionType).filter_by(name="Expense").one()
 
@@ -403,8 +400,10 @@ class TestLoanAccountTransactionGuard:
         """Build an amortizing loan owned by the seeded user."""
         return create_loan_account(
             seed_user, db.session,
-            principal=Decimal("200000.00"), rate=Decimal("0.06"),
-            origination_date=date(2026, 1, 1), name="Guard Loan",
+            LoanSpec(
+                name="Guard Loan", principal=Decimal("200000.00"), rate=Decimal("0.06"),
+                origination_date=date(2026, 1, 1),
+            ),
         )
 
     def _expense_form(self, seed_user, seed_periods_today, account_id):

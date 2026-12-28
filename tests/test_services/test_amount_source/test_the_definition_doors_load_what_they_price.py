@@ -51,6 +51,7 @@ from ._helpers import (
     _OLD_PRICE,
     _PRICE_ROSE_ON,
     _basis_for,
+    _loaded,
     _loan_payment,
     _mortgage,
     _priced_template,
@@ -171,28 +172,6 @@ def _many_definitions(seed_user):
     )
 
 
-def _loaded(table, ids, *, options=(), expired=False):
-    """Load the definitions *ids* afresh, as asked; the caller HOLDS the list.
-
-    The session is emptied first, so nothing a previous measurement loaded is
-    in its identity map.  *expired* commits after the load, which expires
-    every attribute of every definition.  The list must be held while it is
-    priced: the identity map holds weak references, and a definition nothing
-    holds is fetched again, rightly.
-    """
-    _db.session.expunge_all()
-    templates = (
-        _db.session.query(table)
-        .options(*options)
-        .filter(table.id.in_(ids))
-        .order_by(table.id)
-        .all()
-    )
-    if expired:
-        _db.session.commit()
-    return templates
-
-
 #: Each door, the kind of definition it is measured over, and how a set of
 #: those definitions is asked of it.  A kind's loader options are the graph's
 #: (``_load_options(DEFINITION[table])``), which published them as two option
@@ -274,9 +253,7 @@ class TestALoadedSetOfDefinitionsCostsNothing:
         transaction_ids, transfer_ids, destination = _many_definitions(seed_user)
         table, price = _DOORS[door]
         ids = transaction_ids if table is TransactionTemplate else transfer_ids
-        templates = _loaded(
-            table, ids, options=_load_options(DEFINITION[table]),
-        )
+        templates = _loaded(table, ids, *_load_options(DEFINITION[table]))
 
         priced, statements = capture_sql_statements(
             lambda: price(templates, destination),
@@ -312,7 +289,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         basis = _basis_for(seed_user)
         [paycheck] = _loaded(
             TransactionTemplate, [paycheck.id],
-            options=(selectinload(TransactionTemplate.salary_profiles),),
+            selectinload(TransactionTemplate.salary_profiles),
         )
         # $104,000.00 a year over 26 paychecks, untaxed.
         assert basis.salary.net_on(paycheck.id, saved) == Decimal("4000.00")
@@ -349,10 +326,8 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         basis = _basis_for(seed_user)
         [template] = _loaded(
             TransferTemplate, [payment.transfer_template_id],
-            options=(
-                selectinload(TransferTemplate.settings),
-                selectinload(TransferTemplate.card_payment_settings),
-            ),
+            selectinload(TransferTemplate.settings),
+            selectinload(TransferTemplate.card_payment_settings),
         )
         # P&I $1,199.10 + escrow $300.00.
         assert basis.loans.derive_cash(

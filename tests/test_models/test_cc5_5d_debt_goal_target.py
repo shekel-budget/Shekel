@@ -19,7 +19,9 @@ from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from tests._test_helpers import (
     constraint_name_from,
+    create_loan_account,
     load_migration_module,
+    LoanSpec,
     run_migration_callable,
 )
 
@@ -161,12 +163,13 @@ class TestTheUpgrade:
         """
         # pylint: disable=import-outside-toplevel
         from datetime import date
-        from tests._test_helpers import create_loan_account
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.00000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.00000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             db.session.commit()
             migration = load_migration_module(_MIGRATION)

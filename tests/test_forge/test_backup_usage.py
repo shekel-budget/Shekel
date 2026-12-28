@@ -15,9 +15,10 @@ import os
 import pathlib
 import subprocess
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-BACKUP = ROOT / "forge/gitea/programs/backup.sh"
-CHECK = ROOT / "forge/gitea/programs/check-gitea.sh"
+from tests._repo_root import REPO_ROOT
+
+BACKUP = REPO_ROOT / "forge/gitea/programs/backup.sh"
+CHECK = REPO_ROOT / "forge/gitea/programs/check-gitea.sh"
 
 
 def _run(tmp_path: pathlib.Path, script: pathlib.Path, *args: str,

@@ -26,8 +26,10 @@ from tests._test_helpers import (
     generate_transfer_of,
     last_covered_day,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
     on_both_sides,
+    StatedBalance,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from app.models.amount_ownership import AmountOwnership
@@ -117,11 +119,11 @@ def _create_loan_account(seed_user, db_session, account_type, name, principal,
         The created loan :class:`~app.models.account.Account`.
     """
     account = create_loan_account(
-        seed_user, db_session, name=name,
-        principal=principal + Decimal("5000.00"), rate=rate, term=term,
-        origination_date=orig_date, payment_day=payment_day,
-        account_type=account_type,
-        tracked_balance=principal, tracked_from=_TRACKED_FROM,
+        seed_user, db_session,
+        LoanSpec(
+            name=name, principal=principal + Decimal("5000.00"), rate=rate, term=term,
+            origination_date=orig_date, payment_day=payment_day, account_type=account_type,
+        ), tracked=StatedBalance(principal, _TRACKED_FROM),
     )
     params = loan_params_for(db_session, account.id)
     params.is_arm = is_arm
@@ -170,10 +172,11 @@ def _create_other_loan(second_user, db_session,
     shared factory.
     """
     return create_loan_account(
-        second_user, db_session, name="Other Loan",
-        principal=Decimal("20000.00"), rate=Decimal("0.04000"), term=48,
-        origination_date=date(2024, 6, 1), payment_day=1,
-        account_type=account_type,
+        second_user, db_session,
+        LoanSpec(
+            name="Other Loan", principal=Decimal("20000.00"), rate=Decimal("0.04000"), term=48,
+            origination_date=date(2024, 6, 1), payment_day=1, account_type=account_type,
+        ),
     )
 
 
@@ -192,10 +195,12 @@ def _make_clean_split_loan(seed_user, db_session):
     thirty-two unpaid months ahead of that payment.
     """
     return create_loan_account(
-        seed_user, db_session, name="Sync Mortgage",
-        principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=date(2026, 1, 1), payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db_session,
+        LoanSpec(
+            name="Sync Mortgage", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(2026, 1, 1), payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
 
 
@@ -314,10 +319,9 @@ def _add_escrow(db_session, account_id, name, annual_amount,
     the version defaults to the loan's origination date, so the escrow is active
     for the current-period breakdown these tests read.
     """
-    return add_escrow_line(
-        db_session, account_id, name, annual_amount,
-        inflation_rate=inflation_rate,
-    )
+    version = add_escrow_line(db_session, account_id, name, annual_amount)
+    version.inflation_rate = inflation_rate
+    return version
 
 
 # -- Amortization Schedule Tab Tests (Commit 5.13-1) ------------------
@@ -440,9 +444,11 @@ def _create_loan_account_exact(seed_user, db_session, account_type, name,
         The created loan :class:`~app.models.account.Account`.
     """
     return create_loan_account(
-        seed_user, db_session, name=name, principal=original_principal,
-        rate=rate, term=term, origination_date=orig_date,
-        payment_day=payment_day, account_type=account_type,
+        seed_user, db_session,
+        LoanSpec(
+            name=name, principal=original_principal, rate=rate, term=term,
+            origination_date=orig_date, payment_day=payment_day, account_type=account_type,
+        ),
     )
 
 
@@ -520,8 +526,10 @@ def _create_exact_mortgage(seed_user, db_session):
     ``loan.create_params`` does.
     """
     return create_loan_account(
-        seed_user, db_session, name="Exact Test Mortgage",
-        principal=Decimal("200000.00"), rate=Decimal("0.06500"), term=360,
-        origination_date=date.today(), payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db_session,
+        LoanSpec(
+            name="Exact Test Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.06500"),
+            term=360, origination_date=date.today(), payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )

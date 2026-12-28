@@ -18,18 +18,9 @@ import shlex
 import pytest
 
 from ._helpers import (
-    _OLD,
-    _OLD_DIGEST,
-    _NEW,
-    _NEW_DIGEST,
-    _flat,
-    _said,
-    _install_cosign,
-    _verifies,
-    _DOWNGRADE,
-    _MIGRATION_BEARING,
-    _NO_MIGRATIONS,
-    _STEP_3_ROLLED_BACK,
+    Command, Machine, Schema, _COMPOSE_FAILS, _DOWNGRADE, _HEALTHY, _MIGRATION_BEARING, _NEW,
+    _NEW_DIGEST, _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _STEP_3_ROLLED_BACK, _UNHEALTHY, _flat,
+    _install_cosign, _said, _verifies,
 )
 
 
@@ -62,7 +53,7 @@ class TestARollbackByHandRunsTheLocalCopy:
         pre-flight listing both images from the machine and the dump taken before compose."""
         _pinned_at_the_failed_target(stack)
         cosign = _install_cosign(stack, refusal="the stub refuses every signature")
-        result = stack.run(rollback=_OLD, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -87,9 +78,8 @@ class TestARollbackByHandRunsTheLocalCopy:
         """Refused in the script's words and docker's, with no pull even where a registry
         serves it: no container, no database call, no dump, and the pin as it was."""
         _pinned_at_the_failed_target(stack)
-        result = stack.run(
-            rollback=_OLD, held=[_NEW], served=served, health="healthy", **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           machine=Machine(held=[_NEW], served=served), answers=_HEALTHY)
         calls = stack.invocations
         said = _flat(result.stderr)
         assert result.returncode == 1, _said(result, calls)
@@ -104,7 +94,7 @@ class TestARollbackByHandRunsTheLocalCopy:
         """The failed target's step 3 committed a revision the previous image has no script
         for: refused before the dump and the pin, naming the restore."""
         _pinned_at_the_failed_target(stack)
-        result = stack.run(rollback=_OLD, health="healthy", **_DOWNGRADE)
+        result = stack.run(_DOWNGRADE, command=Command(returning_to=_OLD), answers=_HEALTHY)
         calls = stack.invocations
         said = _flat(result.stderr)
         assert result.returncode == 1, _said(result, calls)
@@ -121,9 +111,8 @@ class TestARollbackByHandRunsTheLocalCopy:
         """The previous image predates the migrate service: refused before the dump and the pin,
         where its ``up`` would have replaced the app and brought nothing up."""
         _pinned_at_the_failed_target(stack)
-        result = stack.run(
-            rollback=_OLD, new_layout_rc="1", health="healthy", **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           answers={**_HEALTHY, "FAKE_NEW_LAYOUT_RC": "1"})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "the TARGET image cannot run under the compose files in place" in (
@@ -137,7 +126,7 @@ class TestARollbackByHandRunsTheLocalCopy:
         """The previous image unhealthy too: the automatic rollback re-pins the pin the run
         found, from the machine as well."""
         _pinned_at_the_failed_target(stack)
-        result = stack.run(rollback=_OLD, health="unhealthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD), answers=_UNHEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert f"rolling back to {_NEW} ..." in result.stdout, _said(result, calls)
@@ -147,7 +136,7 @@ class TestARollbackByHandRunsTheLocalCopy:
     def test_a_dry_run_changes_nothing(self, stack):
         """The plan, both references whole, and no dump, rewrite or container."""
         _pinned_at_the_failed_target(stack)
-        result = stack.run(rollback=_OLD, dry_run=True, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD, dry_run=True))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert f"current pin: {_NEW}\n" in result.stdout, _said(result, calls)
@@ -188,7 +177,7 @@ class TestItsArgumentIsTheWholeReference:
         which would deploy ``:latest``, and the bare digest the refusals printed before is
         refused, not pulled from the address targets come from."""
         _pinned_at_the_failed_target(stack)
-        result = stack.run(rollback=_OLD, args=args, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD, args=args))
         calls = stack.invocations
         assert result.returncode == 2, _said(result, calls)
         assert refusal in _flat(result.stderr), _said(result, calls)
@@ -215,9 +204,9 @@ def _printed_rollback(output: str) -> list[str]:
 
 #: Each refusal that sends the rollback back through the script, as the run that meets it.
 _SENT_BACK = pytest.mark.parametrize("failure", [
-    {"compose_rc": "1", "migrate_running": "true", "migrate_stop_rc": "1",
-     **_STEP_3_ROLLED_BACK},
-    {"stamp_reread_rc": "1", "health": "unhealthy", **_MIGRATION_BEARING},
+    {"schema": _STEP_3_ROLLED_BACK, "answers": {
+        **_COMPOSE_FAILS, "FAKE_MIGRATE_RUNNING": "true", "FAKE_MIGRATE_STOP_RC": "1"}},
+    {"schema": _MIGRATION_BEARING, "answers": {**_UNHEALTHY, "FAKE_STAMP_REREAD_RC": "1"}},
 ], ids=["unstoppable", "stamp-unread"])
 
 
@@ -238,11 +227,10 @@ class TestTheRefusalsPrintARollbackThatRuns:
         assert printed == ["sudo", "shekel-deploy", "--rollback", _OLD], (
             _said(refused, stack.invocations))
         stack.log.write_text("", encoding="utf-8")
-        result = stack.run(
-            rollback=printed[3], args=printed[2:], health="healthy",
-            old_migrations="0001_a.py\n0002_b.py\n0003_c.py\n",
-            new_migrations="0001_a.py\n", stamped="0001",
-        )
+        result = stack.run(Schema(old_migrations="0001_a.py\n0002_b.py\n0003_c.py\n",
+                                  new_migrations="0001_a.py\n", stamped="0001"),
+                           command=Command(returning_to=printed[3], args=printed[2:]),
+                           answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -253,7 +241,8 @@ class TestTheRefusalsPrintARollbackThatRuns:
     def test_the_emergency_commands_refusal_names_the_emergency_command(self, stack, failure):
         """Met by a run of the emergency command, the way back is that command's, since the
         version before it need not be in the record."""
-        refused = stack.run(script=stack.unchecked, recorded=[], **failure)
+        refused = stack.run(command=Command(script=stack.unchecked), machine=Machine(recorded=[]),
+                            **failure)
         assert refused.returncode == 1, _said(refused, stack.invocations)
         assert _printed_rollback(refused.stdout) == [
             "sudo", "shekel-deploy-unchecked", "--rollback", _OLD], (
@@ -272,7 +261,8 @@ class TestTheRefusalsPrintARollbackThatRuns:
             encoding="utf-8",
         )
         curl.chmod(0o755)
-        result = stack.run(settings={"SHEKEL_NTFY_TOKEN_FILE": str(token)}, **failure)
+        result = stack.run(machine=Machine(settings={"SHEKEL_NTFY_TOKEN_FILE": str(token)}),
+                           **failure)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         sent = [line.split("\t") for line in alerts.read_text(encoding="utf-8").splitlines()]

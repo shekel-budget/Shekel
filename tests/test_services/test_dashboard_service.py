@@ -287,7 +287,6 @@ class TestComputeBalanceSection:
                 db.session, seed_user["user"].id, inv.id,
             )
 
-            scenario = seed_user["scenario"]
             bctx = BalanceContext.build(seed_user["user"].id)
             # The kind-correct scalar (the bug's hero) compounds the anchor
             # forward; assert the divergence is real before locking the fix.

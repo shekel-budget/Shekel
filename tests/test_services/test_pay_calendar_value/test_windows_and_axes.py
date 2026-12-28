@@ -5,6 +5,7 @@ cadence beyond, which refuses a range it could only half cover where its clamped
 range.
 """
 
+import operator
 from datetime import date, timedelta
 
 import pytest
@@ -492,6 +493,7 @@ class TestTheWindowIsASequence:
     """
 
     def test_an_integer_index_returns_that_period(self):
+        """The first and the last period are found by 0 and -1."""
         cal = calendar()
         window = cal.saved()
         assert window[0] is window.periods[0]
@@ -503,6 +505,7 @@ class TestTheWindowIsASequence:
         assert window[0].period_index == 2
 
     def test_an_index_past_the_end_raises(self):
+        """The 100th period of a shorter window raises IndexError."""
         with pytest.raises(IndexError):
             calendar().saved()[99]  # pylint: disable=expression-not-assigned
 
@@ -519,7 +522,7 @@ class TestTheWindowIsASequence:
         window = calendar().saved()
         for attempt in (slice(None, 2), slice(None, None, 2), slice(None, None, -1)):
             with pytest.raises(TypeError, match="cannot be sliced"):
-                window[attempt]  # pylint: disable=expression-not-assigned
+                operator.getitem(window, attempt)
 
     def test_reversed_walks_it_backwards(self):
         """What a caller wanting the whole window in reverse writes instead.

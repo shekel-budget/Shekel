@@ -418,12 +418,14 @@ class TestTheUpgradeRefusesALossyRow:
 
     @staticmethod
     def _refuses(match):
+        """The upgrade's check of the rows stops, saying *match*."""
         with pytest.raises(RuntimeError, match=match):
             _M.refuse_lossy_rows(db.session.connection())
 
     def test_a_clean_downgraded_database_passes_every_predicate(
         self, db, seed_user, seed_periods,
     ):
+        """Rows the downgrade itself wrote pass all three checks."""
         self._downgraded(db, seed_user, seed_periods)
         assert _M.refuse_lossy_rows(db.session.connection()) is None
 
@@ -541,6 +543,7 @@ class TestTheDowngradeRefusesADatedRowOutOfTheBand:
     def test_it_refuses_before_re_creating_the_check_that_would(
         self, db, seed_user, seed_periods,
     ):
+        """A Projected row holding a settle day stops the downgrade before it changes a column."""
         txn = _bill(seed_user, seed_periods[0])
         _settle(txn)
         db.session.commit()

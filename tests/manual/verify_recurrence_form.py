@@ -125,8 +125,6 @@ refusal pass.
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
-
 from _recurrence_form_back import _drive_back
 from _recurrence_form_cadence import (
     _drive_end_bound,
@@ -141,10 +139,11 @@ from _recurrence_form_kit import (
     DEV_BASE_URL,
     MARK,
     POST_SPACING_SECONDS,
-    SESSION_STATE,
     _check,
-    _failures,
+    _check_console,
+    _signed_in,
     _sql,
+    _verdict,
 )
 from _recurrence_form_leftover import (
     _drive_leftover_back,
@@ -300,26 +299,7 @@ def main() -> int:
         0 when every check passes, 1 on failure, 2 when the preconditions are
         not met.
     """
-    if not SESSION_STATE.exists():
-        print(f"No saved session at {SESSION_STATE}.\n"
-              "Run: python tests/manual/save_dev_session.py", file=sys.stderr)
-        return 2
-
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        context = browser.new_context(storage_state=str(SESSION_STATE))
-        page = context.new_page()
-        console: list[str] = []
-        page.on("pageerror", lambda e: console.append(str(e)))
-        page.on("console", lambda m: console.append(m.text)
-                if m.type == "error" and not _is_made_to_fail(m) else None)
-
-        page.goto(f"{DEV_BASE_URL}/templates/new", wait_until="domcontentloaded")
-        if "/login" in page.url:
-            print("Session expired. Re-run save_dev_session.py", file=sys.stderr)
-            browser.close()
-            return 2
-
+    with _signed_in("/templates/new", _is_made_to_fail) as (context, page, console):
         for kind, url in (("transaction", "/templates/new"),
                           ("transfer", "/transfers/new")):
             _drive_visibility(page, kind, url)
@@ -344,22 +324,8 @@ def main() -> int:
         # this one makes rules (and deletes them).
         _drive_weekday_round_trip(context, page)
 
-        # A blocked inline style is a console error and nothing else, which is
-        # how defect 2 shipped past a green suite.
-        print(f"\n=== console errors: {len(console)} ===")
-        for message in console:
-            print(f"   {message}")
-        _check("no console errors", not console, "; ".join(console[:2]))
-        browser.close()
-
-    print("\n" + "=" * 62)
-    if _failures:
-        print(f"FAILURES ({len(_failures)}):")
-        for failure in _failures:
-            print(f"  - {failure}")
-        return 1
-    print("ALL CHECKS PASSED")
-    return 0
+        _check_console(console)
+    return _verdict()
 
 
 if __name__ == "__main__":

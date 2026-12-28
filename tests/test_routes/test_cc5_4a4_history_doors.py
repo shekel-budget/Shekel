@@ -59,6 +59,7 @@ from app.utils.archive_helpers import HeldMovements
 from tests._events import Plan, bought, event, events_of, match_on, matches
 from tests._explained import lines_explained_on
 from tests._test_helpers import (
+    LoanSpec,
     create_loan_account,
     create_account_of_type,
     create_settled_transfer,
@@ -429,9 +430,11 @@ class TestThePayPeriodDoors:
         with app.app_context():
             future = seed_periods_today[7]
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=future.start_date,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=future.start_date,
+                ),
             )
             db.session.commit()
             label = calendar_for(seed_user["user"].id).period_by_id(future.id).label

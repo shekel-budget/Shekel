@@ -26,7 +26,9 @@ from tests._test_helpers import (
     made_up_fica,
     made_up_state,
     made_up_year,
+    make_full_year_periods,
     make_salary_profile,
+    make_tax_profile,
 )
 from tests.test_services.test_paycheck_calculator._helpers import (
     FakeBracket,
@@ -34,10 +36,6 @@ from tests.test_services.test_paycheck_calculator._helpers import (
     FakeFicaRules,
     FakeProfile,
     FakeStateTaxRules,
-)
-from tests.test_services.test_tax_report_service._helpers import (
-    _make_full_year_periods as _report_periods,
-    _make_profile as _report_profile,
 )
 
 from ._helpers import (
@@ -263,11 +261,11 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         until a 2026 stub is entered (measured: with 2025's withholding
         figures deleted, this test reads 246.04).
         """
-        profile = _report_profile(
+        profile = make_tax_profile(
             seed_user, filing_status_name="married_jointly", pay="4000.00",
             qualifying_children=1, first_payday=date(2025, 12, 19),
         )
-        _report_periods(seed_user["user"], count=2, start=date(2025, 12, 19))
+        make_full_year_periods(seed_user["user"], count=2, start=date(2025, 12, 19))
         add_test_pay_stub(
             profile, date(2025, 12, 19), "4000.00",
             taxes=_taxes("250.00", "140.00", "248.00", "58.00"),
@@ -298,12 +296,12 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         (87.00 + 90.00 - 103.00): the 0.5% rate drop on the allowances'
         $10,000.00 is 1.92 a paycheck that a stub does not cancel.
         """
-        profile = _report_profile(
+        profile = make_tax_profile(
             seed_user, filing_status_name="married_jointly", pay="3000.00",
         )
         profile.state_withholding_allowances = 4
         # 2026-01-02 through 2027-01-01: the year's 26 paydays and January's.
-        _report_periods(seed_user["user"], count=27)
+        make_full_year_periods(seed_user["user"], count=27)
         add_test_pay_stub(
             profile, date(2026, 12, 18), "3000.00",
             taxes=_taxes("150.00", "87.00", "186.00", "43.50"),

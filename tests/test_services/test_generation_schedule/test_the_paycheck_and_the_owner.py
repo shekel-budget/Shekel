@@ -510,5 +510,4 @@ class TestAWindowMustBelongToTheOwner:
             )
 
             assert isinstance(schedule.write_period_ids, frozenset)
-            with pytest.raises(AttributeError):
-                schedule.write_period_ids.add(999)
+            assert not hasattr(schedule.write_period_ids, "add")

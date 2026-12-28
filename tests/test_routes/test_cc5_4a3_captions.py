@@ -54,10 +54,12 @@ from tests.test_services.test_statement_match._builders import (
 
 
 def _day(seed_user):
+    """The day after the first payday."""
     return seed_user["bootstrap_period"].start_date + timedelta(days=1)
 
 
 def _settle(seed_user, txn):
+    """Pay the bill that day, and commit."""
     settle_transaction(
         txn, settle_day=an_entered_day(_day(seed_user)),
     )
@@ -85,6 +87,7 @@ def _hotel(seed_user):
 
 
 def _popover(auth_client, txn_id):
+    """The bill's popup, as the page reads it."""
     response = auth_client.get(f"/transactions/{txn_id}/full-edit")
     assert response.status_code == 200
     return response.get_data(as_text=True)
@@ -108,6 +111,7 @@ def _frees(seed_user):
 
 
 def _claimed(seed_user, line):
+    """Whether something recorded explains the bank *line*."""
     return line.id in lines_explained_on(seed_user["account"].id)
 
 
@@ -292,6 +296,7 @@ def _matched_transfer(seed_user, *, legs=("checking",)):
 
 
 def _transfer_popover(auth_client, xfer_id):
+    """The transfer's popup, as the page reads it."""
     response = auth_client.get(f"/transfers/{xfer_id}/full-edit")
     assert response.status_code == 200
     return response.get_data(as_text=True)

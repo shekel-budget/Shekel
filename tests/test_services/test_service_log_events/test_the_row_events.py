@@ -28,10 +28,9 @@ from app.utils.log_events import (
     EVT_TRANSACTION_SETTLED_FROM_ENTRIES,
 )
 from tests._events import event, events_of, payment_of
-from tests._test_helpers import add_txn, typed
+from tests._test_helpers import add_txn, LogCapture, typed
 from tests.test_services.test_reconcile_service._helpers import _statement
 
-from ._helpers import _LogCapture
 from tests._cards import add_card
 
 
@@ -47,7 +46,7 @@ class TestCreditWorkflowLogging:
         with app.app_context():
             card = add_card(seed_user)
             row = db.session.get(Transaction, _projected_expense.id)
-            with _LogCapture("app.services.transaction_service._credit") as cap:
+            with LogCapture("app.services.transaction_service._credit") as cap:
                 transaction_service.mark_as_credit(row)
 
             record = cap.find(EVT_CREDIT_MARKED)
@@ -75,7 +74,7 @@ class TestCreditWorkflowLogging:
             row = db.session.get(Transaction, _projected_expense.id)
             transaction_service.mark_as_credit(row)
             db.session.commit()
-            with _LogCapture("app.services.status_seam._covering") as cap:
+            with LogCapture("app.services.status_seam._covering") as cap:
                 if door == "undo_payment":
                     transaction_service.undo_payment(row)
                 else:
@@ -103,7 +102,7 @@ class TestCreditWorkflowLogging:
             db.session.commit()
             transaction_service.settle_transaction(row)
             db.session.commit()
-            with _LogCapture("app.services.status_seam._covering") as cap:
+            with LogCapture("app.services.status_seam._covering") as cap:
                 transaction_service.undo_payment(row)
 
             assert cap.find(EVT_CREDIT_UNMARKED) is None
@@ -116,7 +115,7 @@ class TestEntryServiceLogging:
 
     def test_create_entry_emits_event(self, app, db, seed_user, _envelope_transaction):
         """create_entry emits ``entry_created`` with the purchase's figure and account."""
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.entry_service",
         ) as cap:
             entry = entry_service.create_entry(
@@ -154,7 +153,7 @@ class TestEntryServiceLogging:
                 ),
             )
             db.session.commit()
-            with _LogCapture("app.services.entry_service") as cap:
+            with LogCapture("app.services.entry_service") as cap:
                 entry_service.update_entry(
                     entry.side.id, seed_user["user"].id,
                     figure=typed(Decimal("15.00")),
@@ -182,7 +181,7 @@ class TestEntryServiceLogging:
             )
             db.session.commit()
             entry_id = entry.side.id
-            with _LogCapture("app.services.entry_service") as cap:
+            with LogCapture("app.services.entry_service") as cap:
                 entry_service.delete_entry(entry_id, seed_user["user"].id)
 
         record = cap.find(EVT_ENTRY_DELETED)
@@ -230,7 +229,7 @@ class TestReconcileServiceLogging:
             db.session.commit()
             observed_on = date(2026, 1, 5)
             statement = _statement(seed_user["account"].id, observed_on)
-            with _LogCapture("app.services.reconcile_service") as cap:
+            with LogCapture("app.services.reconcile_service") as cap:
                 count = reconcile_service.record_settled_days(
                     reconcile_service.Statement(
                         calendar_for(seed_user["user"].id),
@@ -272,7 +271,7 @@ class TestReconcileServiceLogging:
             )
             db.session.commit()
             statement = _statement(seed_user["account"].id, date(2026, 1, 5))
-            with _LogCapture("app.services.reconcile_service") as cap:
+            with LogCapture("app.services.reconcile_service") as cap:
                 count = reconcile_service.record_settled_days(
                     reconcile_service.Statement(
                         calendar_for(seed_user["user"].id),
@@ -309,7 +308,7 @@ class TestTransactionServiceLogging:
             )
             db.session.commit()
 
-            with _LogCapture(
+            with LogCapture(
                 "app.services.transaction_service",
             ) as cap:
                 # Reload to ensure relationships are fresh.

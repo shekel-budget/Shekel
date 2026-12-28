@@ -195,8 +195,6 @@ class TestTheADDVerbSaysWHICHActItPerforms:
 
         scope = a_scope(seed_user)
         review = review_set(scope)
-        # pylint: disable-next=shekel-private-module-import
-        from app.services.statement_match._cards import parked_card
         card = parked_card(review, review.parked[0])
 
         assert card.panel.add is None
@@ -303,8 +301,6 @@ class TestEveryOpenVerbHasSomethingToOfferAndEveryCardOpensOnOne:
 
         scope = a_scope(seed_user)
         review = review_set(scope)
-        # pylint: disable-next=shekel-private-module-import
-        from app.services.statement_match._cards import parked_card
         card = parked_card(review, review.parked[0])
 
         assert card.opens_on is Verb.TRANSFER

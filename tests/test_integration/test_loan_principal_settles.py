@@ -82,6 +82,7 @@ from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     loan_params_for,
+    LoanSpec,
 )
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
@@ -196,10 +197,12 @@ def _create_mortgage(
         is flushed and carried by the caller's commit.
     """
     account = create_loan_account(
-        seed_user, db.session, name="Principal-Settle Mortgage",
-        principal=ORIGINAL_PRINCIPAL, rate=INTEREST_RATE, term=TERM_MONTHS,
-        origination_date=ORIGINATION_DATE, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Principal-Settle Mortgage", principal=ORIGINAL_PRINCIPAL, rate=INTEREST_RATE,
+            term=TERM_MONTHS, origination_date=ORIGINATION_DATE, payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     loan_params = loan_params_for(db.session, account.id)
 

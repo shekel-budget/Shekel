@@ -251,7 +251,7 @@ class TestRegisterUser:
         after register_user() returns should discard the new user.
         """
         with app.app_context():
-            user = registration_service.register_user(registration_spec(
+            registration_service.register_user(registration_spec(
                 email="nocommit@example.com", password="securepass123",
                 display_name="No Commit",
             ))

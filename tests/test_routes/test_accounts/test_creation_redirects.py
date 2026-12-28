@@ -576,7 +576,6 @@ class TestInvestmentDispatch:
     ):
         """A user-created Retirement type with has_parameters=True auto-creates
         InvestmentParams and redirects to the investment dashboard."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
 
         with app.app_context():

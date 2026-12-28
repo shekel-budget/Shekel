@@ -70,11 +70,6 @@ def _transfer_setup(app, db, seed_user, seed_periods):
 @pytest.fixture
 def _projected_expense(app, db, seed_user, seed_periods):
     """Build a Projected expense in the first seeded period."""
-    expense = db.session.query(
-        # The TransactionType import lives in app.models.ref; lookup
-        # by name is cheaper than another import.
-        Status.__table__.metadata.tables["ref.transaction_types"]
-    )  # noqa: pylint=unused-variable
     from app.models.ref import TransactionType  # noqa: WPS433
     expense_type = db.session.query(
         TransactionType,
@@ -141,5 +136,5 @@ def _recurrence_setup(app, db, seed_user, seed_periods):
     db.session.add(template)
     db.session.commit()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db.session, template)
+    make_every_period_rule(db.session, template)
     return template

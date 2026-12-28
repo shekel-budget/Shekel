@@ -1,6 +1,8 @@
 """The app in one real browser window, whose answers a check can hold back.
 
-Shared by ``verify_a_phone_follows_a_change.py`` and ``verify_two_quick_ticks.py``.
+Shared by ``verify_a_phone_follows_a_change.py`` and ``verify_two_quick_ticks.py``;
+``verify_popup_over_a_card.py`` holds a press before the app sees it, so it keeps a window of
+its own and asks and answers through :func:`ask` and :func:`answer`.
 
 **The browser talks to the app in-process**, as ``verify_raise_refusal_redraw.py`` says: every
 request is answered by the Flask test client of the suite's own fixtures, on the private cluster
@@ -12,7 +14,7 @@ a race.
 from urllib.parse import urlsplit
 
 from flask.testing import FlaskClient
-from playwright.sync_api import Page, Route
+from playwright.sync_api import Page, Request, Route
 from werkzeug.test import TestResponse
 
 #: The origin the page is served from; every request to it is intercepted.
@@ -23,6 +25,33 @@ COMPUTER = {"width": 1280, "height": 900}
 
 #: Longer than an answer's swap, the reads it sets off and a page read take here.
 SETTLED_MS = 1200
+
+
+def ask(client: FlaskClient, request: Request) -> TestResponse:
+    """Send the browser's *request* to the app, and return its response.
+
+    The app is handed the headers its own scripts set, and what the body is.
+    """
+    parts = urlsplit(request.url)
+    headers = {
+        name: value for name, value in request.headers.items()
+        if name.lower().startswith(("hx-", "shekel-"))
+    }
+    if "content-type" in request.headers:
+        headers["Content-Type"] = request.headers["content-type"]
+    return client.open(
+        parts.path + (f"?{parts.query}" if parts.query else ""),
+        method=request.method, headers=headers,
+        data=request.post_data_buffer, follow_redirects=True,
+    )
+
+
+def answer(route: Route, response: TestResponse) -> None:
+    """Give the browser *response*; one it has stopped waiting for goes nowhere."""
+    route.fulfill(
+        status=response.status_code, headers=dict(response.headers),
+        body=response.get_data(),
+    )
 
 
 class AppWindow:
@@ -46,39 +75,21 @@ class AppWindow:
     def _receive(self, route: Route) -> None:
         """Answer a request now, or keep what it is answered with for later."""
         request = route.request
-        parts = urlsplit(request.url)
-        if not parts.path.startswith("/static"):
-            self.sent.append(f"{request.method} {parts.path}")
-        headers = {
-            name: value for name, value in request.headers.items()
-            if name.lower().startswith(("hx-", "shekel-"))
-        }
-        if "content-type" in request.headers:
-            headers["Content-Type"] = request.headers["content-type"]
-        response = self._client.open(
-            parts.path + (f"?{parts.query}" if parts.query else ""),
-            method=request.method, headers=headers,
-            data=request.post_data_buffer, follow_redirects=True,
-        )
-        if self.holding and parts.path.endswith(self.holding):
+        path = urlsplit(request.url).path
+        if not path.startswith("/static"):
+            self.sent.append(f"{request.method} {path}")
+        response = ask(self._client, request)
+        if self.holding and path.endswith(self.holding):
             self._held.append((route, response))
         else:
-            self._deliver(route, response)
-
-    @staticmethod
-    def _deliver(route: Route, response: TestResponse) -> None:
-        """Give the browser *response*; one it has stopped waiting for goes nowhere."""
-        route.fulfill(
-            status=response.status_code, headers=dict(response.headers),
-            body=response.get_data(),
-        )
+            answer(route, response)
 
     def deliver_the_held(self) -> int:
         """Deliver every held answer in the order they were asked for, and say how many."""
         self.holding = ()
         held, self._held = self._held, []
         for route, response in held:
-            self._deliver(route, response)
+            answer(route, response)
         self.settle()
         return len(held)
 

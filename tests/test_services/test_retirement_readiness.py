@@ -126,10 +126,12 @@ class TestDownsampleIndices:
     """The chart downsampler (<= 48 points, first and last always kept)."""
 
     def test_short_series_returns_all(self):
+        """A series of 3 keeps every point."""
         # 3 <= 48 -> every index kept, in order.
         assert _downsample_indices(3) == [0, 1, 2]
 
     def test_empty_series(self):
+        """An empty series keeps none."""
         assert _downsample_indices(0) == []
 
     def test_long_series_is_bounded_and_ends_inclusive(self):

@@ -24,6 +24,7 @@ from tests._ledger_reads import (
 from tests._test_helpers import (
     create_loan_account,
     derived_span,
+    LoanSpec,
     restate_account_opening,
     settle_instant_on,
 )
@@ -235,10 +236,11 @@ class TestCorrectionPeriodAttribution:
             _db.session.commit()
 
             create_loan_account(
-                seed_user, _db.session, name="Pre-schedule Loan",
-                principal=Decimal("200000.00"),
-                origination_date=self._PRE_SCHEDULE_DAY,
-                rate=Decimal("0.06"),
+                seed_user, _db.session,
+                LoanSpec(
+                    name="Pre-schedule Loan", principal=Decimal("200000.00"), rate=Decimal("0.06"),
+                    origination_date=self._PRE_SCHEDULE_DAY,
+                ),
             )
             _db.session.commit()
 

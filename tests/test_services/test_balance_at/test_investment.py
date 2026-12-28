@@ -44,7 +44,6 @@ class TestBalanceMapInvestment:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             current = current_pay_period(user_id)
             inv = make_investment_account(
@@ -84,7 +83,6 @@ class TestBalanceMapInvestment:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             inv = make_investment_account(seed_user, db.session, periods[2], Decimal("10000.00"))
@@ -154,7 +152,6 @@ class TestInvestmentGrowthSinceAnchor:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             current = current_pay_period(user_id)
@@ -237,7 +234,6 @@ class TestInvestmentGrowthSinceAnchor:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             current = current_pay_period(user_id)
             inv = make_investment_account(
@@ -263,7 +259,6 @@ class TestInvestmentGrowthSinceAnchor:
         """No current period -> None (the caller hides the chip)."""
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             inv = make_investment_account(
@@ -292,7 +287,6 @@ class TestBalanceMapProperty:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             prop = make_appreciating_account(
@@ -453,7 +447,6 @@ class TestInvestmentContributions:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             inv = make_investment_account(seed_user, db.session, periods[2], Decimal("10000.00"))
@@ -529,7 +522,6 @@ class TestInvestmentContributions:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             inv_match = make_investment_account(
@@ -546,7 +538,6 @@ class TestInvestmentContributions:
             _add_flat_deduction(db, profile, inv_match, Decimal("200.0000"))
             _add_flat_deduction(db, profile, inv_none, Decimal("200.0000"))
             db.session.commit()
-
 
             match_map = balance_at.balance_map(inv_match, bctx)
             none_map = balance_at.balance_map(inv_none, bctx)

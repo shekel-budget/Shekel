@@ -28,6 +28,7 @@ from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     create_settled_transfer,
+    LoanSpec,
     read_pass,
 )
 
@@ -40,10 +41,11 @@ _MAR_10 = date(2026, 3, 10)
 def _loan(seed_user, db):
     """The loan due the 22nd and its tax line, with nothing paid yet."""
     account = create_loan_account(
-        seed_user, db.session, name="Off-day Mortgage",
-        principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=_OPENED, payment_day=22,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Off-day Mortgage", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=_OPENED, payment_day=22, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     add_escrow_line(
         db.session, account.id, "Tax", Decimal("7200.00"), effective_date=_OPENED,

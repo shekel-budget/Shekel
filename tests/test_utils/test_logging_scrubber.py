@@ -317,7 +317,7 @@ class TestScrubExtras:
 
         scrubber.filter(record)
 
-        assert record.password == "[REDACTED]"
+        assert vars(record)["password"] == "[REDACTED]"
 
     def test_exact_name_totp_secret_field_replaced(self):
         """``totp_secret`` is in the exact-name set."""
@@ -326,7 +326,7 @@ class TestScrubExtras:
 
         scrubber.filter(record)
 
-        assert record.totp_secret == "[REDACTED]"
+        assert vars(record)["totp_secret"] == "[REDACTED]"
 
     def test_exact_name_token_field_replaced(self):
         """A ``token`` extra is replaced wholesale via the exact-name set."""
@@ -335,7 +335,7 @@ class TestScrubExtras:
 
         scrubber.filter(record)
 
-        assert record.token == "[REDACTED]"
+        assert vars(record)["token"] == "[REDACTED]"
 
     def test_extra_string_with_pattern_redacted(self):
         """A free-form string extra carrying a secret is pattern-scrubbed."""
@@ -347,12 +347,12 @@ class TestScrubExtras:
 
         scrubber.filter(record)
 
-        assert "hunter2" not in record.body
-        assert "[REDACTED]" in record.body
+        assert "hunter2" not in vars(record)["body"]
+        assert "[REDACTED]" in vars(record)["body"]
         # Surrounding fields preserved -- only the password value got
         # rewritten.
-        assert "action=login" in record.body
-        assert "csrf=xyz" in record.body
+        assert "action=login" in vars(record)["body"]
+        assert "csrf=xyz" in vars(record)["body"]
 
     def test_non_sensitive_extras_unchanged(self):
         """Routine extras (user_id, event, category) are preserved."""
@@ -366,9 +366,9 @@ class TestScrubExtras:
 
         scrubber.filter(record)
 
-        assert record.event == "login_success"
-        assert record.category == "auth"
-        assert record.user_id == 42
+        assert vars(record)["event"] == "login_success"
+        assert vars(record)["category"] == "auth"
+        assert vars(record)["user_id"] == 42
 
     def test_reserved_logrecord_attrs_skipped(self):
         """Standard ``LogRecord`` attributes are exempt from redaction.

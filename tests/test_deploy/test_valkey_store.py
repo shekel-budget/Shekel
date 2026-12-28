@@ -68,7 +68,8 @@ from app.config import DevContainerConfig, ProdConfig
 from app.extensions import db
 from app.rate_limits import limiter
 from tests._seed_owner_fixtures import SEED_USER_EMAIL
-from tests.test_deploy._compose import REPO_ROOT, hardening_args, service, volume
+from tests._repo_root import REPO_ROOT
+from tests.test_deploy._compose import hardening_args, service, volume
 
 pytestmark = pytest.mark.docker
 

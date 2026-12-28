@@ -25,6 +25,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     create_settled_cash_transaction,
+    LoanSpec,
 )
 
 
@@ -493,8 +494,10 @@ class TestTypeChangeBoundaryGuard:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Configured Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05000"),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Configured Loan", principal=Decimal("20000.00"), rate=Decimal("0.05000"),
+                ),
             )
             db.session.commit()
             loan_id, old_type_id = loan.id, loan.account_type_id

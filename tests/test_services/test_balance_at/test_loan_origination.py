@@ -9,13 +9,17 @@ from decimal import Decimal
 
 import pytest
 
-from app.services import balance_at, liability_sign
+from app.enums import AcctTypeEnum
+from app.services import balance_at, liability_sign, property_equity_chart
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
+    create_account_of_type,
+    create_loan_account,
     current_pay_period,
     last_covered_day,
+    LoanSpec,
 )
 
 
@@ -57,15 +61,13 @@ class TestLoanNotYetOriginated:
 
     def _upcoming_mortgage(self, seed_user, db_session):
         """Create the mortgage that has not closed yet."""
-        # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
-        from tests._test_helpers import create_loan_account
-
         return create_loan_account(
-            seed_user, db_session, name="Closing In April",
-            principal=self.OPENING, rate=Decimal("0.05000"),
-            term=360, origination_date=self.ORIGINATION, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Closing In April", principal=self.OPENING, rate=Decimal("0.05000"), term=360,
+                origination_date=self.ORIGINATION, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
     @pytest.mark.usefixtures("seed_periods")
@@ -160,17 +162,17 @@ class TestLoanNotYetOriginated:
         clamp holds for EVERY loan with no exception.
         """
         # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
         from app.services.balance_at import positions
-        from tests._test_helpers import create_loan_account
 
         with app.app_context():
             periods = seed_periods
             acct = create_loan_account(
-                seed_user, db.session, name="Closing Friday",
-                principal=self.OPENING, rate=Decimal("0.05000"),
-                term=360, origination_date=date(2026, 3, 25), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closing Friday", principal=self.OPENING, rate=Decimal("0.05000"),
+                    term=360, origination_date=date(2026, 3, 25), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             bctx = BalanceContext.build(seed_user["user"].id)
             current = next(
@@ -333,21 +335,21 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
 
     def _both_loans(self, seed_user, db_session):
         """An unclosed mortgage beside a real, never-paid auto loan."""
-        # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
-        from tests._test_helpers import create_loan_account
-
         auto = create_loan_account(
-            seed_user, db_session, name="Auto",
-            principal=self.AUTO, rate=Decimal("0.06000"),
-            term=60, origination_date=date(2026, 1, 5), payment_day=5,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            seed_user, db_session,
+            LoanSpec(
+                name="Auto", principal=self.AUTO, rate=Decimal("0.06000"), term=60,
+                origination_date=date(2026, 1, 5), payment_day=5,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ),
         )
         mortgage = create_loan_account(
-            seed_user, db_session, name="Closing In April",
-            principal=self.MORTGAGE, rate=Decimal("0.05000"),
-            term=360, origination_date=self.ORIGINATION, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Closing In April", principal=self.MORTGAGE, rate=Decimal("0.05000"),
+                term=360, origination_date=self.ORIGINATION, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         return auto, mortgage
 
@@ -435,11 +437,6 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
         Today's $0.00 debt is right.  The chart is a FORWARD projection, and it was
         omitting a real liability for its entire horizon.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
-        from app.services import balance_at, property_equity_chart
-        from tests._test_helpers import create_account_of_type
-
         with app.app_context():
             _auto, mortgage = self._both_loans(seed_user, db.session)
             # The mortgage is secured BY a Property, as production's is: the seam
@@ -514,15 +511,13 @@ class TestBrokenLoanFailsLoud:
         2024-09-01 default would have the payment clear the months before it
         (ruling R-R103).
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
-        from tests._test_helpers import create_loan_account
-
         return create_loan_account(
-            seed_user, db_session, name="Broken",
-            principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-            term=360, origination_date=origination_date, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Broken", principal=Decimal("240000.00"), rate=Decimal("0.06000"), term=360,
+                origination_date=origination_date, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
     @pytest.mark.usefixtures("seed_periods")
@@ -670,9 +665,6 @@ class TestBrokenLoanFailsLoud:
         credit_card:CC-5-5c, which under the one sign is a $150,000 CREDIT --
         the opposite of the debt the assertions below describe.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_account_of_type
-
         with app.app_context():
             acct = create_account_of_type(
                 seed_user, db.session, "Mortgage", "Terms Never Entered",

@@ -11,10 +11,11 @@ import re
 import pytest
 
 from tests.test_deploy._compose import service
+from tests.test_deploy._repository import DEPLOY_SCRIPT
 
 from ._helpers import (
-    _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS, _marker_program, _write_settings,
-    _write_tree,
+    Command, Machine, _HEALTHY, _NEW, _NO_MIGRATIONS, _OLD, _marker_program, _said,
+    _write_settings, _write_tree,
 )
 
 
@@ -54,20 +55,13 @@ class TestNothingOfTheCallersReachesARun:
         callers_bin = tmp_path / "callers-bin"
         for program in ("docker", "awk", "sed", "grep", "stat", "find", "readlink"):
             _marker_program(callers_bin, program, marker)
-        result = stack.run(
-            health="healthy",
-            environment={
-                "SHEKEL_IMAGE": _DECOY,
-                "SHEKEL_DIR": str(decoy_dir),
-                "SHEKEL_ENV_FILE": str(decoy_env),
-                "BASH_ENV": str(bash_env),
-                "PATH": f"{callers_bin}:/usr/bin",
-                "DOCKER_CONFIG": str(tmp_path / "docker-config"),
-                "DOCKER_HOST": "tcp://decoy.example:2375",
-                "BASH_FUNC_docker%%": f"() {{ printf 'function\\n' >>'{marker}'; }}",
-            },
-            **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY, command=Command(environment={
+            "SHEKEL_IMAGE": _DECOY, "SHEKEL_DIR": str(decoy_dir),
+            "SHEKEL_ENV_FILE": str(decoy_env), "BASH_ENV": str(bash_env),
+            "PATH": f"{callers_bin}:/usr/bin", "DOCKER_CONFIG": str(tmp_path / "docker-config"),
+            "DOCKER_HOST": "tcp://decoy.example:2375",
+            "BASH_FUNC_docker%%": f"() {{ printf 'function\\n' >>'{marker}'; }}",
+        }))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -98,7 +92,7 @@ class TestTheTreeIsWhatRuns:
         link = tmp_path / "usr-local-bin" / "shekel-deploy"
         link.parent.mkdir()
         link.symlink_to(stack.script)
-        result = stack.run(script=link, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=link), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -127,8 +121,8 @@ class TestTheTreeIsWhatRuns:
         script = _write_tree(tmp_path / "short-tree", leave_out=(missing,))
         if missing != pathlib.Path("deploy") / "shekel-deploy.conf":
             _write_settings(script, stack.settings())
-        result = stack.run(script=script, settings_file=False, health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=script),
+                           machine=Machine(settings_file=False), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert result.stdout == "", _said(result, calls)
@@ -141,7 +135,7 @@ class TestTheTreeIsWhatRuns:
     def test_a_tree_carrying_its_seven_files_deploys(self, stack, tmp_path):
         """The control: a tree of its own, laid out as production's is, with its settings."""
         script = _write_tree(tmp_path / "whole-tree")
-        result = stack.run(script=script, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=script), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -158,11 +152,11 @@ class TestTheScriptIsInTheRepository:
 
     def test_the_canonical_copy_is_present_and_executable(self):
         """`deploy/shekel-deploy.sh` is tracked here and runnable."""
-        assert _DEPLOY_SCRIPT.is_file(), (
+        assert DEPLOY_SCRIPT.is_file(), (
             "deploy/shekel-deploy.sh is missing -- the production deploy path "
             "is untracked again, which is finding F-14."
         )
-        assert _DEPLOY_SCRIPT.stat().st_mode & 0o111, (
+        assert DEPLOY_SCRIPT.stat().st_mode & 0o111, (
             "deploy/shekel-deploy.sh is not executable"
         )
 
@@ -179,7 +173,7 @@ class TestTheMigrateServiceIsTheComposeFiles:
         """``MIGRATE_CONTAINER`` and ``MIGRATE_ENTRYPOINT`` default to the service's own."""
         defaults = dict(re.findall(
             r'^(MIGRATE_CONTAINER|MIGRATE_ENTRYPOINT)="\$\{SHEKEL_\w+:-([^}]+)\}"$',
-            _DEPLOY_SCRIPT.read_text(encoding="utf-8"), re.MULTILINE,
+            DEPLOY_SCRIPT.read_text(encoding="utf-8"), re.MULTILINE,
         ))
         migrate = service("migrate")
         assert defaults == {

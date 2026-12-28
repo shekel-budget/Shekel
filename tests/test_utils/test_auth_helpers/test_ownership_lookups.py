@@ -100,7 +100,6 @@ class TestGetOwnedViaParent:
             login_user(seed_user["user"])
 
             # Create a pay period for the second user.
-            from app.services import pay_period_write
             periods2 = record_paydays_across_a_hole(
                 user_id=second_user["user"].id,
                 first_payday=date(2026, 3, 1),

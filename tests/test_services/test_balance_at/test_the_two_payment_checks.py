@@ -28,6 +28,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     insert_trueup_event,
+    LoanSpec,
     make_loan_payment_template,
 )
 
@@ -41,9 +42,11 @@ _CLEARED_ON = date(2026, 3, 15)
 def _loan(seed_user, db_session):
     """The loan every case reads: $1,000.00 at 5% over 24 months, from 2026-01-01, due the 1st."""
     return create_loan_account(
-        seed_user, db_session, name="Checked Loan",
-        principal=Decimal("1000.00"), rate=Decimal("0.05000"), term=24,
-        origination_date=date(2026, 1, 1), payment_day=1,
+        seed_user, db_session,
+        LoanSpec(
+            name="Checked Loan", principal=Decimal("1000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=date(2026, 1, 1), payment_day=1,
+        ),
     )
 
 

@@ -125,3 +125,7 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **Decimals from strings** in assertions -- `Decimal("12.34")` (gate:
   `shekel-decimal-from-float` runs on `tests/`).
 - Every test has a docstring; test behavior, not implementation.
+- **A change adds no pylint fault to `tests/`, and no disable** (gate:
+  `python -m tools.ci.tests_lint`, at an edit, a commit and in CI). It compares the tests with the
+  `dev` commit the branch holds, so a fault already there, moved, split or under a new name in its
+  file, is not yours; a new one is fixed at its root.

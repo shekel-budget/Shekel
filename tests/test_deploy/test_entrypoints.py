@@ -48,14 +48,20 @@ _STATE_PATH = "/home/shekel/app/state"
 
 #: The commands the stubs stand in for, and the one that records its environment.
 _STUBBED = ("pg_isready", "psql", "python", "record")
-#: Each stub records its name, its arguments and its environment, one JSON line per call, and
-#: exits 1 when ``STUB_FAIL`` names the last path component of one of its arguments.
+#: Each stub records its name, what it ran (``step``: the file ``psql`` was given, the script
+#: ``python -m`` was, else its own name), its arguments and its environment, one JSON line per
+#: call, and exits 1 when ``STUB_FAIL`` names that step.
 _STUB_SOURCE = """\
 import json, os, sys
 name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+step = name
+if name == "psql":
+    step = os.path.basename(args[args.index("-f") + 1])
+elif name == "python":
+    step = args[args.index("-m") + 1].rpartition(".")[2] + ".py"
 with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
-    log.write(json.dumps({"command": name, "args": args, "env": dict(os.environ)}) + "\\n")
-if os.environ.get("STUB_FAIL") in {os.path.basename(arg) for arg in args}:
+    log.write(json.dumps({"step": step, "args": args, "env": dict(os.environ)}) + "\\n")
+if os.environ.get("STUB_FAIL") == step:
     sys.exit(1)
 """
 
@@ -147,18 +153,8 @@ class _Image:
         return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
 
     def steps(self) -> list[str]:
-        """Each database command run, named by what it ran: ``pg_isready``, the file ``psql``
-        was given, the script ``python`` was; the ``record`` command as ``record``."""
-        named = []
-        for call in self.calls():
-            args = call["args"]
-            if call["command"] == "psql":
-                named.append(Path(args[args.index("-f") + 1]).name)
-            elif call["command"] == "python":
-                named.append(Path(args[0]).name)
-            else:
-                named.append(call["command"])
-        return named
+        """Each database command run, named by what it ran (:data:`_STUB_SOURCE`)."""
+        return [call["step"] for call in self.calls()]
 
     def sentinel(self) -> Path:
         """Where the copy's deploy writes the seed sentinel."""
@@ -440,8 +436,8 @@ class TestWebEntrypointSource:
         )
 
     @pytest.mark.parametrize("name", [
-        r"psql", r"init_db\.sql", r"init_db_role\.sql", r"init_database\.py",
-        r"seed_user\.py", r"SEED_USER_\w*",
+        r"psql", r"init_db\.sql", r"init_db_role\.sql", r"init_database",
+        r"seed_user", r"SEED_USER_\w*",
     ])
     def test_does_no_deploy_work(self, name: str) -> None:
         """The deploy's steps, and the seed's credentials, are the migrate service's alone:

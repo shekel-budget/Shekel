@@ -15,7 +15,7 @@ from tools.ci.arcs import REPO
 from tools.ci.environment import NotSet
 from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, ALERT, CLOUDFLARE, DOOR, HOST, Answer,
                                 DoorError, posted)
-from tools.ci.wire import Reply, Wire
+from tools.ci.wire import Reply, wired
 from tools.update.teller import TITLE_CAP, Untaken, block, capped, told
 
 #: An alert's inputs, as the weekly update's alert tells one.
@@ -102,12 +102,13 @@ def test_the_door_s_own_client_sends_it(monkeypatch):
     monkeypatch.setenv(ACCESS_ID, "the-client-id.access")
     monkeypatch.setenv(ACCESS_SECRET, "the-client-secret")
     monkeypatch.setenv(ALERT.key, "the-alerts-key")
-    wire = Wire(Reply(200, json.dumps({"answer": {"text": "filed plan#9"}}),
-                      "application/json"))
+    opened = []
+    wire = wired(opened, Reply(200, json.dumps({"answer": {"text": "filed plan#9"}}),
+                               "application/json"))
     assert told("image-build", INPUTS,
                 lambda route, body: posted(route, body, wire, [].append)) == "filed plan#9"
-    assert len(wire.opened) == 1
-    request = wire.opened[0]
+    assert len(opened) == 1
+    request = opened[0]
     assert (request.host, request.line) == (HOST, "POST /ci/alert HTTP/1.1")
     assert request.headers["Authorization"] == "Bearer the-alerts-key"
     assert json.loads(request.body) == {"teller": "image-build", "inputs": INPUTS}

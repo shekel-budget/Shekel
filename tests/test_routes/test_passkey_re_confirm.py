@@ -646,7 +646,7 @@ class TestTheTries:
     """One of this door's tries is spent first, five per counter, its own (ruling#3071)."""
 
     @pytest.fixture(name="rate_app")
-    def _rate_app(self, app, monkeypatch):
+    def _rate_app(self, app):
         """A fresh app with the limiter on from the start, as in production.
 
         Yields:
@@ -655,7 +655,7 @@ class TestTheTries:
         # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
         # built first: the last app built decides whether the one limiter is on.
         # pylint: disable=unused-argument
-        with limited_app(monkeypatch) as limited:
+        with limited_app() as limited:
             yield limited
 
     def test_a_stolen_session_that_spends_the_accounts_tries_cannot_refuse_the_owner(

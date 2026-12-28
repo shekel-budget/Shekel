@@ -137,7 +137,7 @@ def _named(record) -> str:
     )
 
 
-def refuse_unruled_records(bind) -> None:
+def refuse_unruled_records(bind: sa.Connection) -> None:
     """Refuse the upgrade while a stored payment record is one nobody ruled on.
 
     Asked before any write, so a refusal keeps nothing.  Module-level so a test
@@ -164,7 +164,7 @@ def refuse_unruled_records(bind) -> None:
         )
 
 
-def delete_leftovers(bind) -> list:
+def delete_leftovers(bind: sa.Connection) -> list:
     """Delete every payment record with no day, and clear its transfer's figure.
 
     Args:

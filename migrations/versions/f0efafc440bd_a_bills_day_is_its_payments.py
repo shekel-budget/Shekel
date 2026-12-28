@@ -43,6 +43,8 @@ carries it is a restore of the dump its deploy took, never the older image on th
 
 Review: Josh, 2026-12-26 -- APPROVED: ruling#7218, his approval of deleting the three columns.
 """
+from collections.abc import Callable
+
 from alembic import op
 import sqlalchemy as sa
 
@@ -143,7 +145,7 @@ WHERE closed_on IS NOT NULL
 """
 
 
-def _refuse(bind, sql: str, say, remedy: str) -> None:
+def _refuse(bind: sa.Connection, sql: str, say: Callable[[sa.Row], str], remedy: str) -> None:
     """Refuse, naming each row *sql* finds.
 
     Args:
@@ -164,7 +166,7 @@ def _refuse(bind, sql: str, say, remedy: str) -> None:
         )
 
 
-def refuse_what_would_be_lost(bind) -> None:
+def refuse_what_would_be_lost(bind: sa.Connection) -> None:
     """Refuse the upgrade while a row says a day nothing else will.
 
     A carry on a row that is not settled is among them: the CHECK this revision drops gives

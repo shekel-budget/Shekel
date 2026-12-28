@@ -137,7 +137,7 @@ def _source(name: str) -> str:
     return f"(SELECT id FROM ref.movement_figure_sources WHERE name = '{name}')"
 
 
-def classify_figure_sources(bind) -> None:
+def classify_figure_sources(bind: sa.Connection) -> None:
     """Run the two backfill arms against *bind*.
 
     **Module-level so a test can DRIVE it**, the chain's own pattern

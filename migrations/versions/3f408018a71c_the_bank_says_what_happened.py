@@ -296,7 +296,8 @@ def upgrade():
         # matcher), poisons ``SUM()`` over the account, and raises inside the
         # money display macro -- so the page 500s on every later load.
         sa.CheckConstraint(
-            "amount <> 0 AND amount < 'NaN'::numeric AND (running_balance IS NULL OR running_balance < 'NaN'::numeric)",
+            "amount <> 0 AND amount < 'NaN'::numeric AND "
+            "(running_balance IS NULL OR running_balance < 'NaN'::numeric)",
             name='ck_bank_statement_lines_amount_real_nonzero',
         ),
         # A line's account IS its import's, guaranteed rather than maintained

@@ -119,7 +119,7 @@ _DELETE_ANCHOR_EQUITY_ACCOUNTS_SQL = (
 )
 
 
-def _require_account_correction_source_ids(connection):
+def _require_account_correction_source_ids(connection: sa.Connection):
     """Resolve the ``account_opening`` / ``account_trueup`` source ids, failing loud if absent.
 
     The source names are seeded by the Commit-C2 migration (``a4c8e2f6b1d3``, a
@@ -155,7 +155,7 @@ def _require_account_correction_source_ids(connection):
     return source_ids
 
 
-def _require_anchor_equity_kind_id(connection):
+def _require_anchor_equity_kind_id(connection: sa.Connection):
     """Resolve the ``anchor_equity`` ledger-account kind id, failing loud if absent.
 
     Seeded by the Commit-C2 migration (``a4c8e2f6b1d3``); a missing row is a
@@ -185,7 +185,7 @@ def _require_anchor_equity_kind_id(connection):
     return kind_id
 
 
-def _remove_account_anchor_postings(connection):
+def _remove_account_anchor_postings(connection: sa.Connection):
     """Remove every account opening / true-up entry and per-account anchor-equity account.
 
     The downgrade's reversible removal, factored out so it runs with either an

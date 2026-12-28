@@ -1,4 +1,4 @@
-"""A rule carries its unit's day-of-month flag; the database holds the ceiling and nominal day to it
+"""A rule carries its unit's day-of-month flag, which its ceiling and nominal day are held to
 
 step#2302, ruling#2748.  A per-month ceiling means something
 only on a paycheck or weekly cadence, and a nominal day only on a monthly or

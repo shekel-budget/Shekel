@@ -93,7 +93,7 @@ _OWNERSHIP_PAIRS = """
 """
 
 
-def _refuse_shared_rules(bind):
+def _refuse_shared_rules(bind: sa.Connection):
     """Refuse to proceed when any rule is named by more than one definition.
 
     The backfill below is an ``UPDATE ... FROM``, which picks an ARBITRARY row
@@ -133,7 +133,7 @@ def _refuse_shared_rules(bind):
     )
 
 
-def _refuse_wholesale_orphaning(bind):
+def _refuse_wholesale_orphaning(bind: sa.Connection):
     """Refuse to delete the orphans when they outnumber the owned rules.
 
     **The DELETE below is unbounded and this migration runs UNATTENDED** --
@@ -187,7 +187,7 @@ def _refuse_wholesale_orphaning(bind):
     )
 
 
-def _refuse_owner_user_mismatch(bind):
+def _refuse_owner_user_mismatch(bind: sa.Connection):
     """Refuse to drop ``user_id`` while any rule's differs from its owner's.
 
     The column is dropped because the value is derivable from the owner, and

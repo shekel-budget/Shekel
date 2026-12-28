@@ -69,7 +69,7 @@ task#7277.
     diff before.json after.json
 
 It serves no request, so it builds the deploy's configuration
-(:class:`app.config.DeployConfig`), which writes nothing at boot and asks for
+(:data:`app.config.DEPLOY`), which writes nothing at boot and asks for
 ``DATABASE_URL`` alone.  A tree from before a0ddd870d (2026-11-10) has no such
 configuration, so neither side can be one.
 

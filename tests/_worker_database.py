@@ -152,7 +152,7 @@ def _bootstrap_worker_database():
         The bootstrap fails fast with an actionable
         ``RuntimeError`` if ``shekel_test_template`` does not
         exist.  The fix is documented in the error message:
-        ``python scripts/build_test_template.py``, on a cluster
+        ``python -m scripts.build_test_template``, on a cluster
         that already holds the ``shekel_app`` role.
 
     Clone verification:
@@ -164,9 +164,8 @@ def _bootstrap_worker_database():
 
     Side effects:
         Sets ``os.environ["TEST_DATABASE_URL"]`` to the per-
-        session DSN.  ``app.config.TestConfig`` reads this at
-        class-body evaluation time during the next ``from app
-        import ...``; the env var write must precede that import.
+        session DSN, which the suite's configuration reads when a
+        fixture builds the app.
         The database it clones serves no test: ``setup_database``
         (:mod:`tests._app_fixtures`) drops it once the ref cache has
         read it, so the first test's clone finds the name free.
@@ -287,7 +286,7 @@ def _bootstrap_worker_database():
                     "verified before pytest starts -- so something else "
                     "supplied this cluster.  On a cluster you control, "
                     f"{_HOLD_THE_APP_ROLE_FIRST}: "
-                    "python scripts/build_test_template.py"
+                    "python -m scripts.build_test_template"
                 )
 
             # STRATEGY WAL_LOG, not FILE_COPY -- see the measurement
@@ -325,16 +324,15 @@ def _bootstrap_worker_database():
                     "verified before pytest starts, so reaching this means "
                     "the image is stale in a way its own verification missed "
                     "-- rebuild it with "
-                    "'python scripts/build_test_db_image.py --force'.  On a "
+                    "'python -m scripts.build_test_db_image --force'.  On a "
                     f"cluster you supplied, {_HOLD_THE_APP_ROLE_FIRST}: "
-                    "python scripts/build_test_template.py"
+                    "python -m scripts.build_test_template"
                 )
     finally:
         verify_conn.close()
 
-    # Point the app's TestConfig at the per-session DB.  Must
-    # precede the first ``from app import ...``, which
-    # ``tests/conftest.py`` makes only after importing this module.
+    # Point the suite's configuration at the per-session DB, before any
+    # fixture builds the app.
     os.environ["TEST_DATABASE_URL"] = per_session_url
 
     return (db_name, admin_url)

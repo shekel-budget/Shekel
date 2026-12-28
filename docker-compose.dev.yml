@@ -33,7 +33,7 @@
 #      with the OWNER_ROLE_PASSWORD below, the login the migrate
 #      service runs the deploy as, so a host migration makes the
 #      owner's tables (ruling#3608); the limiter
-#      runs on DevConfig's in-memory store, always, since the valkey
+#      runs on development's in-memory store, always, since the valkey
 #      service listens only on a socket in a volume host flask run
 #      cannot reach (ruling#2619).  The containerized app runs
 #      its own configuration, development-container, which needs the
@@ -201,7 +201,7 @@ services:
     environment:
       FLASK_APP: run.py
       # The containerized dev app's own configuration (ruling#2651):
-      # DevConfig on the valkey store above, refusing to boot without its
+      # development on the valkey store above, refusing to boot without its
       # password as production does.  Host ``flask run`` keeps
       # ``development``, in memory.
       FLASK_ENV: development-container
@@ -218,7 +218,7 @@ services:
       # (scripts/_entrypoint_lib.sh).
       APP_ROLE_PASSWORD: *app-role-password
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:-}
-      # Idle-session ceiling for the containerized dev app.  BaseConfig
+      # Idle-session ceiling for the containerized dev app.  The app
       # defaults IDLE_TIMEOUT_MINUTES to 720 (12h, app/config.py); dev
       # raises it to 10080 (7 days) so an authenticated browser -- in
       # particular a reused Playwright storage-state session (see

@@ -242,8 +242,10 @@ def upgrade():
                type_=sa.JSON(),
                existing_nullable=True,
                schema='auth')
-    op.drop_index('idx_anchor_history_account', table_name='account_anchor_history', schema='budget')
-    op.create_index('idx_anchor_history_account', 'account_anchor_history', ['account_id', 'created_at'], unique=False, schema='budget')
+    op.drop_index('idx_anchor_history_account', table_name='account_anchor_history',
+                  schema='budget')
+    op.create_index('idx_anchor_history_account', 'account_anchor_history',
+                    ['account_id', 'created_at'], unique=False, schema='budget')
     _rename_unique('accounts_user_id_name_key', 'uq_accounts_user_name',
                    'accounts', ['user_id', 'name'], 'budget')
     _rename_unique('categories_user_id_group_name_item_name_key', 'uq_categories_user_group_item',
@@ -300,11 +302,15 @@ def upgrade():
                nullable=False,
                existing_server_default=sa.text('26'),
                schema='salary')
-    _rename_unique('salary_profiles_user_id_scenario_id_name_key', 'uq_salary_profiles_user_scenario_name',
-                   'salary_profiles', ['user_id', 'scenario_id', 'name'], 'salary')
+    _rename_unique('salary_profiles_user_id_scenario_id_name_key',
+                   'uq_salary_profiles_user_scenario_name', 'salary_profiles',
+                   ['user_id', 'scenario_id', 'name'], 'salary')
     if _constraint_exists('salary_profiles_template_id_fkey', 'salary'):
-        op.drop_constraint('salary_profiles_template_id_fkey', 'salary_profiles', schema='salary', type_='foreignkey')
-        op.create_foreign_key(None, 'salary_profiles', 'transaction_templates', ['template_id'], ['id'], source_schema='salary', referent_schema='budget', ondelete='SET NULL')
+        op.drop_constraint('salary_profiles_template_id_fkey', 'salary_profiles', schema='salary',
+                           type_='foreignkey')
+        op.create_foreign_key(None, 'salary_profiles', 'transaction_templates', ['template_id'],
+                              ['id'], source_schema='salary', referent_schema='budget',
+                              ondelete='SET NULL')
     op.alter_column('salary_raises', 'notes',
                existing_type=sa.VARCHAR(length=200),
                type_=sa.Text(),
@@ -313,8 +319,9 @@ def upgrade():
     op.drop_index('idx_salary_raises_profile', table_name='salary_raises', schema='salary')
     _rename_unique('state_tax_configs_user_id_state_code_key', 'uq_state_tax_configs_user_state',
                    'state_tax_configs', ['user_id', 'state_code'], 'salary')
-    _rename_unique('tax_bracket_sets_user_id_tax_year_filing_status_id_key', 'uq_tax_bracket_sets_user_year_status',
-                   'tax_bracket_sets', ['user_id', 'tax_year', 'filing_status_id'], 'salary')
+    _rename_unique('tax_bracket_sets_user_id_tax_year_filing_status_id_key',
+                   'uq_tax_bracket_sets_user_year_status', 'tax_bracket_sets',
+                   ['user_id', 'tax_year', 'filing_status_id'], 'salary')
     op.alter_column('tax_brackets', 'sort_order',
                existing_type=sa.INTEGER(),
                nullable=True,
@@ -325,8 +332,10 @@ def upgrade():
 def downgrade():
     """Revert migration."""
     # ── Revert ALTER operations (non-salary) ───────────────────────
-    op.drop_index('idx_anchor_history_account', table_name='account_anchor_history', schema='budget')
-    op.create_index('idx_anchor_history_account', 'account_anchor_history', ['account_id', sa.text('created_at DESC')], unique=False, schema='budget')
+    op.drop_index('idx_anchor_history_account', table_name='account_anchor_history',
+                  schema='budget')
+    op.create_index('idx_anchor_history_account', 'account_anchor_history',
+                    ['account_id', sa.text('created_at DESC')], unique=False, schema='budget')
     _rename_unique('uq_accounts_user_name', 'accounts_user_id_name_key',
                    'accounts', ['user_id', 'name'], 'budget')
     _rename_unique('uq_categories_user_group_item', 'categories_user_id_group_name_item_name_key',

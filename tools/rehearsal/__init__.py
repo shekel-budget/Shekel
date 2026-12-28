@@ -12,10 +12,9 @@ It has two halves, each with its own import rule, both held by :mod:`.test_impor
   judge would make the judge run a third.  What it needs from ``scripts`` (the private
   cluster, the test-db image) it runs as a subprocess.
 * **The side probe** is ``side/``, a script run BY PATH under each side's own venv, with
-  that side's worktree as its directory.  It imports the standard library, ``flask``,
-  ``time_machine`` and ``app``'s public surface (``create_app`` and the ``db`` extension),
-  and never ``tools``: the side's tree holds a ``tools/`` of its own, which would shadow
-  the kit's.  It runs on both base and cut, so it reads only that stable surface.  What reads
-  more of a version's ``app`` is a script of that version's own tree, which ``side/script.py``
-  runs by path.
+  that side's worktree as its directory.  It imports the standard library, ``sqlalchemy`` and
+  ``time_machine``, and never ``tools``: the side's tree holds a ``tools/`` of its own, which
+  would shadow the kit's.  Nor does it import ``app``: it runs on both base and cut, and what
+  it needs of either is a file of that version's own tree, run by path (its deploy step, its
+  ``run.py``, a script of its own by ``side/script.py``).
 """

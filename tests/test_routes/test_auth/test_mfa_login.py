@@ -456,7 +456,7 @@ class TestMfaVerifySecurity:
         full failure mode.
         """
         with app.app_context():
-            # Create a fresh app with rate limiting enabled (TestConfig disables it).
+            # Create a fresh app with rate limiting enabled (the suite's has it off).
             rate_app = create_app("testing")
             rate_app.config["RATELIMIT_ENABLED"] = True
 

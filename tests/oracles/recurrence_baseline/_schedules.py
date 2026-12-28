@@ -20,7 +20,7 @@ SCHEDULE_START: date = date(2024, 1, 1)
 
 
 #: Days between paydays.  14 is the app's own default
-#: (``BaseConfig.DEFAULT_PAY_CADENCE_DAYS``); the matcher's behaviour at longer
+#: (``app.config.DEFAULT_PAY_CADENCE_DAYS``); the matcher's behaviour at longer
 #: cadences is defect D3 in the plan and is captured by its own shapes, the
 #: ``long_cadence`` ones ``_shape_set.py`` builds.
 SCHEDULE_CADENCE_DAYS: int = 14

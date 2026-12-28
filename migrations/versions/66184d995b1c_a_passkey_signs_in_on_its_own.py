@@ -90,7 +90,7 @@ _KINDS_BEFORE = (
 _PASSKEY_KINDS = ('passkey_added', 'passkey_removed')
 
 
-def _kind_check_sql(kinds):
+def _kind_check_sql(kinds: tuple[str, ...]):
     """Render the CHECK clause admitting NULL or one of *kinds*.
 
     Args:
@@ -106,7 +106,7 @@ def _kind_check_sql(kinds):
     )
 
 
-def _rebuild_kind_check(kinds):
+def _rebuild_kind_check(kinds: tuple[str, ...]):
     """Drop the banner-kind CHECK and create it again admitting *kinds*.
 
     Args:

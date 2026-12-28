@@ -455,7 +455,7 @@ class TestTheDeletePost:
         assert "/statements/delete" in body
         assert "This removes 2 bank line(s)" in body
         # **The CSRF token is asserted INSIDE THE DELETE FORM**, not merely
-        # somewhere on the page.  TestConfig sets `WTF_CSRF_ENABLED = False`, so
+        # somewhere on the page.  The suite sets `WTF_CSRF_ENABLED` False, so
         # a form that lost its token passes every functional test here while
         # 400ing in production -- which is why the project asserts the markup
         # (`test_loan/`, `test_security_event_banner.py`).  A first version of

@@ -121,6 +121,8 @@ reversible with no data loss: no existing column was read destructively or
 written, so the evidence the backfill mines is still there and a re-upgrade
 rebuilds the table from it.
 """
+from typing import NamedTuple
+
 from alembic import op
 import sqlalchemy as sa
 
@@ -152,8 +154,42 @@ _XFER_ELIGIBLE = (
 )
 
 
-def _runs_sql(*, row_table: str, fk_column: str, amount_column: str,
-              template_table: str, eligible: str) -> str:
+class _Arm(NamedTuple):
+    """The tables and columns one template kind's prices are read from.
+
+    Attributes:
+        fk_column: The version table's owning FK column for this arm.
+        row_table: The generated-row table.
+        row_fk: That table's template foreign key.
+        amount_column: That table's amount column.
+        template_table: The template table.
+        eligible: The eligibility predicate, over the template aliased ``t``.
+    """
+
+    fk_column: str
+    row_table: str
+    row_fk: str
+    amount_column: str
+    template_table: str
+    eligible: str
+
+
+# The two template kinds, in the order the backfill takes them.
+_ARMS = (
+    _Arm(
+        fk_column="transaction_template_id", row_table="budget.transactions",
+        row_fk="template_id", amount_column="estimated_amount",
+        template_table="budget.transaction_templates", eligible=_TXN_ELIGIBLE,
+    ),
+    _Arm(
+        fk_column="transfer_template_id", row_table="budget.transfers",
+        row_fk="transfer_template_id", amount_column="amount",
+        template_table="budget.transfer_templates", eligible=_XFER_ELIGIBLE,
+    ),
+)
+
+
+def _runs_sql(arm: _Arm) -> str:
     """Build the run-length-encoding SELECT for one template kind.
 
     Emits ``(template_id, effective_date, amount)`` -- one row per RUN of equal
@@ -178,12 +214,7 @@ def _runs_sql(*, row_table: str, fk_column: str, amount_column: str,
     boundary out of the ordering rather than out of a price change.
 
     Args:
-        row_table: The generated-row table (``budget.transactions`` /
-            ``budget.transfers``).
-        fk_column: That table's template foreign key.
-        amount_column: That table's amount column.
-        template_table: The template table to join for eligibility.
-        eligible: The eligibility predicate, over the template aliased ``t``.
+        arm: The template kind to read.
 
     Returns:
         The SELECT statement text.
@@ -191,52 +222,50 @@ def _runs_sql(*, row_table: str, fk_column: str, amount_column: str,
     return (
         "SELECT tid, amt AS amount, min(due_date) AS effective_date "
         "FROM ("
-        f"  SELECT r.{fk_column} AS tid, r.{amount_column} AS amt, r.due_date, "
-        f"    row_number() OVER (PARTITION BY r.{fk_column} "
+        f"  SELECT r.{arm.row_fk} AS tid, r.{arm.amount_column} AS amt, r.due_date, "
+        f"    row_number() OVER (PARTITION BY r.{arm.row_fk} "
         "       ORDER BY r.due_date, r.id) "
-        f"    - row_number() OVER (PARTITION BY r.{fk_column}, r.{amount_column} "
+        f"    - row_number() OVER (PARTITION BY r.{arm.row_fk}, r.{arm.amount_column} "
         "       ORDER BY r.due_date, r.id) AS island "
-        f"  FROM {row_table} r "
-        f"  JOIN {template_table} t ON t.id = r.{fk_column} "
+        f"  FROM {arm.row_table} r "
+        f"  JOIN {arm.template_table} t ON t.id = r.{arm.row_fk} "
         "  JOIN budget.scenarios s "
         "    ON s.id = r.scenario_id AND s.is_baseline "
         "  WHERE NOT r.is_override AND NOT r.is_deleted "
         "    AND r.due_date IS NOT NULL "
-        f"    AND {eligible}"
+        f"    AND {arm.eligible}"
         ") runs "
         "GROUP BY tid, amt, island"
     )
 
 
-def _insert_runs_sql(*, fk_column: str, runs: str) -> str:
-    """Wrap a run SELECT into the idempotent INSERT for its arm.
+def _insert_runs_sql(arm: _Arm) -> str:
+    """Wrap :func:`_runs_sql`'s SELECT into the idempotent INSERT for its arm.
 
     ``NOT EXISTS`` on ``(fk, effective_date)`` makes a re-run insert nothing new
     and is also what the partial unique index would enforce, so the guard and the
     constraint state the same rule.
 
     Args:
-        fk_column: The version table's owning FK column for this arm.
-        runs: The run SELECT from :func:`_runs_sql`.
+        arm: The template kind to read.
 
     Returns:
         The INSERT statement text.
     """
     return (
         "INSERT INTO budget.template_amount_versions "
-        f"  ({fk_column}, effective_date, amount, created_at, updated_at) "
+        f"  ({arm.fk_column}, effective_date, amount, created_at, updated_at) "
         "SELECT runs.tid, runs.effective_date, runs.amount, now(), now() "
-        f"FROM ({runs}) runs "
+        f"FROM ({_runs_sql(arm)}) runs "
         "WHERE NOT EXISTS ("
         "  SELECT 1 FROM budget.template_amount_versions v "
-        f"  WHERE v.{fk_column} = runs.tid "
+        f"  WHERE v.{arm.fk_column} = runs.tid "
         "    AND v.effective_date = runs.effective_date"
         ")"
     )
 
 
-def _seed_scalar_sql(*, fk_column: str, template_table: str,
-                     eligible: str) -> str:
+def _seed_scalar_sql(arm: _Arm) -> str:
     """Build the INSERT that gives a template with NO minable row its one version.
 
     Its ``default_amount`` at its ``created_at`` date -- the day the price was
@@ -246,29 +275,26 @@ def _seed_scalar_sql(*, fk_column: str, template_table: str,
     template WITH runs is served by :func:`_insert_runs_sql`).
 
     Args:
-        fk_column: The version table's owning FK column for this arm.
-        template_table: The template table to read.
-        eligible: The eligibility predicate, over the template aliased ``t``.
+        arm: The template kind to read.
 
     Returns:
         The INSERT statement text.
     """
     return (
         "INSERT INTO budget.template_amount_versions "
-        f"  ({fk_column}, effective_date, amount, created_at, updated_at) "
+        f"  ({arm.fk_column}, effective_date, amount, created_at, updated_at) "
         "SELECT t.id, (t.created_at AT TIME ZONE 'America/New_York')::date, "
         "       t.default_amount, now(), now() "
-        f"FROM {template_table} t "
-        f"WHERE {eligible} "
+        f"FROM {arm.template_table} t "
+        f"WHERE {arm.eligible} "
         "  AND NOT EXISTS ("
         "    SELECT 1 FROM budget.template_amount_versions v "
-        f"    WHERE v.{fk_column} = t.id"
+        f"    WHERE v.{arm.fk_column} = t.id"
         "  )"
     )
 
 
-def _contradiction_sql(*, row_table: str, row_fk: str, amount_column: str,
-                       template_table: str, eligible: str) -> str:
+def _contradiction_sql(arm: _Arm) -> str:
     """Build the SELECT naming a date whose minable rows disagree on the amount.
 
     Two minable rows on ONE date carrying DIFFERENT amounts is contradictory
@@ -287,30 +313,26 @@ def _contradiction_sql(*, row_table: str, row_fk: str, amount_column: str,
     input and the failure was an ``IntegrityError`` mid-upgrade.
 
     Args:
-        row_table: The generated-row table.
-        row_fk: That table's template foreign key.
-        amount_column: That table's amount column.
-        template_table: The template table to join for eligibility.
-        eligible: The eligibility predicate, over the template aliased ``t``.
+        arm: The template kind to read.
 
     Returns:
         The SELECT statement text.
     """
     return (
-        f"SELECT r.{row_fk} AS tid, t.name, r.due_date, "
-        f"       count(DISTINCT r.{amount_column}) AS distinct_amounts "
-        f"FROM {row_table} r "
-        f"JOIN {template_table} t ON t.id = r.{row_fk} "
+        f"SELECT r.{arm.row_fk} AS tid, t.name, r.due_date, "
+        f"       count(DISTINCT r.{arm.amount_column}) AS distinct_amounts "
+        f"FROM {arm.row_table} r "
+        f"JOIN {arm.template_table} t ON t.id = r.{arm.row_fk} "
         "JOIN budget.scenarios s ON s.id = r.scenario_id AND s.is_baseline "
         "WHERE NOT r.is_override AND NOT r.is_deleted "
         "  AND r.due_date IS NOT NULL "
-        f"  AND {eligible} "
-        f"GROUP BY r.{row_fk}, t.name, r.due_date "
-        f"HAVING count(DISTINCT r.{amount_column}) > 1"
+        f"  AND {arm.eligible} "
+        f"GROUP BY r.{arm.row_fk}, t.name, r.due_date "
+        f"HAVING count(DISTINCT r.{arm.amount_column}) > 1"
     )
 
 
-def _assert_no_contradictory_evidence(bind, **arm) -> None:
+def _assert_no_contradictory_evidence(bind: sa.Connection, arm: _Arm) -> None:
     """Abort when one date's minable rows record two different amounts.
 
     See :func:`_contradiction_sql` for why this cannot be derived away.  Zero
@@ -318,17 +340,16 @@ def _assert_no_contradictory_evidence(bind, **arm) -> None:
 
     Args:
         bind: A SQLAlchemy connection/bind exposing ``execute``.
-        **arm: The per-kind column names passed through to
-            :func:`_contradiction_sql`.
+        arm: The template kind to read.
 
     Raises:
         RuntimeError: When any (template, date) carries more than one amount.
     """
-    rows = bind.execute(sa.text(_contradiction_sql(**arm))).fetchall()
+    rows = bind.execute(sa.text(_contradiction_sql(arm))).fetchall()
     if not rows:
         return
     detail = "; ".join(
-        f"{arm['template_table']} {row.tid} ({row.name!r}) on {row.due_date}: "
+        f"{arm.template_table} {row.tid} ({row.name!r}) on {row.due_date}: "
         f"{row.distinct_amounts} different amounts"
         for row in rows
     )
@@ -342,8 +363,7 @@ def _assert_no_contradictory_evidence(bind, **arm) -> None:
     )
 
 
-def _tail_disagreement_sql(*, fk_column: str, template_table: str,
-                           row_table: str, row_fk: str, eligible: str) -> str:
+def _tail_disagreement_sql(arm: _Arm) -> str:
     """Build the SELECT naming templates whose newest version misses the scalar.
 
     ``default_amount`` is authoritative today, so a series whose newest version
@@ -361,11 +381,7 @@ def _tail_disagreement_sql(*, fk_column: str, template_table: str,
     resolved to a price it does not carry.
 
     Args:
-        fk_column: The version table's owning FK column for this arm.
-        template_table: The template table to read.
-        row_table: The generated-row table.
-        row_fk: That table's template foreign key.
-        eligible: The eligibility predicate, over the template aliased ``t``.
+        arm: The template kind to read.
 
     Returns:
         The SELECT statement text.
@@ -376,27 +392,26 @@ def _tail_disagreement_sql(*, fk_column: str, template_table: str,
         "         AS stated_on, "
         "       newest.effective_date, newest.amount, "
         "       COALESCE(evidence.last_due, newest.effective_date) AS last_due "
-        f"FROM {template_table} t "
+        f"FROM {arm.template_table} t "
         "JOIN LATERAL ("
         "  SELECT v.effective_date, v.amount "
         "  FROM budget.template_amount_versions v "
-        f"  WHERE v.{fk_column} = t.id "
+        f"  WHERE v.{arm.fk_column} = t.id "
         "  ORDER BY v.effective_date DESC LIMIT 1"
         ") newest ON true "
         "LEFT JOIN LATERAL ("
         "  SELECT max(r.due_date) AS last_due "
-        f"  FROM {row_table} r "
+        f"  FROM {arm.row_table} r "
         "  JOIN budget.scenarios s ON s.id = r.scenario_id AND s.is_baseline "
-        f"  WHERE r.{row_fk} = t.id "
+        f"  WHERE r.{arm.row_fk} = t.id "
         "    AND NOT r.is_override AND NOT r.is_deleted "
         "    AND r.due_date IS NOT NULL"
         ") evidence ON true "
-        f"WHERE {eligible} AND newest.amount <> t.default_amount"
+        f"WHERE {arm.eligible} AND newest.amount <> t.default_amount"
     )
 
 
-def _apply_scalar_tail(bind, *, fk_column: str, template_table: str,
-                       row_table: str, row_fk: str, eligible: str) -> None:
+def _apply_scalar_tail(bind: sa.Connection, arm: _Arm) -> None:
     """End every series at its template's authoritative ``default_amount``.
 
     For each template whose newest version disagrees with the scalar, append one
@@ -409,26 +424,17 @@ def _apply_scalar_tail(bind, *, fk_column: str, template_table: str,
 
     Args:
         bind: A SQLAlchemy connection/bind exposing ``execute``.
-        fk_column: The version table's owning FK column for this arm.
-        template_table: The template table to read.
-        row_table: The generated-row table.
-        row_fk: That table's template foreign key.
-        eligible: The eligibility predicate, over the template aliased ``t``.
+        arm: The template kind to finish.
 
     Raises:
         RuntimeError: When a template's ``updated_at`` date does not fall after
             the last minable row its series was derived from.
     """
-    rows = bind.execute(sa.text(
-        _tail_disagreement_sql(
-            fk_column=fk_column, template_table=template_table,
-            row_table=row_table, row_fk=row_fk, eligible=eligible,
-        ),
-    )).fetchall()
+    rows = bind.execute(sa.text(_tail_disagreement_sql(arm))).fetchall()
     unorderable = [row for row in rows if row.stated_on <= row.last_due]
     if unorderable:
         detail = "; ".join(
-            f"{template_table} {row.id} ({row.name!r}): default_amount "
+            f"{arm.template_table} {row.id} ({row.name!r}): default_amount "
             f"{row.default_amount} stated on {row.stated_on}, but its rows "
             f"record {row.amount} through {row.last_due}"
             for row in unorderable
@@ -445,7 +451,7 @@ def _apply_scalar_tail(bind, *, fk_column: str, template_table: str,
         bind.execute(
             sa.text(
                 "INSERT INTO budget.template_amount_versions "
-                f"  ({fk_column}, effective_date, amount, created_at, "
+                f"  ({arm.fk_column}, effective_date, amount, created_at, "
                 "   updated_at) "
                 "VALUES (:tid, :eff, :amount, now(), now())"
             ),
@@ -454,7 +460,7 @@ def _apply_scalar_tail(bind, *, fk_column: str, template_table: str,
         )
 
 
-def backfill_template_amount_versions(bind) -> None:
+def backfill_template_amount_versions(bind: sa.Connection) -> None:
     """Populate ``budget.template_amount_versions`` from the generated rows.
 
     Runs the four derivation steps for each template kind: the contradiction
@@ -473,37 +479,11 @@ def backfill_template_amount_versions(bind) -> None:
         RuntimeError: See :func:`_assert_no_contradictory_evidence` and
             :func:`_apply_scalar_tail`.
     """
-    for fk_column, row_table, row_fk, amount_column, template_table, eligible in (
-        (
-            "transaction_template_id", "budget.transactions", "template_id",
-            "estimated_amount", "budget.transaction_templates", _TXN_ELIGIBLE,
-        ),
-        (
-            "transfer_template_id", "budget.transfers", "transfer_template_id",
-            "amount", "budget.transfer_templates", _XFER_ELIGIBLE,
-        ),
-    ):
-        _assert_no_contradictory_evidence(
-            bind, row_table=row_table, row_fk=row_fk,
-            amount_column=amount_column, template_table=template_table,
-            eligible=eligible,
-        )
-        bind.execute(sa.text(_insert_runs_sql(
-            fk_column=fk_column,
-            runs=_runs_sql(
-                row_table=row_table, fk_column=row_fk,
-                amount_column=amount_column,
-                template_table=template_table, eligible=eligible,
-            ),
-        )))
-        bind.execute(sa.text(_seed_scalar_sql(
-            fk_column=fk_column, template_table=template_table,
-            eligible=eligible,
-        )))
-        _apply_scalar_tail(
-            bind, fk_column=fk_column, template_table=template_table,
-            row_table=row_table, row_fk=row_fk, eligible=eligible,
-        )
+    for arm in _ARMS:
+        _assert_no_contradictory_evidence(bind, arm)
+        bind.execute(sa.text(_insert_runs_sql(arm)))
+        bind.execute(sa.text(_seed_scalar_sql(arm)))
+        _apply_scalar_tail(bind, arm)
 
 
 def _attach_audit_trigger(table: str) -> None:

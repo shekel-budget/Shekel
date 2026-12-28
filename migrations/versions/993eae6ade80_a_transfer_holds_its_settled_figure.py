@@ -144,7 +144,7 @@ _ZERO_CLOSE_REPAIR = (
 )
 
 
-def refuse_unfigured_transfers(bind) -> None:
+def refuse_unfigured_transfers(bind: sa.Connection) -> None:
     """Refuse the upgrade while a stored transfer's records do not state one figure.
 
     Asked before any write, so a refusal keeps nothing.  Module-level so a
@@ -169,7 +169,7 @@ def refuse_unfigured_transfers(bind) -> None:
         )
 
 
-def refuse_drifted_figures(bind) -> None:
+def refuse_drifted_figures(bind: sa.Connection) -> None:
     """Refuse the downgrade while a transfer's stored figure is not its records'.
 
     The downgrade drops the transfer's figure and leaves the records' copy as

@@ -6,13 +6,15 @@ along its ``--category`` values at plan step ``balance:X-bi-6-4c-4`` (ruling
 **R-BAL161**); ``scripts/_integrity_core.py`` says why.
 """
 
-from scripts._integrity_core import CheckSpec, run_check
+from sqlalchemy.orm import Session, scoped_session
+
+from scripts._integrity_core import CheckResult, CheckSpec, run_check
 
 
 # ── Category 2: Orphan Detection ─────────────────────────────────
 
 
-def check_orphaned_records(session):
+def check_orphaned_records(session: scoped_session[Session]) -> list[CheckResult]:
     """Run all OR-* orphan detection checks.
 
     Finds records that exist but are functionally disconnected from the

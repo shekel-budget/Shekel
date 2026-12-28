@@ -150,11 +150,9 @@ def _rename_constraint(schema: str, table: str, old: str, new: str) -> None:
 
 def _rename_constraints(schema: str, table: str, pairs, *, reverse: bool) -> None:
     """Rename every ``(old, new)`` pair on ``schema.table``, or every ``(new, old)``."""
-    for old, new in pairs:
-        if reverse:
-            _rename_constraint(schema, table, new, old)
-        else:
-            _rename_constraint(schema, table, old, new)
+    for pair in pairs:
+        name_now, name_after = reversed(pair) if reverse else pair
+        _rename_constraint(schema, table, name_now, name_after)
 
 
 def _swap_audit_trigger(schema: str, table: str, old: str, new: str) -> None:

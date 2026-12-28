@@ -208,24 +208,21 @@ class TestTheMergeAJobMakes:
             assert run(pull.root, "rev-parse", "HEAD") == pull.head
 
 
-class TestEveryJobStartsWithIt:
-    """The action's callers: a job that judged another commit would grade another tree."""
-
-    def test_every_job_of_the_three_workflows_checks_out_through_it_first(self):
-        """Each job's first step, under one name, with nothing beside the call but, in the two
-        scheduled checks (:data:`tools.update.scheduled_alert.CHECKS`), the time limit their
-        every step carries (ruling#5417), and no other checkout in the job; no other workflow
-        calls it."""
-        for name, workflow in _workflows().items():
-            for job_name, job in workflow["jobs"].items():
-                where = [at for at, step in enumerate(job["steps"])
-                         if "checkout" in step.get("uses", "")]
-                if name in CALLERS:
-                    assert where == [0], (name, job_name)
-                    first = dict(job["steps"][0])
-                    if name in CHECKS:
-                        assert _is_a_limit(first.pop("timeout-minutes", None)), (name, job_name)
-                    assert first == {"name": CHECKOUT_STEP, "uses": CHECKOUT}, (name, job_name)
-                else:
-                    assert CHECKOUT not in [job["steps"][at]["uses"] for at in where], (
-                        name, job_name)
+def test_every_job_of_the_three_workflows_checks_out_through_it_first():
+    """Each job's first step, under one name, with nothing beside the call but, in the two
+    scheduled checks (:data:`tools.update.scheduled_alert.CHECKS`), the time limit their every
+    step carries (ruling#5417), and no other checkout in the job, since a job that judged another
+    commit would grade another tree; no other workflow calls it."""
+    for name, workflow in _workflows().items():
+        for job_name, job in workflow["jobs"].items():
+            where = [at for at, step in enumerate(job["steps"])
+                     if "checkout" in step.get("uses", "")]
+            if name in CALLERS:
+                assert where == [0], (name, job_name)
+                first = dict(job["steps"][0])
+                if name in CHECKS:
+                    assert _is_a_limit(first.pop("timeout-minutes", None)), (name, job_name)
+                assert first == {"name": CHECKOUT_STEP, "uses": CHECKOUT}, (name, job_name)
+            else:
+                assert CHECKOUT not in [job["steps"][at]["uses"] for at in where], (
+                    name, job_name)

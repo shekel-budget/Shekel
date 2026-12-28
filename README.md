@@ -468,7 +468,7 @@ should still:
 If you expose Shekel outside your local network, take these additional steps:
 
 1. **Verify public registration is disabled.** `REGISTRATION_ENABLED` defaults to `false` in
-   production (set in `docker-compose.yml` and enforced by `ProdConfig`). Confirm with
+   production (set in `docker-compose.yml` and enforced by `app/config.py`). Confirm with
    `docker exec shekel-prod-app env | grep REGISTRATION_ENABLED` -- the value should be `false`.
 
 2. **Every account uses two-factor.** The app holds each account, yours too, at two-factor setup at
@@ -617,8 +617,8 @@ Running `docker compose down -v` from the production directory cannot affect the
 flask db upgrade
 
 # Seed reference data and the initial user
-python scripts/seed_ref_tables.py
-python scripts/seed_user.py
+python -m scripts.seed_ref_tables
+python -m scripts.seed_user
 ```
 
 ### 6. Run the App

@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import pytest
 
-from app.config import CONFIG_MAP
+from app.config import configuration
+from tests._configurations import production_environment
 from tests.test_deploy._compose import BASE_COMPOSE, DEV_COMPOSE, load_compose
 
 #: The volume Valkey makes its socket in, in both files.
@@ -22,6 +23,12 @@ _SOCKETS = "valkey-socket-65520"
 
 #: Each file parsed: production's base file, then dev's.
 _FILES = {path.name: load_compose(path) for path in (BASE_COMPOSE, DEV_COMPOSE)}
+
+
+@pytest.fixture(autouse=True)
+def _production_builds(monkeypatch):
+    """An environment each file's configuration builds from, so the store it names is read."""
+    production_environment(monkeypatch)
 
 
 def _socket_mount(service: dict) -> dict:
@@ -56,7 +63,7 @@ def _meeting(parsed: dict) -> dict:
         "app groups": app.get("group_add"),
         "app password is valkey's": (app["environment"]["VALKEY_PASSWORD"]
                                      == valkey["environment"]["VALKEY_PASSWORD"]),
-        "app store": CONFIG_MAP[app["environment"]["FLASK_ENV"]].RATELIMIT_STORAGE_URI,
+        "app store": configuration(app["environment"]["FLASK_ENV"])["RATELIMIT_STORAGE_URI"],
         "volume": parsed["volumes"][_SOCKETS],
     }
 

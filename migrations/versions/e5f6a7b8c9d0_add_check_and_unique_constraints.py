@@ -22,6 +22,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add the CHECK and UNIQUE constraints, schema by schema."""
     # ── budget.transfers ──────────────────────────────────────────────
     op.create_check_constraint(
         "ck_transfers_positive_amount",
@@ -280,13 +281,15 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the CHECK and UNIQUE constraints, newest first."""
     # ── auth.user_settings ────────────────────────────────────────────
     op.drop_constraint("ck_user_settings_positive_threshold", "user_settings", schema="auth")
     op.drop_constraint("ck_user_settings_positive_periods", "user_settings", schema="auth")
     op.drop_constraint("ck_user_settings_valid_inflation", "user_settings", schema="auth")
 
     # ── salary.fica_configs ───────────────────────────────────────────
-    op.drop_constraint("ck_fica_configs_positive_surtax_threshold", "fica_configs", schema="salary")
+    op.drop_constraint("ck_fica_configs_positive_surtax_threshold", "fica_configs",
+                       schema="salary")
     op.drop_constraint("ck_fica_configs_valid_surtax_rate", "fica_configs", schema="salary")
     op.drop_constraint("ck_fica_configs_valid_medicare_rate", "fica_configs", schema="salary")
     op.drop_constraint("ck_fica_configs_positive_wage_base", "fica_configs", schema="salary")
@@ -301,14 +304,19 @@ def downgrade():
     op.drop_constraint("ck_tax_brackets_nonneg_min", "tax_brackets", schema="salary")
 
     # ── salary.tax_bracket_sets ───────────────────────────────────────
-    op.drop_constraint("ck_tax_bracket_sets_nonneg_other_credit", "tax_bracket_sets", schema="salary")
-    op.drop_constraint("ck_tax_bracket_sets_nonneg_child_credit", "tax_bracket_sets", schema="salary")
+    op.drop_constraint("ck_tax_bracket_sets_nonneg_other_credit", "tax_bracket_sets",
+                       schema="salary")
+    op.drop_constraint("ck_tax_bracket_sets_nonneg_child_credit", "tax_bracket_sets",
+                       schema="salary")
     op.drop_constraint("ck_tax_bracket_sets_nonneg_deduction", "tax_bracket_sets", schema="salary")
 
     # ── salary.paycheck_deductions ────────────────────────────────────
-    op.drop_constraint("ck_paycheck_deductions_positive_cap", "paycheck_deductions", schema="salary")
-    op.drop_constraint("ck_paycheck_deductions_positive_per_year", "paycheck_deductions", schema="salary")
-    op.drop_constraint("ck_paycheck_deductions_positive_amount", "paycheck_deductions", schema="salary")
+    op.drop_constraint("ck_paycheck_deductions_positive_cap", "paycheck_deductions",
+                       schema="salary")
+    op.drop_constraint("ck_paycheck_deductions_positive_per_year", "paycheck_deductions",
+                       schema="salary")
+    op.drop_constraint("ck_paycheck_deductions_positive_amount", "paycheck_deductions",
+                       schema="salary")
 
     # ── salary.salary_raises ──────────────────────────────────────────
     op.drop_constraint("ck_salary_raises_positive_flat", "salary_raises", schema="salary")
@@ -316,8 +324,10 @@ def downgrade():
     op.drop_constraint("ck_salary_raises_valid_month", "salary_raises", schema="salary")
 
     # ── salary.salary_profiles ────────────────────────────────────────
-    op.drop_constraint("ck_salary_profiles_nonneg_extra_withholding", "salary_profiles", schema="salary")
-    op.drop_constraint("ck_salary_profiles_nonneg_add_deductions", "salary_profiles", schema="salary")
+    op.drop_constraint("ck_salary_profiles_nonneg_extra_withholding", "salary_profiles",
+                       schema="salary")
+    op.drop_constraint("ck_salary_profiles_nonneg_add_deductions", "salary_profiles",
+                       schema="salary")
     op.drop_constraint("ck_salary_profiles_nonneg_add_income", "salary_profiles", schema="salary")
     op.drop_constraint("ck_salary_profiles_nonneg_dependents", "salary_profiles", schema="salary")
     op.drop_constraint("ck_salary_profiles_nonneg_children", "salary_profiles", schema="salary")
@@ -325,11 +335,13 @@ def downgrade():
     op.drop_constraint("ck_salary_profiles_positive_salary", "salary_profiles", schema="salary")
 
     # ── budget.transaction_templates ──────────────────────────────────
-    op.drop_constraint("ck_transaction_templates_nonneg_amount", "transaction_templates", schema="budget")
+    op.drop_constraint("ck_transaction_templates_nonneg_amount", "transaction_templates",
+                       schema="budget")
 
     # ── budget.recurrence_rules ───────────────────────────────────────
     op.drop_constraint("ck_recurrence_rules_valid_offset", "recurrence_rules", schema="budget")
-    op.drop_constraint("ck_recurrence_rules_positive_interval", "recurrence_rules", schema="budget")
+    op.drop_constraint("ck_recurrence_rules_positive_interval", "recurrence_rules",
+                       schema="budget")
 
     # ── budget.pay_periods ────────────────────────────────────────────
     op.drop_constraint("ck_pay_periods_positive_index", "pay_periods", schema="budget")

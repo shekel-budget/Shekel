@@ -93,7 +93,7 @@ _MISMATCH_COUNT_SQL = (
 )
 
 
-def _refuse_if_the_fill_left_a_row_empty(bind) -> None:
+def _refuse_if_the_fill_left_a_row_empty(bind: sa.Connection) -> None:
     """Stop the upgrade before the column is required if any row has no kind.
 
     The zero-NULL check ``.claude/rules/database.md`` asks of every NOT NULL
@@ -115,7 +115,7 @@ def _refuse_if_the_fill_left_a_row_empty(bind) -> None:
         )
 
 
-def _refuse_while_a_kind_differs(bind) -> None:
+def _refuse_while_a_kind_differs(bind: sa.Connection) -> None:
     """Stop the downgrade before it writes anything if a stub records its own kind.
 
     Args:

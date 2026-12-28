@@ -6,8 +6,11 @@ along its ``--category`` values at plan step ``balance:X-bi-6-4c-4`` (ruling
 **R-BAL161**); ``scripts/_integrity_core.py`` says why.
 """
 
+from sqlalchemy.orm import Session, scoped_session
+
 from scripts._integrity_core import (
     TRANSFER_LEG_RECORDS_JOIN,
+    CheckResult,
     CheckSpec,
     run_check,
 )
@@ -16,7 +19,7 @@ from scripts._integrity_core import (
 # ── Category 3: Balance Anomalies ────────────────────────────────
 
 
-def check_balance_anomalies(session):
+def check_balance_anomalies(session: scoped_session[Session]) -> list[CheckResult]:
     """Run all BA-* balance anomaly checks.
 
     Flags potential issues in the anchor balance and projection system.

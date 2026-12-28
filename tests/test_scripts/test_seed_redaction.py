@@ -171,7 +171,7 @@ class TestSeedUserSubprocessOutput:
             db.session.commit()
 
         result = subprocess.run(
-            [sys.executable, str(SEED_USER_SCRIPT)],
+            [sys.executable, "-m", "scripts.seed_user"],
             env=self._safe_env(
                 SEED_USER_EMAIL=sentinel_email,
                 SEED_USER_PASSWORD="seedtestpassword12",
@@ -221,7 +221,7 @@ class TestSeedUserSubprocessOutput:
             db.session.commit()
 
         result = subprocess.run(
-            [sys.executable, str(SEED_USER_SCRIPT)],
+            [sys.executable, "-m", "scripts.seed_user"],
             env=self._safe_env(
                 SEED_USER_EMAIL=sentinel_email,
                 SEED_USER_PASSWORD="seedtestpassword12",

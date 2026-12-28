@@ -215,7 +215,7 @@ _RELABELLED_ARMS = frozenset({
 })
 
 
-def classify_sides(bind) -> "list[tuple[int, int, str]]":
+def classify_sides(bind: sa.Connection) -> "list[tuple[int, int, str]]":
     """Return ``(shadow id, transfer id, arm)`` for every transfer side with a day.
 
     Module-level so a test can DRIVE the predicate against constructed rows
@@ -234,7 +234,7 @@ def classify_sides(bind) -> "list[tuple[int, int, str]]":
     ]
 
 
-def refuse_unborrowable(bind, relabel: "list[int]") -> None:
+def refuse_unborrowable(bind: sa.Connection, relabel: "list[int]") -> None:
     """Refuse a relabel that leaves a borrowed day its function would not give.
 
     A side about to read ``borrowed`` must sit in the settled band, and its day
@@ -292,7 +292,7 @@ def refuse_unborrowable(bind, relabel: "list[int]") -> None:
         )
 
 
-def relabel_borrowed(bind, relabel: "list[int]") -> None:
+def relabel_borrowed(bind: sa.Connection, relabel: "list[int]") -> None:
     """Relabel each listed shadow and its dated covering movement ``borrowed``.
 
     Args:

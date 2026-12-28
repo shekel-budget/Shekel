@@ -139,7 +139,7 @@ _MEMBER_KEY = (
 )
 
 
-def refuse_stranded_acts(bind) -> None:
+def refuse_stranded_acts(bind: sa.Connection) -> None:
     """Refuse the upgrade while any act names no movement.
 
     **Module-level so a test can DRIVE the refusal** (the chain's own pattern,
@@ -163,7 +163,7 @@ def refuse_stranded_acts(bind) -> None:
         )
 
 
-def refuse_hidden_rows_holding_movements(bind) -> None:
+def refuse_hidden_rows_holding_movements(bind: sa.Connection) -> None:
     """Refuse the upgrade while any hidden non-transfer row holds a movement.
 
     Module-level so a test can DRIVE the refusal, as
@@ -187,7 +187,7 @@ def refuse_hidden_rows_holding_movements(bind) -> None:
         )
 
 
-def _recreate(key, *, ondelete, name=None) -> None:
+def _recreate(key: tuple, *, ondelete: str | None, name: str | None = None) -> None:
     """Drop *key* and create it again with *ondelete*, optionally renamed.
 
     Args:

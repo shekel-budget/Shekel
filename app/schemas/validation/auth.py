@@ -14,7 +14,7 @@ from marshmallow import (
     ValidationError,
 )
 
-from app.config import BaseConfig
+from app.config import DEFAULT_PAY_PERIOD_HORIZON
 from app.schemas.validation._helpers import BaseSchema
 from app.schemas.validation._pay_rhythm import DefaultedRhythmFields
 from app.schemas.validation.pay_periods import (
@@ -276,7 +276,7 @@ class RegisterSchema(DefaultedRhythmFields, _AuthFormSchema):
         error_messages={"required": "Enter the day you were last paid."},
     )
     num_periods = num_periods_field(
-        load_default=BaseConfig.DEFAULT_PAY_PERIOD_HORIZON,
+        load_default=DEFAULT_PAY_PERIOD_HORIZON,
     )
     history_opens_on = history_opens_on_field(load_default=None)
 

@@ -18,7 +18,7 @@ limits, ``swallow_errors``, the in-memory fallback and the strategy are all
 resolved from ``app.config`` inside ``Limiter.init_app()``.  Flask-Limiter 4.x
 (``_extension.py:371-376``) prefers the constructor's ``storage_uri`` over the
 value in ``app.config[ConfigVars.STORAGE_URI]``, so a value set here would
-silently override TestConfig's ``memory://`` and ProdConfig's Valkey socket.
+silently override the suite's ``memory://`` and production's Valkey socket.
 Keeping the constructor minimal lets each configuration own its own posture
 (audit finding F-034, remediation Commit C-06).
 """

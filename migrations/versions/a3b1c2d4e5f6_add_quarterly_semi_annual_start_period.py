@@ -16,6 +16,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add the quarterly and semi-annual patterns and a rule's start period."""
     # Add new recurrence patterns.
     op.execute("INSERT INTO ref.recurrence_patterns (name) VALUES ('quarterly')")
     op.execute("INSERT INTO ref.recurrence_patterns (name) VALUES ('semi_annual')")
@@ -36,6 +37,7 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the start period and the two patterns."""
     op.drop_constraint(
         'fk_recurrence_rules_start_period',
         'recurrence_rules',

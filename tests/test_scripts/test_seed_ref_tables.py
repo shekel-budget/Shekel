@@ -24,8 +24,6 @@ from sqlalchemy import text
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 
-_SCRIPT = REPO_ROOT / "scripts" / "seed_ref_tables.py"
-
 
 class TestTheRepairToolRepairs:
     """The tool seeds a missing row instead of dying on it."""
@@ -44,7 +42,7 @@ class TestTheRepairToolRepairs:
         db.session.commit()
 
         result = subprocess.run(
-            [sys.executable, str(_SCRIPT)],
+            [sys.executable, "-m", "scripts.seed_ref_tables"],
             env=production_env(
                 db.engine.url.render_as_string(hide_password=False),
             ),

@@ -46,7 +46,7 @@ from app.services import passkey_service
 from tests._form_controls import rendered_form_controls
 from tests._test_helpers import freeze_today
 
-#: The origin the suite's configuration names (``TestConfig.PASSKEY_ORIGIN``),
+#: The origin the suite's configuration names (its ``PASSKEY_ORIGIN``),
 #: spelled out here so a moved setting fails a test rather than moving both.
 ORIGIN = "https://shekel.test"
 

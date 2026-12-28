@@ -132,7 +132,7 @@ _CHECKS = (
 )
 
 
-def refuse_unruled_transfers(bind) -> None:
+def refuse_unruled_transfers(bind: sa.Connection) -> None:
     """Refuse the upgrade while a stored transfer breaks the figure arm or its records disagree.
 
     Asked before any write, so a refusal keeps nothing.  Module-level so a

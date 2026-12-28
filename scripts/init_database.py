@@ -52,30 +52,19 @@ Database role policy:
     application's request-time path -- so it runs as the owner role,
     under the deploy's configuration (``FLASK_ENV=deploy``, which the
     deploy's start sets; ruling#3451).  That configuration
-    (:class:`app.config.DeployConfig`) connects by ``DATABASE_URL``
+    (``app/config.py``, ``_deploy``) connects by ``DATABASE_URL``
     alone and never reads ``DATABASE_URL_APP``, the web login's URL,
     so nothing in the environment or a ``.env`` line can move this
     script onto the least-privilege app role, which cannot run DDL.
 
 Usage:
-    FLASK_ENV=deploy python scripts/init_database.py
+    FLASK_ENV=deploy python -m scripts.init_database
 """
 
 import contextlib
-import os
-import sys
+from collections.abc import Iterator
 
-# The repository root, on sys.path for the imports below (sys.path[0] is
-# scripts/ when this runs as a script; a test process loads it by path).
-sys.path.insert(
-    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-)
-
-# Pylint: wrong-import-position -- the sys.path bootstrap above must run
-# before these imports: ``app`` only resolves once the repo root is on
-# sys.path (sys.path[0] is scripts/ when invoked as
-# ``python scripts/init_database.py``).
-# pylint: disable=wrong-import-position
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from app import create_app, ref_cache
@@ -104,7 +93,6 @@ from app.append_only_infrastructure import (
     apply_append_only_infrastructure,
 )
 from app.ref_seeds import seed_reference_data
-# pylint: enable=wrong-import-position
 
 
 def is_fresh_database():
@@ -125,7 +113,7 @@ def is_fresh_database():
     return not result.scalar()
 
 
-def init_fresh_database(connection):
+def init_fresh_database(connection: Connection) -> None:
     """Create the schema, the integrity infrastructure, and stamp Alembic.
 
     The steps below run in order -- with the append-only, level-within-file,
@@ -279,7 +267,7 @@ def init_fresh_database(connection):
     print("Alembic stamped to head.")
 
 
-def migrate_existing_database(connection):
+def migrate_existing_database(connection: Connection) -> None:
     """Run incremental Alembic migrations against a populated database.
 
     On the deploy's ONE connection, through the one runner the test-template
@@ -295,7 +283,7 @@ def migrate_existing_database(connection):
     print("Migrations applied (they commit with the rest of this deploy).")
 
 
-def _bring_to_release(connection):
+def _bring_to_release(connection: Connection) -> None:
     """Bring the database to this release, uncommitted: schema, seeds, check.
 
     Ruling **R-BAL122** ("Seed first, one order"): a new database and an
@@ -359,7 +347,7 @@ def _bring_to_release(connection):
 
 
 @contextlib.contextmanager
-def _session_joined_to(connection):
+def _session_joined_to(connection: Connection) -> Iterator[None]:
     """Make ``db.session`` a session JOINED to the deploy's transaction, for the block.
 
     Rulings **R-BAL113** and **R-BAL118**.  The reference seed, ``ref_cache``

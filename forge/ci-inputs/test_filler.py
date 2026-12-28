@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from filler import Branches, Filler, Wanted
+from filler import Branches, Wanted, run_pass, started
 from pins import Pin
 from stand_in import (
     DEBIAN,
@@ -45,7 +45,7 @@ class TestAPass:
     def test_every_input_is_stored_as_its_publisher_serves_it(self, filling: Filling) -> None:
         """Each address a job asks for, by the store's own reader, and the time of the pass."""
         before = time.time_ns()
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert filling.held() == list(map(filling.site.pin, INPUTS))
         store = Store(filling.store)
         first = min(path.stat().st_mtime_ns for path in filling.store.glob("maps/*"))
@@ -61,7 +61,7 @@ class TestAPass:
 
     def test_an_image_is_stored_for_this_platform_with_its_record(self, filling: Filling) -> None:
         """Docker asks for the record too, and for what refers to it, which is nothing."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         store = Store(filling.store)
 
         def read(kind: str, digest: str) -> dict:
@@ -84,7 +84,7 @@ class TestAPass:
         """The page names the pinned wheel alone, the metadata is the wheel's, and nothing PyPI
         says of either is asked for or kept.
         """
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         store = Store(filling.store)
         page = store.file_for(WHEEL_PAGE)
         assert page.content_type == "application/vnd.pypi.simple.v1+json"
@@ -102,7 +102,7 @@ class TestAPass:
 
     def test_a_releases_tag_is_the_fillers_own(self, filling: Filling) -> None:
         """It names the commit itself, and holds nothing of what the publisher's own says."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert filling.tags("third") == {"v3.0.1": ("commit", filling.site.commits["3"])}
         assert filling.tags("first") == {}, "its comment names no release"
 
@@ -118,10 +118,10 @@ class TestAPass:
         lock = "# Pushed anew.\n" + filling.site.real(SMALL["uv.lock"])
         second = "2" if first == "1" else "1"
         filling.push({"uv.lock": lock.replace(pinned["1"], pinned[first])})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         filling.git("switch", "--quiet", "--create", "update")
         filling.push({"uv.lock": lock.replace(pinned["1"], pinned[second])})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
 
         def named() -> dict[str, str]:
             """Each wheel the page names, by its file's name, with its sha256."""
@@ -137,12 +137,12 @@ class TestAPass:
         filling.age(filling.site.pin_at(COMPILED), 1)
         filling.git("switch", "--quiet", "-")
         filling.git("branch", "--quiet", "--delete", "--force", "update")
-        filling.started().run_pass()
+        run_pass(filling.started())
         assert pinned[first] in named().values() and pinned[second] not in named().values()
 
     def test_a_token_goes_to_its_own_registry_alone(self, filling: Filling) -> None:
         """Not to the site it sends a layer's reader on to."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         signed = {address.split("/")[2] for address, token in filling.site.asked if token}
         assert signed == {"ghcr.io", "registry-1.docker.io"}
         assert any(address.startswith("https://production.") for address, _ in filling.site.asked)
@@ -151,16 +151,16 @@ class TestAPass:
         """A filler started anew asks for Debian's newest list alone: what else is stored is known
         by the store.
         """
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         filling.site.asked.clear()
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert filling.site.asked == []
-        filling.started().run_pass()
+        run_pass(filling.started())
         assert filling.site.asked == [(f"{DEBIAN}{RELEASE}", "")]
 
     def test_only_what_a_new_commit_adds_is_fetched(self, filling: Filling) -> None:
         """Another branch's commit, with one wheel moved to a new version."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         filling.site.asked.clear()
         newer = f"{PYPI}/pure-2-py3-none-any.whl"
         sha256 = filling.site.serve(newer, b"newer")
@@ -168,7 +168,7 @@ class TestAPass:
         filling.git("switch", "--quiet", "--create", "update")
         filling.push({"uv.lock": lock.replace(f"{PYPI}/pure-1%2Bb-py2.py3-none-any.whl", newer)
                       .replace(filling.site.digests["3"], sha256)})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert [address for address, _ in filling.site.asked] == [newer]
         assert Store(filling.store).file_for(newer).path.read_bytes() == b"newer"
 
@@ -190,7 +190,7 @@ class TestWhatIsRefused:
     @staticmethod
     def _left_out(filling: Filling, capsys: pytest.CaptureFixture[str]) -> tuple[list[Pin], str]:
         """The pins a pass left out of the store, and what it logged of them."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         held = filling.held()
         said = "".join(line for line in capsys.readouterr().out.splitlines(keepends=True)
                        if line.startswith("not stored"))
@@ -280,8 +280,8 @@ class TestWhatIsRefused:
                           .replace(filling.site.digests["a"], digest),
             "docker-compose.yml": filling.site.real(SMALL["docker-compose.yml"])
                                   + f"  tools:\n    image: acme/tools@sha256:{digest}\n"})
-        filling.filler.run_pass()
-        filling.filler.run_pass()
+        run_pass(filling.filler)
+        run_pass(filling.filler)
         store = Store(filling.store)
         assert store.file_for(f"{acme}/manifests/sha256:{digest}") is not None
         assert store.file_for(
@@ -314,7 +314,7 @@ class TestWhatIsRefused:
         workflow = filling.site.real(SMALL[".github/workflows/ci.yml"])
         filling.push({".github/workflows/ci.yml":
                       workflow.replace(filling.site.commits["1"], "f" * 40)})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         said = capsys.readouterr().out
         assert f"not stored, and tried again in 600 s: git {url} {'f' * 40}" in said
         repository = Store(filling.store).repository_for("github.com", "acme", "first")
@@ -328,7 +328,7 @@ class TestWhatIsRefused:
     ) -> None:
         """The commit is stored all the same: GitHub runs it too, whatever the comment says."""
         moved = filling.move_action(b"moved", "third", pinned)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         said = capsys.readouterr().out
         assert ("not stored, and tried again in 600 s: tag "
                 f"https://github.com/acme/third#{pinned} {moved}: {why}" in said)
@@ -349,7 +349,7 @@ class TestWhatIsRefused:
                                     layer_of({"uv": uv.read_bytes()}))
         filling.push({"Dockerfile": filling.site.real(SMALL["Dockerfile"])
                       .replace(filling.site.digests["a"], digest)})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         said, = (line for line in capsys.readouterr().out.splitlines() if line.startswith("not"))
         assert f"python 3.14 sha256:{digest}: uv python install" in said
         assert Store(filling.store).file_for(address) is None
@@ -402,8 +402,8 @@ class TestWhatIsRefused:
         """An old branch beside a sound one: the sound one's inputs are fetched all the same."""
         filling.git("switch", "--quiet", "--create", "old")
         filling.push({name: text})
-        filling.filler.run_pass()
-        filling.filler.run_pass()
+        run_pass(filling.filler)
+        run_pass(filling.filler)
         assert capsys.readouterr().out.count("nothing is fetched for old (") == 1
         assert len(filling.held()) == len(INPUTS)
 
@@ -418,7 +418,7 @@ class TestWhenAskingFails:
         """Twice at fault, then well: the input is stored in the same pass."""
         answers = iter([fault, fault, (200, {}, b"compiled")])
         filling.site.served[COMPILED] = lambda signed: next(answers)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert filling.site.pin_at(COMPILED) in filling.held()
 
     def test_an_input_not_there_is_tried_again_only_later(
@@ -433,14 +433,14 @@ class TestWhenAskingFails:
         monkeypatch.setattr("filler.time", SimpleNamespace(
             monotonic=lambda: now, time_ns=time.time_ns))
         filling.site.serve(COMPILED, b"", 404)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         filling.site.serve(COMPILED, b"compiled")
         now += 1
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert [address for address, _ in filling.site.asked].count(COMPILED) == 1
         assert filling.site.pin_at(COMPILED) not in filling.held()
         now += 1
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert filling.site.pin_at(COMPILED) in filling.held()
 
     def test_a_pass_that_cannot_read_gitea_is_not_finished(
@@ -448,11 +448,11 @@ class TestWhenAskingFails:
     ) -> None:
         """So a job's request goes on waiting; it is said once, and once more when it is over."""
         away = filling.gitea.rename(filling.folder / "away")
-        filling.filler.run_pass()
-        filling.filler.run_pass()
+        run_pass(filling.filler)
+        run_pass(filling.filler)
         assert Store(filling.store).passed() == 0
         away.rename(filling.gitea)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert Store(filling.store).passed() > 0
         said = capsys.readouterr().out
         assert said.count("does not answer") == said.count("answers again") == 1
@@ -467,10 +467,10 @@ class TestWhenAskingFails:
         over = threading.Event()
         refs = "https://github.com/acme/first/info/refs?service=git-upload-pack"
         filling.site.served[refs] = lambda signed: (200 if over.wait(30) else 504, {}, b"")
-        started = time.monotonic()
-        filling.filler.run_pass()
+        began = time.monotonic()
+        run_pass(filling.filler)
         over.set()
-        assert time.monotonic() - started < 20
+        assert time.monotonic() - began < 20
         assert filling.held() == [pin for pin in map(filling.site.pin, INPUTS)
                                   if pin.address != "https://github.com/acme/first"]
         assert "not stored, and tried again in 600 s: git https://github.com/acme/first " in (
@@ -480,7 +480,7 @@ class TestWhenAskingFails:
         self, filling: Filling, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Read beside each step that sets it: the last pass's, then this one's, and no other."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         store, read, set_time = Store(filling.store), [], os.utime
 
         def watched(*arguments: object, **options: object) -> None:
@@ -491,7 +491,7 @@ class TestWhenAskingFails:
 
         first = store.passed()
         monkeypatch.setattr("stock.os.utime", watched)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert read and set(read) <= {first, store.passed()}
 
 
@@ -518,7 +518,7 @@ class TestTheRepositoriesFollowed:
     def test_what_a_branch_of_either_names_is_stored(self, filling: Filling) -> None:
         """In one pass, though the two branches have one name."""
         other, newer = self._other(filling)
-        filling.started(others=[other]).run_pass()
+        run_pass(filling.started(others=[other]))
         assert Store(filling.store).file_for(newer).path.read_bytes() == b"newer"
         assert len(filling.held()) == len(INPUTS)
 
@@ -530,21 +530,21 @@ class TestTheRepositoriesFollowed:
         """
         other, _ = self._other(filling)
         filler = filling.started(others=[other])
-        filler.run_pass()
+        run_pass(filler)
         finished = Store(filling.store).passed()
         away = filling.gitea.rename(filling.folder / "away")
         _, newest = self._other(filling, b"the newest")
         only_silent = filling.site.pin_at(f"{PYPI}/pure-1%2Bb-py2.py3-none-any.whl")
         filling.age(only_silent, 31)
         filler = filling.started(others=[other])
-        filler.run_pass()
-        filler.run_pass()
+        run_pass(filler)
+        run_pass(filler)
         store = Store(filling.store)
         assert store.file_for(newest).path.read_bytes() == b"the newest"
         assert only_silent in filling.held()
         assert store.passed() == finished
         away.rename(filling.gitea)
-        filler.run_pass()
+        run_pass(filler)
         assert store.passed() > finished
         said = capsys.readouterr().out
         name = f"{filling.folder.name}/gitea"
@@ -554,12 +554,12 @@ class TestTheRepositoriesFollowed:
     def test_one_no_longer_followed_names_nothing(self, filling: Filling) -> None:
         """Its input goes once a month is over, as a deleted branch's does."""
         other, newer = self._other(filling)
-        filling.started(others=[other]).run_pass()
+        run_pass(filling.started(others=[other]))
         pin = Pin("file", newer, f"sha256:{sha256_of(b'newer')}")
         assert Stock(filling.store, 0).holds(pin)
         filling.age(pin, 31)
         filling.age(filling.site.pin_at(COMPILED), 1)  # Named again today: the store is tidied.
-        filling.started().run_pass()
+        run_pass(filling.started())
         assert not Stock(filling.store, 0).holds(pin)
         assert len(filling.held()) == len(INPUTS)
 
@@ -571,7 +571,7 @@ class TestTheRepositoriesFollowed:
         subprocess.run(["git", "-C", other, "switch", "--quiet", "--create", "card/1"], check=True)
         (other / "Dockerfile").unlink()
         commit_all(other)
-        filling.started(others=[other]).run_pass()
+        run_pass(filling.started(others=[other]))
         commit = subprocess.run(["git", "-C", other, "rev-parse", "HEAD"], check=True,
                                 capture_output=True, text=True).stdout.strip()
         assert (f"nothing is fetched for card/1 ({commit}) of {filling.folder.name}/other: "
@@ -584,13 +584,13 @@ class TestWhatIsDeleted:
     @staticmethod
     def _drop_valkey_and_an_action(filling: Filling) -> tuple[Pin, Pin]:
         """Store SMALL, then push a commit that names neither; their pins."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         compose = filling.site.real(SMALL["docker-compose.yml"])
         own = filling.site.real(SMALL[".github/actions/ours/action.yml"])
         filling.push({
             "docker-compose.yml": compose[:compose.index("  store:")],
             ".github/actions/ours/action.yml": own[:own.index("    - uses: acme/second")]})
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         return (filling.site.pin_at(f"{HUB}/valkey"),
                 filling.site.pin_at("https://github.com/acme/second"))
 
@@ -603,7 +603,7 @@ class TestWhatIsDeleted:
         for pin, days in ((valkey, 30), (action, 30)):
             filling.age(pin, days)
         filling.age(filling.site.pin_at(COMPILED), 1)  # Named again today: the store is tidied.
-        filling.started().run_pass()
+        run_pass(filling.started())
         assert len(filling.held()) == len(INPUTS)
         layer = sha256_of(layer_of({"valkey": b"valkey"}))
         assert list(filling.store.glob(f"files/*/{layer}"))
@@ -611,7 +611,7 @@ class TestWhatIsDeleted:
         for pin in (valkey, action):
             filling.age(pin, 31)
         filling.age(filling.site.pin_at(COMPILED), 1)
-        filling.started().run_pass()
+        run_pass(filling.started())
         assert [pin for pin in map(filling.site.pin, INPUTS) if pin not in filling.held()] == [
             action, valkey]
         assert not list(filling.store.glob(f"files/*/{layer}"))
@@ -634,7 +634,7 @@ class TestWhatIsDeleted:
         for limit, dropped in ((size - 1, [valkey]), (0, [action, valkey])):
             monkeypatch.setattr("filler._SIZE_LIMIT", limit)
             filling.age(filling.site.pin_at(COMPILED), 1)
-            filling.started().run_pass()
+            run_pass(filling.started())
             held = filling.held()
             assert [pin for pin in map(filling.site.pin, INPUTS) if pin not in held] == dropped
             assert {address for address, _ in filling.site.asked} <= {f"{DEBIAN}{RELEASE}"}
@@ -652,23 +652,23 @@ class TestWhatIsDeleted:
         lock = filling.site.real(SMALL["uv.lock"])
         filling.push({"uv.lock": lock.replace(COMPILED, newer).replace(
             filling.site.digests["2"], filling.site.serve(newer, b"n" * 300))})
-        filling.started(limit).run_pass()
+        run_pass(filling.started(limit))
         assert Store(filling.store).file_for(newer).path.read_bytes() == b"n" * 300
         assert valkey not in filling.held() and action in filling.held()
         assert Stock(filling.store, 0).size() <= limit
 
     def test_an_action_moved_to_a_new_commit_drops_the_old_one(self, filling: Filling) -> None:
         """Its repository stays for the new commit, and still serves it whole."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         source = filling.site.real("1" * 40)
         repository = filling.store / "git" / "github.com" / "acme" / "first.git"
         moved = filling.move_action(b"moved")
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         store = Store(filling.store)
         assert store.holds_commits(repository, [source, moved])
         filling.age(filling.site.pin_at("https://github.com/acme/first"), 31)
         filling.age(filling.site.pin_at(COMPILED), 1)
-        filling.started().run_pass()
+        run_pass(filling.started())
         assert store.holds_commits(repository, [moved])
         assert not store.holds_commits(repository, [source])
         shown = subprocess.run(["git", "-C", repository, "show", f"{moved}:action.yml"],
@@ -679,27 +679,27 @@ class TestWhatIsDeleted:
         self, filling: Filling,
     ) -> None:
         """Once no branch has named it for a month, and the new one's stays."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         moved = filling.move_action(b"moved", "third", "v3.0.2")
         filling.site.tag("third", "v3.0.2", moved)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         both = {"v3.0.1": ("commit", filling.site.commits["3"]), "v3.0.2": ("commit", moved)}
         assert filling.tags("third") == both
         old = "https://github.com/acme/third"
         for pin in (filling.site.pin_at(f"{old}#"), Pin("git", old, filling.site.commits["3"])):
             filling.age(pin, 31)
         filling.age(filling.site.pin_at(COMPILED), 1)
-        filling.started().run_pass()
+        run_pass(filling.started())
         assert filling.tags("third") == {"v3.0.2": ("commit", moved)}
         repository = filling.store / "git" / "github.com" / "acme" / "third.git"
         assert not Store(filling.store).holds_commits(repository, [filling.site.commits["3"]])
 
     def test_a_tag_its_repository_moved_is_stored_anew(self, filling: Filling) -> None:
         """A branch pins the release at the commit it names now, which the stored tag does not."""
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         moved = filling.move_action(b"moved", "third")
         filling.site.tag("third", "v3.0.1", moved)
-        filling.filler.run_pass()
+        run_pass(filling.filler)
         assert filling.tags("third") == {"v3.0.1": ("commit", moved)}
 
     def test_what_a_stopped_filler_was_fetching_is_cleared(self, filling: Filling) -> None:
@@ -718,9 +718,9 @@ class TestRoom:
     ) -> None:
         """It is not stored, and neither is anything else that does not fit."""
         state = filling.folder / "state"
-        filler = Filler(Branches([str(filling.gitea)], state / "repository.git"),
-                        Stock(filling.store, 20), Wanted(state / "wanted.json"))
-        filler.run_pass()
+        filler = started(Branches([str(filling.gitea)], state / "repository.git"),
+                         Stock(filling.store, 20), Wanted(state / "wanted.json"))
+        run_pass(filler)
         assert "longer than the" in capsys.readouterr().out
         assert Store(filling.store).passed() > 0
         assert sum(path.stat().st_size for path in filling.store.glob("files/*/*")) <= 20
@@ -730,7 +730,7 @@ class TestRoom:
     ) -> None:
         """git ends at the limit, and the half it fetched is not left to take the room."""
         moved = filling.move_action(random.Random(1).randbytes(600_000))
-        filling.started(300_000).run_pass()
+        run_pass(filling.started(300_000))
         assert f"git https://github.com/acme/first {moved}: " in capsys.readouterr().out
         assert filling.site.pin_at(COMPILED) in filling.held()
         assert Stock(filling.store, 0).size() < 100_000

@@ -128,7 +128,7 @@ _UPDATE_SHADOWS = sa.text(
 
 
 def _due_date_at_this_revision(
-    day_of_month, due_day_of_month, start_date, end_date,
+    day_of_month: int | None, due_day_of_month: int | None, start_date: date, end_date: date,
 ):
     """Return the due date this revision's step-2 recompute writes.
 

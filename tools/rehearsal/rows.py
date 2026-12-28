@@ -32,7 +32,7 @@ there is the kit's failure, never the release's (exit 2).  It catches a column t
 clock writes that the catalogs do not call a stamp (one an UPDATE alone sets to the clock, with
 no clock default: :func:`stamps`) only where base's deploy writes one; on a dump at base's own
 revision that deploy writes nothing, and such a column only cut's deploy writes is a difference
-(exit 1), never an exit 0.
+(exit 3), never an exit 0.
 
 THE PLANTED CONTROLS, every run, each on a clone of base's deployed copy, nothing else
 touched (triggers and foreign-key checks are off for the plant): a cent added to a numeric
@@ -62,12 +62,12 @@ Usage, which brings a bench up (:mod:`.bench`), deploys, compares and tears it d
     python -m tools.rehearsal.rows --dump <pg_dump -Fc file> --base <revision> \\
         --cut <revision> --report <file>
 
-Exit status: 0 no row differs and the rollback holds; 1 rows differ (each one in the report,
+Exit status: 0 no row differs and the rollback holds; 3 rows differ (each one in the report,
 summed per table and column on stdout), cut's deploy refused the copy base's deployed, or the
 rollback to base on cut's deployed copy fails (named); 2 nothing was measured:
 the bench, the dump's stamps against the line (:func:`read_line`), base's deploy, the noise
 gate, a control, or the run itself (a file it could not write, a database error) failed, each
-named.  A failure of the run is never exit 1, which says rows differ.
+named.  1 is Python's own, a crash, and says nothing of any row (``tools/ci/exit_status.py``).
 """
 from __future__ import annotations
 
@@ -86,6 +86,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
+from tools.ci.exit_status import DIFFERS, NOTHING_MEASURED
 from tools.rehearsal import bench
 from tools.rehearsal.sides import boot, deploy, pinned_instant
 
@@ -817,15 +818,15 @@ def rehearse(made: bench.Bench, out: Path) -> int:
         if refused[label] is not None:
             print(f"[rehearsal] {label}'s deploy refused the dump, so nothing is compared "
                   f"(an app defect): {refused[label]}", file=sys.stderr)
-            return 2
+            return NOTHING_MEASURED
     if not gates(made, again, line):
-        return 2
+        return NOTHING_MEASURED
     print(NOT_COMPARED)
     print(day_limit(base.url, cut.url))
     print("compared as multisets: " + ", ".join(multisets(base.url, cut.url)))
     if refused["cut"] is not None:
         print(f"cut's deploy refused the copy base's deployed: {refused['cut']}")
-        return 1
+        return DIFFERS
     began = time.monotonic()
     moved = compare(base.url, cut.url, line)
     out.write_text("".join(f"{entry}\n" for entry in report(moved, "base", "cut")),
@@ -835,7 +836,7 @@ def rehearse(made: bench.Bench, out: Path) -> int:
     for entry in summary(moved, "base", "cut"):
         print(entry)
     held = rollback(made, secret_key, moment, line)
-    return 1 if moved or not held else 0
+    return DIFFERS if moved or not held else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -853,7 +854,7 @@ def main(argv: list[str] | None = None) -> int:
             status = rehearse(made, args.report)
     except (bench.BenchError, OSError, psycopg.Error) as exc:
         print(f"[rehearsal] {exc}", file=sys.stderr)
-        return 2
+        return NOTHING_MEASURED
     for part, seconds in made.timings.items():
         print(f"{part}: {seconds:.2f} s")
     return status

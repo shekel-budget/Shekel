@@ -21,7 +21,7 @@ operator can safely remove the retired key from
 ``TOTP_ENCRYPTION_KEY_OLD`` at the next deploy.
 
 Usage:
-    python scripts/rotate_totp_key.py --confirm
+    python -m scripts.rotate_totp_key --confirm
 
 The ``--confirm`` flag is mandatory: running without it prints a
 short usage hint and exits with code 1, never touching the database.
@@ -50,18 +50,13 @@ Test entry point:
 import argparse
 import logging
 import os
-import sys
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
-# Ensure the project root is on sys.path so 'app' and 'scripts' are
-# importable.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- this import must follow the sys.path
-# bootstrap above; 'scripts' is only importable once the project root
-# is on the path.
-from scripts._script_lib import (  # pylint: disable=wrong-import-position
+from app.models.user import MfaConfig
+from app.services import mfa_service
+from app.utils.log_events import AUTH, log_event
+from scripts._script_lib import (
     confirm_gate,
     parse_confirm_args,
     run_in_app_context,
@@ -76,7 +71,9 @@ _OUTCOME_ROTATED = "rotated"
 _OUTCOME_SKIPPED = "skipped"
 
 
-def _rotate_one_config(config, primary_only, multi, logger) -> str:
+def _rotate_one_config(
+    config: MfaConfig, primary_only: Fernet, multi: MultiFernet, logger: logging.Logger,
+) -> str:
     """Rotate a single ``MfaConfig`` row in place.
 
     Encapsulates the per-row classification logic so
@@ -182,18 +179,6 @@ def execute_rotation(db_session) -> tuple[int, int, int]:
         - Emits a structured log event ``totp_key_rotated`` at
           ``WARNING`` level with the three counts.
     """
-    # Pylint: import-outside-toplevel -- importing anything under
-    # ``app`` executes ``app.config``, which reads ``os.environ`` at
-    # import time; deferring to call time keeps this module import
-    # side-effect-free (``--help`` and a missing ``--confirm`` never
-    # load app config) and preserves run_in_app_context's pre-import
-    # DATABASE_URL override contract.
-    # pylint: disable=import-outside-toplevel
-    from app.models.user import MfaConfig
-    from app.services import mfa_service
-    from app.utils.log_events import AUTH, log_event
-    # pylint: enable=import-outside-toplevel
-
     logger = logging.getLogger(__name__)
 
     # The primary-only Fernet is the idempotency probe.  We deliberately
@@ -298,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
             operator must reconcile the row before pruning
             ``TOTP_ENCRYPTION_KEY_OLD``.
     """
-    refusal = confirm_gate(parse_args(argv), "rotate_totp_key.py")
+    refusal = confirm_gate(parse_args(argv), "rotate_totp_key")
     if refusal is not None:
         return refusal
     rotated, already_current, skipped = run_rotation()

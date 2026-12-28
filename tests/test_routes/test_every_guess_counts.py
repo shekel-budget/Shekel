@@ -691,7 +691,7 @@ class TestTheCodeFormIsLimitedByThePendingAccount:
     """
 
     @pytest.fixture
-    def rate_app(self, app, monkeypatch):
+    def rate_app(self, app):
         """A fresh app with the limiter on from the start, as in production.
 
         Yields:
@@ -700,7 +700,7 @@ class TestTheCodeFormIsLimitedByThePendingAccount:
         # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
         # built first: the last app built decides whether the one limiter is on.
         # pylint: disable=unused-argument
-        with limited_app(monkeypatch) as limited:
+        with limited_app() as limited:
             yield limited
 
     def _guess_from(self, rate_app, address, email=_EMAIL, password=_PASSWORD):

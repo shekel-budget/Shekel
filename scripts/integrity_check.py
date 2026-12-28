@@ -10,15 +10,15 @@ ruling **R-BAL161**, ``scripts/_integrity_core.py``); this module is the
 command line and the orchestration.
 
 Designed to be:
-    - Run standalone via CLI: python scripts/integrity_check.py
+    - Run standalone via CLI: python -m scripts.integrity_check
     - Called from verify_backup.sh against a temporary database
     - Tested by pytest against the test database
 
 Usage:
-    python scripts/integrity_check.py [--database-url URL] [--verbose] [--category CAT]
+    python -m scripts.integrity_check [--database-url URL] [--verbose] [--category CAT]
 
 Options:
-    --database-url URL   Override the database URL (for verify_backup.sh)
+    --database-url URL   Check this database, whatever the environment names
     --verbose            Print details for each check, not just failures
     --category CAT       Run only checks in this category
                          (referential, orphan, balance, consistency)
@@ -38,18 +38,12 @@ from the directory that holds the compose files:
 
 import argparse
 import logging
-import os
 import sys
+from collections.abc import Sequence
 
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, scoped_session
 
-# Ensure the project root is on sys.path so 'app' and 'scripts' are importable.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- these imports must follow the sys.path
-# bootstrap above: the repo root is not on the path when the script is
-# invoked as ``python scripts/integrity_check.py``.
-# pylint: disable=wrong-import-position
 from scripts._integrity_balance import check_balance_anomalies
 from scripts._integrity_consistency import check_data_consistency
 from scripts._integrity_core import CheckResult
@@ -59,7 +53,6 @@ from scripts._script_lib import (
     run_in_app_context,
     setup_script_logging,
 )
-# pylint: enable=wrong-import-position
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +69,11 @@ CATEGORY_FUNCTIONS = {
 }
 
 
-def run_all_checks(session, categories=None, verbose=False) -> list[CheckResult]:
+def run_all_checks(
+    session: scoped_session[Session],
+    categories: Sequence[str] | None = None,
+    verbose: bool = False,
+) -> list[CheckResult]:
     """Execute all integrity checks against the given database session.
 
     Args:
@@ -161,7 +158,7 @@ def summarize_results(results: list[CheckResult]) -> tuple[int, int]:
 # ── CLI ───────────────────────────────────────────────────────────
 
 
-def parse_args(argv=None):
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments.
 
     Args:
@@ -176,7 +173,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--database-url",
         default=None,
-        help="Override DATABASE_URL (for verify_backup.sh).",
+        help="The database to check, whatever DATABASE_URL_APP and DATABASE_URL say.",
     )
     parser.add_argument(
         "--verbose",
@@ -199,11 +196,12 @@ def run_cli(
 ) -> int:
     """CLI entry point: create app, run checks, print results, exit.
 
-    If database_url is provided, it overrides the Flask config.
-    This allows verify_backup.sh to point at a temporary database.
+    If database_url is provided, it is the database checked, whatever
+    the environment names.
 
     Args:
-        database_url: Optional override for DATABASE_URL.
+        database_url: Optional database to check instead of the
+            environment's.
         categories: Optional list of categories to check.
         verbose: Print details for passing checks.
 
@@ -221,9 +219,9 @@ def run_cli(
         )
     # The exit-code-3 contract covers script errors: bad configuration
     # (ValueError from create_app / config validation), a missing or
-    # broken app package (ImportError), Flask context problems
-    # (RuntimeError), filesystem/socket failures (OSError), and any
-    # database connection or query failure (SQLAlchemyError).
+    # broken module of those create_app loads itself (ImportError), Flask
+    # context problems (RuntimeError), filesystem/socket failures (OSError),
+    # and any database connection or query failure (SQLAlchemyError).
     except (ImportError, OSError, RuntimeError, ValueError, SQLAlchemyError) as exc:
         logger.error("Integrity check failed: %s", exc)
         return 3

@@ -121,16 +121,16 @@ left in place would price a Projected row at what it recorded before the revert
 -- measured on a clone, ``$254.68`` on a ``$500.00`` plan corrected to
 ``$245.32``.  For a SETTLED row: the stored figure for ``corrected``, the
 re-summed entries for ``purchases`` (which is where that figure came from), and
-for ``derived`` a NULL **only where the plan still holds the same number**.  That last guard is a money fix rather than a formality: a
-row settled AFTER this upgrade can carry a ``derived`` figure its plan does not
-hold, because the transfer settle records one and writes no plan column, and
-blanking it deleted ``$99.10`` from a ``$1,599.10`` loan payment on a clone.
-Where the two differ the figure is kept in the renamed column, which is what the
-old model MEANT by "this row is worth X".  **The promotion of the five unsettled
-rows is NOT reversed**, and that is stated rather than hidden: the pre-promotion
-split is not recoverable from the post-promotion row.  It is balance-equivalent
-either way -- the older code reads ``COALESCE(actual, estimated)``, which
-answers the promoted figure -- so the downgrade loses a display detail (the
+for ``derived`` a NULL **only where the plan still holds the same number**.  That last
+guard is a money fix rather than a formality: a row settled AFTER this upgrade can carry
+a ``derived`` figure its plan does not hold, because the transfer settle records one and
+writes no plan column, and blanking it deleted ``$99.10`` from a ``$1,599.10`` loan
+payment on a clone. Where the two differ the figure is kept in the renamed column, which
+is what the old model MEANT by "this row is worth X".  **The promotion of the five
+unsettled rows is NOT reversed**, and that is stated rather than hidden: the
+pre-promotion split is not recoverable from the post-promotion row.  It is
+balance-equivalent either way -- the older code reads ``COALESCE(actual, estimated)``,
+which answers the promoted figure -- so the downgrade loses a display detail (the
 *"(est: ...)"* caption on those five rows), not money.
 
 Revision ID: e4b8a71c0f36
@@ -196,7 +196,7 @@ _ENTRY_SUM = (
 )
 
 
-def refuse_settled_rows_without_a_plan(bind) -> None:
+def refuse_settled_rows_without_a_plan(bind: sa.Connection) -> None:
     """Refuse the upgrade when a settled row has no figure to record.
 
     **Module-level so a test can drive it**, which is the pattern this chain's

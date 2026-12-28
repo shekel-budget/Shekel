@@ -55,7 +55,7 @@ no release image is built (salary:R-SAL88).
 "Here" means the year, listing every state an earlier year lists -- a year may
 ship federal first and a state later, and the alarms name the state until it
 lands.  The one check behind every alarm is :mod:`app.services.tax_law_alarm`;
-``python scripts/check_tax_law.py notice`` runs it by hand.
+``python -m scripts.check_tax_law notice`` runs it by hand.
 """
 
 from app.tax_law._assembly import ChildCredit, FederalStatutes, PublishedYear, year_law

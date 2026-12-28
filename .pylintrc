@@ -70,7 +70,9 @@ enable=
 # _initialized: module-private mutable cache-ready flag in ref_cache.py
 # (the cache maps beside it are lowercase too; pylint only flags the bool
 # because it reads as a constant assignment).
-good-names=id,db,bp,app,fs,e,f,i,j,k,n,v,_initialized
+# do_GET, do_POST, do_CONNECT: http.server calls a handler's method for a
+# request by these names.
+good-names=id,db,bp,app,fs,e,f,i,j,k,n,v,_initialized,do_GET,do_POST,do_CONNECT
 
 # Which names are EXEMPT from needing a docstring. pylint's default is ``^_``,
 # which exempts every private function -- and, because docparams keys on the same

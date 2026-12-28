@@ -2,7 +2,7 @@
 Shekel Budget App -- Application Factory
 
 Creates and configures the Flask application.  Call create_app()
-with an optional config_name (a key of ``app.config.CONFIG_MAP``)
+with an optional config_name (one of ``app.config.CONFIGURATION_NAMES``)
 to get a fully wired Flask instance.
 """
 
@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Flask, current_app, request, session as flask_session
 
-from app.config import CONFIG_MAP, DeployConfig, configuration_name
+from app.config import DEPLOY, configuration, configuration_name
 from app.context_processors import register_context_processors
 from app.db_transaction import register_transaction_boundary
 from app.error_handlers import register_error_handlers
@@ -35,13 +35,22 @@ from app.utils.session_helpers import (
 )
 
 
-def create_app(config_name=None, *, init_ref_cache=True):
+def create_app(
+    config_name: str | None = None,
+    *,
+    database_url: str | None = None,
+    init_ref_cache: bool = True,
+) -> Flask:
     """Build and return the configured Flask application.
 
     Args:
-        config_name: A key of ``app.config.CONFIG_MAP``.
+        config_name: One of ``app.config.CONFIGURATION_NAMES``.
                      Defaults to the FLASK_ENV environment variable
                      or 'development' if unset.
+        database_url: The database to connect to, whatever the
+                     environment names: for a script that must use one
+                     in particular.  ``None`` (the default) uses the
+                     one the configuration reads from the environment.
         init_ref_cache: When True (the default -- used by Gunicorn and the
                      dev/test server), eagerly populate ``ref_cache`` and
                      register the ref-id Jinja globals at app creation.  Set
@@ -73,12 +82,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
     # --- Configuration ---------------------------------------------------
     if config_name is None:
         config_name = configuration_name()
-    config_class = CONFIG_MAP.get(config_name)
-    if config_class is None:
-        raise ValueError(f"Unknown config_name: {config_name!r}")
-    # Built, not copied off the class: ``from_object`` instantiates nothing,
-    # so ProdConfig's refusals ran in no boot until finding#2652.
-    app.config.from_object(config_class())
+    app.config.from_mapping(configuration(config_name, database_url))
 
     # --- The client's real address ---------------------------------------
     # Parsed here so a malformed trusted list refuses start, before the
@@ -92,7 +96,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
 
     # Not under the deploy's configuration: it serves no sign-in, so MFA is
     # not unavailable there, and it holds no web secret (ruling#3413).
-    if config_class is not DeployConfig and not app.config.get("TOTP_ENCRYPTION_KEY"):
+    if config_name != DEPLOY and not app.config.get("TOTP_ENCRYPTION_KEY"):
         app.logger.warning(
             "TOTP_ENCRYPTION_KEY is not set. Every account must set up "
             "two-factor, which needs it, so no one can sign in until this key "
@@ -354,8 +358,9 @@ def _bind_extensions(app):
     ``csrf.init_app``, or between it and ``limiter.init_app``, would undo that
     silently: the hook-order list in ``tests/test_routes/test_auth_required.py``
     fails on either move, and the form-token arm of
-    ``tests/test_routes/test_xbn_sign_in_lock.py`` on the first (``TestConfig``
-    switches the limiter off, so no behavioural arm reaches the second).
+    ``tests/test_routes/test_xbn_sign_in_lock.py`` on the first (the suite's
+    configuration switches the limiter off, so no behavioural arm reaches the
+    second).
 
     ``setup_logging``'s hook still RESOLVES the acting user and hands it to
     :func:`app.db_transaction.bind_request_actor`, which tells the transaction

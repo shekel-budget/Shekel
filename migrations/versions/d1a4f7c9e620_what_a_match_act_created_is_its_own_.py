@@ -165,13 +165,13 @@ def downgrade():
 
     **Value-lossless for a TRANSACTION creation the act also NAMES -- a
     group's residual, which is the only thing the restored column ever carried
-    -- and lossy by construction for a CONTAINER and for a PURCHASE**, which is the whole reason this table
-    exists: the shape being restored records the fact on a membership row, and
-    a container has no membership row to hold it.  The rows that cannot travel
-    are dropped rather than guessed at, and what that lands on is the
-    behaviour before this step -- the release keeps a budget line the act
-    created instead of removing it.  That is the state ``X-f6f`` replaced, so
-    the downgrade returns to it rather than to something new.
+    -- and lossy by construction for a CONTAINER and for a PURCHASE**, which is the
+    whole reason this table exists: the shape being restored records the fact on a
+    membership row, and a container has no membership row to hold it.  The rows that
+    cannot travel are dropped rather than guessed at, and what that lands on is the
+    behaviour before this step -- the release keeps a budget line the act created
+    instead of removing it.  That is the state ``X-f6f`` replaced, so the downgrade
+    returns to it rather than to something new.
 
     The copy back is keyed on ``(match_id, subject)`` rather than on any id of
     this table's own, because the member row is the one that has to carry it.

@@ -89,7 +89,7 @@ depends_on = None
 _KEY = "fk_transaction_entries_parent_account"
 
 
-def _recreate_parent_account_key(*, onupdate):
+def _recreate_parent_account_key(*, onupdate: str | None):
     """Drop and recreate the co-located parent-account key with *onupdate*.
 
     PostgreSQL has no ``ALTER CONSTRAINT`` for a referential action, so the

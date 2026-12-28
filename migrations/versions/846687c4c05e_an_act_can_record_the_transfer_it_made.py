@@ -74,7 +74,7 @@ _TRANSFER_CREATIONS_SQL = (
 )
 
 
-def _refuse_transfer_creations(bind) -> None:
+def _refuse_transfer_creations(bind: sa.Connection) -> None:
     """Refuse the downgrade while an act's record names a transfer it made.
 
     Args:

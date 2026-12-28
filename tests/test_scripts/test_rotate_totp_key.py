@@ -422,6 +422,7 @@ class TestMain:
         assert exit_code == 1
         captured = capsys.readouterr()
         assert "Refusing to run without --confirm" in captured.err
+        assert "\n    python -m scripts.rotate_totp_key --confirm\n" in captured.err
 
         # No mutation: still zero rows.
         rows_after = db.session.query(MfaConfig).count()

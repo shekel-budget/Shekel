@@ -13,13 +13,13 @@ not see, and ``bank_import``'s ``b8e4c1f7a903`` (PR #189) then landed on
 parent, which is the state the paragraph below describes.  It merged SECOND, so
 it re-points; the order was fixed by the coordinating session rather than raced.
 A ``down_revision`` may only name a revision present in the SAME tree, so each
-re-point happens as the last edit before the PR rather than at authoring time -- pointing early at a revision your own tree lacks breaks
-``flask db upgrade``, ``build_test_template.py`` and CI while the other branch
-stays green.  ``c9f4b1e78d02`` records the identical situation between the
-identical two arcs, and the failure mode is worth restating: git merges two
-migrations on one parent perfectly cleanly, and neither pylint nor the plan gate
-reads Alembic, so nothing catches the two-head state until a refused
-``flask db upgrade``.
+re-point happens as the last edit before the PR rather than at authoring time --
+pointing early at a revision your own tree lacks breaks ``flask db upgrade``,
+``build_test_template.py`` and CI while the other branch stays green.  ``c9f4b1e78d02``
+records the identical situation between the identical two arcs, and the failure mode is
+worth restating: git merges two migrations on one parent perfectly cleanly, and neither
+pylint nor the plan gate reads Alembic, so nothing catches the two-head state until a
+refused ``flask db upgrade``.
 
 Plan step **X-au-g-2c-2** of ``docs/audits/balance_architecture/README.md``
 section 5 -- the DATA half of ruling **R-FI** for transfer shadows, and the
@@ -124,7 +124,7 @@ _UNDECLARE_SQL = f"""
 """
 
 
-def refuse_a_shadow_whose_parent_states_no_figure(bind) -> None:
+def refuse_a_shadow_whose_parent_states_no_figure(bind: sa.Connection) -> None:
     """Refuse the downgrade when a declared shadow's parent holds no figure.
 
     **The only non-DDL logic here, and it is module-level so a test can drive

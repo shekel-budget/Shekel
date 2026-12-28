@@ -116,7 +116,7 @@ DUPLICATE_DETECTION_SQL = (
 )
 
 
-def _index_exists(bind, name: str, schema: str) -> bool:
+def _index_exists(bind: sa.Connection, name: str, schema: str) -> bool:
     """Return True iff an index named ``name`` exists in ``schema``.
 
     Queries ``pg_indexes`` (PostgreSQL's catalog view) directly rather
@@ -148,7 +148,7 @@ def _index_exists(bind, name: str, schema: str) -> bool:
     ).scalar())
 
 
-def _index_definition(bind, name: str, schema: str) -> str | None:
+def _index_definition(bind: sa.Connection, name: str, schema: str) -> str | None:
     """Return the ``pg_get_indexdef``-style CREATE INDEX string, or None.
 
     Used by the post-creation shape check to confirm the partial
@@ -175,7 +175,7 @@ def _index_definition(bind, name: str, schema: str) -> str | None:
     ).scalar()
 
 
-def _format_duplicate_rows(rows) -> str:
+def _format_duplicate_rows(rows: list[sa.Row]) -> str:
     """Render duplicate-baseline diagnostic rows into a copy-paste string.
 
     Each row carries (user_id, scenario_ids, names, created_at) for
@@ -209,7 +209,7 @@ def _format_duplicate_rows(rows) -> str:
     return "\n".join(blocks)
 
 
-def _preflight_duplicate_baselines(bind):
+def _preflight_duplicate_baselines(bind: sa.Connection):
     """Return the duplicate-baseline detection result rows.
 
     Wraps :data:`DUPLICATE_DETECTION_SQL` so callers (the migration's
@@ -229,7 +229,7 @@ def _preflight_duplicate_baselines(bind):
     return bind.execute(sa.text(DUPLICATE_DETECTION_SQL)).fetchall()
 
 
-def _build_violator_message(rows) -> str:
+def _build_violator_message(rows: list[sa.Row]) -> str:
     """Compose the full RuntimeError message body for a duplicate-baseline run.
 
     Centralised so the test suite asserts the same text the operator
@@ -261,7 +261,7 @@ def _build_violator_message(rows) -> str:
     )
 
 
-def _create_index_if_missing(bind) -> bool:
+def _create_index_if_missing(bind: sa.Connection) -> bool:
     """Create the partial unique index iff PostgreSQL does not already have it.
 
     Uses :func:`op.create_index` so Alembic's bookkeeping captures
@@ -291,7 +291,7 @@ def _create_index_if_missing(bind) -> bool:
     return True
 
 
-def _assert_index_shape(bind, name: str, schema: str) -> None:
+def _assert_index_shape(bind: sa.Connection, name: str, schema: str) -> None:
     """Verify the freshly-created index has the expected partial-unique shape.
 
     PostgreSQL's ``pg_get_indexdef`` renders the index definition into

@@ -75,7 +75,7 @@ def _events_fixture(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     ``scripts/test.sh`` is this host's.
 
     The stand-in replaces the function ON the prune module, which is the
-    attribute the builder's deferred import reads at the call, so the
+    attribute the builder reads at the call, so the
     call-site tests below go red if ``main`` reaches any other function.  The
     prune module's command runner is replaced too, with one that fails the
     test, so a path that reached the real prune some other way runs nothing.
@@ -465,8 +465,8 @@ class TestStaleImagesArePrunedOnlyAfterABuild:
         """Every other worktree's prune runs THIS tree's ``--print-tag``.
 
         So nothing outside the standard library, ``app`` included, may be
-        able to stop it answering, which is why the prune module is imported
-        only after a build.  This runs the real script in a fresh interpreter
+        able to stop it answering, the prune module it imports included.  This
+        runs the real script in a fresh interpreter
         and requires every top-level module it newly imports to be in
         ``sys.stdlib_module_names``; ``--print-tag`` reads files and runs no
         command.  A ``scripts`` module it imports, the postgres pin's one

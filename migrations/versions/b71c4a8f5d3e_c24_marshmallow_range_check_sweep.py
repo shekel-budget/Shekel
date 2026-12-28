@@ -373,7 +373,7 @@ _CHECK_SPECS = [
 ]
 
 
-def _refuse(violations):
+def _refuse(violations: list[tuple[str, list[sa.Row]]]):
     """Abort the migration with a structured error listing every violator.
 
     Args:

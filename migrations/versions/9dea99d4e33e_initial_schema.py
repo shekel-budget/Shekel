@@ -24,8 +24,10 @@ def upgrade():
     sa.Column('password_hash', sa.String(length=255), nullable=False),
     sa.Column('display_name', sa.String(length=100), nullable=True),
     sa.Column('is_active', sa.Boolean(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('email'),
     schema='auth'
@@ -100,8 +102,10 @@ def upgrade():
     sa.Column('is_enabled', sa.Boolean(), nullable=True),
     sa.Column('backup_codes', sa.JSON(), nullable=True),
     sa.Column('confirmed_at', sa.DateTime(timezone=True), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['user_id'], ['auth.users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('user_id'),
@@ -112,8 +116,10 @@ def upgrade():
     sa.Column('user_id', sa.Integer(), nullable=False),
     sa.Column('default_inflation_rate', sa.Numeric(precision=5, scale=4), nullable=True),
     sa.Column('grid_default_periods', sa.Integer(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['user_id'], ['auth.users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('user_id'),
@@ -125,26 +131,31 @@ def upgrade():
     sa.Column('group_name', sa.String(length=100), nullable=False),
     sa.Column('item_name', sa.String(length=100), nullable=False),
     sa.Column('sort_order', sa.Integer(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['user_id'], ['auth.users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('user_id', 'group_name', 'item_name', name='uq_categories_user_group_item'),
+    sa.UniqueConstraint('user_id', 'group_name', 'item_name',
+                        name='uq_categories_user_group_item'),
     schema='budget'
     )
-    op.create_index('idx_categories_user_group', 'categories', ['user_id', 'group_name'], unique=False, schema='budget')
+    op.create_index('idx_categories_user_group', 'categories', ['user_id', 'group_name'],
+                    unique=False, schema='budget')
     op.create_table('pay_periods',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
     sa.Column('start_date', sa.Date(), nullable=False),
     sa.Column('end_date', sa.Date(), nullable=False),
     sa.Column('period_index', sa.Integer(), nullable=False),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['user_id'], ['auth.users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('user_id', 'start_date', name='uq_pay_periods_user_start'),
     schema='budget'
     )
-    op.create_index('idx_pay_periods_user_index', 'pay_periods', ['user_id', 'period_index'], unique=False, schema='budget')
+    op.create_index('idx_pay_periods_user_index', 'pay_periods', ['user_id', 'period_index'],
+                    unique=False, schema='budget')
     op.create_table('recurrence_rules',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
@@ -153,7 +164,8 @@ def upgrade():
     sa.Column('offset_periods', sa.Integer(), nullable=True),
     sa.Column('day_of_month', sa.Integer(), nullable=True),
     sa.Column('month_of_year', sa.Integer(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['pattern_id'], ['ref.recurrence_patterns.id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['auth.users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
@@ -165,8 +177,10 @@ def upgrade():
     sa.Column('name', sa.String(length=100), nullable=False),
     sa.Column('is_baseline', sa.Boolean(), nullable=True),
     sa.Column('cloned_from_id', sa.Integer(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['cloned_from_id'], ['budget.scenarios.id'], ondelete='SET NULL'),
     sa.ForeignKeyConstraint(['user_id'], ['auth.users.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
@@ -182,8 +196,10 @@ def upgrade():
     sa.Column('current_anchor_period_id', sa.Integer(), nullable=True),
     sa.Column('sort_order', sa.Integer(), nullable=True),
     sa.Column('is_active', sa.Boolean(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['account_type_id'], ['ref.account_types.id'], ),
     sa.ForeignKeyConstraint(['current_anchor_period_id'], ['budget.pay_periods.id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['auth.users.id'], ondelete='CASCADE'),
@@ -197,13 +213,15 @@ def upgrade():
     sa.Column('pay_period_id', sa.Integer(), nullable=False),
     sa.Column('anchor_balance', sa.Numeric(precision=12, scale=2), nullable=False),
     sa.Column('notes', sa.Text(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['account_id'], ['budget.accounts.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['pay_period_id'], ['budget.pay_periods.id'], ),
     sa.PrimaryKeyConstraint('id'),
     schema='budget'
     )
-    op.create_index('idx_anchor_history_account', 'account_anchor_history', ['account_id', 'created_at'], unique=False, schema='budget')
+    op.create_index('idx_anchor_history_account', 'account_anchor_history',
+                    ['account_id', 'created_at'], unique=False, schema='budget')
     op.create_table('savings_goals',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('account_id', sa.Integer(), nullable=False),
@@ -212,8 +230,10 @@ def upgrade():
     sa.Column('target_date', sa.Date(), nullable=True),
     sa.Column('contribution_per_period', sa.Numeric(precision=12, scale=2), nullable=True),
     sa.Column('is_active', sa.Boolean(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['account_id'], ['budget.accounts.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id'),
     schema='budget'
@@ -229,8 +249,10 @@ def upgrade():
     sa.Column('default_amount', sa.Numeric(precision=12, scale=2), nullable=False),
     sa.Column('is_active', sa.Boolean(), nullable=True),
     sa.Column('sort_order', sa.Integer(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['account_id'], ['budget.accounts.id'], ),
     sa.ForeignKeyConstraint(['category_id'], ['budget.categories.id'], ),
     sa.ForeignKeyConstraint(['recurrence_rule_id'], ['budget.recurrence_rules.id'], ),
@@ -239,7 +261,8 @@ def upgrade():
     sa.PrimaryKeyConstraint('id'),
     schema='budget'
     )
-    op.create_index('idx_templates_user_type', 'transaction_templates', ['user_id', 'transaction_type_id'], unique=False, schema='budget')
+    op.create_index('idx_templates_user_type', 'transaction_templates',
+                    ['user_id', 'transaction_type_id'], unique=False, schema='budget')
     op.create_table('transfers',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('user_id', sa.Integer(), nullable=False),
@@ -250,8 +273,10 @@ def upgrade():
     sa.Column('status_id', sa.Integer(), nullable=False),
     sa.Column('amount', sa.Numeric(precision=12, scale=2), nullable=False),
     sa.Column('notes', sa.Text(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.CheckConstraint('from_account_id != to_account_id', name='ck_transfers_different_accounts'),
     sa.ForeignKeyConstraint(['from_account_id'], ['budget.accounts.id'], ),
     sa.ForeignKeyConstraint(['pay_period_id'], ['budget.pay_periods.id'], ),
@@ -262,7 +287,8 @@ def upgrade():
     sa.PrimaryKeyConstraint('id'),
     schema='budget'
     )
-    op.create_index('idx_transfers_period_scenario', 'transfers', ['pay_period_id', 'scenario_id'], unique=False, schema='budget')
+    op.create_index('idx_transfers_period_scenario', 'transfers', ['pay_period_id', 'scenario_id'],
+                    unique=False, schema='budget')
     op.create_table('transactions',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('template_id', sa.Integer(), nullable=True),
@@ -278,29 +304,40 @@ def upgrade():
     sa.Column('is_deleted', sa.Boolean(), nullable=True),
     sa.Column('credit_payback_for_id', sa.Integer(), nullable=True),
     sa.Column('notes', sa.Text(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'),
+              nullable=True),
     sa.ForeignKeyConstraint(['category_id'], ['budget.categories.id'], ),
-    sa.ForeignKeyConstraint(['credit_payback_for_id'], ['budget.transactions.id'], ondelete='SET NULL'),
+    sa.ForeignKeyConstraint(['credit_payback_for_id'], ['budget.transactions.id'],
+                            ondelete='SET NULL'),
     sa.ForeignKeyConstraint(['pay_period_id'], ['budget.pay_periods.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['scenario_id'], ['budget.scenarios.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['status_id'], ['ref.statuses.id'], ),
-    sa.ForeignKeyConstraint(['template_id'], ['budget.transaction_templates.id'], ondelete='SET NULL'),
+    sa.ForeignKeyConstraint(['template_id'], ['budget.transaction_templates.id'],
+                            ondelete='SET NULL'),
     sa.ForeignKeyConstraint(['transaction_type_id'], ['ref.transaction_types.id'], ),
     sa.PrimaryKeyConstraint('id'),
     schema='budget'
     )
-    op.create_index('idx_transactions_credit_payback', 'transactions', ['credit_payback_for_id'], unique=False, schema='budget')
-    op.create_index('idx_transactions_period_scenario', 'transactions', ['pay_period_id', 'scenario_id'], unique=False, schema='budget')
-    op.create_index('idx_transactions_template', 'transactions', ['template_id'], unique=False, schema='budget')
-    op.create_index('idx_transactions_template_period_scenario', 'transactions', ['template_id', 'pay_period_id', 'scenario_id'], unique=True, schema='budget', postgresql_where=sa.text('template_id IS NOT NULL AND is_deleted = FALSE'))
+    op.create_index('idx_transactions_credit_payback', 'transactions', ['credit_payback_for_id'],
+                    unique=False, schema='budget')
+    op.create_index('idx_transactions_period_scenario', 'transactions',
+                    ['pay_period_id', 'scenario_id'], unique=False, schema='budget')
+    op.create_index('idx_transactions_template', 'transactions', ['template_id'], unique=False,
+                    schema='budget')
+    op.create_index('idx_transactions_template_period_scenario', 'transactions',
+                    ['template_id', 'pay_period_id', 'scenario_id'], unique=True, schema='budget',
+                    postgresql_where=sa.text('template_id IS NOT NULL AND is_deleted = FALSE'))
     # ### end Alembic commands ###
 
 
 def downgrade():
     """Revert migration."""
     # ### commands auto generated by Alembic - please adjust! ###
-    op.drop_index('idx_transactions_template_period_scenario', table_name='transactions', schema='budget', postgresql_where=sa.text('template_id IS NOT NULL AND is_deleted = FALSE'))
+    op.drop_index('idx_transactions_template_period_scenario', table_name='transactions',
+                  schema='budget',
+                  postgresql_where=sa.text('template_id IS NOT NULL AND is_deleted = FALSE'))
     op.drop_index('idx_transactions_template', table_name='transactions', schema='budget')
     op.drop_index('idx_transactions_period_scenario', table_name='transactions', schema='budget')
     op.drop_index('idx_transactions_credit_payback', table_name='transactions', schema='budget')
@@ -310,7 +347,8 @@ def downgrade():
     op.drop_index('idx_templates_user_type', table_name='transaction_templates', schema='budget')
     op.drop_table('transaction_templates', schema='budget')
     op.drop_table('savings_goals', schema='budget')
-    op.drop_index('idx_anchor_history_account', table_name='account_anchor_history', schema='budget')
+    op.drop_index('idx_anchor_history_account', table_name='account_anchor_history',
+                  schema='budget')
     op.drop_table('account_anchor_history', schema='budget')
     op.drop_table('accounts', schema='budget')
     op.drop_table('scenarios', schema='budget')

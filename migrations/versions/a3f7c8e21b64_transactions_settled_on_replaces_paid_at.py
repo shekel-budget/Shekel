@@ -23,18 +23,17 @@ would leave two columns stating one fact, which is this arc's own root cause 1
 and the mirror image of the defect plan step S1-c removed one table over
 (``transaction_entries.entry_date`` carrying two facts).
 
-**No BALANCE moves the day this ships, and one soft metric does.**  The backfill is the DELETED derivation
-verbatim -- ``COALESCE((paid_at AT TIME ZONE 'America/New_York')::date,
-pay_period.start_date)``, which is exactly what
-``app.utils.dates.to_display_civil_date`` computed at each of the eleven read
-sites -- so every settled row keeps the day the engine already gave it.  The
-zone is ruling R-DH (b): the derived day is compared against and bucketed by
-plain ``DATE`` columns that mean the USER's civil days
-(``pay_periods.start_date`` / ``end_date``), so deriving it in UTC compares two
-calendars.  ``America/New_York`` is pinned as a literal here for the same reason
-migration ``c4a19e7b2d80`` pins it: a migration is a historical record of what
-ran, and reading a live constant would let a future config change silently
-rewrite what this backfill meant.
+**No BALANCE moves the day this ships, and one soft metric does.**  The backfill is the
+DELETED derivation verbatim -- ``COALESCE((paid_at AT TIME ZONE
+'America/New_York')::date, pay_period.start_date)``, which is exactly what
+``app.utils.dates.to_display_civil_date`` computed at each of the eleven read sites --
+so every settled row keeps the day the engine already gave it.  The zone is ruling R-DH
+(b): the derived day is compared against and bucketed by plain ``DATE`` columns that
+mean the USER's civil days (``pay_periods.start_date`` / ``end_date``), so deriving it
+in UTC compares two calendars.  ``America/New_York`` is pinned as a literal here for the
+same reason migration ``c4a19e7b2d80`` pins it: a migration is a historical record of
+what ran, and reading a live constant would let a future config change silently rewrite
+what this backfill meant.
 
 **The one figure that DOES move is the payment-timeliness metric, and it moves
 on a day nothing observed** (finding N-181).  The 8 legacy settled rows whose

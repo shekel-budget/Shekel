@@ -22,13 +22,12 @@ defaults to ``CURRENT_DATE`` (``budget.transaction_entries.purchased_on``,
 ``budget.escrow_components.effective_date``) takes the cluster's real day in UTC, not the pinned
 one, in a row a deploy inserts without setting it.
 
-THE STEP RUNS AS ``python scripts/init_database.py`` HAS IT: as ``__main__``, with ``__file__``
-its absolute path (the one name the step reads, through ``abspath``, to find its tree), the
-argument list naming only it, and ``sys.path[0]`` the tree's absolute ``scripts/``.  Python made
-``sys.path[0]`` this file's directory, which is the KIT's and must lend the step nothing.  The
-one difference left is ``sys.argv[0]``, absolute here where a shell gives it as typed; nothing in
-the step or in ``app`` reads ``sys.argv``.  A step that raises or exits non-zero ends this
-process the same way.
+THE STEP RUNS AS ``python -m scripts.init_database`` HAS IT, as ``scripts/deploy.sh`` starts it:
+as ``__main__``, with ``__file__`` its absolute path, the argument list naming only it, and
+``sys.path[0]`` the side's tree.  Python made ``sys.path[0]`` this file's directory, which is the
+KIT's and must lend the step nothing.  A side from before step#7298, whose deploy starts the step
+by its path, runs the same way: its step puts the tree on the path itself, whichever way it is
+started.  A step that raises or exits non-zero ends this process the same way.
 """
 import datetime
 import runpy
@@ -37,18 +36,17 @@ from pathlib import Path
 
 import time_machine
 
-#: The deploy step, from the side's worktree.
-_STEP = Path("scripts") / "init_database.py"
+#: The deploy step, a module of the side's tree.
+_STEP = "scripts.init_database"
 
 
 def main() -> None:
     """Freeze the clock at ``sys.argv[1]`` and run the side's deploy step in it."""
     instant = datetime.datetime.fromisoformat(sys.argv[1])
-    step = Path.cwd() / _STEP
-    sys.argv = [str(step)]
-    sys.path[0] = str(step.parent)
+    sys.argv = [_STEP]
+    sys.path[0] = str(Path.cwd())
     with time_machine.travel(instant, tick=False):
-        runpy.run_path(str(step), run_name="__main__")
+        runpy.run_module(_STEP, run_name="__main__", alter_sys=True)
 
 
 if __name__ == "__main__":

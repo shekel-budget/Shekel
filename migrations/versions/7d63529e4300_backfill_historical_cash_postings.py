@@ -399,7 +399,7 @@ _HAS_SETTLED_CASH_TRANSACTIONS_SQL = (
 )
 
 
-def _require_scalar(connection, sql, description):
+def _require_scalar(connection: sa.Connection, sql: str, description: str):
     """Resolve a single scalar by SQL, failing loud when the row is absent.
 
     The six ``ref`` ids the backfill binds are resolved by unique name (the
@@ -430,7 +430,7 @@ def _require_scalar(connection, sql, description):
     return value
 
 
-def _resolve_ref_ids(connection):
+def _resolve_ref_ids(connection: sa.Connection):
     """Resolve the six ``ref`` ids the backfill binds, by unique name.
 
     Args:
@@ -473,7 +473,7 @@ def _resolve_ref_ids(connection):
     )
 
 
-def _create_counter_ledger_accounts(connection, ref_ids):
+def _create_counter_ledger_accounts(connection: sa.Connection, ref_ids: _RefIds):
     """Pass A: create the category + Uncategorized-fallback ledger accounts.
 
     Idempotent (``ON CONFLICT ... DO NOTHING`` against the matching partial
@@ -493,7 +493,7 @@ def _create_counter_ledger_accounts(connection, ref_ids):
     connection.execute(sa.text(_CREATE_FALLBACK_LEDGER_ACCOUNTS_SQL), params)
 
 
-def _post_settled_transactions(connection, ref_ids):
+def _post_settled_transactions(connection: sa.Connection, ref_ids: _RefIds):
     """Pass B: post one balanced journal entry per historical settled transaction.
 
     For every settled (``status.is_settled``), non-deleted,
@@ -566,7 +566,7 @@ def _post_settled_transactions(connection, ref_ids):
     return posted
 
 
-def _has_settled_cash_transactions(connection):
+def _has_settled_cash_transactions(connection: sa.Connection):
     """Return whether any settled non-transfer transaction exists to backfill.
 
     The fresh-database ordering guard (see the module docstring's "No-op on a
@@ -592,7 +592,7 @@ def _has_settled_cash_transactions(connection):
     )
 
 
-def _backfill_settled_transactions(connection):
+def _backfill_settled_transactions(connection: sa.Connection):
     """Backfill cash postings: create chart accounts (Pass A), then post (Pass B).
 
     The migration's idempotent entry point, also invoked directly by the
@@ -624,7 +624,7 @@ def upgrade():
     _backfill_settled_transactions(op.get_bind())
 
 
-def _remove_cash_postings(connection):
+def _remove_cash_postings(connection: sa.Connection):
     """Remove every transaction-sourced entry and counter ledger account.
 
     The downgrade's reversible removal, factored out so it runs with either an

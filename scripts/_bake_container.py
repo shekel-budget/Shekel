@@ -9,8 +9,8 @@ non-durable, by the same mount and settings :mod:`scripts.private_cluster` gives
 tmpfs goes with its container, and ``docker commit`` would not capture one anyway, so the
 container itself copies the stopped cluster to where the image keeps it (:data:`_SCRIPT`).
 
-Imported only by a bake, never at the image script's top: its ``--print-tag`` imports nothing
-beyond the standard library.
+STANDARD LIBRARY ONLY, as :mod:`scripts.private_cluster` is: the image script's ``--print-tag``
+imports it.
 """
 from __future__ import annotations
 

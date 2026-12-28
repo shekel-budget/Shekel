@@ -17,7 +17,11 @@ depends_on = None
 
 def upgrade():
     """Apply forward migration."""
-    op.add_column('state_tax_configs', sa.Column('standard_deduction', sa.Numeric(precision=12, scale=2), nullable=True), schema='salary')
+    op.add_column(
+        'state_tax_configs',
+        sa.Column('standard_deduction', sa.Numeric(precision=12, scale=2), nullable=True),
+        schema='salary',
+    )
 
 
 def downgrade():

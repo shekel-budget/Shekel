@@ -22,8 +22,6 @@ import pytest
 from tests._repo_root import REPO_ROOT
 from tests.test_scripts._stub_docker import MADE, Behaviour, Stub
 
-_SCRIPT = REPO_ROOT / "scripts/build_test_db_image.py"
-
 
 @pytest.fixture(name="runtime")
 def _runtime(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
@@ -44,7 +42,7 @@ def _builder(tmp_path: Path, behaviour: Behaviour) -> tuple[Stub, subprocess.Pop
     stub.write(behaviour)
     # Pylint: ``consider-using-with`` -- each case signals it or reads it to its end.
     running = subprocess.Popen(  # pylint: disable=consider-using-with
-        [sys.executable, str(_SCRIPT)], text=True, cwd=REPO_ROOT,
+        [sys.executable, "-m", "scripts.build_test_db_image"], text=True, cwd=REPO_ROOT,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env={**os.environ, "PATH": f"{stub.binaries}:/usr/bin:/bin"},
     )

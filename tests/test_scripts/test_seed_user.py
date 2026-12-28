@@ -27,7 +27,7 @@ from datetime import timedelta
 
 import pytest
 
-from app.config import CONFIG_MAP, BaseConfig
+from app.config import CONFIGURATION_NAMES, DEFAULT_PAY_CADENCE_DAYS
 from app.models.account import Account
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
@@ -125,13 +125,15 @@ class TestSeedUserProductionGuard:
         as under ``python -c``, which is what the first probe used. Both plants
         PASSED against those two.
 
-        It stays cheap for the same reason it is the honest wiring case: a
-        rejected password exits AT the guard, so nothing is imported.
+        A rejected password exits AT the guard, so the app is imported and
+        never built: 1.3 seconds here (2026-12-27), under the budget the other
+        cases that import it have.
         """
         # ``check=False`` so we can assert on the non-zero exit code rather
         # than have subprocess raise CalledProcessError.
         result = subprocess.run(
-            [sys.executable, "scripts/seed_user.py"],
+            [sys.executable, "-m", "scripts.seed_user"],
+            cwd=REPO_ROOT,
             env=_safe_env(
                 FLASK_ENV="production",
                 SEED_USER_PASSWORD="ChangeMe!2026",
@@ -139,7 +141,7 @@ class TestSeedUserProductionGuard:
             ),
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=20,
             check=False,
         )
         assert result.returncode == 1
@@ -274,7 +276,7 @@ class TestSeedUserProductionGuard:
         nothing runs under, and refusing the host run it was meant to allow.
         """
         assert _DEFAULT_PASSWORD_ALLOWED_UNDER == {"development", "testing"}
-        assert _DEFAULT_PASSWORD_ALLOWED_UNDER <= CONFIG_MAP.keys()
+        assert _DEFAULT_PASSWORD_ALLOWED_UNDER <= CONFIGURATION_NAMES
 
     def test_the_seed_itself_asks_the_guard(self, monkeypatch, capsys):
         """``seed_user()`` refuses the default under ``deploy`` before any read.
@@ -467,7 +469,7 @@ class TestSeedUserCredentialScrub:
 
 
 class TestSeedUserSubprocessScrub:
-    """End-to-end: ``python scripts/seed_user.py`` removes the env vars.
+    """End-to-end: ``python -m scripts.seed_user`` removes the env vars.
 
     This complements the unit-style tests above by exercising the
     full ``__main__`` path: production guard, create_app, seed_user,
@@ -498,7 +500,7 @@ class TestSeedUserSubprocessScrub:
     def test_subprocess_does_not_print_password_after_seed(
         self, app, db,  # pylint: disable=unused-argument
     ):
-        """``python scripts/seed_user.py`` does not echo the password.
+        """``python -m scripts.seed_user`` does not echo the password.
 
         The script's print/log statements were already redacted in
         Commit C-16 (PII / F-114).  This test re-asserts the
@@ -509,7 +511,8 @@ class TestSeedUserSubprocessScrub:
         sentinel_password = "c34-subprocess-scrub-pw-1234567"
         sentinel_email = "c34-subprocess-scrub@shekel.local"
         result = subprocess.run(
-            [sys.executable, str(SEED_USER_SCRIPT)],
+            [sys.executable, "-m", "scripts.seed_user"],
+            cwd=REPO_ROOT,
             env=self._safe_env_with_db(
                 SEED_USER_EMAIL=sentinel_email,
                 SEED_USER_PASSWORD=sentinel_password,
@@ -600,7 +603,7 @@ class TestSeedUserProvisioning:
             db.session.query(PaySchedule).filter_by(user_id=user.id).one()
             assert pay_schedule_service.resolve_cadence(
                 user.id,
-            ) == FixedDays(BaseConfig.DEFAULT_PAY_CADENCE_DAYS)
+            ) == FixedDays(DEFAULT_PAY_CADENCE_DAYS)
 
             account = (
                 db.session.query(Account).filter_by(user_id=user.id).one()

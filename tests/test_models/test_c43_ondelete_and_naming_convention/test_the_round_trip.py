@@ -45,7 +45,7 @@ class TestUpgradeIdempotent:
             with Operations.context(ctx):
                 with patch.object(op, "get_bind", return_value=bind):
                     for spec in _M_C43.REF_FK_SPECS:
-                        result = _M_C43.drop_and_recreate_fk(bind, *spec)
+                        result = _M_C43.drop_and_recreate_fk(bind, spec)
                         assert result is False, (
                             f"drop_and_recreate_fk reported True (DDL "
                             f"ran) for {spec[0]}.{spec[7]} against a "
@@ -74,7 +74,7 @@ class TestUpgradeIdempotent:
             with Operations.context(ctx):
                 with patch.object(op, "get_bind", return_value=bind):
                     result = _M_C43.drop_and_recreate_fk(
-                        bind, *_M_C43.TRANSFERS_PAY_PERIOD_SPEC,
+                        bind, _M_C43.TRANSFERS_PAY_PERIOD_SPEC,
                     )
                     assert result is False, (
                         "drop_and_recreate_fk reported True (DDL ran) "

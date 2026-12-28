@@ -75,7 +75,7 @@ ORDER BY r.id
 """
 
 
-def refuse_stated_due_days(bind) -> None:
+def refuse_stated_due_days(bind: sa.Connection) -> None:
     """Raise when any rule still states a due day.
 
     Args:

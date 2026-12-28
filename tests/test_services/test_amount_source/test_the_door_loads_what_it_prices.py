@@ -36,6 +36,7 @@ from app.services.cash_ledger import (
     amounts_by_key_or_none,
     contributions_by_key,
     contributions_by_key_or_none,
+    derive_cash,
     load_settlement_inputs,
     own_amounts_by_key,
     own_amounts_by_key_or_none,
@@ -380,7 +381,7 @@ class TestAfterTheLoadNoRuleArmFetches:
         db.session.expire_all()
         basis = _basis_for(seed_user)
         assert basis.salary.net_for(*paycheck) is not None
-        assert basis.loans.derive_cash(*installment) is not None
+        assert derive_cash(basis, *installment) is not None
 
         load(items)
         with _lazy_loads() as fetched:
@@ -671,7 +672,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             selectinload(Transfer.pay_period),
         )
         # P&I $1,199.10 + escrow $300.00.
-        assert basis.loans.derive_cash(*installment) == Decimal("1499.10")
+        assert derive_cash(basis, *installment) == Decimal("1499.10")
         legs = _legs_of(payment)
         price, _load = _DOORS[door]
 

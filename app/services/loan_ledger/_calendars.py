@@ -11,7 +11,7 @@ builder.
 **Every reader of a pass takes the contract from here** (plan step
 recurrence:R16-f, finding **REC-559**): the walk, whose charges are built from
 its calendar (:func:`._walk.load_loan_record_as_of`); the cash price of a
-derive-mode loan payment (:class:`app.services.cash_ledger.LoanPricing`); and,
+derive-mode loan payment (:func:`app.services.cash_ledger.derive_cash`); and,
 through :meth:`app.services.balance_at.BalanceContext.loan_contract`, the loan's
 resolved payment and rate, the loan page's rate history and escrow card, and
 the savings page's loan tiles.  Until that step the resolver's bundle and the
@@ -35,7 +35,7 @@ could not reach it.
 recurrence:R25** (ruling **R-R105**: "one bundle that pricing and charging
 both read"; finding **REC-545**).  ``cash_ledger._loan_installment``'s
 ``_LoanCashBasis`` held the rate periods, the due day and the origination, and
-``LoanPricing`` the escrow lines beside it -- the identical four facts this
+its pricer the escrow lines beside it -- the identical four facts this
 module's calendar holds, each loaded by its own path.
 
 **A memo on the PASS, not a cache**: a write path that changes a loan's terms

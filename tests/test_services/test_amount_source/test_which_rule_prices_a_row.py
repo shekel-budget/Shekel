@@ -397,9 +397,9 @@ class TestThePinsAreTheContractNow:
     this step's own build pointed out that its replacement control proved the
     SAFE direction -- a basis answers for a row it was not built over -- while
     the unsafe one had nothing asserting it.  The unsafe direction is not a
-    miss, it is a silently different number: ``LoanPricing`` resolves a loan
-    against ITS scenario's payment history, so a foreign basis answers a
-    different ``monthly_payment`` and says nothing.
+    miss, it is a silently different number: ``basis.salary`` answers from ITS
+    scenario's profiles, so a foreign basis prices a paycheck another scenario's
+    way and says nothing.
 
     ``scenario_id`` is a NOT NULL column on every row, so the check is total
     where the membership set was only ever as good as the caller's row list.

@@ -40,7 +40,7 @@ covers is priced from every definition's own occurrences by the forward plan.
 The settings row is read per DEFINITION, through :func:`loan_payment_config`.
 
 What is deliberately NOT here is how a MATERIALISED row is priced
-(``cash_ledger.LoanPricing``): that needs the loan resolved, its rate
+(``cash_ledger.derive_cash``): that needs the loan resolved, its rate
 periods and its escrow history, which is the AMOUNT MODEL's work -- rule 4 --
 and not a read of a definition.  *That rule's producer lived in
 ``loan_payment_service`` until plan step X-au-g-2a moved it into

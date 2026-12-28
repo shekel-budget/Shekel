@@ -32,7 +32,7 @@ of the definition the written row's classifier asks too
 (:func:`._amount_rule.transfer_definition_rule`, ruling#4548):
 
 * **rule 4** (:func:`_loan_payment_cash_from`) -- a loan payment, one arm per
-  MODE: derive from the loan (:class:`._loan_pricing.LoanPricing`), or the
+  MODE: derive from the loan (:func:`._loan_pricing.derive_cash`), or the
   definition's stated series plus the standing extra;
 * **rule 3** (:func:`_series_cash`) -- any other definition's stated
   series as of the row's own due date;
@@ -84,6 +84,7 @@ from ._amount_rule import (
 )
 from ._input_graph import DEFINITION
 from ._inputs import _load_inputs
+from ._loan_pricing import derive_cash
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from app.models.transaction_template import TransactionTemplate
@@ -272,8 +273,8 @@ def _loan_payment_cash_from(
     """
     derive, extra = loan_payment_config(row.template)
     if derive:
-        live = basis.loans.derive_cash(
-            row.due_date, row.period_start, row.to_account_id, extra,
+        live = derive_cash(
+            basis, row.due_date, row.period_start, row.to_account_id, extra,
         )
         if live is None:
             raise AmountUnresolvable(

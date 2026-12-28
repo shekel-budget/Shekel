@@ -49,7 +49,7 @@ tracing -- because three of them are SUBSETS of another:
      effective-dated series as of the row's OWN due date
      (``template_amount_service.amount_as_of``, plan step X-au-a).
   4. **LOAN_PAYMENT** -- a loan payment's parent TRANSFER, priced by the loan
-     (:class:`._loan_pricing.LoanPricing`, a module of this package since plan
+     (:func:`._loan_pricing.derive_cash`, a module of this package since plan
      step X-au-g-2a).  A SUBSET of rule 3: a loan payment's definition is a
      transfer template.  **It was a rule about the SHADOW until plan step
      X-au-f-2** (ruling **R-BAL10**), where it moved onto the transfer and
@@ -354,8 +354,8 @@ def _own_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     substitution is the point rather than a smaller guard.  ``priced_ids``
     caught "this row was not in the set I built over"; it could not catch "this
     basis belongs to another scenario", which is the mistake that actually
-    changes a figure -- ``LoanPricing`` resolves a loan against ITS scenario's
-    payment history, so a foreign basis answers a different ``monthly_payment``
+    changes a figure -- ``basis.salary`` answers from ITS scenario's profiles,
+    so a foreign basis answers a different paycheck
     with no error at all.  A row states its own ``scenario_id`` in a column, so
     the check is free and TOTAL where the membership set was neither.
 
@@ -587,14 +587,10 @@ def _resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:
     it differs from its transaction twin.**  That twin refuses a foreign basis
     because rule 2 resolves against ``basis.salary``, an owner-and-scenario
     derivation, so a foreign basis answers a different figure with nothing to
-    say so.  Nothing on THIS side is scoped that way: the only derivation a
-    transfer reaches is ``basis.loans``, and a loan's terms are neither
-    owner-scoped nor scenario-scoped -- ``LoanPricing`` lost its scenario
-    argument at plan step X-au-g-2c-2 precisely because the parameter only ever
-    expressed a mistake.  A pin check here could not change an answer, and a
-    guard that cannot fire is a fence rather than a control.  **The card's rule
-    is the scenario-scoped producer that sentence waited for**, so the check
-    arrived with it, on that one arm
+    say so.  A loan's terms are neither owner-scoped nor scenario-scoped, and
+    its last installment alone reads the record in the basis's scenario
+    (:func:`._loan_pricing.derive_cash`), and every owner has one scenario today.
+    **The card's rule is scenario-scoped whole**, so the check is on that arm
     (:func:`~._rule_answers._card_payment_answer`): a card's balance is folded
     over one scenario's rows.
 

@@ -48,7 +48,9 @@ def unhealthy(exc: Exception):
 
     Registered for every exception on purpose: a database that cannot be
     reached, a driver's fault and an exhausted connection pool are all
-    "unhealthy", never the app's own error page.
+    "unhealthy", and so is a fault raised before the check runs.  Flask gives
+    an HTTP exception of a status the app answers itself (a 429) to the app's
+    own handler first; the check raises none.
 
     Args:
         exc: What failed.  Logged for the operator and kept out of the answer,

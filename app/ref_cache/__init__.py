@@ -27,7 +27,7 @@ thereafter.
 gate rather than chosen for tidiness**: a twenty-sixth reference table took the
 flat module to 1,013 lines against pylint's 1,000-line ceiling, with four lines
 of headroom before it.  Two halves, along the seam the module already had --
-:mod:`._state` decides what is cached and refuses a reader who asks before it
+:mod:`._state` holds what is cached and refuses a reader who asks before it
 is, :mod:`._accessors` answers "what id is this enum member" (the recurrence
 vocabulary's in :mod:`._recurrence` since a merge of ``dev`` took it past the
 same ceiling) -- and this file re-exports every name the package DEFINES, so the 98 modules that

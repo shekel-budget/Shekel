@@ -420,7 +420,7 @@ class EnvelopeCloseSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Read a blank *spent* as ``None``: nothing was bought, which is an answer."""
         return _normalize_empty_inputs(self, data)
 

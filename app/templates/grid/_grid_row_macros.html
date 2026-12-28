@@ -258,7 +258,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
     Looks up the matched transactions for the cell and emits one card
@@ -284,7 +284,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for txn in matched %}
-{{ render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit, id_prefix, entry_lists, today) }}
+{{ render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
 {% endfor %}
 {%- endmacro %}
 
@@ -299,7 +299,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 </span>
 {%- endmacro %}
 
-{% macro card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix='', oob=False) -%}
+{% macro card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix='', oob=False, is_open=False) -%}
 {#- The line of a phone's card that shows before it is opened: its name, its
     marks and its figure.
 
@@ -309,8 +309,9 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     a piece of its own because the rest of the card may be open, with a
     purchase half typed in it: the read must not touch that.
 
-    `aria-expanded` is drawn `false`, a closed card's, whichever of the two
-    draws it; `mobile_grid.js` keeps it to what the card is.
+    `aria-expanded` is drawn `false`, a closed card's, but for a card answered
+    open (`is_open`, a companion's); `mobile_grid.js` keeps it to what the
+    card is.
 
     oob: True in the phone's read alone.  The other parameters are
     `render_one_card`'s own.
@@ -353,7 +354,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
       class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card"
       {% if is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
       role="button" tabindex="0"
-      aria-expanded="false"
+      aria-expanded="{{ 'true' if is_open else 'false' }}"
       aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
       aria-label="{% if show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
     <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
@@ -453,7 +454,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   </div>
 {%- endmacro %}
 
-{% macro render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none) -%}
+{% macro render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
 {#- Render exactly one mobile transaction card.
 
     It took a `period` between `rk` and `txn` until plan step C2-f2b and
@@ -467,6 +468,16 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 
     `budgets` and `settled` are the page's two amount maps, threaded as
     PARAMETERS -- see the file header for why they cannot be context.
+
+    reopen_refusals (default none): a companion's closed rows alone,
+    `transaction_service.companion_reopen_refusals`: for each, why it is not
+    theirs to reopen, or none where it is.  `_mobile_card_actions.html` draws
+    the Undo or the sentence from it.  The owner's pages pass none: their undo
+    is the popup's.
+
+    is_open (default False): draw the card opened.  A companion's answer to a
+    press on the card, so an envelope closed by mistake shows its Undo at once
+    and a reopened one its form (step#7082).
 
     error (default none): optional message string.  When set, a danger
     banner renders as the wrapper's first child: a rejected mutation
@@ -580,7 +591,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    {{ card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix) }}
+    {{ card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix, is_open=is_open) }}
     {# Unified expansion -- one Bootstrap collapse holding every
        detail block (progress detail, envelope entries list, action
        button row).  Before this commit the progress and entries
@@ -599,7 +610,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
        grows or shrinks after a swap, the collapse's auto-height
        (CSS `height: auto` when `.show` is applied) naturally
        reflows without recomputing the transition. #}
-    <div class="collapse mobile-card-expansion" id="{{ _aid }}">
+    <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _aid }}">
       {{ card_detail(txn, entry_sums, payment_notes, id_prefix) }}
       {# Inline entries list for envelope-template transactions.  Owner
          and companion both render this once the macro is the unified

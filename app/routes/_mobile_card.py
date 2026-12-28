@@ -28,7 +28,7 @@ from app.routes._render_helpers import (
     fragment_pass,
     render_transaction_cell,
 )
-from app.services import grid_view_service
+from app.services import grid_view_service, transaction_service
 from app.services.card_payment_notes import payment_notes_by_key
 from app.services.entry_service import (
     build_entry_lists_dict,
@@ -191,6 +191,7 @@ def render_mobile_card(
                 error=error,
             )
         return render_transaction_cell(item)
+    owns_it = owner_id == current_user.id
     read_pass = fragment_pass(item)
     amounts = amounts_against(item, read_pass.amounts())
     budgets = amounts.budgets
@@ -269,4 +270,13 @@ def render_mobile_card(
         # live; it is the same two-clock shape as finding N-133 / R2.
         today=display_today(),
         error=error,
+        # **A companion's card alone** (step#7082, ruling#7345), and whose row it
+        # is decides, never ``can_edit``, which the browser posts back.  Their
+        # card is answered OPEN: an envelope closed by mistake shows its Undo at
+        # once, and a reopened one its form.  The owner's folds as it did.
+        reopen_refusals=(
+            None if owns_it
+            else transaction_service.companion_reopen_refusals([item])
+        ),
+        is_open=not owns_it,
     )

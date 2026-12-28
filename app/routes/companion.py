@@ -46,7 +46,7 @@ from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
 from app.models.category import Category
-from app.services import companion_service, grid_view_service
+from app.services import companion_service, grid_view_service, transaction_service
 from app.services.movement_account import owner_accounts
 from app.services.cash_ledger import (
     baseline_amount_basis,
@@ -191,6 +191,11 @@ def _build_partial_context(
         "payment_notes": {},
         "entry_sums": entry_sums,
         "entry_lists": entry_lists,
+        # Which closed envelope is theirs to reopen, or why it is not
+        # (step#7082, ruling#7345).
+        "reopen_refusals": transaction_service.companion_reopen_refusals(
+            transactions,
+        ),
         # The USER's civil day, never the process's.  This reaches
         # ``grid/_transaction_entries.html``'s add-purchase form as the
         # ``purchased_on`` default and both date pickers' ``max``, and

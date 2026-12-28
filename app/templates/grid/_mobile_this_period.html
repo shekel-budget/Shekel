@@ -229,7 +229,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today, reopen_refusals|default(none)) }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -279,7 +279,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit, 'tp', entry_lists, today, reopen_refusals|default(none)) }}
           {% endif %}
         {% endfor %}
       </ul>

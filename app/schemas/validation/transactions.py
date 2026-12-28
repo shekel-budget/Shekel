@@ -410,6 +410,16 @@ class MarkDoneSchema(BaseSchema):
     )
 
 
+class TransactionReopenSchema(BaseSchema):
+    """What a companion's Undo posts: the version of the row its card was drawn at.
+
+    Required, unlike the popup's: the card this door answers is the one page that
+    posts to it, so a request without one was not made by a page (step#7082).
+    """
+
+    version_id = RowId(required=True, validate=validate.Range(min=1))
+
+
 class TransactionDeleteSchema(BaseSchema):
     """What a row's delete dialog NAMED, sent back as the DELETE's query string.
 

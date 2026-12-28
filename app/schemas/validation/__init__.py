@@ -192,6 +192,7 @@ from app.schemas.validation.transactions import (
     MarkDoneSchema,
     TransactionCreateSchema,
     TransactionDeleteSchema,
+    TransactionReopenSchema,
     TransactionItemUpdateSchema,
     TransactionUpdateSchema,
 )
@@ -295,6 +296,7 @@ __all__ = [
     "TemplateUpdateSchema",
     "TransactionCreateSchema",
     "TransactionDeleteSchema",
+    "TransactionReopenSchema",
     "TransactionItemUpdateSchema",
     "TransactionUpdateSchema",
     "TransferCreateSchema",

@@ -11,7 +11,7 @@ from app.models.category import Category
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.services import pay_schedule_service
-from app.config import BaseConfig
+from app.config import DEFAULT_PAY_CADENCE_DAYS, DEFAULT_PAY_PERIOD_HORIZON
 from app.models.pay_era import CADENCE_DAYS_MAX, CADENCE_DAYS_MIN
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.schemas.validation.pay_periods import PERIOD_BATCH_MAX
@@ -81,14 +81,14 @@ class TestRegistration:
             assert f'max="{CADENCE_DAYS_MAX}"'.encode() in body
             # Prefilled with the app's biweekly premise rather than blank.
             assert (
-                f'value="{BaseConfig.DEFAULT_PAY_CADENCE_DAYS}"'.encode()
+                f'value="{DEFAULT_PAY_CADENCE_DAYS}"'.encode()
                 in body
             )
 
             assert b'name="num_periods"' in body
             assert f'max="{PERIOD_BATCH_MAX}"'.encode() in body
             assert (
-                f'value="{BaseConfig.DEFAULT_PAY_PERIOD_HORIZON}"'.encode()
+                f'value="{DEFAULT_PAY_PERIOD_HORIZON}"'.encode()
                 in body
             )
 

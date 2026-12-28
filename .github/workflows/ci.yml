@@ -459,7 +459,7 @@ jobs:
   # and step 5's command takes over (tools/ci/tests_lint.py; step#2000).
   tests-lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20  # longest: on neither host yet; 5.49 min here, held to a CI machine's size
+    timeout-minutes: 20  # longest: 7.10 min (GitHub)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout

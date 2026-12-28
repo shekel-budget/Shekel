@@ -86,7 +86,7 @@ class TestPostUpgradeCatalogShape:
         """pay_schedule exists with its named constraints and audit trigger.
 
         If this fails the template predates the Phase 1 migration;
-        rebuild it via ``python scripts/build_test_template.py``.
+        rebuild it via ``python -m scripts.build_test_template``.
         """
         with app.app_context():
             assert _named_constraint_contype(
@@ -271,7 +271,7 @@ class TestTheHistoryWindowIsTheApplicationsCalendar:
 
         assert installed is not None, (
             "ck_pay_schedule_history_opens_range is not installed; rebuild "
-            "the template with python scripts/build_test_template.py"
+            "the template with python -m scripts.build_test_template"
         )
         # The WHOLE normalised definition, not a substring sweep for the two
         # dates: an adversarial review of this step pointed out that

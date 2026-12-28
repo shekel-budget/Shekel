@@ -34,7 +34,7 @@ Usage::
         tests/manual/measure_settled_derived_plan_reproduction.py
 
 It serves no request, so it builds the deploy's configuration
-(:class:`app.config.DeployConfig`), which writes nothing at boot and asks for
+(:data:`app.config.DEPLOY`), which writes nothing at boot and asks for
 ``DATABASE_URL`` alone.
 
 Prints one line per (rule, type) cell plus every row that does not reproduce.

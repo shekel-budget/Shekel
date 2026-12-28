@@ -286,7 +286,7 @@ class TestADayASiblingHolds:
     def test_a_date_typed_onto_a_siblings_day_is_saved(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """One given the other's day takes it, and the other keeps its own day and paycheck."""
+        """One given the other's day takes it and keeps its paycheck; the other keeps its day."""
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)

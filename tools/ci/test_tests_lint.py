@@ -35,6 +35,22 @@ def _takes(count: int) -> str:
     return _function("build", f"    return [{', '.join(names)}]\n", f"*, {', '.join(names)}")
 
 
+def _classes(first: str, second: str, name: str = "TestFirst") -> str:
+    """A module of two classes, ``name`` and ``TestSecond``, each of one test, by what follows
+    its ``def``."""
+    return '"""A test."""\n' + "".join(
+        f'\n\nclass {one}:\n    """It has one."""\n\n    def {test}:\n'
+        '        """It holds."""\n        assert self\n'
+        for one, test in ((name, first), ("TestSecond", second)))
+
+
+#: The two, whose first test takes a fixture it never reads.
+CLASSES = _classes("test_one(self, given)", "test_two(self)")
+#: An import inside a test, plain and under a disable.
+INSIDE = _function("test_a", "    from os import path\n    assert path\n")
+INSIDE_HIDDEN = INSIDE.replace(
+    "path\n", "path  # pylint: disable=import-outside-toplevel\n", 1)
+
 #: Two modules that import each other when both are there.
 IMPORTS_A = '"""It reads the first."""\nfrom tests import test_a\n\nassert test_a\n'
 IMPORTS_B = '"""It reads the second."""\nfrom tests import test_b\n\nassert test_b\n'
@@ -72,7 +88,19 @@ class TestAFaultAChangeAddsIsRefused:
                      "suppressed-message", id="a fault under an old file-wide disable"),
         pytest.param(_takes(6), _takes(7), "too-many-arguments", id="a function that grew"),
         pytest.param(CLEAN, "def test_one(:\n", "syntax-error", id="a file that does not parse"),
+        pytest.param(CLEAN, CLEAN + "# pylint: nothing it knows\n", "unrecognized-inline-option",
+                     id="a comment pylint cannot read"),
         pytest.param(UNUSED, UNUSED + "\n\nimport re\n", "unused-import", id="one more"),
+        pytest.param(CLASSES, _classes("test_new(self, given, also)", "test_two(self)"),
+                     "unused-argument", id="one more, in a test renamed"),
+        pytest.param(_takes(6), _takes(7).replace("build", "make"), "too-many-arguments",
+                     id="a function that grew as it was renamed"),
+        pytest.param(CLASSES, _classes("test_one(self)", "test_new(self, given)"),
+                     "unused-argument", id="cleared in a test that stands and made in a new one"),
+        pytest.param(CLASSES, _classes("test_new(self)", "test_two(self, given)"),
+                     "unused-argument", id="gone with its test and made in one that stood"),
+        pytest.param(HIDDEN, CLEAN + "\n\nONE = eval('1')  # pylint: disable=eval-used\n",
+                     "suppressed-message", id="a disable of one rule for a disable of another"),
     ])
     def test_it_exits_one_and_names_it(self, tmp_path, capsys, before, after, rule):
         """The status is 1, and the line names the file and the rule."""
@@ -109,8 +137,21 @@ class TestAFaultAChangeAddsIsRefused:
         assert bench.judge() == 1
         out = capsys.readouterr().out
         assert "more copied lines than before (0 to " in out
-        assert "  tests.test_a, tests.test_b" in out.splitlines()
+        assert any(line.startswith("  tests.test_a, tests.test_b (0 to ")
+                   for line in out.splitlines())
 
+    def test_more_copied_between_two_that_shared_some_names_them(self, tmp_path, capsys):
+        """The two files share a block already, and now a second one."""
+        more = BLOCK.replace("value_", "other_").replace("== ", "== 1 * ")
+        bench = Bench(tmp_path, {f"tests/test_{n}.py": _function(f"test_{n}", BLOCK)
+                                 for n in "ab"})
+        bench.change({f"tests/test_{n}.py": _function(f"test_{n}", BLOCK) + "\n\n"
+                      + _function(f"test_{n}_more", more).removeprefix('"""A test."""\n\n\n')
+                      for n in "ab"})
+        assert bench.judge() == 1
+        named = [line for line in capsys.readouterr().out.splitlines()
+                 if line.startswith("  tests.test_a, tests.test_b (")]
+        assert len(named) == 1 and "(0 to " not in named[0]
 
     @pytest.mark.parametrize("rule, files", [
         pytest.param("duplicate-code", {"tests/test_b.py": _function("test_b", BLOCK).replace(
@@ -134,6 +175,24 @@ class TestAFaultAChangeAddsIsRefused:
                 in capsys.readouterr().out.splitlines())
 
 
+    def test_a_new_cycle_is_not_paid_for_by_one_that_went(self, tmp_path, capsys):
+        """``test_a`` imported ``test_b`` and now imports ``test_c``; each imports it back."""
+        bench = Bench(tmp_path, {"tests/test_a.py": IMPORTS_B, "tests/test_b.py": IMPORTS_A})
+        bench.change({"tests/test_a.py": IMPORTS_B.replace("test_b", "test_c"),
+                      "tests/test_b.py": CLEAN, "tests/test_c.py": IMPORTS_A})
+        assert bench.judge() == 1
+        assert "Cyclic import (tests.test_a -> tests.test_c)" in capsys.readouterr().out
+
+    def test_a_test_deleted_from_one_file_pays_for_none_in_another(self, tmp_path):
+        """The old test's fault goes with it; the new test is another, so its fault is new.  Its
+        file held a fault of its own already."""
+        bench = Bench(tmp_path, {"tests/test_a.py": CLASSES,
+                                 "tests/test_b.py": _classes("test_new(self)", "test_two(self)")})
+        bench.change({"tests/test_a.py": _classes("test_left(self)", "test_two(self)"),
+                      "tests/test_b.py": _classes("test_last(self, given)", "test_two(self)")})
+        assert bench.judge() == 1
+
+
 class TestAnOldFaultIsNot:
     """What a change does to a file holding old faults without adding one."""
 
@@ -150,6 +209,27 @@ class TestAnOldFaultIsNot:
         """The status is 0."""
         bench = Bench(tmp_path, {"tests/test_a.py": UNUSED})
         bench.change(after)
+        assert bench.judge() == 0
+
+    @pytest.mark.parametrize("before, after", [
+        pytest.param(CLASSES, _classes("test_new(self, given)", "test_two(self)"),
+                     id="its test renamed"),
+        pytest.param(CLASSES, _classes("test_one(self, given)", "test_two(self)", "TestNew"),
+                     id="its class renamed"),
+        pytest.param(CLASSES, _classes("test_two(self)", "test_one(self, given)"),
+                     id="its test in the file's other class"),
+        pytest.param(HIDDEN.replace("import os", "from os import sep"),
+                     HIDDEN.replace("import os", "from os import path, sep").replace(
+                         'int("1") == 1', "path"), id="a name added to its hidden import"),
+        pytest.param(INSIDE, INSIDE.replace("import path", "import sep as path"),
+                     id="its import re-pointed"),
+        pytest.param(INSIDE_HIDDEN, INSIDE_HIDDEN.replace("import path", "import sep as path"),
+                     id="its hidden import re-pointed"),
+    ])
+    def test_nor_is_one_whose_test_or_line_was_edited(self, tmp_path, before, after):
+        """The fault is the old one under a new name, in its own file: the status is 0."""
+        bench = Bench(tmp_path, {"tests/test_a.py": before})
+        bench.change({"tests/test_a.py": after})
         assert bench.judge() == 0
 
     def test_a_disable_whose_reason_leaves_its_line_is_the_old_one(self, tmp_path):
@@ -202,16 +282,27 @@ class TestAnOldFaultIsNot:
         bench.change({".pylintrc": RULES})
         assert bench.judge() == 0
 
-    def test_a_release_is_judged_against_the_dev_it_carries(self, tmp_path):
-        """``main`` lacks a fault ``dev`` holds; a release branch ending in its own merge of
-        ``main`` brings it, and ``main``'s merge of that branch adds nothing."""
+    @pytest.mark.parametrize("later", ["the last release", "the cut", None])
+    def test_a_release_is_judged_against_the_dev_it_carries(self, tmp_path, monkeypatch, later):
+        """``main`` lacks a fault ``dev`` holds.  A release branch ending in its own merge of
+        ``main`` brings it, and ``main``'s merge of that branch adds nothing; nor does it once
+        ``dev`` has taken the last release in, whichever of that and the cut is the later."""
         bench = Bench(tmp_path, {"tests/test_a.py": CLEAN})
-        main, dev = bench.dev, bench.change({"tests/test_a.py": UNUSED})
-        scratch.point_dev(bench.root, dev)
-        tree = scratch.run(bench.root, "rev-parse", f"{dev}^{{tree}}")
-        release = scratch.run(bench.root, "commit-tree", tree, "-p", dev, "-p", main, "-m", "cut")
-        landed = scratch.run(bench.root, "commit-tree", tree, "-p", main, "-p", release,
-                             "-m", "landed")
+        dev = bench.change({"tests/test_a.py": UNUSED})
+        old, new = (scratch.run(bench.root, "rev-parse", f"{sha}^{{tree}}")
+                    for sha in (bench.dev, dev))
+
+        def made(name: str, tree: str, *parents: str) -> str:
+            monkeypatch.setenv("GIT_COMMITTER_DATE",
+                               f"2026-01-0{2 if name == later else 1}T00:00:00Z")
+            return scratch.run(bench.root, "commit-tree", tree, "-m", name,
+                               *(part for parent in parents for part in ("-p", parent)))
+
+        last = made("the last release", old, bench.dev)
+        cut = made("the cut", new, bench.dev)
+        release = made("the release", new, cut, last)
+        landed = made("landed", new, last, release)
+        scratch.point_dev(bench.root, made("the resync", new, cut, last) if later else cut)
         scratch.run(bench.root, "checkout", "--quiet", "--detach", landed)
         assert bench.judge() == 0
 
@@ -233,6 +324,43 @@ class TestNoFileIsPassedOver:
         bench.change({"tests/test_a.py": "# pylint: skip-file\n" + UNUSED})
         assert bench.judge() == 1
         assert "(file-ignored)" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("comment", [
+        "disable=I,unused-import", "disable = main, unused-import", "disable-next=all",
+        "disable=suppressed-message,useless-suppression,unused-import",
+        "disable=I0020,I0021,W0611", "disable-next=I,unused-import",
+        "enable=unused-import # pylint: disable=I,unused-import",
+    ])
+    def test_a_disable_of_the_count_of_disables_is_a_fault(self, tmp_path, capsys, comment):
+        """Pylint says nothing at all of this file, so the comment is what is refused."""
+        bench = Bench(tmp_path, {"tests/test_a.py": CLEAN})
+        bench.change({"tests/test_a.py": UNUSED.replace(
+            "import os", f"# pylint: {comment}\nimport os")})
+        assert bench.judge() == 1
+        assert [line.rsplit(" ", 1)[1] for line in capsys.readouterr().out.splitlines()
+                if line.startswith("tests/")] == ["(hidden-disable)"]
+
+    @pytest.mark.parametrize("first, second", [
+        ("disable=file-ignored", "skip-file"),
+        ("disable=locally-disabled", "disable=cyclic-import"),
+    ])
+    def test_nor_does_one_hide_the_comment_below_it(self, tmp_path, capsys, first, second):
+        """The first comment would keep the second from being told of."""
+        bench = Bench(tmp_path, {"tests/test_a.py": CLEAN})
+        bench.change({"tests/test_a.py": f"# pylint: {first}\n# pylint: {second}\n{UNUSED}"})
+        assert bench.judge() == 1
+        assert "tests/test_a.py:1:" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("after", [
+        pytest.param(HIDDEN.replace("=unused-import", "=unused-import  # I say that is all"),
+                     id="a reason after a second hash, where pylint reads no rule"),
+        pytest.param(HIDDEN + "# pylint: enable=suppressed-message\n", id="one that turns it on"),
+    ])
+    def test_a_comment_that_hides_none_of_them_is_no_fault(self, tmp_path, after):
+        """Each names an account and silences none."""
+        bench = Bench(tmp_path, {"tests/test_a.py": HIDDEN})
+        bench.change({"tests/test_a.py": after})
+        assert bench.judge() == 0
 
     def test_a_fault_in_a_folder_that_is_no_package_is_refused(self, tmp_path, capsys):
         """A new folder with no ``__init__.py`` holds one."""
@@ -294,20 +422,23 @@ class TestACommitAndAnEdit:
         scratch.run(bench.root, "mv", "tests/test_a.py", "tests/test_b.py")
         assert bench.judge("--staged") == 0
 
-    def test_a_merge_is_left_to_ci(self, tmp_path, capsys):
+    @pytest.mark.parametrize("argv", [("--staged",), ("--file", "tests/test_a.py")])
+    def test_a_merge_is_left_to_ci(self, tmp_path, capsys, argv):
         """While a merge is being made, what it brings is not the committer's."""
         bench = Bench(tmp_path, {"tests/test_a.py": CLEAN})
         (bench.root / "tests/test_a.py").write_text(UNUSED, encoding="utf-8")
         scratch.run(bench.root, "add", "tests")
         (bench.root / ".git/MERGE_HEAD").write_text(f"{bench.dev}\n", encoding="utf-8")
-        assert bench.judge("--staged") == 0
+        assert bench.judge(*argv) == 0
         assert "judged by CI" in capsys.readouterr().out
 
     @pytest.mark.parametrize("path, text, status", [
         pytest.param("tests/test_a.py", UNUSED, 1, id="a fault in a file dev holds"),
         pytest.param("tests/test_new.py", UNUSED, 1, id="a fault in a new file"),
         pytest.param("tests/test_new.py", CLEAN, 0, id="a clean new file"),
-        pytest.param("tests/manual/probe.py", UNUSED, 0, id="a file with a gate of its own"),
+        pytest.param("tests/manual/probe.py", UNUSED, 2, id="a file with a gate of its own"),
+        pytest.param("probe.py", UNUSED, 2, id="a file that is no test"),
+        pytest.param("./tests/test_a.py", UNUSED, 1, id="a path with a dot before it"),
     ])
     def test_one_file_is_judged_against_dev(self, tmp_path, path, text, status):
         """The file as it is on disk, against the same file on the branch's ``dev``."""
@@ -315,6 +446,34 @@ class TestACommitAndAnEdit:
         (bench.root / path).parent.mkdir(exist_ok=True)
         (bench.root / path).write_text(text, encoding="utf-8")
         assert bench.judge("--file", path) == status
+
+    def test_a_file_named_from_the_root_of_the_disk_is_judged(self, tmp_path):
+        """An absolute path is the same file."""
+        bench = Bench(tmp_path, {"tests/test_a.py": CLEAN})
+        (bench.root / "tests/test_a.py").write_text(UNUSED, encoding="utf-8")
+        assert bench.judge("--file", str(bench.root / "tests/test_a.py")) == 1
+
+    @pytest.mark.parametrize("left, came, status", [
+        pytest.param(None, {}, 0, id="to a new file, the old one deleted"),
+        pytest.param(_function("stays", "    return 1\n"), {}, 0,
+                     id="to a new file, the old one cut"),
+        pytest.param(None, {"tests/test_new.py": _function("other", "    return 1\n")}, 0,
+                     id="to a file dev holds"),
+        pytest.param(_takes(6), {}, 1, id="copied, and still in the old one"),
+        pytest.param(_takes(6) + "\n\nONE = 1\n", {}, 1, id="copied from a file that changed"),
+    ])
+    def test_a_fault_moved_from_another_file_is_the_old_one(self, tmp_path, left, came, status):
+        """A function over the argument limit now in ``test_new.py``, and what is left of the
+        file it was in."""
+        bench = Bench(tmp_path, {"tests/test_a.py": _takes(6), **came})
+        old, new = bench.root / "tests/test_a.py", bench.root / "tests/test_new.py"
+        if left is None:
+            old.unlink()
+        else:
+            old.write_text(left, encoding="utf-8")
+        here = came.get("tests/test_new.py", '"""A test."""\n')
+        new.write_text(here + _takes(6).removeprefix('"""A test."""\n'), encoding="utf-8")
+        assert bench.judge("--file", "tests/test_new.py") == status
 
     def test_a_caller_s_import_path_reaches_neither_tree(self, tmp_path, monkeypatch):
         """A name another tree's ``PYTHONPATH`` would supply is still an import error."""

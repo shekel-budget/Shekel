@@ -5,8 +5,8 @@ and ``skip-file``, which stops it reading the file at all.  Josh asked for every
 for the code beneath each to be put right (step#7270, 2026-12-27).  These tests keep a file
 clean once it is.
 
-They read every tracked Python file, ``migrations/`` and the tools included, where no pylint
-command in CI reads them all.  A comment counts when pylint's own pattern matches it, so each
+They read every tracked Python file, and ``test_every_file_is_linted.py`` holds that a lint
+command in CI reads each one too.  A comment counts when pylint's own pattern matches it, so each
 form pylint obeys is refused, one it would call malformed too, and a mention inside a string
 is not.
 
@@ -17,6 +17,7 @@ commit that cleans it.
 import configparser
 import subprocess
 import tokenize
+from collections.abc import Callable
 
 import pytest
 from pylint.utils.pragma_parser import OPTION_PO
@@ -46,7 +47,7 @@ _SETTINGS = [
 ]
 
 
-def _obeyed_comments(readline) -> list[str]:
+def _obeyed_comments(readline: Callable[[], bytes]) -> list[str]:
     """Return each comment pylint obeys in one file's source, as ``line: comment``.
 
     Args:

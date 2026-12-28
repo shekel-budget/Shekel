@@ -154,7 +154,7 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
 - **A step only Josh can do for a card's work to count** (a figure he enters, a button he presses on
   production) is recorded by `quill by-hand` before the card lands, never in a memory or a note: the
   board shows it under Needs you, from the release that frees it for one that waits, until his Done
-  or a session's `quill by-hand-done` names the record that shows it.
+  or his Not needed there, or a session's `quill by-hand-done` naming the record that shows it.
 - **A stop leaves its note on the task the next session starts** (`/handoff`), and `lane` starts
   that session with `Resume task#T`.
 - **A card's id names its kind**: `step#N`, `finding#N`, `ruling#N`, `question#N` or `task#N`, one

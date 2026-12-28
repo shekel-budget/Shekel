@@ -95,7 +95,7 @@ class PaySchedule(db.Model):
                           STATED, which counts only the recorded paydays.
       ``user_id`` -- whose schedule (CASCADE FK to
                           ``auth.users.id``).
-      ``created_at`` -- when the row was written.
+      ``created_at`` -- :data:`~app.models.columns.CreatedAt`'s.
 
     Relationships:
 

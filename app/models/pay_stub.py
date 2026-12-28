@@ -121,9 +121,8 @@ class PayStub(OptimisticLockMixin, db.Model):
       ``use_for_pricing`` -- the "Use for pricing" switch, on when entered (fork
           8a').  Off keeps the stub and prices every paycheck, past and future,
           as if it had never been entered.  A named column rather than
-          an ``is_active`` (:data:`~app.models.columns.ActiveFlag`), whose meaning
-          is "stops driving new work while its history stays valid": this switch
-          reaches backward too.
+          an ``is_active`` (:data:`~app.models.columns.ActiveFlag`), which leaves
+          what a row has done standing: this switch reaches backward too.
       ``notes``           -- free text.  Nullable: a stub needs no annotation to
           be valid.
       ``ytd_gross``       -- the year-to-date gross the stub prints beside its

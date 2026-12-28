@@ -18,7 +18,8 @@ from app.models.amount_ownership import from_columns
 from app.models.settled_figure import settled_figure_from_columns
 from app.models.columns import (
     CreatedAt,
-    OffFlag,
+    DeletedFlag,
+    OverrideFlag,
     OwnerId,
     ScenarioId,
     StatusId,
@@ -46,8 +47,8 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
     """
 
     user_id: Mapped[OwnerId]
-    is_override: Mapped[OffFlag]
-    is_deleted: Mapped[OffFlag]
+    is_override: Mapped[OverrideFlag]
+    is_deleted: Mapped[DeletedFlag]
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 

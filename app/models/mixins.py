@@ -68,19 +68,21 @@ class ArchivedOnMixin:
 def is_out_of_date(drawn_at: int | None, version: int) -> bool:
     """Whether something was saved again after the form now being saved was drawn.
 
-    A form carries the version its row had when the page was drawn, and each save advances the
-    row's.  Any difference is out of date, a version ahead of the row's too: a restored database
-    holds an older one, and the form was not drawn from it.
+    A form carries the version its row had when the page was drawn.  The row's moves on when the
+    row is written, so a change held in another table moves it only where its writer says so
+    (:meth:`OptimisticLockMixin.bump_for_its_rows`).  Any difference is out of date, a version
+    ahead of the row's too: a restored database holds an older one, and the form was not drawn
+    from it.
 
     Args:
         drawn_at: The version the form sent, or ``None`` where it sent none.
         version: The version held now.
 
     Returns:
-        ``True`` where they differ.  ``False`` where the form sent none: nothing says when it was
-        drawn, and a save that lands meanwhile is still refused as the row is written
-        (:class:`OptimisticLockMixin`).  A door that must have a version refuses a form without
-        one before it asks.
+        ``True`` where they differ.  ``False`` where the form sent none, since nothing says when it
+        was drawn: **that form writes over a save made since**, and only one made while this
+        request runs is refused, as the row is written (:class:`OptimisticLockMixin`).  So every
+        form sends its version, and a door that must have one refuses a form without it first.
     """
     return drawn_at is not None and drawn_at != version
 

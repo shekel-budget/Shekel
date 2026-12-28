@@ -68,6 +68,7 @@ class PensionProfile(db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
+    # Not a ``SalaryProfileId``: a pension can outlive the job it came from.
     salary_profile_id = db.Column(
         db.Integer,
         db.ForeignKey("salary.salary_profiles.id", ondelete="SET NULL"),

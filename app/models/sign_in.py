@@ -34,7 +34,7 @@ Related service: app/services/sign_in_service.py
 from sqlalchemy.orm import Mapped
 
 from app.extensions import db
-from app.models.columns import TokenHash
+from app.models.columns import TokenHash, owner_key
 from app.utils.bearer_tokens import TOKEN_HASH_CHECK
 
 
@@ -62,11 +62,7 @@ class SignIn(db.Model):
     )
 
     id = db.Column(db.Integer)
-    user_id = db.Column(
-        db.Integer,
-        db.ForeignKey("auth.users.id", name="fk_sign_ins_user_id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    user_id: Mapped[int] = owner_key(__tablename__)
     # The sign-in's instant, the same one its browser's record was renewed at
     # (ruling#3069), so the session ends when the browser stops being
     # known.

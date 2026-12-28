@@ -21,7 +21,8 @@ from app.models._due_date import DueDatedMixin
 from app.models._transaction_table_args import transaction_table_args
 from app.models.columns import (
     CreatedAt,
-    OffFlag,
+    DeletedFlag,
+    OverrideFlag,
     ScenarioId,
     StatusId,
     UpdatedAt,
@@ -148,8 +149,8 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     2026-04-15 security remediation plan.
     """
 
-    is_override: Mapped[OffFlag]
-    is_deleted: Mapped[OffFlag]
+    is_override: Mapped[OverrideFlag]
+    is_deleted: Mapped[DeletedFlag]
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 

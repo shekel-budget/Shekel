@@ -233,7 +233,7 @@ class PayEra(db.Model):
       ``user_id`` -- whose pay (CASCADE FK to
                           ``auth.users.id``), and ALSO the target of
                           ``fk_pay_eras_schedule`` below.
-      ``created_at`` -- when the row was written.
+      ``created_at`` -- :data:`~app.models.columns.CreatedAt`'s.
     """
 
     user_id: Mapped[OwnerId]

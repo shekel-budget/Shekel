@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped
 from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
-from app.models.columns import ActiveFlag, CreatedAt, UpdatedAt
+from app.models.columns import ActiveFlag, CreatedAt, OneToOneOwnerId, UpdatedAt
 
 
 class User(UserMixin, db.Model):
@@ -274,10 +274,7 @@ class UserSettings(db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(
-        db.Integer, db.ForeignKey("auth.users.id", ondelete="CASCADE"),
-        nullable=False, unique=True,
-    )
+    user_id: Mapped[OneToOneOwnerId]
     # E-11 / HIGH-06 (Commit 24): Python-side ``default`` constructed
     # from a string ``Decimal`` rather than a float literal.  See
     # :class:`~app.models.investment_params.InvestmentParams.assumed_annual_return`
@@ -374,10 +371,7 @@ class MfaConfig(db.Model):
     __table_args__ = {"schema": "auth"}
 
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(
-        db.Integer, db.ForeignKey("auth.users.id", ondelete="CASCADE"),
-        nullable=False, unique=True,
-    )
+    user_id: Mapped[OneToOneOwnerId]
     totp_secret_encrypted = db.Column(db.LargeBinary)
     # Pending TOTP secret captured during /mfa/setup but not yet
     # confirmed by a valid TOTP code on /mfa/confirm.  Encrypted under

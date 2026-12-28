@@ -155,7 +155,7 @@ class TestAnUnmodelledIdIsRefused:
         name passes it and then raises inside the write door.
 
         The state is manufacturable for the same reason it is for patterns:
-        ``ref_cache.init`` requires every ENUM member to have a row and says
+        ``ref_loader.load`` requires every ENUM member to have a row and says
         nothing about the reverse.  Real members for exactly these two
         shapes are SCHEDULED -- a WEEK-scale unit at plan step **R8-b**, and a
         LEAD placement at plan step **R11** (plan ledger row **D40**) -- which

@@ -160,7 +160,7 @@ _REF_TABLE_SEEDS = (
     # those are already known wrong (N-275, N-379) -- which is why the split is
     # a financial statement rather than a label.  Seeded HERE as well as in the
     # migration for the reason the twin above is: the create_all path never
-    # runs a migration, and ``ref_cache.init()`` treats a missing row in an
+    # runs a migration, and ``ref_loader.load()`` treats a missing row in an
     # existing table as fatal.
     ("AccountOpeningSource", ["user_declared", "migration_derived"]),
     # ``EmployerContributionType`` / ``CompoundingFrequency`` (#38) --
@@ -229,7 +229,7 @@ _REF_TABLE_SEEDS = (
     # Every test database is migration-built and then reseeded, so a value
     # present in the enum and the migration but missing HERE fails only on the
     # ``create_all`` + ``seed_reference_data`` bootstrap (dev / test first-run,
-    # and the production deploy reseed) -- where ``ref_cache.init`` finds the
+    # and the production deploy reseed) -- where ``ref_loader.load`` finds the
     # table present and the row absent and raises, refusing to boot.  A dict
     # entry rather than a bare name because this table carries a display label
     # the upload form reads.

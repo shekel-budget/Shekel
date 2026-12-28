@@ -83,7 +83,7 @@ def account_category(account) -> AcctCategoryEnum | None:
     * the type's ``category_id`` names a ``ref.account_type_categories`` row
       that is not one of the four :class:`~app.enums.AcctCategoryEnum` members.
       ``ref.account_types.category_id`` is ``NOT NULL``, so this needs a FIFTH
-      category row inserted outside the application: ``ref_cache.init`` requires
+      category row inserted outside the application: ``ref_loader.load`` requires
       the four named rows to exist and does not forbid others.  Both databases
       carry exactly four (verified 2026-07-30).
 

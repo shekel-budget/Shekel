@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Flask, current_app, request, session as flask_session
 
+from app import ref_loader
 from app.config import DEPLOY, configuration, configuration_name
 from app.context_processors import register_context_processors
 from app.db_transaction import register_transaction_boundary
@@ -59,7 +60,7 @@ def create_app(
                      which runs BEFORE the migrations and the seed that bring
                      new ref rows, and the manual repair seed
                      (``scripts/seed_ref_tables.py``, ruling R-BAL123).
-                     ``ref_cache.init`` treats a missing row in an existing
+                     ``ref_loader.load`` treats a missing row in an existing
                      ref table as fatal (a genuine seed/data drift), so
                      eager-initing it before the seed would raise -- exactly
                      the window both hosts must run through.
@@ -228,13 +229,13 @@ def create_app(
     # Skipped entirely when ``init_ref_cache`` is False: the deploy
     # (``scripts/init_database.py``) and the manual ref seed
     # (``scripts/seed_ref_tables.py``) run BEFORE the rows they seed exist,
-    # and read the cache only after seeding, if at all.  ``ref_cache.init``
+    # and read the cache only after seeding, if at all.  ``ref_loader.load``
     # treats a missing row in an existing ref table as fatal, so
     # eager-initing it on a pre-migration database would raise and abort
     # the deploy (see the create_app docstring).  Gunicorn,
     # the dev server, and the test app always init (the default).
     #
-    # ``ref_cache.init`` is resilient to missing ref tables during the
+    # ``ref_loader.load`` is resilient to missing ref tables during the
     # bootstrap window (a pending migration that creates a new ref
     # table, run via ``flask db upgrade``).  It returns the list of
     # tables that were unavailable; when that list is non-empty we
@@ -255,16 +256,11 @@ def create_app(
     register_pay_calendar_bound_globals(app)
 
     if init_ref_cache:
-        # Pylint: ``import-outside-toplevel`` -- imported here, after the seed and
-        # migration-check above and inside the app context below, so ``ref_cache.init``
-        # populates against ready ref tables (an app-factory timing deferral, not a
-        # cycle -- ``app.ref_cache`` imports cleanly on its own).
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
         # Pylint: ``import-outside-toplevel`` -- registered at the same post-seed point
-        # as ref_cache above; the Jinja globals it adds read the populated cache.
+        # as the cache below; the Jinja globals it adds read the populated cache.
         from app.jinja_globals import register_ref_id_globals  # pylint: disable=import-outside-toplevel
         with app.app_context():
-            unavailable_ref_tables = ref_cache.init(db.session)
+            unavailable_ref_tables = ref_loader.load(db.session)
 
         if not unavailable_ref_tables:
             register_ref_id_globals(app)

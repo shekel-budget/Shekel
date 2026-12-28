@@ -13,10 +13,11 @@ Usage::
     projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
     checking_id = ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
 
-The cache is initialized by ``create_app()`` after reference tables
-are seeded.  If any enum member has no corresponding database row,
-``init()`` raises ``RuntimeError`` -- the app refuses to start with
-an incomplete reference schema.
+The cache is filled by :func:`app.ref_loader.load`, which ``create_app()``
+calls after reference tables are seeded.  If any enum member has no
+corresponding database row, that load raises ``RuntimeError`` -- the app
+refuses to start with an incomplete reference schema.  Nothing in this
+package reads the database or a model: the models read it (step#7299).
 
 Thread safety is NOT provided.  This is a single-user, single-process
 Flask application; the cache is written once at startup and read-only
@@ -100,10 +101,14 @@ from ._recurrence import (
     recurrence_unit_months,
 )
 from ._state import (
-    init,
+    AcctTypeMeta,
+    RefRows,
+    fill,
 )
 
 __all__ = [
+    "AcctTypeMeta",
+    "RefRows",
     "account_opening_source_id",
     "acct_category_id",
     "acct_category_member",
@@ -121,6 +126,7 @@ __all__ = [
     "compounding_frequency_id",
     "filing_status_id",
     "filing_status_member",
+    "fill",
     "interest_accrual_convention_id",
     "interest_accrual_convention_member",
     "leftover_answer_id",
@@ -131,7 +137,6 @@ __all__ = [
     "employer_contribution_type_id",
     "goal_mode_id",
     "income_unit_id",
-    "init",
     "loan_anchor_source_id",
     "period_placement_id",
     "raise_type_id",

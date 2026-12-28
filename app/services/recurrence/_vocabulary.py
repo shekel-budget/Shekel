@@ -21,7 +21,7 @@ step R7c-c**, with the column it was asked about.  Until then it was
 ``modelled_pattern(pattern_id)`` over a closed eight-member enum, and the sets
 HAD diverged: plan step R2e-3 deleted the ``Once`` member while its ``ref`` row
 survived, because deleting the row in the same release was thought to leave the
-auto-rollback image unable to boot (``ref_cache.init`` raises for an enum member
+auto-rollback image unable to boot (``ref_loader.load`` raises for an enum member
 with no row; ruling R-R11).  ``pattern_id`` is dropped, so the divergence is no
 longer reachable through any rule at all, and what is left to ask about is a
 rule's ``unit_id`` and ``placement_id``.  ``ref.recurrence_patterns`` and its

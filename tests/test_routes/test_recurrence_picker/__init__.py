@@ -44,7 +44,7 @@ Four properties, each of which fails differently:
    stored cadence the application cannot read renders the controls unset above
    a flashed explanation -- and cannot be destroyed by saving it unchanged.
 
-The state property 4 needs is manufactured here: ``ref_cache.init`` requires
+The state property 4 needs is manufactured here: ``ref_loader.load`` requires
 every ENUM member to have a ``ref`` row and says nothing about the reverse, so
 a surplus row is a state the schema permits.
 """

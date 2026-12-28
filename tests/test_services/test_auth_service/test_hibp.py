@@ -70,7 +70,7 @@ class TestHibpCheck:
     def test_check_disabled_skips_request(self, monkeypatch):
         """When HIBP_CHECK_ENABLED=false, no HTTP call is issued.
 
-        The conftest autouse fixture sets this to false so the rest
+        ``tests/conftest.py`` sets this to false for the whole run, so the rest
         of the suite never hits HIBP.  This test confirms the toggle
         actually short-circuits.
         """

@@ -10,6 +10,7 @@ from app.services.transaction_service import settle_transaction
 from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests._cards import add_savings
 from tests._test_helpers import an_entered_day
+from tests.test_routes._statement_forms import _card_markup
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -23,7 +24,7 @@ from tests.test_services.test_statement_match._builders import (
     filed_by,
 )
 
-from ._helpers import _CARD_PAYMENT, _card_markup, _open, _page, _url
+from ._helpers import _CARD_PAYMENT, _open, _page, _url
 
 
 def _provenance(page):

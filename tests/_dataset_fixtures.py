@@ -1,6 +1,6 @@
 """The rich datasets: ``seed_full_user_data``, its variants, and ``seed_entry_template``.
 
-``tests/conftest.py`` registers each fixture here by importing it by name.
+``tests/conftest.py`` loads this module as a plugin, so pytest finds every fixture here.
 """
 
 from decimal import Decimal

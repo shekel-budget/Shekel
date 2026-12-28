@@ -2,17 +2,15 @@
 Shekel Budget App -- one window on a card after Enter: what to tick, then the payment
 
 step#7183, task#7211 (**ruling#7208**, "One window").  A payment sent and not marked Paid is
-hidden,
-as the card's new balance is typed, by the purchases nobody has ticked as posted.  So the window
-over the balance form lists those purchases, asks about the payment under them as he ticks, and its
-one Save stores the balance, the ticks and the answer together.
+hidden, as the card's new balance is typed, by the purchases nobody has ticked as posted.  So the
+window over the balance form lists those purchases, asks about the payment under them as he ticks,
+and its one Save stores the balance, the ticks and the answer together.
 
 **The one example.**  Checking holds $1,000.00.  $200.00 is owed, typed for Jan 17.  $400.00 is
 bought Jan 20, all $600.00 is sent on Jan 27 and not marked Paid, $250.00 is bought that day, and
-on
-Jan 28 $250.00 is typed.  By hand, once everything is paid off, checking holds 1,000 - 600 - 250 =
-$150.00 where he says Yes, and 1,000 - 250 = $750.00 where a refund brought the card down and he
-says No.  ``tests/test_services/test_a_cards_balance_is_saved_with_its_ticks.py`` works the rest.
+on Jan 28 $250.00 is typed.  By hand, once everything is paid off, checking holds 1,000 - 600 - 250
+= $150.00 where he says Yes, and 1,000 - 250 = $750.00 where a refund brought the card down and he
+says No.  ``test_a_cards_balance_is_saved_with_its_ticks.py`` works the rest.
 
 **The failing control**, measured at 1c1ee0b02: Enter saved the balance and opened the list,
 ticking it asked nothing, and checking read $750.00 with the $600.00 sent.
@@ -48,84 +46,17 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _stored,
     _window,
 )
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
+from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _card, _one_off
 
-_JAN_17 = date(2026, 1, 17)
-_JAN_20 = date(2026, 1, 20)
 _JAN_26 = date(2026, 1, 26)
 _JAN_27 = date(2026, 1, 27)
 _JAN_28 = date(2026, 1, 28)
-_JAN_30 = date(2026, 1, 30)
-_FEB_13 = date(2026, 2, 13)
 
 _SAVE = "Save balance"
 _LEAD = "You typed $250.00 owed for Jan 28 . Nothing is saved yet."
 _TICK_FIRST = "First tick every purchase your statement shows as posted."
 _HX = {"HX-Request": "true"}
-
-
-@pytest.fixture(name="on_jan_28", autouse=True)
-def _on_jan_28():
-    """Today is Jan 28, from before the client signs in."""
-    with _held_at(_JAN_28):
-        yield
-
-
-@pytest.fixture(name="client")
-def _client(request):
-    """The signed-in client."""
-    return request.getfixturevalue("auth_client")
-
-
-@pytest.fixture(name="card")
-def _the_card(seed_user):
-    """A card, its $200.00 typed for Jan 17 by the example that needs it."""
-    return _card(seed_user)
-
-
-@pytest.fixture(name="bought")
-def _bought(seed_user, seed_periods, card):
-    """The example's two purchases once $200.00 is typed, all their envelope holds; their ids."""
-    _true_up(card, "200.00", _JAN_17)
-    envelope = _envelope(seed_user, seed_periods[1], "650.00")
-    for amount, day in (("400.00", _JAN_20), ("250.00", _JAN_27)):
-        _swipe(seed_user, envelope, card, amount, day)
-    return [
-        event.ref for event in sorted(all_events(), key=lambda event: event.ref)
-        if card.id in {side.account_id for side in event.sides}
-    ]
-
-
-@pytest.fixture(name="payment")
-def _the_payoff_sent(request, seed_user, card):
-    """Jan 30's payoff of everything owed, which he sends on Jan 27.
-
-    *bought* is made first, as it is in the example.
-    """
-    request.getfixturevalue("bought")
-    return _row_of(_payoff(seed_user, card), _JAN_30)
-
-
-@pytest.fixture(name="ends_at")
-def _ends_at(seed_user, card):
-    """What checking holds once the card is paid off."""
-    def read():
-        db.session.expire_all()
-        checking, held = _balances(seed_user, card, _JAN_28, _FEB_13)
-        assert held == Decimal("0.00"), "the card is paid off"
-        return checking
-    return read
 
 
 def _ticks(*purchases):

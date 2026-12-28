@@ -6,8 +6,8 @@ printed-gross checks out of it (ledger row **SAL-594**: it had passed the
 1,000-line limit ``app/`` modules are held under), and the figures, the
 ``world`` fixture and the helpers that build a stub from them moved here
 rather than into both, so the two suites cannot drift apart.  Each suite
-imports the names it uses; importing ``world_fixture`` registers the
-``world`` fixture in that suite.
+imports the names it uses, and finds the ``world`` fixture in this folder's
+``conftest.py``.
 
 The worked example, computed by hand.  The seeded owner is paid every 14 days
 from 2026-01-02 (``seed_periods``: ... 03-13, 03-27, 04-10 ...); the profile
@@ -42,8 +42,6 @@ import dataclasses
 from datetime import date
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.extensions import db
@@ -56,7 +54,6 @@ from app.services.pay_stub_service import (
     StubFigures,
     TaxFigure,
 )
-from tests._test_helpers import build_pay_stub_world
 
 TODAY = date(2026, 3, 20)
 PAYDAY = date(2026, 3, 27)
@@ -81,18 +78,6 @@ def kind_id(member):
 def tax_id(member):
     """A withholding kind's id."""
     return ref_cache.withholding_kind_id(member)
-
-
-@pytest.fixture(name="world")
-def world_fixture(request, seed_user):
-    """The worked example's profile and lines, committed.
-
-    ``seed_periods`` is requested for the pay schedule it writes, which the
-    Dental line's rule and every payday need.
-    """
-    request.getfixturevalue("seed_periods")
-    profile, lines = build_pay_stub_world(seed_user)
-    return {"profile": profile, "lines": lines, "user_id": seed_user["user"].id}
 
 
 def fresh_ctx(world):

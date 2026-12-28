@@ -189,10 +189,9 @@ def _post_what_a_pinned_form_emits(auth_client, template, **fields):
 
     Every enabled control and nothing else: the name, the Amount box where
     the form shows one (:func:`amount_box_payload`), the source account, the version pin, and the
-    three cadence controls -- the MONTHLY
-    cadence the loan door authors (``make_loan_payment_template``).  NOT
-    ``to_account_id`` (the destination select is disabled since plan step
-    R7d-f-5), NOT ``starts_on`` and NOT the three "Ends" keys (both rows are
+    three cadence controls -- the MONTHLY cadence the loan door authors
+    (``make_loan_payment_template``).  NOT ``to_account_id`` (the destination select is disabled
+    since plan step R7d-f-5), NOT ``starts_on`` and NOT the three "Ends" keys (both rows are
     server-locked for the standing payment).  *fields* overrides what this
     case changes.  Redirect unfollowed so the flash stays readable.
     """

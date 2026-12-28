@@ -13,7 +13,11 @@ from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from app.models.statement_line_skip import StatementLineSkip
 from tests._events import matches
-from tests.test_routes._statement_forms import reconcile_form_fields
+from tests.test_routes._statement_forms import (
+    _card_markup,
+    _consent_options,
+    reconcile_form_fields,
+)
 from tests._test_helpers import open_owner_calendar
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -31,10 +35,8 @@ from ._helpers import (
     _post,
     _line_token,
     _row_tokens,
-    _consent_options,
     _TestThePaneOffersWHEREADifferenceGoesMembers,
     _open,
-    _card_markup,
 )
 
 

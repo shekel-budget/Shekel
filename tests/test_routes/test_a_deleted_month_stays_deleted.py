@@ -38,7 +38,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import MONTHLY, WEEKLY
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
-from tests.test_routes.test_a_date_carried_over_a_break import _by_place
+from tests.test_routes.test_visa_and_amex.test_a_date_carried_over_a_break import _by_place
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _each, _on, _to_pay
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_an_account_change_has_a_start import (

@@ -22,7 +22,7 @@ from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._card_items import held_cash_back_item
 from tests._events import all_events, share_for
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import reconcile_form_fields
+from tests.test_routes._statement_forms import _consent_options, reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -34,7 +34,6 @@ from tests.test_services.test_statement_match._builders import (
 
 from ._helpers import (
     _choosing,
-    _consent_options,
     _line_token,
     _match_url,
     _open_url,

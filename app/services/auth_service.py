@@ -144,11 +144,11 @@ def _hibp_check_enabled():
     breach check; explicit ``HIBP_CHECK_ENABLED=false`` is required to
     opt out.
 
-    The conftest in ``tests/conftest.py`` flips this off for the whole
-    suite via an autouse fixture so individual tests do not have to
-    mock ``requests.get`` on every fixture path that calls
+    ``tests/conftest.py`` turns this off for the whole suite, in the
+    environment, so individual tests do not have to mock
+    ``requests.get`` on every fixture path that calls
     ``hash_password``.  Tests that exercise HIBP behaviour explicitly
-    flip it back on through ``monkeypatch.setenv``.
+    turn it back on through ``monkeypatch.setenv``.
 
     Returns:
         bool: True iff the check should be performed.

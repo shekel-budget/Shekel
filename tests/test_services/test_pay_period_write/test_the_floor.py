@@ -34,8 +34,8 @@ class TestTheForwardOnlyFloor:
     control for the correction.**  C3-b's first cut bounded at
     ``latest_payday + 2`` (the writer's cadence floor, itself deleted at plan
     step C4-c), which is a paycheck too low: the LAST period runs to
-    ``latest_payday + cadence - 1``, so every
-    day between the two split it -- reachable, and P10 says it is not.
+    ``latest_payday + cadence - 1``, so every day between the two split it -- reachable, and P10
+    says it is not.
     """
 
     def _two_fortnightly_periods(self, user_id):

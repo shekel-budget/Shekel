@@ -39,23 +39,6 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
 )
 from tests.test_routes.test_card_repeating_row_moved import _row_of
-# Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
-from tests.test_routes.test_one_window_after_a_cards_balance import (  # pylint: disable=unused-import
-    _bought,
-    _client,
-    _ends_at,
-    _last_balance,
-    _on_jan_28,
-    _the_card,
-    _the_payoff_sent,
-)
-# Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
-from tests.test_routes.test_the_cards_page_asks_about_a_payment import (  # pylint: disable=unused-import
-    _box,
-    _page,
-    _ticked,
-    _typed,
-)
 from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
     _swipe,
@@ -65,8 +48,10 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 
+from .test_one_window_after_a_cards_balance import _last_balance
+from .test_the_cards_page_asks_about_a_payment import _box, _page
+
 _JAN_5 = date(2026, 1, 5)
-_JAN_6 = date(2026, 1, 6)
 _JAN_16 = date(2026, 1, 16)
 _JAN_20 = date(2026, 1, 20)
 _JAN_22 = date(2026, 1, 22)
@@ -477,24 +462,6 @@ class _List:
 def _tick(payment):
     """What ticking *payment* posts."""
     return "transfer_ids", str(payment.id)
-
-
-@pytest.fixture(name="overdue")
-def _overdue(seed_user, seed_periods, card):
-    """Jan 16's payment, set to pay the $600.00, before anything is ticked.
-
-    A list offers a payment from the day it is due, so here the example runs earlier: $200.00
-    typed for Jan 5 and $400.00 bought Jan 6, all $600.00 sent on Jan 27, then $250.00 bought and
-    $250.00 typed for Jan 28.
-    """
-    _true_up(card, "200.00", _JAN_5)
-    payoff = _payoff(seed_user, card)
-    for period, amount, day in ((0, "400.00", _JAN_6), (1, "250.00", _JAN_27)):
-        _swipe(
-            seed_user, _envelope(seed_user, seed_periods[period], amount), card, amount, day,
-        )
-    _true_up(card, "250.00", _JAN_28)
-    return _row_of(payoff, _JAN_16)
 
 
 class TestTheListOnChecking:

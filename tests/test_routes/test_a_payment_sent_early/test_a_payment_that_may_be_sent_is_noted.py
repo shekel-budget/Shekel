@@ -27,29 +27,6 @@ from tests._two_factor_sign_in import sign_in_seed_companion
 from tests.figures.page import parsed
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
 from tests.test_routes.test_card_repeating_row_moved import _row_of
-# Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
-from tests.test_routes.test_one_window_after_a_cards_balance import (  # pylint: disable=unused-import
-    _bought,
-    _choice,
-    _client,
-    _on_jan_28,
-    _says_yes,
-    _the_card,
-    _the_payoff_sent,
-)
-# Pylint: ``unused-import`` -- as above.
-from tests.test_routes.test_the_cards_page_asks_about_a_payment import (  # pylint: disable=unused-import
-    _box,
-    _page,
-    _saved,
-    _ticked,
-    _typed,
-)
-from tests.test_routes.test_paid_asks_what_the_card_was_lowered_by import (
-    _popup,
-    _said,
-    _sent,
-)
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
@@ -62,6 +39,10 @@ from tests.test_services.test_card_payment_price import (
     _spend,
     _works_out,
 )
+
+from .test_one_window_after_a_cards_balance import _choice, _says_yes
+from .test_paid_asks_what_the_card_was_lowered_by import _popup, _said, _sent
+from .test_the_cards_page_asks_about_a_payment import _box, _page, _saved
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_5 = date(2026, 1, 5)

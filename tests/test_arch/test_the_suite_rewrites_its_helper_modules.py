@@ -12,7 +12,7 @@ them: 38 tests of the first four splits did (measured 2026-10-16).
 The registration must also run BEFORE the ``tests`` package is imported, which only a
 conftest above ``tests/`` can do.  Registered from ``tests/conftest.py`` instead, at its top
 the package is already imported (pytest warns, and nothing fails on a warning), and at its
-end so are the helpers that conftest imports while it loads, ``tests._test_helpers`` among
+end so are the helpers that conftest imports while it loads, ``tests._worker_database`` among
 them, unrewritten with no warning naming them.  The second test grades the placement:
 pytest's rewriting hook loads a module only when it is registered by the time the module is
 imported, and every module under ``tests`` is imported after the package itself, so a

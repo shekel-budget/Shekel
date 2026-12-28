@@ -320,10 +320,9 @@ class TestBalanceMapLoan:
         strictly below the seed.  The map reports what the loan HOLDS, negative
         when owed (ruling R-CC47, plan step credit_card:CC-5-5c), so it is read
         through ``liability_sign.owed`` before it meets that owed row.  Independently recomputes
-        the expected row here (last unconfirmed row
-        on-or-before the period end) rather than trusting the producer, so a
-        regression in the map's forward SAMPLING (wrong period date) or the walk's
-        row SELECTION would fire.  Restores at the seam the after-payment forward
+        the expected row here (last unconfirmed row on-or-before the period end) rather than
+        trusting the producer, so a regression in the map's forward SAMPLING (wrong period date) or
+        the walk's row SELECTION would fire.  Restores at the seam the after-payment forward
         pin the retired savings dispatcher unit tests carried on synthetic
         schedules.
         """

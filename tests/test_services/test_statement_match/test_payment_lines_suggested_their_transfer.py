@@ -346,9 +346,8 @@ class TestTheBadgeEqualsThePage:
         """An ordinary line, one proposed a bill, one payment line suggested, one parked.
 
         The suggested payment line is suggested its transfer.  The page's inbox renders three cards
-        and the Transfers tab one; the
-        badge reads the inbox's three.  A badge that left the payment lines
-        out reads 2, and one that counted both reads 4.
+        and the Transfers tab one; the badge reads the inbox's three.  A badge that left the
+        payment lines out reads 2, and one that counted both reads 4.
         """
         _a_transfer(seed_user)
         statement = an_import(seed_user)

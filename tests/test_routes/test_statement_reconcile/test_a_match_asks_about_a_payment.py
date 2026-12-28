@@ -38,6 +38,8 @@ from tests._test_helpers import (
     restate_opening_equity,
 )
 from tests.test_routes._statement_forms import (
+    _card_markup,
+    _consent_options,
     controls_inside_the_trigger,
     reconcile_form_fields,
     reconcile_offerable,
@@ -55,9 +57,7 @@ from tests.test_services.test_statement_match._builders import a_bank_line, an_i
 from ._helpers import (
     PaneSpan,
     _apply_action,
-    _card_markup,
     _choosing,
-    _consent_options,
     _match_url,
     _open_url,
     _row_tokens,

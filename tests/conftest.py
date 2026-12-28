@@ -4,7 +4,7 @@ Shekel Budget App -- Test Fixtures
 Registers the suite's fixtures: a configured test app, a
 freshly-cloned per-test database, an authenticated client, and the
 data fixtures built on them.  Each is defined in a module beside this
-one and registered here by importing it by name (task#3565): the app
+one and registered here by loading that module (task#3565): the app
 and the per-test database in ``tests/_app_fixtures.py``, the seeded
 owner and its calendars in ``tests/_seed_owner_fixtures.py``, the
 other users in ``tests/_other_user_fixtures.py``, the rich datasets in
@@ -12,7 +12,7 @@ other users in ``tests/_other_user_fixtures.py``, the rich datasets in
 ``tests/_cross_page_fixtures.py``.  Under them sit the per-worker
 database (``tests/_worker_database.py``), the seeded start states
 (``tests/_seeded_start_states.py``) and the profile harness
-(``tests/_fixture_profile.py``).  The suite's four hooks stay here.
+(``tests/_fixture_profile.py``).  The suite's hooks stay here.
 
 Strategy: each test gets a brand-new database cloned from
 ``shekel_test_template`` via ``CREATE DATABASE ... TEMPLATE ...``
@@ -36,37 +36,37 @@ and the failures that decision produced; do not restore
 ``FILE_COPY`` without re-measuring against a durable cluster.
 """
 
-# Pylint: wrong-import-position, wrong-import-order -- SECRET_KEY must be set
-# before any ``app`` module is imported; the comment below says why.
-# pylint: disable=wrong-import-position,wrong-import-order
-# Imports below are intentionally ordered so the SECRET_KEY and
-# TOTP_ENCRYPTION_KEY env vars are set AND the per-pytest-worker
-# database is cloned from ``shekel_test_template`` BEFORE any ``app``
-# module is imported.  Importing ``app`` loads the checkout's ``.env``
-# (``app/config.py``), which fills whatever the environment lacks, so a
-# SECRET_KEY set after it would find the developer's own key there and
-# keep it.  The configuration itself reads the environment when an app is
-# built, by a fixture, and takes from it:
+import base64
+import os
+
+import pytest
+
+from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
+from tests._shard import SHARD_ENV, apply_shard, parse_shard
+from tests._worker_database import (
+    _ADMIN_CONNECTION,
+    _BOOTSTRAP_RESULT,
+    _drop_worker_database,
+)
+
+# The environment is set here, before any ``app`` module is imported.  Importing
+# ``app`` loads the checkout's ``.env`` (``app/config.py``), which fills whatever
+# the environment lacks, so a SECRET_KEY set after it would find the developer's
+# own key there and keep it.  The configuration itself reads the environment when
+# an app is built, by a fixture, and takes from it:
 #
-# * ``TEST_DATABASE_URL`` -- ``_bootstrap_worker_database``, which
-#   runs when ``tests._worker_database`` is imported below, sets it to
-#   the per-session DSN.
+# * ``TEST_DATABASE_URL`` -- ``_bootstrap_worker_database``, which runs when
+#   ``tests._worker_database`` is imported above, sets it to the per-session DSN.
 # * ``SECRET_KEY``, which has no fallback (audit finding F-016).
-# * ``TOTP_ENCRYPTION_KEY``, the suite's one two-factor key
-#   (ruling#3890).
+# * ``TOTP_ENCRYPTION_KEY``, the suite's one two-factor key (ruling#3890).
 #
 # ``HIBP_CHECK_ENABLED``, which turns the breached-password check off, is set
 # here too: the app reads it at each call, and a session's first owner may be
 # built before any one test's fixtures run.
 #
-# So the two modules imported first, ``tests._fixture_profile`` and
-# ``tests._worker_database``, import nothing from ``app``, and every
-# fixture module after them may.
-
-import base64
-import os
-
-import pytest
+# So the three modules imported above import nothing from ``app``, and every
+# fixture module (:data:`_FIXTURE_MODULES`), which may, is loaded by
+# :func:`pytest_configure`.
 
 # IMPORTANT: SECRET_KEY must be set in the environment BEFORE the
 # ``app`` package is imported, which loads ``.env``.  The
@@ -104,72 +104,28 @@ os.environ["TOTP_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(
 # after replacing ``requests.get``.
 os.environ["HIBP_CHECK_ENABLED"] = "false"
 
-from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
-from tests._worker_database import (
-    _ADMIN_CONNECTION,
-    _BOOTSTRAP_RESULT,
-    _drop_worker_database,
+#: Every module that defines the suite's fixtures.  Each imports ``app``.
+_FIXTURE_MODULES = (
+    "tests._app_fixtures",
+    "tests._seed_owner_fixtures",
+    "tests._cross_page_fixtures",
+    "tests._other_user_fixtures",
+    "tests._dataset_fixtures",
 )
-from tests._shard import SHARD_ENV, apply_shard, parse_shard
-# Every fixture, imported by name: pytest registers each fixture it finds in this
-# module's namespace with this conftest's directory as its base, so each keeps the
-# name, scope, autouse and reach it had when it was defined here.
-# Pylint: ``unused-import`` -- pytest reads every name these imports bind, and this
-# module reads none of them.
-# pylint: disable=unused-import
-from tests._app_fixtures import (
-    _calendar_sweep,
-    _seeded_snapshots,
-    _app,
-    below_the_old_credit_drop,
-    below_the_transfer_column_drop,
-    _client,
-    each_request_has_its_own_g,
-    fast_bcrypt,
-    own_database,
-    owner_client,
-    seeded_world,
-    setup_database,
-    tax_law,
-)
-from tests._seed_owner_fixtures import (
-    auth_client,
-    bare_auth_client,
-    bare_periods,
-    _bare_user,
-    bare_user_with_cadence,
-    no_two_factor_client,
-    seed_periods,
-    seed_periods_52,
-    seed_periods_today,
-    seed_schedule_at_cadence,
-    _seed_user,
-)
-from tests._cross_page_fixtures import (
-    cross_page_investment_ctx,
-    cross_page_investment_past_anchor_ctx,
-    cross_page_loan_ctx,
-    cross_page_loan_off_schedule_ctx,
-    cross_page_loan_unpaid_ctx,
-    cross_page_property_ctx,
-    cross_page_secured_ctx,
-    seed_cross_page_account,
-)
-from tests._other_user_fixtures import (
-    companion_client,
-    second_auth_client,
-    second_user,
-    seed_companion,
-    seed_second_periods,
-    _seed_second_user,
-)
-from tests._dataset_fixtures import (
-    seed_entry_template,
-    seed_full_second_user_data,
-    seed_full_user_data,
-    seed_full_user_data_today,
-)
-# pylint: enable=unused-import
+
+
+def pytest_configure(config):
+    """Load the suite's fixtures, once what they need is in the environment.
+
+    pytest calls this after it has read this file to its end, so the variables above are set and
+    this worker's database stands before the first module here imports ``app``.  Each module is
+    registered as a plugin, as ``pytest_plugins`` would: pytest finds every fixture in it, and
+    one added there needs no second mention here.  ``pytest_plugins`` itself is for the
+    ``conftest.py`` at the top of the repository alone: any other holding it stops the run if
+    pytest reads it once the run has started.
+    """
+    for name in _FIXTURE_MODULES:
+        config.pluginmanager.import_plugin(name)
 
 
 @pytest.hookimpl(wrapper=True)

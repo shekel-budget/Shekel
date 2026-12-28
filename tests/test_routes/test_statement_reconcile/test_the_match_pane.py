@@ -15,7 +15,11 @@ from app.extensions import db
 from app.services import pay_calendar
 from app.services.row_valuation import settled_figure
 from tests._events import event, in_balance, matches
-from tests.test_routes._statement_forms import controls_inside_the_trigger, reconcile_form_fields
+from tests.test_routes._statement_forms import (
+    _card_markup,
+    controls_inside_the_trigger,
+    reconcile_form_fields,
+)
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_later_period,
@@ -35,7 +39,6 @@ from ._helpers import (
     _line_token,
     _row_tokens,
     _open,
-    _card_markup,
 )
 
 

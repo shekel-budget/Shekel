@@ -28,7 +28,7 @@ What :mod:`app.services.pay_stub_gross` decides through
 Split out of ``test_pay_stub_service.py`` at plan step salary:S11-c-2c
 (ledger row **SAL-594**), a pure move: every class and helper below is as it
 stood there.  The worked example it prices is in
-``tests/test_services/_pay_stub_example.py``.
+``tests/test_services/test_pay_stub/_pay_stub_example.py``.
 """
 
 from decimal import Decimal
@@ -43,12 +43,8 @@ from app.services import pay_stub_gross, pay_stub_service
 from app.services.pay_stub_service import LineFigure, OneOffFigure
 from app.services.paycheck_calculator import PayTotals, StubTotals
 
-# The worked example and its helpers have one home (plan step salary:S11-c-2c,
-# SAL-594); each is imported under the name this suite always used, and
-# importing ``world_fixture`` registers the ``world`` fixture here.
-# Pylint: ``unused-import`` -- importing ``world_fixture`` IS its use: pytest
-# finds the ``world`` fixture by the module-level name.
-from tests.test_services._pay_stub_example import (  # pylint: disable=unused-import
+
+from ._pay_stub_example import (
     TODAY as _TODAY,
     example_figures as _figures,
     fresh_ctx as _ctx,
@@ -57,7 +53,6 @@ from tests.test_services._pay_stub_example import (  # pylint: disable=unused-im
     printed_under as _printed_under,
     record_example as _record,
     tax_id as _tax,
-    world_fixture,
 )
 
 

@@ -12,7 +12,11 @@ from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
 from tests._events import matches
-from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests.test_routes._statement_forms import (
+    _consent_options,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_transaction,
@@ -25,7 +29,6 @@ from ._helpers import (
     _choosing,
     _post,
     _row_tokens,
-    _consent_options,
     _TestThePaneOffersWHEREADifferenceGoesMembers,
 )
 

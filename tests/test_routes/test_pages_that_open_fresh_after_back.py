@@ -4,9 +4,8 @@
 After the browser's Back, Chromium fetches a page again and puts back what was typed in it, with no
 event.  On a page that asks the server for its figures as a box changes, a value put back alone
 sits beside figures that never read it: a 40-year horizon beside a chart of 2.
-``autocomplete="off"``
-on a control, or on its form, tells the browser to leave it as drawn.  Only a browser shows it
-working; these cases hold each page to saying it.
+``autocomplete="off"`` on a control, or on its form, tells the browser to leave it as drawn.  Only
+a browser shows it working; these cases hold each page to saying it.
 """
 
 from html.parser import HTMLParser

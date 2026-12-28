@@ -13,9 +13,8 @@ caller can get wrong is a defect, not a contract" in three places and then
 reproduced the shape.
 
 **Where the rule lives now, and why THERE.**  ``_memoize._memoize_once`` (in ``_context`` until
-recurrence:R7d-f-2 moved it) is the
-one primitive that creates state keyed by ``account.id`` on a pass, so the
-binding is a precondition of creating that state rather than a guard repeated at
+recurrence:R7d-f-2 moved it) is the one primitive that creates state keyed by ``account.id`` on a
+pass, so the binding is a precondition of creating that state rather than a guard repeated at
 each of the five funnels.  A funnel added later cannot forget a check it never
 had to remember, and the four readings in ``_cash_fold`` now take the assembled
 record and carry no account and no clock at all -- there is nothing left for a

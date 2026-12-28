@@ -20,7 +20,7 @@ What :mod:`app.services.pay_stub_service` decides, graded without a request:
   the base-pay gap (forks 2 and 5);
 * the paycheck-line delete refusal's wording (**R-SAL51** (c)).
 
-The worked example it prices is in ``tests/test_services/_pay_stub_example.py``,
+The worked example it prices is in ``tests/test_services/test_pay_stub/_pay_stub_example.py``,
 shared with ``test_pay_stub_gross.py`` (the printed-gross checks, split out of
 this module at plan step salary:S11-c-2c, ledger row **SAL-594**).
 """
@@ -46,12 +46,8 @@ from tests._test_helpers import (
     make_flat_paycheck_line,
     make_salary_profile,
 )
-# The worked example and its helpers have one home (plan step salary:S11-c-2c,
-# SAL-594); each is imported under the name this suite always used, and
-# importing ``world_fixture`` registers the ``world`` fixture here.
-# Pylint: ``unused-import`` -- importing ``world_fixture`` IS its use: pytest
-# finds the ``world`` fixture by the module-level name.
-from tests.test_services._pay_stub_example import (  # pylint: disable=unused-import
+
+from ._pay_stub_example import (
     GROSS as _GROSS,
     NET as _NET,
     PAYDAY as _PAYDAY,
@@ -63,7 +59,6 @@ from tests.test_services._pay_stub_example import (  # pylint: disable=unused-im
     printed_under as _printed_under,
     record_example as _record,
     tax_id as _tax,
-    world_fixture,
 )
 
 

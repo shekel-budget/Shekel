@@ -31,13 +31,6 @@ from app.services.recurrence import (
 )
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
-# Pylint: ``unused-import`` -- three of these are fixtures, asked for by their own names.
-from tests.test_routes.test_a_payment_moved_to_another_card import (  # pylint: disable=unused-import
-    _amex,
-    _moved,
-    _the_payment,
-    _visa,
-)
 from tests.test_routes.test_an_end_before_the_current_dates import _NEVER, _ends
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
@@ -48,6 +41,8 @@ from tests.test_routes.test_what_a_loans_start_leaves_alone import (
     _own_payment,
     _set_payment_day,
 )
+
+from .test_a_payment_moved_to_another_card import _moved
 
 _AFTER_SIX = {"recurrence_end_mode": "after_occurrences", "max_occurrences": "6"}
 

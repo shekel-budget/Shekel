@@ -32,7 +32,7 @@ def _payload(world, *, roth="110.00", one_off=("Retro pay", "55.00"), **fields):
     one-off rows; the first carries the one-off and the second is posted
     blank, as a browser posts it.  The year-to-date column, required on every
     save (step#2637, ruling#5249), is the service suite's worked example's
-    (``tests/test_services/_pay_stub_example.py``).
+    (``tests/test_services/test_pay_stub/_pay_stub_example.py``).
 
     Args:
         world: The worked example's world.

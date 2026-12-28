@@ -2,7 +2,7 @@
 
 The seeded owner's credentials and :func:`build_seed_user` are here, beside ``seed_user``
 and the pay-period fixtures that reset that owner's schedule.  ``tests/conftest.py``
-registers each fixture here by importing it by name.
+loads this module as a plugin, so pytest finds every fixture here.
 
 **Each owner here is made with two-factor** (task#3600), as every account past
 setup has it, and signs in through the one shared sign-in,

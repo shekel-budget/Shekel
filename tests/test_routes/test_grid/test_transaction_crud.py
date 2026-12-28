@@ -70,9 +70,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         are text, and Undo payment is how they are opened (ruling#6495; they
         were disabled boxes, and a Status box undid the payment, until then).
         Notes stay editable, and so do the two OBSERVED FACTS -- what the bank took and the day it
-        took it -- because a lock
-        protects a decision and an observation gets corrected when the statement
-        disagrees (developer ruling, 2026-08-17).
+        took it -- because a lock protects a decision and an observation gets corrected when the
+        statement disagrees (developer ruling, 2026-08-17).
 
         **The Actual assertion here was the opposite until that ruling**: it
         asserted the box was not drawn at all.  A draft of plan step X-au-c3 had

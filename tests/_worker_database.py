@@ -2,8 +2,9 @@
 
 Importing this module runs :func:`_bootstrap_worker_database`, which clones this worker's
 database from ``shekel_test_template`` and points ``TEST_DATABASE_URL`` at it, so it must be
-imported before any ``app`` module is: ``tests/conftest.py`` imports it right after the
-profile harness, and it imports nothing from ``app``.  The ``own_database`` fixture
+imported before any ``app`` module is: ``tests/conftest.py`` imports it with the
+profile harness and loads its fixture modules, which need ``app``, only later, and it imports
+nothing from ``app`` itself.  The ``own_database`` fixture
 (:mod:`tests._app_fixtures`) clones the database for every test with
 :func:`_clone_worker_database` and drops it with :func:`_drop_worker_database` when the test
 ends, so a test's database lives exactly as long as the test (ruling#3870).

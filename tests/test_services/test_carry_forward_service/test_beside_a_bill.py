@@ -2,10 +2,9 @@
 
 And money carried into an envelope keeps it one: made a bill it would add the money to
 what the bill cost.  Two of the step's Decisions on the first, which are step#1101's Decision 14:
-what a paycheck does with an
-expense is dated, so an envelope can carry into a paycheck where its item is a bill.  The
-money left over waits there on a line of its own and is never added to the bill, or
-pressing Paid would record more than the bill cost.  A one-time item holds one row a
+what a paycheck does with an expense is dated, so an envelope can carry into a paycheck where its
+item is a bill.  The money left over waits there on a line of its own and is never added to the
+bill, or pressing Paid would record more than the bill cost.  A one-time item holds one row a
 paycheck, so there the window refuses before the press and names the way out.
 """
 

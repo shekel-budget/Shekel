@@ -59,9 +59,10 @@ build actually ran.  Three decisions carry it:
 
 At run time nothing the prune meets fails the build or the test run: whatever
 goes wrong, a hang included, is reported in one line and the caller carries
-on.  A prune module that cannot be IMPORTED (a mid-edit syntax error, say) is
-the exception: it fails that one builder invocation, after the image is
-built, so the next run is a cache hit.
+on.
+
+STANDARD LIBRARY ONLY: the builder imports this module at its top, and its
+``--print-tag`` is what every other worktree's prune runs.
 
 One window stays open.  ``scripts/test.sh`` resolves its tag, and only then
 runs the builder, which computes the tag again, builds, and prunes; its
@@ -81,9 +82,10 @@ from pathlib import Path
 # reports as created before this long ago are candidates.
 _MINIMUM_AGE = "24h"
 
-# Where the builder sits in every worktree.  Each worktree's own copy is the
-# one that knows that worktree's key.
-_BUILDER = Path("scripts/build_test_db_image.py")
+# The builder, started as a module from each worktree's root, so the copy that
+# answers is that worktree's own, the one that knows its key.  A worktree from
+# before step#7298 answers this as it answered its path.
+_BUILDER = "scripts.build_test_db_image"
 
 # Docker's grammar for a tag.  A ``--print-tag`` line, and a candidate from
 # the listing, must be ``<repo>:<tag>`` in it; ``<none>`` is not.
@@ -228,7 +230,7 @@ def live_tags(image_repo: str, repo_root: Path) -> set[str]:
     tags: set[str] = set()
     for worktree in live_worktrees(repo_root):
         printed = _run(
-            [sys.executable, str(worktree / _BUILDER), "--print-tag"], cwd=worktree
+            [sys.executable, "-m", _BUILDER, "--print-tag"], cwd=worktree
         )
         tag = printed.stdout.strip()
         if printed.returncode != 0 or not _is_tag(image_repo, tag):

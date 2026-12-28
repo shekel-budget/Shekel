@@ -58,24 +58,11 @@ Database role policy:
     script onto the least-privilege app role, which cannot run DDL.
 
 Usage:
-    FLASK_ENV=deploy python scripts/init_database.py
+    FLASK_ENV=deploy python -m scripts.init_database
 """
 
 import contextlib
-import os
-import sys
 
-# The repository root, on sys.path for the imports below (sys.path[0] is
-# scripts/ when this runs as a script; a test process loads it by path).
-sys.path.insert(
-    0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-)
-
-# Pylint: wrong-import-position -- the sys.path bootstrap above must run
-# before these imports: ``app`` only resolves once the repo root is on
-# sys.path (sys.path[0] is scripts/ when invoked as
-# ``python scripts/init_database.py``).
-# pylint: disable=wrong-import-position
 from sqlalchemy.orm import Session
 
 from app import create_app, ref_cache
@@ -104,7 +91,6 @@ from app.append_only_infrastructure import (
     apply_append_only_infrastructure,
 )
 from app.ref_seeds import seed_reference_data
-# pylint: enable=wrong-import-position
 
 
 def is_fresh_database():

@@ -51,9 +51,10 @@ the workflow or such an action names outside a comment (ruling#2573), all read b
 ``.github/actions/install-lock``, which loads ``.github/actions/dockerfile-uv``, and runs
 ``scripts/check_tax_law.py``, which the image excludes.  Which files those are is read from
 each commit's own workflow, the one home of what it runs, so no list of them is kept here.
-A file named only in a step's name or an ``echo`` counts too, as ruled.  **What the reading
-does not see** includes a path built at run time (``scripts/${name}.py``), one written
-another way (``python -m scripts.check_tax_law``), one relative to a step's
+A file named only in a step's name or an ``echo`` counts too, as ruled, and so does the file of
+a module a line starts by its name (``python -m scripts.check_tax_law``, step#7298).  **What the
+reading does not see** includes a path built at run time (``scripts/${name}.py``), a module
+imported by a program written in the line (``python -c "import x"``), one relative to a step's
 ``working-directory:``, a directory named whose files run (``python tools/pkg``), a file a
 tool reads with no name written, a file a named one loads in turn, and the rest of a line
 after a ``#`` that follows whitespace inside quotes, which it reads as a comment.
@@ -102,6 +103,9 @@ ACTION_FILES = ("action.yml", "action.yaml")
 #: A word of a line that may name a file from the checkout's root: a run of the characters a
 #: path is written in, from the first that is no ``/`` or ``-``.
 _PATH_WORD = re.compile(r"[\w.][\w./-]*")
+#: A module Python is told to start by its name: after ``-m``, alone or the last of the short
+#: options joined to it (``-Im``), with a space between them or none.
+_MODULE = re.compile(r"(?:^|\s)-[A-Za-z]*m\s*(?P<name>[A-Za-z_]\w*(?:\.\w+)*)")
 #: A shell variable by its bare name (``$GITHUB_WORKSPACE``), which is no part of a path a
 #: line names: it ends the word before it, as the ``}`` of a braced one does.
 _VARIABLE = re.compile(r"\$\w+")
@@ -295,11 +299,15 @@ def _named(line: str) -> set[str]:
     and written as ``posixpath.normpath`` writes it (``./a``, ``a//b`` and ``a/./b`` each read
     ``a/b``).  A character no path is written in ends a word, so a path after ``~/``, a
     variable or a leading ``/`` is read from the checkout's root, which can count a file the
-    step never reads."""
+    step never reads.  A module started by its name (:data:`_MODULE`) is named by the file Python
+    runs for it: its own, or a package's ``__main__.py``."""
     if line.lstrip().startswith("#"):
         return set()
     text = _VARIABLE.sub(" ", _COMMENT_AFTER.split(line, maxsplit=1)[0])
-    return {posixpath.normpath(word.rstrip(".")) for word in _PATH_WORD.findall(text)}
+    started = {module.replace(".", "/") for module in _MODULE.findall(text)}
+    return ({posixpath.normpath(word.rstrip(".")) for word in _PATH_WORD.findall(text)}
+            | {f"{module}.py" for module in started}
+            | {f"{module}/__main__.py" for module in started})
 
 
 def reached(root: Path, held: Mapping[str, str], path: str) -> set[str]:

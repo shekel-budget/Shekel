@@ -15,7 +15,6 @@ import pytest
 from tests._production_child import production_env
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-_SCRIPT = _REPO_ROOT / "scripts" / "integrity_check.py"
 
 #: An address nothing answers: port 1 of this machine.
 _NOTHING_THERE = "postgresql://nobody@127.0.0.1:1/nothing"
@@ -36,7 +35,7 @@ def test_the_database_given_is_checked_whatever_the_environment_names(db, given,
 
     done = subprocess.run(
         [
-            sys.executable, str(_SCRIPT),
+            sys.executable, "-m", "scripts.integrity_check",
             *(["--database-url", this_database] if given else []),
         ],
         env=production_env(_NOTHING_THERE) | {"DATABASE_URL_APP": _NOTHING_THERE},

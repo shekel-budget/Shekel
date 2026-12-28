@@ -12,7 +12,9 @@ healthy app and a sign-in as the seeded owner:
 
 The first two, which install the checkout's compose file, also end with the web server searched for
 the database superuser's password and the owner's, which it must not hold
-(:func:`_check_web_credentials`).
+(:func:`_check_web_credentials`).  The first ends with production's nightly cleanup run in the
+stack too, by the timer's own command, which starts a script by its path
+(:func:`_check_the_nightly_cleanup`).
 
 **The README is what runs.**  Each command block is taken from ``README.md`` (:func:`block`) and
 run by bash in the install's folder, so a step the README lacks fails here as it would for
@@ -37,6 +39,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -59,6 +62,11 @@ _DATABASE_VOLUME = "shekel-prod-pgdata"
 RELEASED = "ghcr.io/shekel-budget/shekel:latest"
 
 _STAND_INS = arcs.REPO / "tools" / "ci" / "deploy_stand_ins.sh"
+
+#: The service production's timer starts each night, from the checkout, and the line of it that
+#: holds the command it runs in the stack's folder.
+CLEANUP = Path("packages") / "homelab-shekel" / "shekel-audit-cleanup.service"
+_EXEC_START = re.compile(r"^ExecStart=(.+)$", re.MULTILINE)
 
 #: The README's sections a block is taken from.
 _DOWNLOAD = "### 2. Download Configuration Files"
@@ -444,6 +452,26 @@ def _check_web_credentials(install: Install) -> None:
           "owner's password", flush=True)
 
 
+def _check_the_nightly_cleanup(install: Install) -> None:
+    """The command production's timer runs each night exits 0 in this stack.
+
+    It starts ``scripts/audit_cleanup.py`` by its path, where Python looks for the app beside the
+    script and not in the image's working folder: the image's ``PYTHONPATH`` is what finds it
+    (step#7298), for this command and every one the runbooks start that way.  The command is the
+    unit file's own, its program by name, so the one that is run each night is the one graded.
+
+    Raises:
+        DeployFailed: when the unit file holds not one command, or it does not exit 0.
+    """
+    unit = install.checkout / CLEANUP
+    commands = _EXEC_START.findall(unit.read_text(encoding="utf-8"))
+    if len(commands) != 1:
+        raise DeployFailed(f"{CLEANUP} holds {len(commands)} ExecStart lines, not one")
+    program, *arguments = shlex.split(commands[0])
+    _run([Path(program).name, *arguments], install.folder)
+    print("   the nightly cleanup ran by the timer's own command", flush=True)
+
+
 # ------------------------------------------------------------------------ the three runs
 
 
@@ -458,6 +486,7 @@ def from_scratch(install: Install) -> None:
     _check_deployed(install)
     _check_verified(install.checkout)
     _check_web_credentials(install)
+    _check_the_nightly_cleanup(install)
 
 
 def upgrade(install: Install) -> None:

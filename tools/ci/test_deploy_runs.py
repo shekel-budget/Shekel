@@ -25,6 +25,7 @@ from app.utils.passkey_origin import relying_party_id
 from scripts import postgres_pin
 from tools.ci import arcs, deploy_runs
 from tools.ci.deploy_runs import (
+    CLEANUP,
     FIND_PASSWORDS,
     GUNICORNS_ENVIRONMENT,
     NOT_THE_OWNERS,
@@ -33,6 +34,7 @@ from tools.ci.deploy_runs import (
     Install,
     Release,
     _check_deployed,
+    _check_the_nightly_cleanup,
     _check_web_credentials,
     _own_stack,
     block,
@@ -400,6 +402,31 @@ def test_a_deploy_whose_owner_cannot_sign_in_is_refused(install, answer):
     install.owner.refused = True
     with pytest.raises(SignInFailed, match="led to /login"):
         _check_deployed(install)
+
+
+def test_the_nightly_cleanup_is_run_by_the_unit_s_own_command(install, answer, tmp_path):
+    """The command is the one the timer's service holds, and it starts the script by its path;
+    one that exits non-zero, as a script that cannot find the app does, refuses the deploy."""
+    install.folder.mkdir()
+    runs = "compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py"
+    _check_the_nightly_cleanup(install)
+    assert _asked(tmp_path) == [runs]
+    answer({runs: "ModuleNotFoundError: No module named 'app'"}, 1)
+    with pytest.raises(DeployFailed, match="exit 1 from docker compose run"):
+        _check_the_nightly_cleanup(install)
+
+
+@pytest.mark.parametrize("held", [[], ["docker a", "docker b"]], ids=["none", "two"])
+def test_a_unit_that_holds_not_one_command_is_refused(install, answer, tmp_path, held):
+    """No command to run, or two to choose from: the check names the file and runs neither."""
+    answer({})
+    unit = tmp_path / "checkout" / CLEANUP
+    unit.parent.mkdir(parents=True)
+    unit.write_text("".join(f"ExecStart={line}\n" for line in held), encoding="utf-8")
+    elsewhere = dataclasses.replace(install, checkout=tmp_path / "checkout")
+    with pytest.raises(DeployFailed, match=f"holds {len(held)} ExecStart lines, not one"):
+        _check_the_nightly_cleanup(elsewhere)
+    assert not _asked(tmp_path)
 
 
 #: What the search of a web server that holds its own login's password alone prints.

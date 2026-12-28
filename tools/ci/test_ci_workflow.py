@@ -434,7 +434,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         job = _jobs()["tax-law"]
         assert "if" not in job and "needs" not in job
         assert _steps("tax-law")[TAX_LAW_STEP]["run"].strip() == (
-            "python scripts/check_tax_law.py refuse"
+            "python -m scripts.check_tax_law refuse"
         )
         text = (arcs.REPO / ".github/workflows/tax-law.yml").read_text(encoding="utf-8")
         watch = yaml.safe_load(text)
@@ -442,7 +442,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "schedule" in watch[True]
         job = watch["jobs"]["watch"]
         runs = [step.get("run", "") for step in job["steps"]]
-        assert "python scripts/check_tax_law.py notice" in runs
+        assert "python -m scripts.check_tax_law notice" in runs
         # A watch that may fail without failing emails nobody.
         assert "continue-on-error" not in job and "if" not in job
         for step in job["steps"]:
@@ -468,7 +468,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert check["permissions"] == {"contents": "read"}
         assert "if" not in check and "needs" not in check and "continue-on-error" not in check
         runs = [step.get("run", "") for step in check["steps"]]
-        assert "python scripts/check_tax_law.py refuse" in runs
+        assert "python -m scripts.check_tax_law refuse" in runs
         for step in check["steps"]:
             assert "continue-on-error" not in step and "if" not in step, step.get("name")
         # EVERY other job but the alert waits for the check: a second publishing
@@ -489,7 +489,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         # FIRST step -- before any checkout or login -- refuses once it has.
         assert check["outputs"] == {"refuse_from": "${{ steps.refuse_from.outputs.epoch }}"}
         emit = next(step for step in check["steps"] if step.get("id") == "refuse_from")
-        assert "python scripts/check_tax_law.py refuse --starts-epoch" in emit["run"]
+        assert "python -m scripts.check_tax_law refuse --starts-epoch" in emit["run"]
         gate = jobs["build-and-push"]["steps"][0]
         assert gate["env"] == {"REFUSE_FROM": "${{ needs.tax-law.outputs.refuse_from }}"}
         # No step of the build may run past a failed gate or fail green: an
@@ -563,7 +563,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         # today's answer cannot pass.
         stand_in.write_text(
             '#!/bin/sh\n'
-            'test "$*" = "scripts/check_tax_law.py refuse --starts-epoch" || exit 9\n'
+            'test "$*" = "-m scripts.check_tax_law refuse --starts-epoch" || exit 9\n'
             'echo 4242424242\n',
         )
         stand_in.chmod(0o755)

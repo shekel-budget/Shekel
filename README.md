@@ -617,8 +617,8 @@ Running `docker compose down -v` from the production directory cannot affect the
 flask db upgrade
 
 # Seed reference data and the initial user
-python scripts/seed_ref_tables.py
-python scripts/seed_user.py
+python -m scripts.seed_ref_tables
+python -m scripts.seed_user
 ```
 
 ### 6. Run the App

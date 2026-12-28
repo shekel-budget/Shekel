@@ -244,13 +244,15 @@ def test_an_env_of_the_last_stage_in_another_form_is_refused_by_name(tmp_path, e
 def test_the_bench_builds_its_image_under_this_tree_s_pinned_locale(monkeypatch):
     """The wiring: :func:`bench.image_tag` runs this tree's builder in the environment its
     ``Dockerfile`` gives, production's ``C.UTF-8``, on the daemon the cluster module named,
-    from a shell with no ``LC_ALL``."""
+    from a shell with no ``LC_ALL``, and from this checkout, whichever folder the kit was
+    started in, since the builder is a module of it."""
     monkeypatch.delenv("LC_ALL", raising=False)
     seen: dict[str, str] = {}
 
-    def builder(argv: list[str], env: dict[str, str] | None = None,
-                **_given: object) -> subprocess.CompletedProcess[str]:
+    def builder(argv: list[str], env: dict[str, str] | None = None, *,
+                cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """Answer as ``build_test_db_image.py --json`` does, recording its environment."""
+        assert (argv[1:], cwd) == (["-m", "scripts.build_test_db_image", "--json"], arcs.REPO)
         assert env is not None
         seen.update(env)
         return subprocess.CompletedProcess(argv, 0, '{"tag": "shekel-test-db:k"}\n', "")

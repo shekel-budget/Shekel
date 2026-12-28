@@ -25,7 +25,7 @@ class TestPostUpgradeDbShape:
     template-state precondition for the rest of the suite -- if any
     fail, the template was built without the C-43 migration and
     needs to be rebuilt with
-    ``python scripts/build_test_template.py``.
+    ``python -m scripts.build_test_template``.
     """
 
     @pytest.mark.parametrize(
@@ -56,7 +56,7 @@ class TestPostUpgradeDbShape:
             assert new_code is not None, (
                 f"Post-upgrade FK {source_schema}.{new_name} is missing. "
                 f"Rebuild the template via "
-                f"`python scripts/build_test_template.py`."
+                f"`python -m scripts.build_test_template`."
             )
             assert new_code == "r", (
                 f"FK {source_schema}.{new_name} has confdeltype "

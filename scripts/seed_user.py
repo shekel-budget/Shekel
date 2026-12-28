@@ -51,7 +51,7 @@ the seed's variables (card step#2166).  See audit finding F-022 and
 remediation Commit C-34.
 
 Usage:
-    FLASK_ENV=deploy python scripts/seed_user.py
+    FLASK_ENV=deploy python -m scripts.seed_user
 
 Environment variables (or .env file):
     SEED_USER_EMAIL         -- default: admin@shekel.local
@@ -68,6 +68,18 @@ Environment variables (or .env file):
 import os
 import sys
 from datetime import date
+
+from app import create_app
+from app.config import (
+    DEFAULT_PAY_CADENCE_DAYS,
+    DEFAULT_PAY_PERIOD_HORIZON,
+    configuration_name,
+)
+from app.enums import BusinessDayShiftEnum
+from app.exceptions import ConflictError, ValidationError
+from app.extensions import db
+from app.models.user import User
+from app.services import pay_rhythm, registration_service
 
 
 # Names of the seed-only env vars that must be scrubbed from
@@ -93,27 +105,6 @@ _DEFAULT_PASSWORD_ALLOWED_UNDER: frozenset[str] = frozenset({
     "development",
     "testing",
 })
-
-# Add project root to path.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- the sys.path bootstrap above must run
-# before these imports so ``app`` resolves when invoked as
-# ``python scripts/seed_user.py`` (sys.path[0] is scripts/, not the repo
-# root, in that mode).
-# pylint: disable=wrong-import-position
-from app import create_app
-from app.config import (
-    DEFAULT_PAY_CADENCE_DAYS,
-    DEFAULT_PAY_PERIOD_HORIZON,
-    configuration_name,
-)
-from app.enums import BusinessDayShiftEnum
-from app.exceptions import ConflictError, ValidationError
-from app.extensions import db
-from app.models.user import User
-from app.services import pay_rhythm, registration_service
-# pylint: enable=wrong-import-position
 
 
 def _read_int_env(name: str, default: int, unit: str) -> int:

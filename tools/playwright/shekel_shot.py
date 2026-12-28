@@ -41,18 +41,18 @@ window for you to log in by hand, code and all, then saves the state.
 Usage
 -----
     # One-time (or whenever the saved session goes stale):
-    python tools/playwright/shekel_shot.py capture            # automated, headless
-    python tools/playwright/shekel_shot.py capture --manual   # log in by hand
+    python -m tools.playwright.shekel_shot capture            # automated, headless
+    python -m tools.playwright.shekel_shot capture --manual   # log in by hand
 
     # Take a screenshot (auto-refreshes a stale session when creds are present):
-    python tools/playwright/shekel_shot.py shot /dashboard out.png
-    python tools/playwright/shekel_shot.py shot /analytics out.png --full-page
+    python -m tools.playwright.shekel_shot shot /dashboard out.png
+    python -m tools.playwright.shekel_shot shot /analytics out.png --full-page
 
     # Report whether a valid saved session exists:
-    python tools/playwright/shekel_shot.py status
+    python -m tools.playwright.shekel_shot status
 
-Run with the repo venv's Python so Playwright and its browsers resolve:
-``.venv/bin/python tools/playwright/shekel_shot.py ...``.
+Run from the repo root with the repo venv's Python, so ``tools``, Playwright and
+its browsers resolve: ``.venv/bin/python -m tools.playwright.shekel_shot ...``.
 """
 
 from __future__ import annotations
@@ -67,19 +67,9 @@ from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
-# ``tools/playwright/shekel_shot.py`` -> repo root is two parents up.
-REPO_ROOT = Path(__file__).resolve().parents[2]
-# Python puts the SCRIPT's own directory on ``sys.path``, not the checkout's
-# root, so the root is added for the dev key's module below.
-sys.path.insert(0, str(REPO_ROOT))
-
-# Pylint: ``wrong-import-position`` -- this import must FOLLOW the ``sys.path``
-# line above, which is what makes ``tools`` importable when run as a script.
-# pylint: disable=wrong-import-position
-from tools.dev_sign_in import (  # noqa: E402
+from tools.dev_sign_in import (
     LOGIN_PATH, read_env_file, sign_in_with_dev_key, signed_in, why_not_signed_in,
 )
-# pylint: enable=wrong-import-position
 
 STATE_PATH = Path(__file__).resolve().parent / ".auth" / "state.json"
 
@@ -354,7 +344,7 @@ def shot(url: str, out: str, base_url: str, full_page: bool) -> Path:
 
     raise SystemExit(
         "Still unauthenticated after a refresh. Run "
-        "'python tools/playwright/shekel_shot.py capture --manual' and retry."
+        "'python -m tools.playwright.shekel_shot capture --manual' and retry."
     )
 
 

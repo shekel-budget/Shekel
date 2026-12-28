@@ -10,12 +10,12 @@ ruling **R-BAL161**, ``scripts/_integrity_core.py``); this module is the
 command line and the orchestration.
 
 Designed to be:
-    - Run standalone via CLI: python scripts/integrity_check.py
+    - Run standalone via CLI: python -m scripts.integrity_check
     - Called from verify_backup.sh against a temporary database
     - Tested by pytest against the test database
 
 Usage:
-    python scripts/integrity_check.py [--database-url URL] [--verbose] [--category CAT]
+    python -m scripts.integrity_check [--database-url URL] [--verbose] [--category CAT]
 
 Options:
     --database-url URL   Check this database, whatever the environment names
@@ -38,18 +38,10 @@ from the directory that holds the compose files:
 
 import argparse
 import logging
-import os
 import sys
 
 from sqlalchemy.exc import SQLAlchemyError
 
-# Ensure the project root is on sys.path so 'app' and 'scripts' are importable.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- these imports must follow the sys.path
-# bootstrap above: the repo root is not on the path when the script is
-# invoked as ``python scripts/integrity_check.py``.
-# pylint: disable=wrong-import-position
 from scripts._integrity_balance import check_balance_anomalies
 from scripts._integrity_consistency import check_data_consistency
 from scripts._integrity_core import CheckResult
@@ -59,7 +51,6 @@ from scripts._script_lib import (
     run_in_app_context,
     setup_script_logging,
 )
-# pylint: enable=wrong-import-position
 
 logger = logging.getLogger(__name__)
 

@@ -40,33 +40,23 @@ answer to "is two-factor on?" holds for the whole of each save, and the
 doors behind the gate act on the row it read (ruling#3826).
 
 Usage:
-    python scripts/reset_mfa.py <user_email>
-    python scripts/reset_mfa.py --force <user_email>
+    python -m scripts.reset_mfa <user_email>
+    python -m scripts.reset_mfa --force <user_email>
 
 Example:
-    python scripts/reset_mfa.py admin@shekel.local
+    python -m scripts.reset_mfa admin@shekel.local
 """
 
 import argparse
 import logging
-import os
 import sys
 
-# Add project root to path.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- the sys.path bootstrap above must run
-# before these imports so ``app`` resolves when invoked as
-# ``python scripts/reset_mfa.py`` (sys.path[0] is scripts/, not the repo
-# root, in that mode).
-# pylint: disable=wrong-import-position
 from app import create_app
 from app.extensions import db
 from app.models.user import User
 from app.services import mfa_service
 from app.services.user_write_lock import lock_every_user_writes
 from app.utils.log_events import AUTH, EVT_MFA_RESET, log_event
-# pylint: enable=wrong-import-position
 
 
 def reset_mfa(email: str | None) -> None:

@@ -21,7 +21,7 @@ operator can safely remove the retired key from
 ``TOTP_ENCRYPTION_KEY_OLD`` at the next deploy.
 
 Usage:
-    python scripts/rotate_totp_key.py --confirm
+    python -m scripts.rotate_totp_key --confirm
 
 The ``--confirm`` flag is mandatory: running without it prints a
 short usage hint and exits with code 1, never touching the database.
@@ -50,18 +50,9 @@ Test entry point:
 import argparse
 import logging
 import os
-import sys
 
 from cryptography.fernet import Fernet, InvalidToken
 
-# Ensure the project root is on sys.path so 'app' and 'scripts' are
-# importable.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- this import must follow the sys.path
-# bootstrap above; 'scripts' is only importable once the project root
-# is on the path.
-# pylint: disable=wrong-import-position
 from app.models.user import MfaConfig
 from app.services import mfa_service
 from app.utils.log_events import AUTH, log_event
@@ -70,7 +61,6 @@ from scripts._script_lib import (
     parse_confirm_args,
     run_in_app_context,
 )
-# pylint: enable=wrong-import-position
 
 
 # Per-row outcome sentinels.  Returned by ``_rotate_one_config`` and

@@ -31,7 +31,7 @@ every remember-me cookie ever issued is refused whatever this script does,
 and the app issues none (ruling#2406).
 
 Usage:
-    python scripts/rotate_sessions.py --confirm
+    python -m scripts.rotate_sessions --confirm
 
 The ``--confirm`` flag is mandatory: running without it prints a
 short usage hint and exits with code 1, never touching the database.
@@ -44,18 +44,8 @@ Test entry point:
 
 import argparse
 import logging
-import os
-import sys
 from datetime import datetime, timezone
 
-# Ensure the project root is on sys.path so 'app' and 'scripts' are
-# importable.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- this import must follow the sys.path
-# bootstrap above; 'scripts' is only importable once the project root
-# is on the path.
-# pylint: disable=wrong-import-position
 from app.models.user import User
 from app.services import sign_in_service
 from app.utils.log_events import AUTH, log_event
@@ -64,7 +54,6 @@ from scripts._script_lib import (
     parse_confirm_args,
     run_in_app_context,
 )
-# pylint: enable=wrong-import-position
 
 
 def execute_rotation(db_session) -> int:

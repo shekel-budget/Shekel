@@ -151,7 +151,7 @@ hash is the source of truth for which exact bytes are served.
 2. **Inter / JetBrains Mono fonts.** Run the helper script:
 
    ```bash
-   python scripts/vendor_google_fonts.py
+   python -m scripts.vendor_google_fonts
    ```
 
    The script fetches the upstream Google Fonts CSS, downloads the latin and latin-ext woff2 files,

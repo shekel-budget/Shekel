@@ -176,6 +176,15 @@ ENV PATH="/opt/venv/bin:$PATH"
 # engine, the engine imports the driver, and the app refuses to start.
 ENV PSYCOPG_IMPL=c
 
+# THE APP'S FOLDER IS ON PYTHON'S PATH, so a script started by its path finds
+# the app: ``python scripts/audit_cleanup.py``, as the nightly timer
+# (packages/homelab-shekel/shekel-audit-cleanup.service), the backup's cron line
+# and the runbooks start one here, puts ``scripts/`` on that path and not this
+# folder (step#7298).  The deploy, and every start outside the image, is
+# ``python -m scripts.<name>``.  CI starts one by the timer's own command in the
+# built image (tools/ci/deploy_runs.py).
+ENV PYTHONPATH=/home/shekel/app
+
 # THE PROCESS LOCALE IS PINNED HERE (ruling recurrence:R-R92, extending R-R54;
 # closes finding F-15).  Month and weekday names from ``strftime`` and
 # ``calendar`` follow the process locale.  This image set no locale variable,

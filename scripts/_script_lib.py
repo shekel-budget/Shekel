@@ -9,10 +9,12 @@ during the Phase 5 step 5 ``scripts/`` pylint cleanup to dissolve the
 cross-file ``duplicate-code`` clusters at the root instead of disabling
 them.
 
-Importable as ``scripts._script_lib`` once a script's sys.path
-bootstrap has put the repo root on the path -- the same mechanism that
-makes ``app`` importable (``scripts/`` is a namespace package; the test
-suite imports script modules the same way).
+A script starts as a module, ``python -m scripts.<name>`` from the repo
+root, which puts the root on Python's path, so ``app`` and
+``scripts._script_lib`` both import (``scripts/`` is a namespace package;
+the test suite imports script modules the same way).  In the image,
+``PYTHONPATH`` names the root too, so ``python scripts/<name>.py``, as the
+timer and the runbooks start one there, works as well.
 """
 
 import argparse

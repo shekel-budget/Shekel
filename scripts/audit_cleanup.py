@@ -7,7 +7,7 @@ Runs daily, in production by the timer production's package installs
 Schedule).
 
 Usage:
-    python scripts/audit_cleanup.py [--days N] [--dry-run]
+    python -m scripts.audit_cleanup [--days N] [--dry-run]
 
 Options:
     --days N     Override retention period (default: AUDIT_RETENTION_DAYS env
@@ -16,9 +16,9 @@ Options:
                  actually deleting them.
 
 Examples:
-    python scripts/audit_cleanup.py                 # Delete rows older than 365 days
-    python scripts/audit_cleanup.py --days 90       # Delete rows older than 90 days
-    python scripts/audit_cleanup.py --dry-run       # Preview without deleting
+    python -m scripts.audit_cleanup                 # Delete rows older than 365 days
+    python -m scripts.audit_cleanup --days 90       # Delete rows older than 90 days
+    python -m scripts.audit_cleanup --dry-run       # Preview without deleting
 
 Production invocation: a one-shot container of the migrate service, the
 one that logs in as the database owner, run in production's stack by the
@@ -35,22 +35,12 @@ no owner credential at all.
 import argparse
 import logging
 import os
-import sys
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-# Ensure the project root is on sys.path so 'app' is importable.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- the sys.path bootstrap above must run
-# first so ``scripts`` resolves when invoked as
-# ``python scripts/audit_cleanup.py`` (sys.path[0] is scripts/, not the
-# repo root, in that mode).
-# pylint: disable=wrong-import-position
 from app.config import DEPLOY
 from scripts._script_lib import run_in_app_context
-# pylint: enable=wrong-import-position
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

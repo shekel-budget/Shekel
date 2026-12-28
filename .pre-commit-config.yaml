@@ -399,7 +399,7 @@ repos:
         files: ^app/templates/.*\.html$
       - id: jinja-syntax
         name: jinja2 template parse check
-        entry: python scripts/check_template_syntax.py
+        entry: python -m scripts.check_template_syntax
         language: system
         files: ^app/templates/.*\.html$
         pass_filenames: false

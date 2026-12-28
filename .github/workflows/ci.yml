@@ -355,7 +355,7 @@ jobs:
       # page and the weekly tax-law.yml run give the month's warning before
       # either refuses.
       - name: Is next year's tax law in? (refuses from December 1)
-        run: python scripts/check_tax_law.py refuse
+        run: python -m scripts.check_tax_law refuse
 
   lint:
     runs-on: ubuntu-26.04
@@ -974,7 +974,7 @@ jobs:
         run: djlint app/templates/ --lint
 
       - name: jinja2 template parse check
-        run: python scripts/check_template_syntax.py
+        run: python -m scripts.check_template_syntax
 
       - name: rumdl (Markdown lint + format check)
         run: rumdl check

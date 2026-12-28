@@ -71,16 +71,45 @@ environment names for the web login.
 
 Usage::
 
-    python scripts/build_test_template.py
+    python -m scripts.build_test_template
 
     # With an explicit admin DSN (TCP + password) ----
     TEST_ADMIN_DATABASE_URL=postgresql://shekel_user:shekel_pass@localhost:5433/postgres \\
-        python scripts/build_test_template.py
+        python -m scripts.build_test_template
 """
 
 import os
 import sys
 from urllib.parse import urlparse, urlunparse
+
+import psycopg
+from psycopg import sql
+
+from app import create_app
+from app.append_only_infrastructure import apply_append_only_infrastructure
+from app.audit_infrastructure import (
+    AUDIT_TRIGGER_COUNT_SQL,
+    EXPECTED_TRIGGER_COUNT,
+    apply_audit_infrastructure,
+)
+from app.card_only_infrastructure import CARD_ONLY_RULES, apply_card_only_rule
+from app.level_infrastructure import apply_level_infrastructure
+from app.migration_runner import upgrade_to_head
+from app.sighting_infrastructure import apply_sighting_infrastructure
+from app.pay_stub_infrastructure import apply_pay_stub_infrastructure
+from app.pay_entry_infrastructure import apply_pay_entry_infrastructure
+from app.deleted_row_infrastructure import (
+    ALL_ARMS as DELETED_ROW_ARMS,
+    apply_deleted_row_infrastructure,
+)
+from app.side_band_infrastructure import (
+    ALL_ARMS as SIDE_BAND_ARMS,
+    apply_side_band_infrastructure,
+)
+from app.extensions import db
+from app.opening_infrastructure import ALL_ARMS, apply_opening_infrastructure
+from app.ref_seeds import seed_reference_data
+from scripts.schema_parity import refuse_schema_drift
 
 
 # ---------------------------------------------------------------------------
@@ -128,41 +157,6 @@ TEMPLATE_DB: str = "shekel_test_template"
 # ``postgresql://shekel_user:shekel_pass@localhost:5433/shekel_test_template``.
 _parsed_admin = urlparse(ADMIN_URL)
 TEMPLATE_URL: str = urlunparse(_parsed_admin._replace(path=f"/{TEMPLATE_DB}"))
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- ``app`` only resolves once the sys.path
-# line above has put the repo root on the path (sys.path[0] is scripts/ when
-# invoked as ``python scripts/build_test_template.py``).
-# pylint: disable=wrong-import-position
-import psycopg
-from psycopg import sql
-
-from app import create_app
-from app.append_only_infrastructure import apply_append_only_infrastructure
-from app.audit_infrastructure import (
-    AUDIT_TRIGGER_COUNT_SQL,
-    EXPECTED_TRIGGER_COUNT,
-    apply_audit_infrastructure,
-)
-from app.card_only_infrastructure import CARD_ONLY_RULES, apply_card_only_rule
-from app.level_infrastructure import apply_level_infrastructure
-from app.migration_runner import upgrade_to_head
-from app.sighting_infrastructure import apply_sighting_infrastructure
-from app.pay_stub_infrastructure import apply_pay_stub_infrastructure
-from app.pay_entry_infrastructure import apply_pay_entry_infrastructure
-from app.deleted_row_infrastructure import (
-    ALL_ARMS as DELETED_ROW_ARMS,
-    apply_deleted_row_infrastructure,
-)
-from app.side_band_infrastructure import (
-    ALL_ARMS as SIDE_BAND_ARMS,
-    apply_side_band_infrastructure,
-)
-from app.extensions import db
-from app.opening_infrastructure import ALL_ARMS, apply_opening_infrastructure
-from app.ref_seeds import seed_reference_data
-from scripts.schema_parity import refuse_schema_drift
 
 
 def _recreate_template_database() -> None:

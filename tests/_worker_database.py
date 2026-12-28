@@ -152,7 +152,7 @@ def _bootstrap_worker_database():
         The bootstrap fails fast with an actionable
         ``RuntimeError`` if ``shekel_test_template`` does not
         exist.  The fix is documented in the error message:
-        ``python scripts/build_test_template.py``, on a cluster
+        ``python -m scripts.build_test_template``, on a cluster
         that already holds the ``shekel_app`` role.
 
     Clone verification:
@@ -286,7 +286,7 @@ def _bootstrap_worker_database():
                     "verified before pytest starts -- so something else "
                     "supplied this cluster.  On a cluster you control, "
                     f"{_HOLD_THE_APP_ROLE_FIRST}: "
-                    "python scripts/build_test_template.py"
+                    "python -m scripts.build_test_template"
                 )
 
             # STRATEGY WAL_LOG, not FILE_COPY -- see the measurement
@@ -324,9 +324,9 @@ def _bootstrap_worker_database():
                     "verified before pytest starts, so reaching this means "
                     "the image is stale in a way its own verification missed "
                     "-- rebuild it with "
-                    "'python scripts/build_test_db_image.py --force'.  On a "
+                    "'python -m scripts.build_test_db_image --force'.  On a "
                     f"cluster you supplied, {_HOLD_THE_APP_ROLE_FIRST}: "
-                    "python scripts/build_test_template.py"
+                    "python -m scripts.build_test_template"
                 )
     finally:
         verify_conn.close()

@@ -107,7 +107,7 @@ echo "Grants ready."
 # deploy/shekel-deploy.sh can re-pin the previous image; a failure in a
 # LATER step lands after this commit.
 echo "Initializing database..."
-python "${_scripts}/init_database.py"
+python -m scripts.init_database
 
 # ── 4. Seed initial user (optional, first run only) ────────────
 # Only runs if SEED_USER_EMAIL is set and non-empty AND the seed
@@ -150,7 +150,7 @@ if [ -n "${SEED_USER_EMAIL:-}" ]; then
         echo "Seed sentinel present at ${SEED_SENTINEL}; skipping user seed step."
     else
         echo "Seeding initial user..."
-        python "${_scripts}/seed_user.py"
+        python -m scripts.seed_user
         echo "User seeding complete."
         # Materialise the sentinel only after the seed script
         # returned cleanly -- ``set -e`` above would have aborted the

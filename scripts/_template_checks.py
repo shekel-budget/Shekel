@@ -11,8 +11,8 @@ boot by the same list.
 
 The producers raise :class:`TemplateCheckError`; the image script's
 ``template_checks`` is the door that turns it into the bake's ``BuildError``.
-Imported only by a verification, never at the image script's top: its
-``--print-tag`` imports nothing beyond the standard library.
+Each producer is imported when its count is read, never at this module's top:
+the image script's ``--print-tag`` imports nothing beyond the standard library.
 """
 
 from __future__ import annotations

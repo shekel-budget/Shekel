@@ -117,6 +117,8 @@ passing claim is worth exactly what the firing proof is.
 import ast
 from pathlib import Path
 
+from tests._repo_root import REPO_ROOT
+
 
 #: The engine entry every ``app/`` use of which is being constrained: since
 #: plan step salary:S11-c-2c, a call of any keywords (the module docstring).
@@ -137,7 +139,7 @@ _THE_ENGINE = "app/services/paycheck_calculator"
 
 def _repo_root() -> Path:
     """Return the repository root, from this file's known depth."""
-    return Path(__file__).resolve().parents[2]
+    return REPO_ROOT
 
 
 def _local_names(tree: ast.AST) -> set[str]:

@@ -4,8 +4,8 @@ Added at plan step X-t (2026-07-28) and kept, because the three steps after it
 (X-u, X-v, X-w) all change these same producers.  ``verify_balance_baseline.py``
 (deleted at task#6487) read the ``balance_at`` seam DIRECTLY, so for a step whose
 whole surface is ABOVE the seam -- the savings-dashboard package, its serializers,
-and the dashboard debt track -- it was byte-identical whatever the step did.  A free pass that reads as
-proof.  This dumps the layer that step actually changes:
+and the dashboard debt track -- it was byte-identical whatever the step did.  A
+free pass that reads as proof.  This dumps the layer that step actually changes:
 
 * ``compute_dashboard_data`` in full: every per-account projection field (the
   nested loan figures included), the grid grouping + subtotals, goals, the

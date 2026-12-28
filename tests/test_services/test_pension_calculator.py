@@ -48,6 +48,7 @@ class FakeRaise:
     def __init__(self, percentage=None, flat_amount=None,
                  effective_date=date(2026, 3, 1),
                  is_recurring=False, terminal_year=None):
+        """A raise of *percentage* or *flat_amount*, starting on *effective_date*."""
         self.percentage = Decimal(str(percentage)) if percentage else None
         self.flat_amount = Decimal(str(flat_amount)) if flat_amount else None
         #: The day the raise starts (plan step salary step#3048).
@@ -88,6 +89,7 @@ class FakeProfile:
     """
 
     def __init__(self, pay, raises, *, later=(), user_id=1):
+        """Pay *pay* from the first payday, and each figure in *later* from its own."""
         self.user_id = user_id
         self.pay_entries = [
             FakePayEntry(payday, Decimal(amount))
@@ -354,19 +356,25 @@ class TestServiceMonths:
 
 
 class TestYearsOfService:
+    """The years between being hired and retiring."""
+
     def test_exact_years(self):
+        """2000-01-01 to 2025-01-01 is ``25.00`` years."""
         result = _calculate_years_of_service(date(2000, 1, 1), date(2025, 1, 1))
         assert result == Decimal("25.00")
 
     def test_zero_service(self):
+        """Retiring on the day of hire is no service."""
         result = _calculate_years_of_service(date(2026, 1, 1), date(2026, 1, 1))
         assert result == ZERO
 
     def test_negative_service(self):
+        """Retiring before the day of hire is no service, never a negative count."""
         result = _calculate_years_of_service(date(2026, 1, 1), date(2025, 1, 1))
         assert result == ZERO
 
     def test_none_dates(self):
+        """With either day unknown there is no service."""
         assert _calculate_years_of_service(None, date(2040, 1, 1)) == ZERO
         assert _calculate_years_of_service(date(2020, 1, 1), None) == ZERO
 

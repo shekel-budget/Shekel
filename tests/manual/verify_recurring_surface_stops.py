@@ -35,6 +35,8 @@ import inspect
 import sys
 from datetime import date
 
+from _dump_kit import write_lines
+
 from app import create_app
 from app.extensions import db
 from app.enums import TxnTypeEnum
@@ -218,9 +220,7 @@ def main(out_path):
         ]
         for user_id in sorted(user_ids):
             lines.extend(_dump_user(user_id, income_id))
-    with open(out_path, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
-    print(f"{len(lines)} lines -> {out_path}")
+    write_lines(out_path, lines)
 
 
 if __name__ == "__main__":

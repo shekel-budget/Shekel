@@ -8,7 +8,7 @@ import re
 
 from tests._repo_root import REPO_ROOT
 from tests.test_deploy._compose import committed_services
-from tests.test_deploy._dockerfile import DOCKERFILE, PYTHON_BASE_PATTERN
+from tests.test_deploy._dockerfile import PYTHON_BASE_PATTERN
 
 
 # ── Files under assertion ──────────────────────────────────────────

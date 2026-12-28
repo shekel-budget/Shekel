@@ -20,6 +20,7 @@ from tests._ledger_reads import loan_correction_lines_at
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
+    LoanSpec,
 )
 
 from ._helpers import _ORIGINATION, _PAYMENT_DAY, _DUE, _PERIOD, _CLOSED_ON, _loan
@@ -149,10 +150,11 @@ _OFF_DAY_PAYMENT_DAY = 22
 def _off_day_loan(seed_user):
     """A $100,000.00 loan at 6% from 2026-01-22, due on the 22nd."""
     loan = create_loan_account(
-        seed_user, db.session, name="Off Day Loan",
-        principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=_OFF_DAY_ORIGINATION,
-        payment_day=_OFF_DAY_PAYMENT_DAY,
+        seed_user, db.session,
+        LoanSpec(
+            name="Off Day Loan", principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
+            origination_date=_OFF_DAY_ORIGINATION, payment_day=_OFF_DAY_PAYMENT_DAY,
+        ),
     )
     db.session.commit()
     return loan

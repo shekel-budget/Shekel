@@ -13,7 +13,9 @@ from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import reauthor_rule, recurrence_spec
-from tests._test_helpers import bind_rule_to_loan, create_loan_account, make_loan_payment_template
+from tests._test_helpers import (
+    bind_rule_to_loan, create_loan_account, LoanSpec, make_loan_payment_template,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 
 
@@ -128,9 +130,11 @@ def _ctx(seed_user, as_of=TODAY):
 def _short_loan(seed_user, db_session):
     """The three-installment loan described at :data:`PAYOFF`."""
     return create_loan_account(
-        seed_user, db_session, name="Closes In April",
-        principal=PRINCIPAL, rate=RATE, term=TERM_MONTHS,
-        origination_date=ORIGINATION, payment_day=PAYMENT_DAY,
+        seed_user, db_session,
+        LoanSpec(
+            name="Closes In April", principal=PRINCIPAL, rate=RATE, term=TERM_MONTHS,
+            origination_date=ORIGINATION, payment_day=PAYMENT_DAY,
+        ),
     )
 
 

@@ -34,9 +34,8 @@ def _create_other_user_with_goal():
     # The account_service factory requires the user to have at least one pay
     # period to anchor against.
     # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    from datetime import date as _date
     from tests._test_helpers import open_owner_calendar as _open_calendar
-    _bootstrap = _open_calendar(other_user.id, _date(2024, 1, 5))[0]
+    _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
     settings = UserSettings(user_id=other_user.id)
     db.session.add(settings)
 

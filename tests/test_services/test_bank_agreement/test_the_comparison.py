@@ -9,13 +9,13 @@ from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.statement_match._hero import hero as statement_hero
+from tests._dated_books import a_row_settled_on
 from tests._test_helpers import (
     append_balance_assertion,
     make_its_typed_balance_set_it,
     today_is,
 )
-from tests.test_services.test_cash_fold._helpers import _instant
-from tests.test_services.test_outstanding_difference import _settle
+from tests._settle_days import display_instant
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _settled, _agreement, _day
@@ -64,7 +64,7 @@ class TestATrueUpCannotHideADisagreement:
             )
             append_balance_assertion(
                 db.session, seed_user["account"],
-                Decimal("1234.00"), _instant(2026, 3, 3),
+                Decimal("1234.00"), display_instant(2026, 3, 3),
             )
             db.session.commit()
 
@@ -100,7 +100,7 @@ class TestATrueUpCannotHideADisagreement:
             )
             append_balance_assertion(
                 db.session, seed_user["account"],
-                Decimal("1025.00"), _instant(2026, 3, 3),
+                Decimal("1025.00"), display_instant(2026, 3, 3),
             )
             db.session.commit()
 
@@ -314,8 +314,8 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 db, seed_user, (date(2026, 1, 30), "-10.00"),
                 (self._LAST_LINE, "-20.00"),
             )
-            _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
-            _settle(seed_user, seed_periods[4], "60.00", date(2026, 2, 23))
+            a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
+            a_row_settled_on(seed_user, seed_periods[4], "60.00", date(2026, 2, 23))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, self._NOW)
@@ -375,7 +375,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             self._statement(db, seed_user, (self._LAST_LINE, "-20.00"))
             append_balance_assertion(
                 db.session, seed_user["account"],
-                Decimal(declared), _instant(2026, 2, 20),
+                Decimal(declared), display_instant(2026, 2, 20),
             )
             db.session.commit()
 
@@ -403,7 +403,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 db, seed_user, (self._LAST_LINE, "-20.00"),
                 (date(2026, 2, 25), "-5.00"),
             )
-            _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
+            a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, self._NOW)
@@ -426,8 +426,8 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             self._statement(db, seed_user, (self._LAST_LINE, "-20.00"))
-            _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
-            _settle(seed_user, seed_periods[4], "60.00", date(2026, 2, 23))
+            a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
+            a_row_settled_on(seed_user, seed_periods[4], "60.00", date(2026, 2, 23))
             db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 2, 20))
@@ -501,7 +501,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 (date(2026, 3, 20), "-20.00"),
             )
             with today_is(date(2026, 4, 19)):
-                _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
+                a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
                 db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))
@@ -524,7 +524,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         with app.app_context():
             self._statement(db, seed_user, (date(2024, 1, 10), "-10.00"))
             with today_is(date(2026, 4, 19)):
-                _settle(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
+                a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
                 db.session.commit()
 
             agreement = self._agreement_at(seed_user, date(2026, 5, 1))

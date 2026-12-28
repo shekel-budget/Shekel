@@ -12,7 +12,7 @@ from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
 
-from tests._test_helpers import create_loan_account, make_loan_payment_template
+from tests._test_helpers import create_loan_account, LoanSpec, make_loan_payment_template
 from tests.oracles.recurrence_baseline import MONTHLY
 
 from ._helpers import (
@@ -630,9 +630,11 @@ class TestAmortizationSchedule:
         exactly as billed.
         """
         acct = create_loan_account(
-            seed_user, db.session, name="Closes Above Its Level",
-            principal=Decimal("30000.00"), rate=Decimal("0.07250"), term=60,
-            origination_date=date(2026, 3, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Closes Above Its Level", principal=Decimal("30000.00"),
+                rate=Decimal("0.07250"), term=60, origination_date=date(2026, 3, 1), payment_day=1,
+            ),
         )
         db.session.commit()
 

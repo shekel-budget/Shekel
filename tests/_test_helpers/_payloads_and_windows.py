@@ -541,8 +541,9 @@ def dashboard_section(user_id, as_of=None):
         ``None`` when the owner has no resolvable grid account -- the same
         ``None`` the route passes straight through to the producers.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dependency
+    # Pylint: ``import-outside-toplevel`` -- same circular-dependency
     # avoidance as the factories in ``_accounts.py`` and ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.services import dashboard_service
     from app.services.balance_at import BalanceContext
 

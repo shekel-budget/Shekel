@@ -4,13 +4,13 @@ The regression harness for pay-calendar plan step **C2-f2c**, and it exists
 because none of the harnesses in ``docs/plans/verification.md`` covers this
 surface end to end.  ``verify_balance_baseline`` (deleted at task#6487) walked
 the :mod:`app.services.balance_at` seam, whose inputs this leaf does not touch;
-``verify_reader_baseline`` calls
+the readers' own harness called
 :func:`~app.services.investment_dashboard_service.compute_dashboard_data` but
 neither of the package's two other public entries; ``verify_projection_axis``
 calls :func:`~app.services.investment_dashboard_service.compute_growth_chart_data`
 but not the dashboard's cards and never the balance hero cell;
-``verify_grid_cutover`` reads saved-period windows on a different route.  Each
-of them would report "nothing moved" over one third of what this leaf changes,
+the grid's read saved-period windows on a different route.  Each of them would
+report "nothing moved" over one third of what this leaf changes,
 which is the free-pass shape ``docs/plans/verification.md`` standard 3 asks
 about.
 
@@ -140,9 +140,9 @@ without one run moving the ground under the other.
 
 import json
 import sys
-import traceback
 from datetime import date
-from decimal import Decimal
+
+from _dump_kit import guard, plain
 
 from app import create_app
 from app.extensions import db
@@ -169,79 +169,6 @@ _HORIZON_YEARS = [1, 10, 40]
 _WHAT_IFS = [None, "1000"]
 
 
-def _money(value):
-    """Stringify a Decimal so the diff is textual and exact.
-
-    ``Decimal("1.10")`` and ``Decimal("1.1")`` are numerically equal and must
-    not be reported as a move, while ``1.10`` -> ``1.11`` must be.  ``None``
-    passes through so an absent figure stays distinguishable from a zero one.
-    """
-    if value is None:
-        return None
-    if isinstance(value, Decimal):
-        return f"{value:.6f}"
-    return str(value)
-
-
-def _plain(value, depth=0):
-    """Serialise ANY producer result to comparable plain data.
-
-    Generic rather than field-by-field, for the reason
-    :mod:`tests.manual.verify_reader_baseline` records: a draft that named the
-    fields it expected reported "identical" over three surfaces it had never
-    captured.  Walking the structure removes the guess.
-
-    ORM instances collapse to ``ClassName#id``: their identity is stable across
-    the two runs and their attribute graph is unbounded.
-    """
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
-    if isinstance(value, Decimal):
-        return _money(value)
-    if isinstance(value, float):
-        return f"FLOAT:{value!r}"
-    if isinstance(value, date):
-        return value.isoformat()
-    if depth > 8:
-        return "DEPTH"
-    if isinstance(value, dict):
-        return {str(k): _plain(v, depth + 1) for k, v in sorted(
-            value.items(), key=lambda kv: str(kv[0]),
-        )}
-    if isinstance(value, (list, tuple, set)):
-        return [_plain(v, depth + 1) for v in value]
-    if hasattr(value, "_sa_instance_state"):
-        return f"{type(value).__name__}#{getattr(value, 'id', None)}"
-    if hasattr(value, "__dict__"):
-        return {
-            "__type__": type(value).__name__,
-            **{
-                k: _plain(v, depth + 1)
-                for k, v in sorted(vars(value).items())
-                if not k.startswith("_")
-            },
-        }
-    return str(value)
-
-
-def _guard(label, thunk):
-    """Run *thunk*, recording a RAISE rather than aborting the dump.
-
-    A producer that raises on one account must not hide the rest, and the raise
-    itself is a fact worth diffing: "raised here, answered there" is a move,
-    not a crashed run.
-    """
-    try:
-        return thunk()
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        return {
-            "RAISED": type(exc).__name__,
-            "message": str(exc)[:400],
-            "where": label,
-            "tb": traceback.format_exc(limit=3)[-400:],
-        }
-
-
 def _readers(user_id):
     """What the calendar answers, beside a direct COUNT of the table.
 
@@ -260,8 +187,8 @@ def _readers(user_id):
     return {
         "as_of": ctx.as_of.isoformat(),
         "cadence": calendar.eras[-1].rhythm.cadence.phrase,
-        "opening_bound": _plain(calendar.opening_bound()),
-        "horizon": _plain(calendar.horizon()),
+        "opening_bound": plain(calendar.opening_bound()),
+        "horizon": plain(calendar.horizon()),
         "stored_all_periods": db.session.query(PayPeriod).filter_by(
             user_id=user_id,
         ).count(),
@@ -269,7 +196,7 @@ def _readers(user_id):
         "derived_current_period_id": (
             None if derived_current is None else derived_current.period_id
         ),
-        "derived_current": _plain(derived_current),
+        "derived_current": plain(derived_current),
     }
 
 
@@ -279,21 +206,21 @@ def _account_dump(user_id, account):
     for horizon in _HORIZON_YEARS:
         for what_if in _WHAT_IFS:
             key = f"h{horizon}:w{what_if or 'none'}"
-            charts[key] = _guard(
+            charts[key] = guard(
                 f"chart:{account.id}:{key}",
-                lambda a=account, h=horizon, w=what_if: _plain(
+                lambda a=account, h=horizon, w=what_if: plain(
                     compute_growth_chart_data(user_id, a, h, w),
                 ),
             )
     return {
         "name": account.name,
-        "dashboard": _guard(
+        "dashboard": guard(
             f"dashboard:{account.id}",
-            lambda a=account: _plain(compute_dashboard_data(user_id, a)),
+            lambda a=account: plain(compute_dashboard_data(user_id, a)),
         ),
-        "hero": _guard(
+        "hero": guard(
             f"hero:{account.id}",
-            lambda a=account: _plain(
+            lambda a=account: plain(
                 compute_balance_hero_cell(user_id, a.id),
             ),
         ),
@@ -310,7 +237,7 @@ def _dump_user(user_id):
         .all()
     )
     return {
-        "readers": _guard("readers", lambda: _readers(user_id)),
+        "readers": guard("readers", lambda: _readers(user_id)),
         "accounts": {
             str(account.id): _account_dump(user_id, account)
             for account in accounts

@@ -26,20 +26,15 @@ each builds its schedule differently:
   carry-forward's preview calls), the one read-only consumer of the same
   preamble.
 
-**It compiles and runs on BOTH sides**, which standard 3 requires: the
-constructor names, the carry-forward keyword and -- in the leaf's SECOND half
-(ruling **R-R38**) -- whether ``extend_pay_periods`` populates at all changed
-in this step, so every call is dispatched on what is actually present rather
-than on which tree this is, and the side it detected is printed as the first
-line.  That line is the only one expected to differ -- diff from line 2.
+**It runs on every tree whose schedule takes the read pass** (plan step R7d-c-1,
+2026-08-27), and names what it calls, so the lint gate sees a call to one that is
+gone or takes something else.  The arms for the trees before it were deleted at
+task#7277.
 
-**The second half is why DOOR 1 has two spellings.**  The door used to record
-the paydays and generate the recurring rows in one call; it now records and
-returns, and the ROUTE opens the read pass and populates.  A harness that
-called only the door would print an empty DOOR 1 on the branch and read as
-"the extend stopped generating" -- which is true of the door and false of the
-operation.  So it runs whichever composition the tree has, and what it diffs
-is the rows an EXTEND produces end to end.
+**DOOR 1 is two calls.**  ``extend_pay_periods`` records the paydays and returns,
+and the ROUTE opens the read pass and populates (ruling **R-R38**).  A harness
+that called only the door would print an empty DOOR 1 and read as "the extend
+stopped generating", so :func:`_generation_kit.fill` follows it here.
 
 **Nothing it prints carries a sequence-assigned id.**  A period is named by its
 PAYDAY and a carry-forward plan by its row's NAME and figures, because
@@ -65,10 +60,9 @@ all of them die the same way.  Reported, not fixed here (``CLAUDE.md``
 rule 6).
 
 Run it on a worktree at the base commit and on the branch, against two
-IDENTICALLY fresh clones, and diff the two outputs from line 2.
+IDENTICALLY fresh clones, and diff the two outputs.
 """
-import dataclasses
-import inspect
+from _generation_kit import fill
 
 from app import create_app
 from app.extensions import db
@@ -80,55 +74,13 @@ from app.services import (
     pay_period_admin,
     recurrence_engine,
 )
+from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.row_valuation import settled_figure
 
 USER_ID = 1
-
-# --- which side are we on ------------------------------------------------
-# ``dataclasses.fields`` and ``getattr`` rather than the names themselves:
-# this step RENAMES the constructor, so a harness naming both spellings
-# directly cannot compile on either side (standard 3).
-_TAKES_PASS = "ctx" in {f.name for f in dataclasses.fields(GenerationSchedule)}
-_CF_KW = (
-    "balance_ctx"
-    if "balance_ctx" in inspect.signature(
-        carry_forward_service.carry_forward_unpaid,
-    ).parameters
-    else "calendar"
-)
-
-# The SECOND half of R7d-c-1 (ruling R-R38) splits the extend door: it records
-# the paydays and the ROUTE populates them.  Import rather than name-check,
-# because the module is what does or does not exist.
-try:
-    # Pylint: ``shekel-private-module-import`` -- the harness composes the
-    # extend the way the ROUTE does, and the populate half is the routes
-    # package's own helper, which no public name re-exports.
-    from app.routes._period_population import (  # pylint: disable=shekel-private-module-import
-        populate_new_periods,
-    )
-except ImportError:  # the door still populates itself (pre-R-R38 tree)
-    populate_new_periods = None
-
-
-def whole_schedule(user_id):
-    """A schedule over every period, built the way this side builds one."""
-    if _TAKES_PASS:
-        from app.services.balance_at import BalanceContext
-        ctx = BalanceContext.build(user_id)
-        return getattr(GenerationSchedule, "for_pass")(ctx)
-    return getattr(GenerationSchedule, "for_calendar")(calendar_for(user_id))
-
-
-def cf_argument(user_id):
-    """The carry-forward door's schedule argument on this side."""
-    if _CF_KW == "balance_ctx":
-        from app.services.balance_at import BalanceContext
-        return {"balance_ctx": BalanceContext.build(user_id)}
-    return {"calendar": calendar_for(user_id)}
 
 
 def dump_rows(label, txn_ids, xfer_ids, payday_for):
@@ -173,9 +125,6 @@ def dump_rows(label, txn_ids, xfer_ids, payday_for):
 
 app = create_app()
 with app.app_context():
-    print(f"# side: schedule takes {'PASS' if _TAKES_PASS else 'CALENDAR'}; "
-          f"carry-forward keyword is {_CF_KW!r}; extend door "
-          f"{'SPLITS' if populate_new_periods is not None else 'populates'}")
     scenario = get_baseline_scenario(USER_ID)
     print(f"# baseline scenario: {scenario.id}")
 
@@ -190,9 +139,7 @@ with app.app_context():
     before_txn = {i for (i,) in db.session.query(Transaction.id)}
     before_xfer = {i for (i,) in db.session.query(Transfer.id)}
     new_periods = pay_period_admin.extend_pay_periods(USER_ID, 20)
-    if populate_new_periods is not None:
-        populate_new_periods(USER_ID, new_periods)
-    db.session.flush()
+    fill(USER_ID, new_periods)
     after_txn = {i for (i,) in db.session.query(Transaction.id)}
     after_xfer = {i for (i,) in db.session.query(Transfer.id)}
     print(f"# DOOR 1 extend: {len(new_periods)} periods, "
@@ -213,7 +160,7 @@ with app.app_context():
         .filter_by(user_id=USER_ID, is_active=True)
         .order_by(TransactionTemplate.id).all()
     )
-    schedule = whole_schedule(USER_ID)
+    schedule = GenerationSchedule.for_pass(BalanceContext.build(USER_ID))
     for template in templates:
         created = recurrence_engine.generate_for_template(
             template, schedule, scenario.id,
@@ -226,7 +173,8 @@ with app.app_context():
     saved = calendar.saved()
     source, target = saved[-3], saved[-2]
     preview = carry_forward_service.preview_carry_forward(
-        source.period_id, target.period_id, scenario.id, **cf_argument(USER_ID),
+        source.period_id, target.period_id, scenario.id,
+        balance_ctx=BalanceContext.build(USER_ID),
     )
     print(f"# DOOR 3 carry-forward preview: {len(preview.plans)} plans")
     for plan in sorted(preview.plans, key=lambda p: (p.kind, p.item.name)):

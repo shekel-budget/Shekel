@@ -8,11 +8,8 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
-from app.extensions import db
-from app.models.account import Account
 from app.models.category import Category
 from app.models.pension_profile import PensionProfile
-from app.models.recurrence_rule import RecurrenceRule
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, RETARGET_HEADER
@@ -70,7 +67,7 @@ def _create_salary_profile(seed_user, db_session, name="Main Job"):
     db_session.add(template)
     db_session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    rule = make_every_period_rule(db_session, template)
+    make_every_period_rule(db_session, template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,

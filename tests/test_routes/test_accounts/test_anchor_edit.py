@@ -5,7 +5,12 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.utils.dates import display_today
-from tests._test_helpers import record_paydays_across_a_hole, rhythm_of
+from tests._test_helpers import (
+    create_loan_account,
+    LoanSpec,
+    record_paydays_across_a_hole,
+    rhythm_of,
+)
 from app.models.ref import AccountType
 from app.services import account_service, cash_ledger
 
@@ -247,11 +252,11 @@ class TestAnchorKindGate:
     @staticmethod
     def _loan(seed_user):
         """Create a fully configured loan through the shared builder."""
-        from tests._test_helpers import create_loan_account  # pylint: disable=import-outside-toplevel
-
         return create_loan_account(
-            seed_user, db.session, name="Gate Test Loan",
-            principal=Decimal("10000.00"), rate=Decimal("0.05000"),
+            seed_user, db.session,
+            LoanSpec(
+                name="Gate Test Loan", principal=Decimal("10000.00"), rate=Decimal("0.05000"),
+            ),
         )
 
     def test_true_up_refuses_amortizing_loan(

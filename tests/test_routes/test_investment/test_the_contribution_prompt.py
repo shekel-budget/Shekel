@@ -10,7 +10,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.utils.dates import display_today
 from tests._test_helpers import transfer_amount
-from tests._test_helpers import create_account_of_type, create_loan_account
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 from ._helpers import (
     _create_investment_account,
@@ -478,9 +478,11 @@ class TestContributionPrompt:
         had ever posted a loan through this door.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Mortgage",
-            principal=Decimal("250000.00"), rate=Decimal("0.06000"),
-            origination_date=date(2025, 1, 1), term=360,
+            seed_user, db.session,
+            LoanSpec(
+                name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
+                origination_date=date(2025, 1, 1),
+            ),
         )
         acct, resp = self._post_contribution_from(
             auth_client, seed_user, db, loan,

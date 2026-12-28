@@ -17,15 +17,8 @@ import pytest
 from tests.test_deploy._repository import image_address
 
 from ._helpers import (
-    _NEW,
-    _NEW_DIGEST,
-    _NO_MIGRATIONS,
-    _OLD,
-    _STACK_IMAGES,
-    _flat,
-    _position,
-    _refused_before_the_pre_flight,
-    _said,
+    Command, Machine, _HEALTHY, _NEW, _NEW_DIGEST, _NO_MIGRATIONS, _OLD, _STACK_IMAGES, _flat,
+    _position, _refused_before_the_pre_flight, _said,
 )
 from .test_the_restore import _changed_nothing, _dump, _restore
 
@@ -72,23 +65,27 @@ class TestAPullThatNeverEndsStopsTheRun:
     ], ids=["digest", "latest"])
     def test_the_targets(self, stack, dry_run, pull_latest, reference):
         """Stopped at the limit: no container run, no dump, and the pin as it was."""
-        result = stack.run(stalled=reference, pull_latest=pull_latest, dry_run=dry_run,
-                           settings=_SHORT, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           command=Command(pull_latest=pull_latest, dry_run=dry_run),
+                           machine=Machine(settings=_SHORT),
+                           answers={"FAKE_STALLED_REF": reference})
         _says_it_stopped(result, reference, stack.invocations)
         _refused_before_the_pre_flight(stack, result)
 
     def test_the_current_versions(self, stack):
         """The pin names an image this machine does not hold, as on a new one: its pull has the
         same limit, where the pre-flight's ``docker run`` would have fetched it with none."""
-        result = stack.run(held=list(_STACK_IMAGES), stalled=_OLD, settings=_SHORT,
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           machine=Machine(held=list(_STACK_IMAGES), settings=_SHORT),
+                           answers={"FAKE_STALLED_REF": _OLD})
         _says_it_stopped(result, _OLD, stack.invocations)
         _refused_before_the_pre_flight(stack, result)
 
     def test_a_current_version_a_registry_serves_is_fetched(self, stack):
         """Not held and served: pulled before the pre-flight reads it, and the deploy goes on."""
-        result = stack.run(held=list(_STACK_IMAGES), served=[_NEW, _OLD], health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS,
+                           machine=Machine(held=list(_STACK_IMAGES), served=[_NEW, _OLD]),
+                           answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _pulls(calls) == [_NEW, _OLD], _said(result, calls)
@@ -102,9 +99,9 @@ class TestTheDatabasesAndValkeysImagesAreFetchedFirst:
     @pytest.mark.parametrize("missing", _STACK_IMAGES, ids=["database", "valkey"])
     def test_a_missing_one_is_pulled_before_the_dump(self, stack, missing):
         """Pulled once, before the dump and the start, and the one held is not asked for."""
-        result = stack.run(
-            held=[_OLD, *(image for image in _STACK_IMAGES if image != missing)],
-            served=[_NEW, missing], health="healthy", **_NO_MIGRATIONS)
+        held = [_OLD, *(image for image in _STACK_IMAGES if image != missing)]
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(held=held, served=[_NEW, missing]),
+                           answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _pulls(calls) == [_NEW, missing], _said(result, calls)
@@ -112,13 +109,14 @@ class TestTheDatabasesAndValkeysImagesAreFetchedFirst:
         assert dumped is not None, _said(result, calls)
         assert _position(calls, f"pull -q {missing}", result) < dumped, _said(result, calls)
 
-    @pytest.mark.parametrize("run", [
-        {"health": "healthy"}, {"dry_run": True}, {"rollback": _NEW, "health": "healthy"},
+    @pytest.mark.parametrize("command", [
+        Command(), Command(dry_run=True), Command(returning_to=_NEW),
     ], ids=["deploy", "dry-run", "rollback"])
-    def test_one_whose_pull_never_ends_stops_the_run(self, stack, run):
+    def test_one_whose_pull_never_ends_stops_the_run(self, stack, command):
         """No dump, no pin written, nothing started."""
-        result = stack.run(held=[_OLD, _NEW, _VALKEY], stalled=_DATABASE, settings=_SHORT,
-                           **run, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=command,
+                           machine=Machine(held=[_OLD, _NEW, _VALKEY], settings=_SHORT),
+                           answers={**_HEALTHY, "FAKE_STALLED_REF": _DATABASE})
         calls = stack.invocations
         _says_it_stopped(result, _DATABASE, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -128,16 +126,18 @@ class TestTheDatabasesAndValkeysImagesAreFetchedFirst:
     def test_a_restore_is_stopped_before_the_app_is(self, stack):
         """The restore's own start fetches nothing, so without this it would fail with the
         database already restored."""
-        result = _restore(stack, _dump(stack), held=[_OLD, _NEW, _VALKEY], stalled=_DATABASE,
-                          settings=_SHORT)
+        result = _restore(stack, _dump(stack),
+                          machine=Machine(held=[_OLD, _NEW, _VALKEY], settings=_SHORT),
+                          answers={"FAKE_STALLED_REF": _DATABASE})
         _says_it_stopped(result, _DATABASE, stack.invocations)
         _changed_nothing(stack, result)
 
     def test_a_restore_never_asks_for_the_version_it_leaves(self, stack):
         """The failed release's image is gone from this machine and its registry never answers:
         the restore, which does not start it, goes through and pulls nothing."""
-        result = _restore(stack, _dump(stack), held=[_OLD, *_STACK_IMAGES], stalled=_NEW,
-                          settings=_SHORT)
+        result = _restore(stack, _dump(stack),
+                          machine=Machine(held=[_OLD, *_STACK_IMAGES], settings=_SHORT),
+                          answers={"FAKE_STALLED_REF": _NEW})
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _pulls(calls) == [], _said(result, calls)
@@ -150,7 +150,8 @@ class TestASignatureCheckThatNeverEndsStopsTheRun:
         """Neither confirmed nor refused by cosign: refused here, before the pre-flight."""
         cosign = stack.bin_dir / "cosign"
         cosign.write_text("#!/usr/bin/env bash\nexec sleep 300\n", encoding="utf-8")
-        result = stack.run(args=[_NEW_DIGEST], settings=_SHORT, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(args=[_NEW_DIGEST]),
+                           machine=Machine(settings=_SHORT))
         calls = stack.invocations
         said = _flat(result.stderr)
         assert result.returncode == 1, _said(result, calls)

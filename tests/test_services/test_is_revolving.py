@@ -16,7 +16,7 @@ from app.services.account_projection import (
     classify_account,
     is_revolving,
 )
-from tests._test_helpers import create_account_of_type, create_loan_account
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 
 class TestIsRevolving:
@@ -41,9 +41,11 @@ class TestIsRevolving:
         with app.app_context():
             checking = seed_user["account"]
             mortgage = create_loan_account(
-                seed_user, db.session, name="House",
-                principal=Decimal("200000.00"), rate=Decimal("0.06000"),
-                term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="House", principal=Decimal("200000.00"), rate=Decimal("0.06000"),
+                    term=360,
+                ),
             )
             assert is_revolving(checking) is False
             assert is_revolving(mortgage) is False

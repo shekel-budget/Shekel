@@ -5,11 +5,9 @@ pytest rewrites the asserts of a test module (``python_files = test_*.py``), of 
 ``pytest.register_assert_rewrite``.  The repository-root ``conftest.py`` registers the
 ``tests`` package, so a helper module under it (``tests/_test_helpers/_rows.py``, a split
 package's ``_helpers.py``) is rewritten too: a failing assert there reports the values it
-compared, and a passing one reaches pytest's ``pytest_assertion_pass`` hook, which
-``tools/testrecord`` records to prove a split.  Without the registration a helper's failing
-assert carries only its own message, if any, and none of the values it compared, and a split
-that moves asserts into ``_helpers.py`` loses both: the R-BAL303 pilot (2026-10-16) measured
-38 tests of the four merged splits whose moved asserts went unrecorded after the move.
+compared.  Without the registration a helper's failing assert carries only its own message,
+if any, and none of those values, so a split that moves asserts into ``_helpers.py`` loses
+them: 38 tests of the first four splits did (measured 2026-10-16).
 
 The registration must also run BEFORE the ``tests`` package is imported, which only a
 conftest above ``tests/`` can do.  Registered from ``tests/conftest.py`` instead, at its top

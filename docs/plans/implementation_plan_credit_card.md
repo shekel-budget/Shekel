@@ -18,7 +18,7 @@ could send a reader at the wrong work by grep alone.
 every leaf from scratch (**R-CC16**..**R-CC22**); no leaf waits on `balance:X-f4`, and
 **when each leaf may start is the tracker's answer**, never restated here. Every credit-card test
 builds rows through the suite's builders (`one_off_row_of`, `generate_row_of`), never
-`Transaction(`: `tests/manual/census_hand_built_rows.py` (`X-bi-7c`'s instrument) counts the latter.
+`Transaction(`.
 
 **Each step, finding and ruling of this arc is a card in the tracker,
 `saltyreformed-labs/shekel-plan` (`CLAUDE.md`, Multi-session operation), and what "done" means is

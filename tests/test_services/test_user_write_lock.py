@@ -69,6 +69,7 @@ from app.models.ref import AccountType
 from app.services import account_service, cash_ledger
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    LoanSpec,
     HeldOwnerKey,
     advisory_lock_keys,
     assert_timed_out_on_owner_key,
@@ -280,8 +281,10 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
         assert seed_periods_today
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Lock Probe Loan",
-                principal=Decimal("15000.00"), rate=Decimal("0.05000"),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Lock Probe Loan", principal=Decimal("15000.00"), rate=Decimal("0.05000"),
+                ),
             )
             db.session.commit()
             loan_id = loan.id

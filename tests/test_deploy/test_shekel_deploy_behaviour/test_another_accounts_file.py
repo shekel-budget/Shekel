@@ -27,7 +27,9 @@ import pytest
 
 from tests.test_deploy._dockerfile import python_base_image
 
-from ._helpers import _NEW, _NO_MIGRATIONS, _OLD, _Stack, _flat, _said
+from ._helpers import (
+    _HEALTHY, _NEW, _NO_MIGRATIONS, _OLD, _Stack, _flat, _said,
+)
 
 pytestmark = pytest.mark.docker
 
@@ -151,7 +153,7 @@ def _stack(tmp_path) -> _RootsStack:
 def test_a_stack_that_is_root_s_whole_deploys(stack):
     """The control: every entry root's, postgres's key readable by its group, a link into
     another folder of root's.  The deploy goes through and pins the target."""
-    result = stack.run(health="healthy", **_NO_MIGRATIONS)
+    result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
     calls = stack.invocations
     assert result.returncode == 0, _said(result, calls)
     assert [call for call in calls if call.startswith("compose up")], _said(result, calls)
@@ -170,7 +172,7 @@ def test_an_entry_of_another_account_s_is_refused(stack, entry):
     """One entry given to another account, no mode opened: refused, naming the entry and the
     account's number, before docker is called once and with the pin untouched."""
     stack.given = entry(stack)
-    result = stack.run(health="healthy", **_NO_MIGRATIONS)
+    result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
     calls = stack.invocations
     assert result.returncode == 1, _said(result, calls)
     assert f"ERROR: {stack.given}" in result.stderr, _said(result, calls)

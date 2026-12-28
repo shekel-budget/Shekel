@@ -50,30 +50,20 @@ repos:
           - --fail-under=10
           - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
       - id: pylint-manual-harnesses
-        name: pylint tests/manual/ (E/F only -- the proof instruments compile)
+        name: pylint tests/manual/ and conftest.py (10.00/10 floor)
         entry: pylint
         language: system
         types: [python]
-        files: ^tests/manual/.*\.py$
+        files: ^(tests/manual/.*|conftest)\.py$
         pass_filenames: false
-        # Mirrors ci.yml step 5a3 (ledger row P66, 2026-08-18). These are the
-        # harnesses every cutover is verified with, run by hand against a
-        # production CLONE and diffed -- and each probe's `_guard` records a
-        # raise AS DATA, so a signature change makes a harness dump
-        # {"RAISED": ...} where a figure belongs and a before/after diff of two
-        # such runs reads BYTE-IDENTICAL over a region never measured. FOUR
-        # sites were already dead when this gate was added, one since plan step
-        # C2-f2d-3.
-        #
-        # E/F ONLY, not the 10.00/10 floor the three trees above hold: these
-        # scripts legitimately duplicate one another and branch wide. What is
-        # gated is the class that rotted them -- a call to a function that no
-        # longer exists or no longer takes those arguments.
+        # Mirrors ci.yml step 5a3, which says why this folder needs a gate that
+        # fails: nothing collects these checks, and a dead call in one is
+        # recorded as data.
         args:
           - tests/manual/
-          - --fail-on=E,F
-          - --disable=all
-          - --enable=E,F
+          - conftest.py
+          - --fail-under=10
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
       - id: pylint-checkers
         name: pylint checker package (10.00/10 floor)
         entry: pylint
@@ -85,9 +75,8 @@ repos:
         # 10.00/10 floor they impose on app/ and scripts/ (mirrors ci.yml step
         # 5a2). Without this, a checker edit could silently regress the plugin
         # -- the R3 status-fence extension left it at 9.54 until the R10 package
-        # split. Scoped to the shekel_checkers/ package; the tests/ subtree
-        # stays out of general pylint scope (ratified decision #1) and runs
-        # under the shekel-checker-tests pytest hook below.
+        # split. Scoped to the shekel_checkers/ package; its tests/ run under
+        # the shekel-checker-tests pytest hook below.
         args:
           - tools/pylint/shekel_checkers/
           - --fail-under=10
@@ -110,23 +99,15 @@ repos:
           - --enable=duplicate-code
           - --fail-on=duplicate-code
           - --score=no
-      - id: pylint-tests-decimals
-        name: shekel-decimal-from-float on tests/
-        entry: pylint
+      - id: tests-lint
+        name: no new lint fault in the staged tests
+        entry: python -m tools.ci.tests_lint --staged
         language: system
         types: [python]
         files: ^tests/.*\.py$
         pass_filenames: false
-        # tests/ are out of general pylint scope, but a Decimal built from a
-        # float in a hand-computed assertion is a real bug. unknown/bad-option-value
-        # are disabled explicitly so the test files' "disable=X -- explanation"
-        # inline comments do not derail this targeted scan (--disable=all does not
-        # cover option-validity meta-messages).
-        args:
-          - tests/
-          - --disable=all
-          - --enable=shekel-decimal-from-float
-          - --disable=unknown-option-value,bad-option-value
+        # The staged test files against HEAD's (ci.yml step 5d judges the whole
+        # of tests/, copied code with it). A merge is left to CI.
       - id: shekel-checker-tests
         name: pylint checker unit tests
         entry: pytest
@@ -228,27 +209,6 @@ repos:
         files: ^(tools/(release|ci|quill)/.*|scripts/migration_chain)\.py$
         pass_filenames: false
         args: [tools/release, -c, /dev/null, -q]
-      # tools/split: the proved test-file split (step balance:X-er, ruling
-      # R-BAL301).  The same 10.00/10 floor and the same tests ci.yml step 4b
-      # runs; it reads tools/ci's repository root, so an edit there runs it too.
-      - id: pylint-split
-        name: pylint tools/split (10.00/10 floor)
-        entry: pylint
-        language: system
-        types: [python]
-        files: ^tools/split/.*\.py$
-        pass_filenames: false
-        args:
-          - tools/split/
-          - --fail-under=10
-          - --fail-on=E,F
-      - id: split-tests
-        name: tools/split unit tests
-        entry: pytest
-        language: system
-        files: ^tools/(split|ci)/.*\.py$
-        pass_filenames: false
-        args: [tools/split, -c, /dev/null, -q]
       # tools/rehearsal: the release rehearsal kit (step X-cx's K1).  The same
       # 10.00/10 floor and the same tests ci.yml step 4b runs, the ``cluster``
       # ones deselected there and here (they start a real private cluster;

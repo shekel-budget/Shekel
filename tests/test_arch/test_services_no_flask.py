@@ -64,8 +64,10 @@ Test IDs (``remediation_plan.md`` Section 9 Commit 36 subsection E)
 import ast
 from pathlib import Path
 
+from tests._repo_root import REPO_ROOT
 
-SERVICES_DIR = Path(__file__).resolve().parents[2] / "app" / "services"
+
+SERVICES_DIR = REPO_ROOT / "app" / "services"
 
 
 def _flask_import_violations(source: str, filename: str) -> list[str]:

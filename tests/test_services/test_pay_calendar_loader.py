@@ -48,7 +48,7 @@ from inspect import signature
 import pytest
 
 from app.models.pay_period import PayPeriod
-from app.services import pay_period_write, pay_schedule_service
+from app.services import pay_schedule_service
 from app.services.pay_calendar import (
     PayCalendar,
     PayCalendarError,

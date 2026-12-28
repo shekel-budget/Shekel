@@ -10,7 +10,6 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import AmountUnresolvable
-from app.models.transfer_template import TransferTemplate
 from app.services import pay_list_service, template_amount_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import (
@@ -19,21 +18,19 @@ from app.services.cash_ledger import (
     amounts_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule
+from app.services.balance_at import BalanceContext
+from app.services.row_valuation import settled_contribution
+from tests._definition_price import newest_price
 from tests._events import transferred
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     add_txn,
-    create_savings_account,
-    create_transfer,
     generate_transfer_of,
     make_every_period_rule,
     priced_alone,
     rebuild_calendar,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from app.services.balance_at import BalanceContext
-from app.services.row_valuation import settled_contribution
-from tests._definition_price import newest_price
 
 from ._helpers import (
     _OLD_PRICE,
@@ -48,6 +45,8 @@ from ._helpers import (
     _resolve,
     _priced_template,
     _seriesless_template,
+    _adhoc_transfer,
+    _unpriced_transfer_template,
     _salary_template,
     _template_row,
     _legs_of,
@@ -269,7 +268,7 @@ class TestWhatEachRuleAnswers:
         }
 
     def test_a_leg_of_an_adhoc_transfer_answers_the_parents_own_figure(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An ad-hoc parent owns its amount, and the leg follows it there.
 
@@ -283,13 +282,7 @@ class TestWhatEachRuleAnswers:
         ``amounts_by_key``, where the expense shadow was declared derived
         and resolved.
         """
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer = create_transfer(
-            seed_user, seed_user["account"], savings,
-            seed_periods[0], amount=Decimal("75.00"),
-        )
+        xfer = _adhoc_transfer(seed_user, seed_periods[0])
         expense_leg, _income_leg = _legs_of(xfer)
         assert xfer.amount_source_id is None
         assert amounts_by_key([expense_leg], _basis_for(seed_user)) == {
@@ -301,16 +294,10 @@ class TestTheTransferRule:
     """``_resolve_transfer_amount``: the second column ruling R-FI's CHECK covers."""
 
     def test_an_adhoc_transfer_owns_its_amount(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Nobody generated it, so no definition states its price."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer = create_transfer(
-            seed_user, seed_user["account"], savings,
-            seed_periods[0], amount=Decimal("75.00"),
-        )
+        xfer = _adhoc_transfer(seed_user, seed_periods[0])
         assert _resolve(seed_user, xfer) == Decimal("75.00")
 
     def test_a_generated_transfer_answers_its_definitions_series(
@@ -457,17 +444,7 @@ class TestEveryRefusalFires:
         self, app, db, seed_user, seed_periods,
     ):
         """The transfer-level twin of the empty-series refusal."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        template = TransferTemplate(
-            user_id=seed_user["user"].id,
-            newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=savings.id,
-            name="Unstated Contribution",
-        )
-        db.session.add(template)
-        db.session.flush()
+        template = _unpriced_transfer_template(seed_user)
         # A cadence and no price: the engine's transfer is derived and dated,
         # and nothing can then answer for it.
         make_every_period_rule(db.session, template)
@@ -506,13 +483,7 @@ class TestEveryRefusalFires:
         self, app, db, seed_user, seed_periods,
     ):
         """The same totality contract on the second column the model covers."""
-        savings = create_savings_account(
-            seed_user, db.session, "Money Market", Decimal("5000.00"),
-        )
-        xfer = create_transfer(
-            seed_user, seed_user["account"], savings,
-            seed_periods[0], amount=Decimal("75.00"),
-        )
+        xfer = _adhoc_transfer(seed_user, seed_periods[0])
         with db.session.no_autoflush:
             # The FOURTH shape, on the transfer side: ownership stated as
             # neither a figure nor a relation.  See the transaction twin above

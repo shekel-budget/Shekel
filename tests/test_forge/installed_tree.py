@@ -11,8 +11,9 @@ import pathlib
 import shutil
 import stat
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-GITEA = ROOT / "forge/gitea"
+from tests._repo_root import REPO_ROOT
+
+GITEA = REPO_ROOT / "forge/gitea"
 #: The state folder, as ``common.sh`` and the live forge's compose file each name it.
 STATE = "/var/lib/homelab-forge"
 #: The compose files of a set.

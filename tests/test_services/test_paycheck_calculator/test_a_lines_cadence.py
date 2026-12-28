@@ -183,6 +183,7 @@ class TestFirstPaycheckOfMonth:
     """The 12-per-year deduction cadence, which is ordinal 1 and only that."""
 
     def test_first_period_in_month_is_ordinal_one(self):
+        """Of March's paydays 6 and 20, the 6th is the month's first."""
         p1 = _period(start_date=date(2026, 3, 6), period_id=1)
         p2 = _period(start_date=date(2026, 3, 20), period_id=2)
         basis = payroll_basis(FakeProfile(
@@ -192,6 +193,7 @@ class TestFirstPaycheckOfMonth:
         assert _month_ordinal(basis.calendar, p1.start_date) == 1
 
     def test_second_period_in_month_is_not_ordinal_one(self):
+        """Of March's paydays 6 and 20, the 20th is its second."""
         p1 = _period(start_date=date(2026, 3, 6), period_id=1)
         p2 = _period(start_date=date(2026, 3, 20), period_id=2)
         basis = payroll_basis(FakeProfile(
@@ -218,6 +220,7 @@ class TestTheBasisReadsEachLinesCadence:
 
     @staticmethod
     def _january():
+        """Four paychecks: January's three, on the 2nd, 16th and 30th, and 2026-02-13's."""
         return [
             _period(start_date=date(2026, 1, 2), period_id=1),
             _period(start_date=date(2026, 1, 16), period_id=2),

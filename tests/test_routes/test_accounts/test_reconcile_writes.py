@@ -10,6 +10,7 @@ from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import bought
 from tests._test_helpers import (
+    LoanSpec,
     create_account_of_type,
     create_loan_account,
     create_savings_account,
@@ -227,7 +228,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         a WRITE that accepted a tick against a loan is the money.
         """
         with app.app_context():
-            loan = create_loan_account(seed_user, db.session, name="Van Loan")
+            loan = create_loan_account(seed_user, db.session, LoanSpec(name="Van Loan"))
             db.session.commit()
             loan_id = loan.id
 

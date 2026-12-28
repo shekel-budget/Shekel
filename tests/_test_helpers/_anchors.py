@@ -2,8 +2,15 @@
 override, a balance re-asserted, an account's opening, and the pay-period invariants.
 """
 
+import datetime
 from contextlib import contextmanager
-from datetime import date as _real_date, datetime as _real_datetime, timedelta as _real_timedelta
+from datetime import (
+    date as _real_date,
+    datetime as _real_datetime,
+    time as _real_time,
+    timedelta as _real_timedelta,
+    timezone as _real_timezone,
+)
 from decimal import Decimal
 
 from sqlalchemy import exc as sa_exc
@@ -76,8 +83,9 @@ def observed_day_of(instant):
     Returns:
         The :class:`datetime.date` the assertion is the closing balance for.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.utils.dates import to_display_date
 
     return to_display_date(instant)
@@ -104,12 +112,13 @@ def add_anchor_history(db_session, account, balance, days_ago=0):
     Returns:
         The created :class:`AccountAnchorHistory` row (flushed).
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
-    from datetime import datetime, timedelta, timezone
+    # pylint: disable=import-outside-toplevel
     from app.models.account import AccountAnchorHistory
 
-    created = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    # Read off the module at the call: ``freeze_today`` replaces the class there.
+    created = datetime.datetime.now(_real_timezone.utc) - _real_timedelta(days=days_ago)
     entry = AccountAnchorHistory(
         account_id=account.id,
         anchor_balance=Decimal(str(balance)),
@@ -179,7 +188,6 @@ def override_anchor(db_session, account, period, balance, *, at=None):
     # Pylint: ``import-outside-toplevel`` -- this module imports no app
     # symbols at top level (its collection-time-safety convention).
     # pylint: disable=import-outside-toplevel
-    from datetime import datetime, time, timezone
     from app.models.account import AccountAnchorHistory
     from app.utils.dates import DISPLAY_TIMEZONE
 
@@ -188,9 +196,9 @@ def override_anchor(db_session, account, period, balance, *, at=None):
     # -- which reads an instant's display civil day -- it would file this
     # true-up in the PREVIOUS period and empty the anchor column's remainder of
     # the very assertion the fixture just made.
-    asserted_at = at if at is not None else datetime.combine(
-        period.start_date, time.min, tzinfo=DISPLAY_TIMEZONE,
-    ).astimezone(timezone.utc)
+    asserted_at = at if at is not None else _real_datetime.combine(
+        period.start_date, _real_time.min, tzinfo=DISPLAY_TIMEZONE,
+    ).astimezone(_real_timezone.utc)
     history = AccountAnchorHistory(
         account_id=account.id,
         anchor_balance=balance,
@@ -257,8 +265,9 @@ def reassert_balance_on(db_session, account, at):
     another day", which is the whole act.  A test that wants a different figure
     has :func:`append_balance_assertion`, which takes one and always did.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.models.account import AccountAnchorHistory
 
     require_assertion_instant(at)
@@ -347,8 +356,9 @@ def append_only_guard_lifted(db_session, table):
     Yields:
         ``None``.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.append_only_infrastructure import (
         APPEND_ONLY_TABLES,
         APPEND_ONLY_TRIGGERS,
@@ -433,10 +443,9 @@ def account_never_asserted(
     Returns:
         The created :class:`~app.models.account.Account`, flushed.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
-    from datetime import timedelta as _td
-
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import AccountOpeningSourceEnum
     from app.models.account import Account
@@ -457,7 +466,7 @@ def account_never_asserted(
     if opening_equity is not None:
         db_session.add(AccountOpening(
             account_id=account.id,
-            opened_on=display_today() - _td(days=1),
+            opened_on=display_today() - _real_timedelta(days=1),
             opening_equity=opening_equity,
             source_id=ref_cache.account_opening_source_id(
                 AccountOpeningSourceEnum.USER_DECLARED,
@@ -539,8 +548,9 @@ def open_books_before_the_first_assertion(
         The civil day the books now open on, or ``None`` when the account
         carries no assertion to place them before.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
     # as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.extensions import db
     from app.models.account import Account, AccountAnchorHistory
     from app.models.pay_period import PayPeriod
@@ -615,8 +625,9 @@ def governing_opening_row(db_session, account):
         The governing :class:`~app.models.account_opening.AccountOpening`, or
         ``None`` when the account carries none.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
     # as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.models.account_opening import AccountOpening
 
     return (
@@ -667,8 +678,9 @@ def restate_account_opening(db_session, account, opened_on):
             re-date.
         opened_on: The civil day the books now open on.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
     # as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.models.account_opening import AccountOpening
 
     governing = governing_opening_row(db_session, account)
@@ -696,8 +708,9 @@ def restate_opening_equity(db_session, account, equity):
         account: The :class:`~app.models.account.Account`, its books already open.
         equity: What they opened with (Decimal, constructed from a string).
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
     # as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.models.account_opening import AccountOpening
 
     governing = governing_opening_row(db_session, account)
@@ -724,8 +737,9 @@ def left_unexplained(account, as_of=None):
     Returns:
         The difference, a ``Decimal``, positive where more was typed than the records hold.
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep avoidance
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
     # as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.services.balance_at import BalanceContext, cash_outstanding_difference
 
     ctx = (
@@ -784,8 +798,9 @@ def append_balance_assertion(
     Returns:
         The inserted :class:`AccountAnchorHistory` row (flushed).
     """
-    # pylint: disable=import-outside-toplevel  -- same circular-dep
+    # Pylint: ``import-outside-toplevel`` -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
+    # pylint: disable=import-outside-toplevel
     from app.models.account import AccountAnchorHistory
 
     require_assertion_instant(at)

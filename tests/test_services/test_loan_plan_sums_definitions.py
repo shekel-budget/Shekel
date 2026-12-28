@@ -71,6 +71,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_cadence_rule,
     make_every_period_rule,
     on_both_sides,
@@ -98,8 +99,10 @@ def _loan(seed_user):
     """Create the controlled loan and its read pass."""
     account = create_loan_account(
         seed_user, db.session,
-        principal=_PRINCIPAL, rate=_RATE, term=_TERM,
-        origination_date=_ORIGINATION, payment_day=1,
+        LoanSpec(
+            principal=_PRINCIPAL, rate=_RATE, term=_TERM, origination_date=_ORIGINATION,
+            payment_day=1,
+        ),
     )
     ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
     return account, ctx
@@ -872,9 +875,11 @@ class TestTheLatestAssertionIsTheBoundary:
         the developer approved the re-expressed check, rule 5).
         """
         account = create_loan_account(
-            seed_user, db.session, name="Matured Balloon",
-            principal=Decimal("240000.00"), term=120,
-            origination_date=date(2005, 1, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Matured Balloon", principal=Decimal("240000.00"), term=120,
+                origination_date=date(2005, 1, 1), payment_day=1,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, account.id), Decimal("5000.00"), _AS_OF,

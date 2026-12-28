@@ -22,6 +22,7 @@ from tests._test_helpers import (
     create_loan_account,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
 )
 
 
@@ -63,10 +64,11 @@ def _create_debt_account(user, db_session, account_type, name, principal,
     """
     original_principal = principal + Decimal("5000.00")
     account = create_loan_account(
-        {"user": user}, db_session, name=name,
-        principal=original_principal, rate=rate, term=term,
-        origination_date=orig_date, payment_day=payment_day,
-        account_type=account_type,
+        {"user": user}, db_session,
+        LoanSpec(
+            name=name, principal=original_principal, rate=rate, term=term,
+            origination_date=orig_date, payment_day=payment_day, account_type=account_type,
+        ),
         # The ACCOUNT anchor stays at ``principal`` while the loan's original
         # principal is $5,000 higher -- a deliberate decoy.  If a producer ever
         # fell through to the generic account-anchor path instead of the loan
@@ -353,10 +355,11 @@ class TestDebtStrategyCalculate:
         user = seed_user["user"]
         made = display_today() - timedelta(days=3 * 365)
         spent = create_loan_account(
-            {"user": user}, db.session, name="Spent Loan",
-            principal=Decimal("5000.00"), rate=Decimal("0.05000"), term=12,
-            origination_date=made, payment_day=1,
-            account_type=AcctTypeEnum.PERSONAL_LOAN,
+            {"user": user}, db.session,
+            LoanSpec(
+                name="Spent Loan", principal=Decimal("5000.00"), rate=Decimal("0.05000"), term=12,
+                origination_date=made, payment_day=1, account_type=AcctTypeEnum.PERSONAL_LOAN,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, spent.id), Decimal("900.00"),

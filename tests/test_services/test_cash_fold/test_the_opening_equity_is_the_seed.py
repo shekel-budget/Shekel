@@ -11,6 +11,7 @@ from app.exceptions import ValidationError
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._fold import sample_cumulative
 from app.services.cash_ledger import account_opening_fact, dated_deltas, walk_cash_ledger
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     append_balance_assertion,
     create_savings_account,
@@ -19,7 +20,7 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
 )
 
-from ._helpers import _LATE_AS_OF, _instant, _fold, _BOOKS_OPEN_ON, _opened_at
+from ._helpers import _LATE_AS_OF, _fold, _BOOKS_OPEN_ON, _opened_at
 
 
 def _recorded_steps(account, scenario):
@@ -94,7 +95,7 @@ class TestTheOpeningEquityIsTheSeed:
         # The books' day is named because this case SAMPLES around it -- one
         # of the four dates below is the day before them (plan step X-f3c-2c).
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.commit()
 
@@ -133,7 +134,7 @@ class TestTheOpeningEquityIsTheSeed:
         # forward restatement shoved the books past the account's own
         # origination everywhere else in this package.
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.flush()
         with pytest.raises(ValidationError) as exc:
@@ -168,7 +169,7 @@ class TestTheOpeningEquityIsTheSeed:
         account = seed_user["account"]
         # Tight books, NAMED, for the reason the case above states.
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         db.session.flush()
         with pytest.raises(ValidationError):
@@ -178,7 +179,7 @@ class TestTheOpeningEquityIsTheSeed:
             )
         db.session.rollback()
         _opened_at(
-            account, _instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
+            account, display_instant(2026, 2, 1), books_open_on=date(2026, 1, 31),
         )
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("500.00"),
@@ -220,7 +221,7 @@ class TestTheOpeningEquityIsTheSeed:
         account = create_savings_account(
             seed_user, db.session, "Money Market", Decimal("4879.26"),
         )
-        _opened_at(account, _instant(2026, 4, 5))
+        _opened_at(account, display_instant(2026, 4, 5))
         for amount, day, is_income in (
             (Decimal("500.00"), 6, True),
             (Decimal("500.00"), 9, True),
@@ -234,7 +235,7 @@ class TestTheOpeningEquityIsTheSeed:
             )
         append_balance_assertion(
             db.session, account, Decimal("4879.26"),
-            at=_instant(2026, 5, 1),
+            at=display_instant(2026, 5, 1),
         )
         db.session.commit()
 
@@ -281,7 +282,7 @@ class TestTheOpeningEquityIsTheSeed:
         account = create_savings_account(
             seed_user, db.session, "Fidelity Savings", Decimal("4863.56"),
         )
-        _opened_at(account, _instant(2026, 3, 26))
+        _opened_at(account, display_instant(2026, 3, 26))
         create_settled_cash_transaction(
             seed_user, seed_periods[6], Decimal("500.00"),
             account=account, is_income=True,
@@ -289,7 +290,7 @@ class TestTheOpeningEquityIsTheSeed:
         )
         append_balance_assertion(
             db.session, account, Decimal("5363.56"),
-            at=_instant(2026, 4, 6),
+            at=display_instant(2026, 4, 6),
         )
         db.session.commit()
 
@@ -336,14 +337,14 @@ class TestTheOpeningEquityIsTheSeed:
         freeze_today(monkeypatch, date(2026, 4, 1))
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
+        _opened_at(account, display_instant(2026, 2, 1), books_open_on=_BOOKS_OPEN_ON)
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("500.00"),
             settled_on=date(2026, 1, 15), name="between-books-and-assertion",
         )
         append_balance_assertion(
             db.session, account, Decimal("2000.00"),
-            _instant(2026, 3, 1),
+            display_instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
             seed_user, seed_periods[6], Decimal("250.00"),

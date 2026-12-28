@@ -49,7 +49,6 @@ import pytest
 
 from app.enums import StatusEnum
 from app.services import balance_at
-from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from tests._events import bought
 from tests._test_helpers import (
@@ -88,7 +87,6 @@ def _april_series(seed_user, as_of=None):
 
     Read on *as_of*, or today where the caller names no day.
     """
-    scenario = get_baseline_scenario(seed_user["user"].id)
     bctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
     return balance_at.cash_daily_balance_series(
         seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -141,7 +139,6 @@ class TestDailySeriesRunningBalance:
         """
         with app.app_context():
             _seed_april(db, seed_user, seed_periods)
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -199,7 +196,6 @@ class TestDailySeriesEdges:
         """
         with app.app_context():
             _seed_april(db, seed_user, seed_periods)
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx,
@@ -296,7 +292,6 @@ class TestDailySeriesEdges:
             )
             mark_purchase_settled(db.session, account, purchase)
             db.session.commit()
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -325,7 +320,6 @@ class TestDailySeriesEdges:
                 due_date=date(2026, 4, 20),
             )
             db.session.commit()
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_FIRST, _APR_LAST,
@@ -346,7 +340,6 @@ class TestDailySeriesEdges:
     ):
         """last_day < first_day yields an empty map, not an error."""
         with app.app_context():
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_LAST, _APR_FIRST,
@@ -358,7 +351,6 @@ class TestDailySeriesEdges:
     ):
         """A datetime/None argument fails loudly rather than silently."""
         with app.app_context():
-            scenario = get_baseline_scenario(seed_user["user"].id)
             bctx = BalanceContext.build(seed_user["user"].id)
             with pytest.raises(TypeError):
                 balance_at.cash_daily_balance_series(

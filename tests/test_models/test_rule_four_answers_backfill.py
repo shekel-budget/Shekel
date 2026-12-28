@@ -41,8 +41,6 @@ schema on teardown.
 # pylint: disable=unused-argument
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 
 import pytest
 from sqlalchemy import text
@@ -50,36 +48,13 @@ from sqlalchemy import text
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.services.statement_match import RuleAnswer
+from tests._test_helpers import load_migration_module
 from tests.test_services.test_statement_match._builders import (
     a_transaction,
 )
 
 
-_MIGRATIONS = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
-
-
-def _load(filename: str):
-    """Load an Alembic revision as a module, the way alembic itself does.
-
-    ``migrations/versions`` has no ``__init__.py``, so a plain import cannot
-    reach it.
-
-    Args:
-        filename: The revision file's name.
-
-    Returns:
-        The loaded module.
-    """
-    path = _MIGRATIONS / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_REVISION = _load("e6b2c07d3f19_a_rule_has_four_answers.py")
+_REVISION = load_migration_module("e6b2c07d3f19_a_rule_has_four_answers.py")
 
 
 @pytest.fixture

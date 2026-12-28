@@ -59,6 +59,7 @@ from app.services.recurrence import (
 )
 from app.services.recurring_definition import resolved_definition
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     create_account_of_type,
     create_loan_account,
@@ -104,8 +105,7 @@ def _loan(seed_user, **kwargs):
         "term": 24,
         "origination_date": _TODAY,
     }
-    defaults.update(kwargs)
-    return create_loan_account(seed_user, db.session, **defaults)
+    return create_loan_account(seed_user, db.session, LoanSpec(**{**defaults, **kwargs}))
 
 
 def _payment_into(seed_user, loan, *, fires_on_day=1, stated=None):

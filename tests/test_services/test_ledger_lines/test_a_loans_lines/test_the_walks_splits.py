@@ -17,6 +17,7 @@ from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
     freeze_today,
+    LoanSpec,
 )
 
 from ._helpers import (
@@ -501,10 +502,12 @@ class TestWalkReadsNoClock:
     def _upcoming_mortgage(self, seed_user):
         """Create the mortgage that has not closed yet."""
         return create_loan_account(
-            seed_user, _db.session, name="Closing In April",
-            principal=self.PRINCIPAL, rate=Decimal("0.05000"),
-            term=360, origination_date=self.ORIGINATION, payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, _db.session,
+            LoanSpec(
+                name="Closing In April", principal=self.PRINCIPAL, rate=Decimal("0.05000"),
+                term=360, origination_date=self.ORIGINATION, payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
 
     def test_the_read_is_identical_at_two_different_clocks(

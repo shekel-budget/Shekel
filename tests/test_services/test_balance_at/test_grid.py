@@ -46,7 +46,6 @@ class TestGridBalanceView:
         """A PLAIN account returns the cash-flow view verbatim, no accrual."""
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             account = seed_user["account"]
 
@@ -75,7 +74,6 @@ class TestGridBalanceView:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             mortgage, _params = _make_mortgage(
@@ -145,10 +143,6 @@ class TestGridBalanceView:
             # The accrual is real interest: the telescoped total equals the
             # final premium and matches the kernel's interest within a cent
             # (the two round on slightly different paths).
-            params = (
-                db.session.query(InterestParams)
-                .filter_by(account_id=hysa.id).one()
-            )
             kernel_interest = net_worth_kernel.interest_by_period_for_account(
                 hysa, bctx,
             )

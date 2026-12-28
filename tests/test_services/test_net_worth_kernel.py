@@ -36,7 +36,6 @@ from app.services.balance_at import _kernel as net_worth_kernel
 from app.services.balance_at._asset_contributions import (
     ContributionInputs,
 )
-from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import all_periods
 
@@ -56,7 +55,6 @@ class TestBuildAccountBalanceMap:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             owner_periods = all_periods(user_id)
             account = seed_user["account"]

@@ -13,9 +13,8 @@ from decimal import Decimal
 from app.services.tax_config_service import TaxLawBasis
 from app.services.tax_report_service import compute_tax_report
 from app.tax_law import TaxLaw
-from tests._test_helpers import made_up_state, made_up_year
+from tests._test_helpers import made_up_state, made_up_year, make_tax_profile
 
-from ._helpers import _committed_profile
 
 #: A made-up law of two years, each with its own NC rate, so the rate the
 #: liability carries says which year's rules priced it.
@@ -27,7 +26,7 @@ _TWO_YEARS = TaxLaw(years=(
 
 def _report(db, seed_user, tax_year):
     """Return the report for *tax_year* of one NC single filer under the made-up law."""
-    _committed_profile(seed_user)
+    make_tax_profile(seed_user)
     db.session.commit()
     return compute_tax_report(seed_user["user"].id, tax_year, date(2026, 3, 1))
 

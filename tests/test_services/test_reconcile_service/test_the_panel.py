@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.transaction import Transaction
-from app.services import account_service, cash_ledger, reconcile_service, status_seam
+from app.services import account_service, cash_ledger, reconcile_service
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
 from tests._events import bought
 from tests._paid_on import paid_on
@@ -317,6 +317,7 @@ class TestTheSectionsAndTheOrder:
 
     @staticmethod
     def _resolved(seed_user):
+        """What is outstanding against the balance the owner entered."""
         return outstanding_set_of(_reconciled(seed_user))
 
     def test_each_arm_TAGS_its_kind_and_income_is_a_DEPOSIT(

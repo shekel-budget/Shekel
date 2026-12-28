@@ -43,9 +43,9 @@ import pytest
 
 from scripts import private_cluster
 from scripts import prune_test_db_images as _PRUNE
+from tests._repo_root import REPO_ROOT
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_SCRIPT = _REPO_ROOT / "scripts/build_test_db_image.py"
+_SCRIPT = REPO_ROOT / "scripts/build_test_db_image.py"
 
 
 def _load_module():
@@ -113,7 +113,7 @@ class TestCacheKeyCoversEveryTemplateInput:
     def test_every_declared_input_exists(self) -> None:
         """A renamed input must break loudly, not drop out of the hash."""
         for relative in _MODULE.key_inputs():
-            assert (_REPO_ROOT / relative).exists(), (
+            assert (REPO_ROOT / relative).exists(), (
                 f"{relative!r} is a derived key input but does not exist; an "
                 "input dropped from the key is a silently stale image"
             )
@@ -162,7 +162,7 @@ class TestCacheKeyCoversEveryTemplateInput:
         builder = tmp_path / "scripts/build_test_template.py"
         builder.parent.mkdir(parents=True)
         builder.write_text(
-            (_REPO_ROOT / "scripts/build_test_template.py").read_text(
+            (REPO_ROOT / "scripts/build_test_template.py").read_text(
                 encoding="utf-8"
             ),
             encoding="utf-8",
@@ -182,7 +182,7 @@ class TestCacheKeyCoversEveryTemplateInput:
         imports independently is what closes that.
         """
         builder = (
-            _REPO_ROOT / "scripts/build_test_template.py"
+            REPO_ROOT / "scripts/build_test_template.py"
         ).read_text(encoding="utf-8")
         covered = _MODULE.key_inputs()
 
@@ -219,7 +219,7 @@ class TestCacheKeyCoversEveryTemplateInput:
             monkeypatch: Used to repoint the module's repo root.
         """
         for declared in (*_MODULE.KEY_INPUTS, "docker-compose.yml"):
-            source = _REPO_ROOT / declared
+            source = REPO_ROOT / declared
             target = tmp_path / declared
             target.parent.mkdir(parents=True, exist_ok=True)
             if source.is_dir():
@@ -269,7 +269,7 @@ class TestMigrationHead:
         wrong together.
         """
         head = _MODULE.migration_head()
-        versions = _REPO_ROOT / "migrations/versions"
+        versions = REPO_ROOT / "migrations/versions"
 
         children = [
             path.name
@@ -401,7 +401,7 @@ class TestStaleImagesArePrunedOnlyAfterABuild:
     """
 
     _TAG = "shekel-test-db:deadbeef"
-    _PRUNE = ("prune", "shekel-test-db", str(_REPO_ROOT))
+    _PRUNE = ("prune", "shekel-test-db", str(REPO_ROOT))
 
     def _stub(
         self, monkeypatch: pytest.MonkeyPatch, events: list[tuple[str, ...]], *, present: bool

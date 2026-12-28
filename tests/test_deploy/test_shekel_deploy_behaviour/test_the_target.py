@@ -9,8 +9,8 @@ import pytest
 from tests.test_deploy._repository import image_address, signing_identity
 
 from ._helpers import (
-    _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _flat, _NO_MIGRATIONS, _ISSUER, _PAYLOAD,
-    _install_cosign, _verifies, _refused_before_the_pre_flight,
+    Command, Machine, _EARLIER_HOME, _HEALTHY, _ISSUER, _NEW, _NEW_DIGEST, _NO_MIGRATIONS, _OLD,
+    _PAYLOAD, _flat, _install_cosign, _refused_before_the_pre_flight, _said, _verifies,
 )
 
 
@@ -31,7 +31,7 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
     def test_the_latest_tag_deploys_its_digest(self, stack):
         """Pulled from the named repository's package, in GHCR's lowercase, resolved to its
         digest, and pinned as its full reference."""
-        result = stack.run(pull_latest=True, health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(pull_latest=True), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -50,11 +50,9 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
             f"registry.example/mirror{i}@sha256:{i:064x}\n"
             for i in range(20000)
         ]
-        result = stack.run(
-            pull_latest=True, health="healthy",
-            repo_digests="".join(mirrors[:10000] + [f"{_NEW}\n"] + mirrors[10000:]),
-            **_NO_MIGRATIONS,
-        )
+        digests = "".join(mirrors[:10000] + [f"{_NEW}\n"] + mirrors[10000:])
+        result = stack.run(_NO_MIGRATIONS, command=Command(pull_latest=True),
+                           machine=Machine(repo_digests=digests), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -63,10 +61,8 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
         """The image held at its earlier home too lists that reference first: the address's
         own line is the one pinned, its digest and its address."""
         earlier = f"{_EARLIER_HOME}@sha256:{'c' * 64}"
-        result = stack.run(
-            pull_latest=True, health="healthy", repo_digests=f"{earlier}\n{_NEW}\n",
-            **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS, command=Command(pull_latest=True),
+                           machine=Machine(repo_digests=f"{earlier}\n{_NEW}\n"), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -75,10 +71,8 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
     def test_a_list_holding_only_other_addresses_is_refused(self, stack):
         """No line for the address: refused before the dump, the pin and any container, though
         every line holds a digest."""
-        result = stack.run(
-            pull_latest=True, repo_digests=f"{_EARLIER_HOME}@{_NEW_DIGEST}\n",
-            **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS, command=Command(pull_latest=True),
+                           machine=Machine(repo_digests=f"{_EARLIER_HOME}@{_NEW_DIGEST}\n"))
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
@@ -90,9 +84,8 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
 
     def test_a_failed_inspect_is_refused_in_the_script_s_own_words(self, stack):
         """Before the dump, the pin and any container."""
-        result = stack.run(
-            pull_latest=True, image_inspect_rc="1", **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS, command=Command(pull_latest=True),
+                           answers={"FAKE_IMAGE_INSPECT_RC": "1"})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
@@ -106,7 +99,8 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
         self, stack,
     ):
         """The refusal that ``set -e`` used to pre-empt now runs."""
-        result = stack.run(pull_latest=True, repo_digests="", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(pull_latest=True),
+                           machine=Machine(repo_digests=""))
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert (
@@ -138,7 +132,7 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         """One verify, of the target at the address, accepting the one identity built from the
         repository the script names; the payload cosign prints is not repeated."""
         log = _install_cosign(stack)
-        result = stack.run(args=["--dry-run", _NEW_DIGEST], **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(args=["--dry-run", _NEW_DIGEST]))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _verifies(log) == [[
@@ -158,23 +152,13 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         log = _install_cosign(stack)
         elsewhere = "registry.example:5000/rehearsal/shekel"
         someone_else = "someone-else/Shekel"
+        identity = (f"https://github.com/{someone_else}/.github/workflows/"
+                    "docker-publish.yml@refs/heads/main")
         result = stack.run(
-            args=["--dry-run", _NEW_DIGEST],
-            settings={"SHEKEL_IMAGE_REPO": elsewhere},
-            environment={
-                "REPOSITORY": someone_else,
-                "SHEKEL_REPOSITORY": someone_else,
-                "COSIGN_IDENTITY": (
-                    f"https://github.com/{someone_else}/.github/workflows/"
-                    "docker-publish.yml@refs/heads/main"
-                ),
-                "SHEKEL_COSIGN_IDENTITY": (
-                    f"https://github.com/{someone_else}/.github/workflows/"
-                    "docker-publish.yml@refs/heads/main"
-                ),
-            },
-            **_NO_MIGRATIONS,
-        )
+            _NO_MIGRATIONS, machine=Machine(settings={"SHEKEL_IMAGE_REPO": elsewhere}),
+            command=Command(args=["--dry-run", _NEW_DIGEST], environment={
+                "REPOSITORY": someone_else, "SHEKEL_REPOSITORY": someone_else,
+                "COSIGN_IDENTITY": identity, "SHEKEL_COSIGN_IDENTITY": identity}))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert f"pull -q {elsewhere}@{_NEW_DIGEST}" in calls, _said(result, calls)
@@ -190,10 +174,8 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         """A settings line for the repository or the identity, which the script reads from no
         setting, is refused before cosign, docker and the pin, naming its key."""
         log = _install_cosign(stack)
-        result = stack.run(
-            args=["--dry-run", _NEW_DIGEST], settings={key: "someone-else/Shekel"},
-            **_NO_MIGRATIONS,
-        )
+        result = stack.run(_NO_MIGRATIONS, command=Command(args=["--dry-run", _NEW_DIGEST]),
+                           machine=Machine(settings={key: "someone-else/Shekel"}))
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert f"sets {key}, which {stack.script} reads no default for" in _flat(
@@ -213,7 +195,7 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
             "Shekel/.github/workflows/docker-publish.yml@refs/heads/main]"
         )
         log = _install_cosign(stack, refusal=reason)
-        result = stack.run(args=[_NEW_DIGEST], **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(args=[_NEW_DIGEST]))
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert len(_verifies(log)) == 1, _said(result, calls)

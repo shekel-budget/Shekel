@@ -57,6 +57,7 @@ from tests._test_helpers import (
     counting_calls,
     create_loan_account,
     create_savings_account,
+    LoanSpec,
 )
 
 # A date inside both fixtures' generated schedules, pinned so nothing here
@@ -84,9 +85,11 @@ def foreign_loan(db, seed_second_user, seed_second_periods):
     refused.
     """
     return create_loan_account(
-        seed_second_user, db.session, name="Second Owner Mortgage",
-        principal=Decimal("240000.00"), rate=Decimal("0.06"), term=360,
-        origination_date=date(2026, 1, 1),
+        seed_second_user, db.session,
+        LoanSpec(
+            name="Second Owner Mortgage", principal=Decimal("240000.00"), rate=Decimal("0.06"),
+            term=360, origination_date=date(2026, 1, 1),
+        ),
     )
 
 

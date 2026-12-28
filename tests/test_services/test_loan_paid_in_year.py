@@ -43,7 +43,9 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
     SPLIT_LOAN,
+    StatedBalance,
 )
 
 (_ORIGINATION_PRINCIPAL, _ORIGINATION_DATE, _RATE, _ANCHOR_BALANCE,
@@ -55,9 +57,10 @@ def _split_loan(seed_user, *, escrow_annual=None):
     """Create the synthetic split loan (origination $250k, trued to $100k)."""
     return create_loan_with_trueup(
         seed_user, db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=_ANCHOR_BALANCE, anchor_date=_ANCHOR_DATE, rate=_RATE,
-        origination_date=_ORIGINATION_DATE, escrow_annual=escrow_annual,
+        LoanSpec(
+            name="Split Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+            origination_date=_ORIGINATION_DATE,
+        ), StatedBalance(_ANCHOR_BALANCE, _ANCHOR_DATE), escrow_annual=escrow_annual,
     )
 
 
@@ -353,8 +356,11 @@ class TestPaidInYearChips:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
             ctx = BalanceContext.build(seed_user["user"].id)

@@ -37,7 +37,8 @@ this test's private database clone, stepped down below step#1034's drop first, w
 both CHECKs stand, so the refusal the upgrade makes on a violating row is FIRED once
 per table, rather than left as the one path a green suite never runs.
 """
-# pylint: disable=redefined-outer-name  -- pytest fixture pattern
+# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
+# pylint: disable=redefined-outer-name
 
 from datetime import date
 from decimal import Decimal

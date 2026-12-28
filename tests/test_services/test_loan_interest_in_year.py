@@ -37,7 +37,9 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
     SPLIT_LOAN,
+    StatedBalance,
 )
 
 ZERO = Decimal("0.00")
@@ -48,9 +50,11 @@ def _split_loan(seed_user):
     (orig_principal, orig_date, rate, anchor_balance,
      anchor_date, _p1, _p2, _p3) = SPLIT_LOAN
     return create_loan_with_trueup(
-        seed_user, db.session, origination_principal=orig_principal,
-        anchor_balance=anchor_balance, anchor_date=anchor_date, rate=rate,
-        origination_date=orig_date,
+        seed_user, db.session,
+        LoanSpec(
+            name="Split Loan", principal=orig_principal, rate=rate, term=360,
+            origination_date=orig_date,
+        ), StatedBalance(anchor_balance, anchor_date),
     )
 
 

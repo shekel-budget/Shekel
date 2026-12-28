@@ -200,8 +200,8 @@ class CarryForwardPreview:
     (``_execute._carry_forward``), and no figure it writes rests on either.
     """
 
-    source_period: object  # DerivedPeriod -- forward-declared, no import cycle.
-    target_period: object  # DerivedPeriod
+    source_period: DerivedPeriod
+    target_period: DerivedPeriod
     plans: List[CarryForwardPlan]
 
     @property

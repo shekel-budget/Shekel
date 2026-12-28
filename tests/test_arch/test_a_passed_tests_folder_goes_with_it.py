@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+from tests._repo_root import REPO_ROOT
 
 #: One test that passes and one that fails, each leaving a file in its folder.
 _PROBE = '''\
@@ -52,7 +52,7 @@ def test_a_run_leaves_the_failed_tests_folder_alone(tmp_path: Path, arguments: l
     project = tmp_path / "project"
     (project / "suite").mkdir(parents=True)
     for name in ("conftest.py", "pytest.ini"):
-        shutil.copy(_REPO_ROOT / name, project)
+        shutil.copy(REPO_ROOT / name, project)
     (project / "suite" / "test_probe.py").write_text(_PROBE, encoding="utf-8")
     folders = tmp_path / "folders"
     folders.mkdir()

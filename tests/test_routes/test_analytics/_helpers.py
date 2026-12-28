@@ -57,8 +57,6 @@ def _extract_flow_strip_payload(page_html):
     decode path the browser's ``getAttribute`` performs.
     """
     import html as html_mod
-    import json
-    import re
 
     match = re.search(r"data-chart='([^']*)'", page_html)
     assert match is not None, "flow strip data-chart attribute missing"

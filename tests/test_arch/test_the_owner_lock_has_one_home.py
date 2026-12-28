@@ -88,7 +88,7 @@ import ast
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests._repo_root import REPO_ROOT
 
 _DB_TRANSACTION = "app/db_transaction.py"
 _USER_WRITE_LOCK = "app/services/user_write_lock.py"
@@ -352,7 +352,7 @@ def _surface_violations(sources: dict[str, str]) -> list[str]:
 def _home_sources() -> dict[str, str]:
     """Every pinned home's text on the real tree, keyed by its path."""
     return {
-        relative: (ROOT / relative).read_text(encoding="utf-8")
+        relative: (REPO_ROOT / relative).read_text(encoding="utf-8")
         for relative in _PINNED_CALLERS
     }
 
@@ -363,9 +363,9 @@ def _scanned_modules() -> list[Path]:
         [
             path
             for top in ("app", "scripts", "migrations")
-            for path in (ROOT / top).rglob("*.py")
+            for path in (REPO_ROOT / top).rglob("*.py")
             if "__pycache__" not in path.parts
-        ] + list(ROOT.glob("*.py"))
+        ] + list(REPO_ROOT.glob("*.py"))
     )
 
 
@@ -375,7 +375,7 @@ class TestTheOwnerLockHasOneHome:
     def test_the_scan_reaches_every_home(self) -> None:
         """A scan that misses a home would pass for nothing; pin its reach."""
         scanned = {
-            path.relative_to(ROOT).as_posix() for path in _scanned_modules()
+            path.relative_to(REPO_ROOT).as_posix() for path in _scanned_modules()
         }
         missing = set().union(*_HOMES.values()) - scanned
         assert not missing, f"homes the scan does not reach: {sorted(missing)}"
@@ -394,7 +394,7 @@ class TestTheOwnerLockHasOneHome:
         stale: list[str] = []
         for key, homes in _HOMES.items():
             for relative in sorted(homes):
-                source = (ROOT / relative).read_text(encoding="utf-8")
+                source = (REPO_ROOT / relative).read_text(encoding="utf-8")
                 if not any(
                     found == key for found, _ in _references(source, relative)
                 ):
@@ -405,7 +405,7 @@ class TestTheOwnerLockHasOneHome:
         """Censused at plan step ``balance:X-bn``: nineteen calls in ten modules were deleted."""
         violations: list[str] = []
         for path in _scanned_modules():
-            relative = path.relative_to(ROOT).as_posix()
+            relative = path.relative_to(REPO_ROOT).as_posix()
             violations.extend(
                 _violations(relative, path.read_text(encoding="utf-8"))
             )

@@ -348,10 +348,8 @@ class TestCalendarInlineTotals:
     def test_calendar_day_totals_rendered(self, app, auth_client, seed_user, seed_periods, db):
         """Day with transactions shows inline income/expense totals."""
         with app.app_context():
-            from app import ref_cache
             from app.enums import TxnTypeEnum
             from datetime import date
-            from decimal import Decimal
 
             txn_inc = one_off_row_of(
                 seed_periods[0],
@@ -388,10 +386,8 @@ class TestCalendarInlineTotals:
     def test_calendar_day_detail_template(self, app, auth_client, seed_user, seed_periods, db):
         """Day with entries has a template element containing the transaction name."""
         with app.app_context():
-            from app import ref_cache
             from app.enums import TxnTypeEnum
             from datetime import date
-            from decimal import Decimal
 
             one_off_row_of(
                 seed_periods[0],
@@ -417,10 +413,8 @@ class TestCalendarInlineTotals:
     def test_calendar_no_popover_attributes(self, app, auth_client, seed_user, seed_periods, db):
         """Calendar month view does not contain Bootstrap popover attributes."""
         with app.app_context():
-            from app import ref_cache
             from app.enums import TxnTypeEnum
             from datetime import date
-            from decimal import Decimal
 
             one_off_row_of(
                 seed_periods[0],
@@ -445,10 +439,8 @@ class TestCalendarInlineTotals:
     def test_calendar_day_click_attributes(self, app, auth_client, seed_user, seed_periods, db):
         """Day with entries has data-day and role=button attributes."""
         with app.app_context():
-            from app import ref_cache
             from app.enums import TxnTypeEnum
             from datetime import date
-            from decimal import Decimal
 
             # Period 1 (Jan 16-29) is the period whose span contains the
             # Jan 20 due date, so the clamped attribution lands on the 20th.

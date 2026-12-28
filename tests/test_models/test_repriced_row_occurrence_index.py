@@ -24,13 +24,13 @@ DROPS the index to plant an otherwise-unrepresentable row cannot leak.
 """
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 import sqlalchemy.exc
 from sqlalchemy import text
 
 from app.extensions import db as _db
+from tests._repo_root import REPO_ROOT
 
 from tests._test_helpers import (
     generate_row_of,
@@ -40,7 +40,7 @@ from tests._test_helpers import (
 
 
 _MIGRATION = (
-    Path(__file__).resolve().parents[2]
+    REPO_ROOT
     / "migrations" / "versions"
     / "e7c3a1f9b482_a_repriced_row_still_answers_one_occurrence.py"
 )

@@ -7,6 +7,8 @@ from decimal import Decimal
 
 from app.models.amount_ownership import AmountOwnership
 
+from tests._cadences import MONTHLY
+
 from ._rows import generate_row_of
 from ._prices_and_rules import bare_expense_template, make_cadence_rule
 from ._templates import make_expense_template
@@ -331,11 +333,6 @@ def definition_firing_twice_in_a_paycheck(db_session, seed_user, *, name):
         the monthly rule, the :class:`~app.models.pay_period.PayPeriod` it
         fires once in, and the one it fires twice in.
     """
-    # Pylint: ``import-outside-toplevel`` -- a tests-package import kept
-    # local so this module's import graph stays as it was.
-    # pylint: disable=import-outside-toplevel
-    from tests.oracles.recurrence_baseline import MONTHLY
-
     periods = rebuild_calendar(
         seed_user["user"].id, _real_date(2026, 3, 2), 6, 60,
     )

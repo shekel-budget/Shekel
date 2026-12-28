@@ -19,12 +19,13 @@ import pytest
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
-    _MIGRATION_BEARING, _NEW, _NEW_SHORT, _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _as_read,
-    _leave_unsigned, _refusal, _said, _verifies,
+    Command, Machine, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NEW_SHORT,
+    _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _UNHEALTHY, _as_read, _leave_unsigned, _refusal, _said,
+    _verifies,
 )
 from .test_the_emergency_command import _alerts, _titles
 from .test_the_restore import (
-    _FAILED_MIGRATIONS, _VERSION_MIGRATIONS, _changed_nothing, _dump, _restore,
+    _AFTER_THE_FAILURE, _changed_nothing, _dump, _restore,
 )
 
 #: The unchecked restore as it is typed in production.
@@ -33,11 +34,6 @@ _UNCHECKED_RESTORE = "sudo shekel-restore-unchecked"
 #: The two commands a release may fail under, by the stack's attribute naming each one's entry.
 _EITHER_DEPLOY = pytest.mark.parametrize(
     "entry", ["script", "unchecked"], ids=["the-deploy", "the-emergency-command"])
-
-#: What a stack answers once the failed release's migrations are in the database: the version
-#: before, now the target, resolves the first alone.
-_AFTER_THE_FAILURE = {"old_migrations": _FAILED_MIGRATIONS, "new_migrations": _VERSION_MIGRATIONS,
-                      "stamped": "0003"}
 
 
 def _printed(result, command: str) -> list[str]:
@@ -62,20 +58,22 @@ class TestTheRefusalPastAMigrationNamesACommandThatRuns:
     migrations: the way back is the unchecked restore, from either deploy."""
 
     @_EITHER_DEPLOY
-    @pytest.mark.parametrize("failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+    @pytest.mark.parametrize("failure", [_UNHEALTHY, _COMPOSE_FAILS],
                              ids=["health-check", "compose"])
     def test_the_printed_restore_returns_to_the_version_before(self, stack, entry, failure):
         """Run as printed, with the dump the deploy took: back on it, the record as it was."""
         _leave_unsigned(stack)
-        failed = stack.run(script=getattr(stack, entry), recorded=[], **failure,
-                           **_MIGRATION_BEARING)
+        failed = stack.run(_MIGRATION_BEARING, command=Command(script=getattr(stack, entry)),
+                           machine=Machine(recorded=[]), answers=failure)
         assert failed.returncode == 1, _said(failed, stack.invocations)
         assert stack.pin == _NEW, _said(failed, stack.invocations)
         assert " --rollback " not in _refusal(failed.stdout), _said(failed, stack.invocations)
         *_, version, dump = _printed(failed, _UNCHECKED_RESTORE)
         assert (version, dump) == (_OLD, str(stack.dumps[0])), _said(failed, stack.invocations)
-        result = stack.run(script=stack.restore_unchecked, restore=version, args=[version, dump],
-                           recorded=[], health="healthy", **_AFTER_THE_FAILURE)
+        result = stack.run(_AFTER_THE_FAILURE,
+                           command=Command(script=stack.restore_unchecked, returning_to=version,
+                                           args=[version, dump]), machine=Machine(recorded=[]),
+                           answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -87,14 +85,14 @@ class TestTheRefusalPastAMigrationNamesACommandThatRuns:
         """The alert reaches the operator first, away from the terminal."""
         _leave_unsigned(stack)
         settings, log = _alerts(stack)
-        failed = stack.run(script=getattr(stack, entry), recorded=[], settings=settings,
-                           health="unhealthy", **_MIGRATION_BEARING)
+        failed = stack.run(_MIGRATION_BEARING, command=Command(script=getattr(stack, entry)),
+                           machine=Machine(recorded=[], settings=settings), answers=_UNHEALTHY)
         assert f"{_UNCHECKED_RESTORE} {_OLD} '{stack.dumps[0]}'" in log.read_text(
             encoding="utf-8"), _said(failed, stack.invocations)
 
     def test_the_version_the_record_holds_gets_the_restore_that_asks_it(self, stack):
         """The control: recorded, the deploy's refusal names ``shekel-restore``."""
-        failed = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        failed = stack.run(_MIGRATION_BEARING, answers=_UNHEALTHY)
         assert _printed(failed, "sudo shekel-restore")[2] == _OLD, (
             _said(failed, stack.invocations))
         assert _UNCHECKED_RESTORE not in failed.stdout, _said(failed, stack.invocations)
@@ -106,19 +104,21 @@ class TestAStampNotReadAtTheFailure:
     the unchecked restore when the version cannot run on the database."""
 
     @pytest.mark.parametrize("failure", [
-        {"stamp_reread_rc": "1"},
-        {"migrate_running": "true", "migrate_stop_rc": "1"},
+        {"FAKE_STAMP_REREAD_RC": "1"},
+        {"FAKE_MIGRATE_RUNNING": "true", "FAKE_MIGRATE_STOP_RC": "1"},
     ], ids=["the-stamp-unread", "the-migrate-container-not-stopped"])
     def test_the_printed_commands_lead_back(self, stack, failure):
         """The deploy names the emergency rollback; that refuses, naming the restore."""
         _leave_unsigned(stack)
-        failed = stack.run(recorded=[], health="unhealthy", **failure, **_MIGRATION_BEARING)
+        failed = stack.run(_MIGRATION_BEARING, machine=Machine(recorded=[]),
+                           answers={**_UNHEALTHY, **failure})
         assert failed.returncode == 1, _said(failed, stack.invocations)
         assert _printed(failed, "sudo shekel-deploy-unchecked") == [
             "sudo", "shekel-deploy-unchecked", "--rollback", _OLD], (
                 _said(failed, stack.invocations))
-        refused = stack.run(script=stack.unchecked, rollback=_OLD, recorded=[],
-                            **_AFTER_THE_FAILURE)
+        refused = stack.run(_AFTER_THE_FAILURE,
+                            command=Command(script=stack.unchecked, returning_to=_OLD),
+                            machine=Machine(recorded=[]))
         assert refused.returncode == 1, _said(refused, stack.invocations)
         assert _printed(refused, _UNCHECKED_RESTORE)[2] == _OLD, (
             _said(refused, stack.invocations))
@@ -136,8 +136,9 @@ class TestThePreFlightThatRefusesTheStampNamesTheRestore:
     def test_a_rollback(self, stack, entry, recorded, command):
         """The command, the target and the folder of dumps, with nothing changed."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
-        result = stack.run(script=getattr(stack, entry), rollback=_OLD, recorded=recorded,
-                           **_AFTER_THE_FAILURE)
+        result = stack.run(_AFTER_THE_FAILURE,
+                           command=Command(script=getattr(stack, entry), returning_to=_OLD),
+                           machine=Machine(recorded=recorded))
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert _printed(result, command)[2:] == [_OLD, f"{stack.backup_dir}/<dump>"], (
@@ -148,7 +149,8 @@ class TestThePreFlightThatRefusesTheStampNamesTheRestore:
     def test_an_older_digest_the_record_does_not_hold(self, stack):
         """A plain deploy of it: checked, but never seen running here, so not in the record."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
-        result = stack.run(target=_OLD_DIGEST, recorded=[_NEW], **_AFTER_THE_FAILURE)
+        result = stack.run(_AFTER_THE_FAILURE, command=Command(target=_OLD_DIGEST),
+                           machine=Machine(recorded=[_NEW]))
         assert result.returncode == 1, _said(result, stack.invocations)
         assert _printed(result, _UNCHECKED_RESTORE)[2].endswith(f"@{_OLD_DIGEST}"), (
             _said(result, stack.invocations))
@@ -162,7 +164,7 @@ class TestTheUncheckedRestore:
         left as it was."""
         settings, log = _alerts(stack)
         result = _restore(stack, _dump(stack), script=stack.restore_unchecked,
-                          recorded=[_NEW], settings=settings)
+                          machine=Machine(recorded=[_NEW], settings=settings))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
@@ -173,25 +175,25 @@ class TestTheUncheckedRestore:
         assert _verifies(stack.cosign_log) == [], _said(result, calls)
         assert stack.record == [_NEW], _said(result, calls)
 
-    @pytest.mark.parametrize("given, why", [
-        ({"where": lambda stack: _dump(stack, folder=stack.root / "elsewhere")}, "is not in"),
-        ({"where": lambda stack: _dump(stack, whole=False)}, "does not decode end to end"),
-        ({"where": lambda stack: _dump(stack, stamp="0003")}, "cannot resolve the revision"),
-        ({"where": _dump, "held": [_NEW]}, f"holds no image {_OLD}"),
-        ({"where": _dump, "new_layout_rc": "1"}, "cannot run under the compose files in place"),
+    @pytest.mark.parametrize("where, given, why", [
+        (lambda stack: _dump(stack, folder=stack.root / "elsewhere"), {}, "is not in"),
+        (lambda stack: _dump(stack, whole=False), {}, "does not decode end to end"),
+        (lambda stack: _dump(stack, stamp="0003"), {}, "cannot resolve the revision"),
+        (_dump, {"machine": Machine(held=[_NEW], recorded=[_NEW])}, f"holds no image {_OLD}"),
+        (_dump, {"answers": {"FAKE_NEW_LAYOUT_RC": "1"}},
+         "cannot run under the compose files in place"),
     ], ids=["another-folder", "cut-short", "the-stamp", "not-held", "the-layout"])
-    def test_it_keeps_every_other_refusal(self, stack, given, why):
+    def test_it_keeps_every_other_refusal(self, stack, where, given, why):
         """What the restore asks beside the record, it asks too, before anything is changed."""
-        run = {key: value for key, value in given.items() if key != "where"}
-        result = _restore(stack, given["where"](stack), script=stack.restore_unchecked,
-                          recorded=[_NEW], **run)
+        result = _restore(stack, where(stack), script=stack.restore_unchecked,
+                          **{"machine": Machine(recorded=[_NEW]), **given})
         _changed_nothing(stack, result)
         assert why in _as_read(result.stderr), _said(result, stack.invocations)
 
     def test_the_restore_s_refusal_of_an_unrecorded_version_names_it(self, stack):
         """``shekel-restore`` still refuses, and names this command with what it was given."""
         dump = _dump(stack)
-        result = _restore(stack, dump, recorded=[_NEW])
+        result = _restore(stack, dump, machine=Machine(recorded=[_NEW]))
         _changed_nothing(stack, result)
         assert _printed(result, _UNCHECKED_RESTORE)[2:] == [_OLD, str(dump)], (
             _said(result, stack.invocations))
@@ -201,7 +203,7 @@ def test_a_failure_that_migrated_nothing_still_gets_the_rollback(stack):
     """The version before runs on the database as it stands, so nothing is restored: the
     emergency command's rollback, and no restore named."""
     _leave_unsigned(stack)
-    failed = stack.run(recorded=[], health="unhealthy", **_NO_MIGRATIONS)
+    failed = stack.run(_NO_MIGRATIONS, machine=Machine(recorded=[]), answers=_UNHEALTHY)
     assert _printed(failed, "sudo shekel-deploy-unchecked")[2:] == ["--rollback", _OLD], (
         _said(failed, stack.invocations))
     assert "shekel-restore" not in failed.stdout, _said(failed, stack.invocations)

@@ -17,6 +17,7 @@ from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 from ._helpers import (
     _projection,
@@ -493,15 +494,12 @@ class TestTheRevolvingFooterCountsWhatEachAccountOwes:
         payoff date: with no loan there is no debt summary to carry it.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- test-local helpers,
-            # matching this module's convention of importing where used.
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                create_account_of_type, create_loan_account,
-            )
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Amex",
@@ -536,15 +534,12 @@ class TestTheRevolvingFooterCountsWhatEachAccountOwes:
         family loan is a user-created LIABILITY type with no flags.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- test-local helpers,
-            # matching this module's convention of importing where used.
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                create_account_of_type, create_loan_account,
-            )
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Visa",
@@ -625,16 +620,15 @@ class TestTheRevolvingFooterCountsWhatEachAccountOwes:
             # Pylint: ``import-outside-toplevel`` -- test-local helpers,
             # matching this module's convention of importing where used.
             # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import (
-                create_account_of_type, create_loan_account,
-            )
             from app.services.savings_dashboard_service._debt_line import (
                 debt_without_payoff_model,
             )
             car_loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Visa",

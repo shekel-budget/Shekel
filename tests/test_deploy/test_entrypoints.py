@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from tests._repo_root import REPO_ROOT
 
 # ── Files under assertion ──────────────────────────────────────────
 WEB_ENTRYPOINT = "entrypoint.sh"

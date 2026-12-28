@@ -24,6 +24,7 @@ from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     create_loan_account,
     loan_params_for,
+    LoanSpec,
     make_expense_template,
     one_off_row_of,
 )
@@ -136,11 +137,12 @@ class TestDashboardGrouping:
     def test_dashboard_mortgage_shows_rate(self, auth_client, seed_user, db, seed_periods_today):
         """Mortgage card shows interest rate."""
         create_loan_account(
-            seed_user, db.session, name="Home Loan",
-            principal=Decimal("250000.00"), rate=Decimal("0.06500"), term=360,
-            anchor_balance=Decimal("200000.00"),
-            origination_date=date(2023, 1, 1), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Home Loan", principal=Decimal("250000.00"), rate=Decimal("0.06500"),
+                term=360, origination_date=date(2023, 1, 1), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ), anchor_balance=Decimal("200000.00"),
         )
 
         resp = auth_client.get("/savings")
@@ -151,11 +153,12 @@ class TestDashboardGrouping:
     def test_dashboard_auto_loan_shows_payment(self, auth_client, seed_user, db, seed_periods_today):
         """Auto loan card shows monthly payment."""
         create_loan_account(
-            seed_user, db.session, name="Car Payment",
-            principal=Decimal("25000.00"), rate=Decimal("0.05000"), term=60,
-            anchor_balance=Decimal("20000.00"),
-            origination_date=date(2024, 6, 1), payment_day=15,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            seed_user, db.session,
+            LoanSpec(
+                name="Car Payment", principal=Decimal("25000.00"), rate=Decimal("0.05000"),
+                term=60, origination_date=date(2024, 6, 1), payment_day=15,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ), anchor_balance=Decimal("20000.00"),
         )
 
         resp = auth_client.get("/savings")
@@ -166,11 +169,12 @@ class TestDashboardGrouping:
     def test_dashboard_liability_category(self, auth_client, seed_user, db, seed_periods_today):
         """Liabilities grouped under Liability header."""
         create_loan_account(
-            seed_user, db.session, name="My Mortgage",
-            principal=Decimal("200000.00"), rate=Decimal("0.06000"), term=360,
-            anchor_balance=Decimal("150000.00"),
-            origination_date=date(2022, 1, 1), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="My Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2022, 1, 1), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ), anchor_balance=Decimal("150000.00"),
         )
 
         resp = auth_client.get("/savings")
@@ -250,7 +254,6 @@ class TestDashboardGrouping:
         self, app, auth_client, seed_user, db, seed_periods_today,
     ):
         """A user-created type with is_liquid=True contributes to emergency fund."""
-        from app import ref_cache
         from app.enums import AcctCategoryEnum
 
         with app.app_context():
@@ -381,10 +384,12 @@ class TestAccountHardDelete:
         """
         with app.app_context():
             acct = create_loan_account(
-                seed_user, db.session, name="Test Mortgage",
-                principal=Decimal("250000.00"), rate=Decimal("0.06500"),
-                term=360, origination_date=date(2023, 1, 1), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Test Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06500"),
+                    term=360, origination_date=date(2023, 1, 1), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             params = loan_params_for(db.session, acct.id)
 
@@ -479,7 +484,6 @@ class TestAccountHardDelete:
 
     def test_hard_delete_account_idor(self, app, auth_client, seed_user, db):
         """C-5A.5-27: Hard-deleting another user's account returns 404 (security)."""
-        from datetime import date as _date  # pylint: disable=import-outside-toplevel
 
         with app.app_context():
             other_user = User(
@@ -498,7 +502,7 @@ class TestAccountHardDelete:
             from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
                 open_owner_calendar as _open_calendar,
             )
-            _bootstrap = _open_calendar(other_user.id, _date(2024, 1, 5))[0]
+            _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
 
             checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
             other_acct = account_service.create_account(

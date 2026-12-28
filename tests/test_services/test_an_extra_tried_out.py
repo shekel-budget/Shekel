@@ -46,7 +46,7 @@ from app.services.loan_ledger import (
     with_money_joined,
 )
 from app.utils.dates import display_today
-from tests._test_helpers import billed_debt, create_loan_account
+from tests._test_helpers import billed_debt, create_loan_account, LoanSpec
 from tests.oracles.loan_monthly_composition import accrual_charge
 
 _ZERO = Decimal("0.00")
@@ -297,8 +297,11 @@ class TestBothPagesStartItWithTheSameBill:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Odd", principal=self.LENT,
-                rate=self.RATE, term=36, origination_date=_OPENED,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Odd", principal=self.LENT, rate=self.RATE, term=36,
+                    origination_date=_OPENED,
+                ),
             )
             db.session.commit()
             ctx = balance_at.BalanceContext.build(seed_user["user"].id, _READ)
@@ -337,8 +340,11 @@ class TestBothPagesStartItWithTheSameBill:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Odd", principal=self.LENT,
-                rate=self.RATE, term=36, origination_date=_OPENED,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Odd", principal=self.LENT, rate=self.RATE, term=36,
+                    origination_date=_OPENED,
+                ),
             )
             db.session.commit()
             ctx = balance_at.BalanceContext.build(seed_user["user"].id, _READ)
@@ -354,10 +360,12 @@ class TestBothPagesStartItWithTheSameBill:
         """
         today = display_today()
         loan = create_loan_account(
-            seed_user, db.session, name="Odd", principal=self.LENT,
-            rate=self.RATE, term=36,
-            origination_date=date(today.year - 1, today.month, 1),
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Odd", principal=self.LENT, rate=self.RATE, term=36,
+                origination_date=date(today.year - 1, today.month, 1),
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         db.session.commit()
 

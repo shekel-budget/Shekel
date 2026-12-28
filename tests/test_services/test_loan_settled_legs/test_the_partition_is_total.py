@@ -49,6 +49,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
     generate_transfer_of,
+    LoanSpec,
     make_transfer_template,
     on_both_sides,
 )
@@ -59,9 +60,11 @@ from ._helpers import _halves
 def _make_loan(seed_user):
     """Build a mortgage whose payments are due on the 1st."""
     return create_loan_account(
-        seed_user, db.session, name="Installment Mortgage",
-        principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=date(2024, 1, 1),
+        seed_user, db.session,
+        LoanSpec(
+            name="Installment Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(2024, 1, 1),
+        ),
     )
 
 

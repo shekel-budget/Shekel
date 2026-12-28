@@ -26,7 +26,7 @@ from tests._test_helpers import (
     reassert_balance_on,
     restate_account_opening,
 )
-from tests.test_services.test_cash_fold._helpers import _instant
+from tests._settle_days import display_instant
 
 from ._helpers import _BOOKS_OPEN_ON, _EARLY_AS_OF, _view, _identity_holds
 
@@ -63,7 +63,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
             # than re-stamped onto the origination (plan step X-f3c-2c).  Its own
             # correction is what makes period 0's ``book_vs_bank`` non-zero, which
             # is half of what this shape exists to exercise.
-            reassert_balance_on(db.session, account, _instant(2026, 1, 5))
+            reassert_balance_on(db.session, account, display_instant(2026, 1, 5))
             create_settled_cash_transaction(
                 seed_user, seed_periods[0], Decimal("400.00"),
                 settled_on=date(2026, 1, 3), name="pre-assertion spend",
@@ -78,7 +78,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
             )
             append_balance_assertion(
                 db.session, account, Decimal("1500.00"),
-                _instant(2026, 3, 1),
+                display_instant(2026, 3, 1),
             )
             envelope = create_envelope_txn(
                 seed_user, db.session, seed_periods[6], "Groceries",

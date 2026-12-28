@@ -435,6 +435,7 @@ class TestTheCreateFormsOfferTheSet:
 
     @staticmethod
     def _full_create(client, seed_user, paycheck, account_id):
+        """The full create form for an expense in *paycheck*, opened on *account_id*."""
         return client.get(
             "/transactions/new/full",
             query_string={

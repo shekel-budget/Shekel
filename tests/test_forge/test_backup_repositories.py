@@ -16,8 +16,9 @@ import pathlib
 import stat
 import subprocess
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "forge/gitea/programs/repositories.sh"
+from tests._repo_root import REPO_ROOT
+
+SCRIPT = REPO_ROOT / "forge/gitea/programs/repositories.sh"
 #: No git configuration but each test's own: no global or system file, no inherited GIT_ binding.
 _ENVIRONMENT = {
     **{name: value for name, value in os.environ.items() if not name.startswith("GIT_")},

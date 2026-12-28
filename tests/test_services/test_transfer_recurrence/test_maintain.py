@@ -19,18 +19,18 @@ from app.utils.log_events import (
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import (
-    typed,
+    clear_the_schedule,
     create_account_of_type,
     last_covered_day,
+    LogCapture,
     make_cadence_rule,
     state_end,
+    state_template_price,
+    transfer_amount,
+    typed,
 )
-from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests._test_helpers import state_template_price
-from tests._test_helpers import transfer_amount
 
-from ._helpers import _LogCapture
 
 
 class TestTransferMaintain:
@@ -159,7 +159,7 @@ class TestTransferMaintain:
             state_template_price(template, Decimal("155.00"))
             db.session.flush()
 
-            with _LogCapture("app.services.transfer_recurrence") as cap:
+            with LogCapture("app.services.transfer_recurrence") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -553,7 +553,7 @@ class TestTransferMaintain:
             )
             versions = {xfer.id: xfer.version_id for xfer in rows}
 
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -589,7 +589,7 @@ class TestTransferMaintain:
             template.name = "Renamed Mid-Life"
             db.session.flush()
 
-            with _LogCapture("app.services.transfer_service") as first:
+            with LogCapture("app.services.transfer_service") as first:
                 self._regenerate(template, seed_user, seed_periods)
             assert len(first.find_all(EVT_TRANSFER_UPDATED)) == len(rows), (
                 "setup: the first pass must actually have written"
@@ -602,7 +602,7 @@ class TestTransferMaintain:
                 )
             }
 
-            with _LogCapture("app.services.transfer_service") as second:
+            with LogCapture("app.services.transfer_service") as second:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -638,7 +638,7 @@ class TestTransferMaintain:
 
             template.name = "Renamed Definition"
             db.session.flush()
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -652,7 +652,7 @@ class TestTransferMaintain:
             # copy was what made them agree.
             state_template_price(template, Decimal("140.00"))
             db.session.flush()
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is None
@@ -700,7 +700,7 @@ class TestTransferMaintain:
             state_template_price(template, Decimal("111.00"))
             db.session.flush()
 
-            with _LogCapture("app.services.transfer_recurrence") as cap:
+            with LogCapture("app.services.transfer_recurrence") as cap:
                 conflict = self._regenerate(template, seed_user, seed_periods)
 
             assert conflict is not None

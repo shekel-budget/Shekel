@@ -29,6 +29,7 @@ from app.models.ref import AccountType
 from app.models.user import User, UserSettings
 from app.services import auth_service, cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
+from tests._dated_books import a_row_settled_on
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -36,8 +37,7 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
     restate_opening_equity,
 )
-from tests.test_services.test_cash_fold._helpers import _instant
-from tests.test_services.test_outstanding_difference import _settle
+from tests._settle_days import display_instant
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 
@@ -163,7 +163,7 @@ def a_disagreement(db, seed_user, seed_periods):
     restate_opening_equity(db.session, seed_user["account"], Decimal("1125.00"))
     append_balance_assertion(
         db.session, seed_user["account"],
-        Decimal("1025.00"), _instant(2026, 3, 3),
+        Decimal("1025.00"), display_instant(2026, 3, 3),
     )
     db.session.commit()
     return day
@@ -282,9 +282,9 @@ class TestThePageReportsForItsOwner:
             db, late, lines=[(date(2026, 1, 20), "-15.00")],
             file_name="b.csv",
         )
-        _settle(seed_user, seed_periods[0], "30.00", date(2026, 1, 10),
+        a_row_settled_on(seed_user, seed_periods[0], "30.00", date(2026, 1, 10),
                 account=late)
-        _settle(seed_user, seed_periods[1], "15.00", date(2026, 1, 20),
+        a_row_settled_on(seed_user, seed_periods[1], "15.00", date(2026, 1, 20),
                 account=late)
         db.session.commit()
 
@@ -502,7 +502,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         append_balance_assertion(
-            db.session, account, Decimal("1175.00"), _instant(2026, 3, 3),
+            db.session, account, Decimal("1175.00"), display_instant(2026, 3, 3),
         )
         db.session.commit()
 
@@ -846,7 +846,7 @@ class TestRecordsPastTheLastStatementAreListed:
             effective_on=date(2026, 2, 2), proved=True,
             lines=[(date(2026, 2, 2), "-20.00")],
         )
-        _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
+        a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
         db.session.commit()
 
         body = auth_client.get(_url(seed_user["account"].id)).data.decode()

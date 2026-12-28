@@ -11,6 +11,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.pay_period_locks import PeriodLockReason, classify_schedule_locks
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
+from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._events import Plan, events_of
 from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
 from tests.test_routes._statement_forms import ReconcileFormReader
@@ -32,6 +33,50 @@ def _settle(row, day):
     """Mark *row* Paid on *day* through the settle verb (its payment record)."""
     settle_transaction(row, settle_day=an_entered_day(day))
     db.session.commit()
+
+
+def _the_hotel(seed_user, period, *, paid=False):
+    """The $120.00 Hotel bill's definition and its row in *period*, Paid on its first day when
+    *paid*."""
+    template, row = _occurrence(
+        seed_user, period, name="Hotel", amount="120.00", is_envelope=False,
+    )
+    if paid:
+        _settle(row, period.start_date)
+    return template, row
+
+
+def _the_groceries(seed_user, period):
+    """The $300.00 Groceries envelope's definition and its row in *period*."""
+    return _occurrence(
+        seed_user, period, name="Groceries", amount="300.00", is_envelope=True,
+    )
+
+
+def _delete(auth_client, row_id):
+    """Delete *row_id* by the route its button presses."""
+    assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+
+
+def _deleted(auth_client, made):
+    """Delete the row of *made*, a definition and its row; the id a stale page still holds."""
+    row_id = made[1].id
+    _delete(auth_client, row_id)
+    return row_id
+
+
+def _the_paid_hotel_deleted_under_a_form(auth_client, seed_user, period):
+    """The Paid Hotel, deleted while a second tab holds its open popover.
+
+    Returns:
+        The row's id, and that popover's own form, its Actual typed over as $125.00.
+    """
+    _template, row = _the_hotel(seed_user, period, paid=True)
+    row_id = row.id
+    form = _popover_form(auth_client, row_id)
+    _delete(auth_client, row_id)
+    form["settled_amount"] = "125.00"
+    return row_id, form
 
 
 def _archived(auth_client, template):
@@ -88,6 +133,15 @@ def _is_the_deleted_cell(response, sentence, word="Deleted"):
     # Nothing left to press: no opener, no checkmark.
     for control in ("txn-open", "data-txn-id", "paybtn", "hx-post"):
         assert control not in body
+
+
+def _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id):
+    """Press the desktop cell's Mark Paid on the deleted *row_id*: the red cell says it no longer
+    exists, and nothing is held or locked."""
+    response = auth_client.post(f"/transactions/{row_id}/mark-done")
+
+    _is_the_deleted_cell(response, ROW_NO_LONGER_EXISTS_MSG)
+    _is_gone_and_locks_nothing(row_id, period, user_id)
 
 
 def _is_the_banner_card(response, row_id, sentence):

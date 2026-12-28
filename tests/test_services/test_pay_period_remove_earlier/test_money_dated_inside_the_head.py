@@ -17,6 +17,8 @@ from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
 from tests._events import bought, events_of, paid, shown, transferred
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     add_txn,
     create_loan_account,
     create_loan_with_trueup,
@@ -271,10 +273,10 @@ class TestMoneyDatedInsideTheHead:
             user_id = seed_user["user"].id
             create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=Decimal("20000.00"),
-                anchor_balance=Decimal("15000.00"), anchor_date=self.DAY,
-                rate=Decimal("0.05"), origination_date=date(2020, 1, 1),
-                name="Car Loan",
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"), term=360,
+                    origination_date=date(2020, 1, 1),
+                ), StatedBalance(Decimal("15000.00"), self.DAY),
             )
             _added_head(user_id, 2)
 
@@ -332,10 +334,11 @@ class TestMoneyDatedInsideTheHead:
         with app.app_context():
             user_id = seed_user["user"].id
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=date(2020, 1, 1),
-                tracked_balance=Decimal("15000.00"), tracked_from=self.DAY,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=date(2020, 1, 1),
+                ), tracked=StatedBalance(Decimal("15000.00"), self.DAY),
             )
             db.session.commit()
             _added_head(user_id, 2)

@@ -34,6 +34,7 @@ class _StubResult:
     """What ``bind.execute(...)`` returns: rows through ``.all()``."""
 
     def __init__(self, rows):
+        """Hold the *rows* to answer."""
         self._rows = rows
 
     def all(self):
@@ -45,6 +46,7 @@ class _StubBind:
     """A bind that answers every statement with *rows* and records it."""
 
     def __init__(self, rows):
+        """Answer every statement with *rows*."""
         self._rows = rows
         self.statements = []
 

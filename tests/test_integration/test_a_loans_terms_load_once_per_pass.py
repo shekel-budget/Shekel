@@ -38,6 +38,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     loan_params_for,
+    LoanSpec,
 )
 
 _TODAY = date(2026, 3, 20)
@@ -61,10 +62,11 @@ def _loan(app, db, seed_user, seed_periods, monkeypatch):  # pylint: disable=unu
     """
     freeze_today(monkeypatch, _TODAY)
     account = create_loan_account(
-        seed_user, db.session, name="Counted Mortgage",
-        principal=Decimal("240000.00"), rate=Decimal("0.06000"), term=360,
-        origination_date=date(2026, 1, 1),
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Counted Mortgage", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+            term=360, origination_date=date(2026, 1, 1), account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     loan_params_for(db.session, account.id).is_arm = True
     add_escrow_line(

@@ -28,7 +28,7 @@ import pytest
 
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import create_loan_account
+from tests._test_helpers import create_loan_account, LoanSpec
 
 
 def _rows(installments):
@@ -45,9 +45,11 @@ def _rows(installments):
 def _refinanced_loan(seed_user, db, payment_day):
     """A configured $25,000.00 loan due on *payment_day*, the loan being refinanced."""
     return create_loan_account(
-        seed_user, db.session, name="Refinanced", principal=Decimal("25000.00"),
-        rate=Decimal("0.05500"), term=60, origination_date=date(2025, 1, 1),
-        payment_day=payment_day,
+        seed_user, db.session,
+        LoanSpec(
+            name="Refinanced", principal=Decimal("25000.00"), rate=Decimal("0.05500"), term=60,
+            origination_date=date(2025, 1, 1), payment_day=payment_day,
+        ),
     )
 
 

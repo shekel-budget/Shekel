@@ -29,6 +29,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
     validated_cadence,
 )
@@ -149,9 +150,11 @@ class TestAnUpdateMayNotInvertTheWindow:
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 7, 1))
             loan = create_loan_account(
-                seed_user, db.session, name="Cleared Early",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 6, 20), payment_day=15,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Cleared Early", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 6, 20), payment_day=15,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),

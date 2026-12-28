@@ -53,7 +53,8 @@ rather than dying on a null.
 Audit reference: H-3 of
 shekel-audits/security-2026-04-15/model-migration-drift.md.
 """
-# pylint: disable=redefined-outer-name  -- pytest fixture pattern
+# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
+# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from datetime import date

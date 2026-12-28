@@ -35,6 +35,8 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     create_transfer,
+    LoanSpec,
+    StatedBalance,
 )
 
 
@@ -155,10 +157,12 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
                 anchor_balance=Decimal("350000.00"),
             )
             loan = create_loan_account(
-                seed_user, _db.session, name="Mortgage",
-                principal=Decimal("250000.00"), rate=Decimal("0.06500"),
-                term=360, origination_date=date(2023, 1, 1), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, _db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("250000.00"), rate=Decimal("0.06500"),
+                    term=360, origination_date=date(2023, 1, 1), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             loan.collateral_account_id = home.id
             _db.session.commit()
@@ -241,11 +245,10 @@ class TestItDeletesALoan:
         with app.app_context():
             loan = create_loan_with_trueup(
                 seed_user, _db.session,
-                origination_principal=Decimal("250000.00"),
-                anchor_balance=Decimal("100000.00"),
-                anchor_date=display_today() - timedelta(days=1),
-                rate=Decimal("0.06000"),
-                origination_date=date(2025, 1, 1), name="Trued Loan",
+                LoanSpec(
+                    name="Trued Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2025, 1, 1),
+                ), StatedBalance(Decimal("100000.00"), display_today() - timedelta(days=1)),
             )
             _db.session.commit()
             loan_id = loan.id
@@ -274,10 +277,12 @@ class TestItDeletesALoan:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, _db.session, name="Hidden Payment Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05000"),
-                term=60, origination_date=date(2023, 1, 1), payment_day=1,
-                account_type=AcctTypeEnum.AUTO_LOAN,
+                seed_user, _db.session,
+                LoanSpec(
+                    name="Hidden Payment Loan", principal=Decimal("20000.00"),
+                    rate=Decimal("0.05000"), term=60, origination_date=date(2023, 1, 1),
+                    payment_day=1, account_type=AcctTypeEnum.AUTO_LOAN,
+                ),
             )
             transfer = create_transfer(
                 seed_user, seed_user["account"], loan,

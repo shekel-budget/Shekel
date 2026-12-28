@@ -20,6 +20,7 @@ from tests._test_helpers import (
     create_loan_account,
     derived_span,
     last_covered_day,
+    LoanSpec,
 )
 
 from ._helpers import ORIGINATION, PRINCIPAL, _upcoming_mortgage
@@ -276,10 +277,12 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         that over-clipped would look green on the upcoming-loan tests alone.
         """
         acct = create_loan_account(
-            seed_user, db.session, name="Old Mortgage",
-            principal=PRINCIPAL, rate=Decimal("0.05000"), term=360,
-            origination_date=date(2018, 12, 1), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db.session,
+            LoanSpec(
+                name="Old Mortgage", principal=PRINCIPAL, rate=Decimal("0.05000"), term=360,
+                origination_date=date(2018, 12, 1), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         checking = seed_user["account"]
         db.session.commit()

@@ -8,6 +8,8 @@ from app.models.ref import TransactionType
 
 from tests._test_helpers import current_pay_period, freeze_today, one_off_row_of
 
+from ._helpers import _row_figures
+
 
 class TestGridView:
     """Tests for the main grid page at /."""
@@ -196,10 +198,16 @@ class TestGridRowScoping:
 
         This is the key correctness invariant: hiding a row is a pure
         display filter, so the computed totals for visible periods
-        must be byte-identical before and after the hidden txn exists.
+        must be the same before and after the hidden txn exists.
+
+        The balance is another matter: a bill nobody has paid still comes out
+        of the account, wherever its row is drawn.  Checking holds $1,000.00
+        and nothing else is planned, so it ends each of the six visible
+        paychecks at 1,000 - 999 = $1, and Period timing says where the $999
+        went.
         """
         with app.app_context():
-            baseline = auth_client.get("/grid").data
+            baseline = auth_client.get("/grid").get_data(as_text=True)
             hidden = self._hidden_period(seed_user, seed_periods_today)
             self._make_oneoff(
                 seed_user, hidden, name="HIDDEN_SUBTOTAL_PROBE",
@@ -207,13 +215,12 @@ class TestGridRowScoping:
             )
             db.session.commit()
 
-            after = auth_client.get("/grid").data
-            assert b"HIDDEN_SUBTOTAL_PROBE" not in after
+            after = auth_client.get("/grid").get_data(as_text=True)
+            assert "HIDDEN_SUBTOTAL_PROBE" not in after
 
-            # Projected End Balance is the canonical forward-math
-            # summary.  It SHOULD change because the hidden txn still
-            # affects the actual account trajectory (projected
-            # balances include the full forward projection, not just
-            # visible-row txns).  This asserts balance math is not
-            # coupled to row scoping.
-            assert b"Projected End Balance" in after
+            for total in ("Total Income", "Total Expenses", "Net Cash Flow"):
+                assert _row_figures(baseline, total) == ["$0"] * 6
+                assert _row_figures(after, total) == ["$0"] * 6
+            assert _row_figures(baseline, "Projected End Balance") == ["$1,000"] * 6
+            assert _row_figures(after, "Projected End Balance") == ["$1"] * 6
+            assert _row_figures(after, "Period timing") == ["-$999"] + ["$0"] * 5

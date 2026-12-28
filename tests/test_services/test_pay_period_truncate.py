@@ -47,6 +47,7 @@ from scripts.integrity_check import (
 )
 from tests._ledger_reads import openings_filed_in, worked_out_totals
 from tests._test_helpers import (
+    LoanSpec,
     record_paydays_across_a_hole,
     rhythm_of,
     add_txn,
@@ -413,9 +414,11 @@ class TestTruncateHardLocks:
             )
             restate_account_opening(db.session, savings, anchored.start_date)
             loan = create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05"),
-                origination_date=anchored.start_date,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("20000.00"), rate=Decimal("0.05"),
+                    origination_date=anchored.start_date,
+                ),
             )
             db.session.commit()
             scenario = seed_user["scenario"].id

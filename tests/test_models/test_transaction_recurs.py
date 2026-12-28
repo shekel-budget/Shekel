@@ -12,6 +12,7 @@ that neither class-level name can key a query (a plain property compares
 ``False`` to everything, so ``filter_by(recurs=True)`` would return no rows
 with no error -- the silent shape ``_derived_flag`` exists to refuse).
 """
+import operator
 from decimal import Decimal
 
 import pytest
@@ -160,7 +161,7 @@ class TestNeitherNameKeysAQuery:
             with pytest.raises(TypeError, match="cannot key a query"):
                 db.session.query(model).filter_by(recurs=True)
             with pytest.raises(TypeError, match="cannot key a query"):
-                model.recurs == True  # noqa: E712  # pylint: disable=singleton-comparison,expression-not-assigned
+                operator.eq(model.recurs, True)
             with pytest.raises(TypeError, match="cannot key a query"):
                 model.recurs.is_(True)
             with pytest.raises(TypeError, match="cannot key a query"):

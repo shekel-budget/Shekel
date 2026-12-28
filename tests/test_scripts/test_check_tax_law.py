@@ -15,16 +15,16 @@ made up, so nothing moves when a real year is published.
 import subprocess
 import sys
 from datetime import date
-from pathlib import Path
 
 import pytest
 
 from app.services.tax_law_alarm import Stage
 from app.utils import dates
 from scripts.check_tax_law import main, report
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import EMPTY_TAX_LAW, made_up_law
 
-_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_tax_law.py"
+_SCRIPT = REPO_ROOT / "scripts" / "check_tax_law.py"
 
 _THROUGH_2026 = made_up_law((2025, {"NC": "0.0425"}), (2026, {"NC": "0.0399"}))
 

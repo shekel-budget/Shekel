@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.services.balance_at._cash_fold import assembled_fold, period_balances
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     add_txn,
     create_settled_cash_transaction,
@@ -18,7 +19,6 @@ from tests._test_helpers import (
     today_is,
 )
 
-from ._helpers import _instant
 
 
 # -- The 52-period drift oracle (plan step X-g4a, ruling R-AT) --------------
@@ -94,7 +94,7 @@ _DRIFT_AS_OF = date(2026, 10, 8)
 _DRIFT_REASSERTION = Decimal("5412.83")
 
 
-_DRIFT_REASSERTION_AT = _instant(2026, 7, 3, 9, 0)
+_DRIFT_REASSERTION_AT = display_instant(2026, 7, 3, 9, 0)
 
 
 _DRIFT_REASSERTION_INDEX = 13

@@ -24,7 +24,6 @@ import os
 import subprocess
 import sys
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
@@ -46,12 +45,12 @@ from scripts.seed_user import (
     _check_seed_password,
 )
 from scripts.seed_user import seed_user as run_seed_user
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     derived_span,
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 SEED_USER_SCRIPT = REPO_ROOT / "scripts" / "seed_user.py"
 
 
@@ -530,7 +529,6 @@ class TestSeedUserSubprocessScrub:
         )
         # Cleanup -- delete the sentinel user the script created.
         from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-        from app.models.user import User  # pylint: disable=import-outside-toplevel
         existing = _db.session.query(User).filter_by(
             email=sentinel_email,
         ).first()

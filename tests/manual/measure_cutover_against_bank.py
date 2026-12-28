@@ -513,7 +513,7 @@ def _compare(account_id: int, bank_path: str, shape: str) -> None:
     _report_opening_day(bank, opening_day, opening_equity, assertion_days)
     _report_absorbed(bank, walk, opening_day)
     scored, unanswerable = _arms(
-        account, context, walk, opening_equity, bank, span_opens_on,
+        account, context, walk, bank, span_opens_on,
     )
     _report(scored, unanswerable, bank, span_opens_on)
 
@@ -642,8 +642,7 @@ def _report_absorbed(bank: _Bank, walk, opening_day: date) -> None:
 
 
 def _arms(
-    account: Account, context, walk, opening_equity: Decimal, bank: _Bank,
-    span_opens_on: date,
+    account: Account, context, walk, bank: _Bank, span_opens_on: date,
 ) -> "tuple[dict[tuple[str, bool], list[Decimal]], list[date]]":
     """Return each arm's signed ``rendered - bank`` per compared day.
 
@@ -672,8 +671,8 @@ def _arms(
     Args:
         account: The account being valued.
         context: The read pass, built at the bank file's last day.
-        walk: Its :class:`~app.services.cash_ledger.CashLedgerWalk`.
-        opening_equity: The cutover's constant.
+        walk: Its :class:`~app.services.cash_ledger.CashLedgerWalk`, whose stored
+            opening is the cutover's constant.
         bank: The parsed export.
         span_opens_on: The first day to score (:func:`_span_opens_on`).
 
@@ -727,7 +726,7 @@ def _arms(
                 _ZERO_MONEY,
             )
             arms[("cutover", on_assertion)].append(
-                opening_equity + settled - closing,
+                walk.opening.opening_equity + settled - closing,
             )
         day += _ONE_DAY
     return arms, unanswerable

@@ -182,7 +182,7 @@ class TestEndDateIntegration:
         db.session.flush()
         state_template_price(template, Decimal("50.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -293,7 +293,7 @@ class TestDueDateGeneration:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -493,8 +493,6 @@ class TestDueDateGeneration:
         generate_for_template returns [] without computing any due_date.
         """
         with app.app_context():
-            from app.models.ref import TransactionType
-            from app.models.transaction_template import TransactionTemplate
 
             expense_type = (
                 db.session.query(TransactionType)
@@ -654,7 +652,6 @@ class TestDueDateGeneration:
         does not give.
         """
         with app.app_context():
-            from app import ref_cache
             # Test with a day-of-month cadence (monthly-style).
             rule_monthly = build_rule(
                 cadence=MONTHLY, starts_on=date(2026, 1, 20),

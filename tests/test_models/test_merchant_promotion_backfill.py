@@ -35,8 +35,6 @@ read over its sightings now, which this fixture has emptied.
 from __future__ import annotations
 
 import contextlib
-import importlib.util
-import pathlib
 from datetime import date
 from decimal import Decimal
 
@@ -45,37 +43,14 @@ from sqlalchemy import text
 
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
+from tests._test_helpers import load_migration_module
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     an_import,
 )
 
 
-_MIGRATIONS = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
-
-
-def _load(filename: str):
-    """Load an Alembic revision as a module, the way alembic itself does.
-
-    ``migrations/versions`` has no ``__init__.py``, so a plain import cannot
-    reach it.
-
-    Args:
-        filename: The revision file's name.
-
-    Returns:
-        The loaded module.
-    """
-    path = _MIGRATIONS / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_REVISION = _load("b7c3d9e41a06_a_merchant_is_a_row.py")
+_REVISION = load_migration_module("b7c3d9e41a06_a_merchant_is_a_row.py")
 
 
 @pytest.fixture

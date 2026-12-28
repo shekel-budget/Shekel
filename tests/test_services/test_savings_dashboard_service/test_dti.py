@@ -109,7 +109,6 @@ class TestDTI:
         self, app, db, seed_user, seed_periods,
     ):
         """C-5.12-13: Salary exists, all loans paid off -> DTI = 0.0%."""
-        from app import ref_cache as rc
         from app.enums import StatusEnum
         from app.services.transfer_service import (
             TransferSpec, create_transfer, settle_transfer,
@@ -136,7 +135,7 @@ class TestDTI:
                     pay_period_id=seed_periods[7].id,
                     scenario_id=seed_user["scenario"].id,
                     amount_ownership=AmountOwnership.own(Decimal("1100.00")),
-                    status_id=rc.status_id(StatusEnum.PROJECTED),
+                    status_id=ref_cache.status_id(StatusEnum.PROJECTED),
                     category_id=seed_user["categories"]["Rent"].id,
                 ),
             )
@@ -442,7 +441,6 @@ class TestDTIRaiseAware:
         import ast  # pylint: disable=import-outside-toplevel
         import inspect  # pylint: disable=import-outside-toplevel
         import pathlib  # pylint: disable=import-outside-toplevel
-        from app.services import savings_dashboard_service as svc  # pylint: disable=import-outside-toplevel
         # ``compute_dashboard_data`` lives in the package's
         # ``_orchestrator`` sub-module after the Phase 2 split; ``svc``
         # re-exports it, but the source-inspection guards must target the

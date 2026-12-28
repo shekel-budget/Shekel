@@ -103,7 +103,7 @@ from pathlib import Path
 
 import pytest
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+from tests._repo_root import REPO_ROOT
 
 _TEST_RUNNER = Path("scripts/test.sh")
 
@@ -157,11 +157,11 @@ def _other_shell_scripts() -> list[Path]:
         (recursively) plus the repository root.
     """
     found = {
-        path.relative_to(_REPO_ROOT)
+        path.relative_to(REPO_ROOT)
         for directory in ("scripts", "deploy")
-        for path in (_REPO_ROOT / directory).rglob("*.sh")
+        for path in (REPO_ROOT / directory).rglob("*.sh")
     }
-    found |= {path.relative_to(_REPO_ROOT) for path in _REPO_ROOT.glob("*.sh")}
+    found |= {path.relative_to(REPO_ROOT) for path in REPO_ROOT.glob("*.sh")}
     return sorted(found - {_TEST_RUNNER})
 
 
@@ -209,7 +209,7 @@ def _upper_case_names(relative_path: Path) -> set[str]:
         dead code describing itself as load-bearing.
     """
     return _names_in_source(
-        (_REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        (REPO_ROOT / relative_path).read_text(encoding="utf-8")
     )
 
 

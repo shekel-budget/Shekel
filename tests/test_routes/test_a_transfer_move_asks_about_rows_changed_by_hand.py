@@ -401,12 +401,11 @@ class TestTheActItself:
         template.newest_to_account_id = holiday.id
         db.session.flush()
 
-        said = transfer_recurrence.resolve_conflicts(
+        transfer_recurrence.resolve_conflicts(
             [row.id for row in rows], "move", BalanceContext.build(template.user_id),
         )
         db.session.commit()
 
-        assert said is None
         assert [row.to_account_id for row in (paid, typed, deleted, untouched)] == [
             savings_id, holiday.id, savings_id, savings_id,
         ]

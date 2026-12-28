@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import pathlib
 
 import pytest
 from sqlalchemy import text
@@ -36,10 +35,9 @@ from app.deleted_row_infrastructure import (
     apply_deleted_row_infrastructure,
 )
 from app.extensions import db as _db
+from tests._repo_root import REPO_ROOT
 
-_MIGRATIONS = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS = REPO_ROOT / "migrations" / "versions"
 
 #: The builder whose calls a revision must declare.
 _BUILDER = "apply_deleted_row_infrastructure"

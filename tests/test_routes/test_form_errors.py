@@ -46,7 +46,6 @@ put marshmallow's whole-form key on the list, so the stale arm knows that one
 key is real although no schema declares it.
 """
 import ast
-from pathlib import Path
 
 import pytest
 from marshmallow import ValidationError
@@ -63,6 +62,7 @@ from app.routes._form_errors import (  # pylint: disable=shekel-private-module-i
 )
 from app.schemas.validation import TemplateCreateSchema
 from app.schemas.validation.transfers import TransferTemplateCreateSchema
+from tests._repo_root import REPO_ROOT
 
 #: The refusals that MUST reach the user, and the submission that raises each.
 #:
@@ -204,7 +204,7 @@ def _declared_schema_fields():
         set[str]: Every ``name = <call>(...)`` attribute in a class body under
         ``app/schemas/``.
     """
-    package = Path(__file__).resolve().parents[2] / "app" / "schemas"
+    package = REPO_ROOT / "app" / "schemas"
     names = set()
     for path in sorted(package.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -287,7 +287,7 @@ def _fields_the_recurrence_schema_refuses():
         (:data:`_DYNAMICALLY_NAMED_FIELDS`).
     """
     path = (
-        Path(__file__).resolve().parents[2]
+        REPO_ROOT
         / "app" / "schemas" / "validation" / "_recurrence.py"
     )
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -367,7 +367,7 @@ def _fields_the_raise_schema_refuses():
         set[str]: The keys.
     """
     path = (
-        Path(__file__).resolve().parents[2]
+        REPO_ROOT
         / "app" / "schemas" / "validation" / "salary.py"
     )
     tree = ast.parse(path.read_text(encoding="utf-8"))

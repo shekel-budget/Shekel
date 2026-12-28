@@ -190,6 +190,7 @@ class TestTheBankAgreementReadsAPaymentsClaimThroughTheMovement:
     def test_a_matched_payment_reads_as_matched_on_the_cards_day(
         self, app, seed_user,
     ):
+        """A ``$120.00`` payment on the card reads matched once its line is accepted."""
         with app.app_context():
             card = _card(seed_user)
             bank_day = _first_day(seed_user)

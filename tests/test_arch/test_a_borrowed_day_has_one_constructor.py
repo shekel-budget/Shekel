@@ -37,9 +37,10 @@ call node can be a construction.
 """
 
 import ast
-from pathlib import Path
 
-_APP = Path(__file__).resolve().parents[2] / "app"
+from tests._repo_root import REPO_ROOT
+
+_APP = REPO_ROOT / "app"
 _THE_ONE_HOME = ("app/services/transfer_service/_side_days.py", "borrowed_day")
 
 

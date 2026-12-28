@@ -21,7 +21,6 @@ Graded from every side, on this test's own clone:
 The migration's two steps are driven through ``_run`` on the session's own
 connection, the idiom ``test_template_row_needs_due_date`` established.
 """
-from decimal import Decimal
 from unittest.mock import patch
 
 import pytest

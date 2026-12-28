@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     create_transfer,
+    LoanSpec,
 )
 
 from ._helpers import a_line, a_savings, make, nothing_written, transfers_of
@@ -62,9 +63,11 @@ def _a_loan(seed_user, seed_periods, *, origination=date(2025, 12, 22)):
     window from :data:`BANK_DAY`, so TRANSFER does not ask about it.
     """
     loan = create_loan_account(
-        seed_user, db.session, name="Car Loan",
-        principal=Decimal("20300.00"), rate=Decimal("0.06000"), term=60,
-        origination_date=origination, payment_day=PAYMENT_DAY,
+        seed_user, db.session,
+        LoanSpec(
+            name="Car Loan", principal=Decimal("20300.00"), rate=Decimal("0.06000"), term=60,
+            origination_date=origination, payment_day=PAYMENT_DAY,
+        ),
     )
     if origination < JANUARY:
         create_settled_transfer(

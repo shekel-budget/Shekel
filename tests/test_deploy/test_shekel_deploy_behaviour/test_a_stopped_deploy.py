@@ -16,8 +16,8 @@ import subprocess
 import pytest
 
 from ._helpers import (
-    _MIGRATION_BEARING, _NEW, _NEW_SHORT, _NO_MIGRATIONS, _OLD, _OLD_SHORT, _as_read, _image_id,
-    _refusal, _said, _stopped_while_it_stalls,
+    Command, Machine, Schema, _HEALTHY, _MIGRATION_BEARING, _NEW, _NEW_SHORT, _NO_MIGRATIONS, _OLD,
+    _OLD_SHORT, _as_read, _image_id, _refusal, _said, _stopped_while_it_stalls,
 )
 from .test_the_emergency_command import _alerts, _titles
 from .test_the_major_move import (
@@ -32,13 +32,13 @@ _EITHER_DEPLOY = pytest.mark.parametrize("files, major", [({}, "18"), (_TO_19, "
 #: The database's container is down, to be made again; nothing else has been started, so the app's
 #: is the previous version's.
 _WITH_NO_DATABASE = {
-    "answers": {"FAKE_UP_STALLS": "database"}, "container_image_id": _image_id(_OLD)}
+    "FAKE_UP_STALLS": "database", "FAKE_CONTAINER_IMAGE_ID": _image_id(_OLD)}
 
 #: The release's migrate container runs its deploy.
-_WHILE_IT_MIGRATES = {"answers": {"FAKE_UP_STALLS": "migrating"}, "migrate_running": "true"}
+_WHILE_IT_MIGRATES = {"FAKE_UP_STALLS": "migrating", "FAKE_MIGRATE_RUNNING": "true"}
 
 #: The release's app has started and has not reported healthy.
-_WHILE_IT_IS_WAITED_FOR = {"answers": {"FAKE_HEALTH_STALLS": "1"}}
+_WHILE_IT_IS_WAITED_FOR = {"FAKE_HEALTH_STALLS": "1"}
 
 #: What the run says of a stop, as its reason.
 _STOPPED = f"this run stopped (exit 143) before {_NEW_SHORT} was seen healthy."
@@ -47,21 +47,20 @@ _STOPPED = f"this run stopped (exit 143) before {_NEW_SHORT} was seen healthy."
 _DURING_THE_RE_PIN = {"FAKE_PAUSES": "compose up -d --pull never app", "FAKE_PAUSES_ON": "2"}
 
 
-def _stopped(stack, stop: dict, files: dict, **kwargs) -> subprocess.CompletedProcess:
-    """A deploy stopped where *stop* stalls it, of a release the machine can run healthy.
+def _stopped(stack, schema: Schema, answers: dict[str, str],
+             **run) -> subprocess.CompletedProcess:
+    """A deploy stopped where *answers* stalls it, of a release the machine can run healthy.
 
     Args:
         stack: The stack.
-        stop: Where, as the run's arguments.
-        files: The major the files pin, as the stub's answers.
-        **kwargs: The run's other arguments.
+        schema: The release's migrations.
+        answers: The stubs' answers: where it stalls, and the major the files pin.
+        **run: The rest, as :func:`_stopped_while_it_stalls` takes it.
 
     Returns:
         The run, ended.
     """
-    answers = {**stop["answers"], **files, **kwargs.pop("answers", {})}
-    return _stopped_while_it_stalls(
-        stack, health="healthy", **{**stop, **kwargs, "answers": answers})
+    return _stopped_while_it_stalls(stack, schema, answers={**_HEALTHY, **answers}, **run)
 
 
 def _ups(stack) -> list[str]:
@@ -77,8 +76,8 @@ def _ups(stack) -> list[str]:
             if call.startswith("compose up") and call.endswith(" app")]
 
 
-def _is_rolled_back(stack, result, alerts, *, major: str, why: str = _STOPPED,
-                    status: int = 143) -> None:
+def _is_rolled_back(stack, result, alerts, *, major: str,
+                    ended: tuple[int, str] = (143, _STOPPED)) -> None:
     """The previous version runs healthy at the pin, on the database's *major*, and the output and
     the one alert say why.
 
@@ -87,9 +86,9 @@ def _is_rolled_back(stack, result, alerts, *, major: str, why: str = _STOPPED,
         result: The run.
         alerts: The log of its alerts.
         major: The major the server is to run.
-        why: The reason given.
-        status: The status the run ends with.
+        ended: The status the run ends with, and the reason given.
     """
+    status, why = ended
     said = _said(result, stack.invocations)
     assert result.returncode == status, said
     assert stack.pin == _OLD, said
@@ -113,12 +112,13 @@ class TestAStoppedReleaseIsRolledBack:
     def test_the_previous_version_runs_again(self, stack, stop, files, major):
         """And the run ends with the stop's own status."""
         settings, alerts = _alerts(stack)
-        result = _stopped(stack, stop, files, settings=settings, **_NO_MIGRATIONS)
+        result = _stopped(stack, _NO_MIGRATIONS, {**stop, **files},
+                          machine=Machine(settings=settings))
         _is_rolled_back(stack, result, alerts, major=major)
 
     def test_a_deploy_still_migrating_is_stopped_before_the_stamp_is_read(self, stack):
         """The stop ends the ``up`` alone: docker goes on with the container it had started."""
-        result = _stopped(stack, _WHILE_IT_MIGRATES, {}, **_NO_MIGRATIONS)
+        result = _stopped(stack, _NO_MIGRATIONS, _WHILE_IT_MIGRATES)
         calls = stack.invocations
         said = _said(result, calls)
         last_read = max(at for at, call in enumerate(calls) if "alembic_version" in call)
@@ -127,10 +127,10 @@ class TestAStoppedReleaseIsRolledBack:
     def test_the_database_is_started_only_where_it_is_down(self, stack):
         """Alone, before its stamp is read, and never when it answers."""
         only = "compose up -d --pull never db"
-        _stopped(stack, _WHILE_IT_IS_WAITED_FOR, {}, **_NO_MIGRATIONS)
+        _stopped(stack, _NO_MIGRATIONS, _WHILE_IT_IS_WAITED_FOR)
         assert only not in stack.invocations, stack.invocations
         stack.log.write_text("", encoding="utf-8")
-        result = _stopped(stack, _WITH_NO_DATABASE, {}, **_NO_MIGRATIONS)
+        result = _stopped(stack, _NO_MIGRATIONS, _WITH_NO_DATABASE)
         calls = stack.invocations
         said = _said(result, calls)
         last_read = max(at for at, call in enumerate(calls) if "alembic_version" in call)
@@ -139,10 +139,12 @@ class TestAStoppedReleaseIsRolledBack:
     def test_a_move_at_the_version_already_at_the_pin(self, stack):
         """The files alone went back a major: the target is the previous version too."""
         settings, alerts = _alerts(stack)
-        result = _stopped_while_it_stalls(
-            stack, rollback=_OLD, health="healthy", settings=settings, answers={
-                "FAKE_PINNED_MAJOR": "18", "FAKE_SERVER_MAJOR": "19", "FAKE_HEALTH_STALLS": "1"},
-            **_NO_MIGRATIONS)
+        result = _stopped_while_it_stalls(stack, _NO_MIGRATIONS,
+                                          command=Command(returning_to=_OLD),
+                                          machine=Machine(settings=settings),
+                                          answers={**_HEALTHY, "FAKE_PINNED_MAJOR": "18",
+                                                   "FAKE_SERVER_MAJOR": "19",
+                                                   "FAKE_HEALTH_STALLS": "1"})
         said = _said(result, stack.invocations)
         assert result.returncode == 143 and stack.pin == _OLD, said
         assert _server(stack) == ["18", "running"] and not _app_stopped(stack), said
@@ -158,7 +160,8 @@ class TestAStoppedReleaseThatCannotGoBackIsRefused:
     def test_its_migrations_had_committed(self, stack, stop, files, major):
         """The failed app is stopped, and to start it again is the first way out."""
         settings, alerts = _alerts(stack)
-        result = _stopped(stack, stop, files, settings=settings, **_MIGRATION_BEARING)
+        result = _stopped(stack, _MIGRATION_BEARING, {**stop, **files},
+                          machine=Machine(settings=settings))
         said = _said(result, stack.invocations)
         assert result.returncode == 143 and stack.pin == _NEW, said
         assert _server(stack) == [major, "running"] and _app_stopped(stack), said
@@ -179,8 +182,9 @@ class TestAStoppedReleaseThatCannotGoBackIsRefused:
     def test_the_database_does_not_start(self, stack):
         """Its stamp cannot be read, so nothing is claimed of it."""
         settings, alerts = _alerts(stack)
-        result = _stopped(stack, _WITH_NO_DATABASE, {}, settings=settings, answers={
-            "FAKE_FAILS": "compose up -d --pull never db"}, **_NO_MIGRATIONS)
+        result = _stopped(stack, _NO_MIGRATIONS,
+                          {**_WITH_NO_DATABASE, "FAKE_FAILS": "compose up -d --pull never db"},
+                          machine=Machine(settings=settings))
         said = _said(result, stack.invocations)
         assert result.returncode == 143 and stack.pin == _NEW, said
         assert "WARN: the database did not start (above)." in result.stdout, said
@@ -216,8 +220,9 @@ class TestTheRunEndsAtThePinsWrite:
         """An error no step of the run expects is met as a stop is."""
         settings, alerts = _alerts(stack)
         _at_the_pins_write(stack, after=ends)
-        result = stack.run(health="healthy", answers=files, settings=settings,
-                           container_image_id=_image_id(_OLD), **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings),
+                           answers={**_HEALTHY, "FAKE_CONTAINER_IMAGE_ID": _image_id(_OLD),
+                                    **files})
         said = _said(result, stack.invocations)
         assert result.returncode == status and stack.pin == _OLD, said
         assert _server(stack) == [major, "running"] and not _app_stopped(stack), said
@@ -229,7 +234,8 @@ class TestTheRunEndsAtThePinsWrite:
         """The database is on 19 and nothing of the release has started: the app is, on 19."""
         settings, alerts = _alerts(stack)
         _at_the_pins_write(stack, before="kill -TERM $$")
-        result = stack.run(health="healthy", answers=_TO_19, settings=settings, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings),
+                           answers={**_HEALTHY, **_TO_19})
         said = _said(result, stack.invocations)
         assert result.returncode == 143 and stack.pin == _OLD, said
         assert _server(stack) == ["19", "running"] and not _app_stopped(stack), said
@@ -238,7 +244,7 @@ class TestTheRunEndsAtThePinsWrite:
     def test_just_before_it_nothing_is_to_be_undone(self, stack):
         """No move, and the app as it was: nothing is stopped or started."""
         _at_the_pins_write(stack, before="kill -TERM $$")
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         said = _said(result, stack.invocations)
         assert result.returncode == 143 and stack.pin == _OLD, said
         assert not [call for call in stack.invocations
@@ -251,27 +257,28 @@ class TestAWayBackIsNotCutOff:
     def test_a_second_signal_during_a_stopped_releases(self, stack):
         """It comes during the re-pin's ``up``."""
         settings, alerts = _alerts(stack)
-        result = _stopped(stack, _WHILE_IT_IS_WAITED_FOR, {}, settings=settings,
-                          answers=_DURING_THE_RE_PIN, at=("stalled", "paused"), **_NO_MIGRATIONS)
+        result = _stopped(stack, _NO_MIGRATIONS, {**_WHILE_IT_IS_WAITED_FOR, **_DURING_THE_RE_PIN},
+                          at=("stalled", "paused"), machine=Machine(settings=settings))
         _is_rolled_back(stack, result, alerts, major="18")
 
     def test_a_second_signal_during_a_moves(self, stack):
         """It comes as the app is started again."""
         settings, alerts = _alerts(stack)
-        result = _stopped_while_it_stalls(
-            stack, health="healthy", settings=settings, at=("stalled", "paused"), answers={
-                **_TO_19, "FAKE_LOAD_STALLS": "1", "FAKE_PAUSES": "restart -t 60 probe-app"},
-            **_NO_MIGRATIONS)
+        result = _stopped_while_it_stalls(stack, _NO_MIGRATIONS, at=("stalled", "paused"),
+                                          machine=Machine(settings=settings),
+                                          answers={**_HEALTHY, **_TO_19, "FAKE_LOAD_STALLS": "1",
+                                                   "FAKE_PAUSES": "restart -t 60 probe-app"})
         _is_as_it_was(stack, result, alerts, status=143)
 
     def test_the_first_signal_while_the_run_meets_a_failure_of_its_own(self, stack):
         """The failure is still the reason, and its status the run's."""
         settings, alerts = _alerts(stack)
-        result = _stopped_while_it_stalls(
-            stack, health="healthy", compose_rc="1", settings=settings, at=("paused",),
-            answers=_DURING_THE_RE_PIN, **_NO_MIGRATIONS)
-        _is_rolled_back(stack, result, alerts, major="18", status=1,
-                        why=f"docker compose up rejected {_NEW_SHORT}.")
+        result = _stopped_while_it_stalls(stack, _NO_MIGRATIONS, at=("paused",),
+                                          machine=Machine(settings=settings),
+                                          answers={**_HEALTHY, "FAKE_COMPOSE_RC": "1",
+                                                   **_DURING_THE_RE_PIN})
+        _is_rolled_back(stack, result, alerts, major="18",
+                        ended=(1, f"docker compose up rejected {_NEW_SHORT}."))
 
 
 def test_a_pin_that_cannot_be_put_back_is_alerted(stack):
@@ -280,7 +287,8 @@ def test_a_pin_that_cannot_be_put_back_is_alerted(stack):
     settings, alerts = _alerts(stack)
     _at_the_pins_write(stack, after=f"chmod 0555 '{stack.shekel_dir}'")
     try:
-        result = stack.run(compose_rc="1", health="healthy", settings=settings, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings),
+                           answers={**_HEALTHY, "FAKE_COMPOSE_RC": "1"})
     finally:
         stack.shekel_dir.chmod(0o755)
     said = _said(result, stack.invocations)

@@ -3,8 +3,6 @@
 import logging
 from unittest.mock import patch
 
-from app.extensions import db
-
 
 class TestHealthEndpoint:
     """Tests for GET /health."""

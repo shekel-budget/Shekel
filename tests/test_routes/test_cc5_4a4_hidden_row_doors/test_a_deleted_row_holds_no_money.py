@@ -31,12 +31,8 @@ from tests.test_services.test_statement_match._builders import a_purchase_in_a_m
 from tests._cards import add_card
 
 from ._helpers import (
-    _archived,
-    _holds_nothing_and_locks_nothing,
-    _is_gone_and_locks_nothing,
-    _occurrence,
-    _popover_form,
-    _settle,
+    _archived, _deleted, _holds_nothing_and_locks_nothing, _is_gone_and_locks_nothing, _occurrence,
+    _popover_form, _settle, _the_groceries, _the_hotel, _the_paid_hotel_deleted_under_a_form,
 )
 
 
@@ -68,12 +64,7 @@ class TestADeletedRowTakesNoPurchase:
         """
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Groceries", amount="300.00",
-                is_envelope=True,
-            )
-            row_id, user_id = row.id, seed_user["user"].id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            row_id = _deleted(auth_client, _the_groceries(seed_user, period))
 
             response = auth_client.post(
                 f"/transactions/{row_id}/entries",
@@ -82,7 +73,7 @@ class TestADeletedRowTakesNoPurchase:
             )
 
             assert response.status_code == 404
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_the_door_itself_refuses_with_its_sentence(
         self, app, db, auth_client, seed_user, seed_periods_today,
@@ -95,10 +86,7 @@ class TestADeletedRowTakesNoPurchase:
         """
         with app.app_context():
             period = seed_periods_today[3]
-            template, row = _occurrence(
-                seed_user, period, name="Groceries", amount="300.00",
-                is_envelope=True,
-            )
+            template, row = _the_groceries(seed_user, period)
             row_id, user_id = row.id, seed_user["user"].id
             _archived(auth_client, template)
 
@@ -122,10 +110,7 @@ class TestADeletedRowTakesNoPurchase:
     ):
         """The control: the same post on the row before its delete lands."""
         with app.app_context():
-            _template, row = _occurrence(
-                seed_user, seed_periods_today[3], name="Groceries",
-                amount="300.00", is_envelope=True,
-            )
+            _template, row = _the_groceries(seed_user, seed_periods_today[3])
             response = auth_client.post(
                 f"/transactions/{row.id}/entries",
                 data={"amount": "12.34", "description": "KROGER",
@@ -156,21 +141,15 @@ class TestADeletedRowIsNotFound:
         """
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
+            row_id, payload = _the_paid_hotel_deleted_under_a_form(
+                auth_client, seed_user, period,
             )
-            _settle(row, period.start_date)
-            row_id, user_id = row.id, seed_user["user"].id
-            payload = _popover_form(auth_client, row_id)
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
-            payload["settled_amount"] = "125.00"
 
             opened = auth_client.get(f"/transactions/{row_id}/full-edit")
             saved = auth_client.patch(f"/transactions/{row_id}", data=payload)
 
             assert (opened.status_code, saved.status_code) == (404, 404)
-            _is_gone_and_locks_nothing(row_id, period, user_id)
+            _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_the_live_rows_correction_still_saves(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -178,11 +157,7 @@ class TestADeletedRowIsNotFound:
         """The control: the same form on the live Paid Hotel records $125.00."""
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
-            _settle(row, period.start_date)
+            _template, row = _the_hotel(seed_user, period, paid=True)
             payload = _popover_form(auth_client, row.id)
             payload["settled_amount"] = "125.00"
 
@@ -204,12 +179,10 @@ class TestADeletedRowIsNotFound:
         """
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
+            row_id = _deleted(auth_client, _occurrence(
                 seed_user, period, name="Phone", amount="80.00",
                 is_envelope=False,
-            )
-            row_id = row.id
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            ))
 
             response = auth_client.post(f"/transactions/{row_id}/mark-credit")
 
@@ -250,10 +223,7 @@ class TestTheSeamRefusesAHiddenRow:
         """
         with app.app_context():
             period = seed_periods_today[3]
-            template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
+            template, row = _the_hotel(seed_user, period)
             row_id, user_id = row.id, seed_user["user"].id
             _archived(auth_client, template)
             hidden = db.session.get(Transaction, row_id)
@@ -277,11 +247,7 @@ class TestTheSeamRefusesAHiddenRow:
         """The control: the same call on the live Paid row records $125.00."""
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
-            _settle(row, period.start_date)
+            _template, row = _the_hotel(seed_user, period, paid=True)
 
             transaction_service.apply_requested_status(
                 row, row.status_id,
@@ -302,10 +268,7 @@ class TestTheDialogPromisesWhatTheDeleteDoes:
         """The $120.00 Hotel, deleted, its item archived and brought back: still no row for it."""
         with app.app_context():
             period = seed_periods_today[3]
-            template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
+            template, row = _the_hotel(seed_user, period)
             if paid:
                 _settle(row, period.start_date)
 
@@ -335,11 +298,7 @@ class TestTheDialogCountsPurchasesOnly:
         """Its one entry is its payment: the dialog names the money, not a purchase."""
         with app.app_context():
             period = seed_periods_today[3]
-            _template, row = _occurrence(
-                seed_user, period, name="Hotel", amount="120.00",
-                is_envelope=False,
-            )
-            _settle(row, period.start_date)
+            _template, row = _the_hotel(seed_user, period, paid=True)
             assert [one.kind for one in events_of(row)] == [Kind.PAYMENT]
 
             question = _delete_question(auth_client, row.id)

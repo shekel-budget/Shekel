@@ -1,9 +1,8 @@
 """The checkout's root directory, for a checker test that reads a source file by its place.
 
 Spelled in a test itself, ``Path(__file__).resolve().parents[N]`` carries the test's own
-depth in ``N``: move the test one directory deeper (``tools/split`` turns a module into a
-package, every part one level down) and the same line computes another directory without
-complaint.  That is why ``tools/split`` refuses to move code that reads ``__file__``.
+depth in ``N``: move the test one directory deeper (a module split into a package puts every
+part one level down) and the same line computes another directory without complaint.
 
 This module is that fact's home for ``tools/pylint/tests/``, as ``tests/_repo_root.py``
 is for ``tests/``.  That one cannot serve here: the checker tests run apart from the

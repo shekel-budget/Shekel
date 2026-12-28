@@ -32,6 +32,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
+from werkzeug.test import TestResponse
 
 from app.extensions import db as _db
 from tests._test_helpers import owner_lock_key
@@ -75,9 +76,12 @@ _WAITING_ON_THE_OWNER = text(
 
 @dataclass
 class RaceAnswer:
-    """What one request came to: its response, and whether it waited on the owner's key."""
+    """What one request came to: its response, and whether it waited on the owner's key.
 
-    response: object = None
+    ``response`` is ``None`` for a side that is no request (a script's reset).
+    """
+
+    response: TestResponse | None = None
     waited: bool = False
 
 

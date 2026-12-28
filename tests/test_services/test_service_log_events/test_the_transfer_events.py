@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
+from app.models.amount_ownership import AmountOwnership
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.log_events import (
     BUSINESS,
@@ -17,10 +18,7 @@ from app.utils.log_events import (
     EVT_TRANSFER_SOFT_DELETED,
     EVT_TRANSFER_UPDATED,
 )
-from tests._test_helpers import make_every_period_rule
-from app.models.amount_ownership import AmountOwnership
-
-from ._helpers import _LogCapture
+from tests._test_helpers import LogCapture, make_every_period_rule
 
 
 def _make_transfer(td, **overrides):
@@ -49,7 +47,7 @@ class TestTransferServiceLogging:
         plan step ``balance:X-bi-6-4d-2``.
         """
         td = _transfer_setup
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.transfer_service",
         ) as cap:
             xfer = _make_transfer(td)
@@ -79,7 +77,7 @@ class TestTransferServiceLogging:
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.update_transfer(
                     xfer.id, td["user"].id,
                     amount_ownership=AmountOwnership.own(Decimal("123.45")),
@@ -101,7 +99,7 @@ class TestTransferServiceLogging:
         td = _transfer_setup
         with app.app_context():
             xfer = _make_transfer(td)
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.hide_transfer(xfer.id, td["user"].id)
 
         record = cap.find(EVT_TRANSFER_SOFT_DELETED)
@@ -119,7 +117,7 @@ class TestTransferServiceLogging:
         with app.app_context():
             xfer = _make_transfer(td)
             xid = xfer.id
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.delete_transfer(xid, td["user"].id)
 
         record = cap.find(EVT_TRANSFER_HARD_DELETED)
@@ -133,7 +131,7 @@ class TestTransferServiceLogging:
         with app.app_context():
             xfer = _make_transfer(td)
             transfer_service.hide_transfer(xfer.id, td["user"].id)
-            with _LogCapture("app.services.transfer_service") as cap:
+            with LogCapture("app.services.transfer_service") as cap:
                 transfer_service.restore_transfer(xfer.id, td["user"].id)
 
         record = cap.find(EVT_TRANSFER_RESTORED)
@@ -169,9 +167,9 @@ class TestTransferRecurrenceLogging:
         db.session.add(template)
         db.session.commit()
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_every_period_rule(db.session, template)
+        make_every_period_rule(db.session, template)
 
-        with app.app_context(), _LogCapture(
+        with app.app_context(), LogCapture(
             "app.services.transfer_recurrence",
         ) as cap:
             created = transfer_recurrence.generate_for_template(

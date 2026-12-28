@@ -39,6 +39,7 @@ from tests._test_helpers import (
     insert_tracking_start_event,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
 )
 
 _DAY = date(2026, 2, 20)
@@ -48,9 +49,11 @@ _LATER = date(2026, 3, 20)
 def _loan(db, seed_user):
     """A committed loan originated well before every statement below."""
     return create_loan_account(
-        seed_user, db.session, name="Withdrawn Statement Loan",
-        principal=Decimal("24000.00"), term=60,
-        origination_date=date(2025, 1, 15), payment_day=15,
+        seed_user, db.session,
+        LoanSpec(
+            name="Withdrawn Statement Loan", principal=Decimal("24000.00"), term=60,
+            origination_date=date(2025, 1, 15), payment_day=15,
+        ),
     )
 
 

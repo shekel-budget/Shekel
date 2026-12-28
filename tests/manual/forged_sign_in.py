@@ -18,8 +18,8 @@ gets past its sign-in rules, and a forged one can be turned away like any other.
 Since every account must have two-factor (step#3452), an account without it is
 sent to ``/mfa/setup`` from every page (``app/login_gate.py``).  Measured
 2026-11-13 (task#3602) on a production copy whose owner had no two-factor, which
-is how dev copies were made before that card: ``verify_grid_cells.py`` exited 0
-reporting no cells and ``verify_liability_screens.py`` exited 0 reporting no
+is how dev copies were made before that card: a script that read the grid's cells
+exited 0 reporting none and ``verify_liability_screens.py`` exited 0 reporting no
 server errors, every page each saved being that redirect, so a before-and-after
 diff on such a copy would read identical while measuring nothing.  So the forge
 opens :data:`PROOF_PAGE` before it hands the client back, and a session the app
@@ -30,8 +30,8 @@ measurements here give for "nothing was measured", so no caller reads it as a
 verdict of its own: 1 is the figures kit's word for a figure that differs.
 
 Every script that forges a session calls :func:`signed_in_client`:
-``verify_grid_cells.py`` and ``verify_liability_screens.py`` here, and the
-figure reader (``tests/figures/owners.py`` and ``pages.py``).
+``verify_liability_screens.py`` here, and the figure reader
+(``tests/figures/owners.py`` and ``pages.py``).
 """
 
 import sys

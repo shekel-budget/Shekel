@@ -53,6 +53,7 @@ class TestTransferLegs:
     def test_each_account_gets_its_own_side(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """One transfer is money out for checking and money in for savings."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -274,6 +275,7 @@ class TestThePlanDoorOverLegs:
     def test_an_income_and_an_expense_leg_reduce_on_their_own_sides(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """One transfer adds its ``$250.00`` on savings' side and takes it off on checking's."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -346,6 +348,7 @@ class TestTheContributionFeedsReadTheParent:
     def test_a_projected_contribution_is_the_parents_amount_unconfirmed(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
+        """A planned ``$250.00`` into a 401k counts on its payday at ``$250.00``, not yet paid."""
         with app.app_context():
             period = seed_periods[2]
             account = make_investment_account(

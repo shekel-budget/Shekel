@@ -434,7 +434,7 @@ class TestNetWorthHorizon:
         with app.app_context():
             # pylint: disable=import-outside-toplevel
             from tests._test_helpers import make_investment_account
-            from app.services import pay_period_service, retirement_projection
+            from app.services import retirement_projection
             periods = seed_periods_today
             make_investment_account(
                 seed_user, db.session, periods[0], Decimal("50000.00"),
@@ -823,7 +823,6 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
         # test convention.
         from app.models.pay_period import PayPeriod  # pylint: disable=import-outside-toplevel
         from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-            PayCalendarError,
             calendar_for,
         )
         with app.app_context():

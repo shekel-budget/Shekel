@@ -19,7 +19,7 @@ import pytest
 
 from app.enums import AmountSourceEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership, from_columns
+from app.models.amount_ownership import from_columns
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.amount_ownership import (

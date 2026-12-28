@@ -24,7 +24,6 @@ loaded members agree with the table.
 
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -61,6 +60,7 @@ from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_transfer,
+    LogCapture,
     transfer_side_record,
     typed,
 )
@@ -92,6 +92,7 @@ def _settled(seed_user, name, amount):
 
 
 def _line(seed_user, amount, description):
+    """One bank line of *amount* on checking, as an import saved it."""
     line = a_bank_line(
         seed_user, an_import(seed_user), amount=amount,
         posted_on=_day(seed_user), description=description,
@@ -149,35 +150,8 @@ def _undo(txn, shown):
 
 
 def _claimed_lines(seed_user):
+    """The bank lines of checking that something recorded explains."""
     return lines_explained_on(seed_user["account"].id)
-
-
-class _Events(logging.Handler):
-    """Collect the withdrawal module's structured events for one block."""
-
-    def __init__(self):
-        super().__init__(logging.INFO)
-        self.records = []
-        self._logger = logging.getLogger("app.services.money_writer._freeing")
-        self._prior_level = self._logger.level
-
-    def emit(self, record):
-        self.records.append(record)
-
-    def __enter__(self):
-        self._logger.addHandler(self)
-        self._logger.setLevel(logging.INFO)
-        return self
-
-    def __exit__(self, *exc):
-        self._logger.removeHandler(self)
-        self._logger.setLevel(self._prior_level)
-
-    def withdrawn(self):
-        return [
-            record for record in self.records
-            if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN
-        ]
 
 
 class TestAZeroFigureTakesThePaymentOutOfItsMatch:
@@ -221,10 +195,10 @@ class TestAZeroFigureTakesThePaymentOutOfItsMatch:
             _match(line, hotel)
 
             payment_ref = payment_of(hotel).ref
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 _record_zero(hotel)
 
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.RE_RECORDED
             assert record.match_count == 1
             assert record.freed_line_count == 1
@@ -286,7 +260,7 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             _match(line, hotel)
             payment_ref = payment_of(hotel).ref
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 _undo(hotel, _what_its_page_names(hotel))
 
             db.session.expire_all()
@@ -295,7 +269,7 @@ class TestAnUndoTakesThePaymentOutOfItsMatch:
             assert not events_of(hotel)
             assert not matches()
             assert line.id not in _claimed_lines(seed_user)
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.UNDONE
             assert record.transaction_ids == [hotel.id]
             assert record.transaction_entry_ids == [payment_ref]
@@ -573,7 +547,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
         with app.app_context():
             xfer, match = self._a_matched_transfer(seed_user)
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 with match_press.Press(match_press.Shown(match.line_ids)) as press:
                     transfer_service.update_transfer(
                         xfer.id, seed_user["user"].id,
@@ -582,7 +556,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
                     )
                 db.session.commit()
 
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.RE_RECORDED
             assert record.transfer_ids == [xfer.id]
             assert record.transaction_ids == [], (
@@ -604,7 +578,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
         with app.app_context():
             xfer, match = self._a_matched_transfer(seed_user)
 
-            with _Events() as events:
+            with LogCapture("app.services.money_writer._freeing") as events:
                 with match_press.Press(match_press.Shown(match.line_ids)) as press:
                     transfer_service.delete_transfer(
                         xfer.id, seed_user["user"].id,
@@ -612,7 +586,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
                     )
                 db.session.commit()
 
-            (record,) = events.withdrawn()
+            (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.LEFT_THE_BOOKS
             assert record.transfer_ids == [xfer.id]
             assert record.transaction_ids == []

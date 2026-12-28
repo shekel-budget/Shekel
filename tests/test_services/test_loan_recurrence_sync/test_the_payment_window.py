@@ -20,6 +20,7 @@ from app.services.loan_recurrence_sync import loan_payment_window
 from app.services.loan_loaders import load_loan_params
 from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
+    LoanSpec,
     bind_rule_to_loan,
     create_account_of_type,
     create_loan_account,
@@ -72,9 +73,11 @@ class TestLoanPaymentWindowResolver:
     def _current_loan(self, seed_user, db_session):
         """A 24-month $12,000 loan originating TODAY -- nothing overdue yet."""
         return create_loan_account(
-            seed_user, db_session, name="Window Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
-            origination_date=date(2026, 7, 1),
+            seed_user, db_session,
+            LoanSpec(
+                name="Window Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 7, 1),
+            ),
         )
 
     def test_a_live_loan_closes_on_its_DERIVED_payoff(
@@ -152,9 +155,11 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Recurring Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2025, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Recurring Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2025, 1, 1),
+                ),
             )
             tpl = make_loan_payment_template(db.session, seed_user, loan)
             db.session.commit()
@@ -338,9 +343,11 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Never Clears",
-                principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Never Clears", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2026, 1, 1),
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),
@@ -387,9 +394,11 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Retired Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 5, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Retired Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 5, 1), payment_day=1,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -456,9 +465,12 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Retired Before It Fires",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 6, 20), payment_day=15,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Retired Before It Fires", principal=Decimal("12000.00"),
+                    rate=Decimal("0.05000"), term=24, origination_date=date(2026, 6, 20),
+                    payment_day=15,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -517,9 +529,12 @@ class TestLoanPaymentWindowResolver:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Retired On The Day",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 6, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Retired On The Day", principal=Decimal("12000.00"),
+                    rate=Decimal("0.05000"), term=24, origination_date=date(2026, 6, 1),
+                    payment_day=1,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -565,9 +580,12 @@ class TestLoanPaymentWindowResolver:
         """
         assert seed_periods[0].start_date == date(2026, 1, 2)
         loan = create_loan_account(
-            seed_user, db.session, name="Paycheck-Cadence Loan",
-            principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-            term=24, origination_date=date(2025, 12, 1), payment_day=1,
+            seed_user, db.session,
+            LoanSpec(
+                name="Paycheck-Cadence Loan", principal=Decimal("12000.00"),
+                rate=Decimal("0.05000"), term=24, origination_date=date(2025, 12, 1),
+                payment_day=1,
+            ),
         )
         insert_trueup_event(
             loan_params_for(db.session, loan.id), Decimal("0.00"), date(2025, 12, 31),
@@ -737,9 +755,11 @@ class TestLoanPaymentWindowResolver:
 
             # The OTHER axis: a SECOND loan is a second subject, so it costs.
             other_loan = create_loan_account(
-                seed_user, db.session, name="Second Window Loan",
-                principal=Decimal("8000.00"), rate=Decimal("0.04000"),
-                term=24, origination_date=date(2026, 7, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Second Window Loan", principal=Decimal("8000.00"),
+                    rate=Decimal("0.04000"), term=24, origination_date=date(2026, 7, 1),
+                ),
             )
             other_tpl = make_loan_payment_template(
                 db.session, seed_user, other_loan,

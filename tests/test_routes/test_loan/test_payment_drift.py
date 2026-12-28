@@ -79,7 +79,6 @@ class TestPaymentDrift:
         the loan page's plan sums this definition's occurrences since plan
         step R16-b-2 and refuses a series nobody stated.
         """
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
         from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
 
         tpl = TransferTemplate(
@@ -95,7 +94,7 @@ class TestPaymentDrift:
         # The definition first, then the cadence onto it (plan step R-F6),
         # then COMMITTED (plan step X-i3) -- every caller of this helper goes
         # on to issue a request, and a request cannot see uncommitted rows.
-        rule = make_cadence_rule(
+        make_cadence_rule(
             tpl, MONTHLY,
             fires_on_day=1,
         )

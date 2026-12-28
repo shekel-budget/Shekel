@@ -93,9 +93,13 @@ def _forged_integrity_error(constraint_name: str) -> IntegrityError:
     forged error exactly as they would a live unique violation.
     """
     class _FakeDiag:  # pylint: disable=too-few-public-methods
+        """The driver's diagnostics, whose constraint name is the one asked for."""
+
         constraint_name = None
 
     class _FakeOrig(Exception):
+        """The driver's own error, carrying those diagnostics."""
+
         diag = _FakeDiag()
 
     _FakeDiag.constraint_name = constraint_name
@@ -122,6 +126,14 @@ def _error_ctx() -> DbErrorContext:
         flash_message="Something went wrong saving the test object.",
         redirect=RedirectTarget("templates.new_template"),
     )
+
+
+def _handled(ctx: DbErrorContext) -> Response:
+    """The answer to a database error, from inside the ``except`` every caller handles it in."""
+    try:
+        raise SQLAlchemyError("forged DB failure")
+    except SQLAlchemyError:
+        return handle_db_error(ctx)
 
 
 def _unique_ctx() -> UniqueViolationContext:
@@ -154,14 +166,10 @@ class TestHandleDbError:
         """
         with app.test_request_context():
             rollbacks = _spy_rollback(monkeypatch)
-            ctx = _error_ctx()
             with caplog.at_level(
                 logging.ERROR, logger="test_commit_helpers.db_error",
             ):
-                try:
-                    raise SQLAlchemyError("forged DB failure")
-                except SQLAlchemyError:
-                    response = handle_db_error(ctx)
+                response = _handled(_error_ctx())
             assert rollbacks == [True]
             assert isinstance(response, Response)
             assert response.status_code == 302

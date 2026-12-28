@@ -29,6 +29,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     last_covered_day,
+    LoanSpec,
     transfer_amount,
 )
 from tests.test_routes._statement_forms import reconcile_form_fields
@@ -370,9 +371,11 @@ class TestThePressFromThePagesOwnBytes:
         *answer* ``None`` presses what the pane drew chosen.
         """
         loan = create_loan_account(
-            seed_user, db.session, name="Car Loan",
-            principal=Decimal("20300.00"), rate=Decimal("0.06000"), term=60,
-            origination_date=date(2025, 12, 22), payment_day=22,
+            seed_user, db.session,
+            LoanSpec(
+                name="Car Loan", principal=Decimal("20300.00"), rate=Decimal("0.06000"), term=60,
+                origination_date=date(2025, 12, 22), payment_day=22,
+            ),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], loan, seed_periods[1],

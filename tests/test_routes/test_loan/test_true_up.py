@@ -82,7 +82,7 @@ class TestLoanBalanceTrueUp:
 
         after_by_id = {e.id: e for e in after_events}
         for snap in before_snapshot:
-            e_id, e_date, e_balance, e_source, e_created = snap
+            e_id = snap[0]
             after = after_by_id[e_id]
             assert (
                 (after.id, after.anchor_date, after.anchor_balance,
@@ -305,7 +305,7 @@ class TestLoanBalanceTrueUp:
 
         events_by_id = {e.id: e for e in all_events}
         for snap in snapshot_before:
-            e_id, e_date, e_balance, e_source, e_created = snap
+            e_id = snap[0]
             after = events_by_id[e_id]
             assert (
                 (after.id, after.anchor_date, after.anchor_balance,

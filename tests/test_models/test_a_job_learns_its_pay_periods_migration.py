@@ -40,6 +40,7 @@ class _StubBind:
     """A bind that answers every statement with *rows* and records it."""
 
     def __init__(self, rows):
+        """Answer every statement with *rows*."""
         self._rows = rows
         self.statements = []
 

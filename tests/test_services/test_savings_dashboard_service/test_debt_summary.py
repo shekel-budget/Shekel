@@ -16,7 +16,15 @@ from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
 
-from tests._test_helpers import start_test_pay_list
+from tests._test_helpers import (
+    add_escrow_line,
+    create_loan_account,
+    insert_trueup_event,
+    loan_params_for,
+    LoanSpec,
+    start_test_pay_list,
+    StatedBalance,
+)
 from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_small_loan
@@ -118,7 +126,7 @@ class TestDebtSummary:
         reflect this single loan's metrics.
         """
         with app.app_context():
-            acct = _create_small_loan(seed_user, db.session)
+            _create_small_loan(seed_user, db.session)
             result = savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(seed_user["user"].id),
             )
@@ -142,26 +150,22 @@ class TestDebtSummary:
                      = 14225 / 225000
                      = 0.06322...
         """
-        from tests._test_helpers import create_loan_account  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Mortgage",
-                principal=Decimal("200000.00"),
-                rate=Decimal("0.06500"),  # DH-#56 origination rate
-                term=360,
-                origination_date=date(2024, 1, 1),
-                payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.06500"),
+                    term=360, origination_date=date(2024, 1, 1), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             create_loan_account(
-                seed_user, db.session, name="Auto",
-                principal=Decimal("25000.00"),
-                rate=Decimal("0.04900"),  # DH-#56 origination rate
-                term=60,
-                origination_date=date(2024, 6, 1),
-                payment_day=15,
-                account_type=AcctTypeEnum.AUTO_LOAN,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Auto", principal=Decimal("25000.00"), rate=Decimal("0.04900"), term=60,
+                    origination_date=date(2024, 6, 1), payment_day=15,
+                    account_type=AcctTypeEnum.AUTO_LOAN,
+                ),
             )
 
             result = savings_dashboard_service.compute_dashboard_data(
@@ -188,7 +192,7 @@ class TestDebtSummary:
         )
 
         with app.app_context():
-            active = _create_small_loan(
+            _create_small_loan(
                 seed_user, db.session, name="Active Loan",
                 principal=Decimal("2000.00"),
             )
@@ -216,7 +220,6 @@ class TestDebtSummary:
             # Payoff is recorded as a balance true-up to $0 (the cash
             # lump sum no longer auto-pays-off under the contractual
             # schedule model).
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(paid_off.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -262,7 +265,6 @@ class TestDebtSummary:
 
             # Payoff is recorded as a balance true-up to $0 (cash lump
             # sums no longer auto-pay-off under the contractual schedule).
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(acct.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -321,8 +323,6 @@ class TestDebtSummary:
         A short-term loan (24 months) and a long-term mortgage (360
         months).  The debt-free date should match the mortgage's payoff.
         """
-        from tests._test_helpers import create_loan_account  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             # Short-term loan
             _create_small_loan(
@@ -335,15 +335,13 @@ class TestDebtSummary:
             # assertion the two unrecorded years since origination are charged
             # (plan step R16-b-2, ruling R-R71) and the loan never clears.
             create_loan_account(
-                seed_user, db.session, name="Long Mortgage",
-                principal=Decimal("200000.00"),
-                rate=Decimal("0.06500"),  # DH-#56 origination rate
-                term=360,
-                origination_date=date(2024, 1, 1),
-                payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Long Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.06500"),
+                    term=360, origination_date=date(2024, 1, 1), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ), tracked=StatedBalance(Decimal("200000.00"), date.today()),
                 anchor_balance=Decimal("0"),
-                tracked_balance=Decimal("200000.00"), tracked_from=date.today(),
             )
 
             result = savings_dashboard_service.compute_dashboard_data(
@@ -367,22 +365,14 @@ class TestDebtSummary:
         A mortgage with $7,200/year escrow ($600/month).  The monthly
         total must include P&I + escrow.
         """
-        from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-            add_escrow_line,
-            create_loan_account,
-            loan_params_for,
-        )
-
         with app.app_context():
             mortgage = create_loan_account(
-                seed_user, db.session, name="Escrow Mortgage",
-                principal=Decimal("200000.00"),
-                rate=Decimal("0.06500"),  # DH-#56 origination rate
-                term=360,
-                origination_date=date(2024, 1, 1),
-                payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
-                anchor_balance=Decimal("0"),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Escrow Mortgage", principal=Decimal("200000.00"),
+                    rate=Decimal("0.06500"), term=360, origination_date=date(2024, 1, 1),
+                    payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+                ), anchor_balance=Decimal("0"),
             )
             params = loan_params_for(db.session, mortgage.id)
 
@@ -455,15 +445,14 @@ class TestPrincipalPaidFraction:
         missed, and the summary is non-``None`` here precisely because the loan
         DOES have a payoff date to caption.
         """
-        from app.enums import AcctTypeEnum  # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_loan_account  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Closing In April",
-                principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-                term=360, origination_date=date(2026, 4, 15), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closing In April", principal=Decimal("200000.00"),
+                    rate=Decimal("0.05000"), term=360, origination_date=date(2026, 4, 15),
+                    payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
 
             summary = savings_dashboard_service.compute_debt_summary(
@@ -510,9 +499,6 @@ class TestPrincipalPaidFraction:
         original principal, leaving current == original:
             (1000.00 - 1000.00) / 1000.00 = 0.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import insert_trueup_event
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             # Assert the current balance equals the original principal.
@@ -547,7 +533,6 @@ class TestPrincipalPaidFraction:
         from app.services.transfer_service import (
             TransferSpec, create_transfer, settle_transfer,
         )
-        from tests._test_helpers import insert_trueup_event
 
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
@@ -606,7 +591,6 @@ class TestPrincipalPaidFraction:
         from app.services.transfer_service import (
             TransferSpec, create_transfer, settle_transfer,
         )
-        from tests._test_helpers import insert_trueup_event
 
         with app.app_context():
             paid_off = _create_small_loan(
@@ -687,27 +671,29 @@ class TestDebtSummaryMembershipRules:
 
     def _three_loans(self, seed_user, db_session, periods):
         """Build the owing / retired / unborrowed triple.  Returns all three."""
-        # pylint: disable=import-outside-toplevel
-        from app.enums import AcctTypeEnum
-        from tests._test_helpers import create_loan_account, insert_trueup_event
-
         owing = create_loan_account(
-            seed_user, db_session, name="Owing Auto",
-            principal=self.AUTO, rate=Decimal("0.05000"),
-            term=24, origination_date=date(2026, 1, 1), payment_day=1,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            seed_user, db_session,
+            LoanSpec(
+                name="Owing Auto", principal=self.AUTO, rate=Decimal("0.05000"), term=24,
+                origination_date=date(2026, 1, 1), payment_day=1,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ),
         )
         retired = create_loan_account(
-            seed_user, db_session, name="Retired Auto",
-            principal=self.AUTO, rate=Decimal("0.05000"),
-            term=24, origination_date=date(2026, 1, 1), payment_day=1,
-            account_type=AcctTypeEnum.AUTO_LOAN,
+            seed_user, db_session,
+            LoanSpec(
+                name="Retired Auto", principal=self.AUTO, rate=Decimal("0.05000"), term=24,
+                origination_date=date(2026, 1, 1), payment_day=1,
+                account_type=AcctTypeEnum.AUTO_LOAN,
+            ),
         )
         unborrowed = create_loan_account(
-            seed_user, db_session, name="Closing In April",
-            principal=self.MORTGAGE, rate=Decimal("0.05000"),
-            term=360, origination_date=date(2026, 4, 15), payment_day=1,
-            account_type=AcctTypeEnum.MORTGAGE,
+            seed_user, db_session,
+            LoanSpec(
+                name="Closing In April", principal=self.MORTGAGE, rate=Decimal("0.05000"),
+                term=360, origination_date=date(2026, 4, 15), payment_day=1,
+                account_type=AcctTypeEnum.MORTGAGE,
+            ),
         )
         insert_trueup_event(owing.loan_params, self.OWING_BALANCE)
         insert_trueup_event(retired.loan_params, Decimal("0.00"))

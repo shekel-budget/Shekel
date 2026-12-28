@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
+from tests._settle_days import display_instant
 from tests._test_helpers import (
     account_never_asserted,
     create_settled_cash_transaction,
@@ -13,13 +14,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
-    _instant,
-    _opened_at,
-    _assert_balance,
-    _money_steps,
-    _corrections,
-    _running_balance,
-    _fold_at,
+    _opened_at, _assert_balance, _money_steps, _corrections, _running_balance, _fold_at,
     _replay_terminal_balance,
 )
 
@@ -38,7 +33,7 @@ class TestTheWalkReadsNoClock:
         """
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("42.00"),
             settled_on=date(2026, 2, 1),
@@ -139,13 +134,13 @@ class TestTheStepsReconstructTheReplay:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("100.00"),
             settled_on=date(2026, 2, 1), name="pre",
         )
         _assert_balance(
-            account, Decimal("2000.00"), _instant(2026, 3, 1),
+            account, Decimal("2000.00"), display_instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
             seed_user, period, Decimal("250.00"),
@@ -172,7 +167,7 @@ class TestTheStepsReconstructTheReplay:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        same = _instant(2026, 3, 1, 9, 0, 0)
+        same = display_instant(2026, 3, 1, 9, 0, 0)
         _assert_balance(account, Decimal("700.00"), same)
         _assert_balance(account, Decimal("800.00"), same)
         db.session.commit()
@@ -202,13 +197,13 @@ class TestTheStepsReconstructTheReplay:
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         period = seed_periods[0]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, period, Decimal("30.00"),
             settled_on=date(2026, 3, 1), name="morning",
         )
         _assert_balance(
-            account, Decimal("5000.00"), _instant(2026, 3, 1, 17, 0, 0),
+            account, Decimal("5000.00"), display_instant(2026, 3, 1, 17, 0, 0),
         )
         db.session.commit()
 

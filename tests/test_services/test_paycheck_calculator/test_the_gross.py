@@ -427,6 +427,7 @@ class TestEarningLines:
 
     @staticmethod
     def _one(period_date=date(2026, 1, 16)):
+        """One paycheck, on *period_date*."""
         return _period(start_date=period_date, period_id=1)
 
     def test_a_taxable_earning_joins_gross_fica_and_withholding(self, simple_tax_configs):

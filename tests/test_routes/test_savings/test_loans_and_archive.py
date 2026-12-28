@@ -15,7 +15,9 @@ from app.models.salary_profile import SalaryProfile
 from app.services import account_service, balance_at
 from app.services.balance_at import BalanceContext
 
-from tests._test_helpers import create_account_of_type, create_loan_account, start_test_pay_list
+from tests._test_helpers import (
+    create_account_of_type, create_loan_account, LoanSpec, start_test_pay_list,
+)
 
 from ._helpers import _create_small_loan
 
@@ -604,13 +606,8 @@ class TestDebtSummaryDisplay:
         schedule to pay it off, is invisible to it.  The page says both: when the loans
         are paid off, and what that does not speak for.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import (
-            create_account_of_type, create_loan_account,
-        )
-
         with app.app_context():
-            create_loan_account(seed_user, db.session, name="Auto Loan")
+            create_loan_account(seed_user, db.session, LoanSpec(name="Auto Loan"))
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Rewards Card",
                 anchor_balance=Decimal("-500.00"),
@@ -655,9 +652,11 @@ class TestDebtSummaryDisplay:
 
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Only Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Only Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("0.00"),
@@ -712,9 +711,11 @@ class TestDebtSummaryDisplay:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Auto Loan",
-                principal=Decimal("1000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Auto Loan", principal=Decimal("1000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             db.session.commit()
 

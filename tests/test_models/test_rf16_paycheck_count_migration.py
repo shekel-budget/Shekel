@@ -36,10 +36,7 @@ established pattern for driving a migration's own callables from a test.
 # run against a schema that is not head.
 from __future__ import annotations
 
-import importlib.util
 import logging
-import pathlib
-from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -51,28 +48,15 @@ from sqlalchemy import text
 
 from app.extensions import db as _db
 from app.models.pay_schedule import PaySchedule
-from app.services import pay_era_write, pay_schedule_service
+from app.models.salary_profile import SalaryProfile
+from app.services import pay_era_write
 from tests._test_helpers import (
     restore_pay_period_derived_columns,
     start_test_pay_list,
-)
-from app.models.salary_profile import SalaryProfile
-
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
+    load_migration_module,
 )
 
-
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a module (no ``__init__.py`` there)."""
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M_RF16 = _load_migration(
+_M_RF16 = load_migration_module(
     "f2b7c40d918e_drop_salary_profiles_pay_periods_per_year.py"
 )
 
@@ -83,7 +67,7 @@ _M_RF16 = _load_migration(
 #: downgrade backfill exists to handle.  Loaded here so
 #: :func:`without_the_schedule_key` can put the schema where R-F16's downgrade
 #: ACTUALLY runs, rather than where a shortcut would run it.
-_M_C4B2 = _load_migration(
+_M_C4B2 = load_migration_module(
     "f1c8b3d5e920_an_owner_with_paydays_has_a_cadence.py"
 )
 

@@ -18,7 +18,6 @@ from tests._events import Plan, event, purchases_of, share_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._test_helpers import (
     cadence_payload,
-    make_cadence_rule,
     open_books_before_the_first_assertion,
     resolved_amount,
     state_template_price,

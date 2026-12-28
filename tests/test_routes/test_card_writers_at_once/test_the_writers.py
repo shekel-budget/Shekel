@@ -302,9 +302,13 @@ class TestMarkCreditRouteIntegrityErrorCatch:
         # Build an IntegrityError that names a different constraint;
         # the route must NOT treat it as idempotent success.
         class _FakeDiag:  # pylint: disable=too-few-public-methods
+            """The driver's diagnostics, naming a constraint this route knows nothing of."""
+
             constraint_name = "ck_some_unrelated_constraint"
 
         class _FakeOrig(Exception):
+            """The driver's own error, carrying those diagnostics."""
+
             diag = _FakeDiag()
 
         forged = IntegrityError(

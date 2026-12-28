@@ -20,7 +20,8 @@ import sys
 import yaml
 
 from tests.test_forge._docker import BROKEN, Docker
-from tests.test_forge.installed_tree import COMPOSE, GITEA, ROOT, STATE, held, lay_out
+from tests._repo_root import REPO_ROOT
+from tests.test_forge.installed_tree import COMPOSE, GITEA, STATE, held, lay_out
 
 #: Gitea's secrets.
 SECRETS = ("secret_key", "internal_token", "jwt_secret")
@@ -73,10 +74,10 @@ class Forge:
         bin_dir = root / "bin"
         bin_dir.mkdir()
         self.environment = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
-        self.stand_in("docker", _DOCKER.format(docker=str(ROOT / "tests/test_forge/_docker.py"),
-                                               world=str(self.world)))
+        docker = REPO_ROOT / "tests/test_forge/_docker.py"
+        self.stand_in("docker", _DOCKER.format(docker=str(docker), world=str(self.world)))
         self.stand_in("pacman", _PACMAN.format(record=str(self.record)))
-        self.stand_in("homelab-apply-hold", _HOLD.format(host=str(ROOT / "forge/host"),
+        self.stand_in("homelab-apply-hold", _HOLD.format(host=str(REPO_ROOT / "forge/host"),
                                                          lock=str(self.door)))
         services = yaml.safe_load((self.set / COMPOSE[0]).read_text())["services"]
         self.volume.write_text("the dump", encoding="utf-8")
@@ -223,4 +224,4 @@ class Forge:
         return self.calls.read_text(encoding="utf-8").splitlines()
 
 
-__all__ = ["BROKEN", "COMPOSE", "GITEA", "ROOT", "SECRETS", "STATE", "Forge", "held"]
+__all__ = ["BROKEN", "COMPOSE", "GITEA", "SECRETS", "STATE", "Forge", "held"]

@@ -1,8 +1,9 @@
 """Dump every ANCHOR-derived figure the balance seam's harness cannot see.
 
 ``verify_balance_baseline.py`` (deleted at task#6487) walked
-:mod:`app.services.balance_at` exhaustively, and that was its limit: a figure read from a balance ASSERTION without going
-through the seam is structurally invisible to it.  Finding **N-181** is what that
+:mod:`app.services.balance_at` exhaustively, and that was its limit: a figure read
+from a balance ASSERTION without going through the seam is structurally invisible
+to it.  Finding **N-181** is what that
 costs -- a backfill moved a payment-timeliness metric onto a day nothing had
 observed, the seam harness reported byte-identical, and the step called itself
 "no figure moves".  Every anchor-touching step since has had to hand-write a
@@ -53,7 +54,8 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
-from decimal import Decimal
+
+from _dump_kit import guard, plain
 
 # Python puts the SCRIPT's own directory on ``sys.path``, not the working
 # directory, so ``app`` is not importable when this is run as
@@ -79,58 +81,9 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 
 
-def _plain(value):
-    """Return *value* rendered as a stable, JSON-safe, diff-friendly scalar.
-
-    ``Decimal`` becomes its exact string (never a float -- a float round-trip
-    is precisely the money defect this project's standards forbid), dates
-    become ISO strings, and anything else recurses through containers.  Objects
-    the probe does not model are reduced to ``repr``, which still DIFFS: a
-    changed field inside one shows up as a changed line.
-
-    Args:
-        value: Any producer output.
-
-    Returns:
-        A JSON-serialisable structure.
-    """
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, dict):
-        return {str(k): _plain(v) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        return value
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-    if hasattr(value, "__dict__"):
-        return {
-            str(k): _plain(v)
-            for k, v in sorted(vars(value).items())
-            if not k.startswith("_")
-        }
-    return repr(value)
-
-
-def _guarded(label, producer):
-    """Run *producer*, returning its output or its failure -- never raising.
-
-    Args:
-        label: The surface's name, for the failure record.
-        producer: A zero-argument callable.
-
-    Returns:
-        The ``_plain``-rendered output, or ``{"__error__": "..."}``.
-    """
-    try:
-        return _plain(producer())
-    except Exception as exc:  # pylint: disable=broad-except
-        # Deliberate: this is a measurement harness, not application code, and
-        # its job is to keep covering the remaining surfaces after one fails.
-        # A narrow except here would let an unmodelled producer error abort the
-        # run and turn an empty diff into a false all-clear.
-        return {"__error__": f"{label}: {type(exc).__name__}: {exc}"}
+def _surface(label, producer):
+    """Return what *producer* answers for the surface *label*, or its refusal, as plain data."""
+    return plain(guard(label, producer))
 
 
 def _account_surfaces(account, balance_ctx):
@@ -149,26 +102,26 @@ def _account_surfaces(account, balance_ctx):
     return {
         # The header's two halves come off ONE object since ruling R-EP; both
         # are captured so a split would show as two changed lines, not one.
-        "grid_header_starting_balance": _plain(anchor.balance),
-        "grid_header_as_of": _plain(anchor.observed_on),
-        "grid_view": _guarded(
+        "grid_header_starting_balance": plain(anchor.balance),
+        "grid_header_as_of": plain(anchor.observed_on),
+        "grid_view": _surface(
             "grid_view",
             lambda: balance_at.grid_balance_view(account, balance_ctx),
         ),
-        "reconcile_outstanding": _guarded(
+        "reconcile_outstanding": _surface(
             "reconcile_outstanding",
             # Asked against the assertion the PANEL is reconciled against
             # (``governing_anchor``, the same resolver the route uses), whose
             # own day is the partition the panel draws: rows and purchases on
             # or before it whose posting day has never been recorded.
             #
-            # **This surface recorded ``__error__`` on both sides of every A/B
+            # **This surface recorded an error on both sides of every A/B
             # run between plan steps X-f3a-1 and pay-calendar C4-a-2**, because
             # the call still passed a bare ``observed_on`` where the producer
             # had begun taking the whole ``AnchorPoint``.  Two equal errors
             # DIFF CLEAN, so the panel read as "unchanged" while being measured
-            # not at all -- the harness failure this file's own ``_guarded``
-            # docstring exists to bound, landing on the one surface here that
+            # not at all -- the harness failure ``_dump_kit.guard``'s
+            # docstring warns of, landing on the one surface here that
             # offers money to be moved.  Read the printed error count, never
             # the empty diff alone.
             lambda: reconcile_service.outstanding_set(
@@ -179,7 +132,7 @@ def _account_surfaces(account, balance_ctx):
                 balance_ctx,
             ),
         ),
-        "home_equity": _guarded(
+        "home_equity": _surface(
             "home_equity",
             lambda: home_equity_service.resolve_home_equity(
                 account, balance_ctx,
@@ -201,7 +154,7 @@ def _user_surfaces(user_id):
         # Both take the RESOLVED SECTION since pay-calendar plan step C2-f2e,
         # which is what the route hands them; resolving it here is the route's
         # own two lines rather than a stand-in for them.
-        "dashboard_balance_section": _guarded(
+        "dashboard_balance_section": _surface(
             "dashboard_balance_section",
             lambda: dashboard_service.compute_balance_section(
                 dashboard_service.resolve_section(
@@ -209,7 +162,7 @@ def _user_surfaces(user_id):
                 ),
             ),
         ),
-        "dashboard_pulse": _guarded(
+        "dashboard_pulse": _surface(
             "dashboard_pulse",
             lambda: dashboard_service.compute_pulse_section(
                 dashboard_service.resolve_section(
@@ -217,13 +170,13 @@ def _user_surfaces(user_id):
                 ),
             ),
         ),
-        "savings_dashboard": _guarded(
+        "savings_dashboard": _surface(
             "savings_dashboard",
             lambda: savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(user_id),
             ),
         ),
-        "retirement_gap": _guarded(
+        "retirement_gap": _surface(
             "retirement_gap",
             lambda: _stored_picture(user_id),
         ),
@@ -289,7 +242,7 @@ def main(out_path):
         account_count = sum(
             len(u["accounts"]) for u in snapshot.values()
         )
-        errors = json.dumps(snapshot).count('"__error__"')
+        errors = json.dumps(snapshot).count('"RAISED"')
         print(
             f"wrote {out_path}: {len(users)} users, {account_count} accounts, "
             f"{errors} producer errors recorded"

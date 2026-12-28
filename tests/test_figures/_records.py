@@ -21,6 +21,7 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     create_settled_transfer,
     generate_row_of,
+    LoanSpec,
     make_expense_template,
 )
 from tests.test_services.test_statement_import._placement_builder import _seed_import
@@ -85,8 +86,11 @@ def _pay_a_loan(db, seed_user, periods, world) -> _PaidLoan:
     """
     opened = periods[0].start_date.replace(day=1)
     loan = create_loan_account(
-        seed_user, db.session, name="Car loan", principal=Decimal("12000.00"),
-        rate=Decimal("0.06000"), term=36, origination_date=opened, payment_day=1,
+        seed_user, db.session,
+        LoanSpec(
+            name="Car loan", principal=Decimal("12000.00"), rate=Decimal("0.06000"), term=36,
+            origination_date=opened, payment_day=1,
+        ),
     )
     add_escrow_line(db.session, loan.id, "Insurance", Decimal("480.00"))
     day = add_months(opened, 1)

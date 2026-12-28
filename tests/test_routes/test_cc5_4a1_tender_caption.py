@@ -47,6 +47,7 @@ def _savings(seed_user):
 
 
 def _popover(auth_client, txn_id):
+    """The bill's popup, as the page reads it."""
     response = auth_client.get(f"/transactions/{txn_id}/full-edit")
     assert response.status_code == 200
     return response.get_data(as_text=True)

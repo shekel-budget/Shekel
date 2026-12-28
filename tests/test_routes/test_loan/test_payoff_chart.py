@@ -18,7 +18,15 @@ from app.services.balance_at import BalanceContext
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import months_between
 from app.services import balance_at
-from tests._test_helpers import first_zero_balance_due
+from tests._test_helpers import (
+    create_loan_account,
+    create_settled_transfer,
+    first_zero_balance_due,
+    freeze_today,
+    insert_trueup_event,
+    loan_params_for,
+    LoanSpec,
+)
 
 from ._helpers import (
     _behind_by_unplanned_installments,
@@ -841,21 +849,14 @@ class TestTheLoanChartKeepsTheMonthsOfACorrectedLoan:
         self, app, db, seed_user, seed_periods, monkeypatch,
     ):
         """The band's first four points are Jan 22, Feb 22, Mar 22 and Apr 22 2026."""
-        # Pylint: ``import-outside-toplevel`` -- the helpers this one test needs.
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import (
-            create_loan_account,
-            create_settled_transfer,
-            freeze_today,
-            insert_trueup_event,
-            loan_params_for,
-        )
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Kept in the app",
-                principal=Decimal("20000.00"), rate=Decimal("0.06000"), term=24,
-                origination_date=date(2025, 12, 22), payment_day=22,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Kept in the app", principal=Decimal("20000.00"), rate=Decimal("0.06000"),
+                    term=24, origination_date=date(2025, 12, 22), payment_day=22,
+                ),
             )
             db.session.commit()
             for period_index, paid_on in (

@@ -38,7 +38,9 @@ that states the rule.  Import and attribute nodes cannot be prose.
 import ast
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parents[2] / "app"
+from tests._repo_root import REPO_ROOT
+
+APP_DIR = REPO_ROOT / "app"
 
 _THE_DECORATOR = "login_required"
 

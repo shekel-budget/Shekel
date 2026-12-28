@@ -40,6 +40,7 @@ from tests._test_helpers import (
     freeze_today,
     insert_trueup_event,
     loan_params_for,
+    LoanSpec,
     make_loan_payment_template,
 )
 
@@ -53,9 +54,11 @@ def _loan(
 ):
     """The module's loan, escrowing *escrow* a year from its origination, or nothing."""
     loan = create_loan_account(
-        seed_user, db.session, name="Schedule Loan",
-        principal=_PRINCIPAL, rate=Decimal("0.06"), term=360,
-        origination_date=origination, payment_day=payment_day,
+        seed_user, db.session,
+        LoanSpec(
+            name="Schedule Loan", principal=_PRINCIPAL, rate=Decimal("0.06"), term=360,
+            origination_date=origination, payment_day=payment_day,
+        ),
     )
     if escrow is not None:
         add_escrow_line(
@@ -410,9 +413,12 @@ class TestTheLastInstallmentHoldsNoExtra:
             as_of = date(2026, 3, 20)
             freeze_today(monkeypatch, as_of)
             loan = create_loan_account(
-                seed_user, db.session, name="Closes Above Its Level",
-                principal=Decimal("30000.00"), rate=Decimal("0.07250"),
-                term=60, origination_date=date(2026, 3, 1), payment_day=1,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closes Above Its Level", principal=Decimal("30000.00"),
+                    rate=Decimal("0.07250"), term=60, origination_date=date(2026, 3, 1),
+                    payment_day=1,
+                ),
             )
             if derives:
                 make_loan_payment_template(db.session, seed_user, loan)
@@ -443,9 +449,11 @@ class TestTheLastInstallmentHoldsNoExtra:
                 ("Paid Ahead", "1108.34", "907.94"),
             ):
                 loan = create_loan_account(
-                    seed_user, db.session, name=name,
-                    principal=Decimal("3000.00"), rate=Decimal("0.05000"),
-                    term=3, origination_date=date(2026, 1, 15), payment_day=15,
+                    seed_user, db.session,
+                    LoanSpec(
+                        name=name, principal=Decimal("3000.00"), rate=Decimal("0.05000"), term=3,
+                        origination_date=date(2026, 1, 15), payment_day=15,
+                    ),
                 )
                 for period, due, cash in (
                     (seed_periods[3], date(2026, 2, 15), "1008.34"),

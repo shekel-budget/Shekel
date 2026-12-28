@@ -51,20 +51,18 @@ substring search.
 from __future__ import annotations
 
 import ast
-import pathlib
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import bare_expense_template, load_migration_module
 
 _MIGRATION_FILENAME = "c8f2b6a41d93_add_recurrence_anchor_subtypes.py"
 _MIGRATION = load_migration_module(_MIGRATION_FILENAME)
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
+_MIGRATIONS_DIR = REPO_ROOT / "migrations" / "versions"
 _MIGRATION_SOURCE = (_MIGRATIONS_DIR / _MIGRATION_FILENAME).read_text()
 
 #: The one column the migration adds, nullable and unwritten until step R8.

@@ -23,6 +23,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_cash_transaction,
     create_settled_transfer,
+    LoanSpec,
 )
 
 
@@ -61,8 +62,8 @@ class TestEachKindOfRecordMakesALine:
         """A configured loan's opening comes from its terms."""
         with app.app_context():
             loan = create_loan_account(
-                seed_user, _db.session, name="Loan",
-                principal=Decimal("20000.00"), rate=Decimal("0.05000"),
+                seed_user, _db.session,
+                LoanSpec(name="Loan", principal=Decimal("20000.00"), rate=Decimal("0.05000")),
             )
             assert accounts_hold_lines([loan], route_pass(seed_user["user"].id)) is True
 

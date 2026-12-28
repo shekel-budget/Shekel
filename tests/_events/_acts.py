@@ -38,7 +38,8 @@ from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
-from tests._test_helpers import (
+from tests._match_submission import a_submission
+from tests._settle_days import (
     an_entered_day,
     figure_source_columns,
     press_paid_on_transfer,
@@ -46,15 +47,7 @@ from tests._test_helpers import (
     settle_day_columns,
     typed,
 )
-
-# Pylint: ``shekel-private-module-import`` -- the one spelling of what the match page posts
-# back for the rows it offers (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_submission,
-    an_import,
-)
+from tests._statement_rows import a_bank_line, an_import
 
 from ._read import event, events_of, match_on
 from ._values import Event, Kind, Match

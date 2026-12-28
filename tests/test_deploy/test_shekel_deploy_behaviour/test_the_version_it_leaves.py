@@ -12,11 +12,14 @@ says when the version it would return to was not running.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import pytest
 
 from ._helpers import (
-    _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS, _OLD, _OLD_SHORT, _UNSIGNED, _as_read, _image_id,
-    _leave_unsigned, _refusal, _said, _verifies,
+    Command, Machine, Schema, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS,
+    _OLD, _OLD_SHORT, _UNHEALTHY, _UNSIGNED, _as_read, _image_id, _leave_unsigned, _refusal, _said,
+    _verifies,
 )
 from .test_the_emergency_command import _alerts, _titles
 
@@ -25,14 +28,14 @@ _ELSEWHERE = _image_id("registry.example/elsewhere@sha256:" + "e" * 64)
 
 #: How a run may find the app when it does not run the version the pin names healthy.
 _NOT_RUNNING = {
-    "stopped": {"found_health": "unhealthy"},
-    "created-and-never-started": {"found_health": "none"},
-    "starting": {"found_health": "starting"},
-    "no-container": {"found_image_id": "", "found_health": "missing"},
-    "another-version": {"found_image_id": _ELSEWHERE},
+    "stopped": {"FAKE_FOUND_HEALTH": "unhealthy"},
+    "created-and-never-started": {"FAKE_FOUND_HEALTH": "none"},
+    "starting": {"FAKE_FOUND_HEALTH": "starting"},
+    "no-container": {"FAKE_FOUND_IMAGE_ID": "", "FAKE_FOUND_HEALTH": "missing"},
+    "another-version": {"FAKE_FOUND_IMAGE_ID": _ELSEWHERE},
 }
 
-#: Each of them as a test's ``found``.
+#: Each of them, the stub's answers, as a test's ``found``.
 _EACH_NOT_RUNNING = pytest.mark.parametrize(
     "found", list(_NOT_RUNNING.values()), ids=list(_NOT_RUNNING))
 
@@ -59,12 +62,12 @@ class TestAHealthyVersionTheRecordLacksIsAdded:
     """A release that came up after its own deploy had given up on it, started again by hand, or
     one the emergency command left: running healthy, and in no record."""
 
-    @pytest.mark.parametrize("failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+    @pytest.mark.parametrize("failure", [_UNHEALTHY, _COMPOSE_FAILS],
                              ids=["health-check", "compose"])
     def test_the_next_failure_is_rolled_back_to_it(self, stack, failure):
         """Checked after the target and added before the dump, so the release that then fails is
         rolled back to it by itself, and no command is printed to type."""
-        result = stack.run(recorded=[], **failure, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(recorded=[]), answers=failure)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert _checked(stack) == [_NEW, _OLD], _said(result, calls)
@@ -75,7 +78,8 @@ class TestAHealthyVersionTheRecordLacksIsAdded:
 
     def test_a_dry_run_checks_it_and_adds_nothing(self, stack):
         """It says it would be added, and that a failure would be met as any other."""
-        result = stack.run(recorded=[], dry_run=True, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(dry_run=True),
+                           machine=Machine(recorded=[]))
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _checked(stack) == [_NEW, _OLD], _said(result, calls)
@@ -88,7 +92,8 @@ class TestAHealthyVersionTheRecordLacksIsAdded:
         """``--rollback`` checks the version it leaves, never the one it returns to, which the
         record holds already."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
-        result = stack.run(rollback=_OLD, recorded=[_OLD], health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                           machine=Machine(recorded=[_OLD]), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _checked(stack) == [_NEW], _said(result, calls)
@@ -102,8 +107,8 @@ class TestAHealthyVersionTheRecordLacksIsAdded:
         stack.record_file.write_text(f"{_OLD}\n", encoding="utf-8")
         stack.record_file.parent.chmod(0o500)
         try:
-            result = stack.run(rollback=_OLD, recorded=[_OLD], health="unhealthy",
-                               **_NO_MIGRATIONS)
+            result = stack.run(_NO_MIGRATIONS, command=Command(returning_to=_OLD),
+                               machine=Machine(recorded=[_OLD]), answers=_UNHEALTHY)
         finally:
             stack.record_file.parent.chmod(0o700)
         calls = stack.invocations
@@ -116,8 +121,8 @@ class TestAHealthyVersionTheRecordLacksIsAdded:
 
     def test_the_emergency_command_checks_and_adds_nothing(self, stack):
         """It asks no record, so it settles nothing in it."""
-        result = stack.run(script=stack.unchecked, recorded=[], health="healthy",
-                           **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=stack.unchecked),
+                           machine=Machine(recorded=[]), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert _checked(stack) == [], _said(result, calls)
@@ -132,7 +137,7 @@ class TestAVersionThatDoesNotBelongInTheRecordStaysOut:
         """cosign's words are printed, the pre-flight says a failure would not be rolled back,
         and the deploy itself is not refused for it."""
         _leave_unsigned(stack)
-        result = stack.run(recorded=[], health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(recorded=[]), answers=_HEALTHY)
         calls = stack.invocations
         said = _as_read(result.stdout)
         assert result.returncode == 0, _said(result, calls)
@@ -144,7 +149,8 @@ class TestAVersionThatDoesNotBelongInTheRecordStaysOut:
     def test_one_not_seen_running_healthy_is_not_checked_or_added(self, stack, found):
         """A version left at the pin by a run that failed passes the check as it did then, and
         did not run: a failure after it is still refused, never re-pinned to it."""
-        result = stack.run(recorded=[], health="unhealthy", **found, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(recorded=[]),
+                           answers={**_UNHEALTHY, **found})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert _checked(stack) == [_NEW], _said(result, calls)
@@ -153,16 +159,46 @@ class TestAVersionThatDoesNotBelongInTheRecordStaysOut:
         assert stack.pin == _NEW, _said(result, calls)
 
 
+class _End(NamedTuple):
+    """A failed deploy, and what makes it end where it does.
+
+    Attributes:
+        schema: The release's migrations.
+        answers: The stub's answers beyond an app that is not healthy.
+        recorded: The record of checked versions, as :class:`Machine` takes it.
+        entry: The stack's attribute naming the command it is deployed by.
+    """
+
+    schema: Schema = _NO_MIGRATIONS
+    answers: dict[str, str] | None = None
+    recorded: list[str] | None = None
+    entry: str = "script"
+
+    def run(self, stack, settings: dict[str, str], found: dict[str, str]):
+        """Deploy the release.
+
+        Args:
+            stack: The stack.
+            settings: The run's settings.
+            found: How the run finds the app, as the stub's answers.
+
+        Returns:
+            The completed run.
+        """
+        return stack.run(self.schema, command=Command(script=getattr(stack, self.entry)),
+                         machine=Machine(recorded=self.recorded, settings=settings),
+                         answers={**_UNHEALTHY, **(self.answers or {}), **found})
+
+
 #: Each end of a failed deploy that names a way back to the previous version, or that its
 #: rollback did not come up: what makes a run end there.
-_EACH_END = pytest.mark.parametrize("entry, ends", [
-    ("script", {"health": "unhealthy", **_MIGRATION_BEARING}),
-    ("script", {"health": "unhealthy", "stamp_reread_rc": "1", **_NO_MIGRATIONS}),
-    ("script", {"health": "unhealthy", "migrate_running": "true", "migrate_stop_rc": "1",
-                **_NO_MIGRATIONS}),
-    ("script", {"health": "unhealthy", "old_layout_rc": "1", **_NO_MIGRATIONS}),
-    ("script", {"health": "unhealthy", "recorded": [], **_NO_MIGRATIONS}),
-    ("unchecked", {"health": "unhealthy", **_NO_MIGRATIONS}),
+_EACH_END = pytest.mark.parametrize("ends", [
+    _End(_MIGRATION_BEARING),
+    _End(answers={"FAKE_STAMP_REREAD_RC": "1"}),
+    _End(answers={"FAKE_MIGRATE_RUNNING": "true", "FAKE_MIGRATE_STOP_RC": "1"}),
+    _End(answers={"FAKE_OLD_LAYOUT_RC": "1"}),
+    _End(recorded=[]),
+    _End(entry="unchecked"),
 ], ids=["the-restore", "the-stamp-unread", "the-migrate-container-not-stopped", "the-layout",
         "not-recorded", "the-rollback-unhealthy"])
 
@@ -172,27 +208,26 @@ class TestAWayBackToAVersionThatWasDownSaysSo:
     did not run, so its output and its alert say so, and where the way past it is."""
 
     @_EACH_END
-    def test_the_output_and_the_alert_say_it_was_down(self, stack, entry, ends):
+    def test_the_output_and_the_alert_say_it_was_down(self, stack, ends):
         """The version was stopped when the run found it."""
         settings, log = _alerts(stack)
-        result = stack.run(script=getattr(stack, entry), found_health="unhealthy",
-                           settings=settings, **ends)
+        result = ends.run(stack, settings, {"FAKE_FOUND_HEALTH": "unhealthy"})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         said = _as_read(result.stdout)
         assert said.count(_WAS_DOWN) == 1, _said(result, calls)
         assert "the way back is the one its own run printed, to the version before it: " \
             "journalctl -u shekel-deploy" in said, _said(result, calls)
-        if entry == "script":
+        if ends.entry == "script":
             assert _WAS_DOWN in _as_read(_refusal(result.stdout)), _said(result, calls)
         assert _WAS_DOWN in log.read_text(encoding="utf-8"), _said(result, calls)
 
     @_EACH_END
-    def test_neither_says_it_of_one_that_ran_healthy(self, stack, entry, ends):
+    def test_neither_says_it_of_one_that_ran_healthy(self, stack, ends):
         """The control: production as a deploy usually finds it."""
         _leave_unsigned(stack)
         settings, log = _alerts(stack)
-        result = stack.run(script=getattr(stack, entry), settings=settings, **ends)
+        result = ends.run(stack, settings, {})
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "NOT running healthy" not in result.stdout, _said(result, calls)
@@ -210,15 +245,15 @@ class TestNothingToDoIsSaidOnlyOfATargetThatRuns:
         what was found and where the ways out were printed, and nothing started."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
         settings, log = _alerts(stack)
-        result = stack.run(script=getattr(stack, entry), recorded=[_NEW], settings=settings,
-                           **found, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, command=Command(script=getattr(stack, entry)),
+                           machine=Machine(recorded=[_NEW], settings=settings), answers=found)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "nothing to do" not in result.stdout, _said(result, calls)
         said = _as_read(result.stdout)
-        found_so = (f"and its health is '{found['found_health']}'."
-                    if "found_image_id" not in found
-                    else f"probe-app runs the image {found['found_image_id'] or '(none'}")
+        found_so = (f"and its health is '{found['FAKE_FOUND_HEALTH']}'."
+                    if "FAKE_FOUND_IMAGE_ID" not in found
+                    else f"probe-app runs the image {found['FAKE_FOUND_IMAGE_ID'] or '(none'}")
         assert found_so in said, _said(result, calls)
         assert "journalctl -u shekel-deploy" in said, _said(result, calls)
         assert not [call for call in calls if call.startswith("compose")], _said(result, calls)
@@ -230,7 +265,7 @@ class TestNothingToDoIsSaidOnlyOfATargetThatRuns:
         nothing of what runs: the app runs the target healthy, so there is nothing to do, and
         the record gains it."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
-        result = stack.run(recorded=[], health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, machine=Machine(recorded=[]), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert not [call for call in calls if call.startswith("inspect")

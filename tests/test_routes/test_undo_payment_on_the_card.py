@@ -36,8 +36,7 @@ from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
 from tests._events import events_of, matched as matched_to, payment_of
 from tests._explained import lines_explained_on
-from tests._test_helpers import add_txn, an_entered_day, derived_span, on_both_sides
-from tests.test_services.test_service_log_events import _LogCapture
+from tests._test_helpers import add_txn, an_entered_day, derived_span, LogCapture, on_both_sides
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _TODAY_PERIOD,
@@ -444,7 +443,7 @@ class TestTheUndoPress:
         release_match(act.match_id, seed_user["user"].id, card.id)
         db.session.commit()
 
-        with _LogCapture("app.services.status_seam._covering") as cap:
+        with LogCapture("app.services.status_seam._covering") as cap:
             response = stale.press(auth_client)
 
         assert "Nothing was saved" in response.get_data(as_text=True)

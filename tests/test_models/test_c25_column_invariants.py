@@ -17,7 +17,8 @@ the case where the model and migration disagree silently.
 Audit reference: F-068 + F-134 / commit C-25 of the 2026-04-15
 security remediation plan.
 """
-# pylint: disable=redefined-outer-name  -- pytest fixture pattern
+# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
+# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from datetime import date

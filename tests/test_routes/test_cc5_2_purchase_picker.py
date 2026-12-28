@@ -54,6 +54,7 @@ _PICKER = '<select name="account_id" aria-label="Paid from"'
 
 
 def _card(seed_user, name="Rewards Card"):
+    """A credit card that owes ``$500.00``."""
     return create_account_of_type(
         seed_user, db.session, "Credit Card", name,
         anchor_balance=Decimal("-500.00"),
@@ -621,6 +622,7 @@ class TestTheNamesAccountReadCostsNoQuery:
 
     @staticmethod
     def _statements_for_grid(auth_client, url="/grid?periods=1&offset=0"):
+        """The SQL statements one read of the grid runs."""
         response, statements = capture_sql_statements(lambda: auth_client.get(url))
         assert response.status_code == 200
         return statements

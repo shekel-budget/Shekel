@@ -55,7 +55,9 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
     SPLIT_LOAN,
+    StatedBalance,
 )
 
 # The shared synthetic split-loan fixture ($250,000 @ 6%, trued up to $100,000 --
@@ -81,9 +83,10 @@ def _make_loan(seed_user, *, anchor_balance=_ANCHOR_BALANCE, rate=_RATE):
     """Create a resolvable amortizing loan with the suite's controlled anchor."""
     return create_loan_with_trueup(
         seed_user, _db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=anchor_balance, anchor_date=_ANCHOR_DATE, rate=rate,
-        origination_date=_ORIGINATION_DATE,
+        LoanSpec(
+            name="Split Loan", principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
+            origination_date=_ORIGINATION_DATE,
+        ), StatedBalance(anchor_balance, _ANCHOR_DATE),
     )
 
 
@@ -564,8 +567,6 @@ class TestRouteChokepoints:
             scenario_id = seed_user["scenario"].id
             loan = create_loan_with_trueup(
                 seed_user, db.session,
-                origination_principal=_ORIGINATION_PRINCIPAL,
-                anchor_balance=_ANCHOR_BALANCE, anchor_date=date(2026, 1, 25),
                 # P1 clears ONE month at either due day: at the 20th its 01-20
                 # installment is the loan's first; at the 1st the 01-01
                 # installment falls before the 01-25 true-up, which clears it
@@ -574,7 +575,9 @@ class TestRouteChokepoints:
                 # charged since plan step recurrence:R16-c-2 (ruling R-R101),
                 # so at the 20th SPLIT_LOAN's 2025-01-01 would have P1 clear a
                 # year of unpaid months.
-                rate=_RATE, origination_date=date(2025, 12, 1),
+                LoanSpec(name="Split Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                         term=360, origination_date=date(2025, 12, 1)),
+                StatedBalance(_ANCHOR_BALANCE, date(2026, 1, 25)),
             )
             _settle(seed_user, loan, seed_periods[_P1])
             db.session.commit()

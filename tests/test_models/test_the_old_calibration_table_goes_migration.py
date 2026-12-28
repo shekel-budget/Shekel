@@ -26,7 +26,6 @@ downgrade has the table back.
 from __future__ import annotations
 
 import json
-import pathlib
 import re
 import subprocess
 import sys
@@ -47,6 +46,7 @@ from app.audit_infrastructure import AUDITED_TABLES
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.models.pay_stub import PayStub, PayStubLineAmount, PayStubOneOff, PayStubWithholding
 from app.models.salary_profile import SalaryProfile
+from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     load_migration_module,
     make_flat_paycheck_line,
@@ -525,9 +525,6 @@ def _earnings(world, db):
     return world
 
 
-#: The repository's root, where ``pyproject.toml`` and ``app`` are.
-_REPO = pathlib.Path(__file__).resolve().parents[2]
-
 #: Run in a fresh interpreter: load the script at ``argv[1]`` by path, under a
 #: name that is not ``__main__`` (so its ``main`` does not run), then print, as
 #: JSON on the last line, every distribution a module then loaded belongs to.
@@ -740,12 +737,12 @@ class TestTheRehearsalMeasure:
         ``dev`` group names and its ``[project] dependencies`` do not; a
         distribution neither names (a dependency's own dependency) is not graded.
         """
-        declared = tomllib.loads((_REPO / "pyproject.toml").read_text(encoding="utf-8"))
+        declared = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         dev_only = (_named(declared["dependency-groups"]["dev"])
                     - _named(declared["project"]["dependencies"]))
         loaded = subprocess.run(
             [sys.executable, "-c", _LOADED_DISTRIBUTIONS, measure.__file__],
-            cwd=_REPO, capture_output=True, text=True, check=False,
+            cwd=REPO_ROOT, capture_output=True, text=True, check=False,
         )
         assert loaded.returncode == 0, loaded.stderr
         distributions = {

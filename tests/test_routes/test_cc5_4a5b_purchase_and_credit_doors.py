@@ -169,6 +169,7 @@ def _add_form(page, txn_id):
 
 
 def _line_day(seed_user):
+    """The line's day as a caption writes it, ``9/24``."""
     day = _day(seed_user)
     return f"{day.month}/{day.day}"
 

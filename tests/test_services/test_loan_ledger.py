@@ -43,6 +43,8 @@ from tests._test_helpers import (
     create_settled_transfer,
     insert_tracking_start_event,
     last_covered_day,
+    LoanSpec,
+    StatedBalance,
 )
 
 # The controlled loan: $250,000 originated 2025-01-01 at 6%, trued up to
@@ -58,14 +60,13 @@ _RATE = Decimal("0.06")
 _P0_START = date(2026, 1, 2)
 
 
-def _make_loan(seed_user, db, **kwargs):
+def _make_loan(seed_user, db, *, escrow_annual=None):
     """Build the controlled trued-up loan (origination + a user true-up)."""
     return create_loan_with_trueup(
         seed_user, db.session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=_ANCHOR_BALANCE, anchor_date=_ANCHOR_DATE,
-        rate=_RATE, origination_date=_ORIGINATION_DATE, name="Fold Loan",
-        **kwargs,
+        LoanSpec(name="Fold Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                 origination_date=_ORIGINATION_DATE),
+        StatedBalance(_ANCHOR_BALANCE, _ANCHOR_DATE), escrow_annual=escrow_annual,
     )
 
 
@@ -527,9 +528,11 @@ class TestFoldCountsAnEventOnTheDayItHappened:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Import Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Import Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             insert_tracking_start_event(
                 loan_loaders.load_loan_params(loan.id),
@@ -566,9 +569,11 @@ class TestFoldCountsAnEventOnTheDayItHappened:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Old Loan",
-                principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
-                origination_date=_ORIGINATION_DATE, term=360,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Old Loan", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
             db.session.commit()
             folded = _fold(loan, seed_user, [
@@ -940,11 +945,11 @@ class TestTheFirstTrackingStartClearsMonthByMonth:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, name="Tracked Loan",
-                principal=Decimal("30000.00"), rate=Decimal("0.05000"),
-                term=60, origination_date=date(2025, 1, 1), payment_day=15,
-                tracked_balance=Decimal("24604.17"),
-                tracked_from=date(2026, 2, 20),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Tracked Loan", principal=Decimal("30000.00"), rate=Decimal("0.05000"),
+                    term=60, origination_date=date(2025, 1, 1), payment_day=15,
+                ), tracked=StatedBalance(Decimal("24604.17"), date(2026, 2, 20)),
             )
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], loan,

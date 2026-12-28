@@ -42,6 +42,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     loan_params_for,
+    LoanSpec,
 )
 
 
@@ -100,10 +101,12 @@ def _create_fixed_loan(seed_user):
         seed_user: The ``seed_user`` fixture dict.
     """
     return create_loan_account(
-        seed_user, db.session, name="Single-Source Mortgage",
-        principal=FIXED_PRINCIPAL, rate=FIXED_RATE, term=FIXED_TERM,
-        origination_date=FIXED_ORIGINATION_DATE, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Single-Source Mortgage", principal=FIXED_PRINCIPAL, rate=FIXED_RATE,
+            term=FIXED_TERM, origination_date=FIXED_ORIGINATION_DATE, payment_day=1,
+            account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
 
 
@@ -123,10 +126,11 @@ def _create_arm_loan(seed_user):
         seed_user: The ``seed_user`` fixture dict.
     """
     account = create_loan_account(
-        seed_user, db.session, name="Single-Source ARM",
-        principal=ARM_PRINCIPAL, rate=ARM_RATE, term=ARM_TERM,
-        origination_date=ORIGINATION_DATE, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name="Single-Source ARM", principal=ARM_PRINCIPAL, rate=ARM_RATE, term=ARM_TERM,
+            origination_date=ORIGINATION_DATE, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
     loan_params = loan_params_for(db.session, account.id)
     loan_params.is_arm = True
@@ -324,7 +328,7 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
     the payment.*
     """
     with app.app_context():
-        account, loan_params = _create_arm_loan(seed_user)
+        account, _loan_params = _create_arm_loan(seed_user)
 
         resolver_state = loan_resolver.resolve_loan(
             loan_ledger.LoanCalendars().contract_of(account.id).calendar.periods,

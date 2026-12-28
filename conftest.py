@@ -8,8 +8,7 @@ rewriting (pytest registers its plugins itself; any other module is registered b
 :func:`pytest.register_assert_rewrite`).  A helper module under ``tests``
 (``tests/_test_helpers/_rows.py``, a split package's ``_helpers.py``) is none of the first three,
 so unregistered its failing assert raises an ``AssertionError`` carrying only the assert's
-own message, if it has one, and none of the values it compared; and a passing one never
-reaches pytest's ``pytest_assertion_pass`` hook, which ``tools/testrecord`` records.
+own message, if it has one, and none of the values it compared.
 
 That registration lives HERE, at the repository root, because pytest imports this file before
 it imports the ``tests`` package, and so before any module under it.  ``tests/`` is a
@@ -28,10 +27,9 @@ pytest loads this file in the suite's runs, and also in the tools' own suites
 confcutdir is then ``/dev``, so pytest reads a ``conftest.py`` in every directory above the
 tool but ``/``, this one's among them, and puts this directory on ``sys.path`` to import it.
 That is why the folders' rule is here and not in ``pytest.ini``, which those suites never
-read.  The rewriting changed no outcome there: measured 2026-10-16, tools/split,
-tools/testrecord, tools/ci and tools/pylint/tests gave the same results with it and without
-it, and tools/plan_gate (deleted since, at step X-cx's S3b), tools/quill and tools/release the
-counts they gave before it.
+read.  The rewriting changed no outcome there: measured 2026-10-16, tools/ci and
+tools/pylint/tests gave the same results with it and without it, and tools/quill and
+tools/release the counts they gave before it.
 """
 from typing import Literal
 

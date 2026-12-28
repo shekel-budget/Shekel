@@ -17,6 +17,7 @@ from tests._test_helpers import (
     insert_trueup_event,
     last_covered_day,
     loan_params_for,
+    LoanSpec,
 )
 
 from ._helpers import _paid_then_trued_loan
@@ -96,17 +97,21 @@ class TestScalarAndMapAgree:
 
             # 1. Never paid, originated long ago -- the shape defect 2a lived in.
             never_paid = create_loan_account(
-                seed_user, db.session, name="Never Paid",
-                principal=Decimal("240000.00"), rate=Decimal("0.06000"),
-                term=360, origination_date=date(2024, 9, 1), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Never Paid", principal=Decimal("240000.00"), rate=Decimal("0.06000"),
+                    term=360, origination_date=date(2024, 9, 1), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             # 2. Trued up (the operator asserted a balance).
             trued_up = create_loan_account(
-                seed_user, db.session, name="Trued Up",
-                principal=Decimal("100000.00"), rate=Decimal("0.05000"),
-                term=120, origination_date=date(2025, 2, 1), payment_day=1,
-                account_type=AcctTypeEnum.AUTO_LOAN,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Trued Up", principal=Decimal("100000.00"), rate=Decimal("0.05000"),
+                    term=120, origination_date=date(2025, 2, 1), payment_day=1,
+                    account_type=AcctTypeEnum.AUTO_LOAN,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, trued_up.id),
@@ -114,10 +119,12 @@ class TestScalarAndMapAgree:
             )
             # 3. Mid-life import (the ledger opens at a tracking start).
             mid_life = create_loan_account(
-                seed_user, db.session, name="Mid Life",
-                principal=Decimal("300000.00"), rate=Decimal("0.04500"),
-                term=360, origination_date=date(2019, 6, 1), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Mid Life", principal=Decimal("300000.00"), rate=Decimal("0.04500"),
+                    term=360, origination_date=date(2019, 6, 1), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             insert_tracking_start_event(
                 loan_params_for(db.session, mid_life.id),
@@ -125,10 +132,12 @@ class TestScalarAndMapAgree:
             )
             # 4. Paid off (a $0.00 true-up -- the operator's explicit action).
             paid_off = create_loan_account(
-                seed_user, db.session, name="Paid Off",
-                principal=Decimal("15000.00"), rate=Decimal("0.07000"),
-                term=48, origination_date=date(2025, 1, 1), payment_day=1,
-                account_type=AcctTypeEnum.AUTO_LOAN,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Paid Off", principal=Decimal("15000.00"), rate=Decimal("0.07000"),
+                    term=48, origination_date=date(2025, 1, 1), payment_day=1,
+                    account_type=AcctTypeEnum.AUTO_LOAN,
+                ),
             )
             insert_trueup_event(
                 loan_params_for(db.session, paid_off.id),
@@ -136,17 +145,21 @@ class TestScalarAndMapAgree:
             )
             # 5. Not yet originated (C2's shape).
             upcoming = create_loan_account(
-                seed_user, db.session, name="Upcoming",
-                principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-                term=360, origination_date=date(2026, 4, 15), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Upcoming", principal=Decimal("200000.00"), rate=Decimal("0.05000"),
+                    term=360, origination_date=date(2026, 4, 15), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             # 6. Originating INSIDE the current pay period -- the keying trap.
             closing_now = create_loan_account(
-                seed_user, db.session, name="Closing Now",
-                principal=Decimal("180000.00"), rate=Decimal("0.05500"),
-                term=360, origination_date=date(2026, 3, 25), payment_day=1,
-                account_type=AcctTypeEnum.MORTGAGE,
+                seed_user, db.session,
+                LoanSpec(
+                    name="Closing Now", principal=Decimal("180000.00"), rate=Decimal("0.05500"),
+                    term=360, origination_date=date(2026, 3, 25), payment_day=1,
+                    account_type=AcctTypeEnum.MORTGAGE,
+                ),
             )
             db.session.commit()
             # 7. PAID, then trued up -- the shape the forward producers exist

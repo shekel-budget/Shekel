@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_deploy import _echo_upstream
 from tests.test_deploy._compose import NGINX_TEST_IMAGE
 from tests.test_deploy._dockerfile import python_base_image
 
-from ._echo_upstream import SAW_FORWARDED_FOR
 from ._helpers import (
     SECURITY_HEADERS,
     run_captured,
@@ -27,7 +27,7 @@ from ._helpers import (
 
 
 # The stub upstream's script, mounted into its container.
-_ECHO_UPSTREAM = Path(__file__).with_name("_echo_upstream.py")
+_UPSTREAM_SCRIPT = Path(_echo_upstream.__file__)
 
 # What the client claims in X-Forwarded-For on the 200 capture, from RFC 5737
 # TEST-NET-3: nginx must pass on the address it saw instead.
@@ -179,7 +179,7 @@ class TestSharedNginxRuntimeHeaders:
                 "--name", stub_name,
                 "--network", net_name,
                 "--network-alias", stub_alias,
-                "-v", f"{_ECHO_UPSTREAM}:/upstream.py:ro",
+                "-v", f"{_UPSTREAM_SCRIPT}:/upstream.py:ro",
                 python_base_image(),
                 "sh", "-c",
                 "python /upstream.py & "
@@ -383,7 +383,7 @@ class TestSharedNginxRuntimeHeaders:
         reach the app as ``_FORGED_CLIENT, <peer>``, and the forged
         entry was the one Flask-Login's session check read.
         """
-        saw = headers_200.get(SAW_FORWARDED_FOR.lower(), "")
+        saw = headers_200.get(_echo_upstream.SAW_FORWARDED_FOR.lower(), "")
         assert _FORGED_CLIENT not in saw, (
             f"nginx passed on the client's own X-Forwarded-For: {saw!r}"
         )

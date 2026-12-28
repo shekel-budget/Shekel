@@ -5,6 +5,7 @@ cash D3).
 
 from datetime import date
 from decimal import Decimal
+from tests._settle_days import display_instant
 
 from tests._test_helpers import (
     append_balance_assertion,
@@ -15,7 +16,7 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
 )
 
-from ._helpers import _instant, _fold, _opened_at
+from ._helpers import _fold, _opened_at
 
 
 class TestSettledMoneyRidesOnTheAssertionItFollowed:
@@ -71,7 +72,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         make_its_typed_balance_set_it(money_market)
         append_balance_assertion(
             db.session, money_market, Decimal("5644.27"),
-            _instant(2026, 3, 1, 12, 20, 20),
+            display_instant(2026, 3, 1, 12, 20, 20),
         )
         create_settled_transfer(
             seed_user, db.session, money_market, seed_user["account"],
@@ -105,14 +106,14 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("50.00"),
             settled_on=date(2026, 3, 1), name="earlier",
         )
         append_balance_assertion(
             db.session, account, Decimal("2932.41"),
-            _instant(2026, 3, 1, 12, 57, 8),
+            display_instant(2026, 3, 1, 12, 57, 8),
         )
         db.session.commit()
 
@@ -140,14 +141,14 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
         """
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("40.00"),
             settled_on=date(2026, 3, 1), name="before",
         )
         append_balance_assertion(
             db.session, account, Decimal("2932.41"),
-            _instant(2026, 3, 1, 12, 57, 8),
+            display_instant(2026, 3, 1, 12, 57, 8),
         )
         create_settled_cash_transaction(
             seed_user, seed_periods[4], Decimal("60.00"),
@@ -183,14 +184,14 @@ class TestEveryAssertionIsReplayed:
         freeze_today(monkeypatch, date(2026, 5, 1))
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
-        _opened_at(account, _instant(2026, 1, 1))
+        _opened_at(account, display_instant(2026, 1, 1))
         create_settled_cash_transaction(
             seed_user, seed_periods[2], Decimal("200.00"),
             settled_on=date(2026, 2, 1), name="feb spend",
         )
         append_balance_assertion(
             db.session, account, Decimal("900.00"),
-            _instant(2026, 3, 1),
+            display_instant(2026, 3, 1),
         )
         create_settled_cash_transaction(
             seed_user, seed_periods[6], Decimal("300.00"),
@@ -198,7 +199,7 @@ class TestEveryAssertionIsReplayed:
         )
         append_balance_assertion(
             db.session, account, Decimal("500.00"),
-            _instant(2026, 5, 1),
+            display_instant(2026, 5, 1),
         )
         db.session.commit()
 

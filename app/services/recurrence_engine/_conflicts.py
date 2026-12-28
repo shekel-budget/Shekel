@@ -108,7 +108,7 @@ class ConflictReporting(NamedTuple):
 
     Attributes:
         logger: The ENGINE's own logger: the structured-log controls capture
-            by logger NAME (``tests/test_services/test_service_log_events/_helpers.py``).
+            by logger NAME (``tests/_test_helpers/_logs.py``).
         event: The ``EVT_*`` constant the engine's resolution emits.
         subject: What the human sentence beside it opens with.
         kept_count: The field a "keep" reports its count under.

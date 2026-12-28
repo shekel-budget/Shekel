@@ -11,7 +11,6 @@ import pytest
 
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, StatusEnum, TxnTypeEnum
-from app.models.interest_params import InterestParams
 from app.services import balance_at
 from app.services.balance_at import _kernel as net_worth_kernel
 from app.services.scenario_resolver import get_baseline_scenario
@@ -75,7 +74,6 @@ class TestCashFlowView:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             account = seed_user["account"]
@@ -101,7 +99,6 @@ class TestCashFlowView:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
@@ -182,7 +179,6 @@ class TestCashFlowView:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
@@ -427,11 +423,6 @@ class TestTheInterestChipAndTheBalanceAreOneWalk:
                 transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
             )
             db.session.commit()
-            params = (
-                db.session.query(InterestParams)
-                .filter_by(account_id=hysa.id)
-                .one()
-            )
 
             accrued = balance_at.balance_map(hysa, bctx)
             cash = balance_at.cash_balance_map(hysa, bctx)

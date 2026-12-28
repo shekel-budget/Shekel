@@ -12,6 +12,7 @@ import pytest
 
 from app.extensions import db
 from tests._test_helpers import (
+    LoanSpec,
     create_loan_account,
     freeze_today,
     make_loan_payment_template,
@@ -34,25 +35,19 @@ from ._helpers import _ctx
 _LOAN_TODAY = date(2026, 7, 1)
 
 
-def _loan(seed_user, **kwargs):
+def _loan(seed_user):
     """Return a 24-month $12,000 loan at 5%, originating on the frozen day.
 
     Args:
         seed_user: The owner.
-        **kwargs: Overrides forwarded to ``create_loan_account``.
 
     Returns:
         The loan ``Account``.
     """
-    defaults = {
-        "name": "Surface Loan",
-        "principal": Decimal("12000.00"),
-        "rate": Decimal("0.05000"),
-        "term": 24,
-        "origination_date": _LOAN_TODAY,
-    }
-    defaults.update(kwargs)
-    return create_loan_account(seed_user, db.session, **defaults)
+    return create_loan_account(seed_user, db.session, LoanSpec(
+        name="Surface Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+        origination_date=_LOAN_TODAY,
+    ))
 
 
 def _retired_loan_payment(seed_user):

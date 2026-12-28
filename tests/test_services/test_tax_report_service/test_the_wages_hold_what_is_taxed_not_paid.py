@@ -33,11 +33,13 @@ from tests._kind_table import change_kind_entry
 from tests._test_helpers import (
     add_test_pay_stub,
     make_flat_paycheck_line,
+    make_full_year_periods,
     make_line_cadence_rule,
+    make_tax_profile,
     record_test_pay_stub_year_to_date,
 )
 
-from ._helpers import ZERO, _committed_profile, _make_full_year_periods
+from ._helpers import ZERO
 
 
 def _owner(db, seed_user, pay):
@@ -46,8 +48,8 @@ def _owner(db, seed_user, pay):
     The periods are built before the line's rule, which is authored off the
     owner's calendar.
     """
-    profile = _committed_profile(seed_user, pay=pay)
-    _make_full_year_periods(seed_user["user"])
+    profile = make_tax_profile(seed_user, pay=pay)
+    make_full_year_periods(seed_user["user"])
     line = make_flat_paycheck_line(
         profile, "Group Life", "5.00", PaycheckLineKindEnum.IMPUTED_INCOME,
     )

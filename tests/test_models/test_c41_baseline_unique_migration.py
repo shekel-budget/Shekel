@@ -59,8 +59,6 @@ Operations proxy.  This mirrors the test-c19 round-trip pattern.
 # threshold is below pytest's standard fixture footprint.
 from __future__ import annotations
 
-import importlib.util
-import pathlib
 from unittest.mock import patch
 
 import pytest
@@ -68,6 +66,7 @@ from sqlalchemy import text
 
 from app.extensions import db as _db
 from app.models.scenario import Scenario
+from tests._test_helpers import load_migration_module
 
 
 # ---------------------------------------------------------------------------
@@ -75,28 +74,7 @@ from app.models.scenario import Scenario
 # ---------------------------------------------------------------------------
 
 
-_MIGRATIONS_DIR = (
-    pathlib.Path(__file__).resolve().parents[2] / "migrations" / "versions"
-)
-
-
-def _load_migration(filename: str):
-    """Load an Alembic migration file as a Python module via importlib.
-
-    The ``migrations/versions`` directory has no ``__init__.py`` so
-    standard ``import`` would fail; alembic itself loads scripts via
-    importlib at runtime.  We mirror that behaviour to access module-
-    level constants, helper functions, and the ``upgrade`` /
-    ``downgrade`` callables directly from tests.
-    """
-    path = _MIGRATIONS_DIR / filename
-    spec = importlib.util.spec_from_file_location(path.stem, str(path))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_M_C41 = _load_migration(
+_M_C41 = load_migration_module(
     "a80c3447c153_c41_create_uq_scenarios_one_baseline_.py"
 )
 

@@ -21,7 +21,7 @@ from app.services.loan_ledger import walk_loan_ledgers
 from app.exceptions import NotFoundError, ValidationError
 from tests._events import event_of, events_of
 from tests._ledger_reads import account_net, budgeted_lines
-from tests._test_helpers import create_account_of_type, create_loan_account, typed
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec, typed
 from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import (
@@ -218,8 +218,7 @@ class TestMovingATransferBetweenAccounts:
             xfer = _create_basic_transfer(td)
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Refusing Loan",
-                origination_date=date(2020, 1, 1),
+                LoanSpec(name="Refusing Loan", origination_date=date(2020, 1, 1)),
             )
 
             with pytest.raises(ValidationError, match="out of a loan"):
@@ -258,8 +257,7 @@ class TestMovingATransferBetweenAccounts:
             td = transfer_data
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Legacy Source Loan",
-                origination_date=date(2020, 1, 1),
+                LoanSpec(name="Legacy Source Loan", origination_date=date(2020, 1, 1)),
             )
             elsewhere = self._other_savings(td, name="New Destination")
             xfer = _create_basic_transfer(td)
@@ -305,8 +303,7 @@ class TestMovingATransferBetweenAccounts:
             xfer = _create_basic_transfer(td)
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Late Loan",
-                origination_date=date(2099, 1, 1),
+                LoanSpec(name="Late Loan", origination_date=date(2099, 1, 1)),
             )
 
             with pytest.raises(ValidationError, match="before it originates"):
@@ -433,8 +430,7 @@ class TestMovingATransferBetweenAccounts:
             td = transfer_data
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="Joined Loan",
-                origination_date=date(2020, 1, 1),
+                LoanSpec(name="Joined Loan", origination_date=date(2020, 1, 1)),
             )
             xfer = _create_basic_transfer(td)
             db.session.flush()
@@ -478,9 +474,10 @@ class TestMovingATransferBetweenAccounts:
             td = transfer_data
             loan = create_loan_account(
                 {"user": td["user"], "account": td["account"]}, db.session,
-                name="One Call Loan",
-                origination_date=date(2020, 1, 1),
-                principal=Decimal("5000.00"),
+                LoanSpec(
+                    name="One Call Loan", principal=Decimal("5000.00"),
+                    origination_date=date(2020, 1, 1),
+                ),
             )
             xfer = _create_basic_transfer(td)
             db.session.flush()

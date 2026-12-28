@@ -33,6 +33,7 @@ from ._helpers import _seed_deductions_fixture
 
 
 def _flat_id():
+    """The id of the flat-amount method."""
     return ref_cache.calc_method_id(CalcMethodEnum.FLAT)
 
 

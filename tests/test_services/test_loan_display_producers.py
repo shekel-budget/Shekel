@@ -35,6 +35,8 @@ from app.models.scenario import Scenario
 from app.services import account_service, loan_walk_reads, transfer_service
 from app.services.loan_walk_reads import LoanAnchorDrift, LoanPaymentHistoryRow
 from tests._test_helpers import (
+    LoanSpec,
+    StatedBalance,
     SPLIT_LOAN,
     capture_sql_statements,
     create_loan_account,
@@ -67,10 +69,10 @@ def _make_split_loan(seed_user, db_session, *, escrow_annual=None, name="Split L
     """Create the synthetic split loan (origination $250k, trued to $100k)."""
     return create_loan_with_trueup(
         seed_user, db_session,
-        origination_principal=_ORIGINATION_PRINCIPAL,
-        anchor_balance=_ANCHOR_BALANCE, anchor_date=_ANCHOR_DATE, rate=_RATE,
-        origination_date=_ORIGINATION_DATE, escrow_annual=escrow_annual,
-        name=name,
+        LoanSpec(
+            name=name, principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
+            origination_date=_ORIGINATION_DATE,
+        ), StatedBalance(_ANCHOR_BALANCE, _ANCHOR_DATE), escrow_annual=escrow_annual,
     )
 
 
@@ -427,9 +429,11 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
     def _off_day_loan(seed_user, db_session):
         """The $100,000.00 loan at 6% from 2026-01-22, due on the 22nd."""
         loan = create_loan_account(
-            seed_user, db_session, name="Off Day Loan",
-            principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
-            origination_date=_OFF_DAY_ORIGINATION, payment_day=22,
+            seed_user, db_session,
+            LoanSpec(
+                name="Off Day Loan", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=_OFF_DAY_ORIGINATION, payment_day=22,
+            ),
         )
         db_session.commit()
         return loan
@@ -558,8 +562,11 @@ class TestLoanBalanceAnchorHistory:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, db.session, principal=_ORIGINATION_PRINCIPAL,
-                rate=_RATE, origination_date=_ORIGINATION_DATE,
+                seed_user, db.session,
+                LoanSpec(
+                    principal=_ORIGINATION_PRINCIPAL, rate=_RATE,
+                    origination_date=_ORIGINATION_DATE,
+                ),
             )
 
             assert loan_walk_reads.loan_balance_anchor_history(

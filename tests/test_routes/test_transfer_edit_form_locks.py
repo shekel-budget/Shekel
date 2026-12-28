@@ -68,6 +68,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     freeze_today,
+    LoanSpec,
     make_every_period_rule,
     make_loan_payment_template,
     state_template_price,
@@ -90,10 +91,11 @@ def _frozen(monkeypatch):
 def _mortgage(seed_user, name):
     """Return a mortgage originating after today, payment day 1."""
     return create_loan_account(
-        seed_user, db.session, name=name,
-        principal=Decimal("200000.00"), rate=Decimal("0.05000"),
-        term=360, origination_date=_ORIGINATION, payment_day=1,
-        account_type=AcctTypeEnum.MORTGAGE,
+        seed_user, db.session,
+        LoanSpec(
+            name=name, principal=Decimal("200000.00"), rate=Decimal("0.05000"), term=360,
+            origination_date=_ORIGINATION, payment_day=1, account_type=AcctTypeEnum.MORTGAGE,
+        ),
     )
 
 

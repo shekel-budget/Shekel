@@ -12,7 +12,6 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import NotFoundError, ValidationError
-from app.extensions import db
 from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,

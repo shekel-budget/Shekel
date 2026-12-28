@@ -6,7 +6,8 @@ from decimal import Decimal
 
 from app.models.amount_ownership import AmountOwnership
 
-from ._settle_days_and_sides import typed
+from tests._settle_days import press_paid_on_transfer
+
 from ._rows import one_off_row_of
 
 
@@ -225,9 +226,10 @@ def create_transfer(
     Returns:
         The created (Projected) :class:`~app.models.transfer.Transfer`.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
+    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
     # convention every helper in this module follows, ``AmountOwnership``
     # alone excepted.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import StatusEnum
     from app.services import transfer_service
@@ -248,65 +250,6 @@ def create_transfer(
             name=name,
             due_date=due_date,
         ),
-    )
-
-
-def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
-    """Press Paid on *transfer*, as if the day were *settled_on*.
-
-    The settle half of :func:`create_settled_transfer`, for a transfer a test already
-    has.  Routes through ``transfer_service.update_transfer``, the ``mark_done``
-    chokepoint the route uses.
-
-    **The press lands on *settled_on* by pinning the writer's ONE clock read**
-    -- the day a pair with no evidence borrows
-    (``transfer_service._status``'s ``display_today``) -- for the length of the
-    settle, and nothing else.  Not ``time_machine``: a suite running under
-    :func:`freeze_today` has replaced every module's ``datetime`` with a class
-    whose ``now`` a traveller cannot reach, and those are exactly the loan
-    suites that pin a past day.  So the press CHECKS the pin was read: one that
-    stopped reaching the writer (the read moved) fails here, naming itself, instead
-    of settling every fixture on today in silence.
-
-    Args:
-        transfer: The Projected transfer, flushed.
-        settled_amount: When not ``None``, the figure the owner typed as what moved.
-        settled_on: The civil day Paid is pressed on; ``None`` presses it on the
-            owner's today.
-    """
-    # Pylint: ``import-outside-toplevel`` -- the lazy-app-import convention every helper in
-    # this module follows; ``shekel-private-module-import`` -- the day is read in the
-    # settle's own module, and only there can the read be pinned.
-    # pylint: disable=import-outside-toplevel,shekel-private-module-import
-    from unittest import mock
-
-    from app import ref_cache
-    from app.enums import StatusEnum
-    from app.services import transfer_service
-    from app.services.transfer_service import _status as transfer_status
-
-    update_kwargs = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
-    if settled_amount is not None:
-        # The service's key is the VALUE -- the figure and who wrote it, a
-        # person's here as the popover's would be (plan step X-bi-3e-1) --
-        # under the name the door reads; ``update_transfer`` ignores a key it
-        # does not know, so the old column-named key would settle at the plan
-        # and say nothing.
-        update_kwargs["figure"] = typed(settled_amount)
-    if settled_on is None:
-        transfer_service.update_transfer(
-            transfer.id, transfer.user_id, **update_kwargs
-        )
-        return
-    with mock.patch.object(
-        transfer_status, "display_today", return_value=settled_on,
-    ) as clock:
-        transfer_service.update_transfer(
-            transfer.id, transfer.user_id, **update_kwargs
-        )
-    assert clock.called, (
-        f"Paid was pressed on transfer {transfer.id} for {settled_on}, but the pin on "
-        "the writer's clock read no longer reaches it (see this helper's docstring)"
     )
 
 
@@ -382,9 +325,10 @@ def create_settled_transfer(
     Returns:
         The settled (Paid) parent :class:`~app.models.transfer.Transfer`.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
+    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
     # convention every helper in this module follows, ``AmountOwnership``
     # alone excepted.
+    # pylint: disable=import-outside-toplevel
     from tests._events import transferred
 
     del db_session
@@ -445,7 +389,8 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     Returns:
         The settled :class:`~app.models.transaction.Transaction`, flushed.
     """
-    # pylint: disable=import-outside-toplevel  -- the module convention.
+    # Pylint: ``import-outside-toplevel`` -- the module convention.
+    # pylint: disable=import-outside-toplevel
     from app import ref_cache
     from app.enums import TxnTypeEnum
     from tests._events import paid
@@ -487,8 +432,9 @@ def set_default_grid_account(db_session, user_id, account_id):
     Returns:
         The live :class:`~app.models.user.UserSettings` row, updated.
     """
-    # pylint: disable=import-outside-toplevel  -- same lazy-app-import
+    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
     # convention the account factories in ``_accounts.py`` follow.
+    # pylint: disable=import-outside-toplevel
     from app.models.user import UserSettings
 
     settings = (

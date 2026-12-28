@@ -22,7 +22,6 @@ schema names the head objects.
 """
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 import pytest

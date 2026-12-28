@@ -13,7 +13,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from tests._test_helpers import create_account_of_type, create_loan_account
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 
 def _tile(html, account_id):
@@ -64,9 +64,11 @@ class TestTheSavingsPageSpeaksOwedForADebt:
         """
         with app.app_context():
             create_loan_account(
-                seed_user, db.session, name="Car Loan",
-                principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-                term=24, origination_date=date(2026, 1, 1),
+                seed_user, db.session,
+                LoanSpec(
+                    name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"),
+                    term=24, origination_date=date(2026, 1, 1),
+                ),
             )
             create_account_of_type(
                 seed_user, db.session, "Credit Card", "Visa",
@@ -121,9 +123,11 @@ def _car_loan(seed_user, session):
     ``owed(-12,000.00) = 12,000.00``.
     """
     return create_loan_account(
-        seed_user, session, name="Car Loan",
-        principal=Decimal("12000.00"), rate=Decimal("0.05000"),
-        term=24, origination_date=date(2026, 1, 1),
+        seed_user, session,
+        LoanSpec(
+            name="Car Loan", principal=Decimal("12000.00"), rate=Decimal("0.05000"), term=24,
+            origination_date=date(2026, 1, 1),
+        ),
     )
 
 

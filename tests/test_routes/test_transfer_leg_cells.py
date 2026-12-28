@@ -11,8 +11,8 @@ producers and drawn by the same cell partial, and the cell's doors are the
 transfer's own routes carrying ``leg_account_id``.
 
 **What each control here grades, and why it is a control rather than a
-reading.**  The byte-identity harness (``tests/manual/verify_grid_cells.py``)
-proved the leaf moved no cell's words on the production restore; it cannot
+reading.**  A run over every cell of the production restore, before and after,
+proved the leaf moved no cell's words; it cannot
 show WHICH relation a cell was drawn from, because on that data the shadow's
 stored name and the endpoints' names agree.  So the first case below is the
 one the design's own sentence names -- a leg's label follows an account
@@ -452,7 +452,6 @@ class TestTheTransferDoorsServeTheLeg:
 
         from app.enums import TxnTypeEnum
         from app.models.transaction import Transaction
-        from app.models.transfer import Transfer
         from app.routes._mobile_card import render_mobile_card
         from app.services.transfer_legs import leg_of
         from tests._test_helpers import one_off_row_of

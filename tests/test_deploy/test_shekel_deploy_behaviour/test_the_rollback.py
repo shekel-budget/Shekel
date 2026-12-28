@@ -6,25 +6,15 @@ command (ruling#5486).
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 
 import pytest
 
 from ._helpers import (
-    _OLD,
-    _NEW,
-    _image_id,
-    _flat,
-    _as_read,
-    _said,
-    _position,
-    _MIGRATION_BEARING,
-    _NO_MIGRATIONS,
-    _STEP_3_ROLLED_BACK,
-    _REFUSAL_LINE,
-    _refusal,
-    _NEW_SHORT,
-    _OLD_SHORT,
+    _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NEW_SHORT, _NO_MIGRATIONS, _OLD,
+    _OLD_SHORT, _REFUSAL_LINE, _STEP_3_ROLLED_BACK, _UNHEALTHY, _as_read, _flat, _image_id,
+    _position, _refusal, _said,
 )
 
 
@@ -33,7 +23,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
 
     def test_it_refuses_and_leaves_the_pin_at_the_new_digest(self, stack):
         """A failed migration-bearing deploy does not revert the pin."""
-        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers=_UNHEALTHY)
         output = result.stdout + result.stderr
         assert result.returncode == 1
         assert "REFUSING to roll back" in output
@@ -45,7 +35,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
 
     def test_the_refusal_names_the_dump_that_exists(self, stack):
         """The dump path it prints is a file that is actually on disk."""
-        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers=_UNHEALTHY)
         output = result.stdout + result.stderr
         # **The message renders what the script SAID**, because this assertion
         # firing bare is what cost a 47-minute CI cycle its own diagnosis on
@@ -81,7 +71,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
         the migration step.  The two are indistinguishable from the exit
         status, so neither re-pins.
         """
-        result = stack.run(compose_rc="1", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers={"FAKE_COMPOSE_RC": "1"})
         assert result.returncode == 1
         assert "REFUSING to roll back" in result.stdout + result.stderr
         assert stack.pin == _NEW
@@ -92,7 +82,7 @@ class TestTheOrdinaryRollbackSurvives:
 
     def test_a_release_with_no_new_migrations_reverts_the_pin(self, stack):
         """The automatic rollback still runs, and puts the old digest back."""
-        result = stack.run(health="unhealthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_UNHEALTHY)
         output = result.stdout + result.stderr
         assert result.returncode == 1
         assert "REFUSING to roll back" not in output, (
@@ -106,7 +96,7 @@ class TestTheOrdinaryRollbackSurvives:
 
     def test_a_healthy_deploy_keeps_the_new_pin_and_the_dump(self, stack):
         """The success path is unchanged and the restore point is kept."""
-        result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
         assert result.returncode == 0
         assert stack.pin == _NEW
         assert len(stack.dumps) == 1
@@ -133,10 +123,8 @@ class TestAStep3RefusalRollsBack:
         step-3 failure now PRODUCES this unmoved stamp; the one-transaction
         tests and the clone rehearsal grade that half.
         """
-        result = stack.run(
-            health="unhealthy", container_log=_REFUSAL_LINE,
-            **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={**_UNHEALTHY, "FAKE_CONTAINER_LOG": _REFUSAL_LINE})
         output = result.stdout + result.stderr
         assert result.returncode == 1
         assert "MIGRATION-BEARING release" in output
@@ -147,10 +135,8 @@ class TestAStep3RefusalRollsBack:
         self, stack,
     ):
         """The file holds the refusal, is named, and was read before recreation."""
-        result = stack.run(
-            health="unhealthy", container_log=_REFUSAL_LINE,
-            **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={**_UNHEALTHY, "FAKE_CONTAINER_LOG": _REFUSAL_LINE})
         output = result.stdout + result.stderr
         saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
         assert len(saved) == 1, (
@@ -172,10 +158,8 @@ class TestAStep3RefusalRollsBack:
 
     def test_a_compose_failure_saves_the_log_too(self, stack):
         """The other re-pin path keeps the log as well."""
-        result = stack.run(
-            compose_rc="1", container_log=_REFUSAL_LINE,
-            **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={"FAKE_COMPOSE_RC": "1", "FAKE_CONTAINER_LOG": _REFUSAL_LINE})
         assert result.returncode == 1
         assert stack.pin == _OLD
         saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
@@ -186,9 +170,7 @@ class TestAStep3RefusalRollsBack:
         self, stack,
     ):
         """No log to save: the re-pin still happens, and says where the log is."""
-        result = stack.run(
-            health="unhealthy", logs_rc="1", **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK, answers={**_UNHEALTHY, "FAKE_LOGS_RC": "1"})
         output = result.stdout + result.stderr
         assert stack.pin == _OLD
         assert "could not save probe-app's log" in output
@@ -203,10 +185,9 @@ class TestAStep3RefusalRollsBack:
         log, not the app's, says why step 3 failed.  Each log sits under a
         header naming its container, in the order they ran.
         """
-        result = stack.run(
-            health="unhealthy", migrate_log=_REFUSAL_LINE,
-            container_log="fake app log", **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={**_UNHEALTHY, "FAKE_MIGRATE_LOG": _REFUSAL_LINE,
+                                    "FAKE_CONTAINER_LOG": "fake app log"})
         calls = stack.invocations
         saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
         assert len(saved) == 1, _said(result, calls)
@@ -220,10 +201,9 @@ class TestAStep3RefusalRollsBack:
 
     def test_one_log_that_cannot_be_read_keeps_the_other(self, stack):
         """The migrate container's log fails: the file keeps the app's, and says so."""
-        result = stack.run(
-            health="unhealthy", migrate_logs_rc="1", container_log="fake app log",
-            **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={**_UNHEALTHY, "FAKE_MIGRATE_LOGS_RC": "1",
+                                    "FAKE_CONTAINER_LOG": "fake app log"})
         output = result.stdout + result.stderr
         calls = stack.invocations
         saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
@@ -275,7 +255,7 @@ def _compose_ups(
 
 
 _FAILURE_PATHS = pytest.mark.parametrize(
-    "failure", [{"health": "unhealthy"}, {"compose_rc": "1"}],
+    "failure", [_UNHEALTHY, _COMPOSE_FAILS],
     ids=["health-check", "compose"],
 )
 
@@ -292,9 +272,8 @@ class TestARunningDeployIsStoppedBeforeTheRead:
 
     def test_a_deploy_still_running_is_stopped_before_the_stamp_read(self, stack):
         """Stop the migrate container, then read the stamp, then re-pin."""
-        result = stack.run(
-            compose_rc="1", migrate_running="true", **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={"FAKE_COMPOSE_RC": "1", "FAKE_MIGRATE_RUNNING": "true"})
         calls = stack.invocations
         stopped_at = _position(calls, "stop probe-migrate", result)
         assert stopped_at < _last_stamp_read(calls, result), _said(result, calls)
@@ -304,7 +283,8 @@ class TestARunningDeployIsStoppedBeforeTheRead:
     @_FAILURE_PATHS
     def test_an_exited_migrate_container_is_not_stopped(self, stack, failure):
         """A deploy that has ended can commit nothing: no stop, and its log is saved."""
-        result = stack.run(migrate_log=_REFUSAL_LINE, **failure, **_STEP_3_ROLLED_BACK)
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={"FAKE_MIGRATE_LOG": _REFUSAL_LINE, **failure})
         calls = stack.invocations
         assert "stop probe-migrate" not in calls, _said(result, calls)
         assert "logs probe-migrate" in calls, _said(result, calls)
@@ -318,10 +298,9 @@ class TestARunningDeployIsStoppedBeforeTheRead:
         The refusal names the container that would not stop and the way back
         through this script, and no stamp is read after the failed stop.
         """
-        result = stack.run(
-            compose_rc="1", migrate_running="true", migrate_stop_rc="1",
-            **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={"FAKE_COMPOSE_RC": "1", "FAKE_MIGRATE_RUNNING": "true",
+                                    "FAKE_MIGRATE_STOP_RC": "1"})
         output = result.stdout + result.stderr
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
@@ -361,7 +340,7 @@ class TestAFailedNewAppIsStopped:
         deploy had already sent (the stub cannot model the lock, so this pins
         that the question is asked that way).
         """
-        result = stack.run(**failure, **_STEP_3_ROLLED_BACK)
+        result = stack.run(_STEP_3_ROLLED_BACK, answers=failure)
         calls = stack.invocations
         assert stack.pin == _OLD, _said(result, calls)
         stopped_at = _position(calls, "stop probe-app", result)
@@ -375,9 +354,7 @@ class TestAFailedNewAppIsStopped:
 
     def test_a_target_whose_id_cannot_be_read_is_still_stopped(self, stack):
         """No target ID to compare with: stop, since downtime is the cheaper error."""
-        result = stack.run(
-            health="unhealthy", target_image_id="", **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK, answers={**_UNHEALTHY, "FAKE_TARGET_IMAGE_ID": ""})
         calls = stack.invocations
         stopped_at = _position(calls, "stop probe-app", result)
         assert stopped_at < _last_stamp_read(calls, result), (
@@ -389,10 +366,9 @@ class TestAFailedNewAppIsStopped:
         self, stack,
     ):
         """Compose failed before replacing it: it is not stopped, and the decision runs."""
-        result = stack.run(
-            compose_rc="1", container_image_id=_image_id(_OLD),
-            **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={"FAKE_COMPOSE_RC": "1",
+                                    "FAKE_CONTAINER_IMAGE_ID": _image_id(_OLD)})
         calls = stack.invocations
         assert "stop probe-app" not in calls, _said(result, calls)
         assert (
@@ -402,9 +378,8 @@ class TestAFailedNewAppIsStopped:
 
     def test_an_absent_container_is_not_stopped(self, stack):
         """No container to stop: the stamp is read and the re-pin runs."""
-        result = stack.run(
-            compose_rc="1", container_image_id="", **_STEP_3_ROLLED_BACK,
-        )
+        result = stack.run(_STEP_3_ROLLED_BACK,
+                           answers={"FAKE_COMPOSE_RC": "1", "FAKE_CONTAINER_IMAGE_ID": ""})
         calls = stack.invocations
         assert "stop probe-app" not in calls, _said(result, calls)
         assert (
@@ -421,7 +396,7 @@ class TestAFailedNewAppIsStopped:
         The stamp is read after the failed stop, and a stamp the previous image
         resolves is re-pinned, whose ``compose up`` replaces the container.
         """
-        result = stack.run(stop_rc="1", **failure, **_STEP_3_ROLLED_BACK)
+        result = stack.run(_STEP_3_ROLLED_BACK, answers={"FAKE_STOP_RC": "1", **failure})
         output = result.stdout + result.stderr
         calls = stack.invocations
         assert "REFUSING to roll back" not in output, _said(result, calls)
@@ -444,7 +419,7 @@ class TestAFailedNewAppIsStopped:
         The refusal is the stamp's, naming the revision, never the
         unstoppable-container one, and the pin stays at the target.
         """
-        result = stack.run(stop_rc="1", health="unhealthy", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers={**_UNHEALTHY, "FAKE_STOP_RC": "1"})
         output = result.stdout + result.stderr
         calls = stack.invocations
         refusal = _as_read(_refusal(output))
@@ -471,7 +446,7 @@ class TestAPreviousImageThatCannotRunHereIsNotRePinned:
     @_FAILURE_PATHS
     def test_it_refuses_and_names_the_compose_files(self, stack, failure):
         """An unmoved stamp: refused, one ``up``, the logs saved, no restore needed."""
-        result = stack.run(old_layout_rc="1", **failure, **_NO_MIGRATIONS)
+        result = stack.run(_NO_MIGRATIONS, answers={"FAKE_OLD_LAYOUT_RC": "1", **failure})
         output = result.stdout + result.stderr
         calls = stack.invocations
         refusal = _as_read(_refusal(output))
@@ -492,9 +467,7 @@ class TestAPreviousImageThatCannotRunHereIsNotRePinned:
 
     def test_a_stamp_it_cannot_resolve_names_the_restore(self, stack):
         """The target's step 3 committed: the dump must be restored before it starts."""
-        result = stack.run(
-            health="unhealthy", old_layout_rc="1", **_MIGRATION_BEARING,
-        )
+        result = stack.run(_MIGRATION_BEARING, answers={**_UNHEALTHY, "FAKE_OLD_LAYOUT_RC": "1"})
         refusal = _as_read(_refusal(result.stdout + result.stderr))
         assert stack.pin == _NEW
         assert (
@@ -505,10 +478,9 @@ class TestAPreviousImageThatCannotRunHereIsNotRePinned:
 
     def test_an_unread_stamp_is_named_unknown(self, stack):
         """The re-read fails: whether a restore is needed is not claimed."""
-        result = stack.run(
-            health="unhealthy", old_layout_rc="1", stamp_reread_rc="1",
-            **_MIGRATION_BEARING,
-        )
+        result = stack.run(_MIGRATION_BEARING,
+                           answers={**_UNHEALTHY, "FAKE_OLD_LAYOUT_RC": "1",
+                                    "FAKE_STAMP_REREAD_RC": "1"})
         refusal = _as_read(_refusal(result.stdout + result.stderr))
         assert stack.pin == _NEW
         assert "The stamp could not be re-read" in refusal, refusal
@@ -535,9 +507,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         The pin stays and the way back is this script's own pre-flight, which
         reads the stamp again before writing anything.
         """
-        result = stack.run(
-            health="unhealthy", stamp_reread_rc="1", **_MIGRATION_BEARING,
-        )
+        result = stack.run(_MIGRATION_BEARING, answers={**_UNHEALTHY, "FAKE_STAMP_REREAD_RC": "1"})
         output = result.stdout + result.stderr
         refusal = _refusal(output)
         assert result.returncode == 1, output
@@ -552,7 +522,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
 
     def test_a_stamp_the_target_resolves_names_starting_it_again(self, stack):
         """Step 3 committed a stamp the new image wrote: restart first, restore second."""
-        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers=_UNHEALTHY)
         output = result.stdout + result.stderr
         refusal = _refusal(output)
         assert result.returncode == 1, output
@@ -571,10 +541,8 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         Its step 3 cannot have written a revision it has no script for, so
         something other than this deploy moved the stamp.
         """
-        result = stack.run(
-            health="unhealthy",
-            **{**_MIGRATION_BEARING, "stamped_after": "0009"},
-        )
+        result = stack.run(dataclasses.replace(_MIGRATION_BEARING, stamped_after="0009"),
+                           answers=_UNHEALTHY)
         output = result.stdout + result.stderr
         refusal = _refusal(output)
         assert result.returncode == 1, output
@@ -589,10 +557,8 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
 
     def test_the_refusal_saves_the_failed_log_and_names_it(self, stack):
         """The log is kept beside the dump, since the restore recreates the container."""
-        result = stack.run(
-            health="unhealthy", container_log=_REFUSAL_LINE,
-            **_MIGRATION_BEARING,
-        )
+        result = stack.run(_MIGRATION_BEARING,
+                           answers={**_UNHEALTHY, "FAKE_CONTAINER_LOG": _REFUSAL_LINE})
         output = result.stdout + result.stderr
         saved = sorted(stack.backup_dir.glob("*.failed-container.log"))
         assert len(saved) == 1, output
@@ -613,7 +579,7 @@ class TestTheRefusalNamesTheRestore:
     def test_it_names_the_restore_of_its_dump_to_the_previous_version(self, stack):
         """The tree's own restore, the previous pin's full reference and the dump it took,
         and none of the hand steps."""
-        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers=_UNHEALTHY)
         refusal = _as_read(_refusal(result.stdout + result.stderr))
         assert f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'" in refusal, refusal
         assert "docker compose stop" not in refusal, refusal
@@ -622,7 +588,7 @@ class TestTheRefusalNamesTheRestore:
 
     def test_it_types_no_restore_of_its_own(self, stack):
         """No ``pg_restore`` and no leftover-table check: the script does both jobs."""
-        result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
+        result = stack.run(_MIGRATION_BEARING, answers=_UNHEALTHY)
         refusal = _refusal(result.stdout + result.stderr)
         assert "pg_restore" not in refusal, refusal
         assert "\\dt" not in refusal, refusal

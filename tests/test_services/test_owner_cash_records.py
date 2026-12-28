@@ -45,6 +45,8 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     create_settled_transfer,
     freeze_today,
+    LoanSpec,
+    StatedBalance,
 )
 
 # Inside seed_periods' last paycheck, after every paycheck a case files in.
@@ -74,10 +76,10 @@ def _owner_with_records(seed_user, seed_periods):
     )
     loan = create_loan_with_trueup(
         seed_user, _db.session,
-        origination_principal=Decimal("250000.00"),
-        anchor_balance=Decimal("100000.00"),
-        anchor_date=date(2026, 1, 10), rate=Decimal("0.06000"),
-        origination_date=date(2025, 1, 1), name="Owned Loan",
+        LoanSpec(
+            name="Owned Loan", principal=Decimal("250000.00"), rate=Decimal("0.06000"), term=360,
+            origination_date=date(2025, 1, 1),
+        ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
     )
     opening_service.stage_account_opening(
         account=checking,

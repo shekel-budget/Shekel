@@ -644,7 +644,6 @@ class TestDataConsistency:
         from app.models.salary_profile import SalaryProfile  # pylint: disable=import-outside-toplevel
         from app.models.paycheck_line import PaycheckLine  # pylint: disable=import-outside-toplevel
         from app.models.user import UserSettings  # pylint: disable=import-outside-toplevel
-        from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
         from app.models.ref import AccountType  # pylint: disable=import-outside-toplevel
 
         from datetime import date as _date  # pylint: disable=import-outside-toplevel
@@ -723,7 +722,8 @@ class TestDataConsistency:
         is an ordinary close at ``$0.00`` (ruling **R-BAL82**) and passes; the
         closed day gone too, it fires, hidden or not.
         """
-        # pylint: disable=import-outside-toplevel  -- the module convention.
+        # Pylint: ``import-outside-toplevel`` -- the module convention.
+        # pylint: disable=import-outside-toplevel
         import sqlalchemy
         from app.services import transaction_service
 

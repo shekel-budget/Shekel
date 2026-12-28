@@ -507,8 +507,7 @@ class TestMfaVerifySecurity:
                 # guarantees this runs even if an assertion above
                 # raised.
                 with rate_app.app_context():
-                    from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-                    _db.engine.dispose()
+                    db.engine.dispose()
                 if limiter._storage is not None:  # pylint: disable=protected-access
                     limiter.reset()
                 limiter.enabled = False

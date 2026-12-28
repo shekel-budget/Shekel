@@ -58,8 +58,7 @@ class TestEscrow:
         acct = _create_mortgage(seed_user, db.session)
         add_escrow_line(
             db.session, acct.id, "Property Tax", Decimal("4800.00"),
-            inflation_rate=Decimal("0.03"),
-        )
+        ).inflation_rate = Decimal("0.03")
         db.session.commit()
 
         resp = auth_client.get(f"/accounts/{acct.id}/loan")

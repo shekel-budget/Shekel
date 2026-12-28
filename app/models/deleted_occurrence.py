@@ -16,11 +16,13 @@ When a schedule begins again on that date the month takes its new place
 **It names no scenario**, as the item's schedule names none.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin
+from app.models.columns import CreatedAt
 
 
-class DeletedOccurrence(CreatedAtMixin, db.Model):
+class DeletedOccurrence(db.Model):
     """A month deleted from a bill, an income or a transfer.
 
     A child of EXACTLY ONE of :class:`~app.models.transaction_template.TransactionTemplate` or
@@ -39,6 +41,8 @@ class DeletedOccurrence(CreatedAtMixin, db.Model):
           due (``transactions.on_card_from``, whose row is gone).  Brought back onto the same
           card, it is due no earlier (:mod:`app.services.deleted_month_return`).
     """
+
+    created_at: Mapped[CreatedAt]
 
     # Pylint: ``duplicate-code`` -- the two owner keys and their indexes read as
     # ``template_amount_version``'s do, a schema declaration and no logic; ``recurrence_rule``

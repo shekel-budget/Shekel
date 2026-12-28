@@ -28,11 +28,13 @@ never a stored scalar.  The origination anchor is synthesized from
 figures this row still carries.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import AccountScopedUniqueMixin, TimestampMixin
+from app.models.columns import CreatedAt, OneToOneAccountId, UpdatedAt
 
 
-class LoanParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
+class LoanParams(db.Model):
     """Loan parameters linked one-to-one with an Account.
 
     Serves the amortization engine for all installment loan types
@@ -46,6 +48,10 @@ class LoanParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
     records the balance stated at setup).  See the module docstring for
     the resolver-as-source-of-truth contract.
     """
+
+    account_id: Mapped[OneToOneAccountId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "loan_params"
     __table_args__ = (

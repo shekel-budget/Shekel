@@ -8,21 +8,15 @@ payment that follows its loan.  The transfer recurrence engine uses
 templates to auto-generate Transfer rows into future pay periods.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
-from app.models.mixins import (
-    ArchivedOnMixin,
-    OptimisticLockMixin,
-    SortOrderMixin,
-    TimestampMixin,
-    UserScopedMixin,
-)
+from app.models.columns import CreatedAt, OwnerId, SortOrder, UpdatedAt
+from app.models.mixins import ArchivedOnMixin, OptimisticLockMixin
 
 
-class TransferTemplate(
-    UserScopedMixin, ArchivedOnMixin, SortOrderMixin, OptimisticLockMixin,
-    TimestampMixin, db.Model,
-):
+class TransferTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     """Blueprint for a recurring transfer between two accounts.
 
     Optimistic locking: see :class:`Transaction` for the
@@ -31,6 +25,11 @@ class TransferTemplate(
     route surfaces a flash + redirect.  See commit C-18 of the
     2026-04-15 security remediation plan.
     """
+
+    user_id: Mapped[OwnerId]
+    sort_order: Mapped[SortOrder]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "transfer_templates"
     __table_args__ = (
@@ -79,7 +78,7 @@ class TransferTemplate(
     # (``amount_versions``), or amount rule 4 for a loan payment that follows
     # its loan.  ``default_amount`` stored a copy until plan step X-bp
     # dropped it (rulings R-IY, R-BAL16).
-    # archived_on + sort_order: from ArchivedOnMixin / SortOrderMixin.
+    # archived_on: from ArchivedOnMixin.
     category_id = db.Column(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )

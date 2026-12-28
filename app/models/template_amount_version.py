@@ -75,11 +75,13 @@ A generated TRANSFER still stores its own amount; plan step X-au-f is what puts
 that half onto this table too.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin
+from app.models.columns import CreatedAt, UpdatedAt
 
 
-class TemplateAmountVersion(TimestampMixin, db.Model):
+class TemplateAmountVersion(db.Model):
     """One effective-dated version of a recurring definition's stated amount.
 
     A child of EXACTLY ONE of :class:`~app.models.transaction_template.TransactionTemplate`
@@ -112,6 +114,9 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
     non-negative.  Stating it here as well as there is what stops a version
     from carrying a figure its own template could not.
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "template_amount_versions"
     __table_args__ = (

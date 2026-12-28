@@ -8,23 +8,17 @@ recurrence engine uses templates to auto-generate Transaction rows into
 future pay periods.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app import ref_cache
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
-from app.models.mixins import (
-    ArchivedOnMixin,
-    OptimisticLockMixin,
-    SortOrderMixin,
-    TimestampMixin,
-    UserScopedMixin,
-)
+from app.models.columns import CreatedAt, OwnerId, SortOrder, UpdatedAt
+from app.models.mixins import ArchivedOnMixin, OptimisticLockMixin
 from app.utils.leftover import LeftoverChange, LeftoverSetting
 
 
-class TransactionTemplate(
-    UserScopedMixin, ArchivedOnMixin, SortOrderMixin, OptimisticLockMixin,
-    TimestampMixin, db.Model,
-):
+class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     """Blueprint for a recurring income or expense line item.
 
     Optimistic locking: ``version_id`` is the SQLAlchemy
@@ -36,6 +30,11 @@ class TransactionTemplate(
     the route converts into a flash + redirect.  See commit C-18 of
     the 2026-04-15 security remediation plan.
     """
+
+    user_id: Mapped[OwnerId]
+    sort_order: Mapped[SortOrder]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "transaction_templates"
     __table_args__ = (
@@ -144,7 +143,7 @@ class TransactionTemplate(
     companion_visible = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
-    # archived_on + sort_order: from ArchivedOnMixin / SortOrderMixin.
+    # archived_on: from ArchivedOnMixin.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

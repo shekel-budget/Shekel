@@ -53,8 +53,10 @@ no structural gain; a second relation keyed to the same owner row leaves the
 key, the rolling top-up and the history door untouched.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin, UserScopedMixin
+from app.models.columns import CreatedAt, OwnerId
 from app.utils.dates import SHORTEST_MONTH_DAYS
 
 
@@ -142,7 +144,7 @@ OTHER_DAY_CHECK = (
 )
 
 
-class PayEra(UserScopedMixin, CreatedAtMixin, db.Model):
+class PayEra(db.Model):
     """One span of an owner's pay history and the rhythm it ran on.
 
     Ordered per owner by ``effective_from``, which
@@ -228,11 +230,14 @@ class PayEra(UserScopedMixin, CreatedAtMixin, db.Model):
                           holiday set that moves, and which integer means
                           ``none`` is seed data.  The pairing is refused at the
                           one write door.
-      ``user_id`` -- from :class:`UserScopedMixin` (CASCADE FK to
+      ``user_id`` -- whose pay (CASCADE FK to
                           ``auth.users.id``), and ALSO the target of
                           ``fk_pay_eras_schedule`` below.
-      ``created_at`` -- from :class:`CreatedAtMixin`.
+      ``created_at`` -- when the row was written.
     """
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "pay_eras"
     __table_args__ = (
@@ -276,12 +281,8 @@ class PayEra(UserScopedMixin, CreatedAtMixin, db.Model):
         ),
         nullable=False,
     )
-    # The two day-of-month columns sit after the mixin columns in the
-    # table, where the C17-d-2 migration added them.
     nominal_day = db.Column(db.SmallInteger, nullable=True)
     other_day = db.Column(db.SmallInteger, nullable=True)
-    # user_id (UserScopedMixin) and created_at (CreatedAtMixin) render
-    # at the table tail; see the mixin docstrings for the DDL contract.
 
     def __repr__(self):
         return (

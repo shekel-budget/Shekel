@@ -10,7 +10,7 @@ from datetime import date
 
 from sqlalchemy import and_
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import declared_attr, foreign, validates
+from sqlalchemy.orm import Mapped, declared_attr, foreign, validates
 
 from app.extensions import db
 from app import ref_cache
@@ -19,23 +19,13 @@ from app.models.amount_ownership import from_columns
 from app.models._derived_flag import DerivedFlag
 from app.models._due_date import DueDatedMixin
 from app.models._transaction_table_args import transaction_table_args
-from app.models.mixins import (
-    OptimisticLockMixin,
-    SoftDeleteOverridableMixin,
-    TimestampMixin,
-    reject_settle_instant,
-)
+from app.models.columns import CreatedAt, OffFlag, UpdatedAt
+from app.models.mixins import OptimisticLockMixin, reject_settle_instant
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
 
 
-class Transaction(
-    DueDatedMixin,
-    OptimisticLockMixin,
-    SoftDeleteOverridableMixin,
-    TimestampMixin,
-    db.Model,
-):
+class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     """A single income or expense entry within a pay period.
 
     **A ROW HAS AN OWNER, AND IT IS A COLUMN** (plan step
@@ -151,6 +141,11 @@ class Transaction(
     2026-04-15 security remediation plan.
     """
 
+    is_override: Mapped[OffFlag]
+    is_deleted: Mapped[OffFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
     __tablename__ = "transactions"
     # **MOVED WHOLE to :mod:`app.models._transaction_table_args`** (developer
     # 2026-09-06, under ruling **balance:R-IR** -- the ceiling stays and the
@@ -179,17 +174,16 @@ class Transaction(
     # in :mod:`app.models._transaction_table_args`; see the class docstring for
     # why that is a co-located key and not the cached copy rule 14 forbids.
     #
-    # **It does NOT use :class:`~app.models.mixins.UserScopedMixin`, and the
-    # difference is the ``ondelete``** -- the mixin's is ``CASCADE`` and this
-    # one is ``RESTRICT`` (developer, 2026-09-02, on the measurement below).
-    # That is the same kind of documented exclusion the mixin already carries
-    # for the ``ref.*`` per-user override rows, and the reason is R-PC41's, one
+    # **It is not an :data:`~app.models.columns.OwnerId`, and the difference
+    # is the ``ondelete``** -- that type's is ``CASCADE`` and this one is
+    # ``RESTRICT`` (developer, 2026-09-02, on the measurement below), as the
+    # ``ref.*`` per-user override rows' is.  The reason is R-PC41's, one
     # table over: deleting a user has no live source in ``app/``, so the only
     # ways to reach it are a bug, a hand-run statement, or a future door whose
     # author has not thought about it -- and each of those wants a loud
     # refusal, not a silent wipe.
     #
-    # **The mixin's CASCADE was the only candidate shape that CHANGED what a
+    # **That CASCADE was the only candidate shape that CHANGED what a
     # user delete does**, and it changed it into one statement that empties the
     # database.  Migration ``d4a92f6b13c8``'s docstring carries the driven
     # table for all four shapes; it is stated once, there, where the decision
@@ -353,7 +347,6 @@ class Transaction(
     # (:attr:`~app.models.transaction_template.TransactionTemplate.leftover_setting`
     # and ``companion_visible``); :attr:`tracks_purchases` and
     # :attr:`visible_to_companion` read them there.
-    # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     notes = db.Column(db.Text)
     # The day a row is DUE is ``DueDatedMixin``'s: :attr:`due_date`, which amount rule 3
     # prices the row on (rulings **R-BAL6** and **R-BAL17**), over ``stated_due_date``,

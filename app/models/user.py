@@ -8,14 +8,15 @@ and MFA/TOTP configuration.
 from decimal import Decimal
 
 from flask_login import UserMixin
+from sqlalchemy.orm import Mapped
 
 from app import ref_cache
 from app.enums import RoleEnum
 from app.extensions import db
-from app.models.mixins import TimestampMixin
+from app.models.columns import ActiveFlag, CreatedAt, UpdatedAt
 
 
-class User(UserMixin, TimestampMixin, db.Model):
+class User(UserMixin, db.Model):
     """Application user.  Flask-Login's UserMixin provides is_authenticated, etc.
 
     The account's lock is not on this row.  A stranger's wrong passwords and
@@ -28,6 +29,10 @@ class User(UserMixin, TimestampMixin, db.Model):
     ``LOCKOUT_THRESHOLD`` and ``LOCKOUT_DURATION_MINUTES``
     (``app.services.auth_service``).
     """
+
+    is_active: Mapped[ActiveFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "users"
     __table_args__ = (
@@ -77,10 +82,6 @@ class User(UserMixin, TimestampMixin, db.Model):
     email = db.Column(db.String(255), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     display_name = db.Column(db.String(100))
-    is_active = db.Column(
-        db.Boolean, nullable=False, default=True,
-        server_default=db.text("true"),
-    )
     # The instant of this user's most recent sign-out everywhere: a device
     # trusted before it is trusted no longer
     # (app/services/known_device_service.py, step#2173).  Its one writer is
@@ -216,8 +217,11 @@ class User(UserMixin, TimestampMixin, db.Model):
         return f"<User {self.email}>"
 
 
-class UserSettings(TimestampMixin, db.Model):
+class UserSettings(db.Model):
     """Per-user application preferences (grid defaults, inflation rate, etc.)."""
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "user_settings"
     __table_args__ = (
@@ -334,7 +338,7 @@ class UserSettings(TimestampMixin, db.Model):
         return f"<UserSettings user_id={self.user_id}>"
 
 
-class MfaConfig(TimestampMixin, db.Model):
+class MfaConfig(db.Model):
     """MFA/TOTP configuration for a user.
 
     Stores the encrypted TOTP secret, enabled state, hashed backup
@@ -362,6 +366,9 @@ class MfaConfig(TimestampMixin, db.Model):
     Related service: app/services/mfa_service.py
     Related routes: /mfa/setup, /mfa/confirm, /mfa/verify
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "mfa_configs"
     __table_args__ = {"schema": "auth"}

@@ -150,7 +150,7 @@ The mechanism is a session-scoped autouse fixture in `tests/conftest.py` (`_cale
 **`time-machine` moves Python's clock. It cannot move PostgreSQL's.**
 
 ```text
-created_at / updated_at   server_default=db.func.now()   app/models/mixins.py
+created_at / updated_at   server_default=func.now()      app/models/columns.py
 entry_date                server_default CURRENT_DATE    app/models/transaction_entry.py
 ```
 

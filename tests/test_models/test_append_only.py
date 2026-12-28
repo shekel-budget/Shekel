@@ -18,7 +18,7 @@ because a refusal that only the ORM believes in is the thing being replaced.
 
 **The DELETE arm's two halves are BOTH asserted, and that is the point of the
 carve-out.**  Refusing every delete would make an account undeletable, which is
-a regression rather than a stronger rule: ``AccountScopedMixin``'s
+a regression rather than a stronger rule: ``columns.AccountId``'s
 ``ON DELETE CASCADE`` is the documented way an account's whole history is
 disposed of.  So the trigger asks whether the owning account still stands.  A
 case that only proved the refusal would pass just as well against a blanket arm

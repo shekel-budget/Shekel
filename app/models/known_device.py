@@ -43,8 +43,10 @@ as useless as this table's copy without the token.
 Related service: app/services/known_device_service.py
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import BrowserTokenMixin
+from app.models.columns import TokenHash
 from app.utils.bearer_tokens import TOKEN_HASH_CHECK
 from app.utils.sign_in_lifetimes import TRUST_LIFETIME
 
@@ -55,13 +57,15 @@ from app.utils.sign_in_lifetimes import TRUST_LIFETIME
 USER_AGENT_MAX_LENGTH = 255
 
 
-class KnownDevice(BrowserTokenMixin, db.Model):
+class KnownDevice(db.Model):
     """One browser a user finished a sign-in on; a trust is one fact on it.
 
     One browser holds one row per user, renewed at each finished sign-in, so
     there is no ``created_at`` or ``updated_at``: nothing reads them, and
     :attr:`last_signed_in_at` is the moment the standing is judged from.
     """
+
+    token_hash: Mapped[TokenHash]
 
     __tablename__ = "known_devices"
     __table_args__ = (
@@ -79,6 +83,11 @@ class KnownDevice(BrowserTokenMixin, db.Model):
     )
 
     id = db.Column(db.Integer)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("auth.users.id", name="fk_known_devices_user_id", ondelete="CASCADE"),
+        nullable=False,
+    )
     # NOT NULL: a browser that sends no User-Agent is stored as the empty
     # string, which names it no less than NULL would.
     user_agent = db.Column(db.String(USER_AGENT_MAX_LENGTH), nullable=False)

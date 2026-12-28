@@ -271,9 +271,9 @@ class TestASightingsAccountIsItsLinesAndItsImports:
         A line reached its account through its import's composite key while
         an import owned it; held by sightings, it needs a key of its own, or
         a row whose account is a bare integer could be written on no account
-        at all until its first sighting arrived.  The mixin's key, named as
-        every sibling per-account table's is (``statement_imports_account_id_
-        fkey``).
+        at all until its first sighting arrived.  The key is
+        ``columns.AccountId``'s, named as every sibling per-account table's is
+        (``statement_imports_account_id_fkey``).
         """
         statement = _an_import(seed_user)
 

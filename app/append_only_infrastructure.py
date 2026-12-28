@@ -68,7 +68,7 @@ ask:
   else the transaction does, so a plain ``BEFORE UPDATE`` row trigger is exact.
 * **DELETE is a question about the transaction's END STATE**, which is why it
   is a ``DEFERRABLE INITIALLY DEFERRED`` constraint trigger.  Every table here
-  carries :class:`app.models.mixins.AccountScopedMixin`'s ``ON DELETE CASCADE``,
+  carries :data:`app.models.columns.AccountId`'s ``ON DELETE CASCADE``,
   so disposing of an account is meant to take its history with it, and the
   refusal has to let that through while stopping a row being picked off.  The
   test is whether the owning account is gone -- but "gone" is only meaningful
@@ -172,7 +172,7 @@ from typing import Callable
 
 #: The one trigger function, serving every table and all three arms.  The
 #: column every arm reads is ``account_id``, which each carries from
-#: :class:`app.models.mixins.AccountScopedMixin`; the three tables with a second
+#: :data:`app.models.columns.AccountId`; the three tables with a second
 #: owner (``statement_import_id`` on a level, ``anchor_id`` and
 #: ``released_by_import_id`` on a release, ``anchor_event_id`` on a loan
 #: statement's withdrawal) are read only inside a branch guarded by

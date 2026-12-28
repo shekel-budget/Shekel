@@ -172,7 +172,7 @@ class TestTheTwoTiersAgree:
         rests on** (adversarial review, 2026-08-31).  The order led on
         ``created_at`` until then, justified as "set by the database on INSERT
         and therefore monotone in recording order".  It is not:
-        :class:`~app.models.mixins.CreatedAtMixin` defaults it to
+        :data:`~app.models.columns.CreatedAt` defaults it to
         ``db.func.now()``, and PostgreSQL's ``now()`` is
         ``transaction_timestamp()`` -- the instant the transaction BEGAN.
         ``loan_anchor_service._governing_loan_anchor`` already said so about the

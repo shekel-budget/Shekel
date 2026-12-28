@@ -57,18 +57,22 @@ arc is EXACTLY-one rather than at-most-one, for that table's own reason one
 noun over: a cadence nothing repeats is not a cadence.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin
+from app.models.columns import CreatedAt
 from app.models.recurrence_stretch import RecurrenceStretch
 
 
-class RecurrenceRule(CreatedAtMixin, db.Model):
+class RecurrenceRule(db.Model):
     """One recurring definition's line of occurrences: whose it is, and when it ends.
 
     **Written only through :mod:`app.services.recurrence`**, which takes a
     complete authored spec rather than a column at a time.  See the module
     docstring for why the owning FK points from this table rather than at it.
     """
+
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "recurrence_rules"
     __table_args__ = (

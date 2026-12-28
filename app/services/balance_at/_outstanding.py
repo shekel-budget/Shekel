@@ -189,16 +189,15 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
 
     Attributes:
         opened_on: The civil day the account's books opened.
-        opening_equity: What they opened WITH -- the stored
-            ``budget.account_openings`` level the books figure starts from
-            (plan step X-f3c-2a, ruling **R-GX**), cent-quantized and
-            LEDGER-NATIVE.
+        opening_equity: What they opened WITH, as its owner typed it (plan step X-f3c-2a,
+            ruling **R-GX**), cent-quantized and LEDGER-NATIVE.
         asserted_on: The civil day of the account's latest assertion.
         asserted_at: The moment it was typed.
         asserted: The balance the owner declared for that day, cent-quantized.
         books: What the account's records say that balance could hold
             (:func:`could_hold`): :attr:`opening_equity` plus every record dated on or
-            before the day, no assertion applied, :attr:`not_posted` taken off and
+            before the day that was not in it already, no assertion applied,
+            :attr:`not_posted` taken off and
             :attr:`on_top`, :attr:`paid_since` and :attr:`spent_since` left out.
             Cent-quantized.
         on_top: The purchases on a card nobody had seen post by that day, which

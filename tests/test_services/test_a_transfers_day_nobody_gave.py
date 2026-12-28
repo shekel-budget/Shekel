@@ -53,9 +53,27 @@ class _Into:
         """Its accounts open on ``OPENED``."""
         self.seed_user, self.paycheck = seed_user, paycheck
 
-    def savings(self, other, paid_on):
-        """The day savings has the money, where checking says *other*."""
-        return self._day_of("Savings", other, paid_on)
+    def savings(self, other, paid_on, *, after=None):
+        """The day savings has the money, where checking says *other*.
+
+        Args:
+            other: The day known for checking, or ``None``.
+            paid_on: The day Paid was pressed.
+            after: The day of a balance typed for savings that it was not in, or ``None``.
+        """
+        return self._day_of("Savings", other, paid_on, typed_for=(after,))
+
+    def out_of_checking(self, other, paid_on, *, after):
+        """The day it left checking, where savings says *other* and it was in *after*'s balance."""
+        said = SaidOfATransfer(
+            transfer=self._transfer_to(self._account("Savings")),
+            paying=None, arriving=other, paid_on=paid_on,
+            paying_after_balance_id=an_assertion(
+                self.seed_user, account=self.seed_user["account"], observed_on=after,
+            ).id,
+            after_balance_id=None,
+        )
+        return WorkingOut.over([said]).days_of(said).paying.civil
 
     def a_card(self, other, paid_on, *, own, after=None, held_on=None):
         """The day a card counts the payment from, where checking says *other*.
@@ -71,10 +89,7 @@ class _Into:
 
     def _day_of(self, kind, other, paid_on, due=None, typed_for=(None,)):
         """Ask of a payment into a new account of *kind*; the first balance has not got it."""
-        account = create_account_via_service(
-            self.seed_user, db.session, kind, "Paid into",
-            anchor_balance=Decimal("0.00"), observed_on=OPENED,
-        )
+        account = self._account(kind)
         after, *_since = [
             None if day is None else an_assertion(
                 self.seed_user, account=account, observed_on=day,
@@ -82,12 +97,24 @@ class _Into:
             for day in typed_for
         ]
         said = SaidOfATransfer(
-            transfer=create_transfer(
-                self.seed_user, self.seed_user["account"], account, self.paycheck, due_date=due,
-            ),
-            paying=other, arriving=None, paid_on=paid_on, after_balance_id=after,
+            transfer=self._transfer_to(account, due),
+            paying=other, arriving=None, paid_on=paid_on,
+            paying_after_balance_id=None, after_balance_id=after,
         )
         return WorkingOut.over([said]).days_of(said).arriving.civil
+
+    def _account(self, kind):
+        """Return a new account of *kind*, opened on ``OPENED``."""
+        return create_account_via_service(
+            self.seed_user, db.session, kind, "Paid into",
+            anchor_balance=Decimal("0.00"), observed_on=OPENED,
+        )
+
+    def _transfer_to(self, account, due=None):
+        """Return an unpaid transfer from checking to *account*."""
+        return create_transfer(
+            self.seed_user, self.seed_user["account"], account, self.paycheck, due_date=due,
+        )
 
 
 @pytest.fixture(name="into")
@@ -107,6 +134,20 @@ class TestOffACard:
     def test_with_no_day_on_either_side_it_is_the_day_it_was_paid(self, into):
         """Paid was pressed TODAY and nobody gave a day."""
         assert into.savings(None, TODAY) == TODAY
+
+    @pytest.mark.parametrize("side", ["savings", "out_of_checking"])
+    @pytest.mark.parametrize("other", [None, OBSERVED, ASSERTED, ENTERED])
+    def test_it_is_never_before_a_balance_it_was_not_in(self, into, side, other):
+        """Paid EARLY, or dated EARLY for the other account by anyone; not in LATE's: LATE.
+
+        The one rule for both sides of a transfer (step#7251's Decision).
+        """
+        said = None if other is None else _day(EARLY, other)
+        assert getattr(into, side)(said, EARLY, after=LATE) == LATE
+
+    def test_nor_moved_by_a_balance_before_it(self, into):
+        """Checking shows LATE and it was not in EARLY's balance: LATE."""
+        assert into.savings(_day(LATE, OBSERVED), TODAY, after=EARLY) == LATE
 
 
 class TestACardKeepsThePaymentsOwnDate:
@@ -143,9 +184,10 @@ class TestACardKeepsThePaymentsOwnDate:
         """Dated LATE, after an EARLY balance, pressed TODAY: LATE."""
         assert into.a_card(None, TODAY, own=LATE, after=EARLY) == LATE
 
-    def test_it_is_never_before_that_balance(self, into):
-        """The bank shows Checking EARLY, the balance is LATE's: LATE."""
-        assert into.a_card(_day(EARLY, OBSERVED), TODAY, own=EARLY, after=LATE) == LATE
+    @pytest.mark.parametrize("basis", [OBSERVED, ENTERED])
+    def test_it_is_never_before_that_balance(self, into, basis):
+        """The bank shows Checking EARLY, or he types it; the balance is LATE's: LATE."""
+        assert into.a_card(_day(EARLY, basis), TODAY, own=EARLY, after=LATE) == LATE
 
     @pytest.mark.parametrize("held_on", [TODAY, LATE, None])
     def test_a_balance_typed_since_does_not_have_it_by_its_date(self, into, held_on):

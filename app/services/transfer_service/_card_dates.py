@@ -95,13 +95,13 @@ def planned_day(due: date | None, payday: date) -> date:
 
 
 def named_balance(transfer: Transfer) -> CashAnchorFact | None:
-    """Return the balance *transfer* says its payment came after, or ``None``.
+    """Return the balance *transfer* says its money came after, or ``None``.
 
     Args:
         transfer: The transfer.
 
     Returns:
-        The card's assertion its ``after_balance_id`` names.
+        The assertion of the account it goes to that its ``after_balance_id`` names.
     """
     if transfer.after_balance_id is None:
         return None
@@ -112,7 +112,7 @@ def named_balance(transfer: Transfer) -> CashAnchorFact | None:
 
 
 def say_it_is_not_in(transfer: Transfer, balance_id: int | None) -> None:
-    """Write the last balance of its card *transfer*'s payment was not in.
+    """Write the last balance of the account it goes to that *transfer*'s money was not in.
 
     Of a payment not made yet it is said of a plan, and written here.  Of one made it is
     said of the money, and the writer writes it, forgetting that one of those balances was
@@ -197,9 +197,11 @@ class DatedPayment:
 
 
 def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
-    """Return the last balance typed for the card that *payment* is not in, or ``None``.
+    """Return the last balance typed for its account that *payment* is not in, or ``None``.
 
-    What the act stores on the transfer (the module docstring).  Worked out twice in a
+    What the act stores on the transfer (the module docstring).  **Off a card only a person
+    says it**, of the balance the account was opened with (step#7251), so every save keeps
+    what the transfer holds.  On one it is worked out twice in a
     payment's life, and at every other save the transfer keeps what it says, so a
     corrected amount moves nothing and a revert and a second Paid lose nothing:
 
@@ -217,13 +219,13 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
         payment: The act.
 
     Returns:
-        The assertion, or ``None``: off a card, and for a payment its dates place.
+        The assertion, or ``None`` for a payment its dates place.
     """
     transfer = payment.transfer
-    if card_books_open_on(transfer.to_account) is None:
-        return None
     if payment.settlement is not None and payment.settlement.amount == 0:
         return None
+    if card_books_open_on(transfer.to_account) is None:
+        return named_balance(transfer)
     if payment.replaces_a_day:
         return _last_without_it(transfer)
     if payment.recorded or payment.said_on_card:

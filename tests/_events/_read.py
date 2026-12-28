@@ -149,6 +149,13 @@ def _of_one_plan(row: Row) -> Event:
     )
 
 
+def _typed_for(balance_id: int) -> date:
+    """The day the balance *balance_id* was typed for."""
+    return db.session.execute(
+        select(AccountAnchorHistory.observed_on).where(AccountAnchorHistory.id == balance_id)
+    ).scalar_one()
+
+
 def _kept_on_a_card(
     account_id: int, due: date | None, left_on: date, paid_on: date, not_in: int | None,
 ) -> date:
@@ -208,12 +215,15 @@ def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, n
         other: The transfer's other side.
         paid_on: The day the transfer was paid.
         due: The payment's own date, or ``None``.
-        not_in: The balance typed for this side's account that a payment into it was not in.
+        not_in: The balance typed for this side's account that the money was not in, which
+            it never counts before, whoever dated the other side (step#7251's Decision).
     """
     left_on = paid_on if other.settled_on is None else other.settled_on
     typed = other.basis == SettledDayBasisEnum.ENTERED.value
     if silent.on_a_card and not typed:
         left_on = _kept_on_a_card(silent.account_id, due, left_on, paid_on, not_in)
+    if not_in is not None:
+        left_on = max(left_on, _typed_for(not_in))
     return BankDay(left_on, HowKnown.WORKED_OUT)
 
 
@@ -245,7 +255,8 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
         Side(
             paying.account_id, paying.reconciled_by_id,
             _bank_day(paying) or _day_nobody_said(
-                paying, arriving, paying.purchased_on, stored.due_date, None,
+                paying, arriving, paying.purchased_on, stored.due_date,
+                paying.after_balance_id,
             ),
             after_balance_id=paying.after_balance_id,
         ),

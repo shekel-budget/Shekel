@@ -11,7 +11,10 @@ from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_entry import TransactionEntry
-from app.services.cash_ledger import reject_movement_before_books_open
+from app.services.cash_ledger import (
+    account_opening_fact,
+    reject_movement_before_books_open,
+)
 from app.services.settle_day import SettleDay, recorded_settle_day
 
 from ._matched import BanksWord, reject_unsaying_the_bank
@@ -133,6 +136,11 @@ def _end_the_ticks_it_denies(
     for Jan 19, and then Jan 20 typed for checking: it reached the card on Jan 20, and that
     balance had not got it.
 
+    **Never of the balance the account was opened with** (step#7251).  Whether it was in that
+    one is his own answer to a question the app asked of it, and checking's day says only when
+    checking's bank took the money: $200.00 already in the $1,000.00 savings opened with on
+    Oct 20, and Oct 21 typed for checking, leaves savings at $1,000.00.
+
     Args:
         stated: Every record the act names, with the day stated for it.
         changed: Those whose day it changes.
@@ -149,6 +157,7 @@ def _end_the_ticks_it_denies(
         if day is None and (transfer := transfer_of(record)) is not None
         and transfer.id in typed
         and owner_denies(record.reconciled_by_id, typed[transfer.id].day)
+        and record.reconciled_by_id != account_opening_fact(record.account_id).balance_id
     ]
     for record in denied:
         record.reconciled_by_id = None

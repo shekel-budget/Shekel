@@ -445,4 +445,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # :mod:`._fence_rulings_typed_balances`.
     "coverage",
     "counted_from",
+    # What an account held before any money its records hold (step#7251): the figure its owner
+    # opened it with, less the recorded money already in that.  It is where a running total
+    # starts, answers for no day, and is folded into a balance inside ``balance_at`` alone.
+    "opening_level",
 })

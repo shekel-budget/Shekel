@@ -98,7 +98,8 @@ class _DaysLeft:
         given: The day each side has been given: what the records hold.
         paid_on: The day it was paid, which places a side nobody gave one.
         moved: The day each side moved, given or worked out.
-        after: The last balance typed for the card that the payment is not in, or ``None``.
+        after: The last balance typed for the account the money reached that it is not in,
+            or ``None``.
     """
 
     given: PairDays
@@ -138,8 +139,9 @@ def _days_left(
     """
     held = _held_days(legs)
     given = given_days(held, stated)
-    said, working_out = _said_by_date(legs, given)
-    by_date = working_out.days_of(said)
+    said = _said_of(legs, given)
+    working_out = WorkingOut.over((said,))
+    by_date = working_out.days_of(said.by_its_dates)
     after = balance_it_came_after(DatedPayment(
         transfer=said.transfer, settlement=settlement,
         recorded=legs[0].record is not None,
@@ -152,8 +154,8 @@ def _days_left(
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),
     ))
-    moved = by_date if after is None else working_out.days_of(
-        replace(said, after_balance_id=after.anchor_id),
+    moved = working_out.days_of(
+        replace(said, after_balance_id=None if after is None else after.anchor_id),
     )
     return _DaysLeft(given, said.paid_on, moved, after)
 
@@ -166,25 +168,25 @@ def _held_days(legs: "tuple[TransferLeg, TransferLeg]") -> PairDays:
     ))
 
 
-def _said_by_date(
+def _said_of(
     legs: "tuple[TransferLeg, TransferLeg]", given: PairDays,
-) -> "tuple[SaidOfATransfer, WorkingOut]":
-    """Return what a transfer's dates say of its days, whatever balance it names.
+) -> SaidOfATransfer:
+    """Return what is said of a transfer that *given* leaves its sides dated by.
+
+    The balances it names are those it holds already, which a save's answer is written to
+    before its days are worked out (``._balance_answer``).
 
     Args:
         legs: The ``(expense, income)`` legs with their records.
         given: The day each side has been given.
-
-    Returns:
-        ``(what is said, what works its days out)``.
     """
     transfer, paying = legs[0].transfer, legs[0].record
-    said = SaidOfATransfer(
+    return SaidOfATransfer(
         transfer=transfer, paying=given.expense, arriving=given.income,
         paid_on=_fallback_day(transfer) if paying is None else paying.purchased_on,
-        after_balance_id=None,
+        paying_after_balance_id=None if paying is None else paying.after_balance_id,
+        after_balance_id=transfer.after_balance_id,
     )
-    return said, WorkingOut.over((said,))
 
 
 def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairMoved:
@@ -199,8 +201,8 @@ def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairMoved:
     Returns:
         Both sides' days.
     """
-    said, working_out = _said_by_date(legs, _held_days(legs))
-    return working_out.days_of(said)
+    said = _said_of(legs, _held_days(legs)).by_its_dates
+    return WorkingOut.over((said,)).days_of(said)
 
 
 def _reject_a_day_inside_an_opening(transfer: Transfer, days: _DaysLeft) -> None:

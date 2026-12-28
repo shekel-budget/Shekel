@@ -52,12 +52,14 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # balances say, and no figure.  ``first_day_worked_out_on`` is the first such day on one
     # account, which bounds where its opening may stand.
     "as_recorded",
+    "by_its_dates",
     "days_nobody_said",
     "days_of",
     "first_day_worked_out_on",
     "keeps",
     "over",
     "own_date_on_a_card",
+    "sides",
     "worked_out_day",
     # The first day a typed balance has one side's money (step#6768): a day off the
     # side's own facts, and no figure.

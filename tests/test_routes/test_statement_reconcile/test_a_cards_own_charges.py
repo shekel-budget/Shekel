@@ -16,7 +16,7 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app.enums import CardItemKindEnum, StatementSourceEnum
-from app.extensions import db as app_db
+from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services.card_item import held_item
@@ -48,7 +48,7 @@ _CHARGED = "Interest Charge Purchases"
 
 
 @pytest.fixture(name="card")
-def _card(app, db, seed_user):  # pylint: disable=unused-argument
+def _card(app, seed_user):  # pylint: disable=unused-argument
     """The owner's one credit card, owing $800.00."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -68,7 +68,7 @@ def _line(seed_user, account, amount="-19.94", merchant=_CHARGED, *, offset=5):
         amount=amount, merchant=merchant, description=merchant,
         posted_on=seed_user["bootstrap_period"].start_date + timedelta(days=offset),
     )
-    app_db.session.commit()
+    db.session.commit()
     return line
 
 
@@ -111,7 +111,7 @@ class TestTheTwoChoices:
 
     @pytest.mark.parametrize("amount", ("-19.94", "19.94"), ids=("charged", "given_back"))
     def test_a_card_line_offers_both_before_any_envelope(
-        self, auth_client, db, seed_user, card, amount,
+        self, auth_client, seed_user, card, amount,
     ):
         """After "choose where this goes", the two, and only then Groceries; none is picked."""
         a_transaction(
@@ -143,8 +143,8 @@ class TestTheTwoChoices:
         assert "item:" not in drawn
 
     @pytest.mark.parametrize("kind,name", ((_INTEREST, "Interest"), (_FEE, "Fees")))
-    def test_picking_one_and_pressing_Apply_records_it(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, auth_client, db, seed_user, card, kind, name,
+    def test_picking_one_and_pressing_Apply_records_it(
+        self, auth_client, seed_user, card, kind, name,
     ):
         """The page's own bytes: $19.94 under the card's item, said once on the receipt."""
         line = _line(seed_user, card)
@@ -195,7 +195,7 @@ class TestTheTwoChoices:
         assert "19.94" not in drawn(_FEE)
 
     def test_a_rule_s_line_opens_on_it_and_has_a_button_of_its_own(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """Picked already, worded as what OK does, and swept apart from the envelopes."""
         a_rule(seed_user, _CHARGED, card_item=_INTEREST, account=card)
@@ -215,9 +215,7 @@ class TestTheTwoChoices:
 class TestAPressTheAppRefuses:
     """The books came to hold the charge while the page was open."""
 
-    def test_it_comes_back_with_the_choice_still_picked(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_it_comes_back_with_the_choice_still_picked(self, auth_client, seed_user, card):
         """Asked about the $19.94 now under Interest, and the list still says Interest."""
         line = _line(seed_user, card, "-20.10")
         page = _rendered(auth_client, _url(card.id))
@@ -255,7 +253,7 @@ class TestTheReceiptOffersTheRule:
     """*You could also set a rule so later ones file themselves* (ruling#6720)."""
 
     def test_pressing_the_offer_states_it_and_the_next_import_would_file_it(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """Its own words, its own radio, and the rule it writes names the item."""
         line = _line(seed_user, card)
@@ -297,9 +295,7 @@ class TestTheMerchantsList:
             f"/accounts/{account.id}/statements/merchants?edit={merchant_id}",
         )
 
-    def test_a_card_s_merchant_can_be_answered_with_either(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_a_card_s_merchant_can_be_answered_with_either(self, auth_client, seed_user, card):
         """Picked and saved from the page's own form; the row then says where it goes."""
         line = _line(seed_user, card)
         merchant_id = line.merchant_id
@@ -324,9 +320,7 @@ class TestTheMerchantsList:
         ))
         assert "This card&#39;s Interest item" in said
 
-    def test_the_stored_answer_is_the_one_picked(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_the_stored_answer_is_the_one_picked(self, auth_client, seed_user, card):
         """Opened again, the list stands on Fee, so an unchanged Save changes nothing."""
         rule = a_rule(seed_user, _CHARGED, card_item=_FEE, account=card)
         db.session.commit()
@@ -346,7 +340,7 @@ class TestTheMerchantsList:
         assert "item:" not in _list_named(page, f"rule-{line.merchant_id}")
 
     def test_an_answer_left_on_an_account_no_longer_a_card_is_still_shown(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Without a line of its own the list would stand on another answer, and Save it."""
         rule = a_rule(seed_user, _CHARGED, card_item=_FEE)
@@ -357,9 +351,7 @@ class TestTheMerchantsList:
         assert rule_form_controls(page)[f"rule-{rule.merchant_id}"] == item_token(_FEE)
         assert "Fee -- this account is not a credit card any more" in _said(page)
 
-    def test_a_stored_NEW_envelope_still_fills_its_own_fields(
-        self, auth_client, db, seed_user, card,
-    ):
+    def test_a_stored_NEW_envelope_still_fills_its_own_fields(self, auth_client, seed_user, card):
         """Its name and category come from the one value the rule carries now."""
         category = seed_user["categories"]["Groceries"]
         rule = a_rule(

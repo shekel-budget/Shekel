@@ -29,7 +29,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.services import account_service, loan_walk_reads, transfer_service
@@ -79,7 +79,7 @@ def _make_split_loan(seed_user, db_session, *, escrow_annual=None, name="Split L
 def _settle(seed_user, loan, period, cash, *, settled_on):
     """Settle one Checking -> loan payment in the test's session."""
     return create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], loan, period,
+        seed_user, db.session, seed_user["account"], loan, period,
         amount=cash, settled_on=settled_on,
     )
 
@@ -97,7 +97,7 @@ class TestConfirmedLoanPaymentHistory:
         """Freeze today after the seed window so every settle is confirmed."""
         freeze_today(monkeypatch, _FROZEN_TODAY)
 
-    def test_single_payment_row(self, app, db, seed_user, seed_periods):
+    def test_single_payment_row(self, app, seed_user, seed_periods):
         """A $1,000 payment: cash 1000, principal 500, interest 500, no escrow.
 
         Dated at the true monthly due date (2026-02-01 for period _P1).
@@ -115,9 +115,7 @@ class TestConfirmedLoanPaymentHistory:
             )
             assert rows == [_P1_ROW]
 
-    def test_multi_payment_rows_are_chronological(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_multi_payment_rows_are_chronological(self, app, seed_user, seed_periods):
         """Three $1,000 payments: the shrinking-balance split, cash 1000 each.
 
         P1 500/500, P2 497.50/502.50, P3 494.99/505.01 (interest/principal).
@@ -140,9 +138,7 @@ class TestConfirmedLoanPaymentHistory:
                 (Decimal("505.01"), Decimal("494.99"), Decimal("1000.00")),
             ]
 
-    def test_escrow_splits_out_and_cash_reconciles(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_escrow_splits_out_and_cash_reconciles(self, app, seed_user, seed_periods):
         """A payment with escrow: cash = principal + interest + escrow exactly.
 
         Escrow $1,200/yr = $100/mo.  A $1,100 payment: interest 500, escrow 100,
@@ -167,9 +163,7 @@ class TestConfirmedLoanPaymentHistory:
             assert row.escrow == Decimal("100.00")
             assert row.principal + row.interest + row.escrow == row.cash
 
-    def test_extra_payment_row_shows_the_actual_split(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_extra_payment_row_shows_the_actual_split(self, app, seed_user, seed_periods):
         """A $1,500 payment: cash 1500, principal 1000, interest 500."""
         with app.app_context():
             loan = _make_split_loan(seed_user, db.session)
@@ -186,9 +180,7 @@ class TestConfirmedLoanPaymentHistory:
             assert row.principal == Decimal("1000.00")
             assert row.interest == Decimal("500.00")
 
-    def test_split_matches_the_amortization_history_rows(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_split_matches_the_amortization_history_rows(self, app, seed_user, seed_periods):
         """The table's split equals the schedule's confirmed rows (same payments).
 
         Both read a read pass's walk since task#3081 -- the table
@@ -217,9 +209,7 @@ class TestConfirmedLoanPaymentHistory:
                 (row.principal, row.interest) for row in schedule
             ]
 
-    def test_a_payment_is_excluded_until_its_settled_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_is_excluded_until_its_settled_date(self, app, seed_user, seed_periods):
         """A settled payment is excluded from the table until its SETTLED date (C2).
 
         The table shares the balance readers' visibility cut, which is a payment's
@@ -245,9 +235,7 @@ class TestConfirmedLoanPaymentHistory:
                 loan, read_pass(loan, scenario, settled),
             )) == 1
 
-    def test_reverted_payment_drops_from_the_table(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_reverted_payment_drops_from_the_table(self, app, seed_user, seed_periods):
         """A settled-then-reverted payment leaves no row (its legs net to zero)."""
         with app.app_context():
             loan = _make_split_loan(seed_user, db.session)
@@ -267,7 +255,7 @@ class TestConfirmedLoanPaymentHistory:
                 loan, read_pass(loan, seed_user["scenario"], _AS_OF),
             ) == []
 
-    def test_unconfigured_loan_reads_an_empty_list(self, app, db, seed_user):
+    def test_unconfigured_loan_reads_an_empty_list(self, app, seed_user):
         """A loan account with no terms reads ``[]``, and so does its scorecard.
 
         It walks to nothing, so both surfaces read the empty list the page
@@ -295,9 +283,7 @@ class TestConfirmedLoanPaymentHistory:
                 account, balance_ctx,
             ) == []
 
-    def test_a_configured_loan_with_no_payment_reads_an_empty_table(
-        self, app, db, seed_user,
-    ):
+    def test_a_configured_loan_with_no_payment_reads_an_empty_table(self, app, seed_user):
         """A configured loan's walk opened, so no payment yet is ``[]``."""
         with app.app_context():
             loan = _make_split_loan(seed_user, db.session)
@@ -306,9 +292,7 @@ class TestConfirmedLoanPaymentHistory:
                 loan, read_pass(loan, seed_user["scenario"], _AS_OF),
             ) == []
 
-    def test_a_scenario_shows_only_its_own_payments(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_scenario_shows_only_its_own_payments(self, app, seed_user, seed_periods):
         """Each scenario's table holds its own payments; one with none reads ``[]``.
 
         The loan's opening and true-up are the loan's, so every scenario walks
@@ -342,9 +326,7 @@ class TestConfirmedLoanPaymentHistory:
             assert history(seed_user["scenario"]) == []
             assert history(unopened) == []
 
-    def test_both_surfaces_read_the_walk(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_both_surfaces_read_the_walk(self, app, seed_user, seed_periods):
         """The table lists the walk's payment, read off the loan's terms.
 
         task#2779: whether the table shows is the walk's answer.  The
@@ -383,7 +365,7 @@ class TestConfirmedLoanPaymentHistory:
                     "FROM budget.loan_params" in text for text, _params in reads
                 )
 
-    def test_future_as_of_raises(self, app, db, seed_user):
+    def test_future_as_of_raises(self, app, seed_user):
         """A pass dated after today is a forward projection, out of the reader's domain."""
         with app.app_context():
             loan = _make_split_loan(seed_user, db.session)
@@ -439,7 +421,7 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
         return loan
 
     def test_both_mar_10_payments_are_named_by_the_feb_22_installment(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two payments due 03-10 read ``Feb 2026`` / #1; the 03-22 one is unchanged.
 
@@ -506,7 +488,7 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
             ]
 
     def test_a_payment_due_before_the_first_installment_keeps_its_own_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Due 01-28, before the 02-22 first installment: named 01-28, row #0.
 
@@ -551,9 +533,7 @@ class TestLoanBalanceAnchorHistory:
         """Freeze today after the seed window so post-anchor payments settle."""
         freeze_today(monkeypatch, _FROZEN_TODAY)
 
-    def test_opening_only_loan_shows_the_opening_row(
-        self, app, db, seed_user,
-    ):
+    def test_opening_only_loan_shows_the_opening_row(self, app, seed_user):
         """An origination-only loan shows one opening row: computed 0, drift = principal.
 
         The loan opens from nothing, so ``computed`` is 0.00 and the opening's
@@ -580,7 +560,7 @@ class TestLoanBalanceAnchorHistory:
                 is_tracking_start=False,
             )]
 
-    def test_opening_and_trueup_drift(self, app, db, seed_user):
+    def test_opening_and_trueup_drift(self, app, seed_user):
         """A trueup with no intervening payments drifts from the un-amortized balance.
 
         The walk does not auto-amortize between anchors: with no payments between
@@ -613,9 +593,7 @@ class TestLoanBalanceAnchorHistory:
                 ),
             ]
 
-    def test_post_trueup_payments_do_not_move_the_scorecard(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_post_trueup_payments_do_not_move_the_scorecard(self, app, seed_user, seed_periods):
         """Payments after the trueup do not change either anchor's owed_before.
 
         The drift scorecard measures each anchor against the balance JUST BEFORE

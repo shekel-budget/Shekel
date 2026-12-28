@@ -153,7 +153,7 @@ def _create_other_user_profile():
     return {"user": other_user, "profile": profile}
 
 
-def _respace_paydays(db, user_id, cadence_days):
+def _respace_paydays(user_id, cadence_days):
     """Re-generate the owner's schedule AT *cadence_days*, committed.
 
     Both the persisted cadence and the paydays move, through the one write
@@ -161,7 +161,6 @@ def _respace_paydays(db, user_id, cadence_days):
     schedule row saying 7 beside 14-day paydays is not.
 
     Args:
-        db: The test session wrapper.
         user_id: The owner to respace.
         cadence_days: The new days between paydays.
     """

@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import CalcMethodEnum, PaycheckLineKindEnum
+from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.services import anchor_service, balance_at, liability_sign
 from app.services.account_projection import AccountProjectionKind, classify_account
@@ -52,7 +53,7 @@ class TestInterestBeginsAtTheLatestAssertion:
     """
 
     @staticmethod
-    def _hysa_asserted_on(db, seed_user, anchor_period, balance, day):
+    def _hysa_asserted_on(seed_user, anchor_period, balance, day):
         """Build an HYSA whose OPENING assertion instant is pinned to *day*."""
         account = create_hysa_account(
             seed_user, db.session, anchor_period, balance,
@@ -64,7 +65,7 @@ class TestInterestBeginsAtTheLatestAssertion:
         return account
 
     def test_the_anchor_period_accrues_only_from_the_assertion_day(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An account opened mid-period earns only that period's remainder.
 
@@ -84,7 +85,7 @@ class TestInterestBeginsAtTheLatestAssertion:
             periods = all_periods(user_id)
             anchor = periods[0]
             hysa = self._hysa_asserted_on(
-                db, seed_user, anchor, Decimal("10000.00"),
+                seed_user, anchor, Decimal("10000.00"),
                 anchor.start_date + timedelta(days=7),
             )
 
@@ -92,9 +93,7 @@ class TestInterestBeginsAtTheLatestAssertion:
 
             assert balances[anchor.id] == Decimal("10009.59")
 
-    def test_a_later_true_up_moves_the_window_forward(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_later_true_up_moves_the_window_forward(self, app, seed_user, seed_periods_today):
         """The LATEST assertion opens the window, not the opening one.
 
         The account opens in period 0 at $6,000.00 and the user trues it up in
@@ -142,9 +141,7 @@ class TestInterestBeginsAtTheLatestAssertion:
             assert balances[periods[1].id] == Decimal("6000.00")
             assert balances[periods[2].id] == Decimal("10009.59")
 
-    def test_the_interest_chip_reads_the_same_window(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_interest_chip_reads_the_same_window(self, app, seed_user, seed_periods_today):
         """The account-detail chip follows the assertion clock too (N-47).
 
         ``interest_by_period_for_account`` and the balance map are ONE walk,
@@ -158,7 +155,7 @@ class TestInterestBeginsAtTheLatestAssertion:
             periods = all_periods(user_id)
             anchor = periods[0]
             hysa = self._hysa_asserted_on(
-                db, seed_user, anchor, Decimal("10000.00"),
+                seed_user, anchor, Decimal("10000.00"),
                 anchor.start_date + timedelta(days=7),
             )
 
@@ -178,9 +175,7 @@ class TestInterestBeginsAtTheLatestAssertion:
 class TestBalanceMapLoan:
     """``balance_map`` folds an amortizing loan's per-period balances (C3b3)."""
 
-    def test_pre_first_payment_uses_current_balance(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_pre_first_payment_uses_current_balance(self, app, seed_user, seed_periods_today):
         """The map folds: post-anchor holds C flat, pre-anchor reads the ledger.
 
         The seam folds the loan's SOURCE events
@@ -222,7 +217,7 @@ class TestBalanceMapLoan:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             mortgage, params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             # A true-up to a balance distinct from the $240,000 origination
@@ -271,7 +266,7 @@ class TestBalanceMapLoan:
             ) == Decimal("240000.00")
 
     def test_paid_off_empty_schedule_uses_current_balance(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A paid-off loan (no contract left) holds its current_balance flat.
 
@@ -296,7 +291,7 @@ class TestBalanceMapLoan:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan, params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             insert_trueup_event(params, Decimal("0.00"))
@@ -312,7 +307,7 @@ class TestBalanceMapLoan:
             assert seam[periods[-1].id] == Decimal("0.00")
 
     def test_future_period_reads_the_amortized_schedule_row(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A future period past the first payment reads the amortized schedule row.
 
@@ -334,7 +329,7 @@ class TestBalanceMapLoan:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan, params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             # Trued up today -> schedule is today-forward, seed $200,000, so every
@@ -420,15 +415,13 @@ class TestTheLoanGateIsOneQuestion:
         )
         return retired, configured_loan(account, ctx) is not None
 
-    def test_a_configured_loan_is_a_loan_under_both(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_configured_loan_is_a_loan_under_both(self, app, seed_user, seed_periods_today):
         """The ordinary case: a Mortgage with LoanParams takes the loan arm."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
             periods = all_periods(seed_user["user"].id)
             loan, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             db.session.commit()
@@ -440,7 +433,7 @@ class TestTheLoanGateIsOneQuestion:
             assert retired == shipped
 
     def test_a_paid_off_loan_with_an_empty_schedule_is_still_a_loan(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The discriminating shape: configured, but its contract bills NOTHING.
 
@@ -456,7 +449,7 @@ class TestTheLoanGateIsOneQuestion:
             bctx = BalanceContext.build(seed_user["user"].id)
             periods = all_periods(seed_user["user"].id)
             loan, params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             insert_trueup_event(params, Decimal("0.00"))
@@ -473,7 +466,7 @@ class TestTheLoanGateIsOneQuestion:
             assert retired == shipped
 
     def test_a_mortgage_with_no_loan_params_is_not_a_loan_under_either(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The other side: Mortgage-typed, terms never entered -> NOT a loan."""
         # Pylint: ``import-outside-toplevel`` -- the shared factory is imported
@@ -510,7 +503,7 @@ class TestTheLoanGateIsOneQuestion:
             assert retired == shipped
 
     def test_loan_terms_on_a_non_amortizing_account_are_not_a_loan(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The CLASSIFIER half: ``LoanParams`` alone must not make a loan.
 
@@ -533,7 +526,7 @@ class TestTheLoanGateIsOneQuestion:
             bctx = BalanceContext.build(seed_user["user"].id)
             periods = all_periods(seed_user["user"].id)
             loan, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             db.session.commit()
@@ -555,7 +548,7 @@ class TestTheLoanGateIsOneQuestion:
             assert retired == shipped
 
     def test_the_control_the_equivalence_would_fail(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, seed_periods_today, monkeypatch,
     ):
         """THE CONTROL: the comparison can distinguish the two spellings.
 
@@ -574,7 +567,7 @@ class TestTheLoanGateIsOneQuestion:
             bctx = BalanceContext.build(seed_user["user"].id)
             periods = all_periods(seed_user["user"].id)
             loan, params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             insert_trueup_event(params, Decimal("0.00"))
@@ -625,7 +618,7 @@ class TestAFeedIsTheSameWhoeverItIsLoadedBeside:
     """
 
     def test_a_checking_accounts_feed_is_identical_alone_and_in_a_batch(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The contract, asserted as the identity it is.
 
@@ -690,9 +683,7 @@ class TestAFeedIsTheSameWhoeverItIsLoadedBeside:
 class TestMultiLoanIsolation:
     """build_maps keeps each loan's schedule separate (no shared/positional bug)."""
 
-    def test_two_loans_keep_distinct_current_balances(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_two_loans_keep_distinct_current_balances(self, app, seed_user, seed_periods_today):
         """Two trued-up loans in one build_maps keep DISTINCT balances, past AND future.
 
         A shared or positional debt-schedule forward would collapse both loans onto
@@ -723,11 +714,11 @@ class TestMultiLoanIsolation:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan_a, params_a = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1), name="Mortgage A",
             )
             loan_b, params_b = _make_mortgage(
-                db, seed_user, periods[0], Decimal("180000.00"),
+                seed_user, periods[0], Decimal("180000.00"),
                 date(2024, 1, 1), name="Mortgage B",
             )
             insert_trueup_event(

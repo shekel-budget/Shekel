@@ -29,7 +29,7 @@ import pytest
 import sqlalchemy.exc
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._repo_root import REPO_ROOT
 
 from tests._test_helpers import (
@@ -70,7 +70,7 @@ _UNDATED = "idx_{t}_template_scenario_undated"
 
 def _predicate(name):
     """Return the partial predicate PostgreSQL holds for *name*."""
-    return _db.session.execute(
+    return db.session.execute(
         text(
             "SELECT indexdef FROM pg_indexes "
             "WHERE schemaname='budget' AND indexname=:n"
@@ -117,7 +117,7 @@ class TestTheGuaranteeItBought:
     """A second live row for one occurrence is refused, override or not."""
 
     def test_an_override_row_cannot_duplicate_an_occurrence(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The behaviour, not the schema text.
 
@@ -158,7 +158,7 @@ class TestTheMigrationsPreFlight:
     """The half that decides whether the upgrade may run at all."""
 
     def test_it_finds_a_collision_the_loose_index_allowed(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Run the migration's OWN query against a state only it can see.
 
@@ -197,9 +197,7 @@ class TestTheMigrationsPreFlight:
             assert rows[0][2] == own.occurs_on
             assert rows[0][3] == 2, "it counts both live rows"
 
-    def test_it_is_silent_on_clean_data(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_it_is_silent_on_clean_data(self, app, seed_user, seed_periods_today):
         """The other direction, so the query is not simply always positive.
 
         A control that fires on everything is as useless as one that fires on

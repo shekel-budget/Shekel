@@ -12,6 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
+from app.extensions import db
 from app.services import statement_match
 from app.services.amount_ownership import derived_ownership
 from app.services.template_amount_service import amount_versions
@@ -36,9 +37,7 @@ from ._helpers import (
 class TestTheTransferItMakes:
     """Item 1 and 7: one one-time definition and its transfer, at the bank's figure and day."""
 
-    def test_money_LEAVING_checking_is_a_transfer_from_checking_to_the_other(
-        self, app, db, seed_user,
-    ):
+    def test_money_LEAVING_checking_is_a_transfer_from_checking_to_the_other(self, app, seed_user):
         """The direction is the line's sign: -$500.00 on Checking went to Savings."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -55,9 +54,7 @@ class TestTheTransferItMakes:
         assert transfer_amount(transfer) == Decimal("500.00")
         assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_money_ARRIVING_on_a_card_is_its_payment_from_the_other(
-        self, app, db, seed_user,
-    ):
+    def test_money_ARRIVING_on_a_card_is_its_payment_from_the_other(self, app, seed_user):
         """+$500.00 on the card's statement came from Checking: the card's payment."""
         card = a_card(seed_user)
         line = a_line(seed_user, account=card, amount="500.00")
@@ -74,9 +71,7 @@ class TestTheTransferItMakes:
         # signs it: +500.00 arriving.
         assert made.amount == Decimal("500.00")
 
-    def test_it_is_a_ONE_TIME_definition_and_the_transfer_it_places(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_a_ONE_TIME_definition_and_the_transfer_it_places(self, app, seed_user):
         """Ruling#489: a rule-less definition, its one price and its one transfer."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -98,9 +93,7 @@ class TestTheTransferItMakes:
             AmountSourceEnum.TEMPLATE,
         )
 
-    def test_its_price_is_its_definitions_first_price_with_no_date(
-        self, app, db, seed_user,
-    ):
+    def test_its_price_is_its_definitions_first_price_with_no_date(self, app, seed_user):
         """Neither the day of the press nor the bank's: a first price names no day."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -114,9 +107,7 @@ class TestTheTransferItMakes:
             for version in amount_versions(definition)
         ] == [(None, Decimal("500.00"))]
 
-    def test_it_is_DUE_on_the_banks_day_in_the_paycheck_holding_it(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_DUE_on_the_banks_day_in_the_paycheck_holding_it(self, app, seed_user):
         """The due day and the occurrence are the line's posting day."""
         savings = a_savings(seed_user)
         day = a_day(seed_user, 6)
@@ -132,9 +123,7 @@ class TestTheTransferItMakes:
             day, seed_user["bootstrap_period"].id,
         )
 
-    def test_it_is_NAMED_for_the_two_accounts_the_way_the_money_moved(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_NAMED_for_the_two_accounts_the_way_the_money_moved(self, app, seed_user):
         """``transfer_service``'s name for a transfer nobody named."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -148,9 +137,7 @@ class TestTheTransferItMakes:
             expected, expected, expected,
         )
 
-    def test_two_EQUAL_payments_in_one_paycheck_are_two_transfers(
-        self, app, db, seed_user,
-    ):
+    def test_two_EQUAL_payments_in_one_paycheck_are_two_transfers(self, app, seed_user):
         """Item 7: two definitions, the second numbered so the names stay unique."""
         savings = a_savings(seed_user)
         first = a_line(seed_user, ordinal=0)
@@ -172,7 +159,7 @@ class TestTheTransferItMakes:
 class TestItsTwoSides:
     """This side's day is OBSERVED; the other side borrows it (ruling R-BAL142)."""
 
-    def test_this_side_is_dated_the_banks_day_as_SEEN(self, app, db, seed_user):
+    def test_this_side_is_dated_the_banks_day_as_SEEN(self, app, seed_user):
         """The bank showed Checking's statement, so Checking's side is observed."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -185,7 +172,7 @@ class TestItsTwoSides:
             line.posted_on, HowKnown.BANK,
         )
 
-    def test_the_other_side_BORROWS_it(self, app, db, seed_user):
+    def test_the_other_side_BORROWS_it(self, app, seed_user):
         """Nobody has read Savings' statement, so its side borrows Checking's day."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -198,7 +185,7 @@ class TestItsTwoSides:
             line.posted_on, HowKnown.WORKED_OUT,
         )
 
-    def test_the_money_moves_on_BOTH_accounts(self, app, db, seed_user):
+    def test_the_money_moves_on_BOTH_accounts(self, app, seed_user):
         """Checking falls by $500.00 and Savings rises by $500.00, the day after.
 
         Each read before the press and after it, on the same day, so the
@@ -223,7 +210,7 @@ class TestItsTwoSides:
 class TestTheMatchAndItsRecord:
     """Item 6: the line is matched to this side, and the act records the transfer it made."""
 
-    def test_the_line_is_matched_to_THIS_sides_payment(self, app, db, seed_user):
+    def test_the_line_is_matched_to_THIS_sides_payment(self, app, seed_user):
         """One act: the line, and the payment the settle wrote on Checking."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -242,9 +229,7 @@ class TestTheMatchAndItsRecord:
         (accepted,) = accepted_acts(seed_user)
         assert accepted.match_id == made.match_id
 
-    def test_the_act_records_the_TRANSFER_at_the_revision_it_left(
-        self, app, db, seed_user,
-    ):
+    def test_the_act_records_the_TRANSFER_at_the_revision_it_left(self, app, seed_user):
         """task#5267's record, handed the revision read after the settle's flush.
 
         Read back after the commit: the transfer's revision now is the one
@@ -263,9 +248,7 @@ class TestTheMatchAndItsRecord:
         assert record.what == Plan(transfer.id, is_transfer=True)
         assert record.version == transfer.version_id
 
-    def test_the_act_records_its_DEFINITIONS_revision_beside_the_transfers(
-        self, app, db, seed_user,
-    ):
+    def test_the_act_records_its_DEFINITIONS_revision_beside_the_transfers(self, app, seed_user):
         """task#5699: the one-time definition's revision as the act left it, read back.
 
         Read after the commit, as the transfer's is: the definition's
@@ -284,7 +267,7 @@ class TestTheMatchAndItsRecord:
         (definition,) = definitions_of(seed_user)
         assert record.definition_version == definition.version_id
 
-    def test_the_receipt_value_reads_what_was_written(self, app, db, seed_user):
+    def test_the_receipt_value_reads_what_was_written(self, app, seed_user):
         """The figure is Checking's movement, signed as its bank signs it: -500.00."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -297,7 +280,7 @@ class TestTheMatchAndItsRecord:
 class TestTheOtherAccountsLine:
     """Item 3: the other statement's line matches the same transfer, and makes none."""
 
-    def test_it_MATCHES_the_transfers_other_side(self, app, db, seed_user):
+    def test_it_MATCHES_the_transfers_other_side(self, app, seed_user):
         """Savings' +$500.00 two days later matches; still one transfer, re-dated as seen."""
         savings = a_savings(seed_user)
         make(seed_user, a_line(seed_user), savings)
@@ -346,11 +329,9 @@ class TestTheBorrowedDayAgainstAStatedBalance:
         (True, "1000.00"), (False, "1500.00"),
     ])
     def test_the_other_account_reads_short_until_its_own_line_is_matched(
-        self, app, db, seed_user, sets_it, while_borrowed,
-    ):  # pylint: disable=too-many-arguments
+        self, app, seed_user, sets_it, while_borrowed,
+    ):
         """*while_borrowed*, then $1,500.00 once Savings' line is matched.
-
-        Pylint: ``too-many-arguments`` -- the fixtures, and the kind with what it reads.
         """
         savings = a_savings(seed_user)
         if sets_it:

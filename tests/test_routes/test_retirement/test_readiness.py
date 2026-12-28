@@ -3,6 +3,7 @@
 import re
 from decimal import Decimal
 
+from app.extensions import db
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, RETARGET_HEADER
 
 from ._helpers import _seed_overfunded, _seed_underfunded
@@ -11,15 +12,13 @@ from ._helpers import _seed_overfunded, _seed_underfunded
 class TestReadinessFragment:
     """Tests for the /retirement/readiness HTMX what-if fragment (P3a)."""
 
-    def test_redirects_without_htmx(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_redirects_without_htmx(self, auth_client, seed_user, seed_periods_today):
         """GET /retirement/readiness without HX-Request redirects."""
         resp = auth_client.get("/retirement/readiness")
         assert resp.status_code == 302
         assert "/retirement" in resp.headers["Location"]
 
-    def test_requires_auth(self, client, db):
+    def test_requires_auth(self, client):
         """Unauthenticated -> redirect to login."""
         resp = client.get(
             "/retirement/readiness", headers={"HX-Request": "true"},
@@ -28,7 +27,7 @@ class TestReadinessFragment:
         assert "/login" in resp.headers["Location"]
 
     def test_baseline_fragment_has_verdict_and_no_deltas(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """No overrides: the verdict renders with both OOB siblings.
 
@@ -68,7 +67,7 @@ class TestReadinessFragment:
         assert 'data-lever="contribution"' in html
 
     def test_the_levers_are_solved_at_the_what_if_the_hero_shows(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """One response, ONE set of assumptions -- plan step C2-f2d-4, row P59.
 
@@ -127,7 +126,7 @@ class TestReadinessFragment:
         )
 
     def test_a_moved_stepper_keeps_the_owners_value_under_a_what_if(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A what-if re-solves the DEFAULT and keeps the entered amount.
 
@@ -153,9 +152,7 @@ class TestReadinessFragment:
         # And the OUTCOME line states the entered amount, not the solved one.
         assert "+$250.00/paycheck" in html
 
-    def test_swr_override_renders_deltas(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_swr_override_renders_deltas(self, auth_client, seed_user, seed_periods_today):
         """A what-if SWR renders the baseline-vs-override delta line.
 
         swr=2 (vs the stored 4%) doubles the required target (required =
@@ -173,9 +170,7 @@ class TestReadinessFragment:
         assert "Was " in html
         assert "points" in html
 
-    def test_lever_override_includes_lever_lines(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_lever_override_includes_lever_lines(self, auth_client, seed_user, seed_periods_today):
         """months=24 additionally renders the lever outcome lines."""
         _seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
@@ -192,7 +187,7 @@ class TestReadinessFragment:
         assert "shortfall" in html
 
     def test_contribution_override_renders_full_lever_content(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A contribution stepper value renders both lever lines in full.
 
@@ -218,7 +213,7 @@ class TestReadinessFragment:
         assert "cannot close the gap within 180 months" in html
 
     def test_solved_contribution_line_renders_headroom_flag(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """With no contribution override the SOLVED amount is flagged.
 
@@ -248,7 +243,7 @@ class TestReadinessFragment:
         assert "$870.37" in html
 
     def test_funded_baseline_with_months_override_renders_its_outcome(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A typed months override renders ITS outcome when already funded.
 
@@ -271,7 +266,7 @@ class TestReadinessFragment:
         assert "no delay needed" not in html
 
     def test_funded_baseline_with_contribution_override_renders_its_outcome(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A typed contribution override renders ITS outcome when funded.
 
@@ -290,9 +285,7 @@ class TestReadinessFragment:
         assert "+$100.00/paycheck" in html
         assert "no extra contribution needed" not in html
 
-    def test_garbage_params_are_422(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_garbage_params_are_422(self, auth_client, seed_user, seed_periods_today):
         """Out-of-bounds what-if params are the assumptions rail at 422.
 
         Every refusal of this GET is the rail, re-rendered with each message
@@ -334,7 +327,7 @@ class TestDashboardReadinessContext:
     """P3a: the dashboard passes the direction-D baselines to the template."""
 
     def test_dashboard_context_carries_readiness_and_levers(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The render context gains readiness + levers; the page still 200s.
 

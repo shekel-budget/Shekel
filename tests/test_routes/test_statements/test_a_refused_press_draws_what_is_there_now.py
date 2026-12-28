@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.routes.accounts import statement_reconcile
 from app.services.statement_match import Verb
@@ -26,7 +27,7 @@ from ._helpers import _payload, _upload
     OperationalError("statement", {}, Exception("the database went away")),
 ], ids=["refused", "database-error"])
 def test_a_bill_paid_meanwhile_is_not_offered_as_unpaid(
-    auth_client, db, seed_user, seed_periods, monkeypatch, refusal,
+    auth_client, seed_user, seed_periods, monkeypatch, refusal,
 ):
     """The other tab pays Power while this press is in flight, and this press is refused.
 

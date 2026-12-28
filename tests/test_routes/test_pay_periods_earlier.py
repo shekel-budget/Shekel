@@ -16,7 +16,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -71,9 +71,7 @@ def _the_add_earlier_form(page):
 class TestTheAddEarlierRoute:
     """POST /pay-periods/earlier."""
 
-    def test_the_settings_card_posts_one_earlier_paycheck(
-        self, app, db, bare_auth_client, bare_user,
-    ):
+    def test_the_settings_card_posts_one_earlier_paycheck(self, app, bare_auth_client, bare_user):
         """The card as rendered adds one paycheck below the first and says so."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -95,7 +93,7 @@ class TestTheAddEarlierRoute:
             ).eras] == [date(2025, 12, 19)]
 
     def test_a_count_outside_the_bound_is_refused_and_adds_nothing(
-        self, app, db, bare_auth_client, bare_user,
+        self, app, bare_auth_client, bare_user,
     ):
         """The schema's bound flashes; the schedule is as it was."""
         with app.app_context():
@@ -113,7 +111,7 @@ class TestTheAddEarlierRoute:
             assert _paydays(user_id) == before
 
     def test_a_payday_below_the_stated_history_flashes_the_ruling_and_adds_nothing(
-        self, app, db, bare_auth_client, bare_user,
+        self, app, bare_auth_client, bare_user,
     ):
         """R-PC104's sentence reaches the page; the refusal writes nothing.
 
@@ -143,7 +141,7 @@ class TestTheAddEarlierRoute:
             assert _paydays(user_id) == before
 
     def test_regenerating_from_before_the_first_paycheck_points_here(
-        self, app, db, bare_auth_client, bare_user, monkeypatch,
+        self, app, bare_auth_client, bare_user, monkeypatch,
     ):
         """R-PC103: the stated form's refusal names the door that does this.
 
@@ -180,7 +178,7 @@ class TestTheAddEarlierRoute:
             assert _paydays(user_id) == before
 
     def test_a_refusal_after_the_door_wrote_is_rolled_back(
-        self, app, db, bare_auth_client, bare_user, monkeypatch,
+        self, app, bare_auth_client, bare_user, monkeypatch,
     ):
         """The route's rollback undoes what the door had already flushed.
 
@@ -235,8 +233,8 @@ def _monthly_bill_from(seed_user, starts_on):
         leftover_answer_id=leftover_answer_for(),
         name="Rent",
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     state_template_price(template, Decimal("1200.00"))
     make_cadence_rule(template, MONTHLY, starts_on=starts_on)
     return template
@@ -253,7 +251,7 @@ class TestTheNewPaychecksArePopulated:
     """
 
     def test_a_bill_whose_rule_and_books_reach_the_paycheck_is_generated(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """A monthly bill from 2023-12-28 on books opened 2023-06-01 lands there."""
         with app.app_context():
@@ -273,9 +271,7 @@ class TestTheNewPaychecksArePopulated:
                 pay_period_id=earliest.id, template_id=template.id,
             ).count() == 1
 
-    def test_the_same_bill_before_the_books_is_left_empty(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_same_bill_before_the_books_is_left_empty(self, app, auth_client, seed_user):
         """The seeded books open 2024-01-04: the bill's 2023-12-28 is before them."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -295,7 +291,7 @@ class TestTheNewPaychecksArePopulated:
             assert db.session.query(PayPeriod).filter_by(user_id=user_id).count() == 2
 
     def test_an_every_paycheck_bill_authored_on_the_record_is_left_empty(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Books reaching the paycheck are not enough: the rule starts at the record.
 

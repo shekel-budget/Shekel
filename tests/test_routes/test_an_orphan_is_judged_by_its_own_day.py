@@ -72,8 +72,8 @@ class TestTheOpeningDoor:
     """R-PC88's restatement, over a live orphan and an archived definition's hidden one."""
 
     def test_a_restatement_onto_a_live_orphans_due_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The review's P5: the start moved later, the books restated onto the first old row."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -90,9 +90,7 @@ class TestTheOpeningDoor:
                 f"{first.due_date.isoformat()}"
             ) in str(refused.value)
 
-    def test_the_day_BEFORE_the_first_orphan_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_BEFORE_the_first_orphan_is_accepted(self, app, seed_user, seed_periods):
         """The other side, so a strict comparison for the inclusive one fails a test."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -106,8 +104,8 @@ class TestTheOpeningDoor:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_an_archived_definitions_hidden_orphan_is_refused_over(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The review's P4: archived, the start moved later, then the books restated.
 
         The unarchive would bring the hidden orphan back inside the books, so
@@ -141,8 +139,8 @@ class TestTheUnarchive:
     """R-PC95/96's scope: a hidden orphan inside the books stays deleted, and is named."""
 
     def test_the_unarchive_keeps_both_orphans_deleted_and_says_so(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The scope judges each hidden row as it STANDS.
 
         The books are moved onto the second orphan's day by a direct record,
@@ -191,8 +189,8 @@ class TestTheEditDoor:
     """
 
     def test_moving_the_account_onto_an_orphans_due_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The orphan goes with its item, onto books that count its day already.
 
         One save moves the start later AND the item onto books opening on
@@ -220,8 +218,8 @@ class TestTheEditDoor:
             )
 
     def test_unticking_the_envelope_box_puts_the_orphan_inside_its_own_books(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The save changes the orphan's own day: its paycheck's last day becomes its payday.
 
         The books of the account it sits on open ON its payday, which holds
@@ -251,8 +249,8 @@ class TestTheEditDoor:
             ) in refusal
 
     def test_the_same_untick_over_books_opening_the_day_before_is_saved(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Books opening the day BEFORE the payday hold nothing: the save is not refused."""
         with app.app_context():
             _account, ordered = _envelope_orphan_on_books_opening_on_its_payday(
@@ -272,8 +270,8 @@ class TestTheRevert:
     """R-PC97's revert refusal, over an orphan, an envelope and a placed-after occurrence."""
 
     def test_a_cancelled_orphan_on_its_books_stays_cancelled(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Setting a cancelled orphan back to projected inside its books is refused (400)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -300,8 +298,8 @@ class TestTheRevert:
             )
 
     def test_the_same_revert_with_books_opening_the_day_before_is_allowed(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The other side of the orphan's own day."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -323,8 +321,8 @@ class TestTheRevert:
             assert _db.session.get(Transaction, first_id).status_id == _projected()
 
     def test_an_envelope_is_named_by_its_paychecks_last_day(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Review M2: the revert's envelope wording, which no test graded (R-PC89)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(
@@ -350,8 +348,8 @@ class TestTheRevert:
             ) in resp.data
 
     def test_an_occurrence_placed_into_a_LATER_paycheck_is_held(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Review H1: production row 788's shape, which the lane once said was not held.
 
         A monthly rule placed into the paycheck starting ON OR AFTER its
@@ -382,9 +380,7 @@ class TestTheRevert:
 class TestARuleLessEnvelopeAtTheUnarchive:
     """Review M2: R-PC96's own day for a rule-less ENVELOPE is its paycheck's last day."""
 
-    def test_books_opening_on_its_payday_restore_it(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_books_opening_on_its_payday_restore_it(self, app, seed_user, seed_periods):
         """Its money is spent across the paycheck, so books opening on the payday hold none of it."""
         with app.app_context():
             account, template, first = _rule_less_hidden_envelope(
@@ -399,8 +395,8 @@ class TestARuleLessEnvelopeAtTheUnarchive:
             assert first.id not in scope.own_day_inside
 
     def test_books_opening_on_its_paychecks_last_day_keep_it_deleted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The other side: the paycheck's last day is inside books opening on it."""
         with app.app_context():
             account, template, first = _rule_less_hidden_envelope(

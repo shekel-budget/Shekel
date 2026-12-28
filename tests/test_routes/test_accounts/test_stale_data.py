@@ -99,7 +99,7 @@ class TestAccountVersionIdColumn:
                 "migration or update the model in lockstep."
             )
 
-    def test_version_id_check_rejects_zero(self, app, db, seed_user):
+    def test_version_id_check_rejects_zero(self, app, seed_user):
         """Inserting a row with ``version_id = 0`` raises IntegrityError.
 
         The application never sets ``version_id`` directly; this test
@@ -166,7 +166,7 @@ class TestAccountVersionIdLifecycle:
                 f"got {acct.version_id}"
             )
 
-    def test_version_does_not_increment_on_read(self, app, db, seed_user):
+    def test_version_does_not_increment_on_read(self, app, seed_user):
         """Pure SELECT operations leave ``version_id`` unchanged.
 
         The optimistic-lock contract increments only on UPDATE/DELETE;
@@ -184,7 +184,7 @@ class TestAccountVersionIdLifecycle:
             final_version = db.session.get(Account, acct_id).version_id
             assert final_version == initial_version
 
-    def test_version_increments_on_update(self, app, db, seed_user):
+    def test_version_increments_on_update(self, app, seed_user):
         """Each ORM-emitted UPDATE bumps ``version_id`` by exactly one."""
         with app.app_context():
             acct_id = seed_user["account"].id
@@ -206,9 +206,7 @@ class TestAccountVersionIdLifecycle:
 class TestAccountConcurrentMutationStaleData:
     """SQLAlchemy ``StaleDataError`` is raised on truly concurrent races."""
 
-    def test_concurrent_update_raises_stale_data_error(
-        self, app, db, seed_user,
-    ):
+    def test_concurrent_update_raises_stale_data_error(self, app, seed_user):
         """A race that bumps the version between load and commit raises StaleDataError.
 
         The simulated concurrent commit advances the row to version 2;
@@ -244,9 +242,7 @@ class TestAccountConcurrentMutationStaleData:
             assert persisted.name != "Renamed Under A Stale Version"
             assert persisted.version_id == 2
 
-    def test_concurrent_delete_raises_stale_data_error(
-        self, app, db, seed_user,
-    ):
+    def test_concurrent_delete_raises_stale_data_error(self, app, seed_user):
         """DELETE also enforces the version pin; concurrent bump blocks the delete."""
         with app.app_context():
             checking_type = (
@@ -295,7 +291,7 @@ class TestTrueUpIsAppendOnly:
     """
 
     def test_a_stale_form_still_records_its_assertion(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A true-up submitted against a stale row succeeds and is recorded.
 
@@ -424,9 +420,7 @@ class TestUpdateAccountStaleForm:
 class TestArchiveAndDeleteStaleData:
     """``archive_account`` / ``unarchive_account`` / ``hard_delete_account`` StaleDataError handling."""
 
-    def test_archive_account_stale_data_redirects_with_warning(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_archive_account_stale_data_redirects_with_warning(self, app, auth_client, seed_user):
         """A StaleDataError during archive surfaces as a flash + redirect.
 
         The contract: the user always receives a useful response,
@@ -479,7 +473,7 @@ class TestArchiveAndDeleteStaleData:
             )
 
     def test_hard_delete_account_stale_data_redirects_with_warning(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """A StaleDataError during hard-delete leaves the row intact.
 

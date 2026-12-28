@@ -28,6 +28,7 @@ from datetime import timedelta
 
 from sqlalchemy import text
 
+from app.extensions import db
 from app.models.category import Category
 from app.services import statement_match
 from app.services.statement_match import (
@@ -55,7 +56,7 @@ from tests.test_services.test_statement_match._builders import (
 )
 
 
-def _two_swipes(seed_user, db, merchant="Lowe's"):
+def _two_swipes(seed_user, merchant="Lowe's"):
     """Stage two outflows of one merchant, and an envelope to file them in.
 
     Returns:
@@ -119,7 +120,7 @@ def _minting(name, category_id, *lines):
     )
 
 
-def _accepts(db, seed_user):
+def _accepts(seed_user):
     """Return what the rule door would take, from its own producers.
 
     **Built from `offerable_templates` and the active-category query the door
@@ -163,9 +164,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
     and the NEXT import would auto-file it with no press at all.
     """
 
-    def test_a_line_the_door_REFUSED_earns_no_offer(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_the_door_REFUSED_earns_no_offer(self, app, seed_user):
         """One OK'd, one refused: only the one that landed is offered.
 
         The second line is already explained by a match, so the create door
@@ -173,7 +172,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
         REAL refusal, with a destination the offer set holds, so the only
         thing keeping it out of the offer is that the door did not apply it.
         """
-        envelope, first, second = _two_swipes(seed_user, db)
+        envelope, first, second = _two_swipes(seed_user)
         garden = an_envelope(seed_user, name="Garden")
         db.session.commit()
         filed_by(seed_user, second, garden, by_rule=False)
@@ -184,7 +183,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
         assert [item.line_ids for item in applied] == [(first.id,)]
         offers = rules_worth_offering(
             _creations(envelope, first, second), applied, scope,
-            _accepts(db, seed_user),
+            _accepts(seed_user),
         )
 
         assert len(offers) == 1
@@ -192,11 +191,9 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
             "the offer counted a purchase the door refused"
         )
 
-    def test_a_pass_that_applied_NOTHING_offers_NOTHING(
-        self, app, db, seed_user,
-    ):
+    def test_a_pass_that_applied_NOTHING_offers_NOTHING(self, app, seed_user):
         """The whole-pass shape of the same rule: both refused, no offer."""
-        envelope, first, second = _two_swipes(seed_user, db)
+        envelope, first, second = _two_swipes(seed_user)
         garden = an_envelope(seed_user, name="Garden")
         db.session.commit()
         filed_by(seed_user, first, garden, by_rule=False)
@@ -208,7 +205,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
         assert applied == ()
         offers = rules_worth_offering(
             _creations(envelope, first, second), applied, scope,
-            _accepts(db, seed_user),
+            _accepts(seed_user),
         )
 
         assert offers == ()
@@ -222,23 +219,21 @@ class TestOneMerchantIsAskedAboutOnce:
     Walmart 13, Food Lion 12.
     """
 
-    def test_two_lines_into_one_envelope_are_ONE_answer(
-        self, app, db, seed_user,
-    ):
+    def test_two_lines_into_one_envelope_are_ONE_answer(self, app, seed_user):
         """A rule keys on the TEMPLATE, so two periods' rows are one answer.
 
         This is why the measured contradiction rate on the developer's own
         data is zero across all ten of his repeated merchants: every pay
         period's copy of an envelope resolves to the same rule.
         """
-        envelope, first, second = _two_swipes(seed_user, db)
+        envelope, first, second = _two_swipes(seed_user)
         scope = a_scope(seed_user)
 
         offers = rules_worth_offering(
             _creations(envelope, first, second),
             _filed(scope, *_into(envelope, first, second)),
             scope,
-            _accepts(db, seed_user),
+            _accepts(seed_user),
         )
 
         assert len(offers) == 1
@@ -253,16 +248,14 @@ class TestOneMerchantIsAskedAboutOnce:
         assert offer.answers[0].statement.answer is RuleAnswer.TEMPLATE
         assert offer.answers[0].statement.template_id == envelope.template_id
 
-    def test_two_envelopes_are_a_SPLIT_the_owner_must_choose_between(
-        self, app, db, seed_user,
-    ):
+    def test_two_envelopes_are_a_SPLIT_the_owner_must_choose_between(self, app, seed_user):
         """Splitting a merchant is a real thing to do, not an error.
 
         What it means for the OFFER is that the app cannot know which should
         stand, so the receipt asks -- and because the question is asked once,
         there is no form in which both are submitted.
         """
-        first_envelope, first, second = _two_swipes(seed_user, db)
+        first_envelope, first, second = _two_swipes(seed_user)
         other = an_envelope(seed_user, name="Garden")
         db.session.commit()
         scope = a_scope(seed_user)
@@ -271,7 +264,7 @@ class TestOneMerchantIsAskedAboutOnce:
             _creations(first_envelope, first) + _creations(other, second),
             _filed(scope, *_into(first_envelope, first), *_into(other, second)),
             scope,
-            _accepts(db, seed_user),
+            _accepts(seed_user),
         )
 
         assert len(offers) == 1, "one merchant must still be asked about once"
@@ -287,9 +280,7 @@ class TestOneMerchantIsAskedAboutOnce:
 class TestTheOfferNamesTheDestinationTheWayARuleMEANSIt:
     """A standing answer applies to EVERY pay period, so its name must too."""
 
-    def test_a_template_answer_is_named_without_its_pay_period(
-        self, app, db, seed_user,
-    ):
+    def test_a_template_answer_is_named_without_its_pay_period(self, app, seed_user):
         """The card's label and the offer's label are different questions.
 
         ``PurchaseDestination.label`` carries the period -- *Groceries
@@ -300,14 +291,14 @@ class TestTheOfferNamesTheDestinationTheWayARuleMEANSIt:
         rendering the offer against a production clone, where every one of the
         developer's template answers was labelled with one period's span.
         """
-        envelope, first, second = _two_swipes(seed_user, db)
+        envelope, first, second = _two_swipes(seed_user)
         scope = a_scope(seed_user)
 
         offers = rules_worth_offering(
             _creations(envelope, first, second),
             _filed(scope, *_into(envelope, first, second)),
             scope,
-            _accepts(db, seed_user),
+            _accepts(seed_user),
         )
 
         label = offers[0].answers[0].label
@@ -330,13 +321,11 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
     docstrings say it has closed four times.
     """
 
-    def test_a_template_the_rule_door_does_not_offer_is_BLOCKED(
-        self, app, db, seed_user,
-    ):
+    def test_a_template_the_rule_door_does_not_offer_is_BLOCKED(self, app, seed_user):
         """Offered as a destination, refused as a standing answer."""
-        envelope, first, second = _two_swipes(seed_user, db)
+        envelope, first, second = _two_swipes(seed_user)
         scope = a_scope(seed_user)
-        accepts = _accepts(db, seed_user)
+        accepts = _accepts(seed_user)
 
         offers = rules_worth_offering(
             _creations(envelope, first, second),
@@ -357,13 +346,11 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         assert "no longer offered" in offer.unofferable[0].blocked
         assert offer.filed_count == 2, "the receipt lost what it filed"
 
-    def test_a_new_envelope_under_an_ARCHIVED_category_is_BLOCKED(
-        self, app, db, seed_user,
-    ):
+    def test_a_new_envelope_under_an_ARCHIVED_category_is_BLOCKED(self, app, seed_user):
         """The second arm, which the register's own control does not cover."""
-        _, first, _ = _two_swipes(seed_user, db)
+        _, first, _ = _two_swipes(seed_user)
         scope = a_scope(seed_user)
-        accepts = _accepts(db, seed_user)
+        accepts = _accepts(seed_user)
         category_id = next(iter(accepts.category_ids))
 
         offers = rules_worth_offering(
@@ -383,22 +370,20 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         assert offer.offerable == ()
         assert "archived" in offer.unofferable[0].blocked
 
-    def test_an_ACCEPTED_answer_carries_no_block(
-        self, app, db, seed_user,
-    ):
+    def test_an_ACCEPTED_answer_carries_no_block(self, app, seed_user):
         """The control's other side: the ordinary case is still offered.
 
         Without this, a version that blocked EVERYTHING would pass both cases
         above -- the failure mode a refusal-only pair cannot see.
         """
-        envelope, first, _ = _two_swipes(seed_user, db)
+        envelope, first, _ = _two_swipes(seed_user)
         scope = a_scope(seed_user)
 
         offers = rules_worth_offering(
             _creations(envelope, first),
             _filed(scope, *_into(envelope, first)),
             scope,
-            _accepts(db, seed_user),
+            _accepts(seed_user),
         )
 
         assert offers[0].answers[0].blocked is None
@@ -414,11 +399,9 @@ class TestWhatTheWireCannotCarryIsNAMEDAndNotDropped:
     reported, because the receipt says what it filed and where.
     """
 
-    def test_a_second_new_envelope_is_reported_but_not_offered(
-        self, app, db, seed_user,
-    ):
+    def test_a_second_new_envelope_is_reported_but_not_offered(self, app, seed_user):
         """The narrow case, stated so the counts still add up."""
-        _, first, second = _two_swipes(seed_user, db)
+        _, first, second = _two_swipes(seed_user)
         scope = a_scope(seed_user)
         category_id = seed_user["categories"]["Groceries"].id
         creations = [
@@ -440,7 +423,7 @@ class TestWhatTheWireCannotCarryIsNAMEDAndNotDropped:
                 *_minting("Fencing", category_id, second),
             ),
             scope,
-            _accepts(db, seed_user),
+            _accepts(seed_user),
         )
 
         offer = offers[0]
@@ -465,9 +448,7 @@ class TestTheOfferNamesTheMerchantTheDoorFiledFor:
     before this step**: ``applied_count == 1`` and ``offers == ()``.
     """
 
-    def test_a_merchant_filled_after_derivation_is_the_one_offered(
-        self, app, db, seed_user,
-    ):
+    def test_a_merchant_filled_after_derivation_is_the_one_offered(self, app, seed_user):
         """FIRING CONTROL: derive the merchant from ``review`` and this reads ``()``."""
         with app.app_context():
             envelope = an_envelope(seed_user)
@@ -507,7 +488,7 @@ class TestTheOfferNamesTheMerchantTheDoorFiledFor:
             applied = _filed(scope, *_into(envelope, line))
             offers = rules_worth_offering(
                 _creations(envelope, line), applied, scope,
-                _accepts(db, seed_user),
+                _accepts(seed_user),
             )
 
             assert [item.merchant for item in applied] == [
@@ -519,9 +500,7 @@ class TestTheOfferNamesTheMerchantTheDoorFiledFor:
             assert offers[0].filed_count == 1
             db.session.rollback()
 
-    def test_a_line_naming_no_merchant_earns_no_offer_and_its_item_says_so(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_naming_no_merchant_earns_no_offer_and_its_item_says_so(self, app, seed_user):
         """There is nobody to answer for, and the receipt item carries ``None``.
 
         The control for the filter: an offer built over every applied item
@@ -540,7 +519,7 @@ class TestTheOfferNamesTheMerchantTheDoorFiledFor:
             applied = _filed(scope, *_into(envelope, line))
             offers = rules_worth_offering(
                 _creations(envelope, line), applied, scope,
-                _accepts(db, seed_user),
+                _accepts(seed_user),
             )
 
             assert [item.line_ids for item in applied] == [(line.id,)]

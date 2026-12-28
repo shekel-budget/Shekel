@@ -308,7 +308,7 @@ def _populate_template(app: Flask) -> None:
        created by migration ``d3b6f1c8a274`` in step 2) -- the same
        latest-definition-wins contract step 3 gives the audit
        triggers.  This is the test-suite caller: the
-       per-test ``db`` fixture clones this template, so a fixture that
+       per-test ``own_database`` fixture clones this template, so a fixture that
        dates a movement inside its account's opening equity aborts at
        COMMIT here exactly as production would.
     5. ``apply_append_only_infrastructure``: the append-only refusal on

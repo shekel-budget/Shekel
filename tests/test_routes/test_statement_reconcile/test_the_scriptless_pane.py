@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from werkzeug.datastructures import MultiDict
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from app.models.statement_line_skip import StatementLineSkip
@@ -41,9 +42,7 @@ class _TestTheMatchPaneIsReachableWithNoScriptMembers:
     """The staging ``TestTheScriptlessPathRECORDSTheMatch`` and
     ``TestARefusedApplyKeepsTheOwnersTicks`` read as well."""
 
-    def _a_card_payment_and_a_payback_another_period_holds(
-        self, seed_user, db,
-    ):
+    def _a_card_payment_and_a_payback_another_period_holds(self, seed_user):
         """Stage the class ruling **R-KA** exists for.
 
         A parked card payment, one unexplained row in the line's own pay
@@ -110,9 +109,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
     one tier down can see that.
     """
 
-    def test_the_noscript_names_this_page_this_tab_and_this_card(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_noscript_names_this_page_this_tab_and_this_card(self, auth_client, seed_user):
         """The link that replaced the workbench's.
 
         **The TAB travels with it**, and that is not decoration: a parked card
@@ -120,7 +117,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         the inbox -- a page its own card is not on.
         """
         line, _ = self._a_card_payment_and_a_payback_another_period_holds(
-            seed_user, db,
+            seed_user,
         )
 
         page = _page(auth_client, seed_user, "transfers")
@@ -135,12 +132,10 @@ class TestTheMatchPaneIsReachableWithNoScript(
             "bank_import:X-gi-2 deletes"
         )
 
-    def test_open_puts_the_rows_in_the_document_and_no_spinner(
-        self, auth_client, db, seed_user,
-    ):
+    def test_open_puts_the_rows_in_the_document_and_no_spinner(self, auth_client, seed_user):
         """What ``?open=`` renders instead of the placeholder."""
         line, _ = self._a_card_payment_and_a_payback_another_period_holds(
-            seed_user, db,
+            seed_user,
         )
 
         page = _open(auth_client, seed_user, line.id, tab="transfers")
@@ -158,9 +153,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
             "the opened card still renders the spinner placeholder"
         )
 
-    def test_it_reaches_a_row_the_lines_own_period_does_not_hold(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_reaches_a_row_the_lines_own_period_does_not_hold(self, auth_client, seed_user):
         """The developer's ruling of 2026-09-05, and the whole of it.
 
         The live fragment opens on the line's own pay period because the
@@ -174,7 +167,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         both rows in one period" -- and the second reads as a pass.
         """
         line, later_row = self._a_card_payment_and_a_payback_another_period_holds(
-            seed_user, db,
+            seed_user,
         )
 
         fragment = auth_client.post(
@@ -195,9 +188,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
             "which is the bound the owner has no way to widen"
         )
 
-    def test_the_placeholder_and_the_pane_never_coexist(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_placeholder_and_the_pane_never_coexist(self, auth_client, seed_user):
         """One ``rows-<line>`` copy in the form at every moment.
 
         The placeholder carries a proposal's rows as HIDDEN inputs and the
@@ -205,7 +196,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         TWICE, which the accept door reads as one group naming a row it does
         not hold -- so the two arms are exclusive rather than merely tidy.
         """
-        line = self._a_proposed_card(seed_user, db)
+        line = self._a_proposed_card(seed_user)
 
         page = _open(auth_client, seed_user, line.id)
 
@@ -218,7 +209,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
             "the placeholder's hidden rows render beside the pane's tickboxes"
         )
 
-    def _a_proposed_card(self, seed_user, db):
+    def _a_proposed_card(self, seed_user):
         """Stage one bank line a tier proposes an exact match for.
 
         Returns:
@@ -237,7 +228,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         return line
 
     def test_an_opened_proposal_still_states_the_difference_it_offers(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Ruling **R-IA**: every match states the figure it was reviewed at.
 
@@ -248,7 +239,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         `$0.00` for a proposal the card is offering to apply, and the door
         would then refuse the press.
         """
-        line = self._a_proposed_card(seed_user, db)
+        line = self._a_proposed_card(seed_user)
 
         page = _open(auth_client, seed_user, line.id)
 
@@ -263,9 +254,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
             "browser's choice"
         )
 
-    def test_a_stale_open_renders_the_page_with_no_pane(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_stale_open_renders_the_page_with_no_pane(self, auth_client, seed_user):
         """A line the pass renders no card for is not an error.
 
         The owner applies the card and the door answers with the query string
@@ -284,7 +273,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         assert 'id="rec-match-999999"' not in page
 
     def test_open_naming_ANOTHER_OWNERS_line_renders_no_pane_and_leaks_nothing(
-        self, auth_client, db, seed_user, second_user,
+        self, auth_client, seed_user, second_user,
     ):
         """The ownership control, PAIRED with the URL still routing.
 
@@ -324,9 +313,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
             auth_client, seed_user, mine.id,
         ), "?open= renders no pane for the owner's own line either"
 
-    def test_open_on_a_tab_that_holds_no_bank_lines_renders_no_pane(
-        self, auth_client, db, seed_user,
-    ):
+    def test_open_on_a_tab_that_holds_no_bank_lines_renders_no_pane(self, auth_client, seed_user):
         """A settled tab has no card to render a pane inside.
 
         Asking ``card_subject`` alone answered a live pane here -- two
@@ -344,9 +331,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
             "a settled tab rendered a bank line's MATCH placeholder"
         )
 
-    def test_an_open_that_could_not_be_a_line_id_is_404(
-        self, auth_client, db, seed_user,
-    ):
+    def test_an_open_that_could_not_be_a_line_id_is_404(self, auth_client, seed_user):
         """The answer ``_reconcile_query.requested_tab`` gives for the same shape."""
         an_unexplained_outflow(seed_user, merchant="Amazon")
         db.session.commit()
@@ -358,9 +343,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
 
         assert response.status_code == 404
 
-    def test_the_apply_form_keeps_the_card_open(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_apply_form_keeps_the_card_open(self, auth_client, seed_user):
         """A refused press must not collapse the pane the owner is working in.
 
         With scripting off, re-opening it is a second navigation -- so the
@@ -368,7 +351,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         settled tabs' bound already uses on their Undo forms.
         """
         line, _ = self._a_card_payment_and_a_payback_another_period_holds(
-            seed_user, db,
+            seed_user,
         )
 
         opened = _open(auth_client, seed_user, line.id, tab="transfers")
@@ -403,12 +386,10 @@ class TestTheScriptlessPathRECORDSTheMatch:
     recorded act rather than the markup.
     """
 
-    def test_open_tick_ok_apply_records_the_group(
-        self, auth_client, db, seed_user,
-    ):
+    def test_open_tick_ok_apply_records_the_group(self, auth_client, seed_user):
         """`-$793.23` explained by `-$93.23` + `-$700.00`, from the page alone."""
         line, _ = _TestTheMatchPaneIsReachableWithNoScriptMembers(
-        )._a_card_payment_and_a_payback_another_period_holds(seed_user, db)
+        )._a_card_payment_and_a_payback_another_period_holds(seed_user)
 
         page = _open(auth_client, seed_user, line.id, tab="transfers")
         tokens = _row_tokens(page, line.id)
@@ -439,9 +420,7 @@ class TestTheScriptlessPathRECORDSTheMatch:
             f"{'no act named' if 'without choosing what to do' in applied.get_data(as_text=True) else 'nothing'}"
         )
 
-    def test_the_named_card_opens_on_MATCH_and_the_others_do_not(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_named_card_opens_on_MATCH_and_the_others_do_not(self, auth_client, seed_user):
         """The verb the card is OK'd with IS the tab CSS shows.
 
         A parked payment's own suggestion is TRANSFER, which has no door, so
@@ -451,7 +430,7 @@ class TestTheScriptlessPathRECORDSTheMatch:
         on MATCH, which would change what an untouched card submits.
         """
         line, _ = _TestTheMatchPaneIsReachableWithNoScriptMembers(
-        )._a_card_payment_and_a_payback_another_period_holds(seed_user, db)
+        )._a_card_payment_and_a_payback_another_period_holds(seed_user)
 
         opened = _open(auth_client, seed_user, line.id, tab="transfers")
         shut = _page(auth_client, seed_user, "transfers")
@@ -484,7 +463,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
     """
 
     @staticmethod
-    def _a_card_payment_and_two_paybacks(seed_user, db):
+    def _a_card_payment_and_two_paybacks(seed_user):
         """Stage the class the scriptless pane exists for.
 
         The parked `-$793.23` card payment and its two paybacks, `-$93.23`
@@ -495,7 +474,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             The staged bank line.
         """
         line, _ = _TestTheMatchPaneIsReachableWithNoScriptMembers(
-        )._a_card_payment_and_a_payback_another_period_holds(seed_user, db)
+        )._a_card_payment_and_a_payback_another_period_holds(seed_user)
         return line
 
     def _opened_tokens(self, auth_client, seed_user, line):
@@ -525,7 +504,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             if name == f"rows-{line_id}"
         ]
 
-    def _refused_once(self, auth_client, seed_user, db):
+    def _refused_once(self, auth_client, seed_user):
         """Press Apply on ONE ticked payback and return the refused page.
 
         `-$93.23` alone against `-$793.23` leaves `-$700.00`, and nothing has
@@ -535,7 +514,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         Returns:
             ``(line, token_93, token_700, body)``.
         """
-        line = self._a_card_payment_and_two_paybacks(seed_user, db)
+        line = self._a_card_payment_and_two_paybacks(seed_user)
         page, token_93, token_700 = self._opened_tokens(
             auth_client, seed_user, line,
         )
@@ -556,7 +535,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         return line, token_93, token_700, body
 
     def test_the_refused_press_comes_back_with_the_rows_ticked_and_priced(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The whole of BI-478, read off the page the refusal answers with.
 
@@ -566,7 +545,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         nothing priced, and the disabled placeholder.
         """
         line, token_93, token_700, body = self._refused_once(
-            auth_client, seed_user, db,
+            auth_client, seed_user,
         )
 
         assert f'id="rec-match-{line.id}"' in body, "the pane is not open"
@@ -590,7 +569,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         )
 
     def test_the_second_press_from_the_re_drawn_page_records_the_match(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The flow, end to end, from the refused page's own bytes.
 
@@ -599,7 +578,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         bank's figure written to the `-$93.23` row.
         """
         line, token_93, _, body = self._refused_once(
-            auth_client, seed_user, db,
+            auth_client, seed_user,
         )
 
         applied = _post(
@@ -621,7 +600,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         ), "the lone-row act did not write the bank's figure to the row"
 
     def test_a_consent_comes_back_PICKED_when_its_act_is_still_offered(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Ruling **R-BI3**: the echo reaches the consent too.
 
@@ -635,7 +614,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         to refuse a pass whose opened card is in order.
         """
         line, token_93, _, body = self._refused_once(
-            auth_client, seed_user, db,
+            auth_client, seed_user,
         )
         another = an_unexplained_outflow(seed_user, merchant="Kroger")
         db.session.commit()
@@ -664,9 +643,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             page,
         ), "the consent the owner gave to an unchanged act came back unpicked"
 
-    def test_a_consent_to_an_act_no_longer_offered_is_NOT_picked(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_consent_to_an_act_no_longer_offered_is_NOT_picked(self, auth_client, seed_user):
         """The control on the case above: equal value, or nothing.
 
         The owner consents to `-$700.00` written to the `-$93.23` row, then
@@ -676,7 +653,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         it was given for and never to whatever stands in its place.
         """
         line, _, token_700, body = self._refused_once(
-            auth_client, seed_user, db,
+            auth_client, seed_user,
         )
 
         refused = _post(
@@ -699,7 +676,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         ], "a consent to an act no longer offered was echoed onto another"
 
     def test_the_scripted_pane_keeps_a_pick_across_a_search_keystroke(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """One template serves both surfaces, so the fragment echoes too.
 
@@ -711,7 +688,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         (adversarial review 2026-09-11).
         """
         pane_of = _TestThePaneOffersWHEREADifferenceGoesMembers()
-        line, _, _ = pane_of._a_payroll_deposit(seed_user, db)
+        line, _, _ = pane_of._a_payroll_deposit(seed_user)
         first = pane_of._pane(auth_client, seed_user, line)
         tokens = _row_tokens(first, line.id)
         chosen = f"0.05@{tokens[0]}"
@@ -740,7 +717,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         ] == [chosen], "more than one option came back picked"
 
     def test_ticks_on_the_open_card_survive_an_apply_that_OKd_another_card(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The card is read from the body whether or not it was OK'd.
 
@@ -773,7 +750,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         )
 
     def test_a_malformed_field_for_the_open_card_refuses_the_pass_first(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The reader runs BEFORE the door, or it grades a write.
 

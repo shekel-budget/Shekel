@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import balance_at, cash_anchor_service, cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
 from tests._seed_owner_fixtures import SEED_USER_BOOTSTRAP_START
@@ -28,7 +29,7 @@ from tests._test_helpers import (
 from ._helpers import _no_baseline, _make_hysa
 
 
-def _card_owing(seed_user, db, owed, periods):
+def _card_owing(seed_user, owed, periods):
     """Create a Credit Card owing *owed*, opened on *periods*' first day, flushed."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Visa",
@@ -53,7 +54,7 @@ class TestRecordsBalanceAt:
     """
 
     def test_a_day_with_no_assertion_is_the_plain_cash_balance(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """With nothing to see past, it IS ``cash_balance_at``.
 
@@ -71,9 +72,7 @@ class TestRecordsBalanceAt:
                 balance_at.cash_balance_at(account, ctx, day)
             )
 
-    def test_it_sees_past_the_assertion_dated_that_day(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_it_sees_past_the_assertion_dated_that_day(self, app, seed_user, seed_periods_today):
         """On a day the user has declared a card's, it answers the RECORDS, not the declaration.
 
         The defect this function exists for, pinned with hand-computed figures:
@@ -84,7 +83,7 @@ class TestRecordsBalanceAt:
         with app.app_context():
             user_id = seed_user["user"].id
             periods = all_periods(user_id)
-            account = _card_owing(seed_user, db, "1000.00", periods)
+            account = _card_owing(seed_user, "1000.00", periods)
             day = last_covered_day(periods[1])
 
             create_settled_cash_transaction(
@@ -113,9 +112,7 @@ class TestRecordsBalanceAt:
             # ... and the records are unmoved by it, which is the whole rule.
             assert balance_at.records_balance_at(account, ctx, day).balance == before
 
-    def test_on_checking_the_declaration_moves_neither(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_on_checking_the_declaration_moves_neither(self, app, seed_user, seed_periods_today):
         """$1,000.00 opened, $125.00 spent and $1,500.00 declared: $875.00 either way.
 
         A balance typed for checking is a check (ruling#5020), so the account and its
@@ -143,7 +140,7 @@ class TestRecordsBalanceAt:
             )
 
     def test_the_first_assertion_of_a_day_is_the_one_that_answers(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Three declarations for a card in one day still report the RECORDS once.
 
@@ -155,7 +152,7 @@ class TestRecordsBalanceAt:
         with app.app_context():
             user_id = seed_user["user"].id
             periods = all_periods(user_id)
-            account = _card_owing(seed_user, db, "1000.00", periods)
+            account = _card_owing(seed_user, "1000.00", periods)
             day = last_covered_day(periods[1])
 
             records = balance_at.records_balance_at(
@@ -181,9 +178,7 @@ class TestRecordsBalanceAt:
                 account, balance_at.BalanceContext.build(user_id), day,
             ) == Decimal("-700.00")
 
-    def test_a_modelled_account_is_out_of_scope(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_modelled_account_is_out_of_scope(self, app, seed_user, seed_periods_today):
         """An account carrying a modelled tier answers ``None``.
 
         A scope statement, not a failure: an HYSA accruing interest or a
@@ -210,7 +205,7 @@ class TestRecordsBalanceAt:
             ) is not None
 
     def test_it_refuses_an_instant_where_a_civil_day_is_meant(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A ``datetime`` raises rather than silently valuing some other moment.
 
@@ -246,7 +241,7 @@ class TestCashAnchorHistory:
     """
 
     def test_rows_are_newest_first_and_each_carries_the_walk_s_figures(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Two declarations read back newest-first with hand-computed cells.
 
@@ -261,7 +256,7 @@ class TestCashAnchorHistory:
         with app.app_context():
             user_id = seed_user["user"].id
             periods = all_periods(user_id)
-            account = _card_owing(seed_user, db, "1000.00", periods)
+            account = _card_owing(seed_user, "1000.00", periods)
 
             create_settled_cash_transaction(
                 seed_user, periods[1], Decimal("125.00"),
@@ -315,7 +310,7 @@ class TestCashAnchorHistory:
             assert history.opening.declared is True
 
     def test_the_opening_is_a_RECORD_and_the_assertions_publish_the_pair(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The books are their own record; the ASSERTIONS carry the pair.
 
@@ -423,7 +418,7 @@ class TestCashAnchorHistory:
             assert walk.opening.opening_equity == Decimal("-2746.58")
 
     def test_a_modelled_account_withholds_the_pair_on_every_row(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An HYSA logs what was declared and claims no reconciliation.
 
@@ -438,7 +433,7 @@ class TestCashAnchorHistory:
         with app.app_context():
             user_id = seed_user["user"].id
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("5000.00"))
             cash_anchor_service.apply_anchor_true_up(
                 account=hysa, new_balance=Decimal("5100.00"),
                 observed_on=last_covered_day(periods[2]),
@@ -461,7 +456,7 @@ class TestCashAnchorHistory:
             # Non-vacuity: the card beside it does publish a pair for
             # its own non-opening row, so the withholding above is a property
             # of the KIND rather than of the fixture.
-            card = _card_owing(seed_user, db, "1000.00", periods)
+            card = _card_owing(seed_user, "1000.00", periods)
             cash_anchor_service.apply_anchor_true_up(
                 account=card, new_balance=Decimal("-900.00"),
                 observed_on=last_covered_day(periods[2]),
@@ -474,7 +469,7 @@ class TestCashAnchorHistory:
             assert corrected.rows[0].correction == Decimal("100.00")
 
     def test_checking_logs_what_was_typed_and_corrects_nothing(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """$1,000.00 opened, $900.00 typed: both rows are there and neither has a pair.
 
@@ -504,9 +499,7 @@ class TestCashAnchorHistory:
                 (SEED_USER_BOOTSTRAP_START, Decimal("1000.00"), None, None),
             ]
 
-    def test_reconcilable_reads_the_kind_not_the_rows(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_reconcilable_reads_the_kind_not_the_rows(self, app, seed_user, seed_periods_today):
         """A card with ONE assertion still reconciles.
 
         The trap this test exists for: an inferred definition of
@@ -549,7 +542,7 @@ class TestCashAnchorHistory:
             assert history.reconcilable is True
 
     def test_a_back_dated_row_carries_the_day_it_was_entered(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """``recorded_on`` separates when a balance was TRUE from when it was typed.
 
@@ -589,7 +582,7 @@ class TestCashAnchorHistory:
             assert same_day.recorded_on == same_day.observed_on
 
     def test_three_declarations_on_one_day_all_appear_and_chain(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A day is not a key, and the card must show every row it carries.
 
@@ -604,7 +597,7 @@ class TestCashAnchorHistory:
         with app.app_context():
             user_id = seed_user["user"].id
             periods = all_periods(user_id)
-            account = _card_owing(seed_user, db, "1000.00", periods)
+            account = _card_owing(seed_user, "1000.00", periods)
             day = last_covered_day(periods[1])
 
             for balance in (Decimal("-1172.44"), Decimal("-1133.47"),
@@ -633,7 +626,7 @@ class TestCashAnchorHistory:
             ]
 
     def test_an_account_with_no_assertion_logs_nothing_rather_than_raising(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An empty log is answered, not raised.
 
@@ -661,9 +654,7 @@ class TestCashAnchorHistory:
             assert history.rows == []
             assert history.opening.equity == Decimal("0.00")
 
-    def test_it_refuses_a_context_with_no_scenario(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_it_refuses_a_context_with_no_scenario(self, app, seed_user, seed_periods_today):
         """No baseline is a loud refusal, like every other seam entry."""
         with app.app_context():
             with pytest.raises(ValueError):

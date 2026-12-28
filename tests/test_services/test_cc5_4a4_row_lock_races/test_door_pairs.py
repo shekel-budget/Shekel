@@ -69,7 +69,7 @@ def _body(answer):
 class TestPurchaseAgainstDelete:
     """The review's own race: a purchase and the owner's Delete on one occurrence."""
 
-    def test_delete_first_the_purchase_is_refused_in_words(self, app, db, seed_user):
+    def test_delete_first_the_purchase_is_refused_in_words(self, app, seed_user):
         """Delete lands first: the purchase waits, then meets the door's sentence; nothing is written."""
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -84,9 +84,7 @@ class TestPurchaseAgainstDelete:
             assert ROW_NO_LONGER_EXISTS_MSG in _body(purchase)
             assert _state(row_id) == (None, 0)
 
-    def test_purchase_first_the_delete_is_refused_naming_it(
-        self, app, db, seed_user,
-    ):
+    def test_purchase_first_the_delete_is_refused_naming_it(self, app, seed_user):
         """Purchase lands first: the delete waits, then is refused -- its dialog named no purchase.
 
         Ruling R-CC131 (developer 2026-10-04, "Refuse and redraw"), the
@@ -114,7 +112,7 @@ class TestPurchaseAgainstDelete:
 class TestMarkPaidAgainstDelete:
     """Mark Paid on a Hotel occurrence against its Delete."""
 
-    def test_delete_first_mark_paid_is_refused_in_words(self, app, db, seed_user):
+    def test_delete_first_mark_paid_is_refused_in_words(self, app, seed_user):
         """Delete lands first: Mark Paid waits, then its cell says the row is gone; no payment."""
         with app.app_context():
             _template, row_id = _hotel(seed_user)
@@ -129,9 +127,7 @@ class TestMarkPaidAgainstDelete:
             assert ROW_NO_LONGER_EXISTS_MSG in _body(paid)
             assert _state(row_id) == (None, 0)
 
-    def test_mark_paid_first_the_delete_removes_the_paid_row(
-        self, app, db, seed_user,
-    ):
+    def test_mark_paid_first_the_delete_removes_the_paid_row(self, app, seed_user):
         """Mark Paid lands first: the delete waits, then reads Hotel Paid and deletes it, payment too.
 
         The delete reads the row after Mark Paid committed, so it deletes what
@@ -159,7 +155,7 @@ class TestMarkPaidAgainstDelete:
 class TestPurchaseAgainstArchive:
     """A purchase on one of a definition's rows against the definition's archive."""
 
-    def test_archive_first_the_purchase_is_refused_in_words(self, app, db, seed_user):
+    def test_archive_first_the_purchase_is_refused_in_words(self, app, seed_user):
         """Archive lands first: the row is hidden empty, and the purchase meets the sentence.
 
         The sentence says "was archived" since ruling **R-CC107** (developer
@@ -179,7 +175,7 @@ class TestPurchaseAgainstArchive:
             assert _PURCHASE_REFUSED_ARCHIVED in _body(purchase)
             assert _state(row_id) == (True, 0)
 
-    def test_purchase_first_the_archive_keeps_the_row(self, app, db, seed_user):
+    def test_purchase_first_the_archive_keeps_the_row(self, app, seed_user):
         """Purchase lands first: the archive waits, then keeps the row that now holds money."""
         with app.app_context():
             template, row_id = _groceries(seed_user)
@@ -197,7 +193,7 @@ class TestPurchaseAgainstArchive:
 class TestMarkPaidAgainstArchive:
     """Mark Paid on a Hotel occurrence against its definition's archive (ruling R-CC107)."""
 
-    def test_archive_first_mark_paid_says_archived(self, app, db, seed_user):
+    def test_archive_first_mark_paid_says_archived(self, app, seed_user):
         """Archive lands first: Mark Paid waits, then its cell says Hotel was archived; no payment."""
         with app.app_context():
             template, row_id = _hotel(seed_user)
@@ -216,7 +212,7 @@ class TestMarkPaidAgainstArchive:
 class TestNoDoorPairDeadlocks:
     """Two of the same door on one row queue and both end cleanly -- never ``DeadlockDetected``."""
 
-    def test_two_purchases_on_one_row_both_land(self, app, db, seed_user):
+    def test_two_purchases_on_one_row_both_land(self, app, seed_user):
         """Two tabs each add a $12.34 purchase to Groceries at once: both land."""
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -230,7 +226,7 @@ class TestNoDoorPairDeadlocks:
             assert second.response.status_code == 200
             assert _state(row_id) == (False, 2)
 
-    def test_two_deletes_of_one_row_end_deleted_once(self, app, db, seed_user):
+    def test_two_deletes_of_one_row_end_deleted_once(self, app, seed_user):
         """Two tabs press Delete on one Groceries occurrence: one deletes it, the other is told it is gone."""
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -257,9 +253,7 @@ class TestPurchaseAgainstMarkPaid:
     statement handed back as ``None`` after its wait.
     """
 
-    def test_purchase_first_mark_paid_settles_at_the_purchases(
-        self, app, db, seed_user,
-    ):
+    def test_purchase_first_mark_paid_settles_at_the_purchases(self, app, seed_user):
         """Purchase lands first: Mark Paid waits, then settles Groceries at its purchases, $12.34."""
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -274,9 +268,7 @@ class TestPurchaseAgainstMarkPaid:
             assert _status_name(row_id) == "Paid"
             assert _movements(row_id) == [("12.34", False)]
 
-    def test_mark_paid_first_the_purchase_is_refused_in_words(
-        self, app, db, seed_user,
-    ):
+    def test_mark_paid_first_the_purchase_is_refused_in_words(self, app, seed_user):
         """Mark Paid lands first: the purchase waits, then meets the settled-row refusal, naming the row."""
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -304,9 +296,7 @@ class TestMarkCreditAgainstDelete:
     Credit gets 'not found', exactly as for another user's row".
     """
 
-    def test_delete_first_mark_credit_is_not_found(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_delete_first_mark_credit_is_not_found(self, app, seed_user, seed_periods):
         """Delete lands first: Mark Credit waits, then answers "not found"; nothing is written."""
         with app.app_context():
             row_id = _dinner(seed_user, seed_periods)
@@ -321,7 +311,7 @@ class TestMarkCreditAgainstDelete:
             assert _state(row_id) == (None, 0)
 
     def test_mark_credit_first_the_delete_takes_the_payment_too(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Mark Credit lands first: the delete waits, then deletes the row and its payment.
 
@@ -360,9 +350,7 @@ class TestActualCorrectionAgainstDelete:
     payment under a deleted Paid Hotel.
     """
 
-    def test_delete_first_the_correction_is_refused_in_words(
-        self, app, db, seed_user,
-    ):
+    def test_delete_first_the_correction_is_refused_in_words(self, app, seed_user):
         """Delete lands first: the $125.00 Save waits, then its cell says the row is gone."""
         with app.app_context():
             row_id = _paid_hotel(seed_user)
@@ -387,7 +375,7 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
     can also land after the answer is drawn, which is then the ordinary one.
     """
 
-    def test_a_transfers_save(self, app, db, seed_user):
+    def test_a_transfers_save(self, app, seed_user):
         """A note saved on a $75.00 transfer, its Delete waiting: the month is gone, no error page."""
         with app.app_context():
             savings = add_savings(seed_user)
@@ -415,7 +403,7 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
             assert _db.session.get(Transfer, transfer_id) is None
             assert len(template.deleted_occurrences) == 1
 
-    def test_a_purchases_change(self, app, db, seed_user):
+    def test_a_purchases_change(self, app, seed_user):
         """A Groceries purchase corrected to $15.00, the row's Delete waiting: gone, no error page."""
         with app.app_context():
             _template, row_id = _groceries(seed_user)

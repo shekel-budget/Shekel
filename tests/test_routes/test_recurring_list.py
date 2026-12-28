@@ -122,9 +122,7 @@ def _transfer(user, from_account, to_account, cadence, amount, *, name,
 class TestUnifiedRender:
     """The unified surface renders every kind with correct figures."""
 
-    def test_all_three_kinds_render(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_all_three_kinds_render(self, auth_client, seed_user, seed_periods_today):
         """Income, expense, and transfer definitions all appear by name."""
         user = seed_user["user"]
         checking = seed_user["account"]
@@ -147,9 +145,7 @@ class TestUnifiedRender:
         assert "Savings Transfer" in html
         assert "Transfers" in html
 
-    def test_subtotal_renders_monthly(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_subtotal_renders_monthly(self, auth_client, seed_user, seed_periods_today):
         """A biweekly $100 expense shows its $216.67 monthly equivalent.
 
         100 * 26 / 12 = 216.666... -> $216.67 (ROUND_HALF_UP).
@@ -167,7 +163,7 @@ class TestUnifiedRender:
         assert "100.0% of section" in html
 
     def test_a_rule_less_definition_is_not_listed_but_its_archive_is(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The Recurring list shows definitions WITH a rule (R-BAL23).
 
@@ -199,7 +195,7 @@ class TestUnifiedRender:
         assert "Archived" in drawer
 
     def test_a_recurring_definition_is_listed_with_its_cadence(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The firing control for the filter above: a definition WITH a rule renders."""
         user = seed_user["user"]
@@ -212,14 +208,12 @@ class TestUnifiedRender:
         html = auth_client.get("/templates").data.decode()
         assert "Every Paycheck Buy" in html
 
-    def test_empty_state(self, auth_client, seed_user, db, seed_periods_today):
+    def test_empty_state(self, auth_client, seed_user, seed_periods_today):
         """With no definitions the empty-state message renders."""
         html = auth_client.get("/templates").data.decode()
         assert "No active recurring definitions" in html
 
-    def test_body_carries_js_view_hooks(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_body_carries_js_view_hooks(self, auth_client, seed_user, seed_periods_today):
         """The body carries the data-* hooks recurring.js drives: the swap
         target, the per-section markers, and the per-row sort keys.  Pinning
         them here means a template edit that drops one is caught rather than
@@ -248,7 +242,7 @@ class TestUnitToggle:
     """The Monthly / Per-paycheck toggle swaps every figure and persists."""
 
     def test_default_is_monthly_and_toggle_persists(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Default view is monthly; POSTing the per-paycheck preference swaps
         every figure and persists across requests.
@@ -283,9 +277,7 @@ class TestUnitToggle:
         db.session.refresh(seed_user["settings"])
         assert seed_user["settings"].recurring_show_per_paycheck is True
 
-    def test_invalid_unit_is_ignored(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_invalid_unit_is_ignored(self, auth_client, seed_user, seed_periods_today):
         """An unrecognized unit value leaves the preference unchanged."""
         post = auth_client.post(
             "/templates/unit-preference", data={"unit": "furlongs"},
@@ -294,9 +286,7 @@ class TestUnitToggle:
         db.session.refresh(seed_user["settings"])
         assert seed_user["settings"].recurring_show_per_paycheck is False
 
-    def test_htmx_toggle_returns_body_fragment(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_htmx_toggle_returns_body_fragment(self, auth_client, seed_user, seed_periods_today):
         """An HX-Request toggle returns the re-rendered body fragment (200,
         not a redirect) in the chosen unit, and still persists the choice.
 
@@ -326,7 +316,7 @@ class TestUnitToggle:
         assert seed_user["settings"].recurring_show_per_paycheck is True
 
     def test_htmx_invalid_unit_returns_fragment_unchanged(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """An unrecognized unit on an HX request still gets a body fragment
         (200, in the unchanged unit), never a redirect the swap would follow
@@ -352,7 +342,7 @@ class TestUnifiedIDOR:
     """Only the authenticated user's definitions appear."""
 
     def test_only_current_user_definitions(
-        self, auth_client, seed_user, second_user, db, seed_periods_today,
+        self, auth_client, seed_user, second_user, seed_periods_today,
     ):
         """User 2's templates never appear on user 1's Recurring surface."""
         user1 = seed_user["user"]
@@ -396,7 +386,7 @@ class TestTheRenderedRecurrenceCell:
         return html[html.index(name):].split("</tr>", 1)[0]
 
     def test_an_every_paycheck_definition_reads_every_paycheck(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The paycheck-space cadence names no calendar day."""
         user = seed_user["user"]
@@ -409,9 +399,7 @@ class TestTheRenderedRecurrenceCell:
 
         assert "Every paycheck" in self._row_markup(html, "Electric")
 
-    def test_a_monthly_definition_names_its_day(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_a_monthly_definition_names_its_day(self, auth_client, seed_user, seed_periods_today):
         """A rule that fires every month is distinguished only by its day."""
         user = seed_user["user"]
         _txn(user, seed_user["account"], seed_user["categories"]["Rent"],
@@ -425,7 +413,7 @@ class TestTheRenderedRecurrenceCell:
         assert "Monthly (day 22)" in self._row_markup(html, "Van Payment")
 
     def test_a_monthly_first_definition_names_the_paycheck(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A deferring placement is named, and its implied day 1 is not."""
         user = seed_user["user"]
@@ -441,7 +429,7 @@ class TestTheRenderedRecurrenceCell:
         assert "day 1" not in row
 
     def test_a_quarterly_definition_now_names_its_day_too(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The uniform shape, ruled 2026-08-08.
 
@@ -466,7 +454,7 @@ class TestTheRenderedRecurrenceCell:
         assert " 21)" in row, "the quarterly cell must name its day"
 
     def test_a_quarterly_definition_authored_before_the_schedule_names_it(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The cell names the rule's OWN first occurrence, wherever it falls.
 
@@ -514,7 +502,7 @@ class TestTheRenderedRecurrenceCell:
         )
 
     def test_an_end_date_renders_as_its_own_muted_line(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The closing bound is a separate line, not folded into the phrase."""
         from datetime import timedelta  # pylint: disable=import-outside-toplevel
@@ -537,7 +525,7 @@ class TestTheRenderedRecurrenceCell:
         assert f"until {end.strftime('%b %d, %Y')}" in row
 
     def test_an_archived_definition_still_shows_how_it_repeated(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The Archived drawer's cell comes from the producer too.
 
@@ -562,7 +550,7 @@ class TestTheRenderedRecurrenceCell:
         assert "Monthly (day 9)" in row
 
     def test_an_archived_one_time_definition_reads_one_time(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The drawer's rule-less branch, which has no producer answer at all."""
         user = seed_user["user"]
@@ -579,7 +567,7 @@ class TestTheRenderedRecurrenceCell:
         assert "One-time" in self._row_markup(html, "Retired One Off")
 
     def test_a_retired_loan_payments_stop_line_is_the_loans_closing_date(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The cell names when the LOAN closed, with nothing stored to name it.
 

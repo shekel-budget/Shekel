@@ -57,7 +57,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         ("Mortgage", LedgerAccountClassEnum.LIABILITY),
     ])
     def test_an_accounts_own_line_is_classed_by_its_types_category(
-        self, app, db, seed_user, type_name, expected_class,
+        self, app, seed_user, type_name, expected_class,
     ):
         """A linked key is Liability for borrowed money, Asset for the rest.
 
@@ -82,7 +82,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         (False, LedgerAccountClassEnum.EXPENSE),
     ])
     def test_a_category_line_is_classed_by_its_rows_type(
-        self, app, db, seed_user, seed_periods, is_income, expected_class,
+        self, app, seed_user, seed_periods, is_income, expected_class,
     ):
         """A category key takes the class its source row's type gives.
 
@@ -110,8 +110,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
         (False, LedgerAccountClassEnum.EXPENSE, "Uncategorized Expense"),
     ])
     def test_a_row_with_no_category_books_on_the_uncategorized_bucket(
-        self, app, db, seed_user, seed_periods, is_income, expected_class,
-        expected_label,
+        self, app, seed_user, seed_periods, is_income, expected_class, expected_label,
     ):
         """No category is the owner's Uncategorized bucket in the row's class."""
         with app.app_context():
@@ -128,7 +127,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
             )
             assert chart_label(key, None) == expected_label
 
-    def test_transit_is_the_owners_asset_bucket(self, app, db):
+    def test_transit_is_the_owners_asset_bucket(self, app):
         """Transfers in transit is an Asset bucket with no record behind it."""
         with app.app_context():
             key = transit_key()
@@ -149,7 +148,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
          LedgerAccountClassEnum.UNREALIZED, "Change in Value"),
     ])
     def test_an_accounts_counter_line_takes_its_kinds_class(
-        self, app, db, seed_user, kind, expected_class, component,
+        self, app, seed_user, kind, expected_class, component,
     ):
         """Each correction counter is classed by its kind, labelled by its account."""
         with app.app_context():
@@ -173,7 +172,7 @@ class TestEveryKindIsClassedAndLabelledByHand:
          LedgerAccountClassEnum.EQUITY, "Opening"),
     ])
     def test_a_loans_component_line_takes_its_kinds_class(
-        self, app, db, seed_user, kind, expected_class, component,
+        self, app, seed_user, kind, expected_class, component,
     ):
         """Each loan component is classed by its kind, labelled by its loan."""
         with app.app_context():
@@ -247,7 +246,7 @@ class TestLabelsAreTodaysNames:
                 loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id), loan,
             ) == "New Loan -- Interest"
 
-    def test_a_long_category_label_is_not_clipped(self, app, db, seed_user):
+    def test_a_long_category_label_is_not_clipped(self, app, seed_user):
         """The label is the whole ``"Group: Item"``, as a statement shows today.
 
         The store's snapshot was clipped to its 100-character column; the
@@ -274,9 +273,7 @@ class TestLabelsAreTodaysNames:
 class TestADeletedCategoryIsNamedByNoKey:
     """A deleted category is named by no key; its rows' lines are Uncategorized."""
 
-    def test_its_rows_book_on_the_uncategorized_bucket(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_its_rows_book_on_the_uncategorized_bucket(self, app, seed_user, seed_periods):
         """After the delete the row reads no category, so it is Uncategorized.
 
         The transaction's ``category_id`` is SET NULL by the delete, so worked
@@ -363,9 +360,7 @@ class TestTheConstructorsRefuseWhatNoChartAccountIs:
 class TestTheLabelRefusesARecordTheKeyDoesNotName:
     """A record that is not the key's would label the line with a wrong name."""
 
-    def test_another_type_another_id_or_a_record_for_a_bucket(
-        self, app, db, seed_user,
-    ):
+    def test_another_type_another_id_or_a_record_for_a_bucket(self, app, seed_user):
         """Each mismatch raises, naming the key and what it was handed."""
         with app.app_context():
             account = create_account_of_type(

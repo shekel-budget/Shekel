@@ -191,7 +191,7 @@ def _becomes(tmp_path) -> "Callable[..., dict[str, str]]":
     """Ask one step's module what a reading becomes, a balance beside it that must stay."""
     def ask(module, figures):
         done, written = expect(
-            db, tmp_path, module.read_text(encoding="utf-8"), {**figures, "balance/1/x": "500.00"},
+            tmp_path, module.read_text(encoding="utf-8"), {**figures, "balance/1/x": "500.00"},
         )
         assert done.returncode == 0, done.stderr
         said = json.loads(written.read_text(encoding="utf-8"))

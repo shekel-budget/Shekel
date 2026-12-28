@@ -485,9 +485,7 @@ class TestTheGridRefusesBeforeItReadsACadence:
     fixture carries a bootstrap pay period.
     """
 
-    def test_an_owner_with_no_SCHEDULE_ROW_gets_the_repair_page(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_an_owner_with_no_SCHEDULE_ROW_gets_the_repair_page(self, app, auth_client, seed_user):
         """Zero pay periods, zero schedule rows: 200 and the repair page.
 
         **This case changed its ANSWER at plan step ``pay_calendar:C4-d``**

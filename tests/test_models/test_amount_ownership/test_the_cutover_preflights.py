@@ -107,9 +107,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
     (``test_template_row_needs_due_date``).
     """
 
-    def test_a_clean_population_strands_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_clean_population_strands_nothing(self, app, seed_user, seed_periods):
         """The ordinary shape: every row is priceable and agrees."""
         with app.app_context():
             template = _plain_template(seed_user)
@@ -130,7 +128,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
             ) == []
 
     def test_a_row_whose_FIGURE_DISAGREES_with_the_series_is_named(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The cutover deletes a COPY; a disagreeing row would lose a FACT.
 
@@ -212,9 +210,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
     population that is entirely correct.
     """
 
-    def test_a_clean_population_strands_nothing(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_a_clean_population_strands_nothing(self, app, seed_full_user_data):
         """The ordinary shape: the row agrees with what its definition answers."""
         with app.app_context():
             data = seed_full_user_data
@@ -229,9 +225,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
                 db.session.connection(),
             ) == []
 
-    def test_a_transfer_whose_figure_DISAGREES_is_named(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_a_transfer_whose_figure_DISAGREES_is_named(self, app, seed_full_user_data):
         """The cutover deletes a COPY; a row where the two differ holds a FACT.
 
         Its figure is ``$250.00`` against a definition stating ``$100.00``, so
@@ -254,7 +248,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             assert "disagrees" in stranded[0][3]
 
     def test_a_MANUAL_payment_stores_the_BASE_and_is_graded_against_it(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """The standing extra is not in the stored figure, so it is not in the test.
 
@@ -300,7 +294,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             ) == []
 
     def test_a_DERIVE_payment_is_asked_for_a_LOAN_and_not_for_agreement(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """Its stored figure is a snapshot, so a difference is the point.
 
@@ -333,7 +327,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             assert "LoanParams" in stranded[0][3]
 
     def test_an_OVERRIDDEN_transfer_is_not_in_the_population_at_all(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """The owner's figure is kept, so it is neither declared nor graded.
 

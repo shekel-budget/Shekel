@@ -28,6 +28,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction import Transaction
@@ -177,7 +178,7 @@ def _set_back(source) -> None:
 
 
 @pytest.fixture(name="carried")
-def _carried(db, seed_user, seed_periods):
+def _carried(seed_user, seed_periods):
     """A generated envelope that spent `$40.00`, and the next paycheck's generated row.
 
     Not yet carried: the unspent budget is `100 - 40 = $60.00`, so a fold into
@@ -193,7 +194,7 @@ def _carried(db, seed_user, seed_periods):
 class TestEachKindOfTarget:
     """The target's own amount comes back as it was, and it is worth what it was."""
 
-    def test_a_generated_row_is_priced_by_its_definition_again(self, db, carried):
+    def test_a_generated_row_is_priced_by_its_definition_again(self, carried):
         """Derived before the carry: derived again, unflagged, `100 + 60 = $160.00`."""
         source, target = carried
         _fold(db.session, source, target, "60.00")
@@ -204,7 +205,7 @@ class TestEachKindOfTarget:
         assert _state(db.session, target.id) == (Decimal("160.00"), None, False, None)
         assert _state(db.session, source.id) == (Decimal("100.00"), None, False, target.id)
 
-    def test_a_row_that_stored_its_definitions_price_is_derived(self, db, carried):
+    def test_a_row_that_stored_its_definitions_price_is_derived(self, carried):
         """A figure with no flag is the copy every generated row held before c8f3a5d2e714.
 
         `$100.00` stored and unflagged, then the same `$60.00`: that revision
@@ -219,7 +220,7 @@ class TestEachKindOfTarget:
 
         assert _state(db.session, target.id) == (Decimal("160.00"), None, False, None)
 
-    def test_a_figure_the_owner_typed_is_kept(self, db, carried):
+    def test_a_figure_the_owner_typed_is_kept(self, carried):
         """Typed `$250.00`, then `$60.00` folded in: its own is `$250.00`, worth `$310.00`."""
         source, target = carried
         state_own_amount(target, Decimal("250.00"))
@@ -232,7 +233,7 @@ class TestEachKindOfTarget:
             Decimal("310.00"), Decimal("250.00"), True, None,
         )
 
-    def test_a_generated_row_moved_before_the_carry_keeps_its_flag(self, db, carried):
+    def test_a_generated_row_moved_before_the_carry_keeps_its_flag(self, carried):
         """Derived but flagged, the state a move leaves: both come back."""
         source, target = carried
         target.is_override = True
@@ -242,9 +243,7 @@ class TestEachKindOfTarget:
 
         assert _state(db.session, target.id) == (Decimal("160.00"), None, True, None)
 
-    def test_a_generated_row_moved_since_the_carry_keeps_its_flag(
-        self, db, seed_periods, carried,
-    ):
+    def test_a_generated_row_moved_since_the_carry_keeps_its_flag(self, seed_periods, carried):
         """The carry had already flagged it, so the move's own flag is in no image.
 
         Unflagged, the next generation pass would take the moved row for one it
@@ -259,7 +258,7 @@ class TestEachKindOfTarget:
 
         assert _state(db.session, target.id) == (Decimal("160.00"), None, True, None)
 
-    def test_a_row_the_carry_made_owns_nothing(self, db, seed_user, seed_periods):
+    def test_a_row_the_carry_made_owns_nothing(self, seed_user, seed_periods):
         """Inserted at `$60.00` under the flag: its own is `$0.00`, worth `$60.00`."""
         source = generate_row_of(_envelope(db.session, seed_user), seed_periods[0])
         _spend(db.session, source, "40.00")
@@ -276,9 +275,7 @@ class TestEachKindOfTarget:
         assert _state(db.session, target.id) == (Decimal("60.00"), Decimal("0.00"), True, None)
         assert _state(db.session, source.id).rolled_into_id == target.id
 
-    def test_a_row_the_rule_generated_in_the_carry_is_derived(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_row_the_rule_generated_in_the_carry_is_derived(self, seed_user, seed_periods):
         """The carry asked the rule for the row, then folded `$60.00` in: `$160.00`.
 
         The rule would have written this row in any case, so its definition
@@ -298,7 +295,7 @@ class TestEachKindOfTarget:
         assert _state(db.session, target.id) == (Decimal("160.00"), None, False, None)
 
     def test_a_row_placed_for_a_definition_with_no_rule_owns_nothing(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Inserted derived like the one above, but no rule budgets it: worth `$60.00`.
 
@@ -330,7 +327,7 @@ class TestEachKindOfTarget:
 class TestARebuiltCarryFollowsItsEnvelope:
     """What changed on an envelope since its carry reaches the row it rolled into."""
 
-    def test_a_chain_with_a_later_purchase(self, db, seed_user, seed_periods):
+    def test_a_chain_with_a_later_purchase(self, seed_user, seed_periods):
         """Three paychecks, and `$30.00` found on the first after both carries.
 
         As carried: A spent 20, so B was `100 + 80 = 180`; B spent 50, so C was
@@ -353,9 +350,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
         assert _state(db.session, second.id) == (Decimal("150.00"), None, False, third.id)
         assert _state(db.session, third.id) == (Decimal("200.00"), None, False, None)
 
-    def test_each_row_is_priced_on_its_own_due_date(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_each_row_is_priced_on_its_own_due_date(self, seed_user, seed_periods):
         """`$100.00`, raised to `$120.00` from the second paycheck and `$150.00` from the third.
 
         The envelope spent 40 of 100 and the next row's own is 120, so the carry
@@ -377,7 +372,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
         _downgrade(db.session)
         assert _state(db.session, target.id).own_figure == Decimal("180.00")
 
-    def test_rows_due_before_the_first_price_take_it(self, db, seed_periods, carried):
+    def test_rows_due_before_the_first_price_take_it(self, seed_periods, carried):
         """The only price is dated after both rows are due: it held before that day too.
 
         `100 + (100 - 40) = $160.00`, as the app priced them.
@@ -392,9 +387,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
 
         assert _state(db.session, target.id) == (Decimal("160.00"), None, False, None)
 
-    def test_a_purchase_removed_and_one_recosted_since(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_removed_and_one_recosted_since(self, seed_user, seed_periods):
         """Spent 20 and 15 at the carry: `100 + 65 = 165`.  Now 25: `100 + 75 = $175.00`.
 
         The proof needs the `$35.00` the envelope held that day, which no live
@@ -412,7 +405,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
 
         assert _state(db.session, target.id) == (Decimal("175.00"), None, False, None)
 
-    def test_purchases_older_than_the_log(self, db, seed_user, seed_periods):
+    def test_purchases_older_than_the_log(self, seed_user, seed_periods):
         """The log no longer holds the purchases' own inserts, as after a prune.
 
         Spent 20, 15 and 5 at the carry: `100 + 60 = 160`.  The 20 was re-cost
@@ -439,9 +432,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
         assert _state(db.session, target.id) == (Decimal("150.00"), None, False, None)
 
     @pytest.mark.parametrize("together", [True, False], ids=["one-carry", "two-carries"])
-    def test_two_envelopes_into_one_row(
-        self, db, seed_user, seed_periods, together,
-    ):
+    def test_two_envelopes_into_one_row(self, seed_user, seed_periods, together):
         """Unspent 60 and 30 into one row: `100 + 60 + 30 = $190.00`, both linked.
 
         Its own amount is the one before the FIRST: the second carry found the
@@ -467,7 +458,7 @@ class TestARebuiltCarryFollowsItsEnvelope:
         assert _state(db.session, first.id).rolled_into_id == target.id
         assert _state(db.session, second.id).rolled_into_id == target.id
 
-    def test_an_envelope_set_back_and_carried_again_is_linked_once(self, db, carried):
+    def test_an_envelope_set_back_and_carried_again_is_linked_once(self, carried):
         """The old code counted its `$60.00` twice: `100 + 60 + 60 = 220`.
 
         Linked once, the row is worth `100 + 60 = $160.00`.
@@ -488,9 +479,7 @@ class TestWhatIsNotACarry:
     """Writes that share a commit with a settle, and are left alone."""
 
     @pytest.mark.parametrize("stored", [None, "100.00"], ids=["derived", "template-copy"])
-    def test_rows_generated_beside_a_settle(
-        self, db, seed_user, seed_periods, stored,
-    ):
+    def test_rows_generated_beside_a_settle(self, seed_user, seed_periods, stored):
         """A bank import settles one row of a definition and adds others: no link.
 
         The added row holds no flag, which a fold always set: it states no
@@ -511,7 +500,7 @@ class TestWhatIsNotACarry:
 
         assert _stored_rows(db.session) == before
 
-    def test_a_carry_the_app_already_linked(self, db, seed_user, seed_periods):
+    def test_a_carry_the_app_already_linked(self, seed_user, seed_periods):
         """Today's carry makes its row at `$0.00` under the flag, beside its link.
 
         Read as a fold, it would be a carry that wrote `$0.00` where `$60.00`
@@ -533,9 +522,7 @@ class TestWhatIsNotACarry:
         assert _stored_rows(db.session) == before
         assert _state(db.session, target.id).worth == Decimal("60.00")
 
-    def test_a_target_deleted_since_is_named_and_passed_over(
-        self, db, carried, capsys,
-    ):
+    def test_a_target_deleted_since_is_named_and_passed_over(self, carried, capsys):
         """The money went with the row (ruling#3979): the envelope stays unlinked."""
         source, target = carried
         _fold(db.session, source, target, "60.00")
@@ -616,9 +603,7 @@ class TestWhatTheLogCannotRebuildStopsIt:
         (_reprice, "do not add up to the figure the carry wrote"),
         (_unprice, "envelope {source}'s definition states no price"),
     ])
-    def test_it_names_the_row_and_writes_nothing(
-        self, db, seed_periods, carried, since, reason,
-    ):
+    def test_it_names_the_row_and_writes_nothing(self, seed_periods, carried, since, reason):
         """One carry, one thing done since that the log cannot settle."""
         source, target = carried
         _fold(db.session, source, target, "60.00")
@@ -637,7 +622,7 @@ class TestWhatTheLogCannotRebuildStopsIt:
         assert _stored_rows(db.session) == before
 
     def test_it_names_every_row_at_once_and_keeps_the_sound_one_waiting(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Three carries, two of them written over since: both named, none rebuilt."""
         targets = []
@@ -667,7 +652,7 @@ class TestWhatTheLogCannotRebuildStopsIt:
 class TestTheDowngradeFoldsEveryCarryBack:
     """Each row is worth what it was the moment before, stored as its own figure."""
 
-    def test_a_chain_folds_to_todays_totals(self, db, seed_user, seed_periods):
+    def test_a_chain_folds_to_todays_totals(self, seed_user, seed_periods):
         """The chain of :class:`TestARebuiltCarryFollowsItsEnvelope`: `$150.00`, `$200.00`.
 
         Today's totals and not the `$180.00` and `$230.00` the old carries
@@ -698,7 +683,7 @@ class TestTheDowngradeFoldsEveryCarryBack:
         run_migration_callable(_LINK_MIGRATION.downgrade, db.session)
         run_migration_callable(_LINK_MIGRATION.upgrade, db.session)
 
-    def test_a_carry_the_app_linked_is_folded_too(self, db, seed_user, seed_periods):
+    def test_a_carry_the_app_linked_is_folded_too(self, seed_user, seed_periods):
         """Today's carry beside an overspent one: `0 + 60 + 0 = $60.00`.
 
         The envelope that spent `$130.00` of its `$100.00` is linked and carries
@@ -724,7 +709,7 @@ class TestTheDowngradeFoldsEveryCarryBack:
         assert _state(db.session, source.id).rolled_into_id is None
         assert _state(db.session, overspent.id).rolled_into_id is None
 
-    def test_a_chain_with_no_price_refuses_and_writes_nothing(self, db, carried):
+    def test_a_chain_with_no_price_refuses_and_writes_nothing(self, carried):
         """A carried row whose definition states no price has no total to write back."""
         source, target = carried
         transaction_service.settle_from_entries(source, rolled_into=target)
@@ -739,7 +724,7 @@ class TestTheDowngradeFoldsEveryCarryBack:
         assert str([source.id, target.id]) in str(excinfo.value)
         assert _stored_rows(db.session) == before
 
-    def test_going_forward_again_rebuilds_what_has_not_moved(self, db, carried):
+    def test_going_forward_again_rebuilds_what_has_not_moved(self, carried):
         """Up, down and up over an envelope unchanged since: the same rebuilt row."""
         source, target = carried
         _fold(db.session, source, target, "60.00")

@@ -9,7 +9,7 @@ import pytest
 import sqlalchemy.exc
 
 from app.enums import AmountSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -61,22 +61,22 @@ def _generated_transfer(seed_user, seed_periods, series="500.00"):
             anchor_balance=Decimal("100.00"),
         ),
     )
-    _db.session.flush()
+    db.session.flush()
     # RE-EXPRESSED at plan step pay_calendar:C18-a under CLAUDE.md rule 5,
     # developer-confirmed 2026-09-22 ("Yes: open books before rows"): the
     # destination's books open before the schedule, as the seeded account's
     # do.  ``create_account`` opens them TODAY, after the first paycheck this
     # case generates into, and since ruling R-PC85 a definition's occurrences
     # start above the books of every account it moves money in.
-    open_books_before_the_first_assertion(_db.session, savings)
+    open_books_before_the_first_assertion(db.session, savings)
     template = TransferTemplate(
         user_id=seed_user["user"].id,
         newest_from_account_id=seed_user["account"].id,
         newest_to_account_id=savings.id,
         name="Sinking Fund Contribution",
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     template_amount_service.set_amount(
         template, Decimal(series), effective_on=date(2000, 1, 1),
     )
@@ -84,7 +84,7 @@ def _generated_transfer(seed_user, seed_periods, series="500.00"):
     # balance:X-ch): derived, parent and both legs, on the definition's own
     # date.  A hand-built one owned its figure and was linked afterwards, a
     # shape no producer writes since X-au-f.
-    make_every_period_rule(_db.session, template)
+    make_every_period_rule(db.session, template)
     return generate_transfer_of(template, seed_periods[0])
 
 
@@ -110,7 +110,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
     """
 
     def test_a_definition_driven_amount_moves_both_legs_and_writes_neither(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The DEFINITION's ownership leaves both legs derived, reading its series.
 
@@ -149,7 +149,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert transfer_amount(edited) == Decimal("400.00")
 
     def test_an_owner_stated_amount_is_what_the_transfer_stores_and_resolves(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An owner-stated amount, ``is_override`` in the same call, lands on the transfer.
 
@@ -189,7 +189,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert transfer_amount(edited) == Decimal("400.00")
 
     def test_stating_the_definitions_ownership_hands_a_taken_leg_back(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The hand-back is an OWNERSHIP now, and the bare flag no longer is one.
 
@@ -254,7 +254,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert transfer_amount(edited) == Decimal("500.00")
 
     def test_a_bare_period_move_does_NOT_freeze_a_legs_derivation(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``is_override=True`` with no amount leaves both legs deriving.
 
@@ -300,7 +300,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert transfer_amount(_reread(xfer_id)) == Decimal("1599.10")
 
     def test_a_bare_period_move_does_not_TAKE_a_leg_back_either(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A move states no figure, so it changes no ownership in EITHER direction.
 
@@ -342,7 +342,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert transfer_amount(moved) == _TYPED
 
     def test_the_FORM_s_period_move_echoes_the_amount_and_takes_nothing(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The BROWSER's payload, not a hand-picked one -- and it is the arm that bites.
 
@@ -398,7 +398,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert transfer_amount(moved) == _CONTRACT
 
     def test_the_FORMs_period_move_does_not_HAND_BACK_a_taken_leg(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """PROBE: the intersection neither period-move case above covers.
 
@@ -458,7 +458,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert owns_its_amount(moved) is True
 
     def test_an_UNRELATED_field_save_does_not_HAND_BACK_a_taken_leg(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """PROBE: the echo WITHOUT the flag -- the door the period move does not use.
 
@@ -504,7 +504,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             )
 
     def test_the_LEG_door_echo_leaves_the_parent_alone(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The grid's door onto a transfer's amount, echoing what it rendered.
 
@@ -568,7 +568,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert owns_its_amount(echoed) is False, "still the contract's"
 
     def test_an_AD_HOC_retype_lands_on_the_transfer_and_raises_no_flag(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """An ad-hoc retype lands on the transfer as typed and raises no flag.
 
@@ -650,9 +650,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
                 "ck_transfers_adhoc_owns_amount"
             ), f"the derived ad-hoc transfer was refused by: {excinfo.value}"
 
-    def test_a_later_definition_write_hands_a_taken_leg_back(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_later_definition_write_hands_a_taken_leg_back(self, app, seed_user, seed_periods):
         """The re-declaration is what makes drift unconstructible over time.
 
         A leg an owner took once must not be left behind at a stale figure when

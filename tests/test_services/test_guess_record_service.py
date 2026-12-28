@@ -85,7 +85,7 @@ class TestTheDigest:
         with pytest.raises(RuntimeError, match="SECRET_KEY"):
             guess_record_service.email_digest(SEED_USER_EMAIL)
 
-    def test_the_table_refuses_an_address(self, app, db):
+    def test_the_table_refuses_an_address(self, app):
         """A writer that stored the address is refused at the database."""
         db.session.add(GuessRecord(
             email_digest=SEED_USER_EMAIL.ljust(64, "x"),
@@ -99,7 +99,7 @@ class TestTheDigest:
 class TestTheJudgment:
     """One judgment for every try, at an email with an account or without."""
 
-    def test_an_email_with_no_account_counts_as_a_real_one_does(self, app, db, seed_user, at):
+    def test_an_email_with_no_account_counts_as_a_real_one_does(self, app, seed_user, at):
         """One wrong try each: 1 on each record, each stamped with the try's time."""
         at(_T0)
         _judge(_NO_ACCOUNT)
@@ -110,7 +110,7 @@ class TestTheJudgment:
             assert (record.failed_login_count, record.locked_until) == (1, None)
             assert record.last_attempt_at == _T0
 
-    def test_the_threshold_opens_the_lock_and_zeroes_the_count(self, app, db, seed_user, at):
+    def test_the_threshold_opens_the_lock_and_zeroes_the_count(self, app, seed_user, at):
         """The third wrong try opens a lock ending 15 minutes after it, and says so."""
         at(_T0)
         outcomes = [_judge(SEED_USER_EMAIL) for _ in range(_THRESHOLD)]
@@ -121,9 +121,7 @@ class TestTheJudgment:
         assert locked_until_of(SEED_USER_EMAIL) == _T0 + _DURATION
 
     @pytest.mark.parametrize("wrong", [True, False], ids=["wrong", "right"])
-    def test_a_try_while_locked_is_refused_uncounted_and_stamped(
-        self, app, db, seed_user, at, wrong,
-    ):
+    def test_a_try_while_locked_is_refused_uncounted_and_stamped(self, app, seed_user, at, wrong):
         """A minute into the lock: refused, the count still 0, the try's time stamped."""
         at(_T0)
         for _ in range(_THRESHOLD):
@@ -135,7 +133,7 @@ class TestTheJudgment:
         assert record.failed_login_count == 0
         assert record.last_attempt_at == _T0 + timedelta(minutes=1)
 
-    def test_the_lock_is_over_at_its_end(self, app, db, seed_user, at):
+    def test_the_lock_is_over_at_its_end(self, app, seed_user, at):
         """At exactly 15 minutes the lock is over, and a wrong try counts again: 1."""
         at(_T0)
         for _ in range(_THRESHOLD):
@@ -146,7 +144,7 @@ class TestTheJudgment:
         assert not _judge(SEED_USER_EMAIL).refused
         assert count_of(SEED_USER_EMAIL) == 1
 
-    def test_a_second_lock_opens_once_the_first_has_run_out(self, app, db, seed_user, at):
+    def test_a_second_lock_opens_once_the_first_has_run_out(self, app, seed_user, at):
         """Three wrong, the lock runs out, three more: the last opens a second lock, and says so.
 
         The outcome names a lock this try opened by the lock's end moving, so
@@ -165,7 +163,7 @@ class TestTheJudgment:
         ]
         assert locked_until_of(SEED_USER_EMAIL) == _T0 + _DURATION + _DURATION
 
-    def test_the_lock_is_open_a_second_before_its_end(self, app, db, seed_user, at):
+    def test_the_lock_is_open_a_second_before_its_end(self, app, seed_user, at):
         """The control: a second before the end, the lock is open."""
         at(_T0)
         for _ in range(_THRESHOLD):
@@ -174,7 +172,7 @@ class TestTheJudgment:
 
         assert guess_record_service.read(SEED_USER_EMAIL).locked
 
-    def test_a_right_try_counts_nothing(self, app, db, seed_user, at):
+    def test_a_right_try_counts_nothing(self, app, seed_user, at):
         """Two wrong, then a right one: still 2, not refused, the record stamped."""
         at(_T0)
         _judge(SEED_USER_EMAIL)
@@ -186,7 +184,7 @@ class TestTheJudgment:
         assert record.failed_login_count == 2
         assert record.last_attempt_at == _T0 + _ONE_SECOND
 
-    def test_no_record_is_no_lock(self, app, db, seed_user):
+    def test_no_record_is_no_lock(self, app, seed_user):
         """An email never tried is not locked."""
         assert not guess_record_service.read(SEED_USER_EMAIL).locked
 
@@ -195,7 +193,7 @@ class TestTheCleanUp:
     """Each judgment deletes the records quiet for the lock's length that no one needs."""
 
     def test_a_quiet_record_of_no_account_goes_and_an_accounts_count_stays(
-        self, app, db, seed_user, at,
+        self, app, seed_user, at,
     ):
         """Fifteen quiet minutes: the made-up email's record goes, the account's 1 stays."""
         at(_T0)
@@ -207,7 +205,7 @@ class TestTheCleanUp:
         assert record_of(_NO_ACCOUNT) is None
         assert count_of(SEED_USER_EMAIL) == 1
 
-    def test_a_quiet_record_holding_nothing_goes(self, app, db, seed_user, at):
+    def test_a_quiet_record_holding_nothing_goes(self, app, seed_user, at):
         """An account's record with no count and no lock is the same as none."""
         at(_T0)
         _judge(SEED_USER_EMAIL, wrong=False)
@@ -216,7 +214,7 @@ class TestTheCleanUp:
 
         assert record_of(SEED_USER_EMAIL) is None
 
-    def test_a_record_quiet_a_second_less_stays(self, app, db, seed_user, at):
+    def test_a_record_quiet_a_second_less_stays(self, app, seed_user, at):
         """The control: a second short of the lock's length, the made-up email's record stays."""
         at(_T0)
         _judge(_NO_ACCOUNT)
@@ -229,7 +227,7 @@ class TestTheCleanUp:
 class TestWhatTheChecksSaw:
     """The judgment and the read each name the record as it stood: what a clear compares to."""
 
-    def test_the_judgment_names_the_record_it_left(self, app, db, seed_user, at):
+    def test_the_judgment_names_the_record_it_left(self, app, seed_user, at):
         """Two wrong tries: the second names the record holding 2 and no lock, as the read does."""
         at(_T0)
         _judge(SEED_USER_EMAIL)
@@ -243,7 +241,7 @@ class TestWhatTheChecksSaw:
             guess_record_service.LockReading(locked=False, held=left)
         )
 
-    def test_the_trip_names_the_lock_it_opened(self, app, db, seed_user, at):
+    def test_the_trip_names_the_lock_it_opened(self, app, seed_user, at):
         """The third wrong try leaves 0 and a lock ending 15 minutes on; the read finds it open."""
         at(_T0)
         outcomes = [_judge(SEED_USER_EMAIL) for _ in range(_THRESHOLD)]
@@ -256,7 +254,7 @@ class TestWhatTheChecksSaw:
             guess_record_service.LockReading(locked=True, held=outcomes[-1].left)
         )
 
-    def test_an_email_never_tried_reads_as_nothing_to_clear(self, app, db, seed_user):
+    def test_an_email_never_tried_reads_as_nothing_to_clear(self, app, seed_user):
         """No record: no lock, and nothing a finished sign-in could clear."""
         assert guess_record_service.read(SEED_USER_EMAIL) == guess_record_service.LockReading(
             locked=False, held=None,
@@ -272,7 +270,7 @@ class TestTheClear:
     run before it, stand.
     """
 
-    def test_it_deletes_what_the_read_found_and_says_so(self, app, db, seed_user, at):
+    def test_it_deletes_what_the_read_found_and_says_so(self, app, seed_user, at):
         """Read holding 1: True and gone.  The same again: False, nothing to delete."""
         at(_T0)
         _judge(SEED_USER_EMAIL)
@@ -283,7 +281,7 @@ class TestTheClear:
         assert record_of(SEED_USER_EMAIL) is None
         assert guess_record_service.clear(held) is False
 
-    def test_a_right_try_since_changed_nothing_to_keep(self, app, db, seed_user, at):
+    def test_a_right_try_since_changed_nothing_to_keep(self, app, seed_user, at):
         """Read holding 1, then a right try a second later stamps the record alone: cleared."""
         at(_T0)
         _judge(SEED_USER_EMAIL)
@@ -295,7 +293,7 @@ class TestTheClear:
         db.session.commit()
         assert record_of(SEED_USER_EMAIL) is None
 
-    def test_a_wrong_try_since_stands(self, app, db, seed_user, at):
+    def test_a_wrong_try_since_stands(self, app, seed_user, at):
         """Read holding 1, then a wrong try counts 2: nothing deleted, and 1 + 1 = 2 stands."""
         at(_T0)
         _judge(SEED_USER_EMAIL)
@@ -306,7 +304,7 @@ class TestTheClear:
         db.session.commit()
         assert count_of(SEED_USER_EMAIL) == 2
 
-    def test_a_lock_opened_since_stands(self, app, db, seed_user, at):
+    def test_a_lock_opened_since_stands(self, app, seed_user, at):
         """Read holding 2, then the third wrong try opens the lock: nothing deleted, it stands."""
         at(_T0)
         _judge(SEED_USER_EMAIL)
@@ -319,7 +317,7 @@ class TestTheClear:
         assert locked_until_of(SEED_USER_EMAIL) == _T0 + _DURATION
         assert guess_record_service.read(SEED_USER_EMAIL).locked
 
-    def test_a_lock_opened_since_from_no_count_stands(self, app, db, seed_user, at):
+    def test_a_lock_opened_since_from_no_count_stands(self, app, seed_user, at):
         """Read holding 0 and no lock, then three wrong tries open one: 0 again, the lock stands.
 
         The count is back where the read found it, so only the lock's end
@@ -338,7 +336,7 @@ class TestTheClear:
         db.session.commit()
         assert locked_until_of(SEED_USER_EMAIL) == _T0 + _DURATION
 
-    def test_a_record_written_again_since_is_another_record(self, app, db, seed_user, at):
+    def test_a_record_written_again_since_is_another_record(self, app, seed_user, at):
         """Read holding 1; another sign-in clears it; a new wrong try writes 1 again: it stands.
 
         The new record holds the same count and lock the read found, so only
@@ -358,7 +356,7 @@ class TestTheClear:
         db.session.commit()
         assert count_of(SEED_USER_EMAIL) == 1
 
-    def test_a_try_in_flight_is_waited_for_and_stands(self, app, db, seed_user):
+    def test_a_try_in_flight_is_waited_for_and_stands(self, app, seed_user):
         """Another transaction counts a second guess and holds the row; the clear waits, keeps 2.
 
         The clear compares and deletes in one statement, which waits on the
@@ -408,7 +406,7 @@ def _audit_rows() -> list[tuple[str, str]]:
 class TestTheAuditTrail:
     """One audit row per try (ruling#3113), holding the digest and never the address."""
 
-    def test_each_try_writes_one_row(self, app, db, seed_user, at):
+    def test_each_try_writes_one_row(self, app, seed_user, at):
         """Three wrong tries (the third opens the lock), then one the lock refuses: four rows."""
         at(_T0)
         _judge(SEED_USER_EMAIL)

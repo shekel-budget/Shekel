@@ -29,6 +29,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.salary_paydays import paycheck_on
 from app.tax_law import TaxLaw
@@ -230,7 +231,7 @@ class TestTheYearsCountOutlivesARefusal:
     refused there.  A fresh pricer, a read pass of its own, is the oracle.
     """
 
-    def test_a_good_ask_reads_the_year_the_refused_walk_counted(self, owner, tax_law, db):
+    def test_a_good_ask_reads_the_year_the_refused_walk_counted(self, owner, tax_law):
         """After the refusal, 2026-05-08 and 2026-05-22 price as a fresh pricer prices them.
 
         On the limit law, so each figure reads the count::
@@ -260,7 +261,7 @@ class TestTheYearsCountOutlivesARefusal:
         assert _four(tenth) == _four(_priced(owner, date(2026, 5, 8)))
         assert _four(eleventh) == _four(_priced(owner, date(2026, 5, 22)))
 
-    def test_an_ask_past_the_refused_payday_is_refused_as_a_fresh_one_is(self, owner, db):
+    def test_an_ask_past_the_refused_payday_is_refused_as_a_fresh_one_is(self, owner):
         """After the refusal, 2026-06-19 is refused too, as a fresh pricer refuses it.
 
         On the package's law, whose limit is never reached, so the 06-19

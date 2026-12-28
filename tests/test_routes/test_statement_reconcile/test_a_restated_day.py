@@ -30,6 +30,7 @@ from decimal import Decimal
 import pytest
 from werkzeug.datastructures import MultiDict
 
+from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.services import entry_service
 from tests._events import event, matches
@@ -81,7 +82,7 @@ class TestTheDayMovesUnderAnOpenCard:
     """One $40.00 charge on the card, matched to the purchase logged for it two days late."""
 
     @pytest.fixture(name="card")
-    def _card(self, db, seed_user):
+    def _card(self, seed_user):
         """The owner's one credit card, owing nothing."""
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Everyday Card",
@@ -96,7 +97,7 @@ class TestTheDayMovesUnderAnOpenCard:
         return seed_user["bootstrap_period"].start_date + timedelta(days=5)
 
     @pytest.fixture(name="purchase")
-    def _purchase(self, db, seed_user, card, shown_on):
+    def _purchase(self, seed_user, card, shown_on):
         """The purchase, on the card in Checking's Groceries.
 
         Put there by the CC tick, the card's one door for a purchase under a row on another
@@ -179,7 +180,7 @@ class TestTheDayMovesUnderAnOpenCard:
         return answered.get_data(as_text=True)
 
     def test_the_warning_STAYS_through_every_change_and_the_press_is_refused(
-        self, auth_client, db, card, purchase, shown_on,
+        self, auth_client, card, purchase, shown_on,
     ):
         """The day the header prints is the day the door is told, however often the pane is
         priced: nothing is recorded and the purchase keeps its own day."""
@@ -206,7 +207,7 @@ class TestTheDayMovesUnderAnOpenCard:
         assert event(purchase.ref).happened_on == shown_on + timedelta(days=3)
 
     def test_the_card_drawn_AGAIN_shows_the_new_day_and_takes_the_match(
-        self, auth_client, db, card, purchase, shown_on,
+        self, auth_client, card, purchase, shown_on,
     ):
         """The way out the sentence names: once the header prints the bank's day, the same
         press records the match and moves the purchase to the day it printed."""
@@ -226,7 +227,7 @@ class TestTheDayMovesUnderAnOpenCard:
         assert event(purchase.ref).happened_on == restated
 
     def test_a_refused_press_draws_the_open_cards_pane_on_the_day_its_header_prints(
-        self, auth_client, db, card, purchase, shown_on,
+        self, auth_client, card, purchase, shown_on,
     ):
         """The receipt says why the press was refused; the card under it is drawn again whole,
         so its pane is about the day its header prints and the next press takes the match."""

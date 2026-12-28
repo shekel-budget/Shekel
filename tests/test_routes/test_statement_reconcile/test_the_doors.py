@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 from werkzeug.datastructures import MultiDict
 
+from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.user import User, UserSettings
@@ -54,7 +55,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
     """
 
     @pytest.fixture()
-    def _someone_elses_account(self, db, seed_user):
+    def _someone_elses_account(self, seed_user):
         """Return an account id belonging to a DIFFERENT user."""
         stranger = User(
             email="reconcilestranger@shekel.local",
@@ -80,50 +81,44 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         return account.id
 
     def test_the_page_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, db, seed_user, _someone_elses_account,
+        self, auth_client, seed_user, _someone_elses_account,
     ):
         """The security response rule: 404 for both refusals."""
         assert auth_client.get(
             _url(_someone_elses_account)
         ).status_code == 404
 
-    def test_the_page_URL_still_routes_for_the_owner(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_URL_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing: the refusal above is the GATE's, not the map's."""
         assert auth_client.get(
             _url(seed_user["account"].id)
         ).status_code == 200
 
     def test_apply_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, db, seed_user, _someone_elses_account,
+        self, auth_client, seed_user, _someone_elses_account,
     ):
         """The money door's own gate."""
         assert auth_client.post(
             _url(_someone_elses_account), data={"csrf_token": "x"},
         ).status_code == 404
 
-    def test_the_apply_URL_still_routes_for_the_owner(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_apply_URL_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing for the door that writes."""
         assert auth_client.post(
             _url(seed_user["account"].id), data={"csrf_token": "x"},
         ).status_code == 200
 
     def test_the_match_pane_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, db, seed_user, _someone_elses_account,
+        self, auth_client, seed_user, _someone_elses_account,
     ):
         """The read endpoint is gated exactly as the doors are."""
         assert auth_client.post(
             _match_url(_someone_elses_account, 1), data={"csrf_token": "x"},
         ).status_code == 404
 
-    def test_the_match_pane_URL_still_routes_for_the_owner(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_match_pane_URL_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing, on a line this account really holds."""
-        _, line = _a_swipe_a_rule_files(seed_user, db)
+        _, line = _a_swipe_a_rule_files(seed_user)
 
         assert auth_client.post(
             _match_url(seed_user["account"].id, line.id),
@@ -131,7 +126,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 200
 
     def test_the_rules_door_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, db, seed_user, _someone_elses_account,
+        self, auth_client, seed_user, _someone_elses_account,
     ):
         """The standing-rule door is gated exactly as the money doors are.
 
@@ -144,9 +139,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
             _merchants_url(_someone_elses_account), data={"csrf_token": "x"},
         ).status_code == 404
 
-    def test_the_rules_door_URL_still_routes_for_the_owner(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_rules_door_URL_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing: the same URL answers 200 for the account's owner."""
         assert auth_client.post(
             _merchants_url(seed_user["account"].id),
@@ -154,7 +147,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 200
 
     def test_the_release_door_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, db, seed_user, _someone_elses_account,
+        self, auth_client, seed_user, _someone_elses_account,
     ):
         """The UNDO is gated exactly as the money doors are.
 
@@ -166,9 +159,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
             _release_url(_someone_elses_account), data={"csrf_token": "x"},
         ).status_code == 404
 
-    def test_the_release_URL_still_routes_for_the_owner(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_release_URL_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing: the same URL answers for the account's owner.
 
         A body naming no match is refused by the schema and redirected with a
@@ -180,7 +171,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         ).status_code == 302
 
     def test_the_unskip_door_is_404_for_an_account_that_is_not_yours(
-        self, auth_client, db, seed_user, _someone_elses_account,
+        self, auth_client, seed_user, _someone_elses_account,
     ):
         """The SKIP undo is gated exactly as the other doors are.
 
@@ -193,9 +184,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
             _unskip_url(_someone_elses_account), data={"csrf_token": "x"},
         ).status_code == 404
 
-    def test_the_unskip_URL_still_routes_for_the_owner(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_unskip_URL_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing: the same URL answers for the account's owner.
 
         A body naming no skip is refused by the schema and redirected with a
@@ -206,9 +195,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
             _unskip_url(seed_user["account"].id), data={"csrf_token": "x"},
         ).status_code == 302
 
-    def test_the_match_pane_refuses_a_line_this_pass_never_offered(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_match_pane_refuses_a_line_this_pass_never_offered(self, auth_client, seed_user):
         """The membership test IS the authorisation.
 
         A line belonging to someone else, one another match already claims,
@@ -216,7 +203,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         against the pass's own unexplained set -- rather than by a second
         ownership check written here that could drift from it.
         """
-        _a_swipe_a_rule_files(seed_user, db)
+        _a_swipe_a_rule_files(seed_user)
 
         assert auth_client.post(
             _match_url(seed_user["account"].id, 999999),
@@ -238,16 +225,14 @@ class TestEveryTabTheServiceBuildsIsServed:
     the enum rather than from a list written here that could fall behind it.
     """
 
-    def test_every_tab_renders(self, auth_client, db, seed_user):
+    def test_every_tab_renders(self, auth_client, seed_user):
         """Driven from the enum, so a sixth tab is a failure and not a gap."""
         for tab in Tab:
             assert auth_client.get(
                 _url(seed_user["account"].id, tab.value)
             ).status_code == 200, tab
 
-    def test_the_release_door_404s_a_tab_that_names_nothing(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_release_door_404s_a_tab_that_names_nothing(self, auth_client, seed_user):
         """The door reads the tab through the page's own reader, so it refuses
         the same way.
 
@@ -260,9 +245,7 @@ class TestEveryTabTheServiceBuildsIsServed:
             data={"csrf_token": "x"},
         ).status_code == 404
 
-    def test_a_value_naming_no_tab_at_all_is_404(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_value_naming_no_tab_at_all_is_404(self, auth_client, seed_user):
         """A tampered or stale request: not a rendered apology.
 
         **The one refusal left**, and it is the only one there ever should have
@@ -273,9 +256,7 @@ class TestEveryTabTheServiceBuildsIsServed:
             _url(seed_user["account"].id, "nonsense")
         ).status_code == 404
 
-    def test_every_tab_RENDERS_THE_CONTROL_ITS_KIND_CARRIES(
-        self, auth_client, db, seed_user,
-    ):
+    def test_every_tab_RENDERS_THE_CONTROL_ITS_KIND_CARRIES(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gj-4c-2``: three kinds, three arms.
 
         **This is what holds the body's three `if` arms complete.**  They are
@@ -302,7 +283,7 @@ class TestEveryTabTheServiceBuildsIsServed:
         db.session.commit()
         filed_by(seed_user, matched, envelope, by_rule=False)
         filed_acts(seed_user, 1, by_rule=True)
-        _a_skipped_line(seed_user, db)
+        _a_skipped_line(seed_user)
 
         #: What only ONE card kind puts in the document -- the Apply form a
         #: bank line's OK submits, the release door an act's Undo posts to,
@@ -326,9 +307,7 @@ class TestEveryTabTheServiceBuildsIsServed:
         # green on a page that renders the wrong control everywhere equally.
         assert "reconcile/unskip" in _page(auth_client, seed_user, "skipped")
 
-    def test_the_bar_names_every_tab_and_each_link_answers(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_bar_names_every_tab_and_each_link_answers(self, auth_client, seed_user):
         """The bar is the whole of ``page.counts``, and each href routes.
 
         Asserting the bar NAMES a tab is not the same claim as the tab
@@ -356,20 +335,16 @@ class TestAnUntouchedPageWritesNothing:
     books did not move.
     """
 
-    def test_the_page_pre_fills_the_rule_s_destination(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_pre_fills_the_rule_s_destination(self, auth_client, seed_user):
         """The premise: without the pre-fill this case grades nothing."""
-        envelope, _ = _a_swipe_a_rule_files(seed_user, db)
+        envelope, _ = _a_swipe_a_rule_files(seed_user)
         page = _page(auth_client, seed_user)
 
         assert f'value="{envelope.id}" selected' in page
 
-    def test_posting_it_back_untouched_records_nothing(
-        self, auth_client, db, seed_user,
-    ):
+    def test_posting_it_back_untouched_records_nothing(self, auth_client, seed_user):
         """Every control the page renders, at the value it renders."""
-        _a_swipe_a_rule_files(seed_user, db)
+        _a_swipe_a_rule_files(seed_user)
         before = db.session.query(Transaction).count()
         page = _page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
@@ -392,11 +367,9 @@ class TestOKThenApplyIsWhatMovesMoney:
     exactly what it found.
     """
 
-    def test_an_OK_D_card_becomes_a_purchase_in_the_rule_s_envelope(
-        self, auth_client, db, seed_user,
-    ):
+    def test_an_OK_D_card_becomes_a_purchase_in_the_rule_s_envelope(self, auth_client, seed_user):
         """The one-click case ruling **R-HS** exists for."""
-        envelope, line = _a_swipe_a_rule_files(seed_user, db)
+        envelope, line = _a_swipe_a_rule_files(seed_user)
         page = _page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
 
@@ -414,9 +387,7 @@ class TestOKThenApplyIsWhatMovesMoney:
         (bought,) = all_events()
         assert share_for(bought, envelope).amount == Decimal("35.72")
 
-    def test_the_envelopes_a_line_may_be_filed_in_read_A_to_Z(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_envelopes_a_line_may_be_filed_in_read_A_to_Z(self, auth_client, seed_user):
         """The names one line's chooser lists, whatever their capitals.
 
         Made in an order no sort gives, and one spelled small: by byte it would
@@ -441,9 +412,7 @@ class TestOKThenApplyIsWhatMovesMoney:
             r'<option value="\d+"[^>]*>\s*(\w+) \(', select,
         ) == ["gas", "Groceries", "Water"]
 
-    def test_a_deposit_OK_D_on_ADD_becomes_an_income_row(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_deposit_OK_D_on_ADD_becomes_an_income_row(self, auth_client, seed_user):
         """Ruling **bank_import:R-GW**'s door, reached through this screen.
 
         The arm is STATED by the form (``destination-<line>=income``) rather
@@ -472,9 +441,7 @@ class TestOKThenApplyIsWhatMovesMoney:
         assert db.session.query(Transaction).count() == before + 1
         assert len(matches()) == 1
 
-    def test_a_card_OK_D_with_nothing_chosen_is_REPORTED(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_card_OK_D_with_nothing_chosen_is_REPORTED(self, auth_client, seed_user):
         """A press may not go unanswered, and may not cost the other cards.
 
         It is reachable from a browser -- pressing the ADD tab's own button
@@ -508,19 +475,15 @@ class TestAVerbWithNoDoorRendersNoControl:
     control.
     """
 
-    def test_all_four_tabs_render_on_a_card(
-        self, auth_client, db, seed_user,
-    ):
+    def test_all_four_tabs_render_on_a_card(self, auth_client, seed_user):
         """The vocabulary is taught by the panel itself."""
-        _a_swipe_a_rule_files(seed_user, db)
+        _a_swipe_a_rule_files(seed_user)
         page = _page(auth_client, seed_user)
 
         for word in ("MATCH", "ADD", "TRANSFER", "SKIP"):
             assert word in page
 
-    def test_the_shut_verb_says_what_it_waits_for(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_shut_verb_says_what_it_waits_for(self, auth_client, seed_user):
         """A disabled tab carrying its reason is a disclosure.
 
         **And it must TEACH THE WORD, not only report the wait** (**R-HW**:
@@ -538,7 +501,7 @@ class TestAVerbWithNoDoorRendersNoControl:
         developer's word 2026-12-21).  It has one now, and is shut on this card
         because the owner holds no other account to be the money's other end.
         """
-        _a_swipe_a_rule_files(seed_user, db)
+        _a_swipe_a_rule_files(seed_user)
         page = _page(auth_client, seed_user)
 
         assert (
@@ -563,16 +526,14 @@ class TestAVerbWithNoDoorRendersNoControl:
             "SKIP has had a door since X-gj-4b"
         )
 
-    def test_the_OPEN_skip_tab_teaches_the_word(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_OPEN_skip_tab_teaches_the_word(self, auth_client, seed_user):
         """**R-HW**'s other half: an open verb still teaches its vocabulary.
 
         A shut tab taught SKIP by explaining what it waits for; a lit one has
         to teach the same word by saying what the act does -- and what it does
         NOT do, which is the half this act is misread without.
         """
-        _a_swipe_a_rule_files(seed_user, db)
+        _a_swipe_a_rule_files(seed_user)
         page = _page(auth_client, seed_user)
 
         assert "explained by nothing" in page, (
@@ -582,9 +543,7 @@ class TestAVerbWithNoDoorRendersNoControl:
             "the SKIP tab does not say what skipping does NOT do"
         )
 
-    def test_a_parked_card_offers_no_ONE_CLICK_OK(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_parked_card_offers_no_ONE_CLICK_OK(self, auth_client, seed_user):
         """Ruling **R-HQ**: a holding state is not inbox work.
 
         Its sentence opens on TRANSFER, a verb with no door, so a control
@@ -634,16 +593,14 @@ class TestThePanelHasONEFooterAndItCloses:
     ``tests/test_arch/test_a_control_rendered_invisible_has_a_rule_that_shows_it``.
     """
 
-    def test_a_card_with_TWO_open_verbs_still_has_ONE_footer(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_card_with_TWO_open_verbs_still_has_ONE_footer(self, auth_client, seed_user):
         """The duplication this collapse removed, asserted over the axis it lived on.
 
         **The two-open-verb card is staged and then CHECKED for**, because a
         page of one-verb cards satisfies every count here while proving
         nothing: the defect only existed where a card had two.
         """
-        _a_swipe_a_rule_files(seed_user, db)
+        _a_swipe_a_rule_files(seed_user)
 
         page = _page(auth_client, seed_user)
 
@@ -662,9 +619,7 @@ class TestThePanelHasONEFooterAndItCloses:
             "the sentence is rendered more than once per card"
         )
 
-    def test_a_card_whose_every_verb_is_SHUT_still_closes(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_card_whose_every_verb_is_SHUT_still_closes(self, auth_client, seed_user):
         """The state that tells the panel's footer from a pane's.
 
         A parked card payment on an account with no unexplained row has no
@@ -697,9 +652,7 @@ class TestThePanelHasONEFooterAndItCloses:
             "the whole band is scripted-only on this card and is not marked"
         )
 
-    def test_every_scripted_only_control_is_rendered_hidden(
-        self, auth_client, db, seed_user,
-    ):
+    def test_every_scripted_only_control_is_rendered_hidden(self, auth_client, seed_user):
         """A details element is closed by its own summary with nothing running.
 
         So Close is a convenience over a control that already works, and it is
@@ -712,7 +665,7 @@ class TestThePanelHasONEFooterAndItCloses:
         set is checked non-empty first: an assertion quantified over nothing
         is satisfied by a page that renders no control at all.
         """
-        _a_swipe_a_rule_files(seed_user, db)
+        _a_swipe_a_rule_files(seed_user)
 
         page = _page(auth_client, seed_user)
 
@@ -738,7 +691,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
     with no receipt and no way for the owner to know their money had moved.
     """
 
-    def _a_pass_that_really_writes(self, auth_client, seed_user, db):
+    def _a_pass_that_really_writes(self, auth_client, seed_user):
         """Return the body a browser would submit for one applying card.
 
         **A faithful scrape**, for the reason :func:`_post` refuses anything
@@ -748,7 +701,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         Returns:
             ``(fields, line)``.
         """
-        _envelope, line = _a_swipe_a_rule_files(seed_user, db)
+        _envelope, line = _a_swipe_a_rule_files(seed_user)
         page = _page(auth_client, seed_user)
         fields = reconcile_form_fields(page) + [("ok", str(line.id))]
         assert any(
@@ -756,12 +709,10 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         ), "the page rendered no destination, so this body writes nothing"
         return fields, line
 
-    def test_a_bad_open_on_the_APPLY_door_writes_nothing(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_bad_open_on_the_APPLY_door_writes_nothing(self, auth_client, seed_user):
         """The refusal must precede the write, not follow it."""
         fields, _line = self._a_pass_that_really_writes(
-            auth_client, seed_user, db,
+            auth_client, seed_user,
         )
         before = all_events()
 
@@ -778,7 +729,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
 
     @pytest.mark.parametrize("spelling", ["0", "-5", "007", "+5"])
     def test_an_open_that_names_no_row_is_the_same_404_before_the_door(
-        self, auth_client, db, seed_user, spelling,
+        self, auth_client, seed_user, spelling,
     ):
         """``int()`` reads these as ids; nothing names a row with them.
 
@@ -792,7 +743,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         is the 404 the malformed case above already gets.
         """
         fields, _line = self._a_pass_that_really_writes(
-            auth_client, seed_user, db,
+            auth_client, seed_user,
         )
         before = all_events()
 
@@ -804,16 +755,14 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         assert refused.status_code == 404
         assert all_events() == before
 
-    def test_the_same_body_WITHOUT_the_bad_open_really_writes(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_same_body_WITHOUT_the_bad_open_really_writes(self, auth_client, seed_user):
         """The control, without which the case above grades a dead payload.
 
         A 404 over a body that could never have written anything grades the
         404 and not the ORDER, which is the whole finding.
         """
         fields, _line = self._a_pass_that_really_writes(
-            auth_client, seed_user, db,
+            auth_client, seed_user,
         )
         before = all_events()
 

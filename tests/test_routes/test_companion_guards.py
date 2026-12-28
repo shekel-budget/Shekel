@@ -12,6 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
+from app.extensions import db
 from tests._cards import add_savings
 from tests._test_helpers import (
     create_transfer,
@@ -137,9 +138,7 @@ class TestOwnerAccessRegression:
 class TestCompanionLoginRouting:
     """Verify login redirects companions to /companion/ and owners to /dashboard."""
 
-    def test_companion_login_redirects_to_companion_index(
-        self, app, db, seed_companion,
-    ):
+    def test_companion_login_redirects_to_companion_index(self, app, seed_companion):
         """POST /login as companion redirects to /companion/ (not /dashboard).
 
         Verifies the login route checks user.role_id after login_user()
@@ -153,7 +152,7 @@ class TestCompanionLoginRouting:
         assert resp.status_code == 302
         assert resp.headers["Location"].endswith("/companion/")
 
-    def test_owner_login_redirects_to_dashboard(self, app, db, seed_user):
+    def test_owner_login_redirects_to_dashboard(self, app, seed_user):
         """POST /login as owner redirects to /dashboard.
 
         Verifies the owner login path is unchanged by companion routing.  The
@@ -170,9 +169,7 @@ class TestCompanionLoginRouting:
         location = resp.headers["Location"]
         assert "/dashboard" in location or location.endswith("/")
 
-    def test_companion_login_ignores_next_param(
-        self, app, db, seed_companion,
-    ):
+    def test_companion_login_ignores_next_param(self, app, seed_companion):
         """Companion login ignores ?next=/grid and goes to /companion/.
 
         Prevents companions from following next URLs to guarded routes,
@@ -246,7 +243,7 @@ class TestCompanionAccessibleRoutes:
         assert resp.status_code == 302
         assert "/grid" in resp.headers["Location"]
 
-    def test_companion_can_access_login_page(self, app, db, seed_companion):
+    def test_companion_can_access_login_page(self, app, seed_companion):
         """Companion can access GET /login (unauthenticated).
 
         Authentication routes must be accessible by all users.
@@ -292,7 +289,7 @@ class TestDecoratorOrder:
 
 
 def _create_companion_test_transaction(
-    db, seed_user, seed_periods_today, companion_visible, template_name="Test Item",
+    seed_user, seed_periods_today, companion_visible, template_name="Test Item",
 ):
     """Create a definition and its engine-generated row for companion mark_done testing.
 
@@ -301,7 +298,6 @@ def _create_companion_test_transaction(
     which is where the guard reads it.
 
     Args:
-        db: The database session fixture.
         seed_user: The seed_user fixture dict.
         seed_periods_today: The seed_periods_today fixture (list of PayPeriod).
         companion_visible: Whether the template is companion-visible.
@@ -324,7 +320,7 @@ class TestMarkDoneCompanionAccess:
     """Test companion access to the mark_done route."""
 
     def test_companion_marks_visible_transaction_done(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion can mark a companion-visible transaction as Paid.
 
@@ -333,7 +329,7 @@ class TestMarkDoneCompanionAccess:
         Arithmetic: status changes from Projected to Paid.
         """
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
             template_name="Groceries",
         )
@@ -347,7 +343,7 @@ class TestMarkDoneCompanionAccess:
         assert txn.status_id == done_id
 
     def test_companion_blocked_from_non_visible_transaction(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 for mark_done on non-visible transactions.
 
@@ -355,7 +351,7 @@ class TestMarkDoneCompanionAccess:
         companion access when template.companion_visible is False.
         """
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=False,
             template_name="Mortgage",
         )
@@ -365,8 +361,8 @@ class TestMarkDoneCompanionAccess:
         assert resp.status_code == 404
 
     def test_companion_blocked_from_other_owner_transaction(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-        seed_second_user, seed_second_periods,
+        self, app, seed_user, seed_periods_today, seed_companion, seed_second_user,
+        seed_second_periods,
     ):
         """Companion gets 404 for transactions belonging to a different owner.
 
@@ -388,16 +384,14 @@ class TestMarkDoneCompanionAccess:
         resp = comp.post(f"/transactions/{txn.id}/mark-done")
         assert resp.status_code == 404
 
-    def test_owner_mark_done_regression(
-        self, auth_client, db, seed_user, seed_periods_today,
-    ):
+    def test_owner_mark_done_regression(self, auth_client, seed_user, seed_periods_today):
         """Owner can still mark their own transactions as Paid.
 
         Regression test ensuring the companion-aware access function
         does not break the existing owner mark_done flow.
         """
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
             template_name="Owner Groceries",
         )
@@ -411,7 +405,7 @@ class TestMarkDoneCompanionAccess:
 
     @pytest.mark.parametrize("shown", [False, True])
     def test_a_placed_one_off_is_the_companions_by_its_definitions_flag(
-        self, app, db, seed_user, seed_periods_today, seed_companion, shown,
+        self, app, seed_user, seed_periods_today, seed_companion, shown,
     ):
         """A one-off placed today (balance:X-bi-7b): 404 unless its DEFINITION says shown.
 
@@ -444,11 +438,11 @@ class TestCompanionBlockedTransactionRoutes:
     """
 
     def test_companion_blocked_from_update_transaction(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on PATCH /transactions/<id>."""
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         comp = sign_in_seed_companion(app)
@@ -459,11 +453,11 @@ class TestCompanionBlockedTransactionRoutes:
         assert resp.status_code == 404
 
     def test_companion_blocked_from_cancel(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on POST /transactions/<id>/cancel."""
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         comp = sign_in_seed_companion(app)
@@ -471,11 +465,11 @@ class TestCompanionBlockedTransactionRoutes:
         assert resp.status_code == 404
 
     def test_companion_blocked_from_mark_credit(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on POST /transactions/<id>/mark-credit."""
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         comp = sign_in_seed_companion(app)
@@ -484,7 +478,7 @@ class TestCompanionBlockedTransactionRoutes:
 
     @pytest.mark.usefixtures("seed_companion")
     def test_companion_blocked_from_undoing_a_payment(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Companion gets 404 on PATCH /transactions/<id> with act=undo, the payment standing.
 
@@ -492,7 +486,7 @@ class TestCompanionBlockedTransactionRoutes:
         through, so the 404 is theirs and not a missing URL's.
         """
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         assert auth_client.post(f"/transactions/{txn.id}/mark-done").status_code == 200
@@ -509,7 +503,7 @@ class TestCompanionBlockedTransactionRoutes:
 
     @pytest.mark.usefixtures("seed_companion")
     def test_companion_blocked_from_undoing_a_transfer(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Companion gets 404 on a transfer's PATCH with act=undo, both sides standing."""
         xfer = create_transfer(
@@ -532,11 +526,11 @@ class TestCompanionBlockedTransactionRoutes:
         assert auth_client.patch(door, data=press).status_code == 200, "CONTROL: the door is there"
 
     def test_companion_blocked_from_delete(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on DELETE /transactions/<id>."""
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         comp = sign_in_seed_companion(app)
@@ -544,11 +538,11 @@ class TestCompanionBlockedTransactionRoutes:
         assert resp.status_code == 404
 
     def test_companion_blocked_from_get_cell(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on GET /transactions/<id>/cell."""
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         comp = sign_in_seed_companion(app)
@@ -556,11 +550,11 @@ class TestCompanionBlockedTransactionRoutes:
         assert resp.status_code == 404
 
     def test_companion_blocked_from_quick_edit(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on GET /transactions/<id>/quick-edit."""
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         comp = sign_in_seed_companion(app)
@@ -568,35 +562,31 @@ class TestCompanionBlockedTransactionRoutes:
         assert resp.status_code == 404
 
     def test_companion_blocked_from_full_edit(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on GET /transactions/<id>/full-edit."""
         txn = _create_companion_test_transaction(
-            db, seed_user, seed_periods_today,
+            seed_user, seed_periods_today,
             companion_visible=True,
         )
         comp = sign_in_seed_companion(app)
         resp = comp.get(f"/transactions/{txn.id}/full-edit")
         assert resp.status_code == 404
 
-    def test_companion_blocked_from_create_inline(
-        self, app, db, seed_companion,
-    ):
+    def test_companion_blocked_from_create_inline(self, app, seed_companion):
         """Companion gets 404 on POST /transactions/inline."""
         comp = sign_in_seed_companion(app)
         resp = comp.post("/transactions/inline", data={})
         assert resp.status_code == 404
 
-    def test_companion_blocked_from_create_transaction(
-        self, app, db, seed_companion,
-    ):
+    def test_companion_blocked_from_create_transaction(self, app, seed_companion):
         """Companion gets 404 on POST /transactions."""
         comp = sign_in_seed_companion(app)
         resp = comp.post("/transactions", data={})
         assert resp.status_code == 404
 
     def test_companion_blocked_from_carry_forward(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion gets 404 on POST /pay-periods/<id>/carry-forward."""
         comp = sign_in_seed_companion(app)

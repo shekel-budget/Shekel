@@ -39,9 +39,7 @@ from ._helpers import _scenario_id
 class TestASettledTransferBooksEachSideAgainstTransit:
     """A settled transfer books each side's account against transit."""
 
-    def test_asset_to_asset_signs_balance_and_metadata(
-        self, app, db, seed_user, savings,
-    ):
+    def test_asset_to_asset_signs_balance_and_metadata(self, app, seed_user, savings):
         """Checking -> Savings $100 books Chk -100 / T +100 and Sav +100 / T -100.
 
         Arithmetic (ruling **R-BAL45**'s shape C, built at plan step
@@ -85,7 +83,7 @@ class TestASettledTransferBooksEachSideAgainstTransit:
                 )
             )
 
-    def test_asset_to_liability_signs(self, app, db, seed_user):
+    def test_asset_to_liability_signs(self, app, seed_user):
         """Checking -> Mortgage $250 books -250 / +250 (pay-down), via transit.
 
         Arithmetic (plan Section 1, second worked example): paying down a
@@ -113,9 +111,7 @@ class TestASettledTransferBooksEachSideAgainstTransit:
                 },
             }
 
-    def test_settle_uses_effective_amount_not_transfer_amount(
-        self, app, db, seed_user, savings,
-    ):
+    def test_settle_uses_effective_amount_not_transfer_amount(self, app, seed_user, savings):
         """A settled transfer's FIGURE overrides the transfer amount.
 
         The transfer's nominal amount is $100, but its settled figure is
@@ -159,9 +155,7 @@ class TestASettledTransfersDay:
     ``test_a_settled_transfer_refuses_to_have_its_day_CLEARED`` asks.
     """
 
-    def test_entry_date_is_the_rows_recorded_settle_day(
-        self, app, db, seed_user, savings,
-    ):
+    def test_entry_date_is_the_rows_recorded_settle_day(self, app, seed_user, savings):
         """A settled transfer's lines are dated by its recorded settle day.
 
         The line's day is each side's record's stored ``settled_on``,
@@ -205,9 +199,7 @@ class TestASettledTransfersDay:
 class TestARevertAndAReSettle:
     """A revert takes the pair's lines off; a re-settle books the new figure."""
 
-    def test_revert_edit_amount_resettle_posts_new_amount(
-        self, app, db, seed_user, savings,
-    ):
+    def test_revert_edit_amount_resettle_posts_new_amount(self, app, seed_user, savings):
         """A revert -> edit-amount -> re-settle books the new amount.
 
         Arithmetic: settle $100 (+100 on Savings), revert (the door takes both
@@ -262,9 +254,7 @@ class TestARevertAndAReSettle:
 class TestTheOracleAgreesWithTheRead:
     """The per-account read equals the settled transfer effect over the records."""
 
-    def test_helpers_match_after_settle_both_accounts(
-        self, app, db, seed_user, savings,
-    ):
+    def test_helpers_match_after_settle_both_accounts(self, app, seed_user, savings):
         """After a $100 settle, the read and the oracle agree on both accounts.
 
         Arithmetic: Savings (the to-account, the income side) is +100;
@@ -297,9 +287,7 @@ class TestTheOracleAgreesWithTheRead:
                 checking.id, scenario_id,
             ) == Decimal("-100.00")
 
-    def test_helpers_net_to_zero_after_reverse(
-        self, app, db, seed_user, savings,
-    ):
+    def test_helpers_net_to_zero_after_reverse(self, app, seed_user, savings):
         """A settled-then-reverted transfer contributes zero on both sides.
 
         Arithmetic: the revert takes each side's record away (step#6229), so
@@ -333,9 +321,7 @@ class TestTheOracleAgreesWithTheRead:
                     account.id, scenario_id,
                 ) == Decimal("0.00")
 
-    def test_settled_effect_uses_effective_amount(
-        self, app, db, seed_user, savings,
-    ):
+    def test_settled_effect_uses_effective_amount(self, app, seed_user, savings):
         """The settled transfer effect honours a divergent settled figure.
 
         Arithmetic: nominal $100, settled actual $97.50, so the effect

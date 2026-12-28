@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 import sqlalchemy as sa
 
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import account_opening_fact
 from tests._events import bought
@@ -40,8 +41,8 @@ class TestTheGoverningRowIsWhatIsGraded:
     """
 
     def test_deleting_the_governing_restatement_cannot_strand_a_movement(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Removing a restatement PROMOTES an older one, which may not reach.
 
         Hand-built so the promotion is the whole of what changes: the books are
@@ -85,7 +86,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             db.session.rollback()
 
     def test_removing_one_that_does_NOT_govern_is_allowed(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The negative half, so the arm above is not simply "no deletes".
 
@@ -122,9 +123,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             )
 
 
-    def test_disposing_of_the_ACCOUNT_cascades_its_books_away(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_disposing_of_the_ACCOUNT_cascades_its_books_away(self, app, seed_user, seed_periods):
         """The DELETE arm cannot make an account undeletable.
 
         The case a new DELETE arm on a constraint trigger owes: a CASCADE
@@ -213,8 +212,8 @@ class TestTheGoverningRowIsWhatIsGraded:
 
 
     def test_moving_an_opening_BETWEEN_accounts_grades_the_one_it_left(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Both accounts an ``UPDATE`` touches are graded, not just the new one.
 
         The arm this pins is the whole reason
@@ -277,9 +276,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             )
             db.session.rollback()
 
-    def test_the_PURCHASE_table_carries_the_constraint_too(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_PURCHASE_table_carries_the_constraint_too(self, app, seed_user, seed_periods):
         """The second movement table is attached, graded at the DATABASE tier.
 
         ``apply_opening_infrastructure`` attaches the movement trigger to
@@ -336,7 +333,7 @@ class TestTheTwoGoverningLookupsElectTheSameRow:
     """
 
     def test_they_agree_when_the_recording_order_contradicts_the_days(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Restatements recorded in the REVERSE order of the days they name.
 
@@ -363,7 +360,7 @@ class TestTheTwoGoverningLookupsElectTheSameRow:
             assert account_opening_fact(account.id).opened_on == in_sql
 
     def test_they_break_a_SAME_INSTANT_tie_the_same_way(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Two rows sharing ``created_at`` to the microsecond, ``id`` deciding.
 

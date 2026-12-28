@@ -58,9 +58,7 @@ class TestTrueUp:
             )
             assert history.anchor_balance == Decimal("3000.00")
 
-    def test_true_up_records_without_a_current_pay_period(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_true_up_records_without_a_current_pay_period(self, app, auth_client, seed_user):
         """A true-up with no period covering today is RECORDED, not refused.
 
         The direct inversion of ``test_true_up_no_current_period``, which

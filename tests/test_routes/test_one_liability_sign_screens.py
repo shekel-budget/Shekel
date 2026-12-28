@@ -13,6 +13,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 
@@ -28,9 +29,7 @@ def _tile(html, account_id):
 class TestTheSavingsPageSpeaksOwedForADebt:
     """The cockpit tile, the archived drawer and the footer, as rendered."""
 
-    def test_a_card_tile_shows_what_it_owes(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    def test_a_card_tile_shows_what_it_owes(self, app, auth_client, seed_user, seed_periods):
         """A Visa holding ``-1,000.00`` renders ``$1,000.00``, labelled owed.
 
         Its figure carries no negative ink (it is not negative in the words it
@@ -53,7 +52,7 @@ class TestTheSavingsPageSpeaksOwedForADebt:
             assert "acct-card__num--liability" in cell
 
     def test_the_footer_names_debt_with_no_payoff_date(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """R-CC68: the footer reads ``excludes $6,000.00 with no payoff date``.
 
@@ -92,9 +91,7 @@ class TestTheSavingsPageSpeaksOwedForADebt:
             ), "the footer does not name the debt with no payoff date"
             assert "revolving" not in text
 
-    def test_an_archived_debt_is_captioned_owed(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    def test_an_archived_debt_is_captioned_owed(self, app, auth_client, seed_user, seed_periods):
         """An archived Visa owing ``$1,000.00`` reads ``Owed $1,000.00``."""
         with app.app_context():
             visa = create_account_of_type(
@@ -144,7 +141,7 @@ class TestAConfiguredLoanShowsWhatItOwes:
     """
 
     def test_the_loan_page_hero_shows_what_the_loan_owes(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """``/accounts/<id>/loan`` renders ``$12,000.00`` owed, no minus.
 
@@ -173,7 +170,7 @@ class TestAConfiguredLoanShowsWhatItOwes:
             assert "Car Loan balance owed: $12,000." in hero
 
     def test_the_savings_tile_shows_what_the_loan_owes(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The loan's /savings tile renders ``$12,000.00``, no minus, no neg ink.
 

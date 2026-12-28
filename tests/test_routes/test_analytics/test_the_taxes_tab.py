@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import WithholdingKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from tests._test_helpers import (
@@ -71,10 +71,10 @@ class TestTaxesTab:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_taxes_tab_hand_pinned_figures(self, app, auth_client, seed_user, db):
+    def test_taxes_tab_hand_pinned_figures(self, app, auth_client, seed_user):
         """The full-modeled baseline renders every hand-computed figure."""
         with app.app_context():
-            profile = _seed_taxes_profile(seed_user, db)
+            profile = _seed_taxes_profile(seed_user)
             resp = auth_client.get(
                 "/analytics/taxes?year=2026",
                 headers={"HX-Request": "true"},
@@ -125,7 +125,7 @@ class TestTaxesTab:
             assert "Withholding basis the tax formulas Measured through" in text
 
     def test_taxes_tab_names_the_formulas_then_each_pricing_stub(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The Withholding basis row lists what priced the estimated paychecks.
 
@@ -136,7 +136,7 @@ class TestTaxesTab:
         pay stubs" -- the formulas first, the stubs in payday order.
         """
         with app.app_context():
-            profile = _seed_taxes_profile(seed_user, db)
+            profile = _seed_taxes_profile(seed_user)
             for period in (seed_periods[6], seed_periods[3]):
                 add_test_pay_stub(
                     profile, period.start_date, "5000.00",
@@ -165,7 +165,7 @@ class TestTaxesTab:
             ) in text
 
     def test_taxes_tab_names_each_job_when_two_are_active(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """With two active jobs each line of the row starts with its job (R-BAL207).
 
@@ -175,7 +175,7 @@ class TestTaxesTab:
         fourth payday of the first job; the second job has none.
         """
         with app.app_context():
-            first = _seed_taxes_profile(seed_user, db)
+            first = _seed_taxes_profile(seed_user)
             second = SalaryProfile(
                 period_end_days_before_payday=6,
                 user_id=seed_user["user"].id, scenario_id=seed_user["scenario"].id,
@@ -209,7 +209,7 @@ class TestTaxesTab:
             ) in text
 
     def test_taxes_tab_says_nothing_is_left_to_estimate(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """A stub's year to date covering every payday leaves no basis to name (R-SAL121).
 
@@ -219,7 +219,7 @@ class TestTaxesTab:
         "nothing left to estimate".  Its figures are made up and none is read.
         """
         with app.app_context():
-            profile = _seed_taxes_profile(seed_user, db)
+            profile = _seed_taxes_profile(seed_user)
             _measured_stub(profile, seed_periods[9].start_date, "52341.18", (
                 "4127.66", "1903.29", "3245.07", "761.14",
             ))
@@ -235,7 +235,7 @@ class TestTaxesTab:
             assert "Withholding basis nothing left to estimate Measured through" in text
 
     def test_taxes_tab_a_stubs_year_to_date_reanchors_withholding(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """A stub's year-to-date column re-anchors the measured side of the refund.
 
@@ -251,7 +251,7 @@ class TestTaxesTab:
         The card shows the column and links the stub it was read from.
         """
         with app.app_context():
-            profile = _seed_taxes_profile(seed_user, db)
+            profile = _seed_taxes_profile(seed_user)
             stub = _measured_stub(profile, seed_periods[1].start_date, "10000.00", (
                 "1600.00", "360.00", "611.66", "143.53",
             ))
@@ -276,7 +276,7 @@ class TestTaxesTab:
             assert "Enter a pay stub" not in text
 
     def test_taxes_tab_card_names_each_job_when_two_are_active(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Two active jobs: the card shows each job's own year to date, or its link to enter one.
 
@@ -286,7 +286,7 @@ class TestTaxesTab:
         is named, as more than one job is active.
         """
         with app.app_context():
-            first = _seed_taxes_profile(seed_user, db)
+            first = _seed_taxes_profile(seed_user)
             second = SalaryProfile(
                 period_end_days_before_payday=6,
                 user_id=seed_user["user"].id, scenario_id=seed_user["scenario"].id,
@@ -319,7 +319,7 @@ class TestTaxesTab:
             assert f'href="/salary/{first.id}/stubs/new"' not in html
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_taxes_tab_actc_and_nc_child_deduction(self, app, auth_client, seed_user, db):
+    def test_taxes_tab_actc_and_nc_child_deduction(self, app, auth_client, seed_user):
         """An MFJ 4-child household renders the ACTC row and NC child deduction.
 
         Hand-computed (130k MFJ, 4 qualifying children, seed_periods = 10
@@ -343,7 +343,7 @@ class TestTaxesTab:
         """
         with app.app_context():
             filing_status = (
-                _db.session.query(FilingStatus)
+                db.session.query(FilingStatus)
                 .filter_by(name="married_jointly").one()
             )
             profile = SalaryProfile(

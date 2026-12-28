@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
+from app.extensions import db
 from app.models.account import Account
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_anchor_withdrawal import (
@@ -42,7 +43,7 @@ from tests._test_helpers import (
 )
 
 
-def _loan(db, owner, name="Withdrawal Loan"):
+def _loan(owner, name="Withdrawal Loan"):
     """A committed loan for *owner*, originated well before its statements."""
     return create_loan_account(
         owner, db.session,
@@ -53,7 +54,7 @@ def _loan(db, owner, name="Withdrawal Loan"):
     )
 
 
-def _statement(db, loan, *, balance="18000.00", day=date(2026, 2, 20)):
+def _statement(loan, *, balance="18000.00", day=date(2026, 2, 20)):
     """Stage one ``user_trueup`` on *loan*; returns it flushed."""
     event = insert_trueup_event(
         loan_params_for(db.session, loan.id), Decimal(balance),
@@ -63,7 +64,7 @@ def _statement(db, loan, *, balance="18000.00", day=date(2026, 2, 20)):
     return event
 
 
-def _withdraw(db, statement, *, account_id=None):
+def _withdraw(statement, *, account_id=None):
     """Stage one withdrawal of *statement*; returns it flushed."""
     withdrawal = LoanAnchorWithdrawal(
         account_id=account_id or statement.account_id,
@@ -74,7 +75,7 @@ def _withdraw(db, statement, *, account_id=None):
     return withdrawal
 
 
-def _refused_by(db, exc_info) -> str:
+def _refused_by(exc_info) -> str:
     """Return the constraint the flush named, rolling the session back."""
     db.session.rollback()
     return constraint_name_from(exc_info.value)
@@ -83,18 +84,18 @@ def _refused_by(db, exc_info) -> str:
 class TestAWithdrawal:
     """One withdrawal per statement, keyed to the statement's own account."""
 
-    def test_a_statement_is_withdrawn_AT_MOST_ONCE(self, app, db, seed_user):
+    def test_a_statement_is_withdrawn_AT_MOST_ONCE(self, app, seed_user):
         """``uq_loan_anchor_withdrawals_event``."""
-        statement = _statement(db, _loan(db, seed_user))
-        _withdraw(db, statement)
+        statement = _statement(_loan(seed_user))
+        _withdraw(statement)
 
         with pytest.raises(IntegrityError) as raised:
-            _withdraw(db, statement)
+            _withdraw(statement)
 
-        assert _refused_by(db, raised) == "uq_loan_anchor_withdrawals_event"
+        assert _refused_by(raised) == "uq_loan_anchor_withdrawals_event"
 
     def test_a_withdrawal_naming_ANOTHER_accounts_statement_is_refused(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """``fk_loan_anchor_withdrawals_event_account``: the composite key.
 
@@ -102,28 +103,26 @@ class TestAWithdrawal:
         owner's statement; the account key alone would admit it, since both
         ids exist.
         """
-        mine = _loan(db, seed_user, name="Mine")
-        theirs = _statement(db, _loan(db, seed_second_user, name="Theirs"))
+        mine = _loan(seed_user, name="Mine")
+        theirs = _statement(_loan(seed_second_user, name="Theirs"))
 
         with pytest.raises(IntegrityError) as raised:
-            _withdraw(db, theirs, account_id=mine.id)
+            _withdraw(theirs, account_id=mine.id)
 
         assert (
-            _refused_by(db, raised) == "fk_loan_anchor_withdrawals_event_account"
+            _refused_by(raised) == "fk_loan_anchor_withdrawals_event_account"
         )
 
-    def test_the_superkey_it_targets_rejects_no_statement(
-        self, app, db, seed_user,
-    ):
+    def test_the_superkey_it_targets_rejects_no_statement(self, app, seed_user):
         """``uq_loan_anchor_events_account_id`` is a key, not a content rule.
 
         Two statements identical in every value but ``id`` both stand -- the
         property ruling R-EQ protects, which a key over the row's values would
         have broken and a key over ``(account_id, id)`` cannot.
         """
-        loan = _loan(db, seed_user)
-        _statement(db, loan)
-        _statement(db, loan)
+        loan = _loan(seed_user)
+        _statement(loan)
+        _statement(loan)
         db.session.commit()
 
         assert db.session.query(LoanAnchorEvent).filter_by(
@@ -134,11 +133,9 @@ class TestAWithdrawal:
 class TestTheAppendOnlyRefusal:
     """What the shared trigger refuses on the relation and what it PERMITS."""
 
-    def test_a_withdrawal_may_NOT_be_picked_off_while_its_statement_stands(
-        self, app, db, seed_user,
-    ):
+    def test_a_withdrawal_may_NOT_be_picked_off_while_its_statement_stands(self, app, seed_user):
         """The DELETE arm: an un-withdrawal would reinstate the statement."""
-        withdrawal = _withdraw(db, _statement(db, _loan(db, seed_user)))
+        withdrawal = _withdraw(_statement(_loan(seed_user)))
         db.session.commit()
 
         db.session.execute(text(
@@ -149,15 +146,15 @@ class TestTheAppendOnlyRefusal:
         db.session.rollback()
         assert db.session.get(LoanAnchorWithdrawal, withdrawal.id) is not None
 
-    def test_a_raw_UPDATE_is_refused(self, app, db, seed_user):
+    def test_a_raw_UPDATE_is_refused(self, app, seed_user):
         """The UPDATE arm, with no admitted transition on this relation.
 
         Asserts the row EXISTS first: a row trigger fires per row, so an
         UPDATE matching nothing would raise nothing and read as a pass.
         """
-        loan = _loan(db, seed_user)
-        withdrawal = _withdraw(db, _statement(db, loan))
-        other = _statement(db, loan, balance="17500.00")
+        loan = _loan(seed_user)
+        withdrawal = _withdraw(_statement(loan))
+        other = _statement(loan, balance="17500.00")
         db.session.commit()
         assert db.session.get(LoanAnchorWithdrawal, withdrawal.id) is not None
 
@@ -168,17 +165,17 @@ class TestTheAppendOnlyRefusal:
             ), {"other": other.id, "id": withdrawal.id})
         db.session.rollback()
 
-    def test_TRUNCATE_is_refused(self, app, db, seed_user):
+    def test_TRUNCATE_is_refused(self, app, seed_user):
         """The statement arm, the one spelling no row trigger sees."""
         with refused_by_database_rule("TRUNCATE rejected"):
             db.session.execute(text("TRUNCATE budget.loan_anchor_withdrawals"))
         db.session.rollback()
 
-    def test_the_ORM_names_the_refusal(self, app, db, seed_user):
+    def test_the_ORM_names_the_refusal(self, app, seed_user):
         """The listener pair: a named Shekel exception at the call site."""
-        loan = _loan(db, seed_user)
-        withdrawal = _withdraw(db, _statement(db, loan))
-        other = _statement(db, loan, balance="17500.00")
+        loan = _loan(seed_user)
+        withdrawal = _withdraw(_statement(loan))
+        other = _statement(loan, balance="17500.00")
         db.session.commit()
         withdrawal_id, other_id = withdrawal.id, other.id
 
@@ -198,7 +195,7 @@ class TestTheAppendOnlyRefusal:
             db.session.flush()
         db.session.rollback()
 
-    def test_a_withdrawal_goes_WITH_its_statement(self, app, db, seed_user):
+    def test_a_withdrawal_goes_WITH_its_statement(self, app, seed_user):
         """Positive control for the relation's OWN owner arm.
 
         The account STANDS, so the account test that ends the delete arm would
@@ -207,9 +204,9 @@ class TestTheAppendOnlyRefusal:
         reach it -- a statement is otherwise deleted only with its account --
         and the withdrawal's is not, so the withdrawal's arm is what is graded.
         """
-        loan = _loan(db, seed_user)
-        statement = _statement(db, loan)
-        withdrawal = _withdraw(db, statement)
+        loan = _loan(seed_user)
+        statement = _statement(loan)
+        withdrawal = _withdraw(statement)
         db.session.commit()
         statement_id, withdrawal_id = statement.id, withdrawal.id
 
@@ -222,9 +219,7 @@ class TestTheAppendOnlyRefusal:
         assert db.session.get(LoanAnchorWithdrawal, withdrawal_id) is None
         assert db.session.get(Account, loan.id) is not None
 
-    def test_an_account_takes_its_statements_and_withdrawals_with_it(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_takes_its_statements_and_withdrawals_with_it(self, app, seed_user):
         """Positive control: the account disposal still passes.
 
         The account's cascade takes its statements and their withdrawals, and
@@ -253,7 +248,7 @@ class TestTheAppendOnlyRefusal:
         )
         db.session.add(statement)
         db.session.flush()
-        withdrawal = _withdraw(db, statement)
+        withdrawal = _withdraw(statement)
         db.session.commit()
         ids = (account.id, statement.id, withdrawal.id)
         db.session.expunge_all()
@@ -267,9 +262,9 @@ class TestTheAppendOnlyRefusal:
         assert db.session.get(LoanAnchorEvent, ids[1]) is None
         assert db.session.get(LoanAnchorWithdrawal, ids[2]) is None
 
-    def test_every_withdrawal_is_audited(self, app, db, seed_user):
+    def test_every_withdrawal_is_audited(self, app, seed_user):
         """``audit_loan_anchor_withdrawals`` records the INSERT, every column."""
-        withdrawal = _withdraw(db, _statement(db, _loan(db, seed_user)))
+        withdrawal = _withdraw(_statement(_loan(seed_user)))
         db.session.commit()
 
         rows = db.session.execute(text(

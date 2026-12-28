@@ -45,6 +45,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ForeignAccountError
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold
@@ -71,7 +72,7 @@ def _pass_for(seed, as_of=_AS_OF):
 
 
 @pytest.fixture()
-def foreign_loan(db, seed_second_user, seed_second_periods):
+def foreign_loan(seed_second_user, seed_second_periods):
     # pylint: disable=unused-argument
     """Return a CONFIGURED loan belonging to the second owner.
 
@@ -106,14 +107,14 @@ class TestEveryPassFunnelRefusesAForeignAccount:
     """
 
     def test_the_cash_fold_refuses(
-        self, db, seed_user, seed_periods, seed_second_user,
+        self, seed_user, seed_periods, seed_second_user,
     ):  # pylint: disable=unused-argument
         """The funnel X-i4 introduced: ``assembled_fold(account, ctx)``."""
         with pytest.raises(ForeignAccountError):
             assembled_fold(seed_second_user["account"], _pass_for(seed_user))
 
     def test_the_loan_walk_refuses(
-        self, db, seed_user, seed_periods, foreign_loan,
+        self, seed_user, seed_periods, foreign_loan,
     ):  # pylint: disable=unused-argument
         """``BalanceContext.loan_walk`` -- routed through the primitive at X-i4.
 
@@ -124,7 +125,7 @@ class TestEveryPassFunnelRefusesAForeignAccount:
             _pass_for(seed_user).loan_walk(foreign_loan)
 
     def test_the_loan_contract_refuses(
-        self, db, seed_user, seed_periods, foreign_loan,
+        self, seed_user, seed_periods, foreign_loan,
     ):  # pylint: disable=unused-argument
         """``BalanceContext.loan_contract``: on a cold memo and a warm one.
 
@@ -145,28 +146,28 @@ class TestEveryPassFunnelRefusesAForeignAccount:
             ctx.loan_contract(foreign_loan)
 
     def test_the_loan_resolution_refuses(
-        self, db, seed_user, seed_periods, foreign_loan,
+        self, seed_user, seed_periods, foreign_loan,
     ):  # pylint: disable=unused-argument
         """``_resolution.resolved_loan`` -- fills ``ctx.loans``."""
         with pytest.raises(ForeignAccountError):
             resolved_loan(foreign_loan, _pass_for(seed_user))
 
     def test_the_forward_plan_refuses(
-        self, db, seed_user, seed_periods, foreign_loan,
+        self, seed_user, seed_periods, foreign_loan,
     ):  # pylint: disable=unused-argument
         """``_plan.memoized_plan`` -- fills ``ctx.plans``."""
         with pytest.raises(ForeignAccountError):
             memoized_plan(foreign_loan, _pass_for(seed_user))
 
     def test_the_derived_payoff_refuses(
-        self, db, seed_user, seed_periods, foreign_loan,
+        self, seed_user, seed_periods, foreign_loan,
     ):  # pylint: disable=unused-argument
         """``_positions.memoized_payoff`` -- fills ``ctx.payoffs``."""
         with pytest.raises(ForeignAccountError):
             memoized_payoff(foreign_loan, _pass_for(seed_user))
 
     def test_the_foreign_loan_really_does_resolve_on_its_own_pass(
-        self, db, seed_second_user, seed_second_periods, foreign_loan,
+        self, seed_second_user, seed_second_periods, foreign_loan,
     ):  # pylint: disable=unused-argument
         """The precondition every refusal above rests on -- stated, not assumed.
 
@@ -200,9 +201,7 @@ class TestThePassBindsTheSCENARIOItValues:
     the door that can, and it is public, frozen and directly called by fixtures.
     """
 
-    def test_a_pass_refuses_another_owners_scenario(
-        self, db, seed_user, seed_second_user,
-    ):  # pylint: disable=unused-argument
+    def test_a_pass_refuses_another_owners_scenario(self, seed_user, seed_second_user):
         """The crossing the review measured, refused at construction."""
         with pytest.raises(ForeignAccountError) as excinfo:
             BalanceContext(
@@ -214,9 +213,7 @@ class TestThePassBindsTheSCENARIOItValues:
         assert str(seed_user["user"].id) in message
         assert str(seed_second_user["user"].id) in message
 
-    def test_a_pass_with_no_scenario_is_legal(
-        self, db, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_a_pass_with_no_scenario_is_legal(self, seed_user):
         """``None`` is the DEGRADED state, not a foreign one.
 
         ``require_scenario`` is what answers a pass with no baseline, and the
@@ -228,9 +225,7 @@ class TestThePassBindsTheSCENARIOItValues:
         )
         assert ctx.scenario is None
 
-    def test_build_produces_a_bound_pass(
-        self, db, seed_user, seed_second_user,
-    ):  # pylint: disable=unused-argument
+    def test_build_produces_a_bound_pass(self, seed_user, seed_second_user):
         """Each owner's own ``build`` resolves that owner's own baseline.
 
         The precondition the refusal above rests on: ``build`` is not merely
@@ -259,7 +254,7 @@ class TestTheAssembledFoldBindsItsOwnAccount:
     """
 
     def test_resolve_refuses_a_fold_assembled_for_another_account(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Two accounts of the SAME owner, so only the pairing is wrong.
 
@@ -285,7 +280,7 @@ class TestTheAssembledFoldBindsItsOwnAccount:
         assert str(seed_user["account"].id) in str(excinfo.value)
 
     def test_the_record_refuses_directly_too(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The rule lives on the RECORD, so every reader asks the same one.
 
@@ -306,7 +301,7 @@ class TestTheAssembledFoldBindsItsOwnAccount:
             fold.require_account(other)
 
     def test_the_matched_pairing_resolves(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The precondition: the same call with the RIGHT fold answers."""
         ctx = _pass_for(seed_user)
@@ -349,22 +344,19 @@ class TestThePublicSeamInheritsTheBinding:
         """Return ``(this owner's pass, the other owner's account)``."""
         return _pass_for(seed_user), seed_second_user["account"]
 
-    def test_cash_balance_map_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_cash_balance_map_refuses(self, foreign):
         """The per-period cash map."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
             balance_at.cash_balance_map(account, ctx)
 
-    def test_cash_balance_at_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_cash_balance_at_refuses(self, foreign):
         """The cash scalar."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
             balance_at.cash_balance_at(account, ctx, _AS_OF)
 
-    def test_cash_daily_balance_series_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_cash_daily_balance_series_refuses(self, foreign):
         """The day-grain cash series."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
@@ -372,8 +364,7 @@ class TestThePublicSeamInheritsTheBinding:
                 account, ctx, _AS_OF, _AS_OF + timedelta(days=3),
             )
 
-    def test_cash_daily_facts_series_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_cash_daily_facts_series_refuses(self, foreign):
         """The day-grain series with its three tiers split out."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
@@ -381,37 +372,32 @@ class TestThePublicSeamInheritsTheBinding:
                 account, ctx, _AS_OF, _AS_OF + timedelta(days=3),
             )
 
-    def test_records_balance_at_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_records_balance_at_refuses(self, foreign):
         """The true-up form's "what do the records say" figure."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
             balance_at.records_balance_at(account, ctx, _AS_OF)
 
-    def test_cash_anchor_history_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_cash_anchor_history_refuses(self, foreign):
         """The assertion LOG -- the entry that publishes the other owner's
         recorded balances directly, which is the disclosure below."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
             balance_at.cash_anchor_history(account, ctx)
 
-    def test_grid_balance_view_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_grid_balance_view_refuses(self, foreign):
         """The grid's whole column set."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
             balance_at.grid_balance_view(account, ctx)
 
-    def test_balance_map_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_balance_map_refuses(self, foreign):
         """The KIND-CORRECT per-period map."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
             balance_at.balance_map(account, ctx)
 
-    def test_balance_at_refuses(self, db, foreign):
-        # pylint: disable=unused-argument
+    def test_balance_at_refuses(self, foreign):
         """The KIND-CORRECT scalar."""
         ctx, account = foreign
         with pytest.raises(ForeignAccountError):
@@ -432,7 +418,7 @@ class TestWhatAMisPairingWouldHavePublished:
     """
 
     def test_the_other_owners_assertion_is_a_real_figure(
-        self, db, seed_second_user, seed_second_periods,
+        self, seed_second_user, seed_second_periods,
     ):  # pylint: disable=unused-argument
         """Read by its OWN pass, the second owner's Checking holds $2,000.00.
 
@@ -448,8 +434,7 @@ class TestWhatAMisPairingWouldHavePublished:
         ) == Decimal("2000.00")
 
     def test_the_first_owners_pass_refuses_that_same_read(
-        self, db, seed_user, seed_periods,
-        seed_second_user, seed_second_periods,
+        self, seed_user, seed_periods, seed_second_user, seed_second_periods,
     ):  # pylint: disable=unused-argument
         """The identical call, on the wrong pass, raises instead of answering.
 
@@ -475,7 +460,7 @@ class TestThePassAssemblesEachAccountOnce:
     """
 
     def test_two_reads_of_one_account_share_one_assembly(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Identity, not equality: the second read returns the SAME record.
 
@@ -487,7 +472,7 @@ class TestThePassAssemblesEachAccountOnce:
         assert assembled_fold(seed_user["account"], ctx) is first
 
     def test_two_seam_entries_on_one_pass_walk_the_account_once(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The cash detail page's double walk, counted at its source.
 
@@ -506,7 +491,7 @@ class TestThePassAssemblesEachAccountOnce:
         assert counts["walk_cash_ledger"] == 1
 
     def test_the_memo_is_per_account_not_per_pass(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """A second account on one pass gets its OWN fold.
 

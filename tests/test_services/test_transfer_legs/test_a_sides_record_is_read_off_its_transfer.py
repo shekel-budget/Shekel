@@ -15,6 +15,7 @@ from datetime import date
 import pytest
 from sqlalchemy import inspect
 
+from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services.transfer_legs import (
     TransferLeg,
@@ -38,9 +39,7 @@ from ._helpers import _AMOUNT, _savings
 class TestASideReadsItsRecordOffItsTransfer:
     """No loader can hand a reader a side whose record it never asked for."""
 
-    def test_a_side_holding_none_reads_none(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_side_holding_none_reads_none(self, app, seed_user, seed_periods):
         """A planned transfer's side holds no record: ``None``, not a refusal or a guess."""
         with app.app_context():
             checking = seed_user["account"]
@@ -58,9 +57,7 @@ class TestASideReadsItsRecordOffItsTransfer:
 class TestThePreloadReadsEverySideInOneStatement:
     """``preload_side_records``: the batch form of one side's lazy read."""
 
-    def test_two_transfers_four_sides_one_statement(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_two_transfers_four_sides_one_statement(self, app, seed_user, seed_periods):
         """Four sides' lists load in ONE statement; every read after it issues none.
 
         Two transfers -- one settled (a record on each side), one planned
@@ -106,9 +103,7 @@ class TestThePreloadReadsEverySideInOneStatement:
                 False, False, True, True,
             ]
 
-    def test_a_loaded_list_is_left_as_the_session_holds_it(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_loaded_list_is_left_as_the_session_holds_it(self, app, seed_user, seed_periods):
         """A list already loaded is the session's truth: the pre-load leaves it, and a second record is refused.
 
         The Checking side's list is loaded, then holds a second, unflushed
@@ -148,8 +143,8 @@ class TestALegBuiltFromItsMovementHoldsIt:
     """``recorded_transfer_legs`` and ``movement_parent`` fill the side's list with the movement in hand."""
 
     def test_the_settled_half_reads_its_legs_records_with_no_query(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Each leg the settled half builds reads its movement with no statement of its own."""
         with app.app_context():
             checking = seed_user["account"]
@@ -176,9 +171,7 @@ class TestALegBuiltFromItsMovementHoldsIt:
                 for leg in legs
             ]
 
-    def test_a_movement_staged_for_delete_fills_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_movement_staged_for_delete_fills_nothing(self, app, seed_user, seed_periods):
         """The fill states only what the database would answer, so a staged delete leaves the list to load.
 
         The Checking side's record is staged for delete while its list is

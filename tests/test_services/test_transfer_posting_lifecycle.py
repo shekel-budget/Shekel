@@ -141,10 +141,10 @@ def _assert_reconciles(scenario_id, *accounts):
 
 
 @pytest.fixture()
-def savings(app, db, seed_user):  # pylint: disable=unused-argument
+def savings(app, seed_user):  # pylint: disable=unused-argument
     """A second (Savings) account so a transfer has a destination.
 
-    Created in the ``db`` fixture's app context (no nested context) so the
+    Created in the ``own_database`` fixture's app context (no nested context) so the
     returned account stays bound to the live session, the pattern ``seed_user``
     uses.  It pairs no ledger-account row: the read keys the account by its
     own id (``ledger_lines.linked_key``), and the sync hook that paired one
@@ -165,9 +165,7 @@ def savings(app, db, seed_user):  # pylint: disable=unused-argument
 class TestSettleBooksBothSides:
     """Settling a transfer through the service books its effect."""
 
-    def test_mark_done_books_both_sides_against_transit(
-        self, app, db, seed_user, savings,
-    ):
+    def test_mark_done_books_both_sides_against_transit(self, app, seed_user, savings):
         """projected -> done books -100 / +100 via transit; the ledger reconciles.
 
         Arithmetic: settling a $100 Checking -> Savings transfer books each
@@ -199,9 +197,7 @@ class TestSettleBooksBothSides:
             ) == Decimal("200.00")
             _assert_reconciles(scenario_id, checking, savings)
 
-    def test_done_to_settled_archive_is_noop(
-        self, app, db, seed_user, savings,
-    ):
+    def test_done_to_settled_archive_is_noop(self, app, seed_user, savings):
         """done -> settled books nothing more (already at target).
 
         Arithmetic: the settle booked +100 to Savings (total 200.00 on the
@@ -239,9 +235,7 @@ class TestSettleBooksBothSides:
 class TestRevertReverses:
     """Reverting a settled transfer takes its effect back off."""
 
-    def test_revert_to_projected_reverses_to_zero(
-        self, app, db, seed_user, savings,
-    ):
+    def test_revert_to_projected_reverses_to_zero(self, app, seed_user, savings):
         """done -> projected takes the effect off; Savings is back on its opening.
 
         Arithmetic: the settle booked +100 on Savings and -100 on Checking
@@ -281,9 +275,7 @@ class TestRevertReverses:
 class TestCancelPostsNothing:
     """Cancelling a never-settled transfer books nothing."""
 
-    def test_cancel_projected_posts_nothing(
-        self, app, db, seed_user, savings,
-    ):
+    def test_cancel_projected_posts_nothing(self, app, seed_user, savings):
         """projected -> cancelled books nothing (never settled).
 
         Arithmetic: a Projected transfer has no posted effect; cancelling keeps
@@ -321,7 +313,7 @@ class TestDeleteAndRestore:
     """Deleting a settled transfer reverses it; restoring brings back a plan."""
 
     def test_hard_delete_settled_reverses_and_pairs_survive_null_links(
-        self, app, db, seed_user, savings,
+        self, app, seed_user, savings,
     ):
         """Hard-delete of a settled transfer: the row goes, and its effect with it.
 
@@ -364,9 +356,7 @@ class TestDeleteAndRestore:
 class TestZeroCorrectionWithdrawsTheLegs:
     """Correcting a settled transfer to $0.00 reverses both sides' legs."""
 
-    def test_zero_figure_on_a_settled_transfer_reverses_both_sides(
-        self, app, db, seed_user, savings,
-    ):
+    def test_zero_figure_on_a_settled_transfer_reverses_both_sides(self, app, seed_user, savings):
         """A settled $100 transfer corrected to $0.00 nets to zero everywhere.
 
         The status seam WITHDRAWS a covering movement a ``$0.00`` record lands
@@ -422,9 +412,7 @@ class TestZeroCorrectionWithdrawsTheLegs:
 class TestDoubleMarkDoneIdempotent:
     """Marking a transfer done twice books it once."""
 
-    def test_double_mark_done_does_not_double_post(
-        self, app, db, seed_user, savings,
-    ):
+    def test_double_mark_done_does_not_double_post(self, app, seed_user, savings):
         """A second mark-done (done -> done) books nothing more.
 
         Arithmetic: the first mark-done posts +100 on Savings; the identity
@@ -459,9 +447,7 @@ class TestDoubleMarkDoneIdempotent:
 class TestSettleWithActualSameCall:
     """Settling and setting actual_amount in one call posts the actual amount."""
 
-    def test_settle_with_actual_amount_in_one_call_posts_actual(
-        self, app, db, seed_user, savings,
-    ):
+    def test_settle_with_actual_amount_in_one_call_posts_actual(self, app, seed_user, savings):
         """One call settling AND setting actual_amount posts the ACTUAL effect.
 
         A settle can state what moved (``figure``) in the same

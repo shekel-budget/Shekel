@@ -43,9 +43,7 @@ from tests._test_helpers import all_periods
 class TestBuildAccountBalanceMap:
     """Tests for ``build_account_balance_map`` over the plain resolver path."""
 
-    def test_plain_checking_map_seeds_anchor_balance(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_plain_checking_map_seeds_anchor_balance(self, app, seed_user, seed_periods):
         """A plain checking account's dense map carries its flat anchor.
 
         The seed Checking account ($1,000) has no transactions, so every
@@ -95,7 +93,7 @@ class TestInterestByPeriodForAccount:
     walk the balance half comes from, pinned by the tests named above.
     """
 
-    def test_it_is_the_interest_half_of_the_same_walk(self, app, db, seed_user):
+    def test_it_is_the_interest_half_of_the_same_walk(self, app, seed_user):
         """The accessor's map IS ``interest_projection_for_account``'s second half.
 
         The whole reason the accessor exists is that a consumer wanting only

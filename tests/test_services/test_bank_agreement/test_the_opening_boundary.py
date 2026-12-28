@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
@@ -22,9 +23,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
     assertion, so both cases below date their lines before that.
     """
 
-    def test_a_day_before_the_books_open_is_out_of_the_totals(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_day_before_the_books_open_is_out_of_the_totals(self, app, seed_user, seed_periods):
         """The developer's own shape: months of statement before the books.
 
         The bank's line is SHOWN -- hiding a day the bank describes would be
@@ -39,7 +38,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
             )
             before = walk.anchor_facts[0].observed_on.civil - timedelta(days=5)
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=before, proved=True,
                 lines=[(before, "-77.00")],
             )
@@ -63,7 +62,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
 
 
     def test_a_statement_ENTIRELY_before_the_records_compares_nothing(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Every day is outside the records, so every total is zero.
 
@@ -81,7 +80,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
             )
             begins = walk.anchor_facts[0].observed_on.civil
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=begins - timedelta(days=10),
                 proved=True,
                 lines=[(begins - timedelta(days=20), "-500.00"),
@@ -114,7 +113,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
     """
 
     def test_a_bank_line_ON_the_opening_day_is_inside_the_opening(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Books open 2026-02-02; the bank's ``-25.00`` that day is not counted.
 
@@ -129,7 +128,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 2, 2))
             _seed_import(
-                db, account,
+                account,
                 lines=[(date(2026, 2, 2), "-25.00"),
                        (date(2026, 2, 4), "-40.00")],
             )
@@ -157,9 +156,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
             assert agreement.app_ahead == _ZERO
             assert agreement.bank_ahead == _ZERO
 
-    def test_a_books_day_BEFORE_the_first_entry_is_compared(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_books_day_BEFORE_the_first_entry_is_compared(self, app, seed_user, seed_periods):
         """Books open 2026-01-01; the first entry is a row on Jan 3.
 
         ``create_account_of_type`` restates the books back to 2026-01-01,
@@ -176,7 +173,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
                 anchor_balance=Decimal("500.00"),
             )
             _seed_import(
-                db, late,
+                late,
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 1, 3), "-10.00")],
             )
@@ -215,12 +212,11 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
     Every figure is made up; they are the ones the ruling's question showed.
     """
 
-    def _first_import(self, seed_user, db, typed):
+    def _first_import(self, seed_user, typed):
         """Create the account at *typed* on Feb 2 and import the statement.
 
         Args:
             seed_user: The seeded user bundle.
-            db: The database fixture.
             typed: The opening balance the owner typed, as a string.
 
         Returns:
@@ -228,7 +224,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2), typed)
         _seed_import(
-            db, account, stated="500.00", effective_on=date(2026, 2, 2),
+            account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
                    (date(2026, 2, 2), "-10.00")],
@@ -237,7 +233,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         return account
 
     def test_the_opening_day_is_the_HEADLINE_and_earlier_days_state_no_balance(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Feb 2 shows $500.00 against $500.00, off by $0.00.
 
@@ -249,7 +245,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         counted as a ``+10.00`` disagreement (now not compared).*
         """
         with app.app_context():
-            account = self._first_import(seed_user, db, "500.00")
+            account = self._first_import(seed_user, "500.00")
             db.session.commit()
 
             agreement = bank_agreement.bank_agreement(
@@ -273,9 +269,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             assert agreement.compared == []
             assert agreement.disagreeing == []
 
-    def test_a_TYPO_in_the_opening_shows_on_its_first_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_TYPO_in_the_opening_shows_on_its_first_day(self, app, seed_user, seed_periods):
         """Typed $510.00 against the bank's $500.00: off by +$10.00 on Feb 2.
 
         Positive is the books standing higher,
@@ -285,7 +279,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         the opening already holds.*
         """
         with app.app_context():
-            account = self._first_import(seed_user, db, "510.00")
+            account = self._first_import(seed_user, "510.00")
             db.session.commit()
 
             agreement = bank_agreement.bank_agreement(
@@ -298,9 +292,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             assert agreement.standing_gap == Decimal("10.00")
             assert agreement.compared == []
 
-    def test_the_opening_day_counts_toward_a_CONSTANT_offset(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_opening_day_counts_toward_a_CONSTANT_offset(self, app, seed_user, seed_periods):
         """The typo, then a later statement: +$10.00 on Feb 2 AND Feb 3.
 
         The later statement's one line is Feb 3's ``-40.00``, entered, and it
@@ -315,13 +307,13 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         opening day too.*
         """
         with app.app_context():
-            account = self._first_import(seed_user, db, "510.00")
+            account = self._first_import(seed_user, "510.00")
             a_row_settled_on(
                 seed_user, seed_periods[2], "40.00", date(2026, 2, 3),
                 account=account,
             )
             _seed_import(
-                db, account, stated="460.00", effective_on=date(2026, 2, 3),
+                account, stated="460.00", effective_on=date(2026, 2, 3),
                 proved=True, lines=[(date(2026, 2, 3), "-40.00")],
                 file_name="later.csv",
             )
@@ -341,7 +333,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             assert agreement.disagreeing == []
 
     def test_a_books_day_the_bank_cannot_PRICE_withholds_the_constant(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The constant fixture plus a third import that states no balance.
 
@@ -354,7 +346,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         checked.
         """
         with app.app_context():
-            account = self._first_import(seed_user, db, "510.00")
+            account = self._first_import(seed_user, "510.00")
             for amount, day in (("40.00", date(2026, 2, 3)),
                                 ("5.00", date(2026, 2, 6))):
                 a_row_settled_on(
@@ -362,12 +354,12 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
                     account=account,
                 )
             _seed_import(
-                db, account, stated="460.00", effective_on=date(2026, 2, 3),
+                account, stated="460.00", effective_on=date(2026, 2, 3),
                 proved=True, lines=[(date(2026, 2, 3), "-40.00")],
                 file_name="later.csv",
             )
             _seed_import(
-                db, account, stated=None,
+                account, stated=None,
                 lines=[(date(2026, 2, 6), "-5.00")], file_name="unpriced.csv",
             )
             db.session.commit()
@@ -398,9 +390,7 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
     twice, once inside the opening and once as a residue.
     """
 
-    def test_the_gaps_telescope_from_the_opening_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_gaps_telescope_from_the_opening_day(self, app, seed_user, seed_periods):
         """Books open Feb 2 at a typed $510.00; the bank says $500.00.
 
         Bank lines: Feb 2 ``-10.00`` (inside the opening), Feb 3 ``-40.00``
@@ -423,7 +413,7 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
                 an_account_opened_on(seed_user, date(2026, 2, 2), "510.00"),
             )
             _seed_import(
-                db, account, stated="430.00", effective_on=date(2026, 2, 5),
+                account, stated="430.00", effective_on=date(2026, 2, 5),
                 proved=True,
                 lines=[(date(2026, 2, 2), "-10.00"),
                        (date(2026, 2, 3), "-40.00"),
@@ -437,7 +427,7 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
                     account=account,
                 )
             a_balance_typed_on(
-                seed_user, db, "440.00", date(2026, 2, 4), account=account,
+                seed_user, "440.00", date(2026, 2, 4), account=account,
             )
             db.session.commit()
 
@@ -479,7 +469,7 @@ class TestADayNoImportCoversIsNotCompared:
     """
 
     def test_a_row_between_two_imports_is_shown_and_never_counted(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The ruling's own example: 5 compared days, 1 disagreeing.
 
@@ -501,7 +491,7 @@ class TestADayNoImportCoversIsNotCompared:
                 anchor_balance=Decimal("500.00"),
             )
             _seed_import(
-                db, late,
+                late,
                 lines=[(date(2025, 12, 30), "-20.00"),
                        (date(2026, 1, 1), "-25.00"),
                        (date(2026, 1, 2), "-40.00"),
@@ -509,7 +499,7 @@ class TestADayNoImportCoversIsNotCompared:
                 file_name="a.csv",
             )
             _seed_import(
-                db, late, lines=[(date(2026, 1, 20), "-15.00")],
+                late, lines=[(date(2026, 1, 20), "-15.00")],
                 file_name="b.csv",
             )
             for period, amount, day in (

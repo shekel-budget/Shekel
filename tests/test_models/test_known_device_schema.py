@@ -114,7 +114,7 @@ def _trigger_count(name=_TRIGGER):
 class TestTheColumnsAreWhatTheRulingSaid:
     """Seven columns; no expiry, no revoked flag and no lock, by ruling."""
 
-    def test_it_carries_exactly_the_seven_columns_ruled(self, app, db):
+    def test_it_carries_exactly_the_seven_columns_ruled(self, app):
         """Named rather than counted, so a rename is as visible as an add.
 
         No ``expires_at`` column (``KnownDevice.trust_expires_at`` is derived
@@ -130,7 +130,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
             "last_signed_in_at", "trusted_at", "failed_login_count",
         }
 
-    def test_only_the_trust_is_nullable_in_the_database(self, app, db):
+    def test_only_the_trust_is_nullable_in_the_database(self, app):
         """Asked of ``information_schema``, not the model."""
         nullable = db.session.execute(sqlalchemy.text(
             "SELECT column_name FROM information_schema.columns "
@@ -140,7 +140,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
 
         assert nullable == ["trusted_at"]
 
-    def test_the_user_id_is_indexed(self, app, db):
+    def test_the_user_id_is_indexed(self, app):
         """The sign-in, the list and the purge each ask for one user's rows."""
         definition = db.session.execute(sqlalchemy.text(
             "SELECT indexdef FROM pg_indexes "
@@ -156,7 +156,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
 class TestTheKeys:
     """Each refusal, fired and named."""
 
-    def test_a_raw_token_is_refused(self, app, db, seed_user):
+    def test_a_raw_token_is_refused(self, app, seed_user):
         """A writer storing the token itself (43 URL-safe characters) is refused."""
         device = _a_device(
             seed_user["user"].id, token_hash=secrets.token_urlsafe(32),
@@ -164,14 +164,14 @@ class TestTheKeys:
 
         assert _refusal_of(device) == "ck_known_devices_token_hash_sha256_hex"
 
-    def test_an_uppercase_hash_is_refused(self, app, db, seed_user):
+    def test_an_uppercase_hash_is_refused(self, app, seed_user):
         """One spelling of a hash: an uppercase digest could never be found."""
         device = _a_device(seed_user["user"].id)
         device.token_hash = device.token_hash.upper()
 
         assert _refusal_of(device) == "ck_known_devices_token_hash_sha256_hex"
 
-    def test_a_negative_count_is_refused(self, app, db, seed_user):
+    def test_a_negative_count_is_refused(self, app, seed_user):
         """A browser's wrong passwords are never fewer than none."""
         device = _a_device(seed_user["user"].id, failed_login_count=-1)
 
@@ -179,14 +179,14 @@ class TestTheKeys:
             "ck_known_devices_failed_login_count_non_negative"
         )
 
-    def test_a_lowercase_sha256_hex_is_admitted(self, app, db, seed_user):
+    def test_a_lowercase_sha256_hex_is_admitted(self, app, seed_user):
         """The control: the one shape the CHECK admits flushes."""
         db.session.add(_a_device(seed_user["user"].id))
         db.session.flush()
 
         assert db.session.query(KnownDevice).count() == 1
 
-    def test_one_hash_names_one_device(self, app, db, seed_user):
+    def test_one_hash_names_one_device(self, app, seed_user):
         """A second row with the same hash is refused."""
         first = _a_device(seed_user["user"].id)
         db.session.add(first)
@@ -196,11 +196,11 @@ class TestTheKeys:
 
         assert _refusal_of(second) == "uq_known_devices_token_hash"
 
-    def test_a_device_of_no_user_is_refused(self, app, db):
+    def test_a_device_of_no_user_is_refused(self, app):
         """``user_id`` names a user that exists."""
         assert _refusal_of(_a_device(987654321)) == "fk_known_devices_user_id"
 
-    def test_a_deleted_users_devices_go_with_them(self, app, db, bare_user):
+    def test_a_deleted_users_devices_go_with_them(self, app, bare_user):
         """``ON DELETE CASCADE``: the database removes the rows, so none outlives its user."""
         user_id = bare_user["user"].id
         db.session.add(_a_device(user_id))
@@ -219,23 +219,21 @@ class TestTheKeys:
 class TestTheTrustIsAudited:
     """Forgetting a device is a DELETE, so the trail is the record."""
 
-    def test_the_table_is_in_the_audited_list(self, app, db):
+    def test_the_table_is_in_the_audited_list(self, app):
         """``app.audit_infrastructure.AUDITED_TABLES`` names it."""
         assert ("auth", "known_devices") in AUDITED_TABLES
 
-    def test_the_migration_and_the_audit_list_agree(self, app, db):
+    def test_the_migration_and_the_audit_list_agree(self, app):
         """Two lists that must agree are two lists that can drift."""
         audited = {name for schema, name in AUDITED_TABLES if schema == "auth"}
 
         assert _MIGRATION._NEW_TABLE in audited
 
-    def test_the_table_carries_its_trigger(self, app, db):
+    def test_the_table_carries_its_trigger(self, app):
         """Under the name the deploy's trigger census counts by."""
         assert _trigger_count() == 1
 
-    def test_forgetting_a_device_writes_the_whole_row_to_the_audit_log(
-        self, app, db, seed_user,
-    ):
+    def test_forgetting_a_device_writes_the_whole_row_to_the_audit_log(self, app, seed_user):
         """The DELETE row carries the device's user and hash."""
         device = _a_device(seed_user["user"].id)
         db.session.add(device)
@@ -254,9 +252,8 @@ class TestTheTrustIsAudited:
         assert old["token_hash"] == token_hash
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_the_downgrade_restores_the_old_table_and_its_trigger(self, app):
         """Down: the new name is gone, and the old name holds its old five columns."""

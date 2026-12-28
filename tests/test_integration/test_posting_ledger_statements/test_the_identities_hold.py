@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
@@ -34,9 +35,7 @@ from ._helpers import (
 class TestAccountingIdentityAtMultipleAsOf:
     """The identity and tie-out hold at every as-of, either side of a true-up too."""
 
-    def test_identity_holds_before_and_after_a_true_up(
-        self, app, db, seed_user,
-    ):
+    def test_identity_holds_before_and_after_a_true_up(self, app, seed_user):
         """A Savings true-up between two settles ties out at five as-of dates.
 
         Savings whose interest is estimated, which a typed balance sets; the
@@ -130,9 +129,7 @@ class TestAccountingIdentityAtMultipleAsOf:
 class TestArticulation:
     """The statements articulate through the shared attribution core."""
 
-    def test_income_plus_equity_corrections_equals_equity_delta(
-        self, app, db, seed_user,
-    ):
+    def test_income_plus_equity_corrections_equals_equity_delta(self, app, seed_user):
         """A year's income net plus its equity corrections is the equity delta.
 
         On the seeded Checking ($1000.00 opening, dated in a prior year) and a card
@@ -220,7 +217,7 @@ class TestArticulation:
 class TestPeriodVsCalendarAgreement:
     """When a period's settles all fall in its calendar month, the two agree."""
 
-    def test_aligned_period_and_month_windows_match(self, app, db, seed_user):
+    def test_aligned_period_and_month_windows_match(self, app, seed_user):
         """A pay period wholly inside March 2099 gives the same income statement.
 
         A period spanning 2099-03-02..2099-03-15, with both its settles paid

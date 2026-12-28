@@ -426,7 +426,7 @@ class TestTransactionDoubleSubmit:
 class TestPayPeriodGenerationIdempotency:
     """Pay period generation deduplicates by start_date."""
 
-    def test_double_submit_pay_period_generate(self, app, db, bare_user):
+    def test_double_submit_pay_period_generate(self, app, bare_user):
         """Generating pay periods twice with the same start date skips duplicates.
 
         The source checks existing start_dates and skips any that already
@@ -479,7 +479,7 @@ class TestPayPeriodGenerationIdempotency:
                 assert period.start_date == expected_start + timedelta(days=14 * i)
                 assert last_covered_day(period) == expected_start + timedelta(days=14 * i + 13)
 
-    def test_double_submit_pay_period_generate_overlapping_range(self, app, db, bare_user):
+    def test_double_submit_pay_period_generate_overlapping_range(self, app, bare_user):
         """Re-generating with an overlapping ON-GRID tail deduplicates the overlap.
 
         First batch: 10 periods starting 2026-06-01 (through 2026-10-05).
@@ -586,7 +586,7 @@ class TestMarkDoneDoubleSubmit:
 class TestCarryForwardDoubleSubmit:
     """Double carry-forward: second call is a no-op since source has 0 projected."""
 
-    def test_carry_forward_double_submit(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_double_submit(self, app, seed_user, seed_periods):
         """Carrying forward twice moves items only once.
 
         After the first carry-forward, source period has 0 projected

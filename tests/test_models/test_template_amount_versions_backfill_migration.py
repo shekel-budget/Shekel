@@ -44,7 +44,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import TransactionType
@@ -74,7 +74,7 @@ _MIGRATION = load_migration_module(
 
 
 @pytest.fixture(autouse=True)
-def _the_copy_column_is_back(db):
+def _the_copy_column_is_back():
     """Re-add both templates' ``default_amount``, nullable and empty, for every case.
 
     Before the case's fixtures, so they need not hold off the DDL's lock: an
@@ -93,21 +93,21 @@ def _state_copy(template, table, amount):
         table: ``transaction_templates`` or ``transfer_templates``.
         amount: The copy, as a string.
     """
-    _db.session.execute(_db.text(
+    db.session.execute(db.text(
         f"UPDATE budget.{table} SET default_amount = :a WHERE id = :t"
     ), {"a": Decimal(amount), "t": template.id})
-    _db.session.flush()
+    db.session.flush()
 
 
 def _run_backfill():
     """Invoke the migration's own backfill against the test session."""
-    _MIGRATION.backfill_template_amount_versions(_db.session)
-    _db.session.flush()
+    _MIGRATION.backfill_template_amount_versions(db.session)
+    db.session.flush()
 
 
 def _versions(template, column="transaction_template_id"):
     """Return ``(effective_date, amount)`` for a template's versions, ascending."""
-    rows = _db.session.execute(_db.text(
+    rows = db.session.execute(db.text(
         "SELECT effective_date, amount FROM budget.template_amount_versions "
         f"WHERE {column} = :t ORDER BY effective_date"
     ), {"t": template.id}).fetchall()
@@ -121,7 +121,7 @@ def _template(seed_user, name="Geico", amount="165.30"):
     price series: the series is what the backfill under test must find EMPTY
     and then build, so the shared priced builders are the wrong fixture here.
     """
-    expense = _db.session.query(TransactionType).filter_by(name="Expense").one()
+    expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
         newest_account_id=seed_user["account"].id,
@@ -130,10 +130,10 @@ def _template(seed_user, name="Geico", amount="165.30"):
         leftover_answer_id=leftover_answer_for(),
         name=name,
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     _state_copy(template, "transaction_templates", amount)
-    make_every_period_rule(_db.session, template)
+    make_every_period_rule(db.session, template)
     return template
 
 
@@ -161,7 +161,7 @@ def _row(  # pylint: disable=too-many-arguments
     txn.is_deleted = is_deleted
     if scenario is not None:
         txn.scenario_id = scenario.id
-    _db.session.flush()
+    db.session.flush()
     return txn
 
 
@@ -178,10 +178,10 @@ def _transfer_template(seed_user, savings, name, amount):
         newest_to_account_id=savings.id,
         name=name,
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     _state_copy(template, "transfer_templates", amount)
-    make_every_period_rule(_db.session, template)
+    make_every_period_rule(db.session, template)
     return template
 
 
@@ -199,7 +199,7 @@ def _transfer_row(template, period, amount, due_date, *, is_override=False):
     xfer.amount_ownership = AmountOwnership.own(Decimal(amount))
     xfer.stated_due_date = due_date
     xfer.is_override = is_override
-    _db.session.flush()
+    db.session.flush()
     return xfer
 
 
@@ -228,10 +228,10 @@ def _stamp(template, table, *, created=None, updated=None):
     if updated is not None:
         sets.append(f"updated_at = {_MIDDAY_DISPLAY.format(param='u')}")
         params["u"] = updated
-    _db.session.execute(_db.text(
+    db.session.execute(db.text(
         f"UPDATE budget.{table} SET {', '.join(sets)} WHERE id = :t"
     ), params)
-    _db.session.flush()
+    db.session.flush()
 
 
 # ── The evidence rule ────────────────────────────────────────────────
@@ -240,9 +240,7 @@ def _stamp(template, table, *, created=None, updated=None):
 class TestMinedHistory:
     """Which rows the backfill reads, and which it must not."""
 
-    def test_settled_rows_carry_the_price_history(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settled_rows_carry_the_price_history(self, app, seed_user, seed_periods):
         """Production's ``Geico`` shape: three prices, three versions.
 
         Two settled bills at $178.00, one at $178.32, then the projected tail at
@@ -271,9 +269,7 @@ class TestMinedHistory:
                 (date(2026, 9, 1), Decimal("165.30")),
             ]
 
-    def test_an_overridden_row_is_not_evidence(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_overridden_row_is_not_evidence(self, app, seed_user, seed_periods):
         """A hand-typed per-row figure is the ROW's, not the definition's price.
 
         Production's ``Electricity`` shape: the stored budget stayed $300.00
@@ -297,9 +293,7 @@ class TestMinedHistory:
                 (date(2026, 4, 14), Decimal("300.00")),
             ]
 
-    def test_a_soft_deleted_row_is_not_evidence(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_soft_deleted_row_is_not_evidence(self, app, seed_user, seed_periods):
         """The sweep leaves a removed row alone, so its amount can be stale.
 
         Reading it would let a price the definition has already left place a
@@ -318,9 +312,7 @@ class TestMinedHistory:
                 (date(2026, 5, 1), Decimal("165.30")),
             ]
 
-    def test_a_non_baseline_scenario_is_not_evidence(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_non_baseline_scenario_is_not_evidence(self, app, seed_user, seed_periods):
         """Regeneration is baseline-scoped, so a what-if row can hold a stale price.
 
         Interleaving two scenarios' rows would also manufacture a run boundary
@@ -352,9 +344,7 @@ class TestMinedHistory:
 class TestEligibility:
     """A derived amount gets no series, however many rows record it."""
 
-    def test_a_salary_linked_template_gets_no_series(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_salary_linked_template_gets_no_series(self, app, seed_user, seed_periods):
         """Its rows are paycheck-calculated, so their spread is not a price history.
 
         On production ``Data Manager`` is the only excluded template -- and the
@@ -376,9 +366,7 @@ class TestEligibility:
 
             assert _versions(template) == []
 
-    def test_a_derive_mode_loan_payment_gets_no_series(
-        self, app, db, seed_user,
-    ):
+    def test_a_derive_mode_loan_payment_gets_no_series(self, app, seed_user):
         """Its ``default_amount`` is a P&I + escrow snapshot, not a stated price."""
         with app.app_context():
             savings = create_savings_account(
@@ -401,7 +389,7 @@ class TestEligibility:
 
             assert _versions(template, "transfer_template_id") == []
 
-    def test_a_manual_loan_payment_gets_one(self, app, db, seed_user):
+    def test_a_manual_loan_payment_gets_one(self, app, seed_user):
         """The operator owns the base cash in manual mode, so it IS stated.
 
         Both of production's loan payments are manual (``loan_payment_settings``
@@ -439,9 +427,7 @@ class TestEligibility:
 class TestScalarTail:
     """``default_amount`` is authoritative today, so every series ends at it."""
 
-    def test_a_template_with_no_evidence_is_seeded_at_creation(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_template_with_no_evidence_is_seeded_at_creation(self, app, seed_user, seed_periods):
         """Production's ``Rogue Equipment``: one row, hand-edited, so no evidence.
 
         Its price is still known -- it is the stored ``default_amount`` -- and
@@ -460,9 +446,7 @@ class TestScalarTail:
                 (date(2026, 7, 23), Decimal("2000.00")),
             ]
 
-    def test_a_scalar_the_rows_never_recorded_is_appended(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_scalar_the_rows_never_recorded_is_appended(self, app, seed_user, seed_periods):
         """An amount edited but never regenerated into a row still ends the series.
 
         Otherwise the series' newest version would contradict the column that is
@@ -483,7 +467,7 @@ class TestScalarTail:
             ]
 
     def test_the_scalar_lands_after_the_LAST_row_of_the_final_run(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The ordering guard reads the run's END, not its start.
 
@@ -509,7 +493,7 @@ class TestScalarTail:
             db.session.rollback()
 
     def test_an_unorderable_scalar_aborts_rather_than_inventing_a_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """When the evidence and the scalar cannot be ordered, a human decides.
 
@@ -532,9 +516,7 @@ class TestScalarTail:
 class TestContradictoryEvidence:
     """One date cannot hold two prices, so the backfill refuses to guess."""
 
-    def test_two_amounts_on_one_date_abort_rather_than_collide(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_amounts_on_one_date_abort_rather_than_collide(self, app, seed_user, seed_periods):
         """Each row opens a run, both runs date at that day, and a day has one price.
 
         Reachable without ever touching an amount: a hand-edited ``due_date``
@@ -554,9 +536,7 @@ class TestContradictoryEvidence:
                 _run_backfill()
             db.session.rollback()
 
-    def test_two_rows_on_one_date_at_ONE_amount_are_fine(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_rows_on_one_date_at_ONE_amount_are_fine(self, app, seed_user, seed_periods):
         """The guard is about contradiction, not about a repeated date.
 
         A paycheck cadence of 30 days or more legitimately lands one definition
@@ -580,9 +560,7 @@ class TestContradictoryEvidence:
 class TestTheTransferArm:
     """The transfer arm runs the same derivation over different column names."""
 
-    def test_a_transfer_price_change_is_mined(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_price_change_is_mined(self, app, seed_user, seed_periods):
         """Production's money-market contribution: $500.00, then $250.00.
 
         The only transfer template whose rows record two prices, and the only
@@ -613,9 +591,7 @@ class TestTheTransferArm:
                 (date(2026, 5, 21), Decimal("250.00")),
             ]
 
-    def test_an_overridden_transfer_is_not_evidence(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_overridden_transfer_is_not_evidence(self, app, seed_user, seed_periods):
         """The evidence rule is the arm's own, not inherited by assumption.
 
         A grid full-edit of a transfer shadow's amount reaches the parent
@@ -650,9 +626,7 @@ class TestTheTransferArm:
 class TestIdempotency:
     """A re-run after a partial failure inserts nothing new."""
 
-    def test_running_twice_changes_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_running_twice_changes_nothing(self, app, seed_user, seed_periods):
         """The runs and seed arms are ``NOT EXISTS``-guarded; the tail self-limits.
 
         Stated precisely because an adversarial review read the earlier wording

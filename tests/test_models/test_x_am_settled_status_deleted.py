@@ -35,7 +35,6 @@ asserted in prose in the revision, not by this file; what
 MATTERS -- the DELETE alone is refused, and the DELETE after the re-point is
 not.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture pattern;
 # test bodies bind ``app`` / ``db`` / ``seed_user`` by name.
 from __future__ import annotations
@@ -47,6 +46,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -63,7 +63,7 @@ _MIGRATION = load_migration_module(
 _ARCHIVE = "Settled"
 
 
-def _restore_the_archive(db):
+def _restore_the_archive():
     """Run the migration's own downgrade SQL and return the restored row.
 
     The only way to get an archived row for the upgrade cases to re-point: the
@@ -74,7 +74,7 @@ def _restore_the_archive(db):
     return db.session.query(Status).filter_by(name=_ARCHIVE).one()
 
 
-def _a_row(db, seed_user, period, status_id, *, income=False, name="row"):
+def _a_row(seed_user, period, status_id, *, income=False, name="row"):
     """Insert one transaction of the given TYPE in the given status.
 
     The status is laid by hand, with no payment under it: it is all the migration
@@ -100,14 +100,14 @@ def _a_row(db, seed_user, period, status_id, *, income=False, name="row"):
 class TestTheArchiveIsGoneFromTheLiveSchema:
     """The state the step is FOR, asserted where it is stored."""
 
-    def test_no_row_named_settled_survives(self, app, db):
+    def test_no_row_named_settled_survives(self, app):
         """``ref.statuses`` holds no archive row after the migration."""
         with app.app_context():
             assert db.session.query(Status).filter_by(
                 name=_ARCHIVE,
             ).one_or_none() is None
 
-    def test_no_status_row_is_unnameable_by_the_enum(self, app, db):
+    def test_no_status_row_is_unnameable_by_the_enum(self, app):
         """Every seeded status has an enum member, and every member a row.
 
         The BOTH-ways assertion, because each direction fails differently and
@@ -140,14 +140,12 @@ class TestTheUpgradeRePointsBeforeItDeletes:
     deploy, and this is the code that would have to handle it.
     """
 
-    def test_an_archived_EXPENSE_becomes_paid(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_archived_EXPENSE_becomes_paid(self, app, seed_user, seed_periods_today):
         """Type-aware, arm one."""
         with app.app_context():
-            archive = _restore_the_archive(db)
+            archive = _restore_the_archive()
             txn = _a_row(
-                db, seed_user, seed_periods_today[3], archive.id,
+                seed_user, seed_periods_today[3], archive.id,
                 name="archived expense",
             )
             db.session.execute(
@@ -158,9 +156,7 @@ class TestTheUpgradeRePointsBeforeItDeletes:
                 ref_cache.status_id(StatusEnum.DONE)
             )
 
-    def test_an_archived_INCOME_becomes_received(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_archived_INCOME_becomes_received(self, app, seed_user, seed_periods_today):
         """Type-aware, arm two -- and the arm a blanket UPDATE would fail.
 
         Written as its own case rather than a second assertion beside the
@@ -168,9 +164,9 @@ class TestTheUpgradeRePointsBeforeItDeletes:
         a name that says what it got wrong.
         """
         with app.app_context():
-            archive = _restore_the_archive(db)
+            archive = _restore_the_archive()
             txn = _a_row(
-                db, seed_user, seed_periods_today[3], archive.id,
+                seed_user, seed_periods_today[3], archive.id,
                 income=True, name="archived income",
             )
             db.session.execute(
@@ -181,19 +177,17 @@ class TestTheUpgradeRePointsBeforeItDeletes:
                 ref_cache.status_id(StatusEnum.RECEIVED)
             )
 
-    def test_a_row_that_was_NOT_archived_is_untouched(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_row_that_was_NOT_archived_is_untouched(self, app, seed_user, seed_periods_today):
         """The other half of the narrowing: the UPDATE has a WHERE clause.
 
         Without this the two cases above would pass on a statement that
         re-pointed the whole table, which is the direction that loses data.
         """
         with app.app_context():
-            _restore_the_archive(db)
+            _restore_the_archive()
             cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
             txn = _a_row(
-                db, seed_user, seed_periods_today[3], cancelled_id,
+                seed_user, seed_periods_today[3], cancelled_id,
                 name="cancelled expense",
             )
             db.session.execute(
@@ -202,9 +196,7 @@ class TestTheUpgradeRePointsBeforeItDeletes:
             db.session.expire_all()
             assert db.session.get(Transaction, txn.id).status_id == cancelled_id
 
-    def test_an_archived_TRANSFER_becomes_paid(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_archived_TRANSFER_becomes_paid(self, app, seed_user, seed_periods_today):
         """A transfer has ONE settled target whatever direction it runs.
 
         The income/expense split is meaningless for a pair whose whole point is
@@ -213,7 +205,7 @@ class TestTheUpgradeRePointsBeforeItDeletes:
         test, and this pins that it does not grow one.
         """
         with app.app_context():
-            archive = _restore_the_archive(db)
+            archive = _restore_the_archive()
             # ``ck_transfers_different_accounts`` -- a transfer needs two.
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("500.00"),
@@ -252,13 +244,13 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
     """
 
     def test_the_delete_alone_is_refused_while_a_row_references_it(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Run step 3 WITHOUT the re-point: the schema refuses it."""
         with app.app_context():
-            archive = _restore_the_archive(db)
+            archive = _restore_the_archive()
             _a_row(
-                db, seed_user, seed_periods_today[3], archive.id,
+                seed_user, seed_periods_today[3], archive.id,
                 name="archived expense",
             )
 
@@ -268,9 +260,7 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
                 )
                 db.session.flush()
 
-    def test_a_TRANSFER_alone_also_refuses_the_delete(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_TRANSFER_alone_also_refuses_the_delete(self, app, seed_user, seed_periods_today):
         """The SECOND foreign key, graded separately from the first.
 
         This class's argument names ``transactions_status_id_fkey`` AND
@@ -280,7 +270,7 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
         that dropped it would be invisible to the transaction case.
         """
         with app.app_context():
-            archive = _restore_the_archive(db)
+            archive = _restore_the_archive()
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("500.00"),
             )
@@ -309,7 +299,7 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
                 db.session.flush()
 
     def test_the_delete_succeeds_once_the_re_point_has_run(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The same fixture, with the re-point restored: the DELETE lands.
 
@@ -317,9 +307,9 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
         than an assertion that the DELETE never works.
         """
         with app.app_context():
-            archive = _restore_the_archive(db)
+            archive = _restore_the_archive()
             _a_row(
-                db, seed_user, seed_periods_today[3], archive.id,
+                seed_user, seed_periods_today[3], archive.id,
                 name="archived expense",
             )
             db.session.execute(
@@ -338,7 +328,7 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
 class TestTheDowngradeRestoresTheStatus:
     """What the downgrade owes, and what it deliberately does not."""
 
-    def test_it_restores_the_row_with_its_flags(self, app, db):
+    def test_it_restores_the_row_with_its_flags(self, app):
         """The old code resolves this status by NAME, and needs its booleans.
 
         ``is_settled`` is what puts it back in the band every balance reader
@@ -348,12 +338,12 @@ class TestTheDowngradeRestoresTheStatus:
         against a status that silently contributes nothing.
         """
         with app.app_context():
-            restored = _restore_the_archive(db)
+            restored = _restore_the_archive()
             assert restored.is_settled is True
             assert restored.is_immutable is True
             assert restored.excludes_from_balance is False
 
-    def test_it_is_idempotent(self, app, db):
+    def test_it_is_idempotent(self, app):
         """A repeated downgrade is inert, not a unique violation.
 
         ``ON CONFLICT (name) DO NOTHING`` against ``statuses_name_key``.  An
@@ -361,14 +351,14 @@ class TestTheDowngradeRestoresTheStatus:
         second pass must not be the one that fails.
         """
         with app.app_context():
-            first = _restore_the_archive(db)
-            second = _restore_the_archive(db)
+            first = _restore_the_archive()
+            second = _restore_the_archive()
             assert first.id == second.id
             assert db.session.query(Status).filter_by(
                 name=_ARCHIVE,
             ).count() == 1
 
-    def test_the_id_is_not_a_fact_anything_depends_on(self, app, db):
+    def test_the_id_is_not_a_fact_anything_depends_on(self, app):
         """The restored row takes a fresh sequence value, and that is fine.
 
         Nothing stores this id: ``ref_cache`` resolves statuses by NAME at
@@ -383,7 +373,7 @@ class TestTheDowngradeRestoresTheStatus:
         inline seed already disagree about this row's id.
         """
         with app.app_context():
-            restored = _restore_the_archive(db)
+            restored = _restore_the_archive()
             live_ids = {
                 ref_cache.status_id(member) for member in StatusEnum
             }

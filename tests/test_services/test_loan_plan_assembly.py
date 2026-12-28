@@ -32,6 +32,7 @@ from app.services.balance_at._loan_stream import loan_timeline
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._memoize import _memoize_once
 from app.exceptions import ForeignAccountError
+from app.extensions import db
 from app.models.account import Account
 from tests._test_helpers import (
     add_escrow_line,
@@ -69,7 +70,7 @@ _LEVEL = Decimal("2035.15")
 _AS_OF = date(2026, 4, 15)
 
 
-def _configured_loan(seed_user, db):
+def _configured_loan(seed_user):
     """Create the controlled short loan and return (account, ctx)."""
     account = create_loan_account(
         seed_user, db.session,
@@ -82,9 +83,7 @@ def _configured_loan(seed_user, db):
     return account, ctx
 
 
-def test_a_loan_with_no_recurring_payment_is_planned_as_its_contract_line(
-    seed_user, db,
-):
+def test_a_loan_with_no_recurring_payment_is_planned_as_its_contract_line(seed_user):
     """No projected records -> the plan is the contract line, its last installment closing.
 
     **ruling#3982**.  Nothing is paid, so the contract still bills every
@@ -97,7 +96,7 @@ def test_a_loan_with_no_recurring_payment_is_planned_as_its_contract_line(
     schedule's residual row, then sixty level payments past the term
     (finding N-16), which a loan with no recurring payment no longer has.
     """
-    account, ctx = _configured_loan(seed_user, db)
+    account, ctx = _configured_loan(seed_user)
 
     payments = loan_plan(account, ctx).payments
 
@@ -124,7 +123,7 @@ def test_a_loan_with_no_recurring_payment_is_planned_as_its_contract_line(
     ]
 
 
-def test_missed_installments_are_billed_the_day_after_the_read(seed_user, db):
+def test_missed_installments_are_billed_the_day_after_the_read(seed_user):
     """A missed installment pays the loan down from the day after the read.
 
     **ruling#3983** and **ruling#4029**, through **ruling#3982**: a
@@ -137,7 +136,7 @@ def test_missed_installments_are_billed_the_day_after_the_read(seed_user, db):
     record pays nothing: the balance held through 04-30 and the 05-01 payment
     faced four months of standing interest ($10,204.85 after it).
     """
-    account, ctx = _configured_loan(seed_user, db)
+    account, ctx = _configured_loan(seed_user)
     plan = loan_plan(account, ctx)
 
     folded = fold_forward(
@@ -157,7 +156,7 @@ def test_missed_installments_are_billed_the_day_after_the_read(seed_user, db):
 
 
 def test_a_loan_paid_500_short_is_planned_to_close_on_its_balloon(
-    seed_user, db, monkeypatch, seed_periods,
+    seed_user, monkeypatch, seed_periods,
 ):
     """ruling#3982's example: $12,000 at 6% over 12 months, $500 short in February.
 
@@ -206,7 +205,7 @@ def test_a_loan_paid_500_short_is_planned_to_close_on_its_balloon(
     assert balance_at.loan_payoff_date(account, ctx) == date(2027, 1, 1)
 
 
-def _loan_on_its_last_four_bills(seed_user, db):
+def _loan_on_its_last_four_bills(seed_user):
     """A loan with $4,070.57 stated owed and four installments left, nothing recurring.
 
     $12,000.00 at 6% over 12 months from Jul 1, 2025, its level payment
@@ -247,7 +246,7 @@ def _loan_on_its_last_four_bills(seed_user, db):
     pytest.param("1100.00", None, id="more_than_it"),
 ])
 def test_a_payment_planned_on_the_last_installment_leaves_the_closing_payment_the_rest(
-    seed_user, db, seed_periods, planned, closing, read_day,
+    seed_user, seed_periods, planned, closing, read_day,
 ):
     """The closing payment pays what a one-off planned on the same installment leaves.
 
@@ -259,9 +258,9 @@ def test_a_payment_planned_on_the_last_installment_leaves_the_closing_payment_th
     bill, so $500.00 planned there left $523.10 owing and the loan with no
     payoff.
     """
-    account = _loan_on_its_last_four_bills(seed_user, db)
+    account = _loan_on_its_last_four_bills(seed_user)
     _project_loan_payment(
-        seed_user, db, account, seed_periods[9],
+        seed_user, account, seed_periods[9],
         amount=Decimal(planned), due_date=date(2026, 7, 1),
     )
     ctx = BalanceContext.build(seed_user["user"].id, read_day)
@@ -282,7 +281,7 @@ def test_a_payment_planned_on_the_last_installment_leaves_the_closing_payment_th
 
 
 def test_a_payment_planned_after_the_last_installment_meets_a_loan_already_closed(
-    seed_user, db, seed_periods,
+    seed_user, seed_periods,
 ):
     """The contract's date is when the loan closes, whatever is planned after it.
 
@@ -292,9 +291,9 @@ def test_a_payment_planned_after_the_last_installment_meets_a_loan_already_close
     closing payment's place, being due inside that installment's interval,
     and $1,018.01 grew for two weeks with nothing to close it.
     """
-    account = _loan_on_its_last_four_bills(seed_user, db)
+    account = _loan_on_its_last_four_bills(seed_user)
     _project_loan_payment(
-        seed_user, db, account, seed_periods[9],
+        seed_user, account, seed_periods[9],
         amount=Decimal("500.00"), due_date=date(2026, 7, 15),
     )
     ctx = BalanceContext.build(seed_user["user"].id, date(2026, 3, 20))
@@ -309,7 +308,7 @@ def test_a_payment_planned_after_the_last_installment_meets_a_loan_already_close
     )
 
 
-def _project_loan_payment(seed_user, db, loan, period, amount, due_date):
+def _project_loan_payment(seed_user, loan, period, amount, due_date):
     """Create a PROJECTED loan-payment transfer with its due date, through the door.
 
     The due date is stated on the ``TransferSpec`` so the transfer carries it.
@@ -339,9 +338,7 @@ def _project_loan_payment(seed_user, db, loan, period, amount, due_date):
     return transfer
 
 
-def test_a_projected_loan_payment_is_priced_by_the_plan_tier(
-    seed_user, db, seed_periods,
-):
+def test_a_projected_loan_payment_is_priced_by_the_plan_tier(seed_user, seed_periods):
     """A projected loan payment is priced by the plan tier, off its parent transfer.
 
     **The PLAN tier's half of plan step balance:X-au-g-2c-1**, and the reason
@@ -380,7 +377,7 @@ def test_a_projected_loan_payment_is_priced_by_the_plan_tier(
         ),
     )
     _project_loan_payment(
-        seed_user, db, account, seed_periods[9],
+        seed_user, account, seed_periods[9],
         amount=Decimal("2100.00"), due_date=date(2026, 6, 1),
     )
 
@@ -393,9 +390,7 @@ def test_a_projected_loan_payment_is_priced_by_the_plan_tier(
     assert june.cash == Decimal("2100.00")
 
 
-def test_a_projected_record_makes_its_slot_planned_not_estimated(
-    seed_user, db, seed_periods,
-):
+def test_a_projected_record_makes_its_slot_planned_not_estimated(seed_user, seed_periods):
     """A projected payment becomes PLANNED; its contractual slot is not also ESTIMATED."""
     account = create_loan_account(
         seed_user, db.session,
@@ -407,7 +402,7 @@ def test_a_projected_record_makes_its_slot_planned_not_estimated(
     # A projected payment for the 2026-06-01 installment (placed in a period, its
     # due date pinned to the installment it satisfies).
     _project_loan_payment(
-        seed_user, db, account, seed_periods[9],
+        seed_user, account, seed_periods[9],
         amount=Decimal("2100.00"), due_date=date(2026, 6, 1),
     )
     ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
@@ -426,9 +421,7 @@ def test_a_projected_record_makes_its_slot_planned_not_estimated(
     assert by_due[date(2026, 7, 1)].is_estimated is True
 
 
-def test_a_planned_record_keys_its_rate_and_escrow_on_the_due_date(
-    seed_user, db, seed_periods,
-):
+def test_a_planned_record_keys_its_rate_and_escrow_on_the_due_date(seed_user, seed_periods):
     """A PLANNED record's rate and escrow key on its INSTALLMENT, not its pay period.
 
     The forward half of finding **N-34** (ruling D5's contract time), and the
@@ -470,7 +463,7 @@ def test_a_planned_record_keys_its_rate_and_escrow_on_the_due_date(
         interest_rate=Decimal("0.12"),
     ))
     transfer = _project_loan_payment(
-        seed_user, db, account, seed_periods[9],
+        seed_user, account, seed_periods[9],
         amount=Decimal("2100.00"), due_date=date(2026, 6, 1),
     )
     # The versions really are inside the window: after the pay-period start,
@@ -502,9 +495,7 @@ def test_a_planned_record_keys_its_rate_and_escrow_on_the_due_date(
     assert june_charge.escrow == Decimal("500.00")
 
 
-def test_two_payments_in_one_month_produce_ONE_charge_at_the_INSTALLMENT(
-    seed_user, db, seed_periods,
-):
+def test_two_payments_in_one_month_produce_ONE_charge_at_the_INSTALLMENT(seed_user, seed_periods):
     """The firing control for the charge calendar a real plan is charged on.
 
     That calendar is :func:`app.services.loan_ledger.with_contract_charges`
@@ -556,11 +547,11 @@ def test_two_payments_in_one_month_produce_ONE_charge_at_the_INSTALLMENT(
         interest_rate=Decimal("0.12"),
     ))
     _project_loan_payment(
-        seed_user, db, account, seed_periods[9],
+        seed_user, account, seed_periods[9],
         amount=Decimal("2100.00"), due_date=date(2026, 6, 1),
     )
     _project_loan_payment(
-        seed_user, db, account, seed_periods[9],
+        seed_user, account, seed_periods[9],
         amount=Decimal("500.00"), due_date=date(2026, 6, 20),
     )
 
@@ -605,9 +596,7 @@ def test_two_payments_in_one_month_produce_ONE_charge_at_the_INSTALLMENT(
     assert len(charged) == len(charges)
 
 
-def test_a_record_covers_the_installment_whose_interval_it_falls_in(
-    seed_user, db, seed_periods,
-):
+def test_a_record_covers_the_installment_whose_interval_it_falls_in(seed_user, seed_periods):
     """An off-day record covers the installment BEFORE it, not its calendar month's.
 
     Ruling **R-R89** (finding **D55**, plan step recurrence:R16-c-2): an
@@ -634,7 +623,7 @@ def test_a_record_covers_the_installment_whose_interval_it_falls_in(
         if p.start_date <= date(2026, 3, 10) <= last_covered_day(p)
     )
     _project_loan_payment(
-        seed_user, db, account, period,
+        seed_user, account, period,
         amount=Decimal("2100.00"), due_date=date(2026, 3, 10),
     )
     ctx = BalanceContext.build(seed_user["user"].id, date(2026, 2, 1))
@@ -673,7 +662,7 @@ def test_the_window_ends_on_the_due_day_after_a_short_month():
 
 
 def test_an_early_settled_payment_is_not_re_synthesized_as_estimated(
-    seed_user, db, monkeypatch, seed_periods,
+    seed_user, monkeypatch, seed_periods,
 ):
     """A payment settled by as_of but due after it is in the SEED, not the plan.
 
@@ -754,7 +743,7 @@ def test_an_early_settled_payment_is_not_re_synthesized_as_estimated(
 # owns the storage.
 
 
-def test_the_plan_is_built_once_per_read_pass(seed_user, db):
+def test_the_plan_is_built_once_per_read_pass(seed_user):
     """Two seam reads of one loan's forward plan build it ONCE.
 
     The cache exists because a single ``/savings`` or property render folds the
@@ -762,7 +751,7 @@ def test_the_plan_is_built_once_per_read_pass(seed_user, db):
     liability band, the equity chart).  Proven by identity: the second read
     returns the SAME list object, so no second build happened.
     """
-    account, ctx = _configured_loan(seed_user, db)
+    account, ctx = _configured_loan(seed_user)
     assert not ctx.plans, "the cache starts empty"
 
     first = memoized_plan(account, ctx)

@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum, StatusEnum
+from app.extensions import db
 from app.models.account import Account
 from app.routes import loan as loan_routes
 from app.services.balance_at import BalanceContext
@@ -48,7 +49,7 @@ class TestTargetDatePanelAgreesWithTheChip:
     """
 
     def test_a_target_the_loan_misses_is_not_called_already_paid_off(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """A target between the CONTRACTUAL and the FOLD payoff needs a top-up.
 
@@ -125,9 +126,7 @@ class TestPayoffChipDisplayStates:
     "projected payoff" -- a past date presented as a future event.
     """
 
-    def test_a_paying_loan_shows_its_payoff_month(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_paying_loan_shows_its_payoff_month(self, auth_client, seed_user, seed_periods):
         """The ordinary state: a month, from the fold to zero."""
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
@@ -146,9 +145,7 @@ class TestPayoffChipDisplayStates:
         assert payoff is not None
         assert payoff.strftime("%b %Y") in html
 
-    def test_a_retired_loan_is_badged_paid_off(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_retired_loan_is_badged_paid_off(self, auth_client, seed_user, seed_periods):
         """B-20: a loan trued up to zero is BADGED, never dated.
 
         The chip must not fall back to a date at all -- and specifically not to
@@ -170,9 +167,7 @@ class TestPayoffChipDisplayStates:
         # The pre-C8d fallback rendered the ORIGINATION month here.
         assert "Jan 2026" not in html
 
-    def test_a_loan_that_never_clears_says_so(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_loan_that_never_clears_says_so(self, auth_client, seed_user, seed_periods):
         """The third state: legible text, not a hidden chip.
 
         Trued up so high the level payment cannot cover the monthly interest
@@ -221,7 +216,7 @@ class TestOneWalkEdges:
     """
 
     def test_an_arm_paying_before_its_first_charge_renders_its_rate(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A payment no charge stands over reads the period the calendar puts it in.
 
@@ -267,7 +262,7 @@ class TestOneWalkEdges:
         assert rates and set(rates) == {"5.000"}, rates[:3]
 
     def test_a_retired_loan_lists_no_plan_and_draws_no_extension(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A loan trued up to zero has no planned row, no grid past its history, no lever.
 
@@ -314,7 +309,7 @@ class TestOneWalkEdges:
         assert "data-overlay=" not in html
 
     def test_the_allocation_bar_reads_an_installment_due_today(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """An installment due TODAY and unpaid is this month's payment, not next month's.
 
@@ -340,9 +335,7 @@ class TestOneWalkEdges:
         assert "$1,354.17" in html
         assert "$226.00" in html
 
-    def test_a_plan_that_never_clears_shows_no_saving(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_plan_that_never_clears_shows_no_saving(self, auth_client, seed_user, seed_periods):
         """"Never, at this extra" carries no months and no dollars saved.
 
         Trued up to $900,000 against a $1,580.17 payment (the level P&I of
@@ -387,9 +380,7 @@ class TestOneWalkEdges:
         assert "never pays off at the current plan" in html
         assert "saved" not in html.split("Current plan vs. original")[1]
 
-    def test_a_loan_behind_says_its_shortfall(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_loan_behind_says_its_shortfall(self, auth_client, seed_user, seed_periods):
         """Two installments behind, the bar floors principal and says the shortfall.
 
         Nothing paid on a $250k / 6.5% mortgage originated 2026-01-01, whose
@@ -440,9 +431,7 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
     the same values hold.
     """
 
-    def test_refinance_unchanged_vs_pre_commit(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_unchanged_vs_pre_commit(self, auth_client, seed_user, seed_periods):
         """C7-5: refinance partial renders byte-identical key values.
 
         Pre-commit snapshot (200K mortgage at 6.5% refinancing to 5.0%,
@@ -519,9 +508,7 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
             "_build_refinance_comparison must not call generate_schedule."
         )
 
-    def test_target_date_route_branch_unchanged(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_target_date_route_branch_unchanged(self, auth_client, seed_user, seed_periods):
         """C7-8: ``mode=target_date`` HTML renders byte-identical
         ``required_extra`` and ``total_monthly``.
 

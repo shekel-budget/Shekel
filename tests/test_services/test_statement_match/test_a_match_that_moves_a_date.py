@@ -19,6 +19,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import statement_match
 from app.services.pay_calendar import DerivedPeriod
 from app.services.statement_match import MatchSubmission, Tab
@@ -314,7 +315,7 @@ class TestThePageAndTheDoorAgree:
     """What the page says will happen, against what accepting then writes."""
 
     @staticmethod
-    def _staged(seed_user, db, transaction_on=None, days_late=3):
+    def _staged(seed_user, transaction_on=None, days_late=3):
         """Stage a `$25.00` purchase dated *days_late* after its line posted.
 
         Returns:
@@ -355,11 +356,9 @@ class TestThePageAndTheDoorAgree:
     @pytest.mark.parametrize(
         "transaction_on", [None, -2], ids=["posted-only", "swipe-stated"],
     )
-    def test_the_card_the_row_and_the_write_name_one_day(
-        self, app, db, seed_user, transaction_on,
-    ):
+    def test_the_card_the_row_and_the_write_name_one_day(self, app, seed_user, transaction_on):
         """Through the page's producer, then through the accept door."""
-        purchase, line = self._staged(seed_user, db, transaction_on)
+        purchase, line = self._staged(seed_user, transaction_on)
         typed = event(purchase.ref).happened_on
         page = _page(seed_user, Tab.TO_EXPLAIN)
         [card] = [
@@ -379,11 +378,9 @@ class TestThePageAndTheDoorAgree:
             f"to {written:%m/%d}"
         )
 
-    def test_a_line_the_bank_dates_impossibly_is_refused_whole(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_the_bank_dates_impossibly_is_refused_whole(self, app, seed_user):
         """Made a day after it posted: the pane promises no move, and none lands."""
-        purchase, line = self._staged(seed_user, db, transaction_on=1)
+        purchase, line = self._staged(seed_user, transaction_on=1)
         typed = event(purchase.ref).happened_on
         review = statement_match.review_set(a_scope(seed_user))
         [row] = review.held_rows.offered_to(
@@ -398,11 +395,9 @@ class TestThePageAndTheDoorAgree:
 
         assert event(purchase.ref).happened_on == typed
 
-    def test_the_inbox_offers_it_under_its_own_control(
-        self, app, db, seed_user,
-    ):
+    def test_the_inbox_offers_it_under_its_own_control(self, app, seed_user):
         """One line, one bulk control, and its caption names the date."""
-        self._staged(seed_user, db)
+        self._staged(seed_user)
 
         page = _page(seed_user, Tab.TO_EXPLAIN)
 
@@ -410,11 +405,9 @@ class TestThePageAndTheDoorAgree:
             ("redate", 1, "that change the date you recorded for a purchase"),
         ]
 
-    def test_undoing_the_match_leaves_the_date_where_it_moved_to(
-        self, app, db, seed_user,
-    ):
+    def test_undoing_the_match_leaves_the_date_where_it_moved_to(self, app, seed_user):
         """Why the page says it first: the undo does not put it back."""
-        purchase, line = self._staged(seed_user, db)
+        purchase, line = self._staged(seed_user)
         [proposal] = statement_match.review_set(a_scope(seed_user)).proposals
         accepted = self._accept(seed_user, proposal.rows, proposal.lines[0])
         db.session.commit()

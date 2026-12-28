@@ -69,7 +69,7 @@ def _resolved_periods():
 
 
 @pytest.fixture
-def with_the_pay_period_derived_columns(db):
+def with_the_pay_period_derived_columns():
     """Run the schema DOWN to where this revision's period SELECT can read.
 
     ``_RESOLVED_PERIOD_SQL`` places an assertion day inside
@@ -105,7 +105,7 @@ class TestTheDowngradeResolvesTheSameAssertionTheAppDoes:
     """The restored balance equals what ``resolve_anchor`` was showing."""
 
     def test_it_agrees_with_the_resolver_on_every_account(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Every account's derived balance equals its resolved assertion.
 
@@ -156,7 +156,7 @@ class TestTheDowngradeResolvesTheSameAssertionTheAppDoes:
             )
 
     def test_the_ordering_picks_the_last_assertion_of_the_latest_day(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Three assertions across two days: every tie-breaker is exercised.
 
@@ -230,7 +230,7 @@ class TestTheDowngradeResolvesTheOwnersOwnPeriod:
     """The period half, and the owner scoping that keeps it from crossing users."""
 
     def test_a_foreign_period_containing_the_day_is_not_selectable(
-        self, app, db, seed_user, seed_second_user, seed_periods_today,
+        self, app, seed_user, seed_second_user, seed_periods_today,
         with_the_pay_period_derived_columns,
     ):
         """A foreign period that CONTAINS the day loses to the owner's fallback.
@@ -325,7 +325,7 @@ class TestTheDowngradeResolvesTheOwnersOwnPeriod:
             )
 
     def test_every_account_lands_in_its_own_owners_period(
-        self, app, db, seed_user, seed_second_user, seed_periods_today,
+        self, app, seed_user, seed_second_user, seed_periods_today,
         with_the_pay_period_derived_columns,
     ):
         """No account, on either calendar, resolves a period it does not own.

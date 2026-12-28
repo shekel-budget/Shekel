@@ -75,9 +75,7 @@ class TestHorizonSerialization:
         from app.routes.savings import _serialize_horizon
         assert _serialize_horizon(None) is None
 
-    def test_every_published_key_is_read(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_every_published_key_is_read(self, app, seed_user, seed_periods):
         """Every key the producer publishes is one this serializer consumes.
 
         The route's half of the contract plan step X-q2 established, and it is

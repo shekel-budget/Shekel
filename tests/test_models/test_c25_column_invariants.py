@@ -17,8 +17,6 @@ the case where the model and migration disagree silently.
 Audit reference: F-068 + F-134 / commit C-25 of the 2026-04-15
 security remediation plan.
 """
-# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
-# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from datetime import date
@@ -115,9 +113,7 @@ def _column_metadata(session, schema, table, column):
     "schema, table, column, expected_default",
     F_068_LOCKED_COLUMNS,
 )
-def test_f068_columns_are_not_null_with_server_default(
-    db, schema, table, column, expected_default,  # pylint: disable=unused-argument
-):
+def test_f068_columns_are_not_null_with_server_default(schema, table, column, expected_default):
     """Every F-068 column is NOT NULL with the documented server_default.
 
     Reads ``pg_attribute.attnotnull`` and ``pg_attrdef.adbin`` directly
@@ -146,9 +142,7 @@ def test_f068_columns_are_not_null_with_server_default(
     "schema, table, column, expected_default",
     F_134_RESTORED_COLUMNS,
 )
-def test_f134_columns_have_restored_server_default(
-    db, schema, table, column, expected_default,  # pylint: disable=unused-argument
-):
+def test_f134_columns_have_restored_server_default(schema, table, column, expected_default):
     """Every F-134 column carries its documented server_default again.
 
     These columns were already NOT NULL before C-25 -- only the
@@ -177,7 +171,7 @@ def test_f134_columns_have_restored_server_default(
 # ---------------------------------------------------------------------------
 
 
-def test_server_default_fills_omitted_boolean_on_raw_insert(db, seed_user):
+def test_server_default_fills_omitted_boolean_on_raw_insert(seed_user):
     """A raw INSERT that omits a boolean column receives the server_default.
 
     This is the core invariant F-068 protects: a code path that
@@ -206,7 +200,7 @@ def test_server_default_fills_omitted_boolean_on_raw_insert(db, seed_user):
     )
 
 
-def test_explicit_null_boolean_rejected_after_lock(db, seed_user):
+def test_explicit_null_boolean_rejected_after_lock(seed_user):
     """Inserting NULL into a locked boolean column raises NotNullViolation.
 
     F-068 columns have no NULL meaning; a code path that tries to set
@@ -224,7 +218,7 @@ def test_explicit_null_boolean_rejected_after_lock(db, seed_user):
     db.session.rollback()
 
 
-def test_server_default_fills_omitted_sort_order_integer(db, seed_user):
+def test_server_default_fills_omitted_sort_order_integer(seed_user):
     """A raw INSERT that omits ``sort_order`` receives the integer default 0.
 
     Mirrors the boolean case for the integer columns swept by F-068.
@@ -245,7 +239,7 @@ def test_server_default_fills_omitted_sort_order_integer(db, seed_user):
     assert row.is_active is True
 
 
-def test_server_default_fills_omitted_recurrence_integers(db, seed_user):
+def test_server_default_fills_omitted_recurrence_integers(seed_user):
     """A raw INSERT omitting ``interval_n`` gets 1.
 
     It is a logic-bearing divisor -- the modulus in the PERIOD-unit occurrence
@@ -305,9 +299,7 @@ def test_server_default_fills_omitted_recurrence_integers(db, seed_user):
     assert row.interval_n == 1
 
 
-def test_transactions_is_override_and_is_deleted_default_to_false(
-    db, seed_user, seed_periods,
-):
+def test_transactions_is_override_and_is_deleted_default_to_false(seed_user, seed_periods):
     """Raw INSERT into transactions defaults is_override / is_deleted to False.
 
     Both columns were swept by F-068 and the migration's NOT NULL +
@@ -356,7 +348,7 @@ def test_transactions_is_override_and_is_deleted_default_to_false(
     assert row.is_deleted is False
 
 
-def test_pension_profiles_name_default_fires_on_raw_insert(db, seed_user):
+def test_pension_profiles_name_default_fires_on_raw_insert(seed_user):
     """F-134 server_default 'Pension' fills name when omitted from INSERT.
 
     PensionProfile's ``name`` was created with

@@ -7,6 +7,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
@@ -24,7 +25,7 @@ from ._helpers import _TRACKED_FROM, _create_auto_loan, _create_mortgage, _creat
 class TestLoanParamsUpdate:
     """Tests for updating loan parameters."""
 
-    def test_params_update(self, auth_client, seed_user, db, seed_periods):
+    def test_params_update(self, auth_client, seed_user, seed_periods):
         """POST valid data updates editable params; a stray ``current_principal`` is ignored.
 
         Re-pinned for E-18 / Commit 16 (decision D-C) and again for plan step
@@ -97,7 +98,7 @@ class TestLoanParamsUpdate:
             acct.id, scenario_id, date.today(),
         ) == Decimal("25000.00")
 
-    def test_params_update_validation(self, auth_client, seed_user, db, seed_periods):
+    def test_params_update_validation(self, auth_client, seed_user, seed_periods):
         """POST invalid data leaves DB unchanged."""
         acct = _create_auto_loan(seed_user, db.session)
         orig = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
@@ -113,7 +114,7 @@ class TestLoanParamsUpdate:
         after = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
         assert after.payment_day == orig_day
 
-    def test_term_update_saves(self, auth_client, seed_user, db, seed_periods):
+    def test_term_update_saves(self, auth_client, seed_user, seed_periods):
         """POST with valid term_months persists the new value."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.post(
@@ -130,7 +131,7 @@ class TestLoanParamsUpdate:
         params = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
         assert params.term_months == 48
 
-    def test_arm_fields_update(self, auth_client, seed_user, db, seed_periods):
+    def test_arm_fields_update(self, auth_client, seed_user, seed_periods):
         """ARM fields can be toggled on and adjusted."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -150,7 +151,7 @@ class TestLoanParamsUpdate:
         assert params.is_arm is True
         assert params.arm_first_adjustment_months == 60
 
-    def test_params_update_idor(self, auth_client, second_user, db, seed_periods):
+    def test_params_update_idor(self, auth_client, second_user, seed_periods):
         """POST to another user's loan params returns 404 (security) and is unchanged."""
         other = _create_other_loan(second_user, db.session)
         orig = db.session.query(LoanParams).filter_by(account_id=other.id).one()
@@ -170,7 +171,7 @@ class TestLoanParamsUpdate:
         after = db.session.query(LoanParams).filter_by(account_id=other.id).one()
         assert after.payment_day == orig_day
 
-    def test_params_update_nonexistent(self, auth_client, seed_user, db, seed_periods):
+    def test_params_update_nonexistent(self, auth_client, seed_user, seed_periods):
         """POST to nonexistent account returns 404 (security)."""
         resp = auth_client.post(
             "/accounts/999999/loan/params",
@@ -178,7 +179,7 @@ class TestLoanParamsUpdate:
         )
         assert resp.status_code == 404
 
-    def test_params_update_wrong_type(self, auth_client, seed_user, db, seed_periods):
+    def test_params_update_wrong_type(self, auth_client, seed_user, seed_periods):
         """POST loan params to checking account returns 404.
 
         The route's _load_loan_account helper returns None for both
@@ -191,7 +192,7 @@ class TestLoanParamsUpdate:
         )
         assert resp.status_code == 404
 
-    def test_amortization_uses_updated_term(self, auth_client, seed_user, db, seed_periods):
+    def test_amortization_uses_updated_term(self, auth_client, seed_user, seed_periods):
         """Changing term_months recalculates amortization on next dashboard load."""
         acct = _create_auto_loan(seed_user, db.session)
         resp1 = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -241,9 +242,7 @@ class TestRecordTrackingStartRoute:
             .all()
         )
 
-    def test_records_tracking_start_and_redirects(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_records_tracking_start_and_redirects(self, auth_client, seed_user, seed_periods):
         """A valid tracking-start POST appends one tracking_start event and redirects.
 
         The auto-loan fixture originated 2025-01-01 and stated $25,000 as of
@@ -273,9 +272,7 @@ class TestRecordTrackingStartRoute:
         assert new[0].anchor_balance == Decimal("20000.00")
         assert new[0].anchor_date == date(2025, 6, 1)
 
-    def test_rejects_date_before_origination(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_rejects_date_before_origination(self, auth_client, seed_user, seed_periods):
         """A tracking-start dated before origination is rejected; no event written."""
         acct = _create_auto_loan(seed_user, db.session)
         before = len(self._tracking_start_events(db.session, acct))
@@ -287,9 +284,7 @@ class TestRecordTrackingStartRoute:
         db.session.expire_all()
         assert len(self._tracking_start_events(db.session, acct)) == before
 
-    def test_refuses_a_date_after_a_recorded_payment(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refuses_a_date_after_a_recorded_payment(self, auth_client, seed_user, seed_periods):
         """A tracking-start dated after a recorded payment is refused; nothing is written.
 
         **Ruling R-R114 ("Decide at the door") flips this test**, which pinned
@@ -341,9 +336,7 @@ class TestRecordTrackingStartRoute:
             acct.id, seed_user["scenario"].id, date.today(),
         ) == balance_before
 
-    def test_refuses_the_day_a_payment_is_recorded(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refuses_the_day_a_payment_is_recorded(self, auth_client, seed_user, seed_periods):
         """Ruling R-R114's "on or before": a tracking start ON the payment's day is refused."""
         acct = _create_auto_loan(seed_user, db.session)
         create_settled_transfer(
@@ -367,7 +360,7 @@ class TestRecordTrackingStartRoute:
         assert len(self._tracking_start_events(db.session, acct)) == before
 
     def test_accepts_a_date_before_the_first_recorded_payment(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The day before the Jan 2 payment is a start: the event is appended."""
         acct = _create_auto_loan(seed_user, db.session)
@@ -392,9 +385,7 @@ class TestRecordTrackingStartRoute:
             (e.anchor_date, e.anchor_balance) for e in events
         }
 
-    def test_a_zero_close_counts_from_no_day(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_zero_close_counts_from_no_day(self, auth_client, seed_user, seed_periods):
         """A $0.00 close moved no money, so no tracking start after it is refused.
 
         **The developer's explicit change of behaviour, not a rule-5
@@ -431,7 +422,7 @@ class TestRecordTrackingStartRoute:
         }
 
     def test_offers_the_origination_day_when_the_payment_is_the_day_after(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A payment the day after the origination leaves the origination day to offer.
 
@@ -509,9 +500,7 @@ class TestRecordTrackingStartRoute:
             for e in self._tracking_start_events(db.session, acct)
         ] == [(accepted_on, Decimal("29000.00"))]
 
-    def test_a_projected_payment_does_not_refuse(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_projected_payment_does_not_refuse(self, auth_client, seed_user, seed_periods):
         """A payment due Feb 15 that has not settled is not recorded: Mar 1 is a start."""
         # pylint: disable=import-outside-toplevel
         from tests._test_helpers import create_transfer

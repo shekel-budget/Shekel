@@ -8,6 +8,7 @@ import html
 import re
 from io import BytesIO
 
+from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.ref import AccountType
@@ -112,11 +113,10 @@ def _delete_form_for(body, import_id):
     return body[start:body.index("</form>", start)]
 
 
-def _a_loan_account(db, seed_user):
+def _a_loan_account(seed_user):
     """Return a loan account, which the statement pages do not serve.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -205,7 +205,7 @@ def _remove(client, account_id, line_id, day):
     )
 
 
-def _line_on(db, day, amount=None):
+def _line_on(day, amount=None):
     """Return the one recorded line posted on *day*, of *amount* if given."""
     query = db.session.query(BankStatementLine).filter(
         BankStatementLine.posted_on == day,

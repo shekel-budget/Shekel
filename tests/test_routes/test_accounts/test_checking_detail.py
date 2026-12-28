@@ -369,9 +369,7 @@ class TestCheckingDetailCanonicalProducer:
     verification gates listed in the Commit 7 spec.
     """
 
-    def test_accounts_checking_equals_grid(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    def test_accounts_checking_equals_grid(self, app, auth_client, seed_user, seed_periods_today):
         """C7-1: /accounts checking detail current balance == grid balance.
 
         Reproduction of symptom #5 / F-009 worked example
@@ -514,7 +512,7 @@ class TestCheckingDetailCanonicalProducer:
             )
 
     def test_accounts_multi_account_each_correct(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """C7-3: two checking accounts with entries each project correctly.
 
@@ -599,9 +597,7 @@ class TestCheckingDetailCanonicalProducer:
             assert b"$800.00" in resp_b.data
             assert b"$700.00" not in resp_b.data
 
-    def test_accounts_checking_zero_anchor_renders_projection(
-        self, app, auth_client, db, seed_user,
-    ):
+    def test_accounts_checking_zero_anchor_renders_projection(self, app, auth_client, seed_user):
         """Zero-anchor account shows a populated zero-anchored projection.
 
         Commit 7 verification gate: an account with anchor balance

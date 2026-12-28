@@ -62,7 +62,7 @@ def _a_refusal_between_two_prices(seed_user, seed_periods):
     return rows
 
 
-@pytest.mark.usefixtures("app", "db")
+@pytest.mark.usefixtures("app")
 class TestARefusedItemAnswersAlone:
     """The per-item form answers ``None`` for the refused row and prices its neighbours."""
 
@@ -91,7 +91,7 @@ class TestARefusedItemAnswersAlone:
             own([first, refused, third], basis)
 
 
-@pytest.mark.usefixtures("app", "db")
+@pytest.mark.usefixtures("app")
 class TestTheOwnFormStopsAtItsFirstRefusal:
     """An item after the first refusal is never priced by a door's own form."""
 

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.extensions import db
 from app.models.ref import Status
 from app.models.settled_figure import SettledFigure
 from app.services import transfer_service
@@ -43,7 +44,7 @@ from tests._test_helpers import (
 )
 
 
-def _make_template_with_status_txn(app, db_, seed_user, period, status_name):
+def _make_template_with_status_txn(app, seed_user, period, status_name):
     """Create an expense template plus its engine-generated row at a status.
 
     Returns the (template, transaction) pair.  All boilerplate lives
@@ -55,9 +56,9 @@ def _make_template_with_status_txn(app, db_, seed_user, period, status_name):
     laid on it.  Resolves Status by name (test scaffolding only -- production
     code uses cached IDs per CLAUDE.md rule 4 / E-15).
     """
-    status = db_.session.query(Status).filter_by(name=status_name).one()
+    status = db.session.query(Status).filter_by(name=status_name).one()
     template = make_expense_template(
-        db_.session, seed_user, amount="500.00",
+        db.session, seed_user, amount="500.00",
         name=f"Template-{status_name}",
     )
     txn = generate_row_of(template, period)
@@ -65,11 +66,11 @@ def _make_template_with_status_txn(app, db_, seed_user, period, status_name):
         paid(txn)
     else:
         txn.status_id = status.id
-    db_.session.commit()
+    db.session.commit()
     return template, txn
 
 
-def _make_received_income_template(app, db_, seed_user, period):
+def _make_received_income_template(app, seed_user, period):
     """Create an income template plus its engine-generated row, Received.
 
     Income templates are the specific case CRIT-05 documents: mark-done
@@ -79,15 +80,15 @@ def _make_received_income_template(app, db_, seed_user, period):
     :func:`make_income_template` and the engine.
     """
     template = make_income_template(
-        db_.session, seed_user, amount="2000.00", name="IncomeTemplate-Received",
+        db.session, seed_user, amount="2000.00", name="IncomeTemplate-Received",
     )
     txn = generate_row_of(template, period)
     paid(txn)
-    db_.session.commit()
+    db.session.commit()
     return template, txn
 
 
-def _make_transfer_template_with_status(app, db_, seed_user, period, status_name):
+def _make_transfer_template_with_status(app, seed_user, period, status_name):
     """Create a transfer template plus its engine-generated transfer at a status.
 
     The transfer is the definition's own, written by the transfer engine
@@ -99,19 +100,19 @@ def _make_transfer_template_with_status(app, db_, seed_user, period, status_name
     Resolves Status by name (test scaffolding only -- production code uses
     cached IDs per CLAUDE.md rule 4 / E-15).
     """
-    status = db_.session.query(Status).filter_by(name=status_name).one()
+    status = db.session.query(Status).filter_by(name=status_name).one()
     savings_account = create_savings_account(
-        seed_user, db_.session, f"Savings-{status_name}", Decimal("0.00"),
+        seed_user, db.session, f"Savings-{status_name}", Decimal("0.00"),
     )
     xfer_template = make_transfer_template(
-        db_.session, seed_user, savings_account, amount="100.00",
+        db.session, seed_user, savings_account, amount="100.00",
     )
     xfer = generate_transfer_of(xfer_template, period)
     if xfer.status_id != status.id:
         transfer_service.update_transfer(
             xfer.id, seed_user["user"].id, status_id=status.id,
         )
-    db_.session.commit()
+    db.session.commit()
     return xfer_template, xfer
 
 
@@ -125,7 +126,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
     future: any new settled row) is covered without enumeration.
     """
 
-    def test_received_income_returns_true(self, app, db, seed_user, seed_periods_today):
+    def test_received_income_returns_true(self, app, seed_user, seed_periods_today):
         """C21-1 (predicate half): RECEIVED on an income template -> True.
 
         This is the bug CRIT-05 documents end-to-end: a recurring
@@ -138,11 +139,11 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_received_income_template(
-                app, db, seed_user, seed_periods_today[0],
+                app, seed_user, seed_periods_today[0],
             )
             assert template_has_paid_history(template.id) is True
 
-    def test_paid_expense_returns_true(self, app, db, seed_user, seed_periods_today):
+    def test_paid_expense_returns_true(self, app, seed_user, seed_periods_today):
         """C21-3 (predicate half): PAID on an expense template -> True.
 
         Regression keep for the pre-fix behavior that was already
@@ -152,11 +153,11 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Paid",
+                app, seed_user, seed_periods_today[0], "Paid",
             )
             assert template_has_paid_history(template.id) is True
 
-    def test_received_returns_true(self, app, db, seed_user, seed_periods_today):
+    def test_received_returns_true(self, app, seed_user, seed_periods_today):
         """C21-2 (predicate half): RECEIVED -> True.
 
         Regression keep, and the case CRIT-05 was actually about: the pre-fix
@@ -172,11 +173,11 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Received",
+                app, seed_user, seed_periods_today[0], "Received",
             )
             assert template_has_paid_history(template.id) is True
 
-    def test_projected_returns_false(self, app, db, seed_user, seed_periods_today):
+    def test_projected_returns_false(self, app, seed_user, seed_periods_today):
         """C21-4 (predicate half): PROJECTED only -> False.
 
         ``Projected`` carries ``is_settled=False``, so the predicate
@@ -185,11 +186,11 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Projected",
+                app, seed_user, seed_periods_today[0], "Projected",
             )
             assert template_has_paid_history(template.id) is False
 
-    def test_cancelled_returns_false(self, app, db, seed_user, seed_periods_today):
+    def test_cancelled_returns_false(self, app, seed_user, seed_periods_today):
         """``CANCELLED`` is not settled, so the predicate returns False.
 
         ``Cancelled`` has ``is_settled=False, is_immutable=True,
@@ -201,13 +202,11 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Cancelled",
+                app, seed_user, seed_periods_today[0], "Cancelled",
             )
             assert template_has_paid_history(template.id) is False
 
-    def test_soft_deleted_settled_BLOCKS_deletion(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_soft_deleted_settled_BLOCKS_deletion(self, app, seed_user, seed_periods_today):
         """A soft-deleted settled row is payment history (**R-JE**).
 
         **This assertion was ``is False`` until plan step balance:X-au-e**, on
@@ -234,7 +233,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, txn = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Projected",
+                app, seed_user, seed_periods_today[0], "Projected",
             )
             # Written here: the database lets no hidden row hold a payment, so no
             # door makes a hidden Paid one.
@@ -243,9 +242,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
             db.session.commit()
             assert template_has_paid_history(template.id) is True
 
-    def test_soft_deleted_PROJECTED_still_does_not_block(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_soft_deleted_PROJECTED_still_does_not_block(self, app, seed_user, seed_periods_today):
         """The negative control for the case above: it is SETTLED that counts.
 
         Without this, ``template_has_paid_history`` returning ``True`` for
@@ -256,7 +253,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, txn = _make_template_with_status_txn(
-                app, db, seed_user, seed_periods_today[0], "Projected",
+                app, seed_user, seed_periods_today[0], "Projected",
             )
             txn.is_deleted = True
             db.session.commit()
@@ -272,7 +269,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
     a future caller cannot regress one predicate without the other.
     """
 
-    def test_received_returns_true(self, app, db, seed_user, seed_periods_today):
+    def test_received_returns_true(self, app, seed_user, seed_periods_today):
         """C21-6 (predicate half): RECEIVED transfer shadow -> True.
 
         Even though transfers are structurally always expense/income
@@ -293,7 +290,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Projected",
+                app, seed_user, seed_periods_today[0], "Projected",
             )
             xfer.status_id = (
                 db.session.query(Status).filter_by(name="Received").one().id
@@ -307,15 +304,15 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
             db.session.commit()
             assert transfer_template_has_paid_history(xfer_template.id) is True
 
-    def test_paid_returns_true(self, app, db, seed_user, seed_periods_today):
+    def test_paid_returns_true(self, app, seed_user, seed_periods_today):
         """PAID transfer -> True (regression keep)."""
         with app.app_context():
             xfer_template, _ = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Paid",
+                app, seed_user, seed_periods_today[0], "Paid",
             )
             assert transfer_template_has_paid_history(xfer_template.id) is True
 
-    def test_cancelled_returns_false(self, app, db, seed_user, seed_periods_today):
+    def test_cancelled_returns_false(self, app, seed_user, seed_periods_today):
         """CANCELLED transfer -> False: it is immutable but NOT settled.
 
         The pair that keeps the predicate honest about WHICH column it reads.
@@ -331,21 +328,19 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, _ = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Cancelled",
+                app, seed_user, seed_periods_today[0], "Cancelled",
             )
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
-    def test_projected_returns_false(self, app, db, seed_user, seed_periods_today):
+    def test_projected_returns_false(self, app, seed_user, seed_periods_today):
         """PROJECTED transfer only -> False (intended permanent-delete path)."""
         with app.app_context():
             xfer_template, _ = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Projected",
+                app, seed_user, seed_periods_today[0], "Projected",
             )
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
-    def test_soft_deleted_settled_BLOCKS_deletion(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_soft_deleted_settled_BLOCKS_deletion(self, app, seed_user, seed_periods_today):
         """A soft-deleted settled transfer is payment history (**R-JE**).
 
         **This assertion was ``is False`` until plan step balance:X-au-f**, and
@@ -382,7 +377,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Paid",
+                app, seed_user, seed_periods_today[0], "Paid",
             )
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, figure=typed(Decimal("0")),
@@ -392,22 +387,18 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
             assert xfer.is_deleted is True and xfer.status.is_settled
             assert transfer_template_has_paid_history(xfer_template.id) is True
 
-    def test_a_hidden_plan_is_no_history(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_hidden_plan_is_no_history(self, app, seed_user, seed_periods_today):
         """An unpaid transfer its item's archive hid is no history: the item may go for good."""
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Projected",
+                app, seed_user, seed_periods_today[0], "Projected",
             )
             transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
             assert xfer.is_deleted is True and not xfer.status.is_settled
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
-    def test_soft_deleted_PROJECTED_still_does_not_block(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_soft_deleted_PROJECTED_still_does_not_block(self, app, seed_user, seed_periods_today):
         """The negative control for the case above: it is SETTLED that counts.
 
         Without this, a predicate that had dropped the STATUS test rather than
@@ -417,7 +408,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, db, seed_user, seed_periods_today[0], "Projected",
+                app, seed_user, seed_periods_today[0], "Projected",
             )
             xfer.is_deleted = True
             db.session.commit()

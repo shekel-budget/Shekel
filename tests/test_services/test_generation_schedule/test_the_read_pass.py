@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from app.exceptions import RecurrenceWindowError
+from app.extensions import db
 from app.routes._period_population import populate_new_periods
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
@@ -53,9 +54,7 @@ class TestTheGeneratePassTakesTheReadPass:
       tier prices every uncovered future installment from the DEFINITION.
     """
 
-    def test_the_schedule_derives_nothing_of_its_own(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_schedule_derives_nothing_of_its_own(self, app, seed_user, seed_periods):
         """The pass's memo is the derivation; the value adds none.
 
         The COLD case is the one that matters: it pins that constructing this
@@ -83,9 +82,7 @@ class TestTheGeneratePassTakesTheReadPass:
                 f"holds a request to one"
             )
 
-    def test_a_pass_resolved_before_the_write_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_pass_resolved_before_the_write_is_refused(self, app, seed_user, seed_periods):
         """A stale pass cannot generate into periods it cannot see.
 
         The failure mode this refusal exists for: a caller builds the read
@@ -117,9 +114,7 @@ class TestTheGeneratePassTakesTheReadPass:
                 "the stale one was refused for"
             )
 
-    def test_a_stale_pass_through_for_pass_is_NOT_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_stale_pass_through_for_pass_is_NOT_refused(self, app, seed_user, seed_periods):
         """The refusal above does NOT cover :meth:`for_pass`, and here is what does.
 
         **An adversarial review of plan step R7d-c-1 measured this after the
@@ -171,9 +166,7 @@ class TestTheGeneratePassTakesTheReadPass:
                 f"no longer measuring the silent gap it was written for"
             )
 
-    def test_one_read_pass_serves_the_whole_repopulation(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_read_pass_serves_the_whole_repopulation(self, app, seed_user, seed_periods):
         """Seven definitions across BOTH engines, one pass for the batch.
 
         ``populate_periods_from_active_templates`` runs both engines over every
@@ -256,9 +249,7 @@ class TestOneScheduleReadServesTheWholeRequest:
     would a service deriving exactly one, and only the first is the defect.
     """
 
-    def test_a_twelve_row_carry_forward_derives_no_calendar(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_twelve_row_carry_forward_derives_no_calendar(self, app, seed_user, seed_periods):
         """Twelve envelope rows, zero calendar derivations inside the service."""
         with app.app_context():
             # Pylint: ``import-outside-toplevel`` -- the carry-forward service

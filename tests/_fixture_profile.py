@@ -1,11 +1,11 @@
-"""The fixture profile harness: opt-in timings of the ``db`` fixture's steps.
+"""The fixture profile harness: opt-in timings of the ``own_database`` fixture's steps.
 
 ``tests/conftest.py`` imports this module first, before the worker database is
-bootstrapped, so ``_profile_session_init`` runs at import where it always ran.  The ``db``
-fixture (:mod:`tests._app_fixtures`) times its steps with :func:`_profile_step`, and the
-conftest's ``pytest_sessionfinish`` prints :func:`_profile_print_summary`.  It sits
-directly under ``tests/`` because its CSV directory is ``tests/.fixture-profile/``, which
-``.gitignore`` names.
+bootstrapped, so ``_profile_session_init`` runs at import where it always ran.  The
+``own_database`` fixture (:mod:`tests._app_fixtures`) times its steps with
+:func:`_profile_step`, and the conftest's ``pytest_sessionfinish`` prints
+:func:`_profile_print_summary`.  It sits directly under ``tests/`` because its CSV
+directory is ``tests/.fixture-profile/``, which ``.gitignore`` names.
 """
 
 import csv
@@ -19,7 +19,7 @@ from contextlib import contextmanager
 # ---------------------------------------------------------------------------
 # Fixture profile harness (Phase 0 of test-performance-implementation-plan)
 # ---------------------------------------------------------------------------
-# Permanent instrumentation around the per-test ``db`` fixture inner
+# Permanent instrumentation around the per-test ``own_database`` fixture inner
 # steps, gated behind ``SHEKEL_TEST_FIXTURE_PROFILE=1`` so the default
 # test path is unaffected.  When the flag is set, each test appends
 # one row to a per-worker CSV in ``tests/.fixture-profile/`` recording
@@ -30,7 +30,7 @@ from contextlib import contextmanager
 # section 3.1.
 #
 # What lives here and what does not: the ``with _profile_step(...)``
-# wrappers must be physically interleaved with the ``db`` fixture's
+# wrappers must be physically interleaved with the ``own_database`` fixture's
 # body, so they stay in it (``tests/_app_fixtures.py``), and the
 # summary must be printed from ``pytest_sessionfinish``, a
 # conftest-level hook, so that call stays in ``tests/conftest.py``.

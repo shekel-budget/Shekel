@@ -235,7 +235,7 @@ class TestTheDatabaseLocksTheRow:
         _db.session.commit()
         return row_id, source_id
 
-    def test_hide_first_the_insert_waits_and_is_refused(self, app, db, seed_user):
+    def test_hide_first_the_insert_waits_and_is_refused(self, app, seed_user):
         """Hide open, insert arrives: it waits for the hide, then the arm refuses it."""
         with app.app_context():
             row_id, source_id = self._two_rows(seed_user)
@@ -247,7 +247,7 @@ class TestTheDatabaseLocksTheRow:
             assert _ARRIVAL_REFUSED in str(insert.result)
             assert _state(row_id) == (True, 0)
 
-    def test_insert_first_the_hide_waits_and_is_refused(self, app, db, seed_user):
+    def test_insert_first_the_hide_waits_and_is_refused(self, app, seed_user):
         """Insert open, hide arrives: it waits for the insert, then the hiding arm refuses it."""
         with app.app_context():
             row_id, source_id = self._two_rows(seed_user)
@@ -347,11 +347,8 @@ class TestTheDatabaseLocksTheRowForItsPayment:
         ).one())
 
     @pytest.mark.parametrize("arrival", ["_inserted", "_flipped"])
-    def test_set_back_first_the_payment_waits_and_is_refused(
-        self, app, db, seed_user, arrival,
-    ):
+    def test_set_back_first_the_payment_waits_and_is_refused(self, app, seed_user, arrival):
         """The payment waits for the open set-back, then its check reads Projected."""
-        del db
         row_id, write = getattr(self, arrival)(seed_user)
         assert self._paid_and_payments(row_id) == (True, 0)
         first, second = _race_statements(
@@ -363,11 +360,8 @@ class TestTheDatabaseLocksTheRowForItsPayment:
         assert self._paid_and_payments(row_id) == (False, 0)
 
     @pytest.mark.parametrize("arrival", ["_inserted", "_flipped"])
-    def test_payment_first_the_set_back_waits_and_is_refused(
-        self, app, db, seed_user, arrival,
-    ):
+    def test_payment_first_the_set_back_waits_and_is_refused(self, app, seed_user, arrival):
         """The set-back waits for the checked payment to commit, then its own check sees it."""
-        del db
         row_id, write = getattr(self, arrival)(seed_user)
         assert self._paid_and_payments(row_id) == (True, 0)
         first, second = _race_statements(
@@ -482,7 +476,7 @@ class TestTheDatabaseLocksTheTransfer:
             {"t": transfer_id},
         ).one())
 
-    def test_hide_first_the_insert_waits_and_is_refused(self, app, db, seed_user):
+    def test_hide_first_the_insert_waits_and_is_refused(self, app, seed_user):
         """Hide open, records arrive: the first waits for the hide, then the arm refuses it.
 
         The record click races with its first half alone (:meth:`_raw_insert`):
@@ -505,7 +499,7 @@ class TestTheDatabaseLocksTheTransfer:
             )
             assert self._state(transfer_id) == (True, 0)
 
-    def test_insert_first_the_hide_waits_and_is_refused(self, app, db, seed_user):
+    def test_insert_first_the_hide_waits_and_is_refused(self, app, seed_user):
         """Records open, hide arrives: it waits for the records, then the hiding arm refuses it.
 
         The record click inserts both sides' records, and stores the
@@ -603,7 +597,7 @@ class TestTheOwnersLockComesFirst:
             "budget." in sql for sql, _params in statements[first_lock:]
         ), "the door read no budget row -- nothing was measured"
 
-    def test_the_purchase_door(self, app, db, seed_user):
+    def test_the_purchase_door(self, app, seed_user):
         """A $12.34 purchase on Groceries locks the owner before it reads the row."""
         with app.app_context():
             _template, row_id = _groceries(seed_user)
@@ -612,7 +606,7 @@ class TestTheOwnersLockComesFirst:
                 seed_user["user"].id, _purchase(client, row_id), 200,
             )
 
-    def test_mark_paid(self, app, db, seed_user):
+    def test_mark_paid(self, app, seed_user):
         """Mark Paid on the $120.00 Hotel locks the owner before it reads the row."""
         with app.app_context():
             _template, row_id = _hotel(seed_user)
@@ -621,7 +615,7 @@ class TestTheOwnersLockComesFirst:
                 seed_user["user"].id, _mark_paid(client, row_id), 200,
             )
 
-    def test_the_popover_actual(self, app, db, seed_user):
+    def test_the_popover_actual(self, app, seed_user):
         """A $125.00 Actual saved on a Paid Hotel locks the owner before it reads the row.
 
         Through the popover's own Save, so the route's field writes -- a typed
@@ -636,7 +630,7 @@ class TestTheOwnersLockComesFirst:
                 _save_an_actual(client, row_id, "125.00"), 200,
             )
 
-    def test_delete(self, app, db, seed_user):
+    def test_delete(self, app, seed_user):
         """Delete of a posted Groceries locks the owner before it reads the row."""
         with app.app_context():
             row_id = _posted_groceries(seed_user)
@@ -645,7 +639,7 @@ class TestTheOwnersLockComesFirst:
                 seed_user["user"].id, _delete(client, row_id), 200,
             )
 
-    def test_archive(self, app, db, seed_user):
+    def test_archive(self, app, seed_user):
         """Archive locks the owner before it reads the item or its rows."""
         with app.app_context():
             template, _row_id = _groceries(seed_user)
@@ -654,7 +648,7 @@ class TestTheOwnersLockComesFirst:
                 seed_user["user"].id, _archive(client, template.id), 302,
             )
 
-    def test_mark_credit(self, app, db, seed_user, seed_periods):
+    def test_mark_credit(self, app, seed_user, seed_periods):
         """Mark Credit on an $80.00 Dinner locks the owner before it reads the row.
 
         The press puts the row on the owner's card since task#2929,

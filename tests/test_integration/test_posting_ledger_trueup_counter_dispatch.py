@@ -229,7 +229,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
         "type_name,expected_kind,expected_class", _TRUE_UP_COUNTER_BY_TYPE,
     )
     def test_a_true_up_books_its_counter_leg_by_account_kind(
-        self, app, db, seed_user, type_name, expected_kind, expected_class,
+        self, app, seed_user, type_name, expected_kind, expected_class,
     ):
         """Each account kind's true-up books its counter leg where R-FO says.
 
@@ -256,9 +256,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             }
 
     @pytest.mark.parametrize("type_name", ["Checking", "Savings"])
-    def test_a_balance_typed_for_checking_books_nothing(
-        self, app, db, seed_user, type_name,
-    ):
+    def test_a_balance_typed_for_checking_books_nothing(self, app, seed_user, type_name):
         """$1,150.00 typed over a $1,000.00 opening: the books stay at $1,000.00.
 
         A check against the records moves no money (ruling#5020), so the day it
@@ -280,7 +278,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
         "type_name,expected_kind,_expected_class", _TRUE_UP_COUNTER_BY_TYPE,
     )
     def test_the_opening_books_to_equity_whatever_the_account_is(
-        self, app, db, seed_user, type_name, expected_kind, _expected_class,
+        self, app, seed_user, type_name, expected_kind, _expected_class,
     ):
         """An OPENING always books to the equity row, never to the true-up's.
 
@@ -315,9 +313,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
                     seed_user["scenario"].id,
                 ) == Decimal("-150.00")
 
-    def test_an_opening_the_records_explain_still_leaves_a_gain_a_gain(
-        self, app, db, seed_user,
-    ):
+    def test_an_opening_the_records_explain_still_leaves_a_gain_a_gain(self, app, seed_user):
         """An opening that books NOTHING does not make the next correction capital.
 
         **This case exists because a first fix of a sibling defect failed it.**
@@ -383,9 +379,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
                 "booked as capital, which is the defect R-FO closes"
             )
 
-    def test_a_zero_opening_is_still_the_opening(
-        self, app, db, seed_user,
-    ):
+    def test_a_zero_opening_is_still_the_opening(self, app, seed_user):
         """The account's EARLIEST assertion opens the books, even asserting $0.
 
         The rule is a property of the assertion history, not of the delta
@@ -411,9 +405,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
                 ("unrealized_change", "Unrealized"): Decimal("-22909.02"),
             }
 
-    def test_the_linked_leg_is_untouched_by_the_dispatch(
-        self, app, db, seed_user,
-    ):
+    def test_the_linked_leg_is_untouched_by_the_dispatch(self, app, seed_user):
         """Balance neutrality: only the COUNTER side moved.
 
         Two accounts differing ONLY in type -- one card (which books to
@@ -537,9 +529,7 @@ class TestARetypeRePointsTheTrueUp:
 class TestTheStatementsReportTheDifference:
     """The two ways this change could have gone silently wrong."""
 
-    def test_an_unrealized_change_is_reported_below_net_income(
-        self, app, db, seed_user,
-    ):
+    def test_an_unrealized_change_is_reported_below_net_income(self, app, seed_user):
         """The gain appears on the income statement WITHOUT entering net income.
 
         The defect R-FO closes is that investment return was invisible; the
@@ -579,9 +569,7 @@ class TestTheStatementsReportTheDifference:
                 report.net_income + Decimal("150.00")
             )
 
-    def test_an_interest_true_up_is_ordinary_income(
-        self, app, db, seed_user,
-    ):
+    def test_an_interest_true_up_is_ordinary_income(self, app, seed_user):
         """An INTEREST account's true-up lands in Income, not below the line.
 
         The other half of the dispatch: interest a savings account paid IS
@@ -613,9 +601,7 @@ class TestTheStatementsReportTheDifference:
             assert report.unrealized.lines == []
             assert report.comprehensive_income == report.net_income
 
-    def test_the_balance_sheet_still_ties_out_with_a_gain_posted(
-        self, app, db, seed_user,
-    ):
+    def test_the_balance_sheet_still_ties_out_with_a_gain_posted(self, app, seed_user):
         """Assets == Liabilities + Equity, with the gain folded into equity.
 
         The trial balance is what a new reporting class can break: every class
@@ -646,9 +632,7 @@ class TestTheStatementsReportTheDifference:
             )
             assert report.tie_out.ledger_net == 0
 
-    def test_an_owner_with_no_position_gets_no_unrealized_line(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_no_position_gets_no_unrealized_line(self, app, seed_user):
         """A plain-checking owner's statements are untouched by this step.
 
         The regression guard for everyone the ruling does not concern: with no
@@ -691,7 +675,7 @@ class TestTheDispatchIsNotVacuous:
     """Negative controls: each guard is SHOWN to fire."""
 
     def test_booking_every_kind_to_equity_fails_the_dispatch_case(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The pre-R-FO behaviour, planted, is caught.
 

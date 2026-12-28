@@ -8,6 +8,7 @@ import sqlalchemy as sa
 
 from sqlalchemy.exc import OperationalError
 
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import account_opening_fact
@@ -32,8 +33,8 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
     """
 
     def test_a_bulk_update_onto_the_opening_day_aborts_at_COMMIT(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """``query.update()`` bypasses every Python guard and is still refused."""
         with app.app_context():
             account = seed_user["account"]
@@ -55,8 +56,8 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             db.session.rollback()
 
     def test_an_opening_cannot_be_restated_FORWARD_past_a_movement(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The OTHER direction, which no write-door refusal can see.
 
         Moving the books forward is how an account acquires a pre-opening
@@ -82,7 +83,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             db.session.rollback()
 
     def test_an_opening_restated_BACKWARD_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Which is the repair the refusal's own message tells an owner to make."""
         with app.app_context():
@@ -93,8 +94,8 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             assert _books_open_on(account) == earlier
 
     def test_the_check_is_DEFERRED_so_one_transaction_may_do_both(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Re-date the movements and move the books forward in ONE commit.
 
         **This is why the trigger is ``DEFERRABLE INITIALLY DEFERRED`` and not a
@@ -144,8 +145,8 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             assert _books_open_on(account) == later
 
     def test_a_SUPERSEDED_restatement_is_history_and_not_a_violation(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Only the GOVERNING row constrains anything.
 
         The table is append-only precisely so what the opening USED to be
@@ -222,8 +223,8 @@ class TestAMovementWithNoDayDoesNotRESERVETheTable:
         ), {"d": bank_day, "t": envelope.id})
 
     def test_a_write_naming_no_bank_day_leaves_DDL_on_the_table_legal(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A purchase the bank has not shown queues no event: the table stays alterable."""
         with app.app_context():
             self._purchase(db.session, seed_user, seed_periods[0], None)
@@ -231,9 +232,7 @@ class TestAMovementWithNoDayDoesNotRESERVETheTable:
             db.session.execute(sa.text(self._DDL))
             db.session.rollback()
 
-    def test_a_write_naming_one_still_reserves_it(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_write_naming_one_still_reserves_it(self, app, seed_user, seed_periods):
         """The control: the case above passes because of WHEN, not because the
         DDL is always legal.
 

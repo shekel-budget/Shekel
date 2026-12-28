@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum, StatusEnum
+from app.extensions import db
 from app.models.escrow_line import EscrowLine
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
@@ -51,7 +52,7 @@ class TestLoanDashboard:
     """Tests for the unified loan dashboard page."""
 
     @pytest.mark.parametrize("create_fn", [_create_auto_loan, _create_mortgage])
-    def test_dashboard_view(self, auth_client, seed_user, db, seed_periods, create_fn):
+    def test_dashboard_view(self, auth_client, seed_user, seed_periods, create_fn):
         """GET returns 200 with loan summary for any amortizing type."""
         acct = create_fn(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -59,7 +60,7 @@ class TestLoanDashboard:
         assert b"Balance owed" in resp.data
 
     def test_broken_loan_detail_page_folds_not_the_money_blind_replay(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A loan's detail page shows the seam's fold, not the replay (B-13, C4).
 
@@ -116,7 +117,7 @@ class TestLoanDashboard:
         (30, "30th"), (31, "31st"),
     ])
     def test_dashboard_payment_day_ordinal(
-        self, auth_client, seed_user, db, seed_periods, payment_day, expected,
+        self, auth_client, seed_user, seed_periods, payment_day, expected,
     ):
         """Payment-day ordinal suffix is correct across the 1-31 range (TPLB-11).
 
@@ -133,7 +134,7 @@ class TestLoanDashboard:
         assert f"{expected} of each month".encode() in resp.data
 
     def test_the_transfer_prompt_names_the_first_payment_date(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The prompt says WHEN the payment it offers to create will start.
 
@@ -169,9 +170,7 @@ class TestLoanDashboard:
         assert b"The first payment is due" in resp.data
         assert b"May 1, 2026" in resp.data
 
-    def test_dashboard_anchor_scorecard_badges(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_anchor_scorecard_badges(self, auth_client, seed_user, seed_periods):
         """The Balance anchors card badges origination AND a tracking-start (C1).
 
         A mid-life-import loan (origination + a tracking-start assertion) renders
@@ -202,7 +201,7 @@ class TestLoanDashboard:
         assert b">Origination</span>" in resp.data
         assert b">Tracking start</span>" in resp.data
 
-    def test_dashboard_setup_when_no_params(self, auth_client, seed_user, db, seed_periods):
+    def test_dashboard_setup_when_no_params(self, auth_client, seed_user, seed_periods):
         """Dashboard renders setup page when params don't exist yet."""
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
         account = account_service.create_account(
@@ -220,19 +219,19 @@ class TestLoanDashboard:
         assert resp.status_code == 200
         assert b"Configure" in resp.data
 
-    def test_dashboard_404_nonexistent(self, auth_client, seed_user, db, seed_periods):
+    def test_dashboard_404_nonexistent(self, auth_client, seed_user, seed_periods):
         """Nonexistent account returns 404 (security: 404 for not-found and not-yours)."""
         resp = auth_client.get("/accounts/99999/loan")
         assert resp.status_code == 404
 
-    def test_dashboard_idor(self, auth_client, second_user, db, seed_periods):
+    def test_dashboard_idor(self, auth_client, second_user, seed_periods):
         """Another user's loan dashboard returns 404 without leaking data (security)."""
         other = _create_other_loan(second_user, db.session)
         resp = auth_client.get(f"/accounts/{other.id}/loan")
         assert resp.status_code == 404
         assert b"Other Loan" not in resp.data
 
-    def test_dashboard_wrong_type(self, auth_client, seed_user, db, seed_periods):
+    def test_dashboard_wrong_type(self, auth_client, seed_user, seed_periods):
         """Non-amortizing account type returns 404.
 
         The loan dashboard route's _load_loan_account helper returns None
@@ -244,14 +243,14 @@ class TestLoanDashboard:
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 404
 
-    def test_dashboard_login_required(self, client, seed_user, db, seed_periods):
+    def test_dashboard_login_required(self, client, seed_user, seed_periods):
         """Unauthenticated request redirects to login."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 302
         assert "/login" in resp.headers.get("Location", "")
 
-    def test_dashboard_shows_term_field(self, auth_client, seed_user, db, seed_periods):
+    def test_dashboard_shows_term_field(self, auth_client, seed_user, seed_periods):
         """Dashboard parameter form includes editable term_months input."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -259,7 +258,7 @@ class TestLoanDashboard:
         assert b'name="term_months"' in resp.data
         assert b'value="60"' in resp.data
 
-    def test_dashboard_shows_payoff_calculator(self, auth_client, seed_user, db, seed_periods):
+    def test_dashboard_shows_payoff_calculator(self, auth_client, seed_user, seed_periods):
         """Dashboard renders the "pay off sooner" lever, with its slider."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -267,7 +266,7 @@ class TestLoanDashboard:
         assert b"Pay off sooner" in resp.data
         assert b'data-slider-group="payoff"' in resp.data
 
-    def test_dashboard_shows_icon_from_account_type(self, auth_client, seed_user, db, seed_periods):
+    def test_dashboard_shows_icon_from_account_type(self, auth_client, seed_user, seed_periods):
         """The page's heading carries its account type's icon, a mortgage's house."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -283,7 +282,7 @@ class TestLoanAccountCreation:
 
     @pytest.mark.parametrize("type_name", ["Auto Loan", "Mortgage"])
     def test_creation_redirects_to_loan_dashboard(
-        self, auth_client, seed_user, db, seed_periods, type_name,
+        self, auth_client, seed_user, seed_periods, type_name,
     ):
         """Creating an amortizing account redirects to the loan dashboard."""
         loan_type = db.session.query(AccountType).filter_by(name=type_name).one()
@@ -298,7 +297,7 @@ class TestLoanAccountCreation:
         assert resp.status_code == 302
         assert "/loan" in resp.headers.get("Location", "")
 
-    def test_params_not_duplicated(self, auth_client, seed_user, db, seed_periods):
+    def test_params_not_duplicated(self, auth_client, seed_user, seed_periods):
         """Visiting dashboard does not create duplicate param records."""
         acct = _create_auto_loan(seed_user, db.session)
         auth_client.get(f"/accounts/{acct.id}/loan")
@@ -314,7 +313,7 @@ class TestLoanAccountCreation:
 class TestLoanNegativePaths:
     """Negative-path and boundary tests for loan routes."""
 
-    def test_negative_interest_rate(self, auth_client, seed_user, db, seed_periods):
+    def test_negative_interest_rate(self, auth_client, seed_user, seed_periods):
         """Negative interest rate is rejected."""
         acct = _create_auto_loan(seed_user, db.session)
         params = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
@@ -341,7 +340,7 @@ class TestLoanNegativePaths:
         )
         assert after_rate == orig_rate
 
-    def test_payment_day_zero(self, auth_client, seed_user, db, seed_periods):
+    def test_payment_day_zero(self, auth_client, seed_user, seed_periods):
         """Payment day 0 is rejected."""
         acct = _create_auto_loan(seed_user, db.session)
         orig = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
@@ -355,7 +354,7 @@ class TestLoanNegativePaths:
         after = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
         assert after.payment_day == orig_day
 
-    def test_payment_day_32(self, auth_client, seed_user, db, seed_periods):
+    def test_payment_day_32(self, auth_client, seed_user, seed_periods):
         """Payment day 32 is rejected."""
         acct = _create_auto_loan(seed_user, db.session)
         orig = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
@@ -369,7 +368,7 @@ class TestLoanNegativePaths:
         after = db.session.query(LoanParams).filter_by(account_id=acct.id).one()
         assert after.payment_day == orig_day
 
-    def test_escrow_missing_name(self, auth_client, seed_user, db, seed_periods):
+    def test_escrow_missing_name(self, auth_client, seed_user, seed_periods):
         """Escrow POST without name returns 400."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -378,7 +377,7 @@ class TestLoanNegativePaths:
         )
         assert resp.status_code == 400
 
-    def test_rate_change_missing_date(self, auth_client, seed_user, db, seed_periods):
+    def test_rate_change_missing_date(self, auth_client, seed_user, seed_periods):
         """Rate change without effective_date returns 400."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -387,7 +386,7 @@ class TestLoanNegativePaths:
         )
         assert resp.status_code == 400
 
-    def test_escrow_nonexistent_account(self, auth_client, seed_user, db, seed_periods):
+    def test_escrow_nonexistent_account(self, auth_client, seed_user, seed_periods):
         """Escrow POST to nonexistent account returns 404."""
         resp = auth_client.post(
             "/accounts/999999/loan/escrow",
@@ -395,7 +394,7 @@ class TestLoanNegativePaths:
         )
         assert resp.status_code == 404
 
-    def test_rate_change_nonexistent_account(self, auth_client, seed_user, db, seed_periods):
+    def test_rate_change_nonexistent_account(self, auth_client, seed_user, seed_periods):
         """Rate change to nonexistent account returns 404."""
         resp = auth_client.post(
             "/accounts/999999/loan/rate",
@@ -403,7 +402,7 @@ class TestLoanNegativePaths:
         )
         assert resp.status_code == 404
 
-    def test_escrow_idor_add(self, auth_client, second_user, db, seed_periods):
+    def test_escrow_idor_add(self, auth_client, second_user, seed_periods):
         """Escrow add to another user's loan returns 404."""
         other = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
         resp = auth_client.post(
@@ -453,8 +452,7 @@ class TestLoanDashboardRegression:
 
     @pytest.mark.parametrize("account_type,principal,rate,term", _AMORTIZING_TYPES)
     def test_dashboard_renders_for_all_amortizing_types(
-        self, auth_client, seed_user, db, seed_periods,
-        account_type, principal, rate, term,
+        self, auth_client, seed_user, seed_periods, account_type, principal, rate, term,
     ):
         """Every amortizing account type's page shows that loan's monthly payment.
 
@@ -476,8 +474,7 @@ class TestLoanDashboardRegression:
 
     @pytest.mark.parametrize("account_type,principal,rate,term", _AMORTIZING_TYPES)
     def test_payoff_extra_payment_all_types(
-        self, auth_client, seed_user, db, seed_periods,
-        account_type, principal, rate, term,
+        self, auth_client, seed_user, seed_periods, account_type, principal, rate, term,
     ):
         """Payoff calculator extra-payment mode works for all amortizing types.
 
@@ -500,7 +497,7 @@ class TestLoanDashboardRegression:
         ))
 
     def test_payoff_target_date_returns_required_payment(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Target-date mode returns the extra monthly payment needed.
 
@@ -525,7 +522,7 @@ class TestLoanDashboardRegression:
         assert "Current Plan" not in html
 
     def test_payoff_target_date_with_plan_shows_reframed_answer(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A recurring plan switches the target-date result to the reframe.
 
@@ -565,7 +562,7 @@ class TestLoanDashboardRegression:
         assert "Current Plan Pays Off" not in html
 
     def test_payoff_zero_extra_payment_shows_standard_metrics(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Zero extra payment returns the contract's own payoff, and saves nothing.
 
@@ -581,9 +578,7 @@ class TestLoanDashboardRegression:
             "New Payoff": "Jun 2053", "Months Saved": "0", "Interest Saved": "$0.00",
         }
 
-    def test_payoff_invalid_mode_does_not_crash(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_invalid_mode_does_not_crash(self, auth_client, seed_user, seed_periods):
         """Invalid payoff mode must not cause a server error.
 
         The handler returns 200 with default/empty results rather than
@@ -597,9 +592,7 @@ class TestLoanDashboardRegression:
         # Must not crash -- 200 or 400 are both acceptable, not 500.
         assert resp.status_code != 500
 
-    def test_payoff_negative_extra_payment_rejected(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_negative_extra_payment_rejected(self, auth_client, seed_user, seed_periods):
         """Negative extra payment must be rejected by validation."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -610,8 +603,8 @@ class TestLoanDashboardRegression:
         assert resp.status_code in (400, 422) or b"error" in resp.data.lower()
 
     def test_dashboard_idor_blocked(
-        self, auth_client, seed_second_user, seed_second_periods,
-        second_auth_client, seed_user, seed_periods, db,
+        self, auth_client, seed_second_user, seed_second_periods, second_auth_client, seed_user,
+        seed_periods,
     ):
         """User A cannot view User B's loan dashboard.
 
@@ -641,7 +634,7 @@ class TestLoanDashboardWithPayments:
     """
 
     def test_dashboard_no_payments_shows_the_stated_balance(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """With no transfers the page owes what was stated, and nothing is paid."""
         acct = _create_mortgage(seed_user, db.session)
@@ -655,9 +648,7 @@ class TestLoanDashboardWithPayments:
                 label + r"</div>\s*<div[^>]*>\s*\$0\.00\s*</div>", resp.text,
             ), label
 
-    def test_dashboard_with_confirmed_payments(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_with_confirmed_payments(self, auth_client, seed_user, seed_periods):
         """Dashboard with confirmed transfer payments renders successfully.
 
         A Paid transfer to the loan account is a confirmed payment, its leg
@@ -677,9 +668,7 @@ class TestLoanDashboardWithPayments:
         html = resp.data.decode()
         assert "Balance owed" in html
 
-    def test_dashboard_with_projected_payments(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_with_projected_payments(self, auth_client, seed_user, seed_periods):
         """Dashboard with projected (future) transfer payments renders.
 
         Projected transfers to the loan account represent committed future
@@ -695,9 +684,7 @@ class TestLoanDashboardWithPayments:
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
 
-    def test_dashboard_with_mixed_payments(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_with_mixed_payments(self, auth_client, seed_user, seed_periods):
         """Dashboard with confirmed + projected payments renders correctly.
 
         This is the typical real-world case: past payments are confirmed
@@ -717,9 +704,7 @@ class TestLoanDashboardWithPayments:
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
 
-    def test_payoff_extra_payment_with_history(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_extra_payment_with_history(self, auth_client, seed_user, seed_periods):
         """The payoff result starts from what a settled payment left owed.
 
         Walked by hand: the $1,580.00 pays February's interest of $1,354.17
@@ -743,9 +728,7 @@ class TestLoanDashboardWithPayments:
             "New Payoff": "May 2047", "Months Saved": "73", "Interest Saved": "$83,959.06",
         }
 
-    def test_payoff_target_date_with_history(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_target_date_with_history(self, auth_client, seed_user, seed_periods):
         """Payoff calculator target date mode works with payment history.
 
         The target date mode projects from the loan's seam-derived balance
@@ -764,9 +747,7 @@ class TestLoanDashboardWithPayments:
         )
         assert resp.status_code == 200
 
-    def test_dashboard_cancelled_transfer_excluded(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_cancelled_transfer_excluded(self, auth_client, seed_user, seed_periods):
         """Cancelled transfers do not affect the dashboard projection.
 
         A cancelled payment should not appear in the payment history.
@@ -792,35 +773,35 @@ class TestLoanDashboardWithPayments:
 class TestLoanNavPills:
     """Tests verifying loan dashboard uses nav-pills instead of nav-tabs."""
 
-    def test_loan_dashboard_renders_pills(self, auth_client, seed_user, db, seed_periods):
+    def test_loan_dashboard_renders_pills(self, auth_client, seed_user, seed_periods):
         """GET loan dashboard contains nav-pills markup."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
         assert b"nav-pills" in resp.data
 
-    def test_loan_dashboard_no_nav_tabs(self, auth_client, seed_user, db, seed_periods):
+    def test_loan_dashboard_no_nav_tabs(self, auth_client, seed_user, seed_periods):
         """GET loan dashboard does not contain nav-tabs markup."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
         assert b"nav-tabs" not in resp.data
 
-    def test_loan_uses_scroll_pills(self, auth_client, seed_user, db, seed_periods):
+    def test_loan_uses_scroll_pills(self, auth_client, seed_user, seed_periods):
         """GET loan dashboard contains shekel-scroll-pills class."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
         assert b"shekel-scroll-pills" in resp.data
 
-    def test_no_mobile_scroll_tabs_in_loan(self, auth_client, seed_user, db, seed_periods):
+    def test_no_mobile_scroll_tabs_in_loan(self, auth_client, seed_user, seed_periods):
         """GET loan dashboard does not contain mobile-scroll-tabs class."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
         assert resp.status_code == 200
         assert b"mobile-scroll-tabs" not in resp.data
 
-    def test_loan_data_bs_toggle_pill(self, auth_client, seed_user, db, seed_periods):
+    def test_loan_data_bs_toggle_pill(self, auth_client, seed_user, seed_periods):
         """All toggle attributes use pill, not tab."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")

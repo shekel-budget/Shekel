@@ -312,7 +312,7 @@ class TestCategoryArchiveDelete:
             assert b"permanently deleted" in resp.data
             assert db.session.get(Category, cat_id) is None
 
-    def test_delete_category_with_usage_archives(self, app, auth_client, seed_user, db):
+    def test_delete_category_with_usage_archives(self, app, auth_client, seed_user):
         """C-5A.5-32: Category in use by template is archived instead of deleted."""
         with app.app_context():
             category = seed_user["categories"]["Rent"]
@@ -341,9 +341,7 @@ class TestCategoryArchiveDelete:
             reloaded = db.session.get(Category, cat_id)
             assert reloaded.is_active is False
 
-    def test_archived_categories_hidden_from_settings(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_archived_categories_hidden_from_settings(self, app, auth_client, seed_user):
         """C-5A.5-33: Settings page separates active and archived categories."""
         with app.app_context():
             # Seed categories are active. Archive one.
@@ -363,7 +361,7 @@ class TestCategoryArchiveDelete:
             assert "Rent" in html
 
     def test_archived_categories_hidden_from_grid_dropdown(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """C-5A.5-34: Archived categories do not appear in grid Add Transaction dropdown.
 
@@ -403,7 +401,7 @@ class TestCategoryArchiveDelete:
             )
 
     def test_archived_category_transactions_still_render(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """C-5A.5-35: Transactions with archived categories still render in the grid."""
         with app.app_context():
@@ -472,9 +470,7 @@ class TestCategoryArchiveDelete:
             db.session.refresh(other["category"])
             assert other["category"].is_active is False
 
-    def test_delete_category_already_archived_with_usage(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_delete_category_already_archived_with_usage(self, app, auth_client, seed_user):
         """Already-archived category with usage stays archived, no double-archive."""
         with app.app_context():
             category = db.session.get(Category, seed_user["categories"]["Rent"].id)
@@ -528,7 +524,7 @@ class TestCategoryArchiveDelete:
             assert db.session.get(Category, cat_id) is None
 
     def test_archived_categories_hidden_from_template_dropdown(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Template creation form only shows active categories in dropdown.
 

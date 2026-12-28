@@ -157,7 +157,7 @@ class TestASourceThatLeftHasNoLine:
         ids=["revert", "revert-then-cancel", "delete"],
     )
     def test_a_bill_that_left_reads_as_if_it_never_settled(
-        self, app, db, seed_user, seed_periods, leave,
+        self, app, seed_user, seed_periods, leave,
     ):
         """A $148.32 bill settled, then taken out: the read is as before it settled.
 
@@ -201,7 +201,7 @@ class TestASourceThatLeftHasNoLine:
         ids=["delete", "revert"],
     )
     def test_a_transfer_that_left_reads_as_if_it_never_settled(
-        self, app, db, seed_user, seed_periods, leave,
+        self, app, seed_user, seed_periods, leave,
     ):
         """A settled $250.00 transfer deleted or reverted: the read is as before it.
 
@@ -232,7 +232,7 @@ class TestASourceThatLeftHasNoLine:
         ids=["bank-day-cleared", "delete"],
     )
     def test_a_purchase_that_left_reads_as_if_it_never_posted(
-        self, app, db, seed_user, seed_periods, leave,
+        self, app, seed_user, seed_periods, leave,
     ):
         """A $40.00 purchase posted yesterday, then un-posted or deleted: as before it.
 
@@ -276,7 +276,7 @@ class TestAMovedSettleDayIsReadWhereItLands:
     """
 
     def test_a_day_moved_past_a_balance_check_and_back_moves_its_true_up(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $148.32 bill settled May 12, moved past a May 13 check to May 14, then back.
 
@@ -339,7 +339,7 @@ class TestATransferHasOneRule:
     """Finding N-164 (finding#1358): a transfer's effect is the movement rule's alone."""
 
     def test_each_side_is_its_own_movements_two_lines_valued_as_the_fold_values_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """$250.00 Checking -> Savings: two movements, four lines, one rule.
 
@@ -392,9 +392,7 @@ class TestATransferHasOneRule:
 class TestRefundsCardsAndOverPostedEnvelopes:
     """Finding N-318 (finding#1304), re-measured through the read, and its kin."""
 
-    def test_a_refund_books_money_back_against_its_category(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_refund_books_money_back_against_its_category(self, app, seed_user, seed_periods):
         """A ``-$28.29`` refund under a Groceries envelope: Checking +28.29.
 
         Money coming back is the cash leg ``+28.29`` and a contra-expense
@@ -417,7 +415,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             ]
 
     def test_a_purchase_past_its_envelopes_figure_books_its_whole_figure_out(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $367.62 purchase on a $163.95 envelope, then closed: -367.62 out.
 
@@ -449,7 +447,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
             assert len(events_of(envelope)) == 1
 
     def test_a_purchase_beside_a_stated_close_books_each_movement_at_its_own_figure(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """N-318's own state, written past the door: -163.95 and -367.62, never +203.67.
 
@@ -498,7 +496,7 @@ class TestALoansTermsAreReadAsTheyStand:
     """finding#2691: terms written by id after the read loaded the account are read."""
 
     def test_terms_written_by_account_id_in_the_session_are_walked(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $20,000.00 loan's terms written by id mid-session book its opening.
 

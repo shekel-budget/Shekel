@@ -14,6 +14,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.user import User, UserSettings
 # ``Account`` is intentionally not imported here: every test fixture
 # constructs accounts via ``app.services.account_service.create_account``,
@@ -53,7 +54,7 @@ BARE_USER_PASSWORD = "barepass-12345"
 
 
 @pytest.fixture()
-def bare_user(app, db):
+def bare_user(app):
     """A minimal user fixture: User + UserSettings only.
 
     No account, no pay periods, no scenario.  Tests that exercise
@@ -85,7 +86,7 @@ def bare_user(app, db):
 
 
 @pytest.fixture()
-def bare_auth_client(app, db, client, bare_user):  # pylint: disable=unused-argument
+def bare_auth_client(app, client, bare_user):  # pylint: disable=unused-argument
     """Provide an authenticated test client for the bare user.
 
     Companion to ``auth_client``: bare_user has no account, no
@@ -101,7 +102,7 @@ def bare_auth_client(app, db, client, bare_user):  # pylint: disable=unused-argu
 
 
 @pytest.fixture()
-def bare_user_with_cadence(db, bare_user):
+def bare_user_with_cadence(bare_user):
     """``bare_user`` plus the cadence row every payday-holding owner has.
 
     **For the cases that must hand-build a CORRUPT pay period** -- a duplicate
@@ -135,7 +136,7 @@ def bare_user_with_cadence(db, bare_user):
 
 
 @pytest.fixture()
-def bare_periods(app, db, bare_user):
+def bare_periods(app, bare_user):
     """Generate 10 pay periods for ``bare_user`` starting 2026-01-02.
 
     The bare_user-companion to ``seed_periods`` for tests that test
@@ -217,7 +218,7 @@ def log_in_seed_user(client):
     )
 
 
-def build_seed_user(db):
+def build_seed_user():
     """Create and return a test user with settings, account, and scenario.
 
     The ``seed_user`` fixture is a one-line call to this, and so is any seeded
@@ -228,9 +229,6 @@ def build_seed_user(db):
 
     The owner has two-factor, as every account past setup does (task#3600);
     its secret is the row's (:func:`tests._two_factor_sign_in.two_factor_secret_of`).
-
-    Args:
-        db: The Flask-SQLAlchemy extension to write through.
 
     Returns:
         dict with keys: user, settings, account, scenario, categories,
@@ -378,13 +376,13 @@ def build_seed_user(db):
 
 
 @pytest.fixture()
-def seed_user(app, db):  # pylint: disable=unused-argument
+def seed_user(app):  # pylint: disable=unused-argument
     """Create and return a test user with settings, account, and scenario.
 
     Returns:
         dict with keys: user, settings, account, scenario, categories.
     """
-    return build_seed_user(db)
+    return build_seed_user()
 
 
 def _reset_seed_calendar(owner, first_payday, num_periods, cadence_days):
@@ -454,7 +452,7 @@ def _reset_seed_calendar(owner, first_payday, num_periods, cadence_days):
 
 
 @pytest.fixture()
-def seed_periods(app, db, seed_user):
+def seed_periods(app, seed_user):
     """Rebuild the seeded owner's schedule as 10 pay periods from 2026-01-02.
 
     The owner opens with one period at :data:`SEED_USER_BOOTSTRAP_START`, and
@@ -487,7 +485,7 @@ def _today_relative_start_date():
     return today - timedelta(days=today.weekday() + 4 * 14)
 
 
-def build_periods_today(db, seed_user):
+def build_periods_today(seed_user):
     """Generate 10 biweekly pay periods so today falls in period 4.
 
     The ``seed_periods_today`` fixture is a one-line call to this, and so is
@@ -500,19 +498,6 @@ def build_periods_today(db, seed_user):
     kept across midnight would place today in a period this no longer builds.
 
     Args:
-        db: The Flask-SQLAlchemy extension.  **Unread since plan step
-            ``pay_calendar:C4-b-1``** -- the write goes through
-            :func:`_reset_seed_calendar`, which reaches the session itself --
-            and kept because it is how the two external callers
-            (``test_no_baseline_policy``, the seeded-state builders) declare
-            that the ``db`` fixture must be active before this runs.
-            **This is the shape ledger row ``balance:N-393`` records as a
-            defect** -- an argument its body never reads -- and the reason it
-            is kept anyway is the one thing that row's subject does not have: a
-            pytest fixture parameter is a DEPENDENCY DECLARATION, so removing
-            it would not tidy a signature, it would let a caller run this
-            before the database fixture had built a session.  Named rather
-            than left for the next reviewer to re-derive.
         seed_user: The owner dict :func:`build_seed_user` returned.
 
     Returns:
@@ -524,7 +509,7 @@ def build_periods_today(db, seed_user):
 
 
 @pytest.fixture()
-def seed_periods_today(app, db, seed_user):  # pylint: disable=unused-argument
+def seed_periods_today(app, seed_user):  # pylint: disable=unused-argument
     """Generate 10 biweekly pay periods so today falls in period 4.
 
     Use this fixture when the test exercises a code path that asks which
@@ -539,11 +524,11 @@ def seed_periods_today(app, db, seed_user):  # pylint: disable=unused-argument
     Returns:
         List of PayPeriod objects, ordered by period_index.
     """
-    return build_periods_today(db, seed_user)
+    return build_periods_today(seed_user)
 
 
 @pytest.fixture()
-def seed_schedule_at_cadence(app, db, seed_user):
+def seed_schedule_at_cadence(app, seed_user):
     """Return a factory that seeds the owner a schedule at a CHOSEN cadence.
 
     The parameterised sibling of :func:`seed_periods_today`, which is fixed at
@@ -566,7 +551,6 @@ def seed_schedule_at_cadence(app, db, seed_user):
     Args:
         app: The Flask app fixture (for the application context the writer
             needs).
-        db: The SQLAlchemy ``db`` fixture.
         seed_user: The owner these periods belong to.
 
     Returns:
@@ -599,7 +583,7 @@ def seed_schedule_at_cadence(app, db, seed_user):
 
 
 @pytest.fixture()
-def auth_client(app, db, client, seed_user):  # pylint: disable=unused-argument
+def auth_client(app, client, seed_user):  # pylint: disable=unused-argument
     """Provide an authenticated test client.
 
     Logs in via the login form to get a proper session.
@@ -608,7 +592,7 @@ def auth_client(app, db, client, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture()
-def no_two_factor_client(app, db, client, seed_user):  # pylint: disable=unused-argument
+def no_two_factor_client(app, client, seed_user):  # pylint: disable=unused-argument
     """A browser signed in as the seed owner, whose two-factor a reset took away.
 
     The owner an account without two-factor is: one the reset act cleared
@@ -623,7 +607,7 @@ def no_two_factor_client(app, db, client, seed_user):  # pylint: disable=unused-
 
 
 @pytest.fixture()
-def seed_periods_52(app, db, seed_user):
+def seed_periods_52(app, seed_user):
     """Rebuild the seeded owner's schedule as 52 pay periods from 2026-01-02.
 
     :func:`seed_periods` at a two-year horizon, for the FIN cases that need

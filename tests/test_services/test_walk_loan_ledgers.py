@@ -132,9 +132,7 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
 class TestEachWalkIsItsLoansOwn:
     """The owner's one load hands each loan the walk its own door gives."""
 
-    def test_each_walk_equals_its_loans_walk(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_each_walk_equals_its_loans_walk(self, app, seed_user, seed_periods):
         """Every walk equals ``walk_loan_ledger``'s for its loan, as a value.
 
         The walks hold what their records say, so the comparison compares
@@ -177,9 +175,7 @@ class TestEachWalkIsItsLoansOwn:
             assert not walks[unconfigured.id].payment_splits
             assert not walks[unconfigured.id].anchor_corrections
 
-    def test_each_loans_records_are_what_its_doors_answer(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_each_loans_records_are_what_its_doors_answer(self, app, seed_user, seed_periods):
         """Each kind of a loan's records equals its one-loan door's answer.
 
         The statements equal ``load_loan_anchor_facts``', the rate feed
@@ -239,9 +235,7 @@ def _booked(lines):
 class TestTheReadBooksEachLoanOffItsOwnWalk:
     """The worked-out read hands each loan the walk the owner's load built for it."""
 
-    def test_each_loans_lines_are_its_own_walks(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_each_loans_lines_are_its_own_walks(self, app, seed_user, seed_periods):
         """Each loan's correction lines are its own walk's, as values.
 
         Every chart key a loan's corrections name carries that loan's id, so the
@@ -294,7 +288,7 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
 class TestNoLoanNoStatement:
     """An owner without a loan pays nothing for the loan half of a read."""
 
-    def test_no_loan_loads_nothing(self, app, db, seed_user):
+    def test_no_loan_loads_nothing(self, app, seed_user):
         """``load_loan_records([])`` answers ``{}`` and issues no statement.
 
         So the worked-out read of an owner holding no loan issues no loan

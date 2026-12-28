@@ -12,7 +12,7 @@ import pytest
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import pay_period_admin, transfer_service
 from tests._events import bought, events_of, paid, shown, transferred
@@ -58,7 +58,7 @@ class TestMoneyDatedInsideTheHead:
         )
 
     def test_a_row_in_a_kept_paycheck_marked_paid_inside_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Rent in the 01-02 paycheck, paid 12-20 once the floor allowed it."""
         with app.app_context():
@@ -77,7 +77,7 @@ class TestMoneyDatedInsideTheHead:
             _unchanged(user_id, paydays, eras)
 
     def test_a_purchase_in_a_kept_paycheck_paid_inside_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A purchase's own bank day is money dated, whatever its row's status."""
         with app.app_context():
@@ -102,19 +102,17 @@ class TestMoneyDatedInsideTheHead:
         the transfer (``None``, the default, leaves it unset).
         """
         savings = create_savings_account(
-            seed_user, _db.session, "Savings", Decimal("0.00"),
+            seed_user, db.session, "Savings", Decimal("0.00"),
         )
-        open_books_before_the_first_assertion(_db.session, savings)
+        open_books_before_the_first_assertion(db.session, savings)
         xfer = create_transfer(
             seed_user, seed_user["account"], savings,
             seed_periods[0], amount=Decimal("300.00"), due_date=due_date,
         )
-        _db.session.commit()
+        db.session.commit()
         return xfer
 
-    def test_a_transfer_side_paid_inside_is_refused_by_ITS_day(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_side_paid_inside_is_refused_by_ITS_day(self, app, seed_user, seed_periods):
         """Each side's own day is money dated: the gate names the side that is inside.
 
         Plan step ``balance:X-bi-6-4c-3``: a transfer's sides keep their own
@@ -147,7 +145,7 @@ class TestMoneyDatedInsideTheHead:
             _unchanged(user_id, paydays, eras)
 
     def test_a_transfer_closed_at_zero_inside_does_not_hold_the_removal(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A ``$0.00`` close moved no money, so it dates nothing (ledger row BAL-568).
 
@@ -197,8 +195,8 @@ class TestMoneyDatedInsideTheHead:
             # about -- a Paid transfer holding no record on either side, its
             # due date inside the span -- or the admit below would pass for a
             # different reason.
-            assert _db.session.get(Transfer, xfer.id).due_date == self.DAY
-            assert _db.session.get(Transfer, xfer.id).status.is_settled
+            assert db.session.get(Transfer, xfer.id).due_date == self.DAY
+            assert db.session.get(Transfer, xfer.id).status.is_settled
             assert not events_of(xfer)
 
             assert pay_period_admin.remove_earlier_pay_periods(
@@ -206,7 +204,7 @@ class TestMoneyDatedInsideTheHead:
             ) == 2
 
     def test_an_envelope_closed_inside_is_refused_by_the_day_it_was_closed(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Its one purchase cleared on the first payday kept; the day it was closed is inside.
 
@@ -230,7 +228,7 @@ class TestMoneyDatedInsideTheHead:
             )
 
     def test_a_payment_is_named_before_a_purchase_of_the_same_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Both are inside on :attr:`DAY`; the purchase was recorded first."""
         with app.app_context():
@@ -248,9 +246,7 @@ class TestMoneyDatedInsideTheHead:
                 "Transfer to Savings is marked paid on",
             )
 
-    def test_a_balance_recorded_inside_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_balance_recorded_inside_is_refused(self, app, seed_user, seed_periods):
         """An account's assertion observed 12-20: the back-dated state the floor refuses."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -265,9 +261,7 @@ class TestMoneyDatedInsideTheHead:
                 f"{seed_user['account'].name}'s balance is recorded for",
             )
 
-    def test_a_loan_balance_recorded_inside_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loan_balance_recorded_inside_is_refused(self, app, seed_user, seed_periods):
         """A loan true-up dated 12-20; the loan's origination in 2020 is not money dated."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -284,9 +278,7 @@ class TestMoneyDatedInsideTheHead:
                 "Car Loan's balance is recorded for",
             )
 
-    def test_money_already_below_the_floor_is_not_the_removals(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_money_already_below_the_floor_is_not_the_removals(self, app, seed_user, seed_periods):
         """A settle day before 12-05 was below the floor before; it does not refuse.
 
         The span is where the removal MOVES the floor, [12-05, 01-02); a
@@ -307,7 +299,7 @@ class TestMoneyDatedInsideTheHead:
 
 
     def test_a_purchase_a_companion_recorded_inside_is_refused(
-        self, app, db, seed_user, seed_periods, seed_companion,
+        self, app, seed_user, seed_periods, seed_companion,
     ):
         """The purchase is the owner's whoever typed it (review 1's M1)."""
         with app.app_context():
@@ -327,9 +319,7 @@ class TestMoneyDatedInsideTheHead:
                 "The purchase Market is marked paid on",
             )
 
-    def test_a_loans_tracking_start_inside_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loans_tracking_start_inside_is_refused(self, app, seed_user, seed_periods):
         """The balance stated at a loan's setup stands like a true-up (review 1's M2)."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -347,9 +337,7 @@ class TestMoneyDatedInsideTheHead:
                 "Car Loan's balance is recorded for",
             )
 
-    def test_money_on_the_new_first_payday_is_admitted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_money_on_the_new_first_payday_is_admitted(self, app, seed_user, seed_periods):
         """The span stops BEFORE the paycheck kept first: its own payday is inside the schedule."""
         with app.app_context():
             user_id = seed_user["user"].id

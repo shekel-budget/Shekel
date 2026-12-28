@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import balance_at, loan_recurrence_sync
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import ClosesOn
@@ -74,7 +75,7 @@ class TestTheClosingBoundIsNeverWritten:
         )
 
     def test_a_current_loan_leaves_the_column_NULL_and_the_resolver_answers_the_payoff(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The control that used to read ``end_date == 2028-07-01`` off the column.
 
@@ -110,7 +111,7 @@ class TestTheClosingBoundIsNeverWritten:
         ],
     )
     def test_a_stored_closing_bound_survives_the_sync_in_every_shape(
-        self, app, db, seed_user, seed_periods, end_date, max_occurrences,
+        self, app, seed_user, seed_periods, end_date, max_occurrences,
     ):
         """The column is the owner's word and the sync does not read it, let alone write it.
 
@@ -138,7 +139,7 @@ class TestTheClosingBoundIsNeverWritten:
             assert rule.max_occurrences == max_occurrences
 
     def test_a_start_that_would_pass_an_authored_stop_is_REFUSED_not_written(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The one pair ``ck_recurrence_rules_valid_window`` refuses that a loan edit can reach.
 
@@ -190,7 +191,7 @@ class TestTheClosingBoundIsNeverWritten:
             assert rule.end_date == date(2026, 8, 15)
 
     def test_the_refusal_is_graded_on_the_STORED_start_of_a_paycheck_rule(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An every-paycheck payment stores its installment's PAYDAY, and that is what is graded.
 
@@ -249,7 +250,7 @@ class TestTheClosingBoundIsNeverWritten:
             assert "Aug 15, 2026" not in str(refused.value)
             db.session.rollback()
 
-    def test_no_template_is_a_noop(self, app, db, seed_user, seed_periods):
+    def test_no_template_is_a_noop(self, app, seed_user, seed_periods):
         """A loan with no recurring transfer is a safe no-op (no crash)."""
         with app.app_context():
             loan = self._loan(seed_user, db.session)
@@ -257,7 +258,7 @@ class TestTheClosingBoundIsNeverWritten:
             loan_recurrence_sync.sync_loan_payment_start(loan.id)
             db.session.commit()
 
-    def test_unconfigured_account_is_a_noop(self, app, db, seed_user):
+    def test_unconfigured_account_is_a_noop(self, app, seed_user):
         """A non-loan account with no recurring transfer is a safe no-op.
 
         Returns at the template check, before the loan is consulted at all.
@@ -268,9 +269,7 @@ class TestTheClosingBoundIsNeverWritten:
             )
             db.session.commit()
 
-    def test_an_amortizing_account_without_params_is_a_noop(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_amortizing_account_without_params_is_a_noop(self, app, seed_user, seed_periods):
         """A MORTGAGE-typed account with a recurring transfer but NO LoanParams.
 
         The not-a-loan guard's own shape, and it is reachable: an account whose
@@ -328,9 +327,7 @@ class TestIsStandingLoanPayment:
         """Return the read pass the identity is read off."""
         return BalanceContext.build(seed_user["user"].id)
 
-    def test_a_loans_active_recurring_payment_owns_its_window(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loans_active_recurring_payment_owns_its_window(self, app, seed_user, seed_periods):
         """The True arm: exactly the template the opening-bound sync writes for."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session)
@@ -339,9 +336,7 @@ class TestIsStandingLoanPayment:
 
             assert balance_at.is_standing_loan_payment(template, self._ctx(seed_user)) is True
 
-    def test_a_transfer_into_a_NON_loan_owns_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_into_a_NON_loan_owns_nothing(self, app, seed_user, seed_periods):
         """The destination must be a CONFIGURED loan (``LoanParams``).
 
         Mirrors the sync's ``load_loan_params(...) is None`` return: a savings
@@ -358,7 +353,7 @@ class TestIsStandingLoanPayment:
             assert balance_at.is_standing_loan_payment(template, self._ctx(seed_user)) is False
 
     def test_a_SECOND_recurring_payment_into_one_loan_owns_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Only the template the lookup RETURNS is the one written for.
 
@@ -407,9 +402,7 @@ class TestIsStandingLoanPayment:
                 f"its validity window, got {owned}"
             )
 
-    def test_a_definition_that_does_not_repeat_owns_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_definition_that_does_not_repeat_owns_nothing(self, app, seed_user, seed_periods):
         """No rule means no bounds to derive.
 
         Mirrors the sync's ``template.recurrence_rule is None`` return, and it
@@ -423,9 +416,7 @@ class TestIsStandingLoanPayment:
 
             assert balance_at.is_standing_loan_payment(template, self._ctx(seed_user)) is False
 
-    def test_a_transaction_template_owns_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transaction_template_owns_nothing(self, app, seed_user, seed_periods):
         """A kind with no destination account at all answers False, not raises.
 
         The two form helpers are deliberately kind-agnostic -- they render

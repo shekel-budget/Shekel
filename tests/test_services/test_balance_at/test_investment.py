@@ -7,6 +7,7 @@ Split from ``tests/test_services/test_balance_at.py`` by ``tools/split`` (ruling
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import _kernel as net_worth_kernel
 from app.services.pay_calendar import calendar_for
@@ -32,9 +33,7 @@ from ._helpers import _make_hysa, _add_flat_deduction
 class TestBalanceMapInvestment:
     """``balance_map`` reproduces the kernel growth path (INVESTMENT)."""
 
-    def test_anchor_at_current_equals_kernel(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_anchor_at_current_equals_kernel(self, app, seed_user, seed_periods_today):
         """An investment anchored at the current period equals the kernel.
 
         The seam assembles the InvestmentParams and the payroll feed the
@@ -71,9 +70,7 @@ class TestBalanceMapInvestment:
             assert seam is not None
             assert seam == expected
 
-    def test_anchor_in_past_equals_kernel(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_anchor_in_past_equals_kernel(self, app, seed_user, seed_periods_today):
         """An anchor-in-past investment equals the kernel (forward + reverse).
 
         Anchored at period index 2, the kernel reverse-projects the two
@@ -131,9 +128,7 @@ class TestInvestmentGrowthSinceAnchor:
     asserting they agree would assert the defect back into place.
     """
 
-    def test_reconciles_with_displayed_balance_change(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_reconciles_with_displayed_balance_change(self, app, seed_user, seed_periods_today):
         """growth + contributed == balance_map[current] - the ASSERTED balance.
 
         Anchored well before the current period so the window spans real
@@ -179,9 +174,7 @@ class TestInvestmentGrowthSinceAnchor:
             # what makes the identity above differ from the retired one.
             assert balances[periods[0].id] > Decimal("10000.00")
 
-    def test_the_chip_is_read_where_the_headline_is(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_chip_is_read_where_the_headline_is(self, app, seed_user, seed_periods_today):
         """The chip reports through the current period's END, not through today.
 
         The headline it explains is ``balance_map[current_period]`` -- a
@@ -217,9 +210,7 @@ class TestInvestmentGrowthSinceAnchor:
             at_today = balance_at.balance_at(inv, bctx, date.today())
             assert at_today - Decimal("10000.00") < growth + contributed
 
-    def test_none_when_anchored_at_current_period(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_none_when_anchored_at_current_period(self, app, seed_user, seed_periods_today):
         """Anchored THIS period -> the chip SHOWS, with that period's own accrual.
 
         **This arm inverted at plan step X-g2b (ruling R-AC / R-Y).**  The
@@ -253,9 +244,7 @@ class TestInvestmentGrowthSinceAnchor:
                 balances[current.id] - Decimal("10000.00")
             )
 
-    def test_none_when_current_period_is_none(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_none_when_current_period_is_none(self, app, seed_user, seed_periods_today):
         """No current period -> None (the caller hides the chip)."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -274,9 +263,7 @@ class TestInvestmentGrowthSinceAnchor:
 class TestBalanceMapProperty:
     """``balance_map`` reproduces the kernel appreciation path (APPRECIATING)."""
 
-    def test_property_equals_kernel(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_property_equals_kernel(self, app, seed_user, seed_periods_today):
         """A Property map equals the kernel's appreciation path.
 
         A Property classifies APPRECIATING, so the seam supplies
@@ -330,7 +317,7 @@ class TestTheSeamOwnsTheIncomeBasis:
     """
 
     def test_a_stale_stored_amount_is_priced_live_without_being_asked(
-        self, app, db, seed_user, seed_periods_today, tax_law,
+        self, app, seed_user, seed_periods_today, tax_law,
     ):
         """A salary row is priced by its profile on both maps, unasked.
 
@@ -373,7 +360,7 @@ class TestTheSeamOwnsTheIncomeBasis:
             )[periods[5].id] == Decimal("5000.00")
 
     def test_an_interest_account_is_on_the_same_live_basis_as_a_plain_one(
-        self, app, db, seed_user, seed_periods_today, tax_law,
+        self, app, seed_user, seed_periods_today, tax_law,
     ):
         """The kind that used to read STORED income reads LIVE income too.
 
@@ -395,7 +382,7 @@ class TestTheSeamOwnsTheIncomeBasis:
             scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("5000.00"))
             profile = _create_profile(user_id, scenario.id)
             # The paycheck lands on the HYSA because its DEFINITION does: the
             # engine puts a row on its template's account.
@@ -433,9 +420,7 @@ class TestTheSeamOwnsTheIncomeBasis:
 class TestInvestmentContributions:
     """Deductions and employer match flow through the seam's growth path."""
 
-    def test_deduction_increases_balance_and_is_scoped(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_deduction_increases_balance_and_is_scoped(self, app, seed_user, seed_periods_today):
         """An active deduction raises the 401(k) balance; checking is untouched.
 
         Baseline (no deduction) vs a $200/period flat contribution: the
@@ -455,7 +440,7 @@ class TestInvestmentContributions:
 
             profile = make_salary_profile(seed_user, db.session)
             db.session.flush()
-            _add_flat_deduction(db, profile, inv, Decimal("200.0000"))
+            _add_flat_deduction(profile, inv, Decimal("200.0000"))
             db.session.commit()
 
             # A FRESH pass for the read AFTER the write.  A ``BalanceContext``
@@ -508,7 +493,7 @@ class TestInvestmentContributions:
             )
 
     def test_employer_match_driven_by_gross_exceeds_no_match(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A gross-capped employer match raises the balance above a no-match peer.
 
@@ -535,8 +520,8 @@ class TestInvestmentContributions:
             )
             profile = make_salary_profile(seed_user, db.session)
             db.session.flush()
-            _add_flat_deduction(db, profile, inv_match, Decimal("200.0000"))
-            _add_flat_deduction(db, profile, inv_none, Decimal("200.0000"))
+            _add_flat_deduction(profile, inv_match, Decimal("200.0000"))
+            _add_flat_deduction(profile, inv_none, Decimal("200.0000"))
             db.session.commit()
 
             match_map = balance_at.balance_map(inv_match, bctx)

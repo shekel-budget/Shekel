@@ -102,7 +102,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
     """The account a settled payment leaves reads its asserted balance."""
 
     def test_a_payment_taken_off_a_card_leaves_the_card_on_its_opening(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $120.00 payment taken off a card and paid from Checking: the card reads -$500.00.
 
@@ -170,7 +170,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             ) == Decimal("880.00")
 
     def test_a_paid_from_moved_off_checking_leaves_checking_on_its_true_up(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $120.00 payment from Checking moved to Savings: Checking still reads $1,000.00.
 

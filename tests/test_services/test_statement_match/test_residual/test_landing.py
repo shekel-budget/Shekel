@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import statement_match, status_seam
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import RowKind
@@ -259,9 +260,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         )
         return line, salary, allowance
 
-    def test_the_named_member_takes_the_banks_figure_and_NOTHING_is_minted(
-        self, app, db, seed_user,
-    ):
+    def test_the_named_member_takes_the_banks_figure_and_NOTHING_is_minted(self, app, seed_user):
         """`$2,473.38` becomes `$2,473.43`; no uncategorized row appears."""
         line, salary, allowance = self._a_payroll_deposit(seed_user)
 
@@ -280,9 +279,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         # handed every member the same figure would put `$2,473.43` here too.
         assert settled_figure(allowance) == Decimal("100.00")
 
-    def test_the_OTHER_member_can_be_the_named_one(
-        self, app, db, seed_user,
-    ):
+    def test_the_OTHER_member_can_be_the_named_one(self, app, seed_user):
         """The mutation the case above cannot catch on its own.
 
         With one figure and two rows, *re-price the first member* and *re-price
@@ -302,9 +299,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert settled_figure(salary) == Decimal("2473.38")
         assert not _minted(seed_user)
 
-    def test_naming_NO_member_still_mints_the_ordinary_row(
-        self, app, db, seed_user,
-    ):
+    def test_naming_NO_member_still_mints_the_ordinary_row(self, app, seed_user):
         """Ruling **R-FN** is untouched where the owner says nothing.
 
         This is the behaviour every group had before the step, and it is the
@@ -327,7 +322,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert len(minted) == 1
         assert resolved_amount(minted[0]) == Decimal("0.05")
 
-    def test_the_two_remedies_are_EXCLUSIVE(self, app, db, seed_user):
+    def test_the_two_remedies_are_EXCLUSIVE(self, app, seed_user):
         """Correcting a member and minting one for the same gap cannot both.
 
         The property :func:`record_match` used to get from ``bank_cash_for``
@@ -356,9 +351,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert after - before == Decimal("0.05")
         assert after == Decimal("2573.43")
 
-    def test_the_members_sum_to_the_lines_after_an_attributed_match(
-        self, app, db, seed_user,
-    ):
+    def test_the_members_sum_to_the_lines_after_an_attributed_match(self, app, seed_user):
         """``Sigma(lines) == Sigma(members)``, the identity of plan step X-f6d-4.
 
         It held BY CONSTRUCTION because the minted row closed the gap.  Under
@@ -385,9 +378,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert all(member.kind is Kind.PAYMENT for member in members)
         assert total == line.amount
 
-    def test_naming_a_row_this_match_does_NOT_carry_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_naming_a_row_this_match_does_NOT_carry_is_refused(self, app, seed_user):
         """A crafted body may not pick the remedy by pointing at nothing.
 
         Read as *no member*, this would silently mint instead of correcting --
@@ -411,9 +402,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert status_seam.recorded_settlement(allowance) is None
         assert not _minted(seed_user)
 
-    def test_an_attribution_disagreeing_with_ITS_OWN_ROW_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_attribution_disagreeing_with_ITS_OWN_ROW_is_refused(self, app, seed_user):
         """The pointer is compared as a WHOLE reviewed value, not by subject.
 
         A body whose consent names the salary row at a figure its own
@@ -446,9 +435,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert status_seam.recorded_settlement(salary) is None
         assert not _minted(seed_user)
 
-    def test_the_consent_gate_still_applies_to_an_attributed_group(
-        self, app, db, seed_user,
-    ):
+    def test_the_consent_gate_still_applies_to_an_attributed_group(self, app, seed_user):
         """Naming a member is not agreeing to a figure (ruling **R-IA**).
 
         The two are different questions -- *whose* and *how much* -- and a
@@ -477,9 +464,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert status_seam.recorded_settlement(salary) is None
         assert not _minted(seed_user)
 
-    def test_the_UNDO_of_an_attributed_group_removes_NOTHING(
-        self, app, db, seed_user,
-    ):
+    def test_the_UNDO_of_an_attributed_group_removes_NOTHING(self, app, seed_user):
         """Ruling **R-GG**'s direction, reached by a shape it predates.
 
         *Deleting the record does not put the days back* (:mod:`._release`),
@@ -559,9 +544,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         )
         return line, salary, deduction
 
-    def test_a_member_the_bank_leaves_on_the_OTHER_SIDE_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_member_the_bank_leaves_on_the_OTHER_SIDE_is_refused(self, app, seed_user):
         """`+$10.00` on an expense row, which no expense row can be worth."""
         line, salary, deduction = self._a_net_deposit(seed_user)
 
@@ -578,9 +561,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         assert status_seam.recorded_settlement(deduction) is None
         assert not _minted(seed_user)
 
-    def test_a_member_the_bank_leaves_at_NOTHING_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_member_the_bank_leaves_at_NOTHING_is_refused(self, app, seed_user):
         """A row worth `$0.00` is not a row this app can hold.
 
         The sub-case one cent away from the arm above, and it fails
@@ -612,9 +593,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         assert status_seam.recorded_settlement(salary) is None
         assert not _minted(seed_user)
 
-    def test_the_SAME_group_lands_on_the_member_that_CAN_hold_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_SAME_group_lands_on_the_member_that_CAN_hold_it(self, app, seed_user):
         """The paired arm, so the refusal is not simply refusing everything.
 
         Same three rows, same figures, the OTHER member named: the bank leaves
@@ -634,9 +613,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         assert accepted.repriced_count == 1
         assert not _minted(seed_user)
 
-    def test_a_PURCHASE_member_may_take_EITHER_direction(
-        self, app, db, seed_user,
-    ):
+    def test_a_PURCHASE_member_may_take_EITHER_direction(self, app, seed_user):
         """A purchase stores a SIGNED amount since ruling **R-II**.
 
         A refund is a negative purchase, so a purchase member is asked only
@@ -670,9 +647,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         assert accepted.repriced_count == 1
         assert not _minted(seed_user)
 
-    def test_a_PURCHASE_the_bank_leaves_on_the_OTHER_SIDE_is_a_REFUND(
-        self, app, db, seed_user,
-    ):
+    def test_a_PURCHASE_the_bank_leaves_on_the_OTHER_SIDE_is_a_REFUND(self, app, seed_user):
         """The arm that makes the purchase exemption load-bearing.
 
         **The case above does NOT reach it**, and a mutation sweep is how that

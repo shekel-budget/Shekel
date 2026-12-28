@@ -77,7 +77,7 @@ class TestAOneOffCarriedForward:
     """
 
     def test_a_one_off_given_no_day_takes_the_target_paychecks_start(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The Kindle walk: born 09-04, carried to 09-18, due 09-18.
 
@@ -132,9 +132,7 @@ class TestAOneOffCarriedForward:
             assert after[seed_periods[1].id] == before[seed_periods[1].id]
 
     @pytest.mark.parametrize("days_in", [0, 6])
-    def test_an_owner_dated_one_off_keeps_its_day(
-        self, app, db, seed_user, seed_periods, days_in,
-    ):
+    def test_an_owner_dated_one_off_keeps_its_day(self, app, seed_user, seed_periods, days_in):
         """A day the owner gave stays, a payday or any other."""
         with app.app_context():
             source_start = derived_span(seed_periods[0]).start_date
@@ -159,7 +157,7 @@ class TestAOneOffCarriedForward:
 class TestCarryForwardUnpaid:
     """Unit tests for carry_forward_unpaid covering gaps in existing tests."""
 
-    def test_settled_status_not_moved(self, app, db, seed_user, seed_periods):
+    def test_settled_status_not_moved(self, app, seed_user, seed_periods):
         """Transactions in the RECEIVED status are not carried forward.
 
         Specimen was ``Settled`` -- the terminal archive added in WU-05 --
@@ -197,9 +195,7 @@ class TestCarryForwardUnpaid:
     # its five siblings assert the source's and the target's
     # ``estimated_amount`` on every branch.
 
-    def test_scenario_id_preserved_after_carry_forward(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_scenario_id_preserved_after_carry_forward(self, app, seed_user, seed_periods):
         """The transaction's scenario_id is unchanged after carry forward.
 
         The service only modifies pay_period_id and is_override. This test
@@ -218,7 +214,7 @@ class TestCarryForwardUnpaid:
             db.session.refresh(txn)
             assert txn.scenario_id == original_scenario_id
 
-    def test_all_statuses_comprehensive(self, app, db, seed_user, seed_periods):
+    def test_all_statuses_comprehensive(self, app, seed_user, seed_periods):
         """All 4 stored statuses plus soft-deleted: only non-deleted projected moves.
 
         Creates one transaction for each status a row stores (projected, paid,
@@ -292,7 +288,7 @@ class TestCarryForwardUnpaid:
             assert deleted_txn.pay_period_id == seed_periods[0].id
 
     def test_carry_forward_only_moves_transactions_for_specified_scenario(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Carry forward with scenario_id only moves that scenario's transactions.
 
@@ -379,9 +375,7 @@ class TestCarryForwardStatusRecheck:
     reflects only the rows that actually moved.
     """
 
-    def test_concurrent_mark_done_excludes_row_from_move(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_concurrent_mark_done_excludes_row_from_move(self, app, seed_user, seed_periods):
         """A row settled mid-batch must NOT move to the target period.
 
         Simulates the race by raw-SQL UPDATE'ing a Projected row to
@@ -477,9 +471,7 @@ class TestCarryForwardStatusRecheck:
                 f"Expected 1 row moved (winner only); got {count}"
             )
 
-    def test_concurrent_soft_delete_excludes_row_from_move(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_concurrent_soft_delete_excludes_row_from_move(self, app, seed_user, seed_periods):
         """A row soft-deleted mid-batch must NOT move to the target.
 
         Mirrors the mark_done test but for soft-delete: the bulk
@@ -532,7 +524,7 @@ class TestCarryForwardStatusRecheck:
             assert count == 0
 
     def test_template_linked_row_gets_is_override_in_same_update(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Template-linked rows flip is_override=True in the same SQL UPDATE.
 
@@ -561,7 +553,7 @@ class TestCarryForwardStatusRecheck:
             assert txn.is_override is True
 
     def test_a_rule_less_definitions_row_moves_without_the_flip(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A row of a definition with NO rule moves as an ad-hoc row does.
 
@@ -605,9 +597,7 @@ class TestCarryForwardStatusRecheck:
             assert txn.due_date == derived_span(seed_periods[0]).start_date
             assert txn.occurs_on == txn.due_date
 
-    def test_version_id_bumped_by_bulk_update(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_version_id_bumped_by_bulk_update(self, app, seed_user, seed_periods):
         """The bulk UPDATE bumps version_id to honor the optimistic-lock contract.
 
         Regression: replacing per-row ORM mutation with a bulk

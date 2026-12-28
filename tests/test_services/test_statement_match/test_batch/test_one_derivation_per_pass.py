@@ -6,7 +6,7 @@ basis (plan step X-au-j).
 from datetime import timedelta
 
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission, Consent, ReviewedBatch
@@ -35,9 +35,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
     the claims baked in.
     """
 
-    def test_a_second_item_cannot_name_a_row_the_first_matched(
-        self, app, db, seed_user,
-    ):
+    def test_a_second_item_cannot_name_a_row_the_first_matched(self, app, seed_user):
         """The same row, twice in one pass.
 
         ``propose`` partitions its rows, so the screen cannot produce this --
@@ -72,9 +70,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             assert "no longer available" in outcome.refused[0].reason
             assert len(matches()) == 1
 
-    def test_a_creation_cannot_target_an_envelope_a_match_claimed(
-        self, app, db, seed_user,
-    ):
+    def test_a_creation_cannot_target_an_envelope_a_match_claimed(self, app, seed_user):
         """The collision the developer ruled on, in the order they ruled.
 
         4 envelopes on the developer's own statement are both named by a
@@ -123,9 +119,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             # step X-bi-3a).
             assert not purchases_of(envelope)
 
-    def test_a_matched_purchase_blocks_a_later_match_on_its_PARENT(
-        self, app, db, seed_user,
-    ):
+    def test_a_matched_purchase_blocks_a_later_match_on_its_PARENT(self, app, seed_user):
         """The interaction that makes a shared PRICE safe at all.
 
         Through plan step ``balance:X-bi-4a``'s first cut a candidate's
@@ -188,9 +182,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             )
 
 
-    def test_an_envelope_item_is_refused_and_its_purchase_item_lands(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_item_is_refused_and_its_purchase_item_lands(self, app, seed_user):
         """The other direction, and under ruling R-BAL81 it cannot start.
 
         Through plan step ``balance:X-bi-4a``'s first cut an envelope matched
@@ -249,9 +241,7 @@ class TestTheScopeIsDerivedONCE:
     in this package would still pass, and the only thing that would move is the wall clock.
     """
 
-    def test_the_offer_set_is_built_once_however_many_items_run(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_offer_set_is_built_once_however_many_items_run(self, app, seed_user, monkeypatch):
         """The firing control for the whole step."""
         with app.app_context():
             statement = an_import(seed_user)
@@ -297,7 +287,7 @@ class TestTheScopeIsDerivedONCE:
             )
 
 
-def test_a_scope_serves_the_screen_and_the_doors_alike(app, db, seed_user):
+def test_a_scope_serves_the_screen_and_the_doors_alike(app, seed_user):
     """One derivation, two consumers, and they must agree about the account.
 
     The route builds a scope, renders the screen from it and applies the pass
@@ -361,9 +351,7 @@ class TestThePassHoldsONEAmountBasis:
     wall clock moves, which is why the count is asserted and the timing is not.
     """
 
-    def test_one_basis_serves_every_candidate_the_pass_prices(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_one_basis_serves_every_candidate_the_pass_prices(self, app, seed_user, monkeypatch):
         """The firing control: ONE construction, however many rows are priced.
 
         **The rows are PROJECTED deliberately, and that is what makes this
@@ -379,7 +367,7 @@ class TestThePassHoldsONEAmountBasis:
                     seed_user, name=f"Bill {index}",
                     amount=f"{100 + index}.00",
                 )
-            _db.session.commit()
+            db.session.commit()
 
             built = count_amount_bases(monkeypatch)
             scope = statement_match.ReviewScope.build(
@@ -398,9 +386,7 @@ class TestThePassHoldsONEAmountBasis:
                 (seed_user["user"].id, seed_user["scenario"].id),
             ]
 
-    def test_the_accept_door_prices_against_the_PASS_basis(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_accept_door_prices_against_the_PASS_basis(self, app, seed_user, monkeypatch):
         """And the accept door builds none of its own either.
 
         ``repriced`` re-derives every row an act names -- that is finding

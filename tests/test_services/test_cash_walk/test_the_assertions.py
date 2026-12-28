@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.cash_ledger import (
     ReconciledThrough,
     reconciled_through,
@@ -44,8 +45,8 @@ class TestTheClosingBalancePartition:
     """
 
     def test_a_settle_recorded_after_the_assertion_is_still_absorbed(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """$108.15 and $131.60 recorded 10 minutes later move NOTHING.
 
         Hand-computed: both expenses carry the assertion's own civil day, so the
@@ -90,9 +91,7 @@ class TestTheClosingBalancePartition:
 
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
-    def test_a_settle_before_the_assertion_is_absorbed(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+    def test_a_settle_before_the_assertion_is_absorbed(self, seed_user, seed_periods, monkeypatch):
         """A $50.00 expense settled 57 minutes EARLIER moves nothing.
 
         The user asserted $2,932.41 at 12:57:08 having already spent the $50.00
@@ -120,8 +119,8 @@ class TestTheClosingBalancePartition:
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
     def test_a_settle_at_exactly_the_assertion_instant_is_absorbed(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The boundary is ``<=``: a source on the assertion's own day is inside it.
 
         A source dated the assertion's own civil day is subsumed by its reset
@@ -148,8 +147,8 @@ class TestTheClosingBalancePartition:
         assert _running_balance(account, scenario) == Decimal("2932.41")
 
     def test_both_same_day_settles_go_with_the_assertion_whatever_the_order(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """The discriminating control: one civil day, ONE answer (ruling R-DH (a)).
 
         Both expenses carry the civil date 2026-07-24, exactly as the assertion
@@ -203,8 +202,8 @@ class TestEveryAssertionIsReplayed:
     """The past is the assertion history, not today's assertion carried back."""
 
     def test_three_assertions_each_reset_the_running_balance(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """Hand-computed corrections and a per-date fold across the history.
 
         Stream: the account's own origination assertion, $1,000.00 on the
@@ -299,7 +298,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
     """
 
     def test_they_agree_on_an_account_with_several_assertions(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Three assertions on three different days -- both answer the last.
 
@@ -330,7 +329,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         )
 
     def test_they_agree_when_the_business_day_defies_the_recording_order(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The shape that broke the retired third statement, reproduced.
 
@@ -375,7 +374,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         )
 
     def test_they_agree_that_an_unasserted_account_has_no_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Both answer ``None``, which reconciles nothing.
 
@@ -399,7 +398,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         assert not walk.reconciled_through.covers(date(2026, 3, 20))
 
     def test_the_sql_form_answers_for_ONE_account(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """A second account's later assertion does not become this one's.
 

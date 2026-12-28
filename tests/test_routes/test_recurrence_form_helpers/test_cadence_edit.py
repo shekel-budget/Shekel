@@ -247,9 +247,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
     pair is KEPT, and the final value was contradictory too.
     """
 
-    def test_a_month_end_rule_switched_to_paychecks_drops_its_day(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_month_end_rule_switched_to_paychecks_drops_its_day(self, app, seed_user):
         """"The last day of every month" has no reading in paycheck space.
 
         April has no 31st, so a day-31 rule first occurring there stores
@@ -291,9 +290,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
                 RecurrenceUnitEnum.PERIOD,
             )
 
-    def test_reading_a_month_end_rule_under_its_OWN_cadence_keeps_the_day(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_reading_a_month_end_rule_under_its_OWN_cadence_keeps_the_day(self, app, seed_user):
         """The control: dropping is conditional on the cadence, not general.
 
         Without this arm a reader that dropped every nominal day would pass the
@@ -319,9 +317,8 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
 
             assert recurrence_spec(rule).nominal_day == 31
 
-    def test_a_MONTHLY_FIRST_cadence_KEEPS_it(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_MONTHLY_FIRST_cadence_KEEPS_it(self, app, seed_user):
         """The cadence the two day questions disagree about.
 
         ``fires_on_day_of_month`` is ``False`` for ``Monthly First`` because it

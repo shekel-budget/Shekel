@@ -10,6 +10,7 @@ from sqlalchemy import text
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.pay_rhythm import FixedDays
 from app.utils.business_days import shortest_collision_free_cadence
@@ -21,9 +22,7 @@ from ._helpers import _eras, _paydays, _all_period_ids
 class TestABatchMintsAnEraWhenItStatesOne:
     """The three arms of the rule, each through the writer."""
 
-    def test_a_first_batch_mints_an_era_at_its_first_payday(
-        self, app, db, bare_user,
-    ):
+    def test_a_first_batch_mints_an_era_at_its_first_payday(self, app, bare_user):
         """A first schedule is one era, phased on the batch's own first payday."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -36,9 +35,7 @@ class TestABatchMintsAnEraWhenItStatesOne:
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
             assert pay_schedule_service.get_schedule(user_id) is not None
 
-    def test_a_cadence_corrected_going_forward_KEEPS_the_past_era(
-        self, app, db, bare_user,
-    ):
+    def test_a_cadence_corrected_going_forward_KEEPS_the_past_era(self, app, bare_user):
         """Ledger row **N-492**'s write half: the old rhythm is not overwritten.
 
         Two fortnightly paydays, then a weekly batch from the plan's next
@@ -66,9 +63,7 @@ class TestABatchMintsAnEraWhenItStatesOne:
             ]
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(7)
 
-    def test_a_phase_corrected_going_forward_mints_an_era_at_the_new_day(
-        self, app, db, bare_user,
-    ):
+    def test_a_phase_corrected_going_forward_mints_an_era_at_the_new_day(self, app, bare_user):
         """Same cadence, first payday OFF the covering grid: a new era.
 
         ``regenerate``'s shape -- the tail from 2026-01-30 is retired and
@@ -108,9 +103,7 @@ class TestABatchMintsAnEraWhenItStatesOne:
             ]
 
 
-    def test_a_row_the_session_already_holds_answers_the_NEW_era(
-        self, app, db, bare_user,
-    ):
+    def test_a_row_the_session_already_holds_answers_the_NEW_era(self, app, bare_user):
         """``PaySchedule.eras`` is view-only, so ``_apply`` expires the session after a mint.
 
         A request that loaded the schedule row before a mint -- the generate
@@ -148,7 +141,7 @@ class TestABatchMintsAnEraWhenItStatesOne:
 class TestAContinuingBatchMintsNothing:
     """The negative arm: extend and the top-up write no era."""
 
-    def test_an_extend_leaves_the_one_era_standing(self, app, db, bare_user):
+    def test_an_extend_leaves_the_one_era_standing(self, app, bare_user):
         """The extend's first payday is on the era's grid at its rhythm."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -164,9 +157,7 @@ class TestAContinuingBatchMintsNothing:
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
             assert _paydays(db.session, user_id)[-1] == date(2026, 2, 27)
 
-    def test_a_batch_naming_only_existing_paydays_writes_no_era(
-        self, app, db, bare_user,
-    ):
+    def test_a_batch_naming_only_existing_paydays_writes_no_era(self, app, bare_user):
         """Finding **P12**'s shape: a batch that creates nothing states nothing.
 
         Even at a NEW cadence -- the rhythm rides with the paydays it spaces,
@@ -187,9 +178,7 @@ class TestAContinuingBatchMintsNothing:
             assert created == []
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
 
-    def test_a_continuing_batch_is_NOT_re_judged_against_the_collision_floor(
-        self, app, db, bare_user,
-    ):
+    def test_a_continuing_batch_is_NOT_re_judged_against_the_collision_floor(self, app, bare_user):
         """Ledger row **N-494**, closed: an illegal STORED pair no longer refuses an extend.
 
         The pair is made illegal underneath the owner by SQL -- a cadence of
@@ -256,9 +245,7 @@ class TestAContinuingBatchMintsNothing:
 class TestAMintRetiresWhatItSupersedes:
     """Minting from day X retires every era from X on; a wipe retires them all."""
 
-    def test_a_rebuild_from_an_earlier_day_retires_the_later_era(
-        self, app, db, bare_user,
-    ):
+    def test_a_rebuild_from_an_earlier_day_retires_the_later_era(self, app, bare_user):
         """Eras from 01-02 (14) and 02-20 (7); a rebuild from 02-12 at 30 supersedes 02-20.
 
         02-12 rather than the plan's own 02-13: the ceiling (plan step
@@ -295,9 +282,7 @@ class TestAMintRetiresWhatItSupersedes:
                 (date(2026, 1, 2), 14), (date(2026, 2, 12), 30),
             ]
 
-    def test_a_rebuild_CONTINUING_the_earlier_era_retires_the_later_one(
-        self, app, db, bare_user,
-    ):
+    def test_a_rebuild_CONTINUING_the_earlier_era_retires_the_later_one(self, app, bare_user):
         """An adversarial review of C17-a built this regenerate, and it was wrong.
 
         Eras from 01-02 (14) and 02-20 (7).  A regenerate from 01-30 at 14
@@ -341,9 +326,7 @@ class TestAMintRetiresWhatItSupersedes:
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
 
-    def test_a_whole_schedule_replacement_leaves_ONE_era(
-        self, app, db, bare_user,
-    ):
+    def test_a_whole_schedule_replacement_leaves_ONE_era(self, app, bare_user):
         """``reset``'s shape: every payday goes, so every era goes, and one is minted.
 
         Even where the new batch's rhythm and grid match an era already
@@ -375,7 +358,7 @@ class TestAMintRetiresWhatItSupersedes:
                 date(2025, 12, 5), date(2025, 12, 19), date(2026, 1, 2),
             ]
 
-    def test_a_truncate_retires_NO_era(self, app, db, bare_user):
+    def test_a_truncate_retires_NO_era(self, app, bare_user):
         """Retiring a tail shortens the record and leaves the declared rhythm.
 
         The 7-day era's paydays all go; the era stays, so the next extend

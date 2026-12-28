@@ -171,7 +171,7 @@ class TestTheModeIsBoundByTheDispatch:
         ), observed_modes
 
     def test_a_caller_with_no_dispatched_request_is_untouched(
-        self, app, db, seed_user, observed_modes,
+        self, app, seed_user, observed_modes,
     ):
         """A CLI script, the deploy and Alembic keep what they had.
 
@@ -371,7 +371,7 @@ class TestWriteTransaction:
     """The one door a render has when it must write, and its two refusals."""
 
     def test_the_rolling_top_up_still_lands_and_the_render_sees_it(
-        self, app, auth_client, seed_user, seed_periods, db, monkeypatch,
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """``/grid``'s top-up commits, and the pass snapshots AFTER it.
 
@@ -415,7 +415,7 @@ class TestWriteTransaction:
         )
 
     def test_a_grid_render_is_query_command_query(
-        self, app, auth_client, seed_user, seed_periods, db, observed_modes,
+        self, app, auth_client, seed_user, seed_periods, observed_modes,
     ):
         """The mode SEQUENCE of the one route that declares a write.
 
@@ -468,7 +468,7 @@ class TestWriteTransaction:
         )
 
     def test_a_write_it_commits_still_names_the_ACTOR_in_the_audit_log(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The regression this block introduced, and the reason it is here.
 
@@ -532,9 +532,7 @@ class TestWriteTransaction:
                 with db_transaction.write_transaction():
                     pass
 
-    def test_a_body_that_raises_leaves_nothing_behind(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_a_body_that_raises_leaves_nothing_behind(self, app, auth_client, seed_user):
         """The block rolls back on the way out, and hands the mode back.
 
         Both halves matter: a render whose declared write fails must commit
@@ -564,9 +562,7 @@ class TestWriteTransaction:
 class TestARequestArrivingOnAWrittenTransaction:
     """The precondition, and why it is a precondition rather than a fence."""
 
-    def test_it_refuses_rather_than_discarding_the_writes(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_it_refuses_rather_than_discarding_the_writes(self, app, auth_client, seed_user):
         """A query cannot be given a snapshot over someone's uncommitted work.
 
         Unreachable in production -- a request's session is its own -- so what
@@ -591,7 +587,7 @@ class TestARequestArrivingOnAWrittenTransaction:
         ).one_or_none() is not None
 
     def test_an_unwritten_inherited_transaction_is_simply_ended(
-        self, app, auth_client, seed_user, db, observed_modes,
+        self, app, auth_client, seed_user, observed_modes,
     ):
         """Reading before a request costs nothing; only WRITING is refused.
 
@@ -632,7 +628,7 @@ class TestTheDecisionPrecedesTheRequestSFirstStatement:
     """
 
     def test_every_transaction_of_a_query_is_one_snapshot(
-        self, auth_client, seed_user, db, observed_modes,
+        self, auth_client, seed_user, observed_modes,
     ):
         """Not "some transaction was read-only" -- EVERY one of them was.
 
@@ -699,9 +695,7 @@ class TestTheDecisionPrecedesTheRequestSFirstStatement:
             f"first statement -- see app/db_transaction.py"
         )
 
-    def test_a_query_binds_no_audit_actor(
-        self, auth_client, seed_user, db, observed_statements,
-    ):
+    def test_a_query_binds_no_audit_actor(self, auth_client, seed_user, observed_statements):
         """A transaction that cannot write is not told who is acting.
 
         ``READ ONLY`` refuses every write to an audited table, so no trigger
@@ -754,7 +748,7 @@ class TestACommandNamesItsActor:
         )
 
     def test_binding_the_actor_opens_no_transaction_of_its_own(
-        self, app, db, seed_user, observed_statements,
+        self, app, seed_user, observed_statements,
     ):
         """It tells the transaction already open, and starts none to tell.
 
@@ -807,9 +801,7 @@ class TestACommandNamesItsActor:
                 "request would be told who is acting"
             )
 
-    def test_an_audited_write_a_command_makes_carries_the_user(
-        self, auth_client, seed_user, db,
-    ):
+    def test_an_audited_write_a_command_makes_carries_the_user(self, auth_client, seed_user):
         """The behavioural half: the ROW names the owner, not the statement.
 
         ``auth.user_settings`` is audited, and ``POST /settings`` updates it,
@@ -831,9 +823,7 @@ class TestACommandNamesItsActor:
             f"the audit trail losing the acting user on an ordinary mutation"
         )
 
-    def test_the_actor_does_not_outlive_the_request(
-        self, auth_client, seed_user, db,
-    ):
+    def test_the_actor_does_not_outlive_the_request(self, auth_client, seed_user):
         """A write the TEST BODY makes after a request is not that user's.
 
         ``flask.g`` dies with the request in production, and the ``SET LOCAL``

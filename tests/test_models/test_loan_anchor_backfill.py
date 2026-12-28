@@ -29,7 +29,6 @@ historical migration).  The one-time backfill ran correctly
 in-chain -- every base->head template build still executes it --
 which is the coverage that remains.
 """
-# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from datetime import date
@@ -165,9 +164,7 @@ def _run_origination_backfill():
 class TestOriginationBackfill:
     """C12-2: every loan account carries one ``origination`` event."""
 
-    def test_origination_row_inserted_with_immutable_fields(
-        self, app, db, seed_user,
-    ):
+    def test_origination_row_inserted_with_immutable_fields(self, app, seed_user):
         """Backfill inserts (origination_date, original_principal, origination).
 
         Arithmetic: the LoanParams row carries
@@ -193,7 +190,7 @@ class TestOriginationBackfill:
             assert event.anchor_balance == params.original_principal
             assert event.source_id == _origination_id()
 
-    def test_origination_backfill_is_idempotent(self, app, db, seed_user):
+    def test_origination_backfill_is_idempotent(self, app, seed_user):
         """Re-running the backfill does not duplicate origination events.
 
         The migration's ``NOT EXISTS`` guard relies on the natural
@@ -217,9 +214,7 @@ class TestOriginationBackfill:
             )
             assert count == 1
 
-    def test_every_loan_has_an_origination_event_after_backfill(
-        self, app, db, seed_user,
-    ):
+    def test_every_loan_has_an_origination_event_after_backfill(self, app, seed_user):
         """After the full backfill, every loan in the DB has >= 1 origination row.
 
         Spec gate: "A test asserts every existing loan account has

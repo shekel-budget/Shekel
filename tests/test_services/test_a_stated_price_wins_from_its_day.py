@@ -48,7 +48,7 @@ def _today(monkeypatch):
 
 
 @pytest.fixture(name="definition", params=["transaction", "transfer"])
-def _definition(app, db, seed_user, request):  # pylint: disable=redefined-outer-name
+def _definition(app, seed_user, request):
     """Yield a saved definition of each kind, holding no price.
 
     Pylint: ``redefined-outer-name`` -- ``db`` is the fixture that clones the

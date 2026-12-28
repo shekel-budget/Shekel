@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.services import dashboard_service
 from app.services.dashboard_service import _pulse
 from app.services.pay_calendar import PayCadence
@@ -53,9 +54,7 @@ class TestPulseChart:
         }
         return derived, end_balances
 
-    def test_the_chart_window_follows_the_owners_cadence(
-        self, app, seed_user, db,
-    ):
+    def test_the_chart_window_follows_the_owners_cadence(self, app, seed_user):
         """A WEEKLY owner gets 26 points, not 13 -- the same SIX MONTHS.
 
         Plan step **R-F17**, ledger row **F-17**.  The window was
@@ -90,9 +89,7 @@ class TestPulseChart:
             ).days + 1
             assert span == 182
 
-    def test_a_paycheck_longer_than_the_span_still_draws_one_point(
-        self, app, seed_user, db,
-    ):
+    def test_a_paycheck_longer_than_the_span_still_draws_one_point(self, app, seed_user):
         """A 300-day cadence reaches no paycheck inside six months: draw one.
 
         The same POLICY the mobile Plan tab keeps and the grid's range buttons
@@ -116,9 +113,7 @@ class TestPulseChart:
 
             assert len(chart["points"]) == 1
 
-    def test_chart_caps_at_the_owners_paychecks_in_the_span(
-        self, app, seed_user, db,
-    ):
+    def test_chart_caps_at_the_owners_paychecks_in_the_span(self, app, seed_user):
         """13 points at a BIWEEKLY cadence, even with more periods available.
 
         Generate 20 forward periods and assert the chart returns exactly 13 --
@@ -145,7 +140,7 @@ class TestPulseChart:
                 last_covered_day(p) for p in periods[:13]
             ]
 
-    def test_chart_fewer_periods_degrades(self, app, seed_user, seed_periods, db):
+    def test_chart_fewer_periods_degrades(self, app, seed_user, seed_periods):
         """With only 5 forward periods the chart returns 5 points, not 13.
 
         seed_periods[5..9] is 5 periods; the chart returns one point each
@@ -163,7 +158,7 @@ class TestPulseChart:
                 pt["balance"] == Decimal("250.00") for pt in chart["points"]
             )
 
-    def test_chart_threshold_passthrough(self, app, seed_user, seed_periods, db):
+    def test_chart_threshold_passthrough(self, app, seed_user, seed_periods):
         """The user's low_balance_threshold flows through as a Decimal.
 
         seed_user's settings default low_balance_threshold to 500 (a
@@ -180,9 +175,7 @@ class TestPulseChart:
 )
             assert chart["low_balance_threshold"] == Decimal("500")
 
-    def test_chart_threshold_tracks_configured_value(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_chart_threshold_tracks_configured_value(self, app, seed_user, seed_periods):
         """The chart threshold tracks the configured setting, not the default.
 
         Setting low_balance_threshold to 800 (a non-default whole-dollar
@@ -201,9 +194,7 @@ class TestPulseChart:
 )
             assert chart["low_balance_threshold"] == Decimal("800")
 
-    def test_chart_threshold_none_without_settings(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_chart_threshold_none_without_settings(self, app, seed_user, seed_periods):
         """With no settings the threshold is None (no dashed line drawn)."""
         with app.app_context():
             forward = list(period_window(seed_periods[_CURRENT_IDX:]))
@@ -219,7 +210,7 @@ class TestPulseChart:
 class TestPulseTrough:
     """The lowest projected end balance over the full forward horizon."""
 
-    def test_trough_all_positive(self, app, seed_user, seed_periods, db):
+    def test_trough_all_positive(self, app, seed_user, seed_periods):
         """All-positive horizon -> the smallest positive end balance.
 
         Five forward periods (5..9) with balances 500, 400, 300, 350, 450.
@@ -238,7 +229,7 @@ class TestPulseTrough:
             # offset = period_index(7) - current period_index(5) = 2.
             assert trough["offset"] == 2
 
-    def test_trough_negative_beyond_chart_window(self, app, seed_user, db):
+    def test_trough_negative_beyond_chart_window(self, app, seed_user):
         """A negative dip BEYOND the 13-chart window is still found.
 
         Build a 15-period forward horizon, all balances positive EXCEPT
@@ -283,9 +274,7 @@ class TestPulseTrough:
             assert trough["offset"] == dip_period.period_index - current.period_index
             assert trough["offset"] == 14
 
-    def test_trough_none_without_a_forward_period(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_trough_none_without_a_forward_period(self, app, seed_user, seed_periods):
         """An EMPTY forward window -> trough is None.
 
         **This case graded an empty end-balance MAP until C2-f2e's adversarial
@@ -320,7 +309,7 @@ class TestPulsePeak:
     minimum.
     """
 
-    def test_peak_all_positive(self, app, seed_user, seed_periods, db):
+    def test_peak_all_positive(self, app, seed_user, seed_periods):
         """All-positive horizon -> the largest end balance at its offset.
 
         Five forward periods (5..9) with balances 300, 400, 500, 450, 350.
@@ -341,9 +330,7 @@ class TestPulsePeak:
             # offset = period_index(7) - current period_index(5) = 2.
             assert peak["offset"] == 2
 
-    def test_peak_equals_hero_when_first_period_is_max(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_peak_equals_hero_when_first_period_is_max(self, app, seed_user, seed_periods):
         """When the current period is the maximum, the peak sits at offset 0.
 
         Five forward periods (5..9) with balances 500, 400, 300, 350, 450.
@@ -365,7 +352,7 @@ class TestPulsePeak:
             # offset = period_index(5) - current period_index(5) = 0.
             assert peak["offset"] == 0
 
-    def test_peak_beyond_chart_window(self, app, seed_user, db):
+    def test_peak_beyond_chart_window(self, app, seed_user):
         """A peak BEYOND the 13-chart window is still found (full scan).
 
         Build a 15-period forward horizon, all balances equal EXCEPT the
@@ -412,9 +399,7 @@ class TestPulsePeak:
             assert peak["offset"] == rise_period.period_index - current.period_index
             assert peak["offset"] == 14
 
-    def test_peak_none_without_a_forward_period(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_peak_none_without_a_forward_period(self, app, seed_user, seed_periods):
         """An EMPTY forward window -> peak is None.
 
         **This case graded an empty end-balance MAP until C2-f2e's adversarial
@@ -437,9 +422,7 @@ class TestPulsePeak:
             peak = _pulse._peak([], {}, current)
             assert peak is None
 
-    def test_peak_wired_through_compute_pulse_section(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_peak_wired_through_compute_pulse_section(self, app, seed_user, seed_periods):
         """compute_pulse_section returns a populated peak from the real walk.
 
         A $1,200.00 projected income in the current period (5) lifts that

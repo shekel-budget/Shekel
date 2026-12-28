@@ -5,6 +5,7 @@ holding chip's link, the books bound, and the two sentences above an ADD's OK.
 import re
 from datetime import date, datetime, timezone
 
+from app.extensions import db
 from app.services.transaction_service import settle_transaction
 from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests._cards import add_savings
@@ -64,9 +65,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
     current*, which none of the four hero figures does.
     """
 
-    def test_it_reads_as_the_sentence_the_direction_names(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_reads_as_the_sentence_the_direction_names(self, auth_client, seed_user):
         """One import, two lines recorded, one of them filed by a rule."""
         statement = an_import(
             seed_user,
@@ -96,9 +95,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
             "1 filed at import - receipt"
         ), said
 
-    def test_the_day_is_the_owner_s_and_not_UTC_s(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_day_is_the_owner_s_and_not_UTC_s(self, auth_client, seed_user):
         """An evening import may not be reported as tomorrow's work.
 
         ``created_at`` is a stored UTC instant and the owner reads Eastern, so
@@ -118,9 +115,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         assert "Aug 30, 2026" in said, said
         assert "Aug 31, 2026" not in said, said
 
-    def test_an_account_nobody_has_imported_into_prints_NO_line(
-        self, auth_client, db, seed_user,
-    ):
+    def test_an_account_nobody_has_imported_into_prints_NO_line(self, auth_client, seed_user):
         """The whole line or none of it.
 
         *Last import -- 0 lines recorded* over an account that has never been
@@ -136,7 +131,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         assert _provenance(page) is None
 
     def test_the_receipt_LINK_names_an_anchor_the_statements_page_HAS(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The link and its target are asserted as a PAIR.
 
@@ -220,7 +215,7 @@ class TestTheCardCarriesTheBanksOwnWords:
         return found[0].strip() if found else None
 
     def test_the_two_facts_are_in_ONE_element_in_the_direction_s_order(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Description first, then what the bank filed it under."""
         an_envelope(seed_user)
@@ -241,7 +236,7 @@ class TestTheCardCarriesTheBanksOwnWords:
         )
 
     def test_a_source_that_files_NOTHING_leaves_the_line_at_the_description(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """An absent fact renders as nothing, not as a separator or a gap.
 
@@ -277,9 +272,7 @@ class TestAHoldingChipLeadsToTheTabThatHoldsItsLines:
     what the chip counted.
     """
 
-    def test_the_transfers_chip_leads_there_and_the_count_agrees(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_transfers_chip_leads_there_and_the_count_agrees(self, auth_client, seed_user):
         """A card payment is a holding state with a tab (**R-GJ**, **R-HQ**)."""
         statement = an_import(seed_user)
         a_bank_line(
@@ -334,11 +327,11 @@ class TestTheBooksBoundIsRENDERED:
     """
 
     def test_the_page_states_the_bound_and_links_the_restatement_door(
-        self, app, auth_client, db, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """FIRING CONTROL for the rendering, the figure and the href."""
         account, day = an_account_whose_books_hide_a_line(
-            db, seed_user, seed_periods,
+            seed_user, seed_periods,
         )
 
         body = auth_client.get(_url(account.id)).data.decode()
@@ -380,7 +373,7 @@ class TestTheADDSentenceSaysWhichWayTheMoneyWENT:
     _REFUND_WORDS = "refund back into a budget line"
     _CHARGE_WORDS = "spending your budget did not have"
 
-    def _rendered(self, auth_client, seed_user, db, *, amount, merchant):
+    def _rendered(self, auth_client, seed_user, *, amount, merchant):
         """Return the Reconcile page with one answered line of *amount* on it."""
         envelope = an_envelope(seed_user, name="Home Improvement")
         statement = an_import(seed_user)
@@ -395,26 +388,22 @@ class TestTheADDSentenceSaysWhichWayTheMoneyWENT:
         return _page(auth_client, seed_user)
 
     def test_a_REFUND_card_says_it_lowers_what_a_budget_line_has_cost(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Money ARRIVING that the owner's own rule claims."""
         with app.app_context():
             page = self._rendered(
-                auth_client, seed_user, db,
-                amount="28.29", merchant="Amazon",
+                auth_client, seed_user, amount="28.29", merchant="Amazon",
             )
 
             assert self._REFUND_WORDS in page
             assert self._CHARGE_WORDS not in page
 
-    def test_an_ORDINARY_swipe_card_still_says_it_is_spending(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_an_ORDINARY_swipe_card_still_says_it_is_spending(self, app, auth_client, seed_user):
         """The control, so the sentence is chosen and not hard-coded."""
         with app.app_context():
             page = self._rendered(
-                auth_client, seed_user, db,
-                amount="-35.72", merchant="Lowe's",
+                auth_client, seed_user, amount="-35.72", merchant="Lowe's",
             )
 
             assert self._CHARGE_WORDS in page
@@ -444,9 +433,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
         "that no bank line explains"
     )
 
-    def test_the_reconcile_card_prints_the_shared_sentence(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_the_reconcile_card_prints_the_shared_sentence(self, app, auth_client, seed_user):
         """A deposit whose period already holds a salary row nothing explains.
 
         The developer's own shape: three payroll deposits worth `$7,838.92`
@@ -475,7 +462,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             )
 
     def test_a_deposit_with_nothing_arriving_near_it_gets_no_sentence(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """The control: an alarm on every row teaches an owner to ignore them.
 
@@ -498,7 +485,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             assert "Your records already hold" not in page
 
     def test_an_OUTFLOW_card_prints_the_LEAVING_sentence_through_the_same_macro(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.
 
@@ -537,7 +524,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             ) in page, "the glyph's title is the value's, not a fixed string"
 
     def test_a_payment_says_which_account_its_bill_is_on_and_is_named_by_the_bill(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """finding#6072: the page keeps the words, and only a bill's own name asks.
 
@@ -580,9 +567,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 "Hotel (budgeted on Amazon Savings)",
             ]
 
-    def test_a_row_SUGGESTED_for_another_line_says_which_line(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_a_row_SUGGESTED_for_another_line_says_which_line(self, app, auth_client, seed_user):
         """Ruling#5151, on the card the owner reads.
 
         The `$50.00` written down for Food Lion is suggested for a `$50.00`
@@ -617,7 +602,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             ) in page
 
     def test_a_REFUND_card_prints_the_ARRIVING_sentence_whole_on_the_purchase_side(
-        self, app, db, auth_client, seed_user,
+        self, app, auth_client, seed_user,
     ):
         """Plan step ``bank_import:X-f6b-2``: the fact rides on the LINE now.
 
@@ -677,12 +662,11 @@ class TestTheHeroSaysHowFarTheRecordsRun:
     #: The page's Done line, which only a Done page renders.
     _DONE = "Done: your books and your bank agree"
 
-    def _body(self, auth_client, db, seed_user, seed_periods, late):
+    def _body(self, auth_client, seed_user, seed_periods, late):
         """Render the Reconcile page for the fixture, a row settled on *late*.
 
         Args:
             auth_client: The logged-in client.
-            db: The session fixture.
             seed_user: The seeded user bundle.
             seed_periods: The seeded pay periods.
             late: The day a ``$40.00`` row settles after the statement, or
@@ -693,7 +677,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2))
         _seed_import(
-            db, account, stated="500.00", effective_on=date(2026, 2, 2),
+            account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
                    (date(2026, 2, 2), "-10.00")],
@@ -709,16 +693,16 @@ class TestTheHeroSaysHowFarTheRecordsRun:
         return response.get_data(as_text=True)
 
     def test_with_no_record_past_the_statement_the_page_reads_DONE(
-        self, auth_client, db, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The control: the same books and statement, nothing after Feb 2."""
-        body = self._body(auth_client, db, seed_user, seed_periods, None)
+        body = self._body(auth_client, seed_user, seed_periods, None)
 
         assert self._DONE in body
         assert "This comparison is priced through" not in body
 
     def test_records_past_the_last_statement_refuse_DONE_and_are_named(
-        self, auth_client, db, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The page says how far it is priced and how far the records run.
 
@@ -727,7 +711,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
         unpriced days, and the page that read Done without it does not.
         """
         body = self._body(
-            auth_client, db, seed_user, seed_periods, date(2026, 2, 15),
+            auth_client, seed_user, seed_periods, date(2026, 2, 15),
         )
 
         assert self._DONE not in body, "the page read Done over Feb 3 - Feb 15"

@@ -360,9 +360,7 @@ class TestInterestDispatch:
             ).first()
             assert params is not None, "InterestParams not auto-created for HSA"
 
-    def test_create_account_money_market_with_interest(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_create_account_money_market_with_interest(self, app, auth_client, seed_user):
         """Money Market with has_interest=True auto-creates InterestParams."""
         with app.app_context():
             mm_type = db.session.query(AccountType).filter_by(
@@ -390,7 +388,7 @@ class TestInterestDispatch:
             assert params is not None
 
     def test_interest_detail_accepts_any_interest_type(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Cash detail page renders (with APY) for any has_interest=True type."""
         with app.app_context():
@@ -419,7 +417,7 @@ class TestInterestDispatch:
             assert b"APY" in resp.data
 
     def test_has_interest_true_but_no_params_row(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Cash detail REFUSES a missing params row; it does not manufacture one.
 
@@ -463,7 +461,7 @@ class TestInterestDispatch:
             ).first() is None
 
     def test_editing_the_TYPE_into_an_interest_kind_seeds_every_account_on_it(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The THIRD door, and the one the step's own first draft missed.
 
@@ -523,7 +521,7 @@ class TestInterestDispatch:
             ).status_code == 200
 
     def test_reclassing_into_an_interest_type_seeds_its_params_row(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The gap the deleted auto-create was covering, closed at its door.
 
@@ -572,7 +570,7 @@ class TestInvestmentDispatch:
     metadata flags instead of hardcoded type ID frozensets."""
 
     def test_create_account_user_type_retirement_auto_creates_params(
-        self, app, auth_client, seed_user, db,
+        self, app, auth_client, seed_user,
     ):
         """A user-created Retirement type with has_parameters=True auto-creates
         InvestmentParams and redirects to the investment dashboard."""

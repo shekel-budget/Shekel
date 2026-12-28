@@ -49,6 +49,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
@@ -89,7 +90,7 @@ _RATE = Decimal("0.06")
 _BEFORE_ALL = date(2024, 12, 31)
 
 
-def _make_loan(seed_user, db, *, escrow_annual=None):
+def _make_loan(seed_user, *, escrow_annual=None):
     """Build the controlled trued-up loan (origination + a user true-up)."""
     return create_loan_with_trueup(
         seed_user, db.session,
@@ -99,7 +100,7 @@ def _make_loan(seed_user, db, *, escrow_annual=None):
     )
 
 
-def _settle(seed_user, db, loan, period, amount=Decimal("1000.00")):
+def _settle(seed_user, loan, period, amount=Decimal("1000.00")):
     """Settle a Checking -> loan payment transfer through the sole writer.
 
     Pins the settle day to the period's start (C2 keys visibility on the settled
@@ -120,9 +121,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
     grades how the read dates and signs them.
     """
 
-    def test_trued_up_loan_with_payments(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_trued_up_loan_with_payments(self, app, seed_user, seed_periods, monkeypatch):
         """A2's paid shape: origination + true-up + several settled payments.
 
         The compounding-balance case B1 pins by hand; here it is walked day by
@@ -130,9 +129,9 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         payment window.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             for period in (seed_periods[1], seed_periods[3], seed_periods[5]):
-                _settle(seed_user, db, loan, period)
+                _settle(seed_user, loan, period)
             db.session.commit()
             end = seed_periods[6].start_date
             freeze_today(monkeypatch, end + timedelta(days=1))
@@ -141,9 +140,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
                 min_days=400,
             )
 
-    def test_tracking_start_import(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_tracking_start_import(self, app, seed_user, seed_periods, monkeypatch):
         """A mid-life import: origination opening + a tracking-start assertion (C1).
 
         ``load_loan_anchor_facts`` opens at the 2025-01-01 origination and loads
@@ -169,7 +166,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             )
             db.session.commit()
             for period in (seed_periods[1], seed_periods[3]):
-                _settle(seed_user, db, loan, period)
+                _settle(seed_user, loan, period)
             db.session.commit()
             end = seed_periods[5].start_date
             freeze_today(monkeypatch, end + timedelta(days=1))
@@ -188,9 +185,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
                 loan.id, scenario_id, date(2025, 6, 1),
             ) == _ORIGINATION_PRINCIPAL
 
-    def test_arm_rate_step(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_arm_rate_step(self, app, seed_user, seed_periods, monkeypatch):
         """An ARM recast: a rate change lifts the interest of later payments.
 
         The rate change (effective 2026-02-01) is appended BEFORE any payment
@@ -201,14 +196,14 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         across it.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             db.session.add(RateHistory(
                 account_id=loan.id, effective_date=date(2026, 2, 1),
                 interest_rate=Decimal("0.09"),
             ))
             db.session.flush()
             for period in (seed_periods[1], seed_periods[3], seed_periods[5]):
-                _settle(seed_user, db, loan, period)
+                _settle(seed_user, loan, period)
             db.session.commit()
             # Prove the ARM step is LIVE (not a no-op both producers share): the
             # resolver both the fold and the posted split read accrues at 9%
@@ -232,9 +227,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
                 min_days=400,
             )
 
-    def test_escrow(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_escrow(self, app, seed_user, seed_periods, monkeypatch):
         """Each payment carries an escrow slice, and both producers split it out.
 
         A $3,600/yr escrow line ($300/mo) is active from origination, so each
@@ -244,9 +237,9 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         both move by principal only -- and must agree every day.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db, escrow_annual=Decimal("3600.00"))
+            loan = _make_loan(seed_user, escrow_annual=Decimal("3600.00"))
             for period in (seed_periods[1], seed_periods[3], seed_periods[5]):
-                _settle(seed_user, db, loan, period)
+                _settle(seed_user, loan, period)
             db.session.commit()
             # Prove escrow is REALIZED (not a no-op both producers share): the
             # fold's own per-payment split carries the $300/mo escrow slice.
@@ -262,9 +255,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
                 min_days=400,
             )
 
-    def test_payoff_overpayment(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_payoff_overpayment(self, app, seed_user, seed_periods, monkeypatch):
         """A payment overpays the balance; the surplus is a Refund, not principal.
 
         The loan is trued up to $1,000; a $1,500 payment drives principal to the
@@ -283,10 +274,10 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
                 ), StatedBalance(Decimal("1000.00"), _ANCHOR_DATE),
             )
             _settle(
-                seed_user, db, loan, seed_periods[1], amount=Decimal("1500.00"),
+                seed_user, loan, seed_periods[1], amount=Decimal("1500.00"),
             )
             _settle(
-                seed_user, db, loan, seed_periods[3], amount=Decimal("1500.00"),
+                seed_user, loan, seed_periods[3], amount=Decimal("1500.00"),
             )
             db.session.commit()
             scenario_id = seed_user["scenario"].id
@@ -305,9 +296,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
                 min_days=400,
             )
 
-    def test_pre_anchor_payment(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_pre_anchor_payment(self, app, seed_user, seed_periods, monkeypatch):
         """A payment whose due date PRECEDES the latest anchor (read-switch boundary).
 
         The true-up is dated 2026-03-15; a payment budgeted to period 1 is due
@@ -326,7 +315,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
                 ), StatedBalance(_ANCHOR_BALANCE, date(2026, 3, 15)),
             )
             _settle(
-                seed_user, db, loan, seed_periods[1], amount=Decimal("2000.00"),
+                seed_user, loan, seed_periods[1], amount=Decimal("2000.00"),
             )
             db.session.commit()
             # Prove the payment is genuinely PRE-anchor -- its installment
@@ -346,7 +335,7 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
             )
 
     def test_payment_period_does_not_contain_its_due_date(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A payment whose cash period does NOT contain its installment date.
 
@@ -360,8 +349,8 @@ class TestFoldMatchesPostingsAcrossTheShapeMatrix:
         this pins the equality C2 must consciously break.)
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
-            _settle(seed_user, db, loan, seed_periods[1])
+            loan = _make_loan(seed_user)
+            _settle(seed_user, loan, seed_periods[1])
             db.session.commit()
             params = loan_loaders.load_loan_params(loan.id)
             payments = loan_loaders.settled_payments(
@@ -392,7 +381,7 @@ class TestTheOracleHasTeeth:
     """
 
     def test_a_forced_divergence_makes_the_harness_fail(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Replace the posted window with one off by $1.00 on ONE day; it raises.
 
@@ -402,8 +391,8 @@ class TestTheOracleHasTeeth:
         lands on it but a stride of 1 or of 197.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
-            _settle(seed_user, db, loan, seed_periods[1])
+            loan = _make_loan(seed_user)
+            _settle(seed_user, loan, seed_periods[1])
             db.session.commit()
             end = seed_periods[3].start_date
             freeze_today(monkeypatch, end + timedelta(days=1))
@@ -430,7 +419,7 @@ class TestTheWalkWorksOutTheLedgerOnce:
     """What keeps the every-day walk affordable, whichever test calls it."""
 
     def test_a_walk_of_400_days_works_out_the_ledger_once(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A 400-day walk works out the ledger once, not once per day.
 
@@ -441,8 +430,8 @@ class TestTheWalkWorksOutTheLedgerOnce:
         slow runner.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
-            _settle(seed_user, db, loan, seed_periods[1])
+            loan = _make_loan(seed_user)
+            _settle(seed_user, loan, seed_periods[1])
             db.session.commit()
             end = seed_periods[3].start_date
             freeze_today(monkeypatch, end + timedelta(days=1))
@@ -475,7 +464,7 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
     """
 
     def test_a_forced_raw_loan_transaction_diverges_the_two_producers(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Directly posting a raw transaction on the loan diverges fold from reader.
 
@@ -486,7 +475,7 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
         guard, not an N-11 exception.
         """
         with app.app_context():
-            loan = _make_loan(seed_user, db)
+            loan = _make_loan(seed_user)
             db.session.commit()
             scenario_id = seed_user["scenario"].id
             on = seed_periods[2].start_date
@@ -514,7 +503,7 @@ class TestRawLoanTransactionIsTheOnlyDivergence:
             assert abs(after_read - before_read) == Decimal("300.00")
 
     def test_the_only_source_of_the_shape_is_refused(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The create route refuses a loan account (422), so the shape cannot arise.
 

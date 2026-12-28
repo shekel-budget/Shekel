@@ -41,7 +41,7 @@ from scripts.integrity_check import check_data_consistency
 class TestDataConsistency:
     """Tests for DC-* data consistency checks."""
 
-    def test_clean_database_passes(self, app, db, seed_user, seed_periods):
+    def test_clean_database_passes(self, app, seed_user, seed_periods):
         """All consistency checks pass on a properly seeded database.
 
         DC-02 through DC-11: DC-01 was removed 2026-06-11 (settling
@@ -67,9 +67,7 @@ class TestDataConsistency:
             f"Critical failures: {[r.check_id for r in critical_results if not r.passed]}"
         )
 
-    def test_settled_without_a_correction_is_not_flagged(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_settled_without_a_correction_is_not_flagged(self, app, seed_user, seed_periods):
         """A Paid transaction nobody corrected passes every check.
 
         Pins the DC-01 removal: marking a row paid without typing a figure is
@@ -102,7 +100,7 @@ class TestDataConsistency:
             f"Failures: {[r.check_id for r in results if not r.passed]}"
         )
 
-    def test_dc02_detects_self_transfer(self, app, db, seed_user, seed_periods):
+    def test_dc02_detects_self_transfer(self, app, seed_user, seed_periods):
         """DC-02: Transfers where from_account equals to_account.
 
         The Transfer model has a CHECK constraint (ck_transfers_different_accounts)
@@ -152,9 +150,7 @@ class TestDataConsistency:
                 "CHECK (from_account_id != to_account_id) NOT VALID"
             ))
 
-    def test_dc05_detects_active_template_inactive_account(
-        self, app, db, seed_user
-    ):
+    def test_dc05_detects_active_template_inactive_account(self, app, seed_user):
         """DC-05 flags an active template referencing an inactive account."""
         txn_type = db.session.query(TransactionType).filter_by(name="Expense").one()
         account = seed_user["account"]
@@ -195,7 +191,7 @@ class TestDataConsistency:
         )
         return template, generate_row_of(template, seed_periods[0])
 
-    def test_dc06_allows_override_sibling(self, app, db, seed_user, seed_periods):
+    def test_dc06_allows_override_sibling(self, app, seed_user, seed_periods):
         """An override sibling next to the generated row is NOT a duplicate.
 
         Mirrors the schema's own uniqueness contract: the UNDATED generation
@@ -234,9 +230,7 @@ class TestDataConsistency:
         "undated_too", [False, True],
         ids=["not overridden", "overridden, given no day"],
     )
-    def test_dc06_detects_true_duplicate(
-        self, app, db, seed_user, seed_periods, undated_too,
-    ):
+    def test_dc06_detects_true_duplicate(self, app, seed_user, seed_periods, undated_too):
         """Two rows in one paycheck that nothing tells apart are flagged.
 
         Two NON-override rows, or two given no day at all, which are the item's
@@ -289,7 +283,7 @@ class TestDataConsistency:
         ids=["not overridden", "overridden, given no day"],
     )
     def test_dc06_detects_two_transfers_nothing_tells_apart(
-        self, app, db, seed_user, seed_periods, undated_too,
+        self, app, seed_user, seed_periods, undated_too,
     ):
         """The same pair of ``budget.transfers``, whose index holds it by the same rule."""
         savings = create_savings_account(
@@ -319,9 +313,7 @@ class TestDataConsistency:
         assert not dc06.passed
         assert [(row["source"], row["cnt"]) for row in dc06.details] == [("transfers", 2)]
 
-    def test_dc06_allows_two_rows_answering_different_occurrences(
-        self, app, db, seed_user,
-    ):
+    def test_dc06_allows_two_rows_answering_different_occurrences(self, app, seed_user):
         """One paycheck, two occurrences, two rows -- and that is CORRECT.
 
         The state plan step **R17** made storable and this check must not call
@@ -354,9 +346,7 @@ class TestDataConsistency:
             "correct state, not a duplicate"
         )
 
-    def test_dc06_detects_two_rows_answering_one_occurrence(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_dc06_detects_two_rows_answering_one_occurrence(self, app, seed_user, seed_periods):
         """The real duplicate since R17: one occurrence answered twice.
 
         The companion to the case above, and the one that keeps this check
@@ -424,7 +414,7 @@ class TestDataConsistency:
             """))
 
     def test_dc06_allows_two_bills_off_their_schedule_on_one_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two bills a change of repeat took off the schedule, both due one day: no duplicate.
 
@@ -443,7 +433,7 @@ class TestDataConsistency:
         assert dc06.passed, dc06.details
 
     def test_dc06_detects_an_override_answering_another_rows_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An override row on another live row's date is a duplicate too.
 
@@ -477,9 +467,7 @@ class TestDataConsistency:
         assert dc06.details[0]["key"] == "date"
         assert dc06.details[0]["cnt"] == 2
 
-    def test_dc06_detects_two_live_rows_holding_one_place(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_dc06_detects_two_live_rows_holding_one_place(self, app, seed_user, seed_periods):
         """Two live rows answering one PLACE in the line: the duplicate since step#5216.
 
         A row with a place is keyed by it (``idx_transactions_template_
@@ -507,9 +495,7 @@ class TestDataConsistency:
         assert dc06.details[0]["place_in_line"] == 1
         assert dc06.details[0]["cnt"] == 2
 
-    def test_dc06_allows_two_placed_rows_on_one_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_dc06_allows_two_placed_rows_on_one_date(self, app, seed_user, seed_periods):
         """Two live rows on one date answering two places: CORRECT, not a duplicate.
 
         The state the place key makes storable with every index standing:
@@ -530,9 +516,7 @@ class TestDataConsistency:
         dc06 = next(r for r in results if r.check_id == "DC-06")
         assert dc06.passed, dc06.details
 
-    def test_dc06_detects_two_live_transfers_holding_one_place(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_dc06_detects_two_live_transfers_holding_one_place(self, app, seed_user, seed_periods):
         """The transfer table's place arm, on the twin of the transaction case above."""
         savings = create_savings_account(
             seed_user, db.session, "DC06 Savings", Decimal("0.00"),
@@ -556,7 +540,7 @@ class TestDataConsistency:
         assert dc06.details[0]["cnt"] == 2
 
     def test_dc06_allows_two_transfers_with_no_place_on_one_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A cleared schedule's two transfers on one date: two payments, not a duplicate.
 
@@ -578,7 +562,7 @@ class TestDataConsistency:
         dc06 = next(r for r in results if r.check_id == "DC-06")
         assert dc06.passed, dc06.details
 
-    def test_dc07_detects_user_without_settings(self, app, db):
+    def test_dc07_detects_user_without_settings(self, app):
         """DC-07 detects a user without a user_settings row."""
         # Create a user without settings by bypassing the normal seed.
         user = User(
@@ -598,7 +582,7 @@ class TestDataConsistency:
             for d in dc07.details
         )
 
-    def test_dc08_detects_user_without_baseline(self, app, db, seed_user):
+    def test_dc08_detects_user_without_baseline(self, app, seed_user):
         """DC-08 detects an owner-role user without a baseline scenario."""
         # Remove the baseline flag from the seed scenario.
         seed_user["scenario"].is_baseline = False
@@ -609,9 +593,7 @@ class TestDataConsistency:
         assert not dc08.passed
         assert dc08.detail_count == 1  # 1 user without baseline scenario
 
-    def test_dc08_ignores_companion_users(
-        self, app, db, seed_user, seed_companion
-    ):
+    def test_dc08_ignores_companion_users(self, app, seed_user, seed_companion):
         """A companion with no scenario is NOT flagged by DC-08.
 
         Companions view the linked owner's data and own no budget rows
@@ -632,9 +614,7 @@ class TestDataConsistency:
         dc08 = next(r for r in results if r.check_id == "DC-08")
         assert dc08.passed
 
-    def test_dc09_detects_cross_user_deduction_target(
-        self, app, db, seed_user
-    ):
+    def test_dc09_detects_cross_user_deduction_target(self, app, seed_user):
         """DC-09 flags a deduction targeting another user's account."""
         from app.models.ref import (  # pylint: disable=import-outside-toplevel
             CalcMethod,
@@ -711,7 +691,7 @@ class TestDataConsistency:
         assert dc09.detail_count == 1  # 1 deduction targeting another user's account
 
     def test_dc11_detects_a_settled_row_that_says_no_day_or_two(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A settled row says its day once: its payment's, or the day it was closed.
 

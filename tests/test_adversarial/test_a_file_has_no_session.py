@@ -57,7 +57,7 @@ def _sets_the_session(app, response):
     )
 
 
-@pytest.mark.usefixtures("db", "seed_user")
+@pytest.mark.usefixtures("seed_user")
 class TestASignedInBrowser:
     """What a signed-in browser's file is answered with, and what it leaves alone."""
 

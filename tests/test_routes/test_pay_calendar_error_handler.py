@@ -24,12 +24,13 @@ from __future__ import annotations
 import pytest
 
 from app.error_handlers import _recovery_response
+from app.extensions import db
 from app.services.pay_calendar import PayCalendarError, cadence_for
 from tests._test_helpers import strip_owner_schedule
 
 
 @pytest.fixture
-def owner_without_a_pay_calendar(app, db, seed_user):
+def owner_without_a_pay_calendar(app, seed_user):
     """The seeded owner stripped of every payday AND their cadence row.
 
     The one state that still reaches ``PayCalendarError`` from a page after

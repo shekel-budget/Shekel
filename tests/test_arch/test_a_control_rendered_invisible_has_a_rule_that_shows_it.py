@@ -55,6 +55,7 @@ with no reveal rule fails here without its author knowing this file exists.
 import pathlib
 import re
 
+from app.extensions import db
 from tests.test_services.test_statement_match._builders import (
     a_merchant,
     a_rule,
@@ -72,7 +73,7 @@ _RECONCILE_CSS = pathlib.Path("app/static/css/reconcile.css")
 _TAG = re.compile(r"<[a-z][a-z0-9]*\b[^>]*>", re.I)
 
 
-def _reconcile_page(auth_client, db, seed_user):
+def _reconcile_page(auth_client, seed_user):
     """Return the Reconcile page rendered over a card that has an act.
 
     A card with a WORKING verb is what puts a primary button in the footer,
@@ -81,7 +82,6 @@ def _reconcile_page(auth_client, db, seed_user):
 
     Args:
         auth_client: The logged-in client.
-        db: The session fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -118,31 +118,27 @@ def _hidden_marked_tags(page):
 class TestAScriptedOnlyControlIsReachedByTheScript:
     """Marker implies ``hidden``, and the script's selector implies both."""
 
-    def test_the_page_renders_some_scripted_only_control(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_renders_some_scripted_only_control(self, auth_client, seed_user):
         """The negative arms below are satisfied by zero without this.
 
         Every other case here quantifies over a set the page produces, and an
         empty set makes all of them vacuously true -- which is how a gate
         stops measuring without failing.
         """
-        page = _reconcile_page(auth_client, db, seed_user)
+        page = _reconcile_page(auth_client, seed_user)
 
         assert _hidden_marked_tags(page), (
             "the Reconcile page rendered no hidden rec control at all, so "
             "every arm in this file is grading an empty set"
         )
 
-    def test_every_marked_control_is_also_hidden(
-        self, auth_client, db, seed_user,
-    ):
+    def test_every_marked_control_is_also_hidden(self, auth_client, seed_user):
         """A marker with no ``hidden`` ships the control visible and dead.
 
         The pair is the whole design: the server states *this needs the
         script* and states it by withholding the control.
         """
-        page = _reconcile_page(auth_client, db, seed_user)
+        page = _reconcile_page(auth_client, seed_user)
 
         marked = [tag for tag in _TAG.findall(page)
                   if "data-rec-scripted" in tag]
@@ -152,16 +148,14 @@ class TestAScriptedOnlyControlIsReachedByTheScript:
             f"a scripted-only control is rendered visible: {unhidden[:2]}"
         )
 
-    def test_the_script_s_selector_reaches_every_one_of_them(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_script_s_selector_reaches_every_one_of_them(self, auth_client, seed_user):
         """The half nothing else measures.
 
         ``statement_reconcile.js`` reveals what it selects, so a control the
         selector misses stays hidden forever -- and no route test can see
         that, because the markup is correct either way.
         """
-        page = _reconcile_page(auth_client, db, seed_user)
+        page = _reconcile_page(auth_client, seed_user)
         source = _JS.read_text(encoding="utf-8")
 
         stated = re.search(r'SCRIPTED_ONLY\s*=\s*"([^"]+)"', source)
@@ -183,16 +177,14 @@ class TestAScriptedOnlyControlIsReachedByTheScript:
                 f"shown: {tag}"
             )
 
-    def test_the_selector_names_no_attribute_the_page_never_emits(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_selector_names_no_attribute_the_page_never_emits(self, auth_client, seed_user):
         """The other direction, which membership alone cannot see.
 
         A selector token left behind by a rename reads as coverage and
         reaches nothing -- the set-defined-by-subtraction shape this project
         has already paid for.
         """
-        page = _reconcile_page(auth_client, db, seed_user)
+        page = _reconcile_page(auth_client, seed_user)
         stated = re.search(
             r'SCRIPTED_ONLY\s*=\s*"([^"]+)"', _JS.read_text(encoding="utf-8"),
         )
@@ -212,11 +204,9 @@ class TestThePanelsPrimaryButtonHasARuleThatShowsIt:
     is `display: none` with nothing that can ever undo it.
     """
 
-    def test_every_rendered_button_carries_a_verb(
-        self, auth_client, db, seed_user,
-    ):
+    def test_every_rendered_button_carries_a_verb(self, auth_client, seed_user):
         """The key the CSS pairs on, present on every one."""
-        page = _reconcile_page(auth_client, db, seed_user)
+        page = _reconcile_page(auth_client, seed_user)
 
         buttons = [tag for tag in _TAG.findall(page) if "rec-cta" in tag]
         assert buttons, "no card offered the panel's primary button"
@@ -226,15 +216,13 @@ class TestThePanelsPrimaryButtonHasARuleThatShowsIt:
                 f"it: {tag}"
             )
 
-    def test_the_stylesheet_reveals_every_verb_the_page_renders(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_stylesheet_reveals_every_verb_the_page_renders(self, auth_client, seed_user):
         """A button with no reveal rule is invisible on the tab it belongs to.
 
         `display: none` is the default for the whole class, so the rule is
         the only thing that shows any of them.
         """
-        page = _reconcile_page(auth_client, db, seed_user)
+        page = _reconcile_page(auth_client, seed_user)
         css = _RECONCILE_CSS.read_text(encoding="utf-8")
 
         verbs = set(re.findall(
@@ -253,7 +241,7 @@ class TestThePanelsPrimaryButtonHasARuleThatShowsIt:
             )
 
 
-def _merchants_page(auth_client, db, seed_user):
+def _merchants_page(auth_client, seed_user):
     """Return the merchants page with one UNANSWERED merchant's row open.
 
     **Unanswered is the state the defect lived in**: the class was emitted
@@ -262,7 +250,6 @@ def _merchants_page(auth_client, db, seed_user):
 
     Args:
         auth_client: The logged-in client.
-        db: The session fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -311,34 +298,28 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
         )
         return found.group("body")
 
-    def test_the_page_renders_the_fields_at_all(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_renders_the_fields_at_all(self, auth_client, seed_user):
         """Every arm below is satisfied by zero without this."""
-        page = _merchants_page(auth_client, db, seed_user)
+        page = _merchants_page(auth_client, seed_user)
 
         assert page.count("data-rule-new-field") == 2, (
             "the merchants page rendered no new-envelope field pair, so "
             "every arm in this class is grading an empty set"
         )
 
-    def test_no_CLASS_hides_them_any_more(
-        self, auth_client, db, seed_user,
-    ):
+    def test_no_CLASS_hides_them_any_more(self, auth_client, seed_user):
         """The defect itself: the server emitted ``d-none`` and a script lifted it.
 
         Asserted on the rendered page rather than on the macro, because what
         broke was what a browser received.
         """
-        page = _merchants_page(auth_client, db, seed_user)
+        page = _merchants_page(auth_client, seed_user)
 
         assert not re.search(
             r'class="[^"]*\bd-none\b[^"]*"[^>]*data-rule-new-field', page,
         ), "a new-envelope field container is hidden by a class again"
 
-    def test_the_stylesheet_both_hides_and_reveals_them(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_stylesheet_both_hides_and_reveals_them(self, auth_client, seed_user):
         """One rule without the other is the defect, in one direction or none.
 
         Hide with no reveal is N-403 restored -- invisible in every browser
@@ -366,9 +347,7 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
             "nothing -- which is finding N-403 exactly"
         )
 
-    def test_the_HIDE_never_ships_outside_the_guard(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_HIDE_never_ships_outside_the_guard(self, auth_client, seed_user):
         """The arrangement the comment calls load-bearing, graded.
 
         A browser that cannot read a select's chosen option applies NEITHER
@@ -388,9 +367,7 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
             "guard, so a browser that cannot reveal them still hides them"
         )
 
-    def test_both_selectors_name_what_the_PAGE_emits(
-        self, auth_client, db, seed_user,
-    ):
+    def test_both_selectors_name_what_the_PAGE_emits(self, auth_client, seed_user):
         """A rename on either side, caught from whichever side moved.
 
         The reveal pairs three things the template emits -- the row wrapper,
@@ -398,7 +375,7 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
         the page has stopped rendering reaches nothing while reading as
         coverage.
         """
-        page = _merchants_page(auth_client, db, seed_user)
+        page = _merchants_page(auth_client, seed_user)
         body = self._guarded()
 
         for token, rendered in (

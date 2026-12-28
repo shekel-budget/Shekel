@@ -32,7 +32,7 @@ class TestOneLoadPerRender:
     """
 
     def test_retirement_render_loads_each_input_once(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /retirement runs each loader exactly once.
 
@@ -43,7 +43,7 @@ class TestOneLoadPerRender:
         contributions, params, and a balance fold per account).
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_calls(*_ONCE_PER_RENDER) as counts:
             resp = auth_client.get("/retirement")
@@ -54,9 +54,7 @@ class TestOneLoadPerRender:
             "every producer below it takes what it was handed"
         )
 
-    def test_the_page_derives_no_plan_twice(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_page_derives_no_plan_twice(self, app, seed_user, seed_periods_today):
         """The projection walk runs once per DISTINCT plan, never twice for one.
 
         The count is not 1 and must not be asserted as 1: the retire-later
@@ -73,7 +71,7 @@ class TestOneLoadPerRender:
         subject and starts grading its fixture.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with app.app_context():
             inputs = retirement_plan.load_retirement_inputs(
@@ -97,7 +95,7 @@ class TestOneLoadPerRender:
         assert inputs.picture_memo[inputs.stored_plan] is picture
 
     def test_the_load_counter_sees_a_second_load(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """NEGATIVE CONTROL: the load counter must be able to report a failure.
 
@@ -108,7 +106,7 @@ class TestOneLoadPerRender:
         instrument and not the render's cost.
         """
         with app.app_context():
-            _seed_projecting_account(db, seed_user, seed_periods_today)
+            _seed_projecting_account(seed_user, seed_periods_today)
 
         with counting_calls(*_ONCE_PER_RENDER) as render_only:
             assert auth_client.get("/retirement").status_code == 200

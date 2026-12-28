@@ -420,7 +420,7 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         return loan
 
     def test_the_record_ends_on_februarys_due_date_and_the_line_starts_in_march(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The walk folds 9,994.40, its last event is Feb 1, and the line starts Mar 1.
 
@@ -464,7 +464,7 @@ class TestTheSeamCarriesTheRecordsLastEvent:
             ) == (_PRINCIPAL, 12, 1)
 
     def test_a_pass_dated_after_today_reads_the_record(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A read of 2026-06-01 while today is 2026-02-10 answers the same record.
 

@@ -466,7 +466,7 @@ class TestBannerCrossUserIsolation:
     """
 
     def test_logged_in_second_user_does_not_see_first_users_banner(
-        self, app, db, seed_user, second_user,
+        self, app, seed_user, second_user,
     ):
         """Stamping seed_user's row does not surface a banner for second_user.
 

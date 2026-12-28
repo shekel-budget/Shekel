@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
@@ -28,14 +29,14 @@ from ._helpers import (
 class TestInvestmentDashboard:
     """Tests for the investment dashboard page."""
 
-    def test_dashboard_no_params(self, auth_client, seed_user, db, seed_periods_today):
+    def test_dashboard_no_params(self, auth_client, seed_user, seed_periods_today):
         """GET returns 200 even without investment params."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/investment")
         assert resp.status_code == 200
         assert b"50,000.00" in resp.data
 
-    def test_dashboard_with_params(self, auth_client, seed_user, db, seed_periods_today):
+    def test_dashboard_with_params(self, auth_client, seed_user, seed_periods_today):
         """GET returns 200 with params and projection data."""
         acct = _create_investment_account(seed_user, db.session)
         # Anchor stays at the factory's current period (cache AND the
@@ -55,9 +56,7 @@ class TestInvestmentDashboard:
         assert resp.status_code == 200
         assert f"{headline:,.2f}".encode() in resp.data
 
-    def test_dashboard_idor(
-        self, auth_client, second_user, db, seed_periods_today,
-    ):
+    def test_dashboard_idor(self, auth_client, second_user, seed_periods_today):
         """GET another user's investment dashboard returns 404 (security)
         and does not leak victim data."""
         other_acct = _create_other_investment(second_user, db.session)
@@ -68,12 +67,12 @@ class TestInvestmentDashboard:
             "IDOR response leaked victim's account name"
         )
 
-    def test_dashboard_nonexistent(self, auth_client, seed_user, db, seed_periods_today):
+    def test_dashboard_nonexistent(self, auth_client, seed_user, seed_periods_today):
         """Nonexistent account returns 404 (security: 404 for not-found and not-yours)."""
         resp = auth_client.get("/accounts/99999/investment")
         assert resp.status_code == 404
 
-    def test_dashboard_brokerage(self, auth_client, seed_user, db, seed_periods_today):
+    def test_dashboard_brokerage(self, auth_client, seed_user, seed_periods_today):
         """Brokerage account (no contribution limit) works."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="Brokerage",
@@ -96,9 +95,7 @@ class TestInvestmentDashboard:
         # assumed return" caption (investment_audit.md, locked anatomy).
         assert b"assumed return" in resp.data
 
-    def test_dashboard_employer_match_card(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_dashboard_employer_match_card(self, auth_client, seed_user, seed_periods_today):
         """Employer-contribution card renders the match formula (TPLA-01).
 
         The card body branches on ``employer_params.type_id``; before the
@@ -125,9 +122,7 @@ class TestInvestmentDashboard:
         assert b"50%" in resp.data
         assert b"6.00%" in resp.data
 
-    def test_dashboard_employer_flat_card(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_dashboard_employer_flat_card(self, auth_client, seed_user, seed_periods_today):
         """Employer flat-percentage card renders the contribute formula (TPLA-01)."""
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(
@@ -145,9 +140,7 @@ class TestInvestmentDashboard:
         # 0.03 -> 3.00% through |to_percent.
         assert b"3.00%" in resp.data
 
-    def test_dashboard_ytd_card_shows_limit_year(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_dashboard_ytd_card_shows_limit_year(self, auth_client, seed_user, seed_periods_today):
         """YTD contribution card title shows the configured limit year (TPLA-04).
 
         Before the fix the title computed ``date.today().year`` via an
@@ -166,7 +159,7 @@ class TestInvestmentDashboard:
         assert b"2026 limit" in resp.data
 
     def test_growth_since_anchor_chip_renders_for_past_anchor(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The measured growth-since-anchor chip renders for a past anchor.
 
@@ -189,7 +182,7 @@ class TestInvestmentDashboard:
         assert "contributed" in html
 
     def test_growth_chip_shows_when_anchored_at_current(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """An account anchored THIS period SHOWS its chip (ruling R-AC / R-Y).
 
@@ -682,9 +675,7 @@ class TestInvestmentBalanceHeroTrueUp:
     target too, until ruling R-EN deleted the 409 (plan step X-f1c3c).
     """
 
-    def test_balance_hero_renders_editable_cell(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_balance_hero_renders_editable_cell(self, auth_client, seed_user, seed_periods_today):
         """GET (HX) returns the model-from-anchor balance + the editor opener."""
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(db.session, acct.id)
@@ -709,18 +700,14 @@ class TestInvestmentBalanceHeroTrueUp:
         # Cancel / Escape revert back to this hero, not the grid cell.
         assert "revert=investment" in html
 
-    def test_balance_hero_redirects_without_htmx(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_balance_hero_redirects_without_htmx(self, auth_client, seed_user, seed_periods_today):
         """GET without HX-Request redirects to the dashboard page."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/investment/balance-hero")
         assert resp.status_code == 302
         assert "/investment" in resp.headers.get("Location", "")
 
-    def test_balance_hero_idor(
-        self, auth_client, second_user, db, seed_periods_today,
-    ):
+    def test_balance_hero_idor(self, auth_client, second_user, seed_periods_today):
         """GET another user's balance hero returns 404 and leaks nothing."""
         other_acct = _create_other_investment(second_user, db.session)
         resp = auth_client.get(
@@ -730,9 +717,7 @@ class TestInvestmentBalanceHeroTrueUp:
         assert resp.status_code == 404
         assert b"Other 401k" not in resp.data
 
-    def test_balance_hero_nonexistent(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_balance_hero_nonexistent(self, auth_client, seed_user, seed_periods_today):
         """GET a nonexistent account's balance hero returns 404."""
         resp = auth_client.get(
             "/accounts/99999/investment/balance-hero",
@@ -741,7 +726,7 @@ class TestInvestmentBalanceHeroTrueUp:
         assert resp.status_code == 404
 
     def test_true_up_from_investment_surface_persists_dated_anchor(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """PATCH true-up (revert=investment) records a dated anchor + fires event.
 

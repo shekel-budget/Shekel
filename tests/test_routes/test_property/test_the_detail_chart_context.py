@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from flask import template_rendered
 
+from app.extensions import db
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import add_months
 from tests._test_helpers import create_loan_account, insert_tracking_start_event, LoanSpec
@@ -44,12 +45,12 @@ class TestPropertyDetailChartContext:
         return matches[0]
 
     def test_context_carries_serialized_equity_chart(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A property with a secured loan exposes the standard chart contract."""
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -79,7 +80,7 @@ class TestPropertyDetailChartContext:
         assert chart["value"][chart["today_index"]] == 400000.0
 
     def test_context_flags_estimated_debt_for_tracking_start_loan(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A mid-life-imported loan sets ``has_estimated_debt`` True end to end.
 
@@ -92,7 +93,7 @@ class TestPropertyDetailChartContext:
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -117,7 +118,7 @@ class TestPropertyDetailChartContext:
         assert "estimated" in chart["debt_tier"]
 
     def test_resolves_each_secured_loan_once(
-        self, app, auth_client, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, auth_client, seed_user, seed_periods_today, monkeypatch,
     ):
         """Each secured loan is resolved exactly once per GET (D1: no double resolve).
 
@@ -133,7 +134,7 @@ class TestPropertyDetailChartContext:
         """
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -167,12 +168,12 @@ class TestPropertyDetailChartContext:
         assert calls.count(loan_id) == 1
 
     def test_context_hides_chart_when_no_market_value(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A property with no market value set exposes the empty-state flag."""
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
                 anchor_balance=Decimal("0.00"),
             )
             prop_id = prop.id

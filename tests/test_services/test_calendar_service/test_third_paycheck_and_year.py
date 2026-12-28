@@ -6,6 +6,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 
 from app.services import calendar_service, paycheck_calculator
@@ -54,9 +55,7 @@ class TestThirdPaycheckDetection:
             )) >= 3
         }
 
-    def test_twenty_six_biweekly_paydays_give_two_third_paycheck_months(
-        self, app, seed_user, db,
-    ):
+    def test_twenty_six_biweekly_paydays_give_two_third_paycheck_months(self, app, seed_user):
         """26 biweekly paydays from 2026-01-02 land three times in two months.
 
         Hand-computed: Jan 2 / 16 / 30 and Jul 3 / 17 / 31.  Every other 2026
@@ -89,7 +88,7 @@ class TestThirdPaycheckDetection:
             )
             assert self._three_paycheck_months(calendar, 2026) == set()
 
-    def test_a_month_is_counted_in_its_own_year(self, app, seed_user, db):
+    def test_a_month_is_counted_in_its_own_year(self, app, seed_user):
         """January 2025 and January 2026 are counted separately.
 
         The schedule runs 2025-07-04 through 2027, so both Januaries hold
@@ -112,9 +111,7 @@ class TestThirdPaycheckDetection:
                 calendar, date(2025, 1, 31),
             ) == ()
 
-    def test_the_year_overview_flags_exactly_those_months(
-        self, app, seed_user, db,
-    ):
+    def test_the_year_overview_flags_exactly_those_months(self, app, seed_user):
         """THE FIRING CONTROL: the rendered flag is the producer's answer.
 
         Every assertion above would still pass if ``MonthSummary`` were built
@@ -142,9 +139,7 @@ class TestThirdPaycheckDetection:
             }
             assert flagged == {1, 7}
 
-    def test_past_the_horizon_the_card_counts_the_paydays_it_estimates(
-        self, app, seed_user, db,
-    ):
+    def test_past_the_horizon_the_card_counts_the_paydays_it_estimates(self, app, seed_user):
         """Past the horizon the card counts the owner's rhythm, and its money is there too.
 
         The shared producer projects the owner's rhythm past the horizon,
@@ -222,9 +217,7 @@ class TestThirdPaycheckDetection:
                 calendar, date(2026, 1, 31),
             ) == (date(2026, 1, 16), date(2026, 1, 30))
 
-    def test_the_engine_and_the_year_overview_agree_on_a_month(
-        self, app, seed_user, db,
-    ):
+    def test_the_engine_and_the_year_overview_agree_on_a_month(self, app, seed_user):
         """The two consumers agree on every month the schedule covers.
 
         The paycheck engine skips a 24-per-year deduction on a month's third
@@ -310,7 +303,7 @@ class TestYearOverview:
                 assert ms.month == i + 1
                 assert ms.year == 2026
 
-    def test_year_overview_marks_third_paycheck(self, app, seed_user, db):
+    def test_year_overview_marks_third_paycheck(self, app, seed_user):
         """Year overview with 26 periods marks exactly 2 third-paycheck months."""
         with app.app_context():
             # The BINDING went with the ``current_anchor_period_id`` line it
@@ -334,7 +327,7 @@ class TestYearOverview:
             )
             assert third_paycheck_count == 2
 
-    def test_year_overview_annual_totals(self, app, seed_user, seed_periods, db):
+    def test_year_overview_annual_totals(self, app, seed_user, seed_periods):
         """Annual totals equal the sum of all monthly totals."""
         with app.app_context():
             add_txn(
@@ -360,7 +353,7 @@ class TestYearOverview:
             assert result.annual_expenses == sum_expenses
             assert result.annual_net == sum_net
 
-    def test_year_overview_empty_months_have_zeros(self, app, seed_user, seed_periods, db):
+    def test_year_overview_empty_months_have_zeros(self, app, seed_user, seed_periods):
         """Months without data have zero totals and empty day_entries."""
         with app.app_context():
             # Only add data in January.
@@ -382,7 +375,7 @@ class TestYearOverview:
             assert apr.net == Decimal("0")
             assert apr.day_entries == {}
 
-    def test_year_overview_no_double_counting(self, app, seed_user, seed_periods, db):
+    def test_year_overview_no_double_counting(self, app, seed_user, seed_periods):
         """Sum of all month totals equals total across all unique transactions."""
         with app.app_context():
             add_txn(

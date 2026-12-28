@@ -32,7 +32,7 @@ def _groceries(seed_user):
 class TestTransactionSettleBooksTwoLines:
     """A settled ordinary transaction books its account against its category."""
 
-    def test_income_signs(self, app, db, seed_user):
+    def test_income_signs(self, app, seed_user):
         """A $2000 Received Salary income books +2000 cash / -2000 Salary.
 
         Arithmetic (plan Section 1, second worked example): income has no
@@ -61,9 +61,7 @@ class TestTransactionSettleBooksTwoLines:
                 },
             }
 
-    def test_expense_uses_effective_actual_not_estimated(
-        self, app, db, seed_user,
-    ):
+    def test_expense_uses_effective_actual_not_estimated(self, app, seed_user):
         """A recorded ``actual_amount`` (not the estimate) is the cash line.
 
         Arithmetic: estimated $50 but settled actual $45, so the row's figure
@@ -87,7 +85,7 @@ class TestTransactionSettleBooksTwoLines:
                 },
             }
 
-    def test_envelope_posts_debit_only_effect(self, app, db, seed_user):
+    def test_envelope_posts_debit_only_effect(self, app, seed_user):
         """A settled envelope's DEBIT purchases book, each once dated; the close nothing.
 
         Arithmetic (plan Section 1 worked example, re-expressed under ruling
@@ -146,9 +144,7 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
     constructor with no test behind it.
     """
 
-    def test_refund_dominated_envelope_books_a_positive_cash_leg(
-        self, app, db, seed_user
-    ):
+    def test_refund_dominated_envelope_books_a_positive_cash_leg(self, app, seed_user):
         """debit $1.00 and a -$50.00 refund -> the family nets +49.00 cash, -49.00 category.
 
         Arithmetic (ruling **R-BAL77**): the row settles from its purchases
@@ -192,7 +188,7 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
 class TestTransactionReversal:
     """A revert takes the row's lines off; a re-categorise moves the category line."""
 
-    def test_reverse_nets_to_zero(self, app, db, seed_user):
+    def test_reverse_nets_to_zero(self, app, seed_user):
         """Reverting a settled transaction leaves both accounts where they began.
 
         Arithmetic: the settle books -100 (Checking) / +100 (Groceries), the
@@ -222,9 +218,7 @@ class TestTransactionReversal:
                 _db.session, seed_user["account"].id, _scenario_id(seed_user),
             ) == Decimal("1000.00")
 
-    def test_revert_recategorize_resettle_posts_new_zeroes_old(
-        self, app, db, seed_user,
-    ):
+    def test_revert_recategorize_resettle_posts_new_zeroes_old(self, app, seed_user):
         """Revert -> recategorize -> re-settle books NEW, leaves OLD at zero (2.8 CRITICAL).
 
         The scenario the per-site approach to the stored ledger got wrong.
@@ -277,9 +271,7 @@ class TestTransactionReversal:
                 _db.session, seed_user["account"].id, _scenario_id(seed_user),
             ) == Decimal("900.00")
 
-    def test_recategorize_while_settled_posts_cashless_reclassification(
-        self, app, db, seed_user,
-    ):
+    def test_recategorize_while_settled_posts_cashless_reclassification(self, app, seed_user):
         """Recategorizing a still-settled transaction moves the category line only.
 
         Arithmetic: settle a $100 expense in A (Groceries): cash -100, A +100.

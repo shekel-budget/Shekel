@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at, home_equity_service, property_equity_chart
 from app.services.balance_at._loan_stream import loan_timeline
 from app.services.balance_at._plan import memoized_plan
@@ -109,7 +110,7 @@ class TestPropertyEquityChartProducer:
             )
 
     def test_lump_sum_payoff_via_trueup_drops_the_loan_end_to_end(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A loan paid off by a LUMP SUM (a true-up, no payment rows) is dropped.
 
@@ -142,7 +143,7 @@ class TestPropertyEquityChartProducer:
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -218,9 +219,7 @@ class TestPropertyEquityChartProducer:
             assert chart.debt == []
             assert len(chart.value) == 120
 
-    def test_multi_loan_merge_is_date_aligned(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_multi_loan_merge_is_date_aligned(self, app, seed_user, seed_periods_today):
         """A younger loan's balance is never summed into a month before it existed.
 
         The H2 fix.  An old $300k loan (36 months ago) and a new $50k loan (1
@@ -232,7 +231,7 @@ class TestPropertyEquityChartProducer:
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0"),
+                seed_user, seed_periods_today, rate=Decimal("0"),
             )
             old = create_loan_account(
                 seed_user, db.session,
@@ -271,9 +270,7 @@ class TestPropertyEquityChartProducer:
             # Guard against the old front-aligned bug (new summed in at index 0).
             assert chart.debt[0] != old_first + new_first
 
-    def test_past_dated_projected_months_hold_value_flat(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_past_dated_projected_months_hold_value_flat(self, app, seed_user, seed_periods_today):
         """Past months hold the anchor flat -- never a fabricated compounded value.
 
         The H3 fix.  A loan originated 18 months ago with no confirmed payments
@@ -286,7 +283,7 @@ class TestPropertyEquityChartProducer:
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -316,14 +313,12 @@ class TestPropertyEquityChartProducer:
                 add_months(first_of_month, 1), today,
             )
 
-    def test_equity_is_value_minus_debt_each_month(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_equity_is_value_minus_debt_each_month(self, app, seed_user, seed_periods_today):
         """Equity is the exact per-month ``value - debt`` (the internal identity)."""
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -342,14 +337,12 @@ class TestPropertyEquityChartProducer:
                 chart.value[i] - chart.debt[i] for i in range(len(chart.debt))
             ]
 
-    def test_zero_rate_holds_value_flat_with_debt(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_zero_rate_holds_value_flat_with_debt(self, app, seed_user, seed_periods_today):
         """The 0 appreciation sentinel holds value flat; the zero_rate state fires."""
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0"),
+                seed_user, seed_periods_today, rate=Decimal("0"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -368,7 +361,7 @@ class TestPropertyEquityChartProducer:
             assert all(value == _FOUR_HUNDRED_K for value in chart.value)
 
     def test_chart_reconciles_with_hero_at_last_confirmed_month(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Chart debt/equity == the equity hero at the LAST CONFIRMED month.
 
@@ -389,7 +382,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods, rate=Decimal("0.03000"),
+                seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -491,9 +484,7 @@ class TestPropertyEquityChartProducer:
             assert chart.debt[chart.today_index] == fold_balance
             assert chart.equity[chart.today_index] == equity.equity
 
-    def test_debt_span_ends_at_the_derived_payoff(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_debt_span_ends_at_the_derived_payoff(self, app, seed_user, seed_periods, monkeypatch):
         """The axis runs to the DERIVED payoff, not the schedule's endpoint (C8d).
 
         The chart's span used to end at ``LoanState.payoff_date`` -- the last row
@@ -530,7 +521,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods, rate=Decimal("0.03000"),
+                seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -572,7 +563,7 @@ class TestPropertyEquityChartProducer:
             )
 
     def test_a_retired_loan_spans_only_its_history(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A retired loan (derived payoff ``None``) charts to today, not beyond.
 
@@ -585,7 +576,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods, rate=Decimal("0.03000"),
+                seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -606,7 +597,7 @@ class TestPropertyEquityChartProducer:
             assert max(series.month_balances) == (today.year, today.month)
 
     def test_a_loan_that_never_clears_still_charts_its_future(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The OTHER ``None``: a loan that never pays off keeps a forward line.
 
@@ -629,7 +620,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods, rate=Decimal("0.03000"),
+                seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,
@@ -668,7 +659,7 @@ class TestPropertyEquityChartProducer:
             assert series.month_balances[last_month][0] > Decimal("900000.00")
 
     def test_a_matured_loan_still_owing_spans_only_its_history(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A loan whose TERM has run out while it still owes charts no future.
 
@@ -694,7 +685,7 @@ class TestPropertyEquityChartProducer:
         today = date(2026, 4, 20)
         with app.app_context():
             prop = _make_property(
-                db, seed_user, seed_periods, rate=Decimal("0.03000"),
+                seed_user, seed_periods, rate=Decimal("0.03000"),
             )
             # 10-year term from 2005: matured 2015.
             loan = create_loan_account(
@@ -734,7 +725,7 @@ class TestPropertyEquityChartProducer:
             assert max(series.month_balances) == (today.year, today.month)
 
     def test_back_projection_estimated_tier_and_tracking_start_seam(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Pre-tracking months are an honest 'estimated' contractual estimate.
 
@@ -755,7 +746,7 @@ class TestPropertyEquityChartProducer:
         with app.app_context():
             today = date.today()
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, seed_periods_today, rate=Decimal("0.03000"),
             )
             loan = create_loan_account(
                 seed_user, db.session,

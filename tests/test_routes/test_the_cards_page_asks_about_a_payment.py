@@ -415,12 +415,10 @@ class TestAlreadyCounted:
 
     @pytest.mark.usefixtures("ticked")
     @pytest.mark.parametrize("one_before", [False, True], ids=["none", "one_before"])
-    def test_one_those_balances_do_not_hold(  # pylint: disable=too-many-arguments
+    def test_one_those_balances_do_not_hold(
         self, client, seed_user, seed_periods, card, *, one_before,
     ):
         """Nothing marked Paid, or $100.00 on Jan 12, which Jan 17's $200.00 already had.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the payment is made with, and the case.
         """
         if one_before:
             before = _one_off(seed_user, card, seed_periods[0], "100.00", _JAN_12)

@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
@@ -32,9 +33,7 @@ class TestCarryForwardEnvelopePartialSpend:
     balance projection.
     """
 
-    def test_partial_spend_settles_source_and_bumps_target(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_partial_spend_settles_source_and_bumps_target(self, app, seed_user, seed_periods):
         """Source DONE at entries_sum, linked to a target worth +leftover.
 
         Setup: $100 envelope in source period 0, $65 of debit entries.
@@ -99,9 +98,7 @@ class TestCarryForwardEnvelopePartialSpend:
                 f"{len(target_rows)} rows in target."
             )
 
-    def test_partial_spend_with_a_card_purchase_in_sum(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_partial_spend_with_a_card_purchase_in_sum(self, app, seed_user, seed_periods):
         """A purchase on a card counts toward entries_sum (mirrors helper contract).
 
         ``money_moved.spent_on`` sums every purchase, on the row's account or on a
@@ -137,9 +134,7 @@ class TestCarryForwardEnvelopePartialSpend:
 class TestCarryForwardEnvelopeZeroEntries:
     """Source spent nothing -- full envelope rolls forward."""
 
-    def test_zero_entries_rolls_full_envelope(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_zero_entries_rolls_full_envelope(self, app, seed_user, seed_periods):
         """Empty entries: source DONE at $0, target += full estimated.
 
         Setup: $200 envelope, no entries against source.
@@ -178,9 +173,7 @@ class TestCarryForwardEnvelopeOverspend:
     removed from it later rolls forward (graded in ``test_a_carry_follows_its_source``); the target is worth exactly what it was.
     """
 
-    def test_overspend_settles_source_without_bumping_target(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_overspend_settles_source_without_bumping_target(self, app, seed_user, seed_periods):
         """entries_sum > estimated: leftover clamps to 0, target unchanged.
 
         Setup: $80 + $40 = $120 entries against $100 envelope.
@@ -218,9 +211,7 @@ class TestCarryForwardEnvelopeOverspend:
             assert target_is_override_before is False
             _assert_rolled_into(target, "100.00", source)
 
-    def test_exact_spend_settles_source_without_bumping_target(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_exact_spend_settles_source_without_bumping_target(self, app, seed_user, seed_periods):
         """entries_sum == estimated: leftover = 0, target unchanged.
 
         Setup: $50 + $50 = $100 entries against $100 envelope.
@@ -271,9 +262,7 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
     whose own purchases it did not reverse.
     """
 
-    def test_a_refunded_envelope_rolls_MORE_than_its_budget(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_refunded_envelope_rolls_MORE_than_its_budget(self, app, seed_user, seed_periods):
         """`$100.00` budget, one `-$50.00` refund: `$150.00` rolls, source `-$50.00`."""
         with app.app_context():
             template = _create_envelope_template(
@@ -307,7 +296,7 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
             ) == Decimal("200.00")
 
     def test_a_PARTLY_refunded_envelope_still_rolls_its_net_leftover(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The control between this class and the overspend one.
 

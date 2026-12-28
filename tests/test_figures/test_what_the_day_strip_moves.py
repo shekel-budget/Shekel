@@ -12,6 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import transfer_service
 from tests._cards import add_card, add_savings
 from tests._events import bought
@@ -25,7 +26,7 @@ _PAGES = ("page/dashboard", "page/dashboard/pulse")
 
 
 @pytest.fixture(name="figures")
-def _figures(db, seed_user, seed_periods_today):
+def _figures(seed_user, seed_periods_today):
     """The figures of the plans of a crowded paycheck, as a reading of the version before has them.
 
     Due on its payday, the day the envelope nobody dated is due: Groceries, 300.00 with 85.00
@@ -77,7 +78,7 @@ def _figures(db, seed_user, seed_periods_today):
     }
 
 
-def test_the_bills_after_the_third_are_drawn_and_the_cards_are_named(db, figures, tmp_path):
+def test_the_bills_after_the_third_are_drawn_and_the_cards_are_named(figures, tmp_path):
     """900.00, 75.00 and 40.00 follow the day's first three; both windows name the two cards.
 
     The payday's one bill says what was spent and its amount, and is drawn as it was.  What
@@ -86,7 +87,7 @@ def test_the_bills_after_the_third_are_drawn_and_the_cards_are_named(db, figures
     before = "752.62, 85.00, 300.00, 50.00, 120.00, 60.00, 402.62"
 
     done, written = expect(
-        db, tmp_path, _DRAWS.read_text(encoding="utf-8"),
+        tmp_path, _DRAWS.read_text(encoding="utf-8"),
         {**figures, **dict.fromkeys(_PAGES, before)},
     )
 
@@ -101,14 +102,14 @@ def test_the_bills_after_the_third_are_drawn_and_the_cards_are_named(db, figures
     }
 
 
-def test_with_no_card_and_no_crowded_day_the_dashboard_stays(db, seed_user, tmp_path):
+def test_with_no_card_and_no_crowded_day_the_dashboard_stays(seed_user, tmp_path):
     """Each window says it names no card, and the page is the one it was."""
     figures = {
         f"{_JANUARY}/scope/account_id": str(seed_user["account"].id),
         **dict.fromkeys(_PAGES, "752.62, 402.62"),
     }
 
-    done, written = expect(db, tmp_path, _DRAWS.read_text(encoding="utf-8"), figures)
+    done, written = expect(tmp_path, _DRAWS.read_text(encoding="utf-8"), figures)
 
     assert done.returncode == 0, done.stderr
     assert json.loads(written.read_text(encoding="utf-8")) == {
@@ -121,10 +122,10 @@ def test_with_no_card_and_no_crowded_day_the_dashboard_stays(db, seed_user, tmp_
     ("50.00, 120.00", 0),
     ("85.00, 300.00, 50.00, 120.00, 60.00, 85.00, 300.00, 50.00, 120.00, 60.00", 2),
 ], ids=["not all of it", "twice"])
-def test_a_strip_that_is_not_on_the_page_once_ends_the_run(db, figures, tmp_path, strip, times):
+def test_a_strip_that_is_not_on_the_page_once_ends_the_run(figures, tmp_path, strip, times):
     """Where it stands is not known, so nothing is written."""
     done, written = expect(
-        db, tmp_path, _DRAWS.read_text(encoding="utf-8"),
+        tmp_path, _DRAWS.read_text(encoding="utf-8"),
         {**figures, **dict.fromkeys(_PAGES, f"752.62, {strip}, 402.62")},
     )
 

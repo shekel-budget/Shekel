@@ -28,6 +28,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.extensions import db
 from app.services.tax_report_service import compute_tax_report
 from tests._kind_table import change_kind_entry
 from tests._test_helpers import (
@@ -42,7 +43,7 @@ from tests._test_helpers import (
 from ._helpers import ZERO
 
 
-def _owner(db, seed_user, pay):
+def _owner(seed_user, pay):
     """The module docstring's owner, paid *pay* a paycheck, committed.
 
     The periods are built before the line's rule, which is authored off the
@@ -63,7 +64,7 @@ def _report(seed_user):
     return compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
 
 
-def _measured_stub(db, profile):
+def _measured_stub(profile):
     """The 06-19 stub :class:`TestAYearWithAMeasuredStub` reads, committed.
 
     It records its year-to-date column (step#2637, ruling#5247): its Gross
@@ -95,7 +96,7 @@ def _out_of_the_fica_wages(monkeypatch):
 class TestAFullyModeledYear:
     """No measured stub: the wages, the four wage boxes and the liability hold the 120.00."""
 
-    def test_the_wages_and_the_tax_owed_hold_the_amount(self, db, seed_user):
+    def test_the_wages_and_the_tax_owed_hold_the_amount(self, seed_user):
         """5,000.00 a paycheck, 24 of them carrying 5.00 of the kind.
 
         Wages = 26 x 5,000.00 + 24 x 5.00 = 130,000.00 + 120.00 = 130,120.00,
@@ -120,7 +121,7 @@ class TestAFullyModeledYear:
         130,000.00 and the federal tax 19,934.00, while boxes 4 and 6 stayed
         the tax on 130,120.00.
         """
-        _owner(db, seed_user, "5000.00")
+        _owner(seed_user, "5000.00")
         report = _report(seed_user)
 
         assert report.withholding.measured.wages == ZERO
@@ -143,7 +144,7 @@ class TestAFullyModeledYear:
 class TestAYearWithAMeasuredStub:
     """The measured part is the stub's Gross Pay, the modeled part each paycheck's taxed gross."""
 
-    def test_each_part_holds_its_own_share_of_the_amount(self, db, seed_user):
+    def test_each_part_holds_its_own_share_of_the_amount(self, seed_user):
         """A stub dated 06-19 recording its year to date measures 13 paydays; 13 are modeled.
 
         Measured, 01-02 to 06-19: 13 paydays, 12 carrying the line (01-30
@@ -158,7 +159,7 @@ class TestAYearWithAMeasuredStub:
 
         The stub's withholding figures are made up and none is read here.
         """
-        _measured_stub(db, _owner(db, seed_user, "5000.00"))
+        _measured_stub(_owner(seed_user, "5000.00"))
         report = _report(seed_user)
 
         assert report.withholding.measured_through == date(2026, 6, 19)
@@ -173,7 +174,7 @@ class TestAYearWithAMeasuredStub:
 class TestBoxThreeAtTheWageBase:
     """The amount is what carries the year's Social Security wages past the base."""
 
-    def test_the_amount_carries_box_3_to_the_base(self, db, seed_user):
+    def test_the_amount_carries_box_3_to_the_base(self, seed_user):
         """7,095.00 a paycheck: the gross stops under the base, the wages pass it.
 
         Gross = 26 x 7,095.00 = 184,470.00, under the 184,500.00 base.
@@ -193,7 +194,7 @@ class TestBoxThreeAtTheWageBase:
         engine's tax on the wages that reached the base, would be 1.86 more
         than box 3 x 6.2% = 11,437.14.
         """
-        _owner(db, seed_user, "7095.00")
+        _owner(seed_user, "7095.00")
         report = _report(seed_user)
 
         assert report.withholding.total.wages == Decimal("184590.00")
@@ -214,7 +215,7 @@ class TestTheWageBoxesReadTheKindTable:
     ``t1``): boxes 3 and 5 lose it, boxes 1 and 16 keep it.
     """
 
-    def test_a_modeled_year(self, db, seed_user, monkeypatch):
+    def test_a_modeled_year(self, seed_user, monkeypatch):
         """No measured stub: boxes 3 and 5 lose the year's 120.00, and boxes 4 and 6 tie to them.
 
         Wages = 130,120.00 still (the taxed gross holds the line, as a stub's
@@ -225,7 +226,7 @@ class TestTheWageBoxesReadTheKindTable:
             box 6 = 26 x (5,000.00 x 1.45% =  72.50) = 1,885.00 = 130,000.00 x 1.45%
         """
         _out_of_the_fica_wages(monkeypatch)
-        _owner(db, seed_user, "5000.00")
+        _owner(seed_user, "5000.00")
         report = _report(seed_user)
 
         assert report.withholding.total.wages == Decimal("130120.00")
@@ -239,7 +240,7 @@ class TestTheWageBoxesReadTheKindTable:
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("8060.00")
         assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("1885.00")
 
-    def test_a_year_with_a_measured_stub(self, db, seed_user, monkeypatch):
+    def test_a_year_with_a_measured_stub(self, seed_user, monkeypatch):
         """The stub's measured 60.00 leaves box 5 too, by the year's modeled lines.
 
         Wages = 65,060.00 measured + 65,060.00 modeled = 130,120.00 = box 1.
@@ -249,7 +250,7 @@ class TestTheWageBoxesReadTheKindTable:
         box 5 = box 3 = 130,000.00.
         """
         _out_of_the_fica_wages(monkeypatch)
-        _measured_stub(db, _owner(db, seed_user, "5000.00"))
+        _measured_stub(_owner(seed_user, "5000.00"))
         report = _report(seed_user)
 
         assert report.withholding.measured.wages == Decimal("65060.00")
@@ -290,7 +291,7 @@ class TestTheIncomeTaxWageHasOneSpelling:
     """
 
     def test_the_kinds_income_tax_entry_moves_every_figure_that_reads_it(
-        self, db, seed_user, monkeypatch,
+        self, seed_user, monkeypatch,
     ):
         """The kind's income-tax entry 1 -> 0: each income-tax figure loses the 120.00.
 
@@ -320,7 +321,7 @@ class TestTheIncomeTaxWageHasOneSpelling:
         and 5 read the Social Security and Medicare column, which still counts
         the 120.00: 130,120.00.
         """
-        _owner(db, seed_user, "5000.00")
+        _owner(seed_user, "5000.00")
         before = _income_tax_figures(_report(seed_user))
         change_kind_entry(monkeypatch, PaycheckLineKindEnum.IMPUTED_INCOME, income_tax_wage=0)
         after = _income_tax_figures(_report(seed_user))

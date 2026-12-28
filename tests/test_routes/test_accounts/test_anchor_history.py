@@ -628,7 +628,7 @@ class TestTheBalanceHistoryCard:
             assert "entered" not in row
 
     def test_the_entered_day_is_stored_not_read_back_off_created_at(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The caption's day is the app's, and moving ``created_at`` cannot move it.
 
@@ -696,7 +696,7 @@ class TestTheBalanceHistoryCard:
             )
 
     def test_a_modelled_account_shows_no_reconciliation_columns(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An HYSA logs what was declared and claims no reconciliation.
 

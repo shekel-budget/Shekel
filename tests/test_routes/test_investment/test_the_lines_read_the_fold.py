@@ -112,9 +112,7 @@ def _chart(seed_user, account, what_if=None):
 class TestTheTwoLinesDifferByTheTypedAmountAlone:
     """What is planned once, in or out, is in both lines."""
 
-    def test_a_withdrawal_and_a_one_time_transfer_are_in_both(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_withdrawal_and_a_one_time_transfer_are_in_both(self, seed_user, seed_periods):
         """$500.00 a paycheck, $1,000.00 out of 03-27's and $2,000.00 into 04-10's.
 
         At 0%: 20,000 + 4 * 500 = 22,000.00 where the axis opens.  Then
@@ -148,7 +146,7 @@ class TestTheTwoLinesDifferByTheTypedAmountAlone:
         assert (stopped["is_positive"], stopped["is_zero"]) == (False, False)
 
     def test_typing_what_the_page_says_goes_in_changes_nothing(
-        self, auth_client, db, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The page offers $500.00; typing it reads "$0.00 -- same as current plan".
 
@@ -182,7 +180,7 @@ class TestAFullLimitIsNotThePlan:
     """ruling#4915: the amount set, and what a yearly cap left of one paycheck."""
 
     def test_both_pages_state_the_amount_set_beside_the_cut_paycheck(
-        self, auth_client, db, seed_user, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """$500.00 set under a $0.00 limit: $500.00, and $0.00 this paycheck.
 
@@ -237,9 +235,7 @@ class TestAFullLimitIsNotThePlan:
 class TestWhatWasPutIn:
     """The dashed line: the balance with its growth taken out."""
 
-    def test_it_moves_by_the_money_in_and_out_and_never_by_growth(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_it_moves_by_the_money_in_and_out_and_never_by_growth(self, seed_user, seed_periods):
         """The first case's plan at 7%: the same steps from the opening balance.
 
         The line opens on the history's last balance, growth and all, then
@@ -279,9 +275,7 @@ class TestWhatWasPutIn:
 class TestWhatCheckingPaysArrives:
     """A transfer in is credited whole, whatever its date or the year's limit."""
 
-    def test_a_transfer_past_the_years_limit_is_credited_whole(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_past_the_years_limit_is_credited_whole(self, seed_user, seed_periods):
         """$6,500.00 then $1,000.00 into a $7,000.00-limit Roth: 27,500.00.
 
         The engine capped the second at the $500.00 of room left, so $500.00
@@ -298,9 +292,7 @@ class TestWhatCheckingPaysArrives:
         assert chart["chart_balances"][:2] == ["26500.00", "27500.00"]
         assert chart["projection_end"] == Decimal("27500.00")
 
-    def test_an_overdue_planned_transfer_is_still_coming(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_an_overdue_planned_transfer_is_still_coming(self, seed_user, seed_periods):
         """$1,000.00 planned for 01-30 and never settled: 21,000.00 throughout.
 
         The balance holds it from the day after today, so it is in the history
@@ -321,9 +313,7 @@ class TestWhatCheckingPaysArrives:
 class TestARenderFoldsTheAccountOncePerLeverSet:
     """The chart, its what-if and the cards sample the pass's folds (task#4878)."""
 
-    def test_the_typed_line_holds_one_fold_beside_the_committed_one(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_typed_line_holds_one_fold_beside_the_committed_one(self, seed_user, seed_periods):
         """Two lines, two folds to the axis's end, and no day folded twice."""
         account = _account(
             seed_user, seed_periods, annual_return="0.07", deduction="500.00",
@@ -346,9 +336,7 @@ class TestARenderFoldsTheAccountOncePerLeverSet:
         assert len(stored) + len(typed) == len(folds)
         assert all(a < b for a, b in zip(stored, stored[1:]))
 
-    def test_a_page_folds_again_only_for_a_later_day(
-        self, db, seed_user, seed_periods_today,
-    ):
+    def test_a_page_folds_again_only_for_a_later_day(self, seed_user, seed_periods_today):
         """Every card and both lines of one page: each fold runs past the last."""
         account = _account(
             seed_user, seed_periods_today, annual_return="0.07",

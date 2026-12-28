@@ -19,6 +19,7 @@ through the read pass's memo the walk and the pricer share.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.installment_calendar import final_installment_date
 from app.services.loan_ledger import LoanCalendars
 from tests._test_helpers import create_loan_account, LoanSpec, StatedBalance
@@ -27,9 +28,7 @@ from tests._test_helpers import create_loan_account, LoanSpec, StatedBalance
 class TestAMidLifeImportKeepsItsNotesLastInstallment:
     """The term is the note's, counted from origination, whatever day tracking started."""
 
-    def test_the_last_installment_is_the_term_th_from_origination(
-        self, app, db, seed_user,
-    ):
+    def test_the_last_installment_is_the_term_th_from_origination(self, app, seed_user):
         """Originated Dec 31, 2024, due the 31st, 27 months; tracked from Jun 15, 2026.
 
         The first installment is Jan 31, 2025, and the 27th is Mar 31, 2027

@@ -5,6 +5,7 @@ name.
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -36,9 +37,7 @@ from tests.test_services.test_statement_match._builders import (
 class TestStatingARuleMovesNoMoney:
     """The property the whole design rests on, asserted rather than assumed."""
 
-    def test_a_stated_rule_records_no_purchase_and_no_row(
-        self, app, db, seed_user,
-    ):
+    def test_a_stated_rule_records_no_purchase_and_no_row(self, app, seed_user):
         """Answering for every merchant writes rules and nothing else.
 
         THE central claim.  If a rule could record a purchase, then a
@@ -68,9 +67,7 @@ class TestStatingARuleMovesNoMoney:
         assert db.session.query(Transaction).count() == before_txns
         assert db.session.query(MerchantRule).count() == 1
 
-    def test_a_placement_does_not_TICK_the_line_it_places(
-        self, app, db, seed_user,
-    ):
+    def test_a_placement_does_not_TICK_the_line_it_places(self, app, seed_user):
         """The select still opens on "leave this line alone".
 
         A placement is rendered BESIDE the control, never into it.  The screen
@@ -110,7 +107,7 @@ class TestStatingAndRestatingARule:
     *ask me every time* is the answer that replaced taking one back.
     """
 
-    def _state(self, db, seed_user, *statements):
+    def _state(self, seed_user, *statements):
         """Run the door for this owner's checking account.
 
         **The precondition is a MERCHANT ROW, and :func:`a_statement` stages
@@ -130,9 +127,7 @@ class TestStatingAndRestatingARule:
             seed_user["user"].id, seed_user["account"].id,
         )
 
-    def test_it_records_each_of_the_four_answers(
-        self, app, db, seed_user,
-    ):
+    def test_it_records_each_of_the_four_answers(self, app, seed_user):
         """One row per merchant, carrying the columns its answer sets."""
         envelope = a_transaction(
             seed_user, name="Groceries", is_envelope=True,
@@ -140,7 +135,7 @@ class TestStatingAndRestatingARule:
         category = seed_user["categories"]["Groceries"]
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=envelope.template_id),
             a_statement(seed_user, "Lowe's", RuleAnswer.NEW_ENVELOPE,
@@ -161,9 +156,7 @@ class TestStatingAndRestatingARule:
         assert by_name["Lowe's"].new_envelope.name == "Lowe's"
         assert by_name["Capital One Credit Card"].answer is RuleAnswer.NEVER
 
-    def test_restating_the_SAME_answer_writes_nothing_and_says_so(
-        self, app, db, seed_user,
-    ):
+    def test_restating_the_SAME_answer_writes_nothing_and_says_so(self, app, seed_user):
         """The section submits every merchant it renders, so most is no-ops.
 
         The receipt has to carry the denominator: "0 recorded" with nothing
@@ -177,7 +170,7 @@ class TestStatingAndRestatingARule:
         db.session.flush()
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=envelope.template_id),
         )
@@ -185,9 +178,7 @@ class TestStatingAndRestatingARule:
         assert recorded.stated == ()
         assert recorded.unchanged_count == 1
 
-    def test_a_DIFFERENT_answer_replaces_the_row_rather_than_adding_one(
-        self, app, db, seed_user,
-    ):
+    def test_a_DIFFERENT_answer_replaces_the_row_rather_than_adding_one(self, app, seed_user):
         """One answer per merchant is structural, so restating is an UPDATE.
 
         Two rows would be two answers to one question, which is what
@@ -199,7 +190,7 @@ class TestStatingAndRestatingARule:
         db.session.flush()
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=second.template_id),
         )
@@ -210,9 +201,7 @@ class TestStatingAndRestatingARule:
         assert len(rows) == 1
         assert rows[0].template_id == second.template_id
 
-    def test_ALWAYS_ASK_replaces_a_rule_rather_than_deleting_it(
-        self, app, db, seed_user,
-    ):
+    def test_ALWAYS_ASK_replaces_a_rule_rather_than_deleting_it(self, app, seed_user):
         """Ruling **R-GS**: a rule is restated, never un-stated.
 
         **This case replaced ``test_answering_NOT_SAID_WITHDRAWS_a_rule``**,
@@ -233,7 +222,7 @@ class TestStatingAndRestatingARule:
         db.session.flush()
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.ALWAYS_ASK),
         )
         db.session.flush()
@@ -248,9 +237,7 @@ class TestStatingAndRestatingARule:
         # merchant ever shows.
         assert row.never_a_purchase is False
 
-    def test_ALWAYS_ASK_on_an_unanswered_merchant_STATES_it(
-        self, app, db, seed_user,
-    ):
+    def test_ALWAYS_ASK_on_an_unanswered_merchant_STATES_it(self, app, seed_user):
         """It is an answer even where there was nothing to replace.
 
         The other half of the fourth answer, and the one that separates it from
@@ -260,7 +247,7 @@ class TestStatingAndRestatingARule:
         decide whether to prompt them again.
         """
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.ALWAYS_ASK),
         )
         db.session.flush()
@@ -270,9 +257,7 @@ class TestStatingAndRestatingARule:
         assert row.never_a_purchase is False
         assert RuleAnswer.of(row) is RuleAnswer.ALWAYS_ASK
 
-    def test_restating_ALWAYS_ASK_is_reported_as_UNCHANGED(
-        self, app, db, seed_user,
-    ):
+    def test_restating_ALWAYS_ASK_is_reported_as_UNCHANGED(self, app, seed_user):
         """The fourth answer restates like the other three.
 
         The section submits every merchant it renders, so an ordinary pass is
@@ -286,16 +271,14 @@ class TestStatingAndRestatingARule:
         db.session.flush()
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.ALWAYS_ASK),
         )
 
         assert recorded.stated == ()
         assert recorded.unchanged_count == 1
 
-    def test_NEVER_and_ALWAYS_ASK_are_DIFFERENT_answers_to_the_door(
-        self, app, db, seed_user,
-    ):
+    def test_NEVER_and_ALWAYS_ASK_are_DIFFERENT_answers_to_the_door(self, app, seed_user):
         """The two share every column, so only the flag tells them apart.
 
         **The case a "same answer" comparison written over the three container
@@ -308,7 +291,7 @@ class TestStatingAndRestatingARule:
         db.session.flush()
 
         lifted = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.ALWAYS_ASK),
         )
         db.session.flush()
@@ -317,7 +300,7 @@ class TestStatingAndRestatingARule:
         assert db.session.query(MerchantRule).one().never_a_purchase is False
 
         restored = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.NEVER),
         )
         db.session.flush()
@@ -329,7 +312,7 @@ class TestStatingAndRestatingARule:
 class TestWhatTheWriteDoorRefuses:
     """Each refusal, written to fail if the refusal were deleted."""
 
-    def _state(self, db, seed_user, *statements):
+    def _state(self, seed_user, *statements):
         """Run the door for this owner's checking account.
 
         :func:`a_statement` stages the merchant these submissions are about,
@@ -343,9 +326,7 @@ class TestWhatTheWriteDoorRefuses:
             seed_user["user"].id, seed_user["account"].id,
         )
 
-    def test_a_template_on_ANOTHER_ACCOUNT_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_a_template_on_ANOTHER_ACCOUNT_is_refused(self, app, seed_user, seed_second_user):
         """A statement is one bank's record of ONE account.
 
         ``fk_merchant_rules_template_owner`` makes it unwritable
@@ -361,7 +342,7 @@ class TestWhatTheWriteDoorRefuses:
         db.session.flush()
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=other.template_id),
         )
@@ -371,9 +352,7 @@ class TestWhatTheWriteDoorRefuses:
         assert "no recurring envelope for Amazon to go into" in recorded.refused[0]
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_a_template_that_does_NOT_TRACK_PURCHASES_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_template_that_does_NOT_TRACK_PURCHASES_is_refused(self, app, seed_user):
         """The create door's own refusal, applied where the answer is stated.
 
         ``entry_service.create_entry`` refuses a parent that does not track
@@ -384,7 +363,7 @@ class TestWhatTheWriteDoorRefuses:
         plain = a_transaction(seed_user, name="Electricity", is_envelope=False)
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=plain.template_id),
         )
@@ -393,7 +372,7 @@ class TestWhatTheWriteDoorRefuses:
         assert len(recorded.refused) == 1
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_an_INCOME_template_is_refused(self, app, db, seed_user):
+    def test_an_INCOME_template_is_refused(self, app, seed_user):
         """Money coming in is not a purchase.
 
         ``destinations_for`` excludes an income row for the same reason, so
@@ -403,7 +382,7 @@ class TestWhatTheWriteDoorRefuses:
         income = a_transaction(seed_user, name="Paycheck", income=True)
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=income.template_id),
         )
@@ -411,7 +390,7 @@ class TestWhatTheWriteDoorRefuses:
         assert recorded.stated == ()
         assert len(recorded.refused) == 1
 
-    def test_an_INACTIVE_template_is_refused(self, app, db, seed_user):
+    def test_an_INACTIVE_template_is_refused(self, app, seed_user):
         """A definition the owner has turned off generates no more rows."""
         envelope = a_transaction(
             seed_user, name="Groceries", is_envelope=True,
@@ -422,7 +401,7 @@ class TestWhatTheWriteDoorRefuses:
         db.session.flush()
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=envelope.template_id),
         )
@@ -430,9 +409,7 @@ class TestWhatTheWriteDoorRefuses:
         assert recorded.stated == ()
         assert len(recorded.refused) == 1
 
-    def test_ANOTHER_OWNERS_category_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_ANOTHER_OWNERS_category_is_refused(self, app, seed_user, seed_second_user):
         """The IDOR probe every create door in this project performs.
 
         A foreign ``category_id`` satisfies a bare foreign key perfectly well.
@@ -442,7 +419,7 @@ class TestWhatTheWriteDoorRefuses:
         foreign = seed_second_user["categories"]["Groceries"]
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Lowe's", RuleAnswer.NEW_ENVELOPE,
                             envelope_name="Lowe's", category_id=foreign.id),
         )
@@ -452,14 +429,14 @@ class TestWhatTheWriteDoorRefuses:
         assert "not one of yours" in recorded.refused[0]
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_an_ARCHIVED_category_is_refused(self, app, db, seed_user):
+    def test_an_ARCHIVED_category_is_refused(self, app, seed_user):
         """The picker renders only active categories, so the door takes only those."""
         category = seed_user["categories"]["Groceries"]
         category.is_active = False
         db.session.flush()
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Lowe's", RuleAnswer.NEW_ENVELOPE,
                             envelope_name="Lowe's", category_id=category.id),
         )
@@ -467,9 +444,7 @@ class TestWhatTheWriteDoorRefuses:
         assert recorded.stated == ()
         assert len(recorded.refused) == 1
 
-    def test_a_REFUSED_statement_costs_only_ITSELF(
-        self, app, db, seed_user,
-    ):
+    def test_a_REFUSED_statement_costs_only_ITSELF(self, app, seed_user):
         """Per-item isolation, and here it protects work rather than money.
 
         Refusing the whole submission would re-render the section from the
@@ -481,7 +456,7 @@ class TestWhatTheWriteDoorRefuses:
         plain = a_transaction(seed_user, name="Electricity", is_envelope=False)
 
         recorded = self._state(
-            db, seed_user,
+            seed_user,
             a_statement(seed_user, "Amazon", RuleAnswer.TEMPLATE,
                             template_id=envelope.template_id),
             a_statement(seed_user, "Walmart", RuleAnswer.TEMPLATE,
@@ -497,9 +472,7 @@ class TestWhatTheWriteDoorRefuses:
             "Amazon", "Capital One Credit Card",
         ]
 
-    def test_a_merchant_this_account_NEVER_SAW_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_a_merchant_this_account_NEVER_SAW_is_refused(self, app, seed_user, seed_second_user):
         """The scope check, as the SENTENCE a stale page gets.
 
         Since plan step ``bank_import:X-gd-1`` this is no longer what makes a
@@ -530,9 +503,7 @@ class TestWhatTheWriteDoorRefuses:
 
         assert "not ones your bank has shown" in str(caught.value)
 
-    def test_a_merchant_this_account_HAS_seen_is_admitted(
-        self, app, db, seed_user,
-    ):
+    def test_a_merchant_this_account_HAS_seen_is_admitted(self, app, seed_user):
         """The other side of the scope check, so the refusal is not vacuous."""
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, amount="-25.00", merchant="Amazon")
@@ -543,9 +514,7 @@ class TestWhatTheWriteDoorRefuses:
             account_merchants(seed_user["account"].id),
         )
 
-    def test_a_merchant_from_a_line_that_is_already_MATCHED_is_admitted(
-        self, app, db, seed_user,
-    ):
+    def test_a_merchant_from_a_line_that_is_already_MATCHED_is_admitted(self, app, seed_user):
         """The scope is every merchant SEEN, not the ones still outstanding.
 
         A merchant whose every line is explained today is still one the owner
@@ -567,9 +536,7 @@ class TestWhatTheWriteDoorRefuses:
 class TestWhatARuleMayNAME:
     """The option list, and that it is the same set the door checks against."""
 
-    def test_it_offers_only_purchase_tracking_expense_definitions(
-        self, app, db, seed_user,
-    ):
+    def test_it_offers_only_purchase_tracking_expense_definitions(self, app, seed_user):
         """One set, read by the control that renders and the door that writes.
 
         A template this does not return cannot be reached by crafting a
@@ -586,9 +553,7 @@ class TestWhatARuleMayNAME:
 
         assert offered == {envelope.template_id: "Groceries"}
 
-    def test_a_template_on_another_account_is_not_offered(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_a_template_on_another_account_is_not_offered(self, app, seed_user, seed_second_user):
         """A statement is one bank's record of ONE account."""
         a_transaction(seed_second_user, name="Groceries", is_envelope=True)
         db.session.flush()
@@ -599,14 +564,14 @@ class TestWhatARuleMayNAME:
 class TestRestatingOneCOLUMNIsStillAChange:
     """`_same_answer` compares three columns, and two graded nothing."""
 
-    def _record(self, db, seed_user, merchant, **columns):
+    def _record(self, seed_user, merchant, **columns):
         """Stage a line for *merchant* and a rule row carrying *columns*."""
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, amount="-9.99", merchant=merchant)
         a_rule(seed_user, merchant, **columns)
         db.session.flush()
 
-    def test_changing_only_the_NAME_is_written(self, app, db, seed_user):
+    def test_changing_only_the_NAME_is_written(self, app, seed_user):
         """Delete the ``envelope_name`` term and this restatement is dropped.
 
         The owner renames the envelope a merchant should get, the receipt says
@@ -615,7 +580,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
         """
         category = seed_user["categories"]["Groceries"]
         self._record(
-            db, seed_user, "Lowe's", envelope_name="Lowe's",
+            seed_user, "Lowe's", envelope_name="Lowe's",
             category_id=category.id,
         )
 
@@ -632,7 +597,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
             seed_user["user"].id, seed_user["account"].id,
         )[a_merchant(seed_user, "Lowe's").id].new_envelope.name == "Yard & Garden"
 
-    def test_changing_only_the_CATEGORY_is_written(self, app, db, seed_user):
+    def test_changing_only_the_CATEGORY_is_written(self, app, seed_user):
         """Delete the ``category_id`` term and this restatement is dropped.
 
         The envelope keeps being created under the category the owner moved it
@@ -641,7 +606,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
         was = seed_user["categories"]["Groceries"]
         now = seed_user["categories"]["Rent"]
         self._record(
-            db, seed_user, "Lowe's", envelope_name="Lowe's", category_id=was.id,
+            seed_user, "Lowe's", envelope_name="Lowe's", category_id=was.id,
         )
 
         recorded = state_rules(
@@ -656,7 +621,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
             seed_user["user"].id, seed_user["account"].id,
         )[a_merchant(seed_user, "Lowe's").id].new_envelope.category_id == now.id
 
-    def test_a_NEW_answer_is_stored_TRIMMED(self, app, db, seed_user):
+    def test_a_NEW_answer_is_stored_TRIMMED(self, app, seed_user):
         """The write-path trim, which the no-op case above cannot observe.
 
         That case is decided by the unchanged check, which trims before it
@@ -682,9 +647,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
             seed_user["user"].id, seed_user["account"].id,
         )[a_merchant(seed_user, "Lowe's").id].new_envelope.name == "Lowe's"
 
-    def test_a_name_differing_only_by_WHITESPACE_is_not_a_change(
-        self, app, db, seed_user,
-    ):
+    def test_a_name_differing_only_by_WHITESPACE_is_not_a_change(self, app, seed_user):
         """`_trimmed` had no control, and the database CHECK compares btrim.
 
         Without it the section rewrites that row on every Save, and the stored
@@ -692,7 +655,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
         """
         category = seed_user["categories"]["Groceries"]
         self._record(
-            db, seed_user, "Lowe's", envelope_name="Lowe's",
+            seed_user, "Lowe's", envelope_name="Lowe's",
             category_id=category.id,
         )
 
@@ -710,9 +673,7 @@ class TestRestatingOneCOLUMNIsStillAChange:
 class TestOneSubmISSIONNamingOneMerchantTwice:
     """The crafted shape whose blast radius is the whole pass."""
 
-    def test_the_second_statement_RESTATES_rather_than_inserting(
-        self, app, db, seed_user,
-    ):
+    def test_the_second_statement_RESTATES_rather_than_inserting(self, app, seed_user):
         """THE FIRING CONTROL for keeping ``stored`` in step.
 
         Without it both statements take the insert branch,

@@ -54,7 +54,7 @@ _OWED = Decimal("-800.00")
 
 
 @pytest.fixture(name="card")
-def _card(app, db, seed_user):  # pylint: disable=unused-argument
+def _card(app, seed_user):  # pylint: disable=unused-argument
     """The owner's one credit card, owing $800.00, with no rule at all."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -126,9 +126,7 @@ class TestTheImportRecordsItWithNoPress:
     """The door that records cash back coming in, the other way."""
 
     @pytest.mark.parametrize("name", _CASH_BACK)
-    def test_it_is_an_entry_above_zero_under_the_item(
-        self, app, db, seed_user, card, name,
-    ):
+    def test_it_is_an_entry_above_zero_under_the_item(self, app, seed_user, card, name):
         """$25.00 taken back with nothing else on the card: it owes $825.00."""
         statement, (line,) = _import(
             seed_user, card, (name, "-25.00", _day(seed_user)),
@@ -156,9 +154,7 @@ class TestTheImportRecordsItWithNoPress:
         assert _balance(seed_user, card) == Decimal("-825.00")
         assert review_set(a_scope(seed_user, card)).unmatched == ()
 
-    def test_a_redemption_and_the_line_that_undoes_it_come_to_nothing(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_redemption_and_the_line_that_undoes_it_come_to_nothing(self, app, seed_user, card):
         """$25.00 in and $25.00 out: one row holding both, and $800.00 owed."""
         statement, _ = _import(
             seed_user, card,
@@ -176,9 +172,7 @@ class TestTheImportRecordsItWithNoPress:
         ]
         assert _balance(seed_user, card) == _OWED
 
-    def test_its_undo_leaves_the_redemption_standing(
-        self, app, db, seed_user, card,
-    ):
+    def test_its_undo_leaves_the_redemption_standing(self, app, seed_user, card):
         """Only the take-back undone: $775.00 owed, and its line open again."""
         statement, (_, taken) = _import(
             seed_user, card,
@@ -204,9 +198,7 @@ class TestTheImportRecordsItWithNoPress:
             a_scope(seed_user, card),
         ).unmatched] == [taken.id]
 
-    def test_a_purchase_written_by_hand_near_it_holds_it_back(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_purchase_written_by_hand_near_it_holds_it_back(self, app, seed_user, card):
         """The owner may have written it down already: it waits, and says why."""
         envelope = a_transaction(
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
@@ -228,9 +220,7 @@ class TestTheImportRecordsItWithNoPress:
         )
         assert [one.amount for one in all_events()] == [Decimal("26.00")]
 
-    def test_a_day_that_has_not_come_says_the_money_is_leaving(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_day_that_has_not_come_says_the_money_is_leaving(self, app, seed_user, card):
         """The door's own refusal, naming the way the money goes."""
         ahead = display_today() + timedelta(days=7)
         statement, _ = _import(seed_user, card, (_CASH_BACK[0], "-25.00", ahead))
@@ -248,7 +238,7 @@ class TestNothingOffersItAsAPurchase:
     """Reconcile's card, the stored answers, and the purchase door itself."""
 
     @pytest.mark.parametrize("answer", (None, "envelope", "never"))
-    def test_no_answer_makes_it_one(self, app, db, seed_user, card, answer):
+    def test_no_answer_makes_it_one(self, app, seed_user, card, answer):
         """Unanswered, filed in an envelope or *never a purchase*: cash back."""
         if answer == "envelope":
             a_rule(
@@ -275,9 +265,7 @@ class TestNothingOffersItAsAPurchase:
             "This is separate cash back the card took back"
         )
 
-    def test_the_purchase_door_refuses_it_and_says_what_it_is(
-        self, app, db, seed_user, card,
-    ):
+    def test_the_purchase_door_refuses_it_and_says_what_it_is(self, app, seed_user, card):
         """A crafted or stale press: no purchase, and no word of money coming in."""
         envelope = a_transaction(
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
@@ -301,7 +289,7 @@ class TestNothingOffersItAsAPurchase:
         assert not all_events()
 
     def test_the_same_words_on_CHECKING_are_an_ordinary_outflow(
-        self, app, db, seed_user, card,  # pylint: disable=unused-argument
+        self, app, seed_user, card,  # pylint: disable=unused-argument
     ):
         """Only a card holds cash back."""
         checking = seed_user["account"]
@@ -318,9 +306,7 @@ class TestNothingOffersItAsAPurchase:
 class TestTheReceiptSaysWhichWayItWent:
     """One sentence for the act, on the bank's own direction."""
 
-    def test_the_act_reads_as_money_the_bank_took(
-        self, app, db, seed_user, card,
-    ):
+    def test_the_act_reads_as_money_the_bank_took(self, app, seed_user, card):
         """No minus sign and no *paid in*: the card took the cash back back."""
         _, (line,) = _import(
             seed_user, card, (_CASH_BACK[0], "-25.00", _day(seed_user)),

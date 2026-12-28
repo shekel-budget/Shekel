@@ -7,6 +7,7 @@ would end on it (``tools/rehearsal/counts.py``).
 import psycopg
 import pytest
 
+from app.extensions import db
 from tests._repo_root import REPO_ROOT
 
 _COUNTS = sorted((REPO_ROOT / "tests" / "figures" / "counts").glob("*.sql"))
@@ -14,7 +15,7 @@ _COUNTS = sorted((REPO_ROOT / "tests" / "figures" / "counts").glob("*.sql"))
 
 @pytest.mark.usefixtures("records")
 @pytest.mark.parametrize("question", _COUNTS, ids=[path.stem for path in _COUNTS])
-def test_each_question_is_answered(db, question):
+def test_each_question_is_answered(question):
     """Every statement of it runs, and each heading it prints has an answer under it.
 
     The lines that begin with a backslash are ``psql``'s own, the headings among them.

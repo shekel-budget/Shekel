@@ -8,7 +8,7 @@ from flask import request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.config import configuration
-from app.extensions import login_manager
+from app.extensions import db, login_manager
 
 from ._helpers import built, in_every_configuration
 
@@ -209,7 +209,7 @@ class TestEveryConfigConnectsTheSameWay:
             "prepare_threshold": None,
         }
 
-    def test_a_repeated_statement_is_never_prepared(self, app, db):
+    def test_a_repeated_statement_is_never_prepared(self, app):
         """Six runs on one connection leave nothing in ``pg_prepared_statements``.
 
         Paired with the control below, so the zero is a measurement and not a
@@ -230,7 +230,7 @@ class TestEveryConfigConnectsTheSameWay:
         assert prepared == 0
 
     @pytest.mark.usefixtures("app")
-    def test_the_control_sees_the_default_threshold_prepare(self, db):
+    def test_the_control_sees_the_default_threshold_prepare(self):
         """Under psycopg's default threshold the same six runs DO prepare one."""
         # Pylint: ``import-outside-toplevel`` -- the driver itself, for this
         # control alone, as the case above imports its one name.

@@ -29,7 +29,7 @@ template or a snapshot, so a test writes only to its own clone; and a snapshot
 is created once, so a second world under its name is refused rather than
 overwriting it.  The third refusal, that a test's clone is dropped when the
 test ends and the next clone under that name refuses one left standing, needs
-no test of its own: every test's ``db`` fixture makes that clone.
+no test of its own: every test's ``own_database`` fixture makes that clone.
 """
 
 import ast
@@ -41,6 +41,7 @@ import pytest
 
 from sqlalchemy import text
 
+from app.extensions import db
 from app.models.user import User
 from tests import _app_fixtures as app_fixtures
 from tests import _seeded_start_states as seeded_states
@@ -52,37 +53,31 @@ from tests._seeded_start_states import (
 )
 
 
-def _build_arch_probe_world(db):
+def _build_arch_probe_world():
     """A minimal world: the seeded owner and nothing else.
-
-    Args:
-        db: The Flask-SQLAlchemy extension to write through.
 
     Returns:
         dict with the owner's ``user_id`` and default ``account_id``.
     """
-    seed_user = build_seed_user(db)
+    seed_user = build_seed_user()
     return {
         "user_id": seed_user["user"].id,
         "account_id": seed_user["account"].id,
     }
 
 
-def _build_arch_second_world(db):
+def _build_arch_second_world():
     """A SECOND world, whose owner a test can tell from the first world's.
 
     The seam's whole argument against a wider fixture scope is that one
     database cannot hold two modules' states at once.  A snapshot per world is
     the answer, so a test declaring this world must be given this one.
 
-    Args:
-        db: The Flask-SQLAlchemy extension to write through.
-
     Returns:
         dict carrying the owner's display name, which is what tells the two
         worlds apart from inside a test.
     """
-    seed_user = build_seed_user(db)
+    seed_user = build_seed_user()
     user = seed_user["user"]
     user.display_name = "Second World Owner"
     db.session.commit()
@@ -93,17 +88,14 @@ register_seeded_state("arch_probe", _build_arch_probe_world)
 register_seeded_state("arch_probe_2", _build_arch_second_world)
 
 
-def _free_the_worker_name(db):
+def _free_the_worker_name():
     """Release this test's engine and drop its database, for a build the test runs.
 
     A build takes the worker's database name as its scratch and drops nothing
     first, so its clone refuses the name while this test's database stands
-    there.  The engine is released first, as the ``db`` fixture releases it
+    there.  The engine is released first, as the ``own_database`` fixture releases it
     before its own drop.  The fixture's teardown then finds the name free: the
     build drops its scratch however it ends.
-
-    Args:
-        db: The test's ``db`` fixture value.
     """
     db.session.remove()
     db.engine.dispose()
@@ -133,23 +125,19 @@ class _CollectedTest:
 class TestADeclaredWorldIsPresentAndPrivate:
     """A declared world arrives built, and each test's copy is its own."""
 
-    def test_the_world_is_there_without_the_test_building_it(
-        self, db, seeded_world,
-    ):
+    def test_the_world_is_there_without_the_test_building_it(self, seeded_world):
         """The owner exists, and the test asked for no fixture that made one."""
         user = db.session.get(User, seeded_world["user_id"])
         assert user is not None, (
-            "a test declaring a world started without it; the db fixture "
+            "a test declaring a world started without it; own_database "
             "cloned the empty template instead of the world's snapshot"
         )
         assert user.email == SEED_USER_EMAIL
 
-    def test_this_world_is_the_one_declared_not_the_other(
-        self, db, seeded_world,
-    ):
+    def test_this_world_is_the_one_declared_not_the_other(self, seeded_world):
         """World one's owner, not the one world two renamed.
 
-        The ``db`` fixture cloned this test's database from the snapshot of the
+        The ``own_database`` fixture cloned this test's database from the snapshot of the
         world it declared, not from the other world this file declares.
         """
         user = db.session.get(User, seeded_world["user_id"])
@@ -158,9 +146,7 @@ class TestADeclaredWorldIsPresentAndPrivate:
             f"the second world's owner: it was cloned from the wrong snapshot"
         )
 
-    def test_the_worlds_own_audit_rows_are_not_a_tests_to_see(
-        self, db, seeded_world,
-    ):
+    def test_the_worlds_own_audit_rows_are_not_a_tests_to_see(self, seeded_world):
         """``system.audit_log`` starts empty, exactly as the template does.
 
         Seeding an owner fires the audit triggers.  Shipping those rows inside
@@ -177,7 +163,7 @@ class TestADeclaredWorldIsPresentAndPrivate:
         )
 
     @pytest.mark.parametrize("seed", ["snapshot", "template"])
-    def test_no_one_can_connect_to_a_seed(self, db, seed):
+    def test_no_one_can_connect_to_a_seed(self, seed):
         """PostgreSQL refuses a connection to this world's snapshot and to the template.
 
         Every test's database is a copy of one of the two, so a connection
@@ -200,7 +186,7 @@ class TestADeclaredWorldIsPresentAndPrivate:
 class TestAnUndeclaredTestIsUntouched:
     """A test that declares no world still starts from an empty database."""
 
-    def test_no_world_leaks_into_a_test_that_did_not_ask(self, db):
+    def test_no_world_leaks_into_a_test_that_did_not_ask(self):
         """The 11,700 tests that have not adopted this seam are unaffected.
 
         The worlds' owners exist in their snapshots on this cluster once any
@@ -212,9 +198,7 @@ class TestAnUndeclaredTestIsUntouched:
             "fixture is not defaulting to the empty template"
         )
 
-    def test_asking_for_a_world_without_declaring_one_says_so(
-        self, request, db,
-    ):
+    def test_asking_for_a_world_without_declaring_one_says_so(self, request):
         """``seeded_world`` REFUSES rather than handing back an empty dict.
 
         Asks for the fixture itself, which is the behaviour: an earlier draft
@@ -251,9 +235,7 @@ class TestTwoWorldsCoexistOnOneWorker:
     the first world's tests run.
     """
 
-    def test_this_world_is_the_one_declared_not_the_other(
-        self, db, seeded_world,
-    ):
+    def test_this_world_is_the_one_declared_not_the_other(self, seeded_world):
         """The owner here is the SECOND world's, the one this class declared."""
         user = db.session.get(User, seeded_world["user_id"])
         assert user.display_name == "Second World Owner", (
@@ -282,19 +264,19 @@ class TestTheSeamRefusesWhatItCannotDeliver:
 
     def test_two_worlds_may_not_share_one_name(self):
         """One name is one world: two would share one snapshot database."""
-        register_seeded_state("x_be_2_dupe", lambda db: {})
+        register_seeded_state("x_be_2_dupe", lambda: {})
         with pytest.raises(ValueError, match="already registered"):
-            register_seeded_state("x_be_2_dupe", lambda db: {})
+            register_seeded_state("x_be_2_dupe", lambda: {})
 
     def test_registering_the_same_builder_twice_is_not_a_conflict(self):
         """Re-import must not raise: a module can be imported more than once."""
-        def builder(db):
+        def builder():
             return {}
 
         register_seeded_state("x_be_2_same", builder)
         register_seeded_state("x_be_2_same", builder)
 
-    def test_two_worlds_truncated_to_one_snapshot_name_are_refused(self, app, db):
+    def test_two_worlds_truncated_to_one_snapshot_name_are_refused(self, app):
         """The second world's snapshot is refused at its create, not built over the first.
 
         PostgreSQL truncates an identifier at 63 bytes, so two world names
@@ -307,9 +289,9 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         """
         shared = "x_be_2_truncated_" + "w" * 47
         first, second = f"{shared}_a", f"{shared}_z"
-        register_seeded_state(first, lambda _db: {})
-        register_seeded_state(second, lambda _db: {})
-        _free_the_worker_name(db)
+        register_seeded_state(first, lambda: {})
+        register_seeded_state(second, lambda: {})
+        _free_the_worker_name()
         try:
             _build_seeded_snapshot(first, app)
             with pytest.raises(psycopg.errors.DuplicateDatabase):
@@ -341,7 +323,7 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         flat = {"a": 1, "b": "x", "c": None, "d": Decimal("1.00")}
         assert seeded_states._plain_data_or_raise("w", flat) is flat
 
-    def test_the_refusal_is_WIRED_into_the_build(self, app, db):
+    def test_the_refusal_is_WIRED_into_the_build(self, app):
         """A real build of a bad world is refused, not just the checker.
 
         The arm above grades the predicate; this grades that the predicate is
@@ -350,11 +332,11 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         The test frees the worker's database name first, as a build needs
         (:func:`_free_the_worker_name`).
         """
-        def rows_not_ids(_db):
+        def rows_not_ids():
             return {"accounts": [1, 2, 3]}
 
         register_seeded_state("x_be_2_wired", rows_not_ids)
-        _free_the_worker_name(db)
+        _free_the_worker_name()
         with pytest.raises(RuntimeError, match="non-scalar values"):
             _build_seeded_snapshot("x_be_2_wired", app)
 
@@ -376,7 +358,7 @@ def _register_counting_worlds(builds, second=None):
         the second, and one declaring none.
     """
     def recorded(name):
-        def build(_db):
+        def build():
             builds.append(name)
             return {}
         return build
@@ -430,7 +412,7 @@ class TestTheOnePass:
         items = _register_counting_worlds([])
         assert seeded_states.declared_worlds(items) == [_PASS_FIRST, _PASS_SECOND]
 
-    def test_the_pass_builds_each_world_once_and_drops_every_snapshot(self, app, db):
+    def test_the_pass_builds_each_world_once_and_drops_every_snapshot(self, app):
         """Each declared world is built once, and no snapshot outlives the pass.
 
         A world holds rows dated from ``display_today()``, so a snapshot that
@@ -440,7 +422,7 @@ class TestTheOnePass:
         """
         builds = []
         items = _register_counting_worlds(builds)
-        _free_the_worker_name(db)
+        _free_the_worker_name()
         with seeded_states.built_worlds(items, app) as worlds:
             snapshots = [snapshot for snapshot, _ids in worlds.values()]
             assert builds == [_PASS_FIRST, _PASS_SECOND], (
@@ -455,13 +437,13 @@ class TestTheOnePass:
             f"dated from a session that has ended"
         )
 
-    def test_a_build_that_raises_leaves_no_snapshot(self, app, db):
+    def test_a_build_that_raises_leaves_no_snapshot(self, app):
         """The first world's snapshot is dropped when the second world's build raises."""
-        def refuses(_db):
+        def refuses():
             raise RuntimeError("the second world's builder refuses")
 
         items = _register_counting_worlds([], second=refuses)
-        _free_the_worker_name(db)
+        _free_the_worker_name()
         with pytest.raises(RuntimeError, match="second world's builder refuses"):
             with seeded_states.built_worlds(items, app):
                 pass

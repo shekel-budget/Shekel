@@ -58,6 +58,7 @@ from app.services import pay_era_write, pay_period_write, pay_schedule_service
 from app.services.auth_service import hash_password
 from app.services.pay_rhythm import FixedDays, Monthly, Rhythm, SemiMonthly
 from app.enums import BusinessDayShiftEnum
+from app.extensions import db
 from tests._test_helpers import (
     record_paydays_across_a_hole,
     era_of,
@@ -121,7 +122,7 @@ def _table_exists(session, qualified):
     ).scalar() is not None
 
 
-def _owner(db, email):
+def _owner(email):
     """Create and commit a bare owner with no calendar yet."""
     user = User(
         email=email,
@@ -178,7 +179,7 @@ def _rewound_row(session, user_id):
 class TestPostUpgradeCatalogShape:
     """The template carries the era table and the row no longer carries a rhythm."""
 
-    def test_the_era_table_carries_its_constraints_and_trigger(self, app, db):
+    def test_the_era_table_carries_its_constraints_and_trigger(self, app):
         """Every named constraint and the audit trigger are installed."""
         with app.app_context():
             live = _constraints(db.session, "pay_eras")
@@ -205,7 +206,7 @@ class TestPostUpgradeCatalogShape:
                 "user_id", "created_at", "nominal_day", "other_day",
             ]
 
-    def test_the_schedule_row_no_longer_carries_the_rhythm(self, app, db):
+    def test_the_schedule_row_no_longer_carries_the_rhythm(self, app):
         """The three columns and their two constraints left with the era."""
         with app.app_context():
             columns = _columns(db.session, "pay_schedule")
@@ -218,7 +219,7 @@ class TestPostUpgradeCatalogShape:
             assert _OLD_CK_CADENCE not in live
             assert _OLD_FK_SHIFT not in live
 
-    def test_the_kind_vocabulary_is_gone(self, app, db):
+    def test_the_kind_vocabulary_is_gone(self, app):
         """``ref.pay_cadence_kinds`` no longer exists: the kind is the row's shape."""
         with app.app_context():
             assert not _table_exists(db.session, "ref.pay_cadence_kinds")
@@ -284,7 +285,7 @@ class TestConstraintBehaviour:
         fields.update(overrides)
         return PayEra(**fields)
 
-    def _refused(self, db, user_id, constraint, **overrides):
+    def _refused(self, user_id, constraint, **overrides):
         """Assert the row *overrides* describe is refused by *constraint*."""
         try:
             with pytest.raises(IntegrityError, match=constraint):
@@ -293,7 +294,7 @@ class TestConstraintBehaviour:
         finally:
             db.session.rollback()
 
-    def _admitted(self, db, user_id, **overrides):
+    def _admitted(self, user_id, **overrides):
         """Assert the row *overrides* describe is stored, then roll it back."""
         try:
             db.session.add(self._row(user_id, **overrides))
@@ -301,7 +302,7 @@ class TestConstraintBehaviour:
         finally:
             db.session.rollback()
 
-    def test_two_eras_cannot_take_effect_on_one_day(self, app, db, bare_user):
+    def test_two_eras_cannot_take_effect_on_one_day(self, app, bare_user):
         """``uq_pay_eras_user_effective_from``: one answer to "the era covering this day"."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -316,9 +317,7 @@ class TestConstraintBehaviour:
                 db.session.rollback()
 
     @pytest.mark.parametrize("cadence", [0, 366])
-    def test_a_cadence_outside_the_bound_is_refused(
-        self, app, db, bare_user, cadence,
-    ):
+    def test_a_cadence_outside_the_bound_is_refused(self, app, bare_user, cadence):
         """``ck_pay_eras_cadence_range`` holds 1..365 on the row itself."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -330,7 +329,7 @@ class TestConstraintBehaviour:
             finally:
                 db.session.rollback()
 
-    def test_an_era_needs_its_owners_schedule_row(self, app, db, bare_user):
+    def test_an_era_needs_its_owners_schedule_row(self, app, bare_user):
         """``fk_pay_eras_schedule``: the owner-level row is the era's parent."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -346,14 +345,12 @@ class TestConstraintBehaviour:
         {"cadence_days": 14, "nominal_day": 31, "effective_from": date(2026, 2, 28)},
         {"cadence_days": 14, "other_day": 15},
     ])
-    def test_a_fixed_days_era_cannot_carry_a_month_column(
-        self, app, db, bare_user, overrides,
-    ):
+    def test_a_fixed_days_era_cannot_carry_a_month_column(self, app, bare_user, overrides):
         """``ck_pay_eras_one_kind``: the three kinds' shapes are disjoint."""
         user_id = bare_user["user"].id
         with app.app_context():
             pay_schedule_service.ensure_schedule_row(user_id)
-            self._refused(db, user_id, _CK_ONE_KIND, **overrides)
+            self._refused(user_id, _CK_ONE_KIND, **overrides)
 
     @pytest.mark.parametrize("overrides", [
         # Outside the domain and NOTHING else wrong: 32 exceeds 31's day and
@@ -367,15 +364,13 @@ class TestConstraintBehaviour:
         {"nominal_day": 31, "effective_from": date(2026, 3, 15)},
         {"nominal_day": 31, "effective_from": date(2026, 4, 15)},
     ])
-    def test_a_nominal_day_that_records_no_clamp_is_refused(
-        self, app, db, bare_user, overrides,
-    ):
+    def test_a_nominal_day_that_records_no_clamp_is_refused(self, app, bare_user, overrides):
         """``ck_pay_eras_nominal_day``'s three conjuncts, each isolated by one case."""
         user_id = bare_user["user"].id
         with app.app_context():
             pay_schedule_service.ensure_schedule_row(user_id)
             self._refused(
-                db, user_id, _CK_NOMINAL_DAY, cadence_days=None, **overrides,
+                user_id, _CK_NOMINAL_DAY, cadence_days=None, **overrides,
             )
 
     @pytest.mark.parametrize("overrides", [
@@ -385,14 +380,12 @@ class TestConstraintBehaviour:
         {"nominal_day": 30, "effective_from": date(2028, 2, 29)},
         {"nominal_day": None, "effective_from": date(2026, 1, 31)},
     ])
-    def test_a_nominal_day_that_records_a_clamp_is_admitted(
-        self, app, db, bare_user, overrides,
-    ):
+    def test_a_nominal_day_that_records_a_clamp_is_admitted(self, app, bare_user, overrides):
         """The direction the CHECK must not refuse: a genuinely clamped anchor."""
         user_id = bare_user["user"].id
         with app.app_context():
             pay_schedule_service.ensure_schedule_row(user_id)
-            self._admitted(db, user_id, cadence_days=None, **overrides)
+            self._admitted(user_id, cadence_days=None, **overrides)
 
     @pytest.mark.parametrize("overrides", [
         {"other_day": 0},
@@ -405,15 +398,13 @@ class TestConstraintBehaviour:
         {"other_day": 30, "effective_from": date(2026, 1, 28)},
         {"other_day": 28, "nominal_day": 31, "effective_from": date(2026, 4, 30)},
     ])
-    def test_an_other_day_that_is_not_a_second_payday_is_refused(
-        self, app, db, bare_user, overrides,
-    ):
+    def test_an_other_day_that_is_not_a_second_payday_is_refused(self, app, bare_user, overrides):
         """``ck_pay_eras_other_day``: a day of the month, distinct, lower <= 27."""
         user_id = bare_user["user"].id
         with app.app_context():
             pay_schedule_service.ensure_schedule_row(user_id)
             self._refused(
-                db, user_id, _CK_OTHER_DAY, cadence_days=None, **overrides,
+                user_id, _CK_OTHER_DAY, cadence_days=None, **overrides,
             )
 
     @pytest.mark.parametrize("overrides", [
@@ -422,27 +413,21 @@ class TestConstraintBehaviour:
         {"other_day": 15, "nominal_day": 31, "effective_from": date(2026, 2, 28)},
         {"other_day": 27, "effective_from": date(2026, 1, 28)},
     ])
-    def test_an_other_day_that_is_a_second_payday_is_admitted(
-        self, app, db, bare_user, overrides,
-    ):
+    def test_an_other_day_that_is_a_second_payday_is_admitted(self, app, bare_user, overrides):
         """The direction the CHECK must not refuse: every legal pair shape."""
         user_id = bare_user["user"].id
         with app.app_context():
             pay_schedule_service.ensure_schedule_row(user_id)
-            self._admitted(db, user_id, cadence_days=None, **overrides)
+            self._admitted(user_id, cadence_days=None, **overrides)
 
-    def test_a_monthly_era_is_the_absence_of_every_parameter(
-        self, app, db, bare_user,
-    ):
+    def test_a_monthly_era_is_the_absence_of_every_parameter(self, app, bare_user):
         """``cadence_days``, ``nominal_day`` and ``other_day`` all NULL is a legal era."""
         user_id = bare_user["user"].id
         with app.app_context():
             pay_schedule_service.ensure_schedule_row(user_id)
-            self._admitted(db, user_id, cadence_days=None)
+            self._admitted(user_id, cadence_days=None)
 
-    def test_the_schedule_row_cannot_go_under_a_live_era(
-        self, app, db, bare_user,
-    ):
+    def test_the_schedule_row_cannot_go_under_a_live_era(self, app, bare_user):
         """RESTRICT: the parent stays while an era stands on it."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -468,11 +453,9 @@ class TestTheKindMigrationBothWays:
     stays at head (ledger row **balance:P79** owns the general shape).
     """
 
-    def test_the_downgrade_restores_the_kind_column_naming_fixed_days(
-        self, app, db,
-    ):
+    def test_the_downgrade_restores_the_kind_column_naming_fixed_days(self, app):
         """Every fixed-days era comes back with ``kind_id`` naming the one member."""
-        user = _owner(db, "d2-downgrade@shekel.local")
+        user = _owner("d2-downgrade@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 2), num_periods=2,
             rhythm=rhythm_of(14),
@@ -498,9 +481,9 @@ class TestTheKindMigrationBothWays:
                 assert name not in live
 
     @pytest.mark.parametrize("cadence", [Monthly(15), SemiMonthly((1, 15))])
-    def test_the_downgrade_REFUSES_a_day_of_month_era(self, app, db, cadence):
+    def test_the_downgrade_REFUSES_a_day_of_month_era(self, app, cadence):
         """The old schema has no home for a month rhythm, and none is invented."""
-        user = _owner(db, "d2-refuses@shekel.local")
+        user = _owner("d2-refuses@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 15), num_periods=2,
             rhythm=Rhythm(cadence, BusinessDayShiftEnum.NONE),
@@ -515,9 +498,9 @@ class TestTheKindMigrationBothWays:
             assert not _table_exists(db.session, "ref.pay_cadence_kinds")
             assert "nominal_day" in _columns(db.session, "pay_eras")
 
-    def test_the_round_trip_leaves_a_fixed_days_era_as_it_was(self, app, db):
+    def test_the_round_trip_leaves_a_fixed_days_era_as_it_was(self, app):
         """Down, then up: the era reads back the same value through the head mapper."""
-        user = _owner(db, "d2-roundtrip@shekel.local")
+        user = _owner("d2-roundtrip@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 2), num_periods=2,
             rhythm=rhythm_of(14),
@@ -550,9 +533,7 @@ class TestTheMigrationBothWays:
     (ledger row **balance:P79** owns the general shape).
     """
 
-    def test_the_downgrade_restores_the_LATEST_eras_rhythm_onto_the_row(
-        self, app, db,
-    ):
+    def test_the_downgrade_restores_the_LATEST_eras_rhythm_onto_the_row(self, app):
         """A piecewise owner's row reads back the era their last batch stated.
 
         Two eras -- 14 days from 2026-01-02, then 7 from 2026-02-20 -- and
@@ -560,7 +541,7 @@ class TestTheMigrationBothWays:
         overwrote it with: the latest.  ``nominal_anchor`` comes back as that
         era's ``effective_from``, a day on its grid.
         """
-        user = _owner(db, "downgrade-latest@shekel.local")
+        user = _owner("downgrade-latest@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 2), num_periods=2,
             rhythm=rhythm_of(14),
@@ -589,7 +570,7 @@ class TestTheMigrationBothWays:
             assert _OLD_CK_CADENCE in live
             assert _OLD_FK_SHIFT in live
 
-    def test_the_downgrade_REFUSES_a_row_holding_no_era(self, app, db, bare_user):
+    def test_the_downgrade_REFUSES_a_row_holding_no_era(self, app, bare_user):
         """The old schema needs a cadence there and this revision has none to write."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -605,9 +586,7 @@ class TestTheMigrationBothWays:
             assert "cadence_days" not in _columns(db.session, "pay_schedule")
             _run(_M_C17D2.upgrade, db.session)
 
-    def test_the_round_trip_backfills_ONE_era_from_the_rows_opening(
-        self, app, db,
-    ):
+    def test_the_round_trip_backfills_ONE_era_from_the_rows_opening(self, app):
         """Down, then up: the era comes back phased on the record's opening.
 
         The rewound row holds ``nominal_anchor = 2026-01-30`` (the extend's
@@ -615,7 +594,7 @@ class TestTheMigrationBothWays:
         anchor back by whole cadences to the opening, so the era takes effect
         2026-01-02 and not on the anchor.
         """
-        user = _owner(db, "roundtrip@shekel.local")
+        user = _owner("roundtrip@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 2), num_periods=3,
             rhythm=rhythm_of(14),
@@ -638,9 +617,7 @@ class TestTheMigrationBothWays:
             assert "cadence_days" not in _columns(db.session, "pay_schedule")
             assert pay_schedule_service.resolve_cadence(user.id) == FixedDays(14)
 
-    def test_the_upgrade_states_the_ROWS_rhythm_for_a_piecewise_owner(
-        self, app, db,
-    ):
+    def test_the_upgrade_states_the_ROWS_rhythm_for_a_piecewise_owner(self, app):
         """One era at the row's cadence from the opening -- the row's own claim.
 
         Eras 14 days from 01-02 then 7 from 02-20.  The rewound row holds
@@ -653,7 +630,7 @@ class TestTheMigrationBothWays:
         that the refusal could not see them -- every 14-day gap is a multiple
         of 7 -- so the honest form is to state what is stated and say so.*
         """
-        user = _owner(db, "piecewise@shekel.local")
+        user = _owner("piecewise@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 2), num_periods=2,
             rhythm=rhythm_of(14),
@@ -674,9 +651,7 @@ class TestTheMigrationBothWays:
 
             assert _era_rows(db.session, user.id) == [(date(2026, 1, 2), 7)]
 
-    def test_a_recorded_payday_OFF_the_grid_does_not_stop_the_upgrade(
-        self, app, db,
-    ):
+    def test_a_recorded_payday_OFF_the_grid_does_not_stop_the_upgrade(self, app):
         """Ruling **R-PC47**: an off-cadence payday is a fact, warned about and kept.
 
         Paydays 01-02 and 01-16 at 14 days, and 01-30 moved by hand to 01-31
@@ -685,7 +660,7 @@ class TestTheMigrationBothWays:
         departure where the record put it; refusing would have told the
         operator to rewrite a payday.
         """
-        user = _owner(db, "departure@shekel.local")
+        user = _owner("departure@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 2), num_periods=3,
             rhythm=rhythm_of(14),
@@ -713,16 +688,14 @@ class TestTheMigrationBothWays:
                 date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 31),
             ]
 
-    def test_the_upgrade_REFUSES_an_owner_with_paydays_and_no_anchor(
-        self, app, db,
-    ):
+    def test_the_upgrade_REFUSES_an_owner_with_paydays_and_no_anchor(self, app):
         """No anchor, no grid to phase on: the one refusal the upgrade keeps.
 
         Built by clearing the rewound row's anchor by SQL -- the state paydays
         inserted outside the application would leave -- and the refusal
         happens before the era table exists.
         """
-        user = _owner(db, "anchorless@shekel.local")
+        user = _owner("anchorless@shekel.local")
         pay_period_write.record_paydays(
             user_id=user.id, first_payday=date(2026, 1, 2), num_periods=2,
             rhythm=rhythm_of(14),

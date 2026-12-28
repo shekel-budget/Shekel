@@ -63,7 +63,7 @@ def _three_accounts(seed_user):
 def _paychecks(seed_user, accounts):
     """Ten paychecks, today in the fifth, planned once the accounts are open."""
     del accounts
-    return build_periods_today(db, seed_user)
+    return build_periods_today(seed_user)
 
 
 @pytest.fixture(name="rent")

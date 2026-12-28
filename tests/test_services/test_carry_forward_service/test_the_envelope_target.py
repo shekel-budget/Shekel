@@ -10,6 +10,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
@@ -28,9 +29,7 @@ from ._helpers import (
 class TestCarryForwardEnvelopeMissingTarget:
     """Target canonical does not yet exist -- engine generates it."""
 
-    def test_engine_creates_canonical_when_missing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_engine_creates_canonical_when_missing(self, app, seed_user, seed_periods):
         """No target row + active rule: engine creates canonical, branch links to it.
 
         Setup: $100 envelope with EVERY_PERIOD rule.  Source row in
@@ -81,9 +80,7 @@ class TestCarryForwardEnvelopeMissingTarget:
             # 100 (engine-generated canonical) + 70 (leftover) = 170.
             _assert_rolled_into(target, "170.00", source)
 
-    def test_template_inactive_in_target_creates_override_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_template_inactive_in_target_creates_override_row(self, app, seed_user, seed_periods):
         """A rule that names no row in the target + empty target: create a row.
 
         The engine places nothing there, so there is no canonical to roll into.
@@ -142,7 +139,7 @@ class TestCarryForwardEnvelopeSettledTarget:
     """Target canonical is finalised -- leftover rolls into a separate row."""
 
     def test_settled_target_keeps_paid_row_and_creates_leftover_row(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Target Paid: Paid row untouched, leftover lands in a new row.
 
@@ -211,9 +208,7 @@ class TestCarryForwardEnvelopeSettledTarget:
 class TestCarryForwardEnvelopeMultiHop:
     """Chain A -> B -> C: each hop settles its source and links it on."""
 
-    def test_two_hop_chain_settles_each_and_bumps_each(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_hop_chain_settles_each_and_bumps_each(self, app, seed_user, seed_periods):
         """A->B then B->C: both hops behave independently and correctly.
 
         Setup: $100 envelope per period 0, 1, 2.  No entries on any
@@ -293,9 +288,7 @@ class TestCarryForwardEnvelopeMultipleSourcesToSameTarget:
     and roll into it too, NOT create a new sibling.
     """
 
-    def test_two_sources_compound_into_single_target_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_sources_compound_into_single_target_row(self, app, seed_user, seed_periods):
         """Carry A->C then B->C: target absorbs both leftovers.
 
         Setup: $100 envelope.  Sources in periods 0 and 1.  Target in
@@ -360,9 +353,7 @@ class TestCarryForwardEnvelopeMultipleSourcesToSameTarget:
 class TestCarryForwardEnvelopeCorruptDoubledRow:
     """Legacy doubled-row pre-fix state: refuse and require manual cleanup."""
 
-    def test_two_non_deleted_rows_in_target_raises(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_non_deleted_rows_in_target_raises(self, app, seed_user, seed_periods):
         """Two non-deleted target rows for same envelope: ValidationError.
 
         Reproduces the production state the user has from pre-Phase-4
@@ -405,7 +396,7 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
     """
 
     def test_zero_spend_inactive_template_creates_full_leftover_row(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Father's Day: yearly envelope, $0 spent -> $100 rolls to a new row.
 
@@ -456,7 +447,7 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
             assert target_rows[0].status_id == projected_id
 
     def test_repeated_carry_forward_tops_up_created_row_no_duplicate(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Second carry-forward rolls into the created row, never duplicates it.
 
@@ -513,9 +504,7 @@ class TestCarryForwardEnvelopeCreatesRowWhenNoCanonical:
             assert paid_after.estimated_amount is None
             assert _plan_of(paid_after) == Decimal("100.00")
 
-    def test_only_soft_deleted_target_creates_override_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_only_soft_deleted_target_creates_override_row(self, app, seed_user, seed_periods):
         """Soft-deleted-only target: create a fresh override row beside it.
 
         The engine refuses to regenerate over a soft-deleted row.  The

@@ -574,8 +574,7 @@ class TestOneOffCompanionVisibility:
     """A companion sees a one-off by its definition's companion_visible flag."""
 
     def test_companion_sees_a_visible_one_off(
-        self, app, db, seed_user, seed_periods_today,
-        seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
     ):
         """A one-off whose definition is companion_visible appears in the companion view."""
         with app.app_context():
@@ -590,8 +589,7 @@ class TestOneOffCompanionVisibility:
             assert b"Shared Dinner" in resp.data
 
     def test_companion_cannot_see_a_hidden_one_off(
-        self, app, db, seed_user, seed_periods_today,
-        seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
     ):
         """A one-off whose definition is not companion_visible is hidden."""
         with app.app_context():
@@ -606,8 +604,7 @@ class TestOneOffCompanionVisibility:
             assert b"Secret Gift" not in resp.data
 
     def test_companion_entry_access_on_a_visible_one_off(
-        self, app, db, seed_user, seed_periods_today,
-        seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
     ):
         """A companion may read entries on a visible one-off envelope."""
         with app.app_context():
@@ -621,8 +618,7 @@ class TestOneOffCompanionVisibility:
             assert b"Lunch" in resp.data
 
     def test_companion_entry_access_denied_on_a_hidden_one_off(
-        self, app, db, seed_user, seed_periods_today,
-        seed_companion, companion_client,
+        self, app, seed_user, seed_periods_today, seed_companion, companion_client,
     ):
         """A companion cannot read entries on a hidden one-off (404)."""
         with app.app_context():

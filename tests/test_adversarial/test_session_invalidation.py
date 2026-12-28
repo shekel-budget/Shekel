@@ -533,7 +533,7 @@ class TestBackupCodeInvalidatesOtherSessions:
             after = datetime.now(timezone.utc)
 
             # Reload the user row.  The DB session must be expired
-            # because the autouse db fixture caches the seed_user
+            # because the autouse own_database fixture caches the seed_user
             # instance from before the request.
             db.session.expire_all()
             from app.models.user import User  # pylint: disable=import-outside-toplevel

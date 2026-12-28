@@ -4,7 +4,7 @@ Shekel Budget App -- Every Test Request Reads Its Own Signed-In User
 The guard for ledger row ``balance:BAL-521`` (plan step ``balance:X-cr``):
 **a test client never sees another client's identity.**
 
-The defect it guards.  The ``db`` fixture runs every test inside ONE
+The defect it guards.  The ``own_database`` fixture runs every test inside ONE
 application context, and Flask 3.1's ``RequestContext.push`` REUSES an
 already-pushed application context of the same app instead of pushing a
 fresh one.  ``flask.g`` lives on the application context, so before the fix

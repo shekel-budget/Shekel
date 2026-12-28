@@ -3,6 +3,7 @@
 ``tools/split``.
 """
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
@@ -85,7 +86,7 @@ def _skip(seed_user, line):
     return skip_line(line.id, owner_id, account_id)
 
 
-def _money_snapshot(db, seed_user):
+def _money_snapshot(seed_user):
     """Return how many budget rows there are, every event, and the ledger, right now.
 
     The claim is that this door writes NONE of them.  The rows are COUNTED, an absence a
@@ -93,7 +94,6 @@ def _money_snapshot(db, seed_user):
     net per chart account and day, which any record that books money moves.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle, whose scenario's ledger is read.
 
     Returns:

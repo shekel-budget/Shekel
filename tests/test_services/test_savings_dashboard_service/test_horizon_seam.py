@@ -25,6 +25,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import AcctCategoryEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
@@ -63,7 +64,7 @@ class TestTheHorizonReadsTheSeam:
     """
 
     def test_a_card_payment_from_checking_moves_both_legs(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """BAL-520's planted card: a planned payment from checking leaves net worth where it was.
 
@@ -119,7 +120,7 @@ class TestTheHorizonReadsTheSeam:
             assert horizon["net"][1:] == [Decimal("380.00")] * later
 
     def test_a_planned_move_into_interest_savings_moves_net_by_the_interest_alone(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Moving ``500.00`` from checking into a 4% savings account adds only its interest.
 
@@ -188,7 +189,7 @@ class TestTheHorizonReadsTheSeam:
                 )
 
     def test_a_property_reads_the_seams_figure_at_each_sample(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A Property's appreciation on the Horizon is the seam's, at every sample's valuation day.
 
@@ -239,7 +240,7 @@ class TestTheHorizonReadsTheSeam:
             assert band[-1] - Decimal("1000.00") > property_today * Decimal("1.4")
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_every_band_carries_its_own_accounts_today(self, app, db, seed_user):
+    def test_every_band_carries_its_own_accounts_today(self, app, seed_user):
         """Each composition band at today is its accounts' money.
 
         The behavioural half of what ``test_net_worth_band_vocabulary``'s
@@ -308,7 +309,7 @@ class TestEveryBandValuesASampleOnOneDay:
     """
 
     def test_a_transfer_into_a_401k_due_just_after_a_year_end_moves_no_net(
-        self, app, db, seed_user, seed_schedule_at_cadence,
+        self, app, seed_user, seed_schedule_at_cadence,
     ):
         """A planned transfer from checking into a 401(k), due inside the gap, leaves net flat.
 
@@ -398,7 +399,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
     """
 
     @staticmethod
-    def _401k(db, seed_user, seed_periods, *, annual_return="0", limit=None):
+    def _401k(seed_user, seed_periods, *, annual_return="0", limit=None):
         """Build the ``10,000.00`` 401(k), opened on the first payday."""
         k401 = make_investment_account(
             seed_user, db.session, seed_periods[0], Decimal("10000.00"),
@@ -445,8 +446,8 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
         ],
     )
     def test_one_transfer(  # pylint: disable=too-many-arguments
-        self, app, db, seed_user, seed_periods,
-        *, direction, filed_in, due, amount, limit, today_moved,
+        self, app, seed_user, seed_periods, *, direction, filed_in, due, amount, limit,
+        today_moved,
     ):
         """Net worth holds ``11,000.00`` at every sample, whichever way the transfer goes.
 
@@ -469,7 +470,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
         """
         with app.app_context():
             checking = seed_user["account"]
-            k401 = self._401k(db, seed_user, seed_periods, limit=limit)
+            k401 = self._401k(seed_user, seed_periods, limit=limit)
             source, target = (
                 (checking, k401) if direction == 1 else (k401, checking)
             )
@@ -498,7 +499,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
             assert horizon["net"] == [Decimal("11000.00")] * (later + 1)
 
     def test_a_recurring_transfer_inside_the_saved_calendar_and_past_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``50.00`` every paycheck, saved or estimated, leaves net at ``11,000.00`` for a decade.
 
@@ -514,7 +515,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
         transfers past the saved calendar, where checking pays the recurring amount itself.
         """
         with app.app_context():
-            k401 = self._401k(db, seed_user, seed_periods)
+            k401 = self._401k(seed_user, seed_periods)
             template = make_transfer_template(
                 db.session, seed_user, k401, amount="50.00",
             )
@@ -543,7 +544,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
             )
 
     def test_a_withdrawal_costs_net_worth_the_growth_it_would_have_earned(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``1,000.00`` out on Mar 26 at 7% a year: the band loses it and its growth, net the growth.
 
@@ -558,7 +559,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
         """
         with app.app_context():
             k401 = self._401k(
-                db, seed_user, seed_periods, annual_return="0.07000",
+                seed_user, seed_periods, annual_return="0.07000",
             )
             before = self._horizon(seed_user)
             create_transfer(

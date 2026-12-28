@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pension_profile import PensionProfile
 from tests.test_integration._access_assertions import _assert_not_found
 
@@ -212,7 +212,7 @@ class TestRetirementAccessControl:
     """IDOR tests for retirement/pension routes."""
 
     @pytest.fixture()
-    def user_a_pension(self, db, seed_full_user_data):
+    def user_a_pension(self, seed_full_user_data):
         """Create a pension profile for User A."""
         pension = PensionProfile(
             user_id=seed_full_user_data["user"].id,

@@ -119,7 +119,7 @@ class TestEveryScopePartOnBothTables:
     """One state holding, for each part, a row and a transfer inside it and outside it."""
 
     @pytest.fixture()
-    def state(self, app, db, seed_user, seed_periods):
+    def state(self, app, seed_user, seed_periods):
         """Seed checking's set with an item of each kind in and out of every part.
 
         Inside (period 0, baseline, live, on checking): a projected expense,
@@ -245,7 +245,7 @@ class TestEveryScopePartOnBothTables:
             expected_sides = sorted(state["sides"][name] for name in side_names)
             assert _keys(items) == [*expected_rows, *expected_sides]
 
-    def test_holding_money_is_not_a_state(self, app, db, seed_user, seed_periods):
+    def test_holding_money_is_not_a_state(self, app, seed_user, seed_periods):
         """Open, paid and closed at $0.00, a row of each and a transfer of each (step#6232).
 
         An open envelope holds the $5.00 bought from it and is not closed; what was closed at
@@ -319,7 +319,7 @@ class TestTheAttributionSpan:
     """An item belongs to a span by ``COALESCE(due_date, its period's start)``."""
 
     def test_a_row_and_a_transfer_are_the_span_their_day_falls_in(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Filed in period 0 but due inside period 2's span: in period 2's span.
 
@@ -370,7 +370,7 @@ class TestTheAttributionSpan:
             ]
 
     def test_a_transfer_filed_under_another_owners_period_is_in_no_span(
-        self, app, db, seed_user, seed_periods, seed_second_periods,
+        self, app, seed_user, seed_periods, seed_second_periods,
     ):
         """The joined period must be the transfer's own owner's.
 
@@ -418,9 +418,7 @@ class TestTheAttributionSpan:
 class TestTheListsOrder:
     """Rows by id, then sides by transfer id: finding#2186."""
 
-    def test_rows_load_in_id_order_whatever_the_heap_holds(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_rows_load_in_id_order_whatever_the_heap_holds(self, app, seed_user, seed_periods):
         """Two rows answer in id order after the first is moved to the next paycheck.
 
         The move rewrites an INDEXED column, so the first row's new version
@@ -444,7 +442,7 @@ class TestTheListsOrder:
             assert _keys(items) == [first.id, second.id]
 
     def test_sides_load_in_transfer_id_order_whatever_the_heap_holds(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two transfers' sides answer in transfer id order after the first is moved.
 
@@ -500,7 +498,7 @@ class TestWhatTheLoaderIssues:
             assert statements == []
 
     def test_each_table_takes_the_loads_its_screen_names_and_no_other(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A row and a transfer come back with what the screen named loaded, and nothing more.
 
@@ -547,7 +545,7 @@ class TestWhatTheLoaderIssues:
             assert "template" in inspect(side.transfer).unloaded
 
     def test_side_records_load_every_sides_record_in_one_more_statement(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """With ``side_records`` a settled side's record reads no statement.
 

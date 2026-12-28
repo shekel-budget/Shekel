@@ -177,7 +177,7 @@ class TestTheRevision:
 class TestTheSchemaEachWay:
     """Head holds none of the column's objects; the downgrade restores each."""
 
-    def test_above_it_holds_no_transfer_column(self, app, db):  # pylint: disable=unused-argument
+    def test_above_it_holds_no_transfer_column(self, app):
         """The template, built at head and stepped down to ``078c307c3932``: no column, no key, two terms, one source.
 
         Pylint: ``unused-argument`` -- ``db`` is requested for the test's own
@@ -186,9 +186,7 @@ class TestTheSchemaEachWay:
         with app.app_context():
             assert _schema() == _ABOVE
 
-    def test_the_downgrade_restores_each_piece_and_the_upgrade_drops_it(
-        self, app, db,  # pylint: disable=unused-argument
-    ):
+    def test_the_downgrade_restores_each_piece_and_the_upgrade_drops_it(self, app):
         """Down restores what ``b7d2e4f19a63`` held, by name and definition; up is head again.
 
         The key comes back as ``fk_transactions_transfer_id`` with ``ON DELETE
@@ -324,7 +322,7 @@ class TestTheTwinCopyIsDropped:
                 in printed.getvalue()
             )
 
-    def test_a_database_holding_no_copy_upgrades(self, app, db):  # pylint: disable=unused-argument
+    def test_a_database_holding_no_copy_upgrades(self, app):
         """A database with no copy (``create_all``'s, or this downgrade's) upgrades and says so.
 
         Pylint: ``unused-argument`` -- ``db`` is requested for the test's own

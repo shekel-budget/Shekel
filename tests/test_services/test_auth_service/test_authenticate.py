@@ -5,15 +5,14 @@ import pytest
 from app.models.user import User
 from app.services import auth_service
 from app.exceptions import AuthError, ValidationError
+from app.extensions import db
 from tests._sign_in import stranger_signs_in
 
 
 class TestAuthenticate:
     """A stranger's sign-in password (``check_strangers_password``, then its confirm)."""
 
-    def test_authenticate_returns_user_on_valid_credentials(
-        self, app, db, seed_user
-    ):
+    def test_authenticate_returns_user_on_valid_credentials(self, app, seed_user):
         """A stranger's sign-in returns the User object for valid email + password."""
         with app.app_context():
             user = stranger_signs_in("test@shekel.local", "testpass")
@@ -21,24 +20,20 @@ class TestAuthenticate:
             assert user.id == seed_user["user"].id
             assert user.email == "test@shekel.local"
 
-    def test_authenticate_raises_auth_error_on_wrong_email(
-        self, app, db, seed_user
-    ):
+    def test_authenticate_raises_auth_error_on_wrong_email(self, app, seed_user):
         """A stranger's sign-in raises AuthError when the email does not exist."""
         with app.app_context():
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in("nobody@shekel.local", "testpass")
 
-    def test_authenticate_raises_auth_error_on_wrong_password(
-        self, app, db, seed_user
-    ):
+    def test_authenticate_raises_auth_error_on_wrong_password(self, app, seed_user):
         """A stranger's sign-in raises AuthError when the password is wrong."""
         with app.app_context():
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in("test@shekel.local", "wrongpass")
 
     def test_authenticate_unknown_email_runs_timing_equalization_bcrypt(
-        self, app, db, seed_user, monkeypatch
+        self, app, seed_user, monkeypatch,
     ):
         """An unknown email pays the same bcrypt cost as a wrong password.
 
@@ -88,9 +83,7 @@ class TestAuthenticate:
         # without raising, proving checkpw parsed the hash.
         assert auth_service.verify_password("not-the-password", dummy) is False
 
-    def test_authenticate_raises_auth_error_on_disabled_account(
-        self, app, db, seed_user
-    ):
+    def test_authenticate_raises_auth_error_on_disabled_account(self, app, seed_user):
         """A stranger's sign-in raises AuthError when the account is disabled."""
         with app.app_context():
             # Disable the user account.
@@ -105,7 +98,7 @@ class TestAuthenticate:
 class TestChangePassword:
     """Tests for auth_service.change_password()."""
 
-    def test_change_password_success(self, app, db, seed_user):
+    def test_change_password_success(self, app, seed_user):
         """change_password() updates the password hash."""
         with app.app_context():
             user = seed_user["user"]
@@ -116,14 +109,14 @@ class TestChangePassword:
             assert auth_service.verify_password("newpassword12", user.password_hash)
             assert not auth_service.verify_password("testpass", user.password_hash)
 
-    def test_change_password_wrong_current_raises(self, app, db, seed_user):
+    def test_change_password_wrong_current_raises(self, app, seed_user):
         """change_password() raises AuthError for wrong current password."""
         with app.app_context():
             user = seed_user["user"]
             with pytest.raises(AuthError, match="Current password is incorrect"):
                 auth_service.change_password(user, "wrongpass", "newpassword12", device=None)
 
-    def test_change_password_too_short_raises(self, app, db, seed_user):
+    def test_change_password_too_short_raises(self, app, seed_user):
         """change_password() raises ValidationError for short password."""
         with app.app_context():
             user = seed_user["user"]
@@ -180,7 +173,7 @@ class TestNegativeAndBoundaryPaths:
         assert hashed.startswith("$2b$")
         assert auth_service.verify_password(password_72, hashed) is True
 
-    def test_authenticate_none_email(self, app, db, seed_user):
+    def test_authenticate_none_email(self, app, seed_user):
         """Authenticating with None email raises AuthError, not a TypeError.
 
         A malformed request could pass None. The service must raise AuthError,
@@ -192,7 +185,7 @@ class TestNegativeAndBoundaryPaths:
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in(None, "testpass")
 
-    def test_authenticate_none_password(self, app, db, seed_user):
+    def test_authenticate_none_password(self, app, seed_user):
         """Authenticating with None password raises AuthError, not AttributeError.
 
         verify_password() guards against None input by returning False,
@@ -202,7 +195,7 @@ class TestNegativeAndBoundaryPaths:
             with pytest.raises(AuthError, match="Invalid email or password"):
                 stranger_signs_in("test@shekel.local", None)
 
-    def test_change_password_new_equals_old(self, app, db, seed_user):
+    def test_change_password_new_equals_old(self, app, seed_user):
         """Changing to the same password succeeds -- no password-history enforcement.
 
         The service does not prevent changing to the same password. This is a
@@ -224,7 +217,7 @@ class TestNegativeAndBoundaryPaths:
             assert user.password_hash != old_hash
             assert auth_service.verify_password("validpass1234", user.password_hash) is True
 
-    def test_change_password_exactly_12_characters(self, app, db, seed_user):
+    def test_change_password_exactly_12_characters(self, app, seed_user):
         """A new password of exactly 12 characters passes the length check.
 
         Off-by-one on the minimum length is a classic validation bug. The
@@ -238,7 +231,7 @@ class TestNegativeAndBoundaryPaths:
 
             assert auth_service.verify_password("exactly12chr", user.password_hash) is True
 
-    def test_change_password_11_characters_raises(self, app, db, seed_user):
+    def test_change_password_11_characters_raises(self, app, seed_user):
         """A new password of 11 characters raises ValidationError.
 
         Ensures the 12-character boundary is enforced correctly.
@@ -248,7 +241,7 @@ class TestNegativeAndBoundaryPaths:
             with pytest.raises(ValidationError, match="at least 12 characters"):
                 auth_service.change_password(user, "testpass", "short11char", device=None)
 
-    def test_authenticate_empty_string_email(self, app, db, seed_user):
+    def test_authenticate_empty_string_email(self, app, seed_user):
         """Authenticating with empty-string email raises AuthError.
 
         Empty string is different from None. Both must be handled.

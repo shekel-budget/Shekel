@@ -65,9 +65,7 @@ _EARLY_OPENING = date(2025, 12, 1)
 class TestAProjectedRecurringRowBoundsTheRestatement:
     """R-PC88 at the boundary, from both sides, for both row kinds."""
 
-    def test_the_rows_due_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_rows_due_day_is_refused(self, app, seed_user, seed_periods):
         """Opening ON the first row's due day would put the row inside it."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -83,9 +81,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             # Refused before anything is staged: no restatement row appended.
             assert _opening_count(account) == before
 
-    def test_the_day_BEFORE_the_rows_due_day_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_BEFORE_the_rows_due_day_is_accepted(self, app, seed_user, seed_periods):
         """The other side, so a ``<`` written for ``<=`` fails one of the pair."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -98,9 +94,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == day
 
-    def test_the_refusal_names_the_row_and_its_due_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_refusal_names_the_row_and_its_due_day(self, app, seed_user, seed_periods):
         """The owner is told WHICH row and WHEN, so the repair is findable."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -119,9 +113,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             assert first.name in message
             assert first.due_date.isoformat() in message
 
-    def test_a_CANCELLED_row_bounds_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_CANCELLED_row_bounds_nothing(self, app, seed_user, seed_periods):
         """Cancelling is one of the three repairs the refusal names."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -138,9 +130,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_a_SOFT_DELETED_row_bounds_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_SOFT_DELETED_row_bounds_nothing(self, app, seed_user, seed_periods):
         """A row the owner removed is not a live claim of money owed."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -155,9 +145,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_a_HAND_ENTERED_projected_row_bounds_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_HAND_ENTERED_projected_row_bounds_nothing(self, app, seed_user, seed_periods):
         """No rule names a hand-entered row, so nothing would retire it.
 
         R-PC88 is about RECURRING rows.  A one-off mints a RULE-LESS
@@ -188,8 +176,8 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_projected_recurring_TRANSFER_into_the_account_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A transfer moves money in BOTH accounts; the destination's books bind.
 
         The account here is the transfer's DESTINATION, the side a
@@ -235,9 +223,7 @@ class TestWhichRowsTheRefusalIsOver:
     (the WEEK unit waits on plan step R5).
     """
 
-    def test_an_OVERRIDDEN_row_is_refused_over(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_OVERRIDDEN_row_is_refused_over(self, app, seed_user, seed_periods):
         """An owner-repriced row is still owed, and the chooser's "use" hands it back.
 
         The maintain pass keeps it as a conflict rather than retiring it, but
@@ -313,9 +299,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
     paycheck's end, which the walk still names.
     """
 
-    def test_the_envelope_rows_DUE_day_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_envelope_rows_DUE_day_is_accepted(self, app, seed_user, seed_periods):
         """Books opening on the first envelope row's payday strand nothing.
 
         The envelope is spent across its paycheck, which ends after the new
@@ -333,9 +317,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_the_envelope_paychecks_LAST_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_envelope_paychecks_LAST_day_is_refused(self, app, seed_user, seed_periods):
         """Opening ON the paycheck's last day puts the whole envelope inside it.
 
         The refusal names the paycheck's end, the day the owner has to move
@@ -359,9 +341,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
             assert last_day.isoformat() in message
             assert _opening_count(account) == before
 
-    def test_the_day_BEFORE_the_paychecks_last_day_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_BEFORE_the_paychecks_last_day_is_accepted(self, app, seed_user, seed_periods):
         """The other side of the boundary, so ``>=`` for ``>`` fails one."""
         with app.app_context():
             account, _rows = _account_with_projected_rows(
@@ -392,8 +372,8 @@ class TestTheDefinitionsAccountsBoundItsRows:
     """
 
     def test_the_OLD_account_is_refused_over_the_rows_its_definition_left_behind(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Re-expressed under R-PC99 (developer-ruled): it asserted COMMITTED here.
 
         The ruled outcome, verbatim from the chosen option: "Restating
@@ -419,9 +399,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
                 "Mark it paid or cancel it first"
             ) in str(refused.value)
 
-    def test_the_OLD_account_may_open_the_day_BEFORE_them(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_OLD_account_may_open_the_day_BEFORE_them(self, app, seed_user, seed_periods):
         """The other side of R-PC99's boundary, so ``>=`` for ``>`` fails one."""
         with app.app_context():
             old, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -436,8 +414,8 @@ class TestTheDefinitionsAccountsBoundItsRows:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_the_NEW_account_is_refused_over_the_rows_left_on_the_old_one(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The definition's walk is bounded by its new account, wherever its rows sit."""
         with app.app_context():
             _old, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -468,8 +446,8 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
         ("dropped_by_the_books", RecurrenceGenerationError),
     ])
     def test_it_is_refused_logged_and_nothing_is_written(
-        self, app, db, seed_user, seed_periods, monkeypatch, caplog, seam, error,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods, monkeypatch, caplog, seam, error,
+    ):
         """Fail closed: R-PC97's words, the opening unchanged, the log saying why."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)

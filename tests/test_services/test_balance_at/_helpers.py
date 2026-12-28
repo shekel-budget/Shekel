@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import AcctTypeEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import CalcMethod, PaycheckLineKind
 from app.models.transaction_template import TransactionTemplate
@@ -51,7 +52,7 @@ def _no_baseline(user_id):
 _NOT_THE_SERIES = Decimal("7.77")
 
 
-def _derived_income_row(db, seed_user, account, period, amount):
+def _derived_income_row(seed_user, account, period, amount):
     """A projected income row DECLARED derived, priced by a definition's series.
 
     **What replaced a monkeypatched read-time repair at plan step X-au-d.**  A
@@ -90,7 +91,6 @@ def _derived_income_row(db, seed_user, account, period, amount):
     ``_stated_amount`` reading the newest version: both cases fail.
 
     Args:
-        db: The test session fixture.
         seed_user: The seeded owner bundle.
         account: The account the row's money moves through.
         period: The pay period the row is funded in.
@@ -123,7 +123,7 @@ def _derived_income_row(db, seed_user, account, period, amount):
     return generate_row_of(template, period)
 
 
-def _make_hysa(db, seed_user, anchor_period, balance):
+def _make_hysa(seed_user, anchor_period, balance):
     """Create an HYSA account (INTEREST) via the shared factory (5% APY daily).
 
     Thin adapter over :func:`tests._test_helpers.create_hysa_account` that
@@ -152,8 +152,7 @@ def _owed_today(account, ctx) -> Decimal:
 
 
 def _make_mortgage(
-    db, seed_user, anchor_period, balance, origination_date, name="Mortgage",
-    *, tracked_from=None,
+    seed_user, anchor_period, balance, origination_date, name="Mortgage", *, tracked_from=None,
 ):
     """Create a Mortgage (AMORTIZING) through the shared loan factory.
 
@@ -248,7 +247,7 @@ def _paid_then_trued_loan(seed_user, db_session, periods):
     return loan
 
 
-def _add_flat_deduction(db, profile, account, amount):
+def _add_flat_deduction(profile, account, amount):
     """Add an active flat pre-tax paycheck deduction targeting *account*.
 
     The growth engine's contribution feed: a flat per-period employee
@@ -409,7 +408,7 @@ def _column(
     )
 
 
-def _seed_grid_activity(db, seed_user, periods):
+def _seed_grid_activity(seed_user, periods):
     """Add one projected income and one projected expense to the grid account.
 
     Gives the columns something to be non-zero ABOUT: an all-empty account

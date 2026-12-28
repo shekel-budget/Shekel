@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
+from app.extensions import db
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
@@ -32,7 +33,7 @@ class TestLoanSetup:
     """Tests for initial loan parameter setup."""
 
     @pytest.mark.parametrize("type_name", ["Auto Loan", "Mortgage"])
-    def test_create_params(self, auth_client, seed_user, db, seed_periods, type_name):
+    def test_create_params(self, auth_client, seed_user, seed_periods, type_name):
         """POST valid params creates LoanParams record."""
         loan_type = db.session.query(AccountType).filter_by(name=type_name).one()
         account = account_service.create_account(
@@ -76,7 +77,7 @@ class TestLoanSetup:
         assert origination_rate.interest_rate == Decimal("0.05000")
         assert params.term_months == 60
 
-    def _unconfigured_loan_with_a_recurring_transfer(self, seed_user, db):
+    def _unconfigured_loan_with_a_recurring_transfer(self, seed_user):
         """Return ``(account, template)``: an every-paycheck transfer into a NOT-yet-configured Auto Loan.
 
         The shape ruling **R-R81** names at the setup door: the transfer's
@@ -101,7 +102,7 @@ class TestLoanSetup:
         return account, template
 
     def test_setup_after_the_transfer_exists_makes_its_start_the_contracts(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The loan-setup door derives the standing payment's start (plan step R7d-g, ruling **R-R81**).
 
@@ -118,7 +119,7 @@ class TestLoanSetup:
         is the schedule's opening payday.
         """
         account, template = self._unconfigured_loan_with_a_recurring_transfer(
-            seed_user, db,
+            seed_user,
         )
         rule = template.recurrence_rule
         owners_start = rule.newest.starts_on
@@ -148,7 +149,7 @@ class TestLoanSetup:
         assert rule.end_date is None
 
     def test_setup_that_would_move_the_start_past_an_authored_stop_is_refused_whole(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The same refusal the params edit makes, at the door where the account becomes a loan.
 
@@ -159,7 +160,7 @@ class TestLoanSetup:
         the flash names the transfer.
         """
         account, template = self._unconfigured_loan_with_a_recurring_transfer(
-            seed_user, db,
+            seed_user,
         )
         rule = template.recurrence_rule
         state_end(rule, end_date=date(2026, 1, 16))
@@ -204,7 +205,7 @@ class TestLoanSetup:
         assert rule.end_date == date(2026, 1, 16)
 
     def test_create_params_writes_no_anchor_event_and_posts_the_opening(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Setup writes NO origination LoanAnchorEvent; the ledger opening is the record.
 
@@ -271,9 +272,7 @@ class TestLoanSetup:
         assert page.status_code == 200
         assert b"30,000.00" in page.data
 
-    def test_post_retirement_loan_trueup_lifecycle(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_post_retirement_loan_trueup_lifecycle(self, auth_client, seed_user, seed_periods):
         """Setup (zero events) then a true-up: the card reads the asserted value.
 
         The post-retirement lifecycle end-to-end through the ROUTES: a loan
@@ -344,7 +343,7 @@ class TestLoanSetup:
         assert page.status_code == 200
         assert b"25,000.00" in page.data
 
-    def test_create_params_already_configured(self, auth_client, seed_user, db, seed_periods):
+    def test_create_params_already_configured(self, auth_client, seed_user, seed_periods):
         """POST setup when params exist redirects with info flash."""
         acct = _create_auto_loan(seed_user, db.session)
         resp = auth_client.post(
@@ -363,7 +362,7 @@ class TestLoanSetup:
         resp2 = auth_client.get(resp.headers["Location"])
         assert b"Loan parameters already configured." in resp2.data
 
-    def test_create_params_term_exceeds_type_max(self, auth_client, seed_user, db, seed_periods):
+    def test_create_params_term_exceeds_type_max(self, auth_client, seed_user, seed_periods):
         """Auto loan rejects term > 120 (type-specific max_term_months)."""
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
         account = account_service.create_account(
@@ -395,7 +394,7 @@ class TestLoanSetup:
         count = db.session.query(LoanParams).filter_by(account_id=account.id).count()
         assert count == 0
 
-    def test_mortgage_allows_long_term(self, auth_client, seed_user, db, seed_periods):
+    def test_mortgage_allows_long_term(self, auth_client, seed_user, seed_periods):
         """Mortgage accepts term=360 (max_term_months=600)."""
         loan_type = db.session.query(AccountType).filter_by(name="Mortgage").one()
         account = account_service.create_account(
@@ -426,7 +425,7 @@ class TestLoanSetup:
         assert params.term_months == 360
 
     def test_setup_prefills_the_stated_balance_and_its_day(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The setup form opens on the account's anchor balance, stated for today.
 
@@ -454,7 +453,7 @@ class TestLoanSetup:
         assert values.get("anchor_date") == ["2026-03-20"]
         assert b'max="2026-03-20" value="2026-03-20"' in resp.data
 
-    def _unconfigured_auto_loan(self, seed_user, db, name, opened_on=None):
+    def _unconfigured_auto_loan(self, seed_user, name, opened_on=None):
         """Return a committed, not-yet-configured Auto Loan account.
 
         ``opened_on`` is the day its books open (its opening assertion's
@@ -476,7 +475,7 @@ class TestLoanSetup:
         db.session.commit()
         return account
 
-    def _stored_anchors(self, db, account):
+    def _stored_anchors(self, account):
         """Return ``[(date, balance, source id)]`` for every stored anchor row."""
         from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         rows = (
@@ -488,7 +487,7 @@ class TestLoanSetup:
         return [(e.anchor_date, e.anchor_balance, e.source_id) for e in rows]
 
     def test_setup_records_the_stated_balance_as_a_tracking_start(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A loan originating before the stated day gets ONE tracking_start at that day.
 
@@ -501,7 +500,7 @@ class TestLoanSetup:
         Until R20 the $25,000 landed in ``LoanParams.current_principal`` and
         the loan read as unpaid since 2025 (the R-R71 calendar).
         """
-        account = self._unconfigured_auto_loan(seed_user, db, "Mid-life Setup")
+        account = self._unconfigured_auto_loan(seed_user, "Mid-life Setup")
 
         resp = auth_client.post(
             f"/accounts/{account.id}/loan/setup",
@@ -517,7 +516,7 @@ class TestLoanSetup:
         )
         assert resp.status_code == 302
         from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
-        assert self._stored_anchors(db, account) == [(
+        assert self._stored_anchors(account) == [(
             date(2026, 2, 15), Decimal("25000.00"),
             ref_cache.loan_anchor_source_id(LoanAnchorSourceEnum.TRACKING_START),
         )]
@@ -535,7 +534,7 @@ class TestLoanSetup:
         )
 
     def test_setup_asserts_nothing_for_a_loan_originating_after_today(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A loan not yet originated is configured, and no assertion is written.
 
@@ -545,7 +544,7 @@ class TestLoanSetup:
         necessarily dated before origination -- is not a refusal either,
         since no date on or before today could satisfy the bound.
         """
-        account = self._unconfigured_auto_loan(seed_user, db, "Future Setup")
+        account = self._unconfigured_auto_loan(seed_user, "Future Setup")
 
         resp = auth_client.post(
             f"/accounts/{account.id}/loan/setup",
@@ -561,10 +560,10 @@ class TestLoanSetup:
         )
         assert resp.status_code == 302
         assert db.session.query(LoanParams).filter_by(account_id=account.id).one()
-        assert self._stored_anchors(db, account) == []
+        assert self._stored_anchors(account) == []
 
     def test_setup_refuses_a_stated_day_before_origination(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A stated day before an ORIGINATED loan's origination is refused whole.
 
@@ -573,7 +572,7 @@ class TestLoanSetup:
         pre-origination date: the form re-renders with the sentence, and
         neither params, rate row nor anchor row is written.
         """
-        account = self._unconfigured_auto_loan(seed_user, db, "Refused Setup")
+        account = self._unconfigured_auto_loan(seed_user, "Refused Setup")
 
         resp = auth_client.post(
             f"/accounts/{account.id}/loan/setup",
@@ -598,13 +597,11 @@ class TestLoanSetup:
         assert db.session.query(RateHistory).filter_by(
             account_id=account.id,
         ).count() == 0
-        assert self._stored_anchors(db, account) == []
+        assert self._stored_anchors(account) == []
 
-    def test_setup_refuses_a_stated_day_after_today(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_setup_refuses_a_stated_day_after_today(self, auth_client, seed_user, seed_periods):
         """The schema refuses a stated day in the future; nothing is written."""
-        account = self._unconfigured_auto_loan(seed_user, db, "Future-dated Setup")
+        account = self._unconfigured_auto_loan(seed_user, "Future-dated Setup")
 
         resp = auth_client.post(
             f"/accounts/{account.id}/loan/setup",
@@ -623,18 +620,16 @@ class TestLoanSetup:
         assert db.session.query(LoanParams).filter_by(
             account_id=account.id,
         ).count() == 0
-        assert self._stored_anchors(db, account) == []
+        assert self._stored_anchors(account) == []
 
-    def test_setup_requires_the_stated_pair(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_setup_requires_the_stated_pair(self, auth_client, seed_user, seed_periods):
         """A submission carrying only the retired ``current_principal`` field is refused.
 
         A stale client's field is dropped by the schema's EXCLUDE policy,
         which leaves the required pair missing -- so the door refuses rather
         than configuring a loan whose stated balance it silently lost.
         """
-        account = self._unconfigured_auto_loan(seed_user, db, "Stale Client Setup")
+        account = self._unconfigured_auto_loan(seed_user, "Stale Client Setup")
 
         resp = auth_client.post(
             f"/accounts/{account.id}/loan/setup",
@@ -652,7 +647,7 @@ class TestLoanSetup:
         assert db.session.query(LoanParams).filter_by(
             account_id=account.id,
         ).count() == 0
-        assert self._stored_anchors(db, account) == []
+        assert self._stored_anchors(account) == []
 
     @staticmethod
     def _setup_form(anchor_date, origination_date="2025-01-01"):
@@ -669,7 +664,7 @@ class TestLoanSetup:
 
     @pytest.mark.parametrize("stated_on", ["2026-02-27", "2026-03-01"])
     def test_setup_refuses_a_stated_day_on_or_after_a_payment_and_writes_nothing(
-        self, auth_client, seed_user, db, seed_periods, stated_on,
+        self, auth_client, seed_user, seed_periods, stated_on,
     ):
         """Ruling R-R115 ("Same rule at setup"): the setup door refuses as the dashboard's does.
 
@@ -681,7 +676,7 @@ class TestLoanSetup:
         is written.
         """
         account = self._unconfigured_auto_loan(
-            seed_user, db, "Paid Before Setup", opened_on=date(2026, 1, 2),
+            seed_user, "Paid Before Setup", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], account,
@@ -710,14 +705,14 @@ class TestLoanSetup:
         assert db.session.query(RateHistory).filter_by(
             account_id=account.id,
         ).count() == 0
-        assert self._stored_anchors(db, account) == []
+        assert self._stored_anchors(account) == []
 
     def test_setup_records_a_stated_day_before_the_first_payment(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The day before the Feb 27 payment starts the record: one tracking start, Feb 26."""
         account = self._unconfigured_auto_loan(
-            seed_user, db, "Stated Before Paying", opened_on=date(2026, 1, 2),
+            seed_user, "Stated Before Paying", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], account,
@@ -732,14 +727,12 @@ class TestLoanSetup:
         )
         assert resp.status_code == 302
         from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
-        assert self._stored_anchors(db, account) == [(
+        assert self._stored_anchors(account) == [(
             date(2026, 2, 26), Decimal("25000.00"),
             ref_cache.loan_anchor_source_id(LoanAnchorSourceEnum.TRACKING_START),
         )]
 
-    def test_setup_does_not_count_a_zero_close(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_setup_does_not_count_a_zero_close(self, auth_client, seed_user, seed_periods):
         """Ruling R-BAL155 at setup: a $0.00 close moved no money and refuses nothing.
 
         The account's payment due Mar 15 (the loan's own day, so also the
@@ -749,7 +742,7 @@ class TestLoanSetup:
         start it is, so no day of the close is counted.
         """
         account = self._unconfigured_auto_loan(
-            seed_user, db, "Closed Empty Before Setup", opened_on=date(2026, 1, 2),
+            seed_user, "Closed Empty Before Setup", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], account,
@@ -766,11 +759,11 @@ class TestLoanSetup:
         assert resp.status_code == 302
         assert [
             (anchor_date, balance)
-            for anchor_date, balance, _ in self._stored_anchors(db, account)
+            for anchor_date, balance, _ in self._stored_anchors(account)
         ] == [(date(2026, 3, 16), Decimal("25000.00"))]
 
     def test_setup_asks_for_the_origination_day_when_no_later_day_comes_before_the_payment(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A payment the day after the origination leaves the origination day.
 
@@ -792,7 +785,7 @@ class TestLoanSetup:
         """
         paid_on, period_index = date(2026, 2, 28), 4
         account = self._unconfigured_auto_loan(
-            seed_user, db, "Paid Around Its Origination", opened_on=date(2026, 1, 2),
+            seed_user, "Paid Around Its Origination", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], account,
@@ -823,10 +816,10 @@ class TestLoanSetup:
         assert db.session.query(LoanParams).filter_by(
             account_id=account.id,
         ).count() == 1
-        assert self._stored_anchors(db, account) == []
+        assert self._stored_anchors(account) == []
 
     def test_setup_asks_for_a_day_between_the_origination_and_the_payment(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Two days after the origination, one day between them records, and it is asked for.
 
@@ -838,7 +831,7 @@ class TestLoanSetup:
         it records one tracking start on Feb 28.
         """
         account = self._unconfigured_auto_loan(
-            seed_user, db, "Paid Two Days In", opened_on=date(2026, 1, 2),
+            seed_user, "Paid Two Days In", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], account,
@@ -870,7 +863,7 @@ class TestLoanSetup:
         )
         assert resp.status_code == 302
         from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
-        assert self._stored_anchors(db, account) == [(
+        assert self._stored_anchors(account) == [(
             date(2026, 2, 28), Decimal("25000.00"),
             ref_cache.loan_anchor_source_id(LoanAnchorSourceEnum.TRACKING_START),
         )]
@@ -927,8 +920,7 @@ class TestLoanSetup:
          b"This loan cannot start on 2026-02-27"),
     ])
     def test_a_refused_setup_comes_back_as_typed(
-        self, auth_client, seed_user, db, seed_periods, stated_on, term,
-        originated, refusal,
+        self, auth_client, seed_user, seed_periods, stated_on, term, originated, refusal,
     ):
         """Every refusal the form itself can remedy re-renders every field as typed.
 
@@ -944,7 +936,7 @@ class TestLoanSetup:
         render_loan_setup's docstring's to list, not repeated here.
         """
         account = self._unconfigured_auto_loan(
-            seed_user, db, "Refused As Typed", opened_on=date(2026, 1, 2),
+            seed_user, "Refused As Typed", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], account,
@@ -972,7 +964,7 @@ class TestLoanSetup:
         ).count() == 0
 
     def test_a_refused_setup_leaves_an_arm_box_posted_false_unchecked(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Only the box's own posted value checks it on the way back (review 7d).
 
@@ -981,7 +973,7 @@ class TestLoanSetup:
         box checked, so a re-submit would have made the loan ARM.
         """
         account = self._unconfigured_auto_loan(
-            seed_user, db, "Posted False", opened_on=date(2026, 1, 2),
+            seed_user, "Posted False", opened_on=date(2026, 1, 2),
         )
         resp = auth_client.post(
             f"/accounts/{account.id}/loan/setup",

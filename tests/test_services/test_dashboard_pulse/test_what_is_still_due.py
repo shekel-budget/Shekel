@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service, dashboard_service
 from app.services.dashboard_service import _bills
@@ -36,9 +37,7 @@ from ._helpers import _CURRENT_IDX, _TODAY, _add_tracked_expense
 class TestPulseStillDue:
     """Still-due totals on the locked B4 bases (data-value pass)."""
 
-    def test_untracked_row_contributes_effective_amount(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_untracked_row_contributes_effective_amount(self, app, seed_user, seed_periods):
         """An untracked projected expense contributes its effective amount.
 
         One $300.00 projected expense in the current period; still-due for
@@ -58,9 +57,7 @@ class TestPulseStillDue:
             assert still["current_period"] == Decimal("300.00")
             assert still["next_period"] == Decimal("0.00")
 
-    def test_tracked_partial_entries_contributes_remaining(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_tracked_partial_entries_contributes_remaining(self, app, seed_user, seed_periods):
         """A tracked row with partial entries contributes remaining-after-entries.
 
         Envelope estimated $200.00, entries summing $80.00:
@@ -81,9 +78,7 @@ class TestPulseStillDue:
             )
             assert result["still_due"]["current_period"] == Decimal("120.00")
 
-    def test_tracked_over_budget_floors_at_zero(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_tracked_over_budget_floors_at_zero(self, app, seed_user, seed_periods):
         """An over-budget envelope contributes 0, never a negative.
 
         Envelope estimated $100.00, entries summing $130.00:
@@ -105,7 +100,7 @@ class TestPulseStillDue:
             assert result["still_due"]["current_period"] == Decimal("0.00")
 
     def test_a_REFUNDED_envelope_contributes_MORE_than_its_budget(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The floor is BELOW, and there is deliberately none above.
 
@@ -137,9 +132,7 @@ class TestPulseStillDue:
             )
             assert result["still_due"]["current_period"] == Decimal("150.00")
 
-    def test_tracked_no_entries_contributes_full_estimate(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_tracked_no_entries_contributes_full_estimate(self, app, seed_user, seed_periods):
         """A tracked row with no entries contributes its full estimate.
 
         Envelope estimated $150.00, no entries:
@@ -158,9 +151,7 @@ class TestPulseStillDue:
             )
             assert result["still_due"]["current_period"] == Decimal("150.00")
 
-    def test_projected_transfer_out_included_in_still_due(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_projected_transfer_out_included_in_still_due(self, app, seed_user, seed_periods):
         """A projected transfer out of checking IS counted in still-due (B4b).
 
         Build a REAL projected transfer (through the transfer service) from
@@ -204,9 +195,7 @@ class TestPulseStillDue:
             # The transfer out is the only obligation: $400.00.
             assert result["still_due"]["current_period"] == Decimal("400.00")
 
-    def test_current_and_next_period_separated(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_current_and_next_period_separated(self, app, seed_user, seed_periods):
         """Still-due totals split correctly between current and next period.
 
         $300.00 in the current period (5) and $175.00 in the next period
@@ -237,9 +226,7 @@ class TestPulseStillDue:
             assert still["next_period_end"] == last_covered_day(seed_periods[_CURRENT_IDX + 1])
             assert still["next_period_end"] == date(2026, 4, 9)
 
-    def test_still_due_next_period_dates_none_when_no_next(
-        self, app, seed_user, db,
-    ):
+    def test_still_due_next_period_dates_none_when_no_next(self, app, seed_user):
         """No next period -> next_period total 0.00 and date range None/None.
 
         Generate exactly 6 periods (indices 0..5) so the period containing
@@ -265,9 +252,7 @@ class TestPulseStillDue:
             assert still["next_period_start"] is None
             assert still["next_period_end"] is None
 
-    def test_settled_row_excluded_from_still_due(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_settled_row_excluded_from_still_due(self, app, seed_user, seed_periods):
         """A settled (done) expense is not still due -- it is already paid.
 
         One $500.00 DONE expense in the current period contributes nothing
@@ -321,9 +306,7 @@ class TestTheBillsAreThePaychecksAcrossTheSet:
             due_date=due_date,
         )
 
-    def test_a_bill_on_the_card_is_listed_and_not_still_due(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_bill_on_the_card_is_listed_and_not_still_due(self, app, seed_user, seed_periods):
         """Rent $300.00 on checking due 03-22, the phone $45.00 on the card due 03-25.
 
         Still-due is checking's $300.00 alone (ruling#3524: the card's
@@ -356,7 +339,7 @@ class TestTheBillsAreThePaychecksAcrossTheSet:
             assert result["hero"]["account_id"] == seed_user["account"].id
 
     def test_a_transfer_between_members_is_one_bill_from_the_balance_lines_side(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Ruling R-CC23 on the bills: the far leg is not a bill.
 
@@ -413,9 +396,7 @@ class TestTheBillsAreThePaychecksAcrossTheSet:
             assert bills[0]["id"] == (payment.id, seed_user["account"].id)
             assert bills[0]["amount"] == Decimal("165.00")
 
-    def test_a_set_of_one_is_the_old_filter(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_set_of_one_is_the_old_filter(self, app, seed_user, seed_periods):
         """With no card the bills are checking's alone, as before the step.
 
         The byte-identity claim in a unit test's shape: a $300.00 checking
@@ -467,9 +448,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             due_date=due_date,
         )
 
-    def test_the_loader_answers_own_rows_and_expense_legs(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_loader_answers_own_rows_and_expense_legs(self, app, seed_user, seed_periods):
         """$300.00 Rent and a $400.00 checking -> Sweep Target transfer, one period.
 
         The unpaid loader answers one list: Rent, the one row, then the
@@ -506,7 +485,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             assert unpaid[0].name == "Rent" and unpaid[1].is_expense
 
     def test_a_leg_bill_is_keyed_by_the_pair_and_named_from_its_endpoints(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A $400.00 transfer to Sweep Target due 2026-03-24 is one due-soon bill.
 
@@ -538,9 +517,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             assert bill["is_tracked"] is False
             assert bill["days_until_due"] == (date(2026, 3, 24) - _TODAY).days
 
-    def test_a_soft_deleted_transfer_is_no_bill(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_soft_deleted_transfer_is_no_bill(self, app, seed_user, seed_periods):
         """The loader's ``Transfer.is_deleted`` term, graded on the one reader
         with no Python re-check behind it (the review of leaf X-bi-6-1b):
         a soft-deleted projected transfer draws no leg and moves no total."""
@@ -567,9 +544,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             assert result["still_due"]["current_period"] == Decimal("0.00")
             assert result["due_soon"] == []
 
-    def test_a_transfer_into_the_set_is_no_bill(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_transfer_into_the_set_is_no_bill(self, app, seed_user, seed_periods):
         """The set shows a savings -> checking transfer from checking's side,
         where it is an INCOME leg -- money arriving, not a bill -- so the
         loader draws no leg for it and the totals ignore it, as the income

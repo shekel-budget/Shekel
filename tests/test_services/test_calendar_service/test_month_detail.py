@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 
 from app.services import calendar_service
 from tests._test_helpers import (
@@ -42,7 +43,7 @@ class TestMonthDetailEmpty:
 class TestMonthDetailIncomeAndExpenses:
     """Tests for month detail with income and expense transactions."""
 
-    def test_month_detail_income_and_expenses(self, app, seed_user, seed_periods, db):
+    def test_month_detail_income_and_expenses(self, app, seed_user, seed_periods):
         """Two periods in January with $2000 income and $500 expense each.
 
         Expected: total_income=4000, total_expenses=1000, net=3000.
@@ -81,7 +82,7 @@ class TestMonthDetailIncomeAndExpenses:
 class TestDayAssignment:
     """Tests for transaction-to-day assignment logic."""
 
-    def test_day_assignment_from_due_date(self, app, seed_user, seed_periods, db):
+    def test_day_assignment_from_due_date(self, app, seed_user, seed_periods):
         """Transaction with due_date=Jan 15 appears in day_entries[15]."""
         with app.app_context():
             add_txn(
@@ -100,7 +101,7 @@ class TestDayAssignment:
             assert len(result.day_entries[15]) == 1
             assert result.day_entries[15][0].name == "Bill"
 
-    def test_day_assignment_paycheck_pattern(self, app, seed_user, seed_periods, db):
+    def test_day_assignment_paycheck_pattern(self, app, seed_user, seed_periods):
         """Txn with due_date=period start_date appears on that day."""
         with app.app_context():
             p0 = seed_periods[0]  # starts Jan 2
@@ -119,7 +120,7 @@ class TestDayAssignment:
             assert 2 in result.day_entries
             assert result.day_entries[2][0].name == "Paycheck"
 
-    def test_due_date_none_fallback(self, app, seed_user, seed_periods, db):
+    def test_due_date_none_fallback(self, app, seed_user, seed_periods):
         """An UNDATED transfer's leg falls back to period.start_date.day.
 
         The undated entry is the from-side leg of a transfer made without a
@@ -158,7 +159,7 @@ class TestDayAssignment:
             names = [e.name for e in result.day_entries[2]]
             assert "Transfer to Jar" in names
 
-    def test_day_entries_sorted_by_amount(self, app, seed_user, seed_periods, db):
+    def test_day_entries_sorted_by_amount(self, app, seed_user, seed_periods):
         """Multiple txns on the same day sorted by abs(amount) descending."""
         with app.app_context():
             p0 = seed_periods[0]
@@ -183,7 +184,7 @@ class TestNoDuplicates:
     """Tests ensuring no double-counting across period boundaries."""
 
     def test_out_of_period_due_date_clamps_into_its_period_month(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A due_date past its period end is counted once, in its period.
 
@@ -220,7 +221,7 @@ class TestNoDuplicates:
             # ...and NOT in February (its period does not reach February).
             assert feb.total_expenses == Decimal("0")
 
-    def test_no_double_counting_same_month(self, app, seed_user, seed_periods, db):
+    def test_no_double_counting_same_month(self, app, seed_user, seed_periods):
         """Same txn in two overlapping periods counted exactly once."""
         with app.app_context():
             p0 = seed_periods[0]
@@ -244,7 +245,7 @@ class TestNoDuplicates:
 class TestLargeTransactions:
     """Tests for large transaction flagging."""
 
-    def test_large_transaction_flagging(self, app, seed_user, seed_periods, db):
+    def test_large_transaction_flagging(self, app, seed_user, seed_periods):
         """Txn $600 with threshold=500 is flagged as large."""
         with app.app_context():
             add_txn(
@@ -263,7 +264,7 @@ class TestLargeTransactions:
             entry = result.day_entries[5][0]
             assert entry.is_large is True
 
-    def test_large_threshold_boundary(self, app, seed_user, seed_periods, db):
+    def test_large_threshold_boundary(self, app, seed_user, seed_periods):
         """Txn exactly $500 with threshold=500 is flagged (>= not >)."""
         with app.app_context():
             add_txn(
@@ -281,7 +282,7 @@ class TestLargeTransactions:
             )
             assert result.day_entries[5][0].is_large is True
 
-    def test_below_threshold_not_large(self, app, seed_user, seed_periods, db):
+    def test_below_threshold_not_large(self, app, seed_user, seed_periods):
         """Txn $499 with threshold=500 is NOT flagged."""
         with app.app_context():
             add_txn(
@@ -303,7 +304,7 @@ class TestLargeTransactions:
 class TestIncomeExpenseClassification:
     """Tests for income vs expense classification."""
 
-    def test_income_vs_expense_classification(self, app, seed_user, seed_periods, db):
+    def test_income_vs_expense_classification(self, app, seed_user, seed_periods):
         """Income txn counted in total_income, expense in total_expenses."""
         with app.app_context():
             add_txn(
@@ -337,7 +338,7 @@ class TestIncomeExpenseClassification:
             assert len(income_entries) == 1
             assert len(expense_entries) == 1
 
-    def test_day_totals_fold_per_day(self, app, seed_user, seed_periods, db):
+    def test_day_totals_fold_per_day(self, app, seed_user, seed_periods):
         """day_totals holds the per-day (income, expense) fold; month derives from it.
 
         Day 2 carries a $3,000 income and a $400 expense; day 5 carries a
@@ -382,7 +383,7 @@ class TestIncomeExpenseClassification:
 class TestDeletedTransactions:
     """Tests for soft-deleted transaction exclusion."""
 
-    def test_deleted_transactions_excluded(self, app, seed_user, seed_periods, db):
+    def test_deleted_transactions_excluded(self, app, seed_user, seed_periods):
         """Soft-deleted transactions do not appear in results."""
         with app.app_context():
             add_txn(
@@ -412,7 +413,7 @@ class TestDeletedTransactions:
 class TestCategoryInfo:
     """Tests for category info on DayEntry."""
 
-    def test_category_info_on_day_entry(self, app, seed_user, seed_periods, db):
+    def test_category_info_on_day_entry(self, app, seed_user, seed_periods):
         """DayEntry carries category group and item from the transaction."""
         with app.app_context():
             cat = seed_user["categories"]["Car Payment"]
@@ -443,7 +444,7 @@ class TestCategoryInfo:
 class TestDefaultAccount:
     """Tests for default account resolution."""
 
-    def test_month_detail_default_account(self, app, seed_user, seed_periods, db):
+    def test_month_detail_default_account(self, app, seed_user, seed_periods):
         """Uses default checking account when no account_id is passed."""
         with app.app_context():
             add_txn(

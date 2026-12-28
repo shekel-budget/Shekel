@@ -6,6 +6,7 @@ schedule covering today.
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at, growth_engine, investment_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.investment_dashboard_service._chart import _projection_start
@@ -38,7 +39,7 @@ class TestTheProjectionAppliesEachContributionOnce:
     """
 
     def test_current_period_transfer_applied_once_in_projection(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A $1,000 current-period transfer is applied once, not twice.
 
@@ -108,7 +109,7 @@ class TestTheProjectionOpensOnALapsedSchedule:
     """
 
     def test_the_axis_opens_after_the_projected_paycheck_covering_today(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The schedule ended months ago; the axis still opens on a payday.
 
@@ -140,7 +141,7 @@ class TestTheProjectionOpensOnALapsedSchedule:
         assert head.period_id is None
 
     def test_the_first_plotted_point_is_one_axis_period_of_growth(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The money form of the same property, hand-checked against the span.
 
@@ -191,9 +192,7 @@ class TestTheProjectionContinuesTheHistory:
     on the three real accounts (finding N-80).
     """
 
-    def test_the_projection_opens_where_the_history_closes(
-        self, seed_user, db, seed_periods_today,
-    ):
+    def test_the_projection_opens_where_the_history_closes(self, seed_user, seed_periods_today):
         """The first projected point is the history's last, compounded once.
 
         The identity holds to a cent and it is what fires on BOTH regressions:

@@ -26,6 +26,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.pension_profile import PensionProfile
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -169,7 +170,7 @@ class TestStoredBlendPercent:
 # ── Seeded scenario: one picture per plan ────────────────────────
 
 
-def _seed_plan(db, seed_user, *, balance, annual_return, months_out=240):
+def _seed_plan(seed_user, *, balance, annual_return, months_out=240):
     """Seed a salary profile, a pension, a retirement date and a 401(k).
 
     Mirrors ``tests/test_services/test_retirement_levers._seed_scenario`` --
@@ -178,7 +179,6 @@ def _seed_plan(db, seed_user, *, balance, annual_return, months_out=240):
     written against.
 
     Args:
-        db: The test database handle.
         seed_user: The ``seed_user`` fixture dict.
         balance: The 401(k)'s opening anchor balance (Decimal).
         annual_return: Its stored assumed annual return (Decimal).
@@ -258,13 +258,11 @@ class TestOnePicturePerPlan:
     test asserting they are the same OBJECT passes only in this one.
     """
 
-    def test_the_same_point_is_derived_once(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_same_point_is_derived_once(self, app, seed_user, seed_periods_today):
         """Two asks for one plan point return the identical object."""
         with app.app_context():
             _seed_plan(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("100000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -276,9 +274,7 @@ class TestOnePicturePerPlan:
             delayed = replace(stored, month_offset=24)
             assert picture_at(inputs, delayed) is picture_at(inputs, delayed)
 
-    def test_different_points_are_different_pictures(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_different_points_are_different_pictures(self, app, seed_user, seed_periods_today):
         """The memo distinguishes every field of the point.
 
         The failure this guards is the one the C2-f2d-1 seed memo already paid
@@ -289,7 +285,7 @@ class TestOnePicturePerPlan:
         """
         with app.app_context():
             _seed_plan(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("100000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -304,9 +300,7 @@ class TestOnePicturePerPlan:
             ):
                 assert picture_at(inputs, varied) is not stored_picture
 
-    def test_the_lever_baseline_is_the_readiness_picture(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_lever_baseline_is_the_readiness_picture(self, app, seed_user, seed_periods_today):
         """The page's two cards read ONE derivation of the stored plan.
 
         The route derives the picture, shapes the readiness verdict from it and
@@ -317,7 +311,7 @@ class TestOnePicturePerPlan:
         """
         with app.app_context():
             _seed_plan(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("100000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -346,9 +340,7 @@ class TestOnePicturePerPlan:
                 "taking the picture the page had already computed"
             )
 
-    def test_a_uniform_return_override_is_the_blend(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_uniform_return_override_is_the_blend(self, app, seed_user, seed_periods_today):
         """A what-if return replaces the blend rather than being averaged in.
 
         Every account's weight carries the override, so the balance-weighted
@@ -359,7 +351,7 @@ class TestOnePicturePerPlan:
         """
         with app.app_context():
             _seed_plan(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("100000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -393,7 +385,7 @@ class TestTheBatchIsHorizonIndependent:
     """
 
     def test_a_batch_built_at_one_horizon_projects_another_identically(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Same figures whichever horizon the batch was loaded at."""
         # pylint: disable=import-outside-toplevel
@@ -401,7 +393,7 @@ class TestTheBatchIsHorizonIndependent:
 
         with app.app_context():
             _seed_plan(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("100000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -445,7 +437,7 @@ class TestTheBatchIsHorizonIndependent:
 # ── salary:S3-f-2b: the point BELIEVES a raise set, and a probe moves it ──
 
 
-def _seed_believed_plan(db, seed_user, *, effective_year, effective_month=1):
+def _seed_believed_plan(seed_user, *, effective_year, effective_month=1):
     """The :func:`_seed_plan` scenario plus ONE forever raise reaching every read.
 
     A recurring 5% raise from *effective_year* (January unless
@@ -457,7 +449,6 @@ def _seed_believed_plan(db, seed_user, *, effective_year, effective_month=1):
     a probe that ends it early has to move every one of them.
 
     Args:
-        db: The test database handle.
         seed_user: The ``seed_user`` fixture dict.
         effective_year: The year the raise first applies.
         effective_month: The month it applies in each year (default
@@ -473,7 +464,7 @@ def _seed_believed_plan(db, seed_user, *, effective_year, effective_month=1):
     from tests._test_helpers import make_recurring_raise
 
     account = _seed_plan(
-        db, seed_user,
+        seed_user,
         balance=Decimal("100000.00"),
         annual_return=Decimal("0.10500"),
     )
@@ -514,7 +505,7 @@ class TestThePointBelievesARaiseSet:
     """
 
     def test_the_stored_plan_carries_every_recurring_raises_stored_year(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """One ``(raise_id, terminal_year)`` per recurring raise; one-time excluded.
 
@@ -533,7 +524,7 @@ class TestThePointBelievesARaiseSet:
         with app.app_context():
             year = display_today().year + 1
             profile, raise_row, _ = _seed_believed_plan(
-                db, seed_user, effective_year=year,
+                seed_user, effective_year=year,
             )
             one_time = SalaryRaise(
                 salary_profile_id=profile.id,
@@ -557,7 +548,7 @@ class TestThePointBelievesARaiseSet:
             assert len(stored.terms_for(profile)) == 2
 
     def test_a_probe_equal_to_the_stored_year_is_the_stored_plan(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Canonical: the pre-filled rail row's own answer resolves to no what-if.
 
@@ -571,7 +562,7 @@ class TestThePointBelievesARaiseSet:
         with app.app_context():
             year = display_today().year + 1
             _, raise_row, _ = _seed_believed_plan(
-                db, seed_user, effective_year=year,
+                seed_user, effective_year=year,
             )
             inputs = load_retirement_inputs(
                 BalanceContext.build(seed_user["user"].id),
@@ -600,7 +591,7 @@ class TestThePointBelievesARaiseSet:
             )
 
     def test_a_probe_moves_the_pension_the_target_and_the_funded_account(
-        self, app, db, monkeypatch, seed_user, seed_periods_52,
+        self, app, monkeypatch, seed_user, seed_periods_52,
     ):
         """Ending the raise after its first year lowers every figure it feeds.
 
@@ -673,7 +664,7 @@ class TestThePointBelievesARaiseSet:
         freeze_today(monkeypatch, date(2027, 3, 20))
         with app.app_context():
             _, raise_row, account = _seed_believed_plan(
-                db, seed_user, effective_year=2028,
+                seed_user, effective_year=2028,
             )
             inputs = load_retirement_inputs(
                 BalanceContext.build(seed_user["user"].id),
@@ -735,7 +726,7 @@ class TestThePointBelievesARaiseSet:
             )
 
     def test_a_probe_before_this_year_reprices_the_last_working_year(
-        self, app, db, monkeypatch, seed_user, seed_periods_52, tax_law,
+        self, app, monkeypatch, seed_user, seed_periods_52, tax_law,
     ):
         """R-SAL21's case: an end year before this year reaches the income target.
 
@@ -769,7 +760,7 @@ class TestThePointBelievesARaiseSet:
         freeze_today(monkeypatch, date(2027, 3, 20))
         with app.app_context():
             _, raise_row, _ = _seed_believed_plan(
-                db, seed_user, effective_year=2026, effective_month=2,
+                seed_user, effective_year=2026, effective_month=2,
             )
             inputs = load_retirement_inputs(
                 BalanceContext.build(seed_user["user"].id),
@@ -784,9 +775,7 @@ class TestThePointBelievesARaiseSet:
                 .net.pre_retirement_net_monthly
             )
 
-    def test_a_probe_is_refused_against_the_rows(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_probe_is_refused_against_the_rows(self, app, seed_user, seed_periods_today):
         """Unknown ids and rule-breaking years are refused, ALL of them, by name.
 
         The ONE end-year rule (``salary_raises.end_year_of``) runs against the
@@ -800,7 +789,7 @@ class TestThePointBelievesARaiseSet:
         with app.app_context():
             year = display_today().year + 1
             _, raise_row, _ = _seed_believed_plan(
-                db, seed_user, effective_year=year,
+                seed_user, effective_year=year,
             )
             inputs = load_retirement_inputs(
                 BalanceContext.build(seed_user["user"].id),
@@ -852,7 +841,7 @@ class TestThePointBelievesARaiseSet:
             assert set(both.value.errors) == {raise_row.id, stale}
 
     def test_another_owners_raise_is_refused_as_a_raise_this_owner_lacks(
-        self, app, db, seed_user, seed_second_user, seed_periods_today,
+        self, app, seed_user, seed_second_user, seed_periods_today,
     ):
         """The membership is THIS owner's rows; a foreign id is graded against nothing.
 
@@ -868,7 +857,7 @@ class TestThePointBelievesARaiseSet:
 
         with app.app_context():
             year = display_today().year + 1
-            _seed_believed_plan(db, seed_user, effective_year=year)
+            _seed_believed_plan(seed_user, effective_year=year)
             other = seed_second_user["user"]
             foreign_profile = SalaryProfile(
                 period_end_days_before_payday=6,
@@ -898,7 +887,7 @@ class TestThePointBelievesARaiseSet:
             }
 
     def test_a_probed_set_is_the_one_legitimate_second_pricer(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The stored point re-prices nothing; a probed set costs one pricer.
 
@@ -913,13 +902,12 @@ class TestThePointBelievesARaiseSet:
         # pylint: disable=import-outside-toplevel
         from sqlalchemy import event
 
-        from app.extensions import db as _db
         from tests._test_helpers import counting_calls
 
         with app.app_context():
             year = display_today().year + 1
             _, raise_row, _ = _seed_believed_plan(
-                db, seed_user, effective_year=year,
+                seed_user, effective_year=year,
             )
             inputs = load_retirement_inputs(
                 BalanceContext.build(seed_user["user"].id),
@@ -929,7 +917,7 @@ class TestThePointBelievesARaiseSet:
             )
             statements = []
 
-            def _count(*args):  # pylint: disable=unused-argument
+            def _count(*args):
                 statements.append(args[2])
 
             # Pylint: ``protected-access`` -- the pricing step alone is what the
@@ -937,7 +925,7 @@ class TestThePointBelievesARaiseSet:
             # pylint: disable-next=protected-access
             price = retirement_plan._believed_payroll
             door = ("app.services.income_service", "ProfilePaychecks")
-            event.listen(_db.engine, "before_cursor_execute", _count)
+            event.listen(db.engine, "before_cursor_execute", _count)
             try:
                 with counting_calls(door) as stored_counts:
                     price(inputs, inputs.stored_plan)
@@ -945,7 +933,7 @@ class TestThePointBelievesARaiseSet:
                 with counting_calls(door) as probed_counts:
                     price(inputs, probed)
             finally:
-                event.remove(_db.engine, "before_cursor_execute", _count)
+                event.remove(db.engine, "before_cursor_execute", _count)
 
             assert stored_counts["ProfilePaychecks"] == 0
             assert stored_statements == 0, (

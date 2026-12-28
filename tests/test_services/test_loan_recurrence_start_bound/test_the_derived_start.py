@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.scenario import Scenario
 from app.models.transfer import Transfer
 from app.services import (
@@ -84,7 +85,7 @@ class TestFirstInstallmentDate:
         (date(2026, 1, 20), 31),
     ])
     def test_it_is_the_contracts_first_installment_from_origination(
-        self, app, db, seed_user, seed_periods, origination, payment_day,
+        self, app, seed_user, seed_periods, origination, payment_day,
     ):
         """The bound's derivation is the first installment the contract bills.
 
@@ -122,9 +123,7 @@ class TestFirstInstallmentDate:
 class TestStartBoundIsSynced:
     """``sync_loan_payment_start`` writes the start bound from the loan."""
 
-    def test_creating_the_payment_bounds_the_rule(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_creating_the_payment_bounds_the_rule(self, auth_client, seed_user, seed_periods):
         """The create-transfer route leaves the rule's START bounded and its stop unwritten.
 
         Both ends were written here until plan step R7d-g; the closing bound
@@ -152,7 +151,7 @@ class TestStartBoundIsSynced:
         assert rule.max_occurrences is None
 
     def test_a_payment_day_edit_moves_the_bound_and_the_billing_day(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A ``payment_day`` edit moves the bound and the billing day AS ONE.
 
@@ -230,7 +229,7 @@ class TestStartBoundIsSynced:
         assert dues == [date(2026, 5, 20)]
 
     def test_a_re_pointed_rule_drops_a_weekday_reading_for_the_contract_day(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The loan's coordinate is its contract day, whatever the rule read before.
 
@@ -279,9 +278,7 @@ class TestStartBoundIsSynced:
         assert rule.newest.weekday_reading is None
         assert scheduling_day_of_month(rule) == 20
 
-    def test_a_day_less_rule_keeps_its_pay_period_cadence(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_day_less_rule_keeps_its_pay_period_cadence(self, app, seed_user, seed_periods):
         """An every-paycheck loan payment is bounded but NOT re-dayed.
 
         A rule that bills by PAYCHECK has no day-of-month coordinate, so it has
@@ -313,7 +310,7 @@ class TestStartBoundIsSynced:
             assert scheduling_day_of_month(template.recurrence_rule) is None
 
     def test_the_start_bound_survives_a_missing_baseline_scenario(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """C8e's lesson: the start bound is not scenario-scoped, so it must not
         sit behind the scenario guard.

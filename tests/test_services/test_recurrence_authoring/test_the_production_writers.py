@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum, RecurrenceUnitEnum
+from app.extensions import db
 from app.models.ref import FilingStatus
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
@@ -34,7 +35,7 @@ class TestSalaryProfileWriter:
     """``salary.create_profile`` -- one of the five production writers."""
 
     def test_a_created_profile_carries_a_resolved_every_period_rule(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The salary template's rule resolves to every-paycheck from TODAY's paycheck.
 
@@ -91,9 +92,7 @@ class TestLoanPaymentTransferWriter:
     """``loan.create_payment_transfer`` plus the loan-sync re-author."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_created_rule_anchors_on_the_loans_contractual_day(
-        self, auth_client, seed_user, db,
-    ):
+    def test_the_created_rule_anchors_on_the_loans_contractual_day(self, auth_client, seed_user):
         """The first occurrence IS the loan's first contractual installment.
 
         With an origination of 2023-06-01 and a payment day of 1, that
@@ -149,9 +148,7 @@ class TestLoanPaymentTransferWriter:
         assert placed[0].occurrence == date(2026, 2, 1)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_payment_day_edit_moves_the_anchor_with_it(
-        self, seed_user, db,
-    ):
+    def test_a_payment_day_edit_moves_the_anchor_with_it(self, seed_user):
         """Moving the payment day moves the first occurrence with it.
 
         The first occurrence is DERIVED from the loan's terms, so the two

@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import recurrence_engine
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import ClosesOn, rule_occurrences
@@ -36,9 +37,7 @@ from ._helpers import (
 class TestDefinitionsNoLoanBounds:
     """A destination that is not a loan, and a definition with no destination."""
 
-    def test_a_transfer_into_a_SAVINGS_account_is_untouched(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_into_a_SAVINGS_account_is_untouched(self, app, seed_user, seed_periods):
         """No derived stop, so the plan is the rule's own answer."""
         with app.app_context():
             savings = create_account_of_type(
@@ -59,9 +58,7 @@ class TestDefinitionsNoLoanBounds:
             assert _plan(template, ctx) == walked
             assert walked, "precondition: the every-paycheck rule fires at all"
 
-    def test_a_TRANSACTION_template_costs_the_door_NO_QUERY(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_TRANSACTION_template_costs_the_door_NO_QUERY(self, app, seed_user, seed_periods):
         """An expense pays into no account, so the door asks nothing of the seam.
 
         Measured, not argued: on a pass whose calendar is already memoised, the
@@ -97,9 +94,7 @@ class TestDefinitionsNoLoanBounds:
 class TestTheLoanIsFoldedOncePerPass:
     """Two definitions into one loan, one pass: the loan resolves once."""
 
-    def test_the_second_definition_reads_the_first_ones_fold(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_second_definition_reads_the_first_ones_fold(self, app, seed_user, seed_periods):
         """The pass memoises the loan; the plan does not re-fold it per template.
 
         The first definition's plan folds the loan -- its params, its shadows,
@@ -142,7 +137,7 @@ class TestTheMaintainPassRetiresWhatTheLoanNoLongerJustifies:
     """The retire direction, through the pass that can retire."""
 
     def test_a_true_up_that_moves_the_payoff_EARLIER_retires_the_rows_past_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Rows generated to April; the loan cleared in February; March and April go.
 

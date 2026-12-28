@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
 from tests._settle_days import display_instant
@@ -23,8 +24,8 @@ class TestTheWalkReadsNoClock:
     """Its output is a function of the account's data alone."""
 
     def test_the_walk_is_identical_under_two_different_todays(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """Freezing today at two dates yields byte-identical deltas.
 
         A walk that read the clock would make the ledger a function of when it
@@ -51,7 +52,7 @@ class TestDegenerateShapes:
     """Total over the states a caller can actually reach."""
 
     def test_an_account_with_no_assertion_history_walks_empty(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Production-unreachable, but honestly empty rather than a raise.
 
@@ -75,7 +76,7 @@ class TestDegenerateShapes:
         assert dated_deltas(walk) == []
 
     def test_an_opening_that_agrees_with_the_books_corrects_NOTHING(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The first assertion's ``balance_before`` is the account's OPENING EQUITY.
 
@@ -116,8 +117,8 @@ class TestTheStepsReconstructTheReplay:
     """
 
     def test_the_deltas_sum_to_the_walks_final_running_balance(
-        self, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, monkeypatch,
+    ):
         """Summing every dated delta reproduces the replay's end state.
 
         Hand-computed: opening $1,000.00, assert $2,000.00 after a -$100.00
@@ -152,7 +153,7 @@ class TestTheStepsReconstructTheReplay:
         assert _replay_terminal_balance(account, scenario) == Decimal("1750.00")
 
     def test_two_assertions_at_one_instant_keep_the_loaders_order(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The LOADER's ordering is load-bearing, so it gets a test.
 
@@ -179,8 +180,8 @@ class TestTheStepsReconstructTheReplay:
         assert _running_balance(account, scenario) == Decimal("800.00")
 
     def test_a_source_and_an_assertion_sharing_a_day_both_land_on_it(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The two tiers key on the same civil DAY, so the assertion closes it.
 
         The source and the assertion travel in different lists since plan step

@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import balance_at, statement_match
 from app.services.statement_match import Consent, ReviewedBatch
 
@@ -47,7 +47,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
     """
 
     @staticmethod
-    def _money(app_db, seed_user, account):
+    def _money(seed_user, account):
         """Return every figure the two runs must agree on.
 
         Not just a balance: a balance can agree while the rows underneath it
@@ -55,7 +55,6 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
         it.
 
         Args:
-            app_db: The test's ``db`` fixture.
             seed_user: The seeded user bundle.
             account: The account being reviewed.
 
@@ -74,7 +73,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
         # value, and a rolled-back sequence does not rewind -- so the two runs
         # differ on ``id`` and on nothing else that matters.  An id is not
         # money; what the two runs must agree on is what each row RECORDS.
-        rows = app_db.session.execute(_db.text(
+        rows = db.session.execute(db.text(
             "SELECT name, status_id, estimated_amount"
             "  FROM budget.transactions ORDER BY name, id"
         )).all()
@@ -90,11 +89,11 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             },
             "transactions": [tuple(str(v) for v in row) for row in rows],
             "events": _what_moved(),
-            "ledger": nets_by_key_and_day(app_db.session, seed_user["scenario"].id),
+            "ledger": nets_by_key_and_day(db.session, seed_user["scenario"].id),
         }
 
     @staticmethod
-    def _acts(db, seed_user):
+    def _acts(seed_user):
         """Stage a pass that exercises all three effects, and return its items.
 
         One proposal that SETTLES a projected row, one that CORRECTS a settled
@@ -157,15 +156,15 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
         db.session.flush()
         return tuple(matches), tuple(creations)
 
-    def test_the_two_agree_to_the_cent(self, app, db, seed_user):
+    def test_the_two_agree_to_the_cent(self, app, seed_user):
         """One shared derivation books what four fresh ones book."""
         with app.app_context():
             from app.models.account import Account  # pylint: disable=import-outside-toplevel
 
-            matches, creations = self._acts(db, seed_user)
+            matches, creations = self._acts(seed_user)
             account = db.session.get(Account, seed_user["account"].id)
 
-            batched = _db.session.begin_nested()
+            batched = db.session.begin_nested()
             scope = a_scope(seed_user)
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
@@ -177,8 +176,8 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
                 ),
                 scope,
             )
-            _db.session.flush()
-            as_a_batch = self._money(db, seed_user, account)
+            db.session.flush()
+            as_a_batch = self._money(seed_user, account)
             batched.rollback()
             # **EXPIRE, or the second run reads the first run's writes.**  A
             # savepoint rollback restores the DATABASE, and SQLAlchemy returns
@@ -189,15 +188,15 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             # harness that does not is comparing a fresh run against a stale
             # one.  Measured while writing this test: the two runs differed by
             # exactly the `$31.00` purchase.
-            _db.session.expire_all()
+            db.session.expire_all()
 
-            one_at_a_time = _db.session.begin_nested()
+            one_at_a_time = db.session.begin_nested()
             singly_did = []
             for submission in matches:
                 singly_did.append(statement_match.accept_match(
                     submission, a_scope(seed_user),
                 ))
-                _db.session.flush()
+                db.session.flush()
             for creation in creations:
                 # Its OWN registry per call, because acting one at a time is
                 # several REQUESTS and a request is the registry's scope.
@@ -213,10 +212,10 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
                 # the row-count comparison here is exactly what convergence is
                 # SUPPOSED to change.
                 singly_did.append(add_purchase(seed_user, creation))
-                _db.session.flush()
-            singly = self._money(db, seed_user, account)
+                db.session.flush()
+            singly = self._money(seed_user, account)
             one_at_a_time.rollback()
-            _db.session.expire_all()
+            db.session.expire_all()
 
             assert all(
                 getattr(did, "match_id", None) is not None
@@ -249,7 +248,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             # out; the balance typed for that day is a check and takes nothing
             # back (step#1226).  Three days on, the purchase re-dated to where it
             # posted.  Water's old day holds nothing.
-            cash = linked_key_of(_db.session, seed_user["account"].id)
+            cash = linked_key_of(db.session, seed_user["account"].id)
             day = seed_user["bootstrap_period"].start_date
             assert singly["ledger"][(cash, day)] == Decimal("-279.96")
             assert singly["ledger"][(cash, day + timedelta(days=3))] == Decimal("-31.00")

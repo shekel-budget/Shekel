@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum, StatusEnum
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.routes import loan as loan_routes
 from app.routes.loan._helpers import accelerated_overlay, build_band_chart
@@ -48,7 +49,7 @@ class TestPayoffCalculator:
     """Tests for the payoff calculator."""
 
     @pytest.mark.parametrize("create_fn", [_create_auto_loan, _create_mortgage])
-    def test_payoff_extra_payment(self, auth_client, seed_user, db, seed_periods, create_fn):
+    def test_payoff_extra_payment(self, auth_client, seed_user, seed_periods, create_fn):
         """POST extra payment mode returns results for any loan type."""
         acct = create_fn(seed_user, db.session)
         resp = auth_client.post(
@@ -58,7 +59,7 @@ class TestPayoffCalculator:
         assert resp.status_code == 200
         assert b"Months Saved" in resp.data
 
-    def test_payoff_target_date(self, auth_client, seed_user, db, seed_periods):
+    def test_payoff_target_date(self, auth_client, seed_user, seed_periods):
         """POST target date mode returns payment data."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -68,7 +69,7 @@ class TestPayoffCalculator:
         assert resp.status_code == 200
         assert b"$" in resp.data
 
-    def test_payoff_validation(self, auth_client, seed_user, db, seed_periods):
+    def test_payoff_validation(self, auth_client, seed_user, seed_periods):
         """Invalid mode returns error."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -78,7 +79,7 @@ class TestPayoffCalculator:
         assert resp.status_code == 200
         assert b"Please correct the highlighted errors" in resp.data
 
-    def test_payoff_idor(self, auth_client, second_user, db, seed_periods):
+    def test_payoff_idor(self, auth_client, second_user, seed_periods):
         """Payoff calc to another user's loan returns 404."""
         other = _create_other_loan(second_user, db.session)
         resp = auth_client.post(
@@ -126,7 +127,7 @@ class TestPayoffChartShape:
         db_session.commit()
         return acct
 
-    def test_chart_lengths_equal(self, auth_client, seed_user, db, seed_periods):
+    def test_chart_lengths_equal(self, auth_client, seed_user, seed_periods):
         """C4-1: the payoff overlay aligns to the band chart's shared x-axis.
 
         The band chart (labels + committed balance line) and the payoff lever's
@@ -151,7 +152,7 @@ class TestPayoffChartShape:
         assert len(band["labels"]) == len(band["balance"]) == len(overlay)
 
     def test_accelerated_overlay_null_in_historical_region(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """C4-2: HTTP-level regression lock for the user's reported visual bug.
 
@@ -194,7 +195,7 @@ class TestPayoffChartShape:
         )
 
     def test_accelerated_overlay_below_committed_post_today(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """C4-3: the preview overlay drops strictly below the committed line.
 
@@ -228,9 +229,7 @@ class TestPayoffChartShape:
             "projection side."
         )
 
-    def test_summary_consistent_with_chart(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_summary_consistent_with_chart(self, auth_client, seed_user, seed_periods):
         """C4-4: Displayed Months Saved matches the overlay-vs-plan divergence.
 
         The lever's ``months_saved`` is the calendar months between the plan's
@@ -290,7 +289,7 @@ class TestPayoffChartShape:
         )
 
     def test_no_payment_history_chart_starts_at_origination(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """C4-5: Loan with zero confirmed payments still renders a full band chart.
 
@@ -330,9 +329,7 @@ class TestPayoffChartShape:
         assert overlay[:2] == [None, None]
         assert overlay[2] is not None
 
-    def test_target_date_mode_unchanged(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_target_date_mode_unchanged(self, auth_client, seed_user, seed_periods):
         """C4-6: target_date branch behavior unaffected by Commit 4.
 
         Commit 4 modifies only the extra_payment branch; the
@@ -495,9 +492,7 @@ class TestBandChartLongestBaseline:
         return acct
 
 
-    def test_band_labels_cover_the_plans_line(
-        self, app, seed_user, db, seed_periods,
-    ):
+    def test_band_labels_cover_the_plans_line(self, app, seed_user, seed_periods):
         """The band's balance line never runs past its labelled x-axis.
 
         The grid is the confirmed history's dates plus the contract's (none
@@ -529,9 +524,7 @@ class TestBandChartLongestBaseline:
         assert band["current_index"] == 2
         assert band["balance"][:2] == [250000.0, 250000.0]
 
-    def test_a_month_end_loans_extension_keeps_the_months_end(
-        self, app, seed_user, db, seed_periods,
-    ):
+    def test_a_month_end_loans_extension_keeps_the_months_end(self, app, seed_user, seed_periods):
         """The grid's extension steps from the contract's last date, not from itself.
 
         A loan due on the 31st: ``add_months`` clamps a 31st to a short
@@ -578,9 +571,7 @@ class TestBandChartLongestBaseline:
         assert band["balance"][-1] == 0.0
         assert band["balance"][-2] > 0.0
 
-    def test_overlay_stays_aligned_to_the_band_labels(
-        self, app, seed_user, db, seed_periods,
-    ):
+    def test_overlay_stays_aligned_to_the_band_labels(self, app, seed_user, seed_periods):
         """The accelerated overlay is folded on the band's own grid.
 
         ``accelerated_overlay`` reads ``band_chart_dates`` too, so the overlay
@@ -624,7 +615,7 @@ class TestMultiScenarioVisualization:
     """
 
     def test_dashboard_chart_no_payments_shows_contractual(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Dashboard with no transfers: the band splits at today, the past the ledger's.
 
@@ -646,9 +637,7 @@ class TestMultiScenarioVisualization:
         assert band["balance"][:2] == [250000.0, 250000.0]
         assert len(band["balance"]) > 2
 
-    def test_dashboard_chart_with_projected_payment(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_chart_with_projected_payment(self, auth_client, seed_user, seed_periods):
         """Dashboard with a projected transfer: band renders, no false history.
 
         A projected (not-yet-confirmed) transfer is the plan's, not the
@@ -673,7 +662,7 @@ class TestMultiScenarioVisualization:
         assert len(band["balance"]) > 2
 
     def test_dashboard_chart_confirmed_payment_is_history(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Dashboard with a confirmed transfer: the ledger's points carry it.
 
@@ -698,9 +687,7 @@ class TestMultiScenarioVisualization:
         assert band["labels"][0] == "Feb 2026"
         assert band["balance"][0] < 250000.0
 
-    def test_payoff_results_committed_metrics(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_results_committed_metrics(self, auth_client, seed_user, seed_periods):
         """Payoff calculator shows the committed-plan-vs-original comparison.
 
         When payments exist, the payoff results partial reports how the current
@@ -723,9 +710,7 @@ class TestMultiScenarioVisualization:
         assert "Current plan vs. original" in html
         assert "data-overlay=" in html
 
-    def test_payoff_what_if_overlay_and_metrics(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_what_if_overlay_and_metrics(self, auth_client, seed_user, seed_periods):
         """Payoff with extra renders the band overlay plus the saved-months metric.
 
         With payments and extra_monthly > 0, the result carries the accelerated
@@ -747,9 +732,7 @@ class TestMultiScenarioVisualization:
         assert "data-overlay=" in html
         assert "Months Saved" in html
 
-    def test_payoff_no_transfer_degrades(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_no_transfer_degrades(self, auth_client, seed_user, seed_periods):
         """Payoff with no transfers still renders the overlay, without the plan comparison.
 
         With no payments the accelerated overlay still renders (from the
@@ -766,9 +749,7 @@ class TestMultiScenarioVisualization:
         assert "data-overlay=" in html
         assert "Current plan vs. original" not in html
 
-    def test_payoff_what_if_zero(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_what_if_zero(self, auth_client, seed_user, seed_periods):
         """extra_monthly=0 renders without error and still carries the overlay."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -779,9 +760,7 @@ class TestMultiScenarioVisualization:
         html = resp.data.decode()
         assert "data-overlay=" in html
 
-    def test_payoff_target_date_still_works(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payoff_target_date_still_works(self, auth_client, seed_user, seed_periods):
         """Target date mode is unaffected by multi-scenario changes.
 
         The existing target_date mode should continue to return
@@ -794,9 +773,7 @@ class TestMultiScenarioVisualization:
         )
         assert resp.status_code == 200
 
-    def test_dashboard_arm_band_renders(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_arm_band_renders(self, auth_client, seed_user, seed_periods):
         """ARM loan: the band renders its balance line and ARM tag.
 
         With no payments the band's past points are the ledger's (the
@@ -846,7 +823,7 @@ class TestTheLoanChartKeepsTheMonthsOfACorrectedLoan:
     """
 
     def test_the_grid_opens_at_the_first_installment_after_origination(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The band's first four points are Jan 22, Feb 22, Mar 22 and Apr 22 2026."""
         freeze_today(monkeypatch, date(2026, 4, 20))

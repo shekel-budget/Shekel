@@ -39,6 +39,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, InternalError
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.pay_schedule import PaySchedule
 from app.models.user import User, UserSettings
@@ -77,7 +78,7 @@ def _run(callable_, session):
 
     The pattern ``test_rf16_paycheck_count_migration`` established for driving
     a migration's own functions from a test.  No restore is needed after it:
-    the ``db`` fixture drops and re-clones the per-worker database for every
+    the ``own_database`` fixture drops and re-clones the per-worker database for every
     test, so a schema this leaves short of head cannot reach the next one.
     """
     ctx = MigrationContext.configure(connection=session.connection())
@@ -100,7 +101,7 @@ def _key_row(session):
     ), {"name": _KEY}).fetchone()
 
 
-def _owner_with_paydays(db, email, cadence_days=14, num_periods=3):
+def _owner_with_paydays(email, cadence_days=14, num_periods=3):
     """A committed owner holding paydays, built through the writing door.
 
     ``open_owner_calendar`` reaches ``pay_period_write.record_paydays``, which
@@ -143,7 +144,7 @@ def _stored_cadence(session, user_id):
 class TestTheKeyIsShapedTheWayTheRulingSays:
     """The DDL itself, read from the catalog rather than from the model."""
 
-    def test_the_key_exists_and_is_ON_DELETE_RESTRICT(self, app, db):
+    def test_the_key_exists_and_is_ON_DELETE_RESTRICT(self, app):
         """Ruling **R-PC41**, asserted against ``pg_constraint``.
 
         The action is the whole of what the developer ruled on 2026-09-01, and
@@ -171,7 +172,7 @@ class TestTheKeyIsShapedTheWayTheRulingSays:
                 f"has."
             )
 
-    def test_the_key_targets_the_schedules_own_user_id(self, app, db):
+    def test_the_key_targets_the_schedules_own_user_id(self, app):
         """It is a CO-LOCATED key, not a new pointer column.
 
         ``uq_pay_schedule_user`` is what makes ``budget.pay_schedule.user_id``
@@ -191,7 +192,7 @@ class TestTheKeyIsShapedTheWayTheRulingSays:
                 "budget.pay_schedule(user_id) ON DELETE RESTRICT"
             )
 
-    def test_the_column_still_carries_its_auth_users_key(self, app, db):
+    def test_the_column_still_carries_its_auth_users_key(self, app):
         """Two keys on one column, and the second is not redundancy.
 
         ``pay_periods_user_id_fkey`` is ``ON DELETE CASCADE`` from
@@ -221,7 +222,7 @@ class TestTheKeyIsShapedTheWayTheRulingSays:
 class TestTheForbiddenOwnerIsUnstorable:
     """P8's state -- paydays with no cadence row -- cannot be written."""
 
-    def test_a_pay_period_needs_its_owners_schedule_row(self, app, db):
+    def test_a_pay_period_needs_its_owners_schedule_row(self, app):
         """The INSERT direction: no schedule row, no payday.
 
         This is the state 23 hand-built ``PayPeriod(...)`` sites across 18
@@ -249,16 +250,14 @@ class TestTheForbiddenOwnerIsUnstorable:
 
             assert _KEY in str(excinfo.value)
 
-    def test_the_schedule_row_cannot_be_deleted_under_live_paydays(
-        self, app, db,
-    ):
+    def test_the_schedule_row_cannot_be_deleted_under_live_paydays(self, app):
         """The DELETE direction, which is what RESTRICT decides.
 
         Nothing in ``app/`` performs this delete -- the three
         ``query(PaySchedule)`` sites are all SELECTs -- so what is graded is
         the refusal a bug, a hand-run statement or a future door would meet.
         """
-        user = _owner_with_paydays(db, "restrict@shekel.local")
+        user = _owner_with_paydays("restrict@shekel.local")
 
         with app.app_context():
             # The era key (``fk_pay_eras_schedule``, plan step C17-a) would
@@ -282,7 +281,7 @@ class TestTheForbiddenOwnerIsUnstorable:
                 user_id=user.id,
             ).count() == 3
 
-    def test_the_ORDER_is_the_whole_difference(self, app, db):
+    def test_the_ORDER_is_the_whole_difference(self, app):
         """The same two statements, two orders, two outcomes.
 
         Children-then-parent succeeds; parent-then-children is refused.  Both
@@ -295,7 +294,7 @@ class TestTheForbiddenOwnerIsUnstorable:
         This is also the order every helper in the suite now uses, and the one
         ``_strip_every_payday`` was reversed into.
         """
-        user = _owner_with_paydays(db, "bothgo@shekel.local")
+        user = _owner_with_paydays("bothgo@shekel.local")
 
         with app.app_context():
             # The era is a SECOND child of the row since plan step C17-a
@@ -326,7 +325,7 @@ class TestTheForbiddenOwnerIsUnstorable:
 
             assert pay_schedule_service.get_schedule(user.id) is None
 
-    def test_a_schedule_row_without_paydays_stays_legal(self, app, db):
+    def test_a_schedule_row_without_paydays_stays_legal(self, app):
         """The key binds one direction only, and this is the other one.
 
         An owner may hold a cadence and no periods: ``reset_pay_periods``
@@ -346,7 +345,7 @@ class TestTheForbiddenOwnerIsUnstorable:
         BICONDITIONAL, requiring a schedule row to have periods, breaks both
         halves of this case and breaks ``reset_pay_periods`` with them.
         """
-        user = _owner_with_paydays(db, "scheduleonly@shekel.local")
+        user = _owner_with_paydays("scheduleonly@shekel.local")
 
         with app.app_context():
             db.session.query(PayPeriod).filter_by(
@@ -370,7 +369,7 @@ class TestTheForbiddenOwnerIsUnstorable:
 class TestTheDoubleCascadeIsDrivenRatherThanArgued:
     """Deleting an owner still works, with the key sitting between two keys."""
 
-    def test_deleting_the_user_removes_both_tables_rows(self, app, db):
+    def test_deleting_the_user_removes_both_tables_rows(self, app):
         """The specification's own requirement: drive a real user delete.
 
         ``pay_periods.user_id`` and ``pay_schedule.user_id`` each cascade from
@@ -384,7 +383,7 @@ class TestTheDoubleCascadeIsDrivenRatherThanArgued:
 
         This case pins the arm that shipped.
         """
-        user = _owner_with_paydays(db, "cascade@shekel.local")
+        user = _owner_with_paydays("cascade@shekel.local")
 
         with app.app_context():
             user_id = user.id
@@ -434,7 +433,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
     the downgrade alone and never reaches the insert.
     """
 
-    def test_down_then_up_restores_the_key_unchanged(self, app, db):
+    def test_down_then_up_restores_the_key_unchanged(self, app):
         """The pair is re-runnable, and the action survives the round trip.
 
         The ``upgrade`` half re-runs the backfill against a database that
@@ -443,7 +442,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
         second row per owner into a table ``uq_pay_schedule_user`` allows one
         of.
         """
-        user = _owner_with_paydays(db, "roundtrip@shekel.local")
+        user = _owner_with_paydays("roundtrip@shekel.local")
 
         with app.app_context():
             restore_pay_period_derived_columns(db.session)
@@ -458,9 +457,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
                 user_id=user.id,
             ).count() == 1
 
-    def test_the_backfill_reads_the_PAYDAYS_not_the_stored_span(
-        self, app, db,
-    ):
+    def test_the_backfill_reads_the_PAYDAYS_not_the_stored_span(self, app):
         """The two derivations are made to DISAGREE, and the paydays win.
 
         This is the case the migration's own argument turns on, and no case
@@ -476,7 +473,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
         year against a true 26 -- every monthly equivalent wrong by 2x, in a
         column nothing would ever recompute.  The backfill must answer **9**.
         """
-        user = _owner_with_paydays(db, "disagree@shekel.local", cadence_days=9)
+        user = _owner_with_paydays("disagree@shekel.local", cadence_days=9)
 
         with app.app_context():
             restore_pay_period_derived_columns(db.session)
@@ -519,9 +516,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
 
             assert _stored_cadence(db.session, user.id) == 9
 
-    def test_a_single_payday_owner_falls_back_to_the_stored_span(
-        self, app, db,
-    ):
+    def test_a_single_payday_owner_falls_back_to_the_stored_span(self, app):
         """One payday has no predecessor, so the stored span is the evidence.
 
         The registration bootstrap's own shape, and the reason the backfill
@@ -531,7 +526,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
         owner was actually set up with.
         """
         user = _owner_with_paydays(
-            db, "onepayday@shekel.local", cadence_days=9, num_periods=1,
+            "onepayday@shekel.local", cadence_days=9, num_periods=1,
         )
 
         with app.app_context():
@@ -551,9 +546,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
 
             assert _stored_cadence(db.session, user.id) == 9
 
-    def test_an_uninferable_cadence_ABORTS_rather_than_inventing_one(
-        self, app, db,
-    ):
+    def test_an_uninferable_cadence_ABORTS_rather_than_inventing_one(self, app):
         """The migration's stated failure mode, graded rather than described.
 
         Its docstring says an owner whose inferred cadence falls outside
@@ -607,7 +600,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
             assert "ck_pay_schedule_cadence_range" in str(excinfo.value)
             db.session.rollback()
 
-    def test_the_key_is_what_blocks_dropping_the_schedule_table(self, app, db):
+    def test_the_key_is_what_blocks_dropping_the_schedule_table(self, app):
         """``af8254074bef``'s downgrade needs this one to have run first.
 
         That revision's ``downgrade()`` is ``DROP TABLE budget.pay_schedule``
@@ -617,10 +610,10 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
         both halves of that claim rather than trusting the ordering.
 
         The DROP is REAL and the schema is left without the table.  Nothing is
-        restored, and nothing needs to be: the ``db`` fixture re-clones the
+        restored, and nothing needs to be: the ``own_database`` fixture re-clones the
         per-worker database for every test.
         """
-        _owner_with_paydays(db, "droptable@shekel.local")
+        _owner_with_paydays("droptable@shekel.local")
 
         with app.app_context():
             # ``fk_pay_eras_schedule`` (plan step C17-a) is a second

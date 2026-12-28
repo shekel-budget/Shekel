@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from app.extensions import db
 from tests._rewind_tax_tables import rewind_the_per_user_tax_tables
 from tests._test_helpers import rewind_paycheck_lines_rename
 
@@ -22,7 +23,7 @@ from ._helpers import _M_C43
 
 
 @pytest.fixture(autouse=True)
-def _c43_schema(app, db, seed_user):  # pylint: disable=unused-argument
+def _c43_schema(app, seed_user):  # pylint: disable=unused-argument
     """Run every case here under plan step ``salary:R18-a``'s downgrade.
 
     Two of C-43's ``REF_FK_SPECS`` live on ``salary.paycheck_deductions``,
@@ -35,7 +36,7 @@ def _c43_schema(app, db, seed_user):  # pylint: disable=unused-argument
     :func:`~tests._test_helpers.rewind_pay_schedule_rhythm`); every case
     then reads and drives C-43 against the schema it was written for.  The
     model-contract cases read metadata only and are unaffected.  Nothing
-    is replayed: the ``db`` fixture re-clones the per-worker database for
+    is replayed: the ``own_database`` fixture re-clones the per-worker database for
     every test, and no case here reads a line through the models.  The owner
     is built before the rewind, since the app builds one at head: recording a
     payday reads the payroll lines (step#5216).
@@ -59,7 +60,7 @@ def _c43_schema(app, db, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture
-def restore_c43_state(db):
+def restore_c43_state():
     """Ensure every C-43 artifact is restored after the test.
 
     Several tests in this package force constraints back to their

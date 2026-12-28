@@ -226,7 +226,7 @@ class TestMfaSetup:
             assert b"Invalid code" in follow_up.data
 
     def test_mfa_confirm_oversized_code_rejected_before_verifier(
-        self, app, no_two_factor_client, seed_user, db, monkeypatch,
+        self, app, no_two_factor_client, seed_user, monkeypatch,
     ):
         """POST /mfa/confirm with an over-length code is rejected at the schema.
 

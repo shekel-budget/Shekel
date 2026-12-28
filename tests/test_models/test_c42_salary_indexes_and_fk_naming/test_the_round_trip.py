@@ -11,6 +11,8 @@ from alembic import op
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 
+from app.extensions import db
+
 from ._helpers import (
     _M_C42,
     _create_index_if_missing,
@@ -36,9 +38,7 @@ class TestUpgradeIdempotent:
     (b) the live catalog still reflects the post-upgrade shape.
     """
 
-    def test_create_index_if_missing_returns_false_for_each_index(
-        self, app, db,
-    ):
+    def test_create_index_if_missing_returns_false_for_each_index(self, app):
         """Every ``_create_index_if_missing`` call returns False.
 
         False is the no-op signal: the index already exists, no DDL
@@ -67,9 +67,7 @@ class TestUpgradeIdempotent:
                             f"index."
                         )
 
-    def test_rename_constraint_if_legacy_returns_false_for_each_fk(
-        self, app, db,
-    ):
+    def test_rename_constraint_if_legacy_returns_false_for_each_fk(self, app):
         """Every ``_rename_constraint_if_legacy`` call returns False.
 
         False indicates the legacy name is absent -- the FK has
@@ -97,7 +95,7 @@ class TestUpgradeIdempotent:
                             f"already carry the new name."
                         )
 
-    def test_full_upgrade_is_noop_on_already_migrated_db(self, app, db):
+    def test_full_upgrade_is_noop_on_already_migrated_db(self, app):
         """Running ``upgrade()`` against an already-migrated DB succeeds.
 
         Asserts the round-trip: every artifact present before,
@@ -158,9 +156,7 @@ class TestUpgradeRecreatesMissingArtifacts:
         ids=[spec[0] for spec in _M_C42.INDEX_SPECS],
     )
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_upgrade_recreates_each_dropped_index(
-        self, app, db, name, schema, _table, _columns,
-    ):
+    def test_upgrade_recreates_each_dropped_index(self, app, name, schema, _table, _columns):
         """Dropping an index then upgrading restores it."""
         with app.app_context():
             _drop_index(db.session, schema, name)
@@ -191,7 +187,7 @@ class TestUpgradeRecreatesMissingArtifacts:
         ids=[spec[3] for spec in _M_C42.FK_RENAME_SPECS],
     )
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_upgrade_renames_legacy_fk(self, app, db, renamed):
+    def test_upgrade_renames_legacy_fk(self, app, renamed):
         """Renaming a FK back to its legacy name and upgrading restores it."""
         schema, table, old_name, new_name = renamed
         with app.app_context():
@@ -233,7 +229,7 @@ class TestDowngradeReversesUpgrade:
     """``downgrade()`` reverses every C-42 change symmetrically."""
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_downgrade_drops_every_index(self, app, db):
+    def test_downgrade_drops_every_index(self, app):
         """After downgrade, every C-42 index is absent."""
         with app.app_context():
             ctx = MigrationContext.configure(
@@ -253,7 +249,7 @@ class TestDowngradeReversesUpgrade:
                 )
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_downgrade_restores_legacy_fk_names(self, app, db):
+    def test_downgrade_restores_legacy_fk_names(self, app):
         """After downgrade, every C-42 FK carries the pre-C-42 name."""
         with app.app_context():
             ctx = MigrationContext.configure(
@@ -276,7 +272,7 @@ class TestDowngradeReversesUpgrade:
                 )
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_full_round_trip_upgrade_downgrade_upgrade(self, app, db):
+    def test_full_round_trip_upgrade_downgrade_upgrade(self, app):
         """Upgrade -> downgrade -> upgrade leaves the DB in the post-upgrade state.
 
         End-to-end round trip: starting from the post-upgrade state,

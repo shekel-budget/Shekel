@@ -30,6 +30,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.line_source_id import LineSourceId
 from app.models.statement_import import (
     BankStatementLine,
@@ -45,11 +46,7 @@ from app.services.statement_import import (
     delete_import,
     record_statement,
 )
-# Pylint: protected-access -- the parse is replaced on the plan module, where
-# the door reads it, and the pairing step is a private collaboration of the
-# door; a test of the RULE reaches into both, the allowance ``test_sightings``
-# takes.
-from app.services.statement_import import _plan  # pylint: disable=protected-access
+from app.services.statement_import import _plan
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_sighting,
@@ -100,7 +97,7 @@ def _undo(seed_user, outcome):
     )
 
 
-def _ids(db):
+def _ids():
     """Every held id, as ``(external_id, posted_on of its line)``, sorted."""
     return sorted(
         db.session.query(LineSourceId.external_id, BankStatementLine.posted_on)
@@ -109,7 +106,7 @@ def _ids(db):
     )
 
 
-def _lines(db):
+def _lines():
     """Every recorded line, as ``(posted_on, amount)``, sorted."""
     return sorted(
         db.session.query(BankStatementLine.posted_on, BankStatementLine.amount)
@@ -120,42 +117,38 @@ def _lines(db):
 class TestTheWriterRecordsEachIdOnce:
     """``_record._source_id_of`` -- one row per id, on the line it names."""
 
-    def test_a_fresh_lines_id_is_recorded_on_that_line(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_a_fresh_lines_id_is_recorded_on_that_line(self, app, seed_user, monkeypatch):
         """The fresh half: the line, its sighting, and its id."""
         _record(monkeypatch, seed_user, [_line("TRN-881")])
 
-        assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
-        assert _ids(db) == [("TRN-881", _OCT_8)]
+        assert _lines() == [(_OCT_8, Decimal(_COFFEE))]
+        assert _ids() == [("TRN-881", _OCT_8)]
 
-    def test_a_re_import_under_the_same_id_writes_no_second_row(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_a_re_import_under_the_same_id_writes_no_second_row(self, app, seed_user, monkeypatch):
         """The held half paired by its id records a sighting and no id."""
         _record(monkeypatch, seed_user, [_line("TRN-881")], name="one.dat")
         again = _record(monkeypatch, seed_user, [_line("TRN-881")], name="two.dat")
 
         assert (again.line_count, again.recorded_count) == (1, 0)
         assert db.session.query(StatementLineSighting).count() == 2
-        assert _ids(db) == [("TRN-881", _OCT_8)]
+        assert _ids() == [("TRN-881", _OCT_8)]
 
     def test_a_new_id_paired_by_WORDING_gives_the_line_a_second_id(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The held half paired by wording records the id the file states for it."""
         _record(monkeypatch, seed_user, [_line("TRN-881")], name="one.dat")
         _record(monkeypatch, seed_user, [_line("TRN-999")], name="two.dat")
 
-        assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
-        assert _ids(db) == [("TRN-881", _OCT_8), ("TRN-999", _OCT_8)]
+        assert _lines() == [(_OCT_8, Decimal(_COFFEE))]
+        assert _ids() == [("TRN-881", _OCT_8), ("TRN-999", _OCT_8)]
 
 
 class TestTheIdStaysWithItsLine:
     """**ruling#2233**: undoing one import does not free an id another import's line keeps."""
 
     def test_a_re_dated_id_is_REFUSED_after_its_import_is_undone(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The ruling's own example, end to end.
 
@@ -178,13 +171,13 @@ class TestTheIdStaysWithItsLine:
         """
         first = _record(monkeypatch, seed_user, [_line("TRN-881")])
         theirs = an_import(seed_user)
-        theirs.source_id = _another_source(db)
+        theirs.source_id = _another_source()
         a_sighting(
             seed_user, theirs, db.session.query(BankStatementLine).one(),
             description="THEIR COFFEE",
         )
         _undo(seed_user, first)
-        assert _ids(db) == [("TRN-881", _OCT_8)]
+        assert _ids() == [("TRN-881", _OCT_8)]
         assert {
             sighting.statement_import.source_id
             for sighting in db.session.query(StatementLineSighting)
@@ -208,10 +201,10 @@ class TestTheIdStaysWithItsLine:
         record = bank_record(seed_user["account"].id)
         assert record.days == [_OCT_8]
         assert record.moved_on(_OCT_8) == Decimal("-42.17")
-        assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
+        assert _lines() == [(_OCT_8, Decimal(_COFFEE))]
 
     def test_the_id_is_FREE_once_every_import_showing_its_line_is_undone(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """When no other import shows the line, the undo frees the id with it.
 
@@ -221,16 +214,16 @@ class TestTheIdStaysWithItsLine:
         """
         first = _record(monkeypatch, seed_user, [_line("TRN-881")])
         _undo(seed_user, first)
-        assert _lines(db) == []
-        assert _ids(db) == []
+        assert _lines() == []
+        assert _ids() == []
 
         _record(monkeypatch, seed_user, [_line("TRN-881", day=_OCT_9)])
 
-        assert _lines(db) == [(_OCT_9, Decimal(_COFFEE))]
-        assert _ids(db) == [("TRN-881", _OCT_9)]
+        assert _lines() == [(_OCT_9, Decimal(_COFFEE))]
+        assert _ids() == [("TRN-881", _OCT_9)]
 
 
-def _another_source(db):
+def _another_source():
     """Seed and return the id of a SECOND source, a catalogue row with no parser."""
     return db.session.execute(text(
         "INSERT INTO ref.statement_sources (name, display_name) "
@@ -238,7 +231,7 @@ def _another_source(db):
     )).scalar()
 
 
-def _group(db, seed_user):
+def _group(seed_user):
     """The seeded account's lines in ordinal order, sightings loaded."""
     db.session.expire_all()
     return (
@@ -249,10 +242,10 @@ def _group(db, seed_user):
     )
 
 
-def _lines_only_another_source_shows(db, seed_user):
+def _lines_only_another_source_shows(seed_user):
     """Two same-day same-amount coffees that ONLY another source has sighted."""
     statement = an_import(seed_user)
-    statement.source_id = _another_source(db)
+    statement.source_id = _another_source()
     db.session.flush()
     for ordinal, wording in enumerate(("THEIR FIRST", "THEIR SECOND")):
         a_bank_line(
@@ -267,9 +260,7 @@ def _lines_only_another_source_shows(db, seed_user):
 class TestStepOnePairsByTheKey:
     """``_plan._pair_by_id`` reads the key, whether or not this source still shows the line."""
 
-    def test_a_held_id_meets_ITS_line_where_count_would_pick_another(
-        self, app, db, seed_user,
-    ):
+    def test_a_held_id_meets_ITS_line_where_count_would_pick_another(self, app, seed_user):
         """No sighting of this source shows either coffee; the key still knows which.
 
         This source holds ``TRN-882`` on the SECOND coffee (its own imports of
@@ -277,14 +268,14 @@ class TestStepOnePairsByTheKey:
         would pair an incoming line to the FIRST; the id pairs it to the
         second.
         """
-        _lines_only_another_source_shows(db, seed_user)
+        _lines_only_another_source_shows(seed_user)
         secu = ref_cache.statement_source_id(_SECU)
-        recorded = _group(db, seed_user)
+        recorded = _group(seed_user)
         an_id(recorded[1], secu, "TRN-882")
         incoming = [_line("TRN-882", description="OUR WORD")]
 
         pairing = _plan._pair_group(  # pylint: disable=protected-access
-            incoming, _group(db, seed_user), secu,
+            incoming, _group(seed_user), secu,
             _plan._held_ids(  # pylint: disable=protected-access
                 seed_user["account"].id, secu, incoming,
             ),
@@ -293,9 +284,7 @@ class TestStepOnePairsByTheKey:
         assert pairing.held == [(0, 1)]
         assert pairing.fresh == []
 
-    def test_the_count_step_skips_a_line_the_id_step_claimed(
-        self, app, db, seed_user,
-    ):
+    def test_the_count_step_skips_a_line_the_id_step_claimed(self, app, seed_user):
         """Step 3 must not hand the id's line to a second incoming line.
 
         ``TRN-881`` is held on the FIRST coffee; the file states it and one
@@ -303,9 +292,9 @@ class TestStepOnePairsByTheKey:
         pairs the other line to the SECOND -- never the first again, which
         would be two sightings of one line in one import.
         """
-        _lines_only_another_source_shows(db, seed_user)
+        _lines_only_another_source_shows(seed_user)
         secu = ref_cache.statement_source_id(_SECU)
-        recorded = _group(db, seed_user)
+        recorded = _group(seed_user)
         an_id(recorded[0], secu, "TRN-881")
         incoming = [
             _line(None, description="NO ID"),
@@ -313,7 +302,7 @@ class TestStepOnePairsByTheKey:
         ]
 
         pairing = _plan._pair_group(  # pylint: disable=protected-access
-            incoming, _group(db, seed_user), secu,
+            incoming, _group(seed_user), secu,
             _plan._held_ids(  # pylint: disable=protected-access
                 seed_user["account"].id, secu, incoming,
             ),
@@ -327,7 +316,7 @@ class TestTwoIdsOneLine:
     """``StatementLineIdsShareALine`` -- the other shape meaning a second line under a held id."""
 
     def test_a_file_stating_both_ids_of_one_line_as_two_lines_is_refused(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """Refused with a sentence, and nothing is written.
 
@@ -358,5 +347,5 @@ class TestTwoIdsOneLine:
         )
         assert "delete" not in str(caught.value)
         assert db.session.query(StatementLineSighting).count() == sightings
-        assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
-        assert _ids(db) == [("TRN-881", _OCT_8), ("TRN-999", _OCT_8)]
+        assert _lines() == [(_OCT_8, Decimal(_COFFEE))]
+        assert _ids() == [("TRN-881", _OCT_8), ("TRN-999", _OCT_8)]

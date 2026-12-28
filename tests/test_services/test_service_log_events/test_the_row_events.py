@@ -9,6 +9,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.utils.dates import display_today
 from app.models.transaction import Transaction
 from app.services import (
@@ -37,7 +38,7 @@ from tests._cards import add_card
 class TestCreditWorkflowLogging:
     """The Credit press and Undo CC emit one event each."""
 
-    def test_mark_as_credit_emits_event(self, app, db, seed_user, _projected_expense):
+    def test_mark_as_credit_emits_event(self, app, seed_user, _projected_expense):
         """The press emits ``credit_marked`` naming the card, the day and the figure.
 
         It named the payback it wrote until task#2929, which puts
@@ -59,9 +60,7 @@ class TestCreditWorkflowLogging:
             assert record.amount == "50.00"
 
     @pytest.mark.parametrize("door", ["undo_payment", "status_projected"])
-    def test_taking_a_row_off_the_card_emits_event(
-        self, app, db, seed_user, _projected_expense, door,
-    ):
+    def test_taking_a_row_off_the_card_emits_event(self, app, seed_user, _projected_expense, door):
         """Undo payment, or a save setting Projected, logs ``credit_unmarked`` naming the card.
 
         task#3055: the two doors are one act, so the seam logs the
@@ -90,7 +89,7 @@ class TestCreditWorkflowLogging:
             assert record.card_account_id == card.id
 
     def test_undoing_a_bill_that_lives_on_the_card_emits_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A bill on the card, Paid there and undone: still the card's bill, nothing logged."""
         with app.app_context():
@@ -113,7 +112,7 @@ class TestCreditWorkflowLogging:
 class TestEntryServiceLogging:
     """entry_service emits one event per mutation."""
 
-    def test_create_entry_emits_event(self, app, db, seed_user, _envelope_transaction):
+    def test_create_entry_emits_event(self, app, seed_user, _envelope_transaction):
         """create_entry emits ``entry_created`` with the purchase's figure and account."""
         with app.app_context(), LogCapture(
             "app.services.entry_service",
@@ -140,7 +139,7 @@ class TestEntryServiceLogging:
         # add door writes none).
         assert record.account_id == _envelope_transaction.account_id
 
-    def test_update_entry_emits_event(self, app, db, seed_user, _envelope_transaction):
+    def test_update_entry_emits_event(self, app, seed_user, _envelope_transaction):
         """update_entry emits ``entry_updated`` with sorted fields_changed."""
         with app.app_context():
             entry = entry_service.create_entry(
@@ -167,7 +166,7 @@ class TestEntryServiceLogging:
         # ``figure`` is the amount and who wrote it (plan step X-bi-3e-1).
         assert record.fields_changed == ["description", "figure"]
 
-    def test_delete_entry_emits_event(self, app, db, seed_user, _envelope_transaction):
+    def test_delete_entry_emits_event(self, app, seed_user, _envelope_transaction):
         """delete_entry emits ``entry_deleted``."""
         with app.app_context():
             entry = entry_service.create_entry(
@@ -201,7 +200,7 @@ class TestReconcileServiceLogging:
     """
 
     def test_record_settled_days_emits_the_reconcile_event(
-        self, app, db, seed_user, _envelope_transaction,
+        self, app, seed_user, _envelope_transaction,
     ):
         """record_settled_days emits the reconcile event when rows match.
 
@@ -249,7 +248,7 @@ class TestReconcileServiceLogging:
         assert record.requested_count == 1
 
     def test_no_event_when_the_reconcile_stamps_nothing(
-        self, app, db, seed_user, _envelope_transaction,
+        self, app, seed_user, _envelope_transaction,
     ):
         """An id that matches nothing is silent -- no event, no exception.
 
@@ -292,9 +291,7 @@ class TestReconcileServiceLogging:
 class TestTransactionServiceLogging:
     """transaction_service.settle_from_entries emits the settle event."""
 
-    def test_settle_from_entries_emits_event(
-        self, app, db, seed_user, _envelope_transaction,
-    ):
+    def test_settle_from_entries_emits_event(self, app, seed_user, _envelope_transaction):
         """settle_from_entries emits ``transaction_settled_from_entries``."""
         with app.app_context():
             entry_service.create_entry(

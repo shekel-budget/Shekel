@@ -4,6 +4,7 @@ no account.
 
 from datetime import date
 from decimal import Decimal
+from app.extensions import db
 from tests._settle_days import display_instant
 
 from tests._test_helpers import (
@@ -19,9 +20,7 @@ from ._helpers import _fold, _BOOKS_OPEN_ON, _opened_at
 class TestScope:
     """The fold sees this account's rows in this scenario, and nothing else."""
 
-    def test_another_scenarios_planned_rows_do_not_enter_the_fold(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_another_scenarios_planned_rows_do_not_enter_the_fold(self, seed_user, seed_periods):
         """A what-if scenario's plan must not move the baseline.
 
         Assertions are per-ACCOUNT and replay in every scenario; only the
@@ -51,9 +50,7 @@ class TestScope:
         what_if = _fold(account, other, [date(2026, 4, 8)], as_of=as_of)
         assert what_if[date(2026, 4, 8)] == Decimal("600.00")
 
-    def test_another_accounts_planned_rows_do_not_enter_the_fold(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_another_accounts_planned_rows_do_not_enter_the_fold(self, seed_user, seed_periods):
         """A sibling account's plan is not this account's plan.
 
         Hand-computed: a $250.00 planned expense on a Savings account leaves
@@ -83,9 +80,7 @@ class TestTotality:
     the others.  A total function has nothing to compose with.
     """
 
-    def test_a_date_before_every_event_reads_the_seed(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_date_before_every_event_reads_the_seed(self, seed_user, seed_periods):
         """A date before every event reads the STORED seed, whatever its distance.
 
         With a $1,000.00 opening equity and the $500.00 record on 2026-01-15,
@@ -111,7 +106,7 @@ class TestTotality:
         assert set(folded.values()) == {Decimal("1000.00")}
 
     def test_an_account_with_no_assertion_history_folds_from_its_opening(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Production-unreachable, and honestly its OPENING rather than zero.
 
@@ -147,7 +142,7 @@ class TestTotality:
         assert folded[date(2026, 6, 1)] == Decimal("1000.00")
 
     def test_an_empty_dates_list_is_an_empty_map(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Asking about no dates answers about no dates."""
         account, scenario = seed_user["account"], seed_user["scenario"]
@@ -156,9 +151,7 @@ class TestTotality:
 
         assert _fold(account, scenario, []) == {}
 
-    def test_a_far_future_date_holds_the_last_step_flat(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_far_future_date_holds_the_last_step_flat(self, seed_user, seed_periods):
         """Beyond every event the running total simply stops moving.
 
         Hand-computed: a $1,000.00 opening with a -$250.00 planned bill due
@@ -179,8 +172,8 @@ class TestTotality:
         assert folded[date(2040, 1, 1)] == Decimal("750.00")
 
     def test_a_liability_accounts_negative_anchor_folds_ledger_native(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The fold never branches on account class (ruling R-J, kind-blind).
 
         A Credit Card carries an owed-as-NEGATIVE anchor, and a direct charge on

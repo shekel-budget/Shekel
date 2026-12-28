@@ -27,7 +27,7 @@ class TestPeriodHeaderDateFormat:
     Non-current-year periods include 2-digit year (e.g., '3/26/27').
     """
 
-    def _make_periods(self, db, seed_user, start_date, num_periods=6):
+    def _make_periods(self, seed_user, start_date, num_periods=6):
         """Helper: generate pay periods and set anchor to the first one."""
         periods = record_paydays_across_a_hole(
             user_id=seed_user["user"].id,
@@ -49,7 +49,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=28)
-            self._make_periods(db, seed_user, start)
+            self._make_periods(seed_user, start)
 
             # The grid starts at the current period -- find it.
             current = current_pay_period(
@@ -108,7 +108,7 @@ class TestPeriodHeaderDateFormat:
             target = date(today.year + 1, 1, 15)
             num_periods = ((target - start).days // 14) + 2
             periods = self._make_periods(
-                db, seed_user, start, num_periods=num_periods,
+                seed_user, start, num_periods=num_periods,
             )
 
             # Find a period whose start_date is in the next year.
@@ -139,7 +139,7 @@ class TestPeriodHeaderDateFormat:
             past_start = date(today.year - 1, 6, 1)
             days_to_today = (today - past_start).days
             num = (days_to_today // 14) + 4
-            periods = self._make_periods(db, seed_user, past_start, num_periods=num)
+            periods = self._make_periods(seed_user, past_start, num_periods=num)
 
             current_period = current_pay_period(
                 seed_user["user"].id
@@ -159,7 +159,7 @@ class TestPeriodHeaderDateFormat:
             start = today - timedelta(days=28)
             days_to_next_year = (date(today.year + 1, 2, 1) - start).days
             num = (days_to_next_year // 14) + 2
-            periods = self._make_periods(db, seed_user, start, num_periods=num)
+            periods = self._make_periods(seed_user, start, num_periods=num)
 
             future_period = None
             for p in periods:
@@ -187,7 +187,7 @@ class TestPeriodHeaderDateFormat:
             start = today - timedelta(days=28)
             days_to_next_year = (date(today.year + 1, 2, 1) - start).days
             num = (days_to_next_year // 14) + 2
-            periods = self._make_periods(db, seed_user, start, num_periods=num)
+            periods = self._make_periods(seed_user, start, num_periods=num)
 
             # Find the last current-year period and first next-year period.
             last_current = None
@@ -224,7 +224,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=56)
-            periods = self._make_periods(db, seed_user, start)
+            periods = self._make_periods(seed_user, start)
 
             expense_type = (
                 db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -263,7 +263,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=14)
-            self._make_periods(db, seed_user, start)
+            self._make_periods(seed_user, start)
 
             resp = auth_client.get("/grid")
             assert resp.status_code == 200
@@ -279,7 +279,7 @@ class TestPeriodHeaderDateFormat:
         with app.app_context():
             today = date.today()
             start = today - timedelta(days=14)
-            self._make_periods(db, seed_user, start)
+            self._make_periods(seed_user, start)
 
             assert 'id="grid-summary"' in table_read(auth_client)
 
@@ -290,7 +290,7 @@ class TestPeriodHeaderDateFormat:
             jan1 = date(today.year, 1, 1)
             days_to_today = (today - jan1).days
             num = max((days_to_today // 14) + 4, 6)
-            periods = self._make_periods(db, seed_user, jan1, num_periods=num)
+            periods = self._make_periods(seed_user, jan1, num_periods=num)
 
             current_period = current_pay_period(
                 seed_user["user"].id
@@ -311,7 +311,7 @@ class TestPeriodHeaderDateFormat:
             start = today - timedelta(days=14)
             days_to_dec18 = (dec18 - start).days
             num = (days_to_dec18 // 14) + 4
-            periods = self._make_periods(db, seed_user, start, num_periods=num)
+            periods = self._make_periods(seed_user, start, num_periods=num)
 
             # Find the last period starting in the current year.
             dec_period = None

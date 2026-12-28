@@ -47,7 +47,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
@@ -89,7 +89,7 @@ def _txn_kwargs(seed_user, period, **overrides):
     included, names the key it named before the link.
     """
     definition = bare_expense_template(
-        _db.session, seed_user, name="Owner key control definition",
+        db.session, seed_user, name="Owner key control definition",
     )
     fields = {
         "user_id": period.user_id,
@@ -113,7 +113,7 @@ def _txn_kwargs(seed_user, period, **overrides):
 class TestTheColumnAndItsKeysAreInstalled:
     """The storage tier holds what the model and the migration both claim."""
 
-    def test_transactions_carries_a_not_null_user_id(self, app, db):
+    def test_transactions_carries_a_not_null_user_id(self, app):
         """``user_id`` exists, is INTEGER, and admits no NULL.
 
         The TYPE is asserted and not just the name: the composite keys target
@@ -151,7 +151,7 @@ class TestTheColumnAndItsKeysAreInstalled:
         ids=["account", "pay_period", "user"],
     )
     def test_each_key_is_installed_with_its_ruled_action(
-        self, app, db, name, columns, referred, referred_columns, ondelete,
+        self, app, name, columns, referred, referred_columns, ondelete,
     ):
         """Each key exists over the right columns with the right ON DELETE.
 
@@ -201,7 +201,7 @@ class TestTheColumnAndItsKeysAreInstalled:
             assert {"r": "RESTRICT", "c": "CASCADE", "a": "NO ACTION",
                     "n": "SET NULL"}[row.confdeltype] == ondelete
 
-    def test_the_pay_period_superkey_exists(self, app, db):
+    def test_the_pay_period_superkey_exists(self, app):
         """``uq_pay_periods_id_user`` is what the period key targets.
 
         It constrains nothing -- ``id`` is already the primary key -- and
@@ -228,9 +228,7 @@ class TestTheColumnAndItsKeysAreInstalled:
 class TestACrossOwnerRowCannotBeWritten:
     """The state the nineteen hand-written comparisons were policing."""
 
-    def test_the_consistent_row_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_consistent_row_is_accepted(self, app, seed_user, seed_periods):
         """THE CONTROL: the same INSERT, built consistently, succeeds.
 
         Every refusal below is this row with exactly one parent moved to a
@@ -244,9 +242,7 @@ class TestACrossOwnerRowCannotBeWritten:
             assert txn.id is not None
             assert txn.user_id == seed_user["user"].id
 
-    def test_a_stranger_s_account_is_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
-    ):
+    def test_a_stranger_s_account_is_refused(self, app, seed_user, seed_second_user, seed_periods):
         """The owner's paycheck, somebody else's account.
 
         Refused by ``fk_transactions_owner_account``: the row states the
@@ -264,7 +260,7 @@ class TestACrossOwnerRowCannotBeWritten:
             db.session.rollback()
 
     def test_a_stranger_s_pay_period_is_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """The owner's account, somebody else's paycheck.
 
@@ -282,7 +278,7 @@ class TestACrossOwnerRowCannotBeWritten:
             db.session.rollback()
 
     def test_claiming_a_stranger_as_the_owner_is_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """Both parents the owner's, the OWNER column somebody else's.
 
@@ -307,9 +303,7 @@ class TestACrossOwnerRowCannotBeWritten:
             ), str(exc.value)
             db.session.rollback()
 
-    def test_a_row_with_no_owner_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_with_no_owner_is_refused(self, app, seed_user, seed_periods):
         """A writer that simply forgets gets a NOT NULL, not a NULL owner.
 
         This is the arm that makes "every writer states it" a property of the
@@ -335,7 +329,7 @@ class TestAStoredRowCannotBeMovedAcrossOwners:
     """An UPDATE is the other half, and the INSERT cases do not cover it."""
 
     def test_repointing_the_account_at_a_stranger_is_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """Moving a stored row onto another person's account is refused.
 
@@ -356,7 +350,7 @@ class TestAStoredRowCannotBeMovedAcrossOwners:
             db.session.rollback()
 
     def test_repointing_the_owner_alone_is_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """Handing a stored row to somebody else, parents untouched.
 
@@ -383,7 +377,7 @@ class TestTheParentDeletesAreUnCHANGED:
     """The new keys carry their neighbours' actions, so nothing moved."""
 
     def test_deleting_a_pay_period_still_takes_its_transactions(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """CASCADE, as ``transactions_pay_period_id_fkey`` has always done.
 
@@ -422,9 +416,7 @@ class TestTheParentDeletesAreUnCHANGED:
             ).scalar()
             assert survivors == 0
 
-    def test_deleting_an_account_is_still_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_deleting_an_account_is_still_refused(self, app, seed_user, seed_periods):
         """RESTRICT: a transaction must not silently vanish with its account.
 
         The refusal may name either key over ``account_id`` -- they carry the
@@ -460,9 +452,7 @@ class TestTheParentDeletesAreUnCHANGED:
 class TestDeletingAnOwnerIsRefused:
     """The arm the developer ruled on, driven rather than read off the DDL."""
 
-    def test_a_user_holding_transactions_cannot_be_deleted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_user_holding_transactions_cannot_be_deleted(self, app, seed_user, seed_periods):
         """``DELETE FROM auth.users`` is refused, and the key naming it is ours.
 
         **This case is the ruling** (Josh, 2026-09-02).  Reusing
@@ -501,7 +491,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
     """The doors state it, and the value they state is the parents'."""
 
     def test_a_generated_row_takes_its_template_s_owner(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """The recurrence engine writes the owner it already knows.
 
@@ -600,7 +590,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
             # Found by the NAME the door defaulted, not by a figure: the row
             # states none since plan step balance:X-bi-7b (its definition
             # prices it, R-BAL21).  The definition takes the same owner.
-            row = _db.session.query(Transaction).filter_by(
+            row = db.session.query(Transaction).filter_by(
                 name=category.display_name,
             ).one()
             assert row.user_id == seed_user["user"].id

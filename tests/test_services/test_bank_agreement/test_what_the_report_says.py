@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
 from tests.test_services.test_statement_import._placement_builder import _seed_import
@@ -14,7 +15,7 @@ class TestWhichSideRestsOnAnAssumption:
     """Ruling R-GF, finding N-342."""
 
     def test_no_anchor_means_no_bank_balance_and_no_constant_offset(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The state BOTH of the developer's real imports are in.
 
@@ -24,7 +25,7 @@ class TestWhichSideRestsOnAnAssumption:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated=None,
+                seed_user["account"], stated=None,
                 lines=[(date(2026, 3, 2), "-60.00")],
             )
             db.session.commit()
@@ -40,7 +41,7 @@ class TestWhichSideRestsOnAnAssumption:
             assert row.residue == Decimal("60.00")
 
     def test_a_CONSTANT_offset_is_reported_when_every_movement_agrees(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A level wrong by K shifts every day equally; movements stay right.
 
@@ -61,7 +62,7 @@ class TestWhichSideRestsOnAnAssumption:
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )
             _seed_import(
-                db, seed_user["account"], stated="500.00",
+                seed_user["account"], stated="500.00",
                 effective_on=second,
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
@@ -83,7 +84,7 @@ class TestWhichSideRestsOnAnAssumption:
             assert run.anchor.evidence is _UNCORROBORATED
 
     def test_ONE_compared_day_cannot_demonstrate_a_constant_offset(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A FIRING control over the vacuous case.
 
@@ -99,7 +100,7 @@ class TestWhichSideRestsOnAnAssumption:
             )
             only = walk.anchor_facts[0].observed_on.civil + timedelta(days=1)
             _seed_import(
-                db, seed_user["account"], stated="500.00",
+                seed_user["account"], stated="500.00",
                 effective_on=only,
                 lines=[(only, "-40.00")],
             )
@@ -118,7 +119,7 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
     """A derivation named over a column of dashes."""
 
     def test_days_in_the_GAP_between_two_anchored_runs_are_counted(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Reproduced by adversarial review 2026-08-24; half of it since fixed.
 
@@ -135,13 +136,13 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 1, 31), proved=True,
                 lines=[(date(2026, 1, 31), "10.00")],
                 period=(date(2026, 1, 1), date(2026, 1, 31)),
             )
             _seed_import(
-                db, seed_user["account"], stated="500.00",
+                seed_user["account"], stated="500.00",
                 effective_on=date(2026, 3, 20),
                 file_name="march.csv",
                 lines=[(date(2026, 3, 20), "-5.00")],
@@ -169,7 +170,7 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
             )
 
     def test_an_account_with_NO_anchor_reports_zero_unpriced_days(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """One absence must not be reported as two.
 
@@ -179,7 +180,7 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated=None,
+                seed_user["account"], stated=None,
                 lines=[(date(2026, 3, 2), "-60.00")],
             )
             db.session.commit()
@@ -200,9 +201,7 @@ class TestTheReportCarriesTheRuns:
     so the spans are read off the runs themselves.
     """
 
-    def test_runs_carry_each_anchor_and_each_span(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_runs_carry_each_anchor_and_each_span(self, app, seed_user, seed_periods):
         """Two anchored runs: two anchors, two spans, and one source of both.
 
         The hero (``headline``) walks back to the latest day both records
@@ -212,14 +211,14 @@ class TestTheReportCarriesTheRuns:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 1, 31), proved=True,
                 lines=[(date(2026, 1, 31), "10.00")],
                 period=(date(2026, 1, 1), date(2026, 1, 31)),
                 file_name="january.csv",
             )
             _seed_import(
-                db, seed_user["account"], stated="500.00",
+                seed_user["account"], stated="500.00",
                 effective_on=date(2026, 3, 20),
                 file_name="march.csv",
                 lines=[(date(2026, 3, 15), "50.00"),
@@ -248,13 +247,11 @@ class TestTheReportCarriesTheRuns:
                 - Decimal("500.00")
             )
 
-    def test_a_checkpoint_rides_on_its_run_and_moves_no_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_checkpoint_rides_on_its_run_and_moves_no_day(self, app, seed_user, seed_periods):
         """The disagreeing statement is listed; the column is the anchor's walk."""
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 5), proved=True,
                 file_name="ytd.csv",
                 lines=[(date(2026, 3, 1), "100.00"),
@@ -262,7 +259,7 @@ class TestTheReportCarriesTheRuns:
                        (date(2026, 3, 5), "25.00")],
             )
             _seed_import(
-                db, seed_user["account"], stated="1075.00",
+                seed_user["account"], stated="1075.00",
                 effective_on=date(2026, 3, 3),
                 file_name="guessed.csv", lines=[],
                 period=(date(2026, 3, 1), date(2026, 3, 3)),
@@ -280,7 +277,7 @@ class TestTheReportCarriesTheRuns:
             )
 
     def test_a_run_with_no_level_counts_its_days_unpriced_beside_an_anchored_one(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Ruling **R-BAL64** on the report: the count names both causes.
 
@@ -291,13 +288,13 @@ class TestTheReportCarriesTheRuns:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="500.00",
+                seed_user["account"], stated="500.00",
                 effective_on=date(2026, 2, 20),
                 file_name="february.csv",
                 lines=[(date(2026, 2, 20), "-5.00")],
             )
             _seed_import(
-                db, seed_user["account"], stated=None, file_name="march.csv",
+                seed_user["account"], stated=None, file_name="march.csv",
                 lines=[(date(2026, 3, 1), "50.00"),
                        (date(2026, 3, 5), "-20.00")],
             )

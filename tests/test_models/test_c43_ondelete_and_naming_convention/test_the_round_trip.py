@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
+from app.extensions import db
+
 from ._helpers import _M_C43, _constraint_exists, _fk_ondelete_code, _force_fk_to_legacy_state
 
 
@@ -24,9 +26,7 @@ class TestUpgradeIdempotent:
     """
 
     @pytest.mark.usefixtures("seed_user")
-    def test_drop_and_recreate_fk_returns_false_for_each_ref_fk(
-        self, app, db,
-    ):
+    def test_drop_and_recreate_fk_returns_false_for_each_ref_fk(self, app):
         """Every ``drop_and_recreate_fk`` call returns False for ref FKs.
 
         False is the no-op signal: the FK already has the new name
@@ -54,9 +54,7 @@ class TestUpgradeIdempotent:
                         )
 
     @pytest.mark.usefixtures("seed_user")
-    def test_drop_and_recreate_fk_returns_false_for_transfers(
-        self, app, db,
-    ):
+    def test_drop_and_recreate_fk_returns_false_for_transfers(self, app):
         """``drop_and_recreate_fk`` returns False for the transfers FK.
 
         Same idempotency contract as the ref-FK loop but exercises
@@ -84,9 +82,7 @@ class TestUpgradeIdempotent:
                     )
 
     @pytest.mark.usefixtures("seed_user")
-    def test_full_upgrade_is_noop_on_already_migrated_db(
-        self, app, db,
-    ):
+    def test_full_upgrade_is_noop_on_already_migrated_db(self, app):
         """Running ``upgrade()`` against an already-migrated DB succeeds.
 
         Asserts the round trip: every artifact present before,
@@ -151,9 +147,7 @@ class TestUpgradeRecreatesDriftedArtifacts:
     """
 
     @pytest.mark.usefixtures("seed_user", "restore_c43_state")
-    def test_upgrade_restricts_drifted_ref_fk(
-        self, app, db,
-    ):
+    def test_upgrade_restricts_drifted_ref_fk(self, app):
         """Reverting a ref-FK to NO ACTION + legacy name; upgrade restores.
 
         Single representative FK exercised (``ref.account_types``)
@@ -206,9 +200,7 @@ class TestUpgradeRecreatesDriftedArtifacts:
             )
 
     @pytest.mark.usefixtures("seed_user", "restore_c43_state")
-    def test_upgrade_cascades_drifted_transfers_pay_period(
-        self, app, db,
-    ):
+    def test_upgrade_cascades_drifted_transfers_pay_period(self, app):
         """Reverting transfers.pay_period_id to RESTRICT + legacy name; upgrade restores.
 
         The transfers FK is the only CASCADE recreation in C-43 (the
@@ -263,9 +255,7 @@ class TestDowngradeReversesUpgrade:
     """downgrade() reverses every C-43 change symmetrically."""
 
     @pytest.mark.usefixtures("seed_user", "restore_c43_state")
-    def test_downgrade_restores_legacy_ref_fk_names_and_ondeletes(
-        self, app, db,
-    ):
+    def test_downgrade_restores_legacy_ref_fk_names_and_ondeletes(self, app):
         """After downgrade, every ref-FK carries its pre-C-43 name + NO ACTION.
 
         For the seven FKs that were originally named
@@ -320,9 +310,7 @@ class TestDowngradeReversesUpgrade:
                 )
 
     @pytest.mark.usefixtures("seed_user", "restore_c43_state")
-    def test_downgrade_restores_transfers_pay_period_to_restrict(
-        self, app, db,
-    ):
+    def test_downgrade_restores_transfers_pay_period_to_restrict(self, app):
         """After downgrade, transfers.pay_period_id is RESTRICT under legacy name."""
         # pylint: disable=import-outside-toplevel
         from alembic import op
@@ -361,9 +349,7 @@ class TestDowngradeReversesUpgrade:
             )
 
     @pytest.mark.usefixtures("seed_user", "restore_c43_state")
-    def test_full_round_trip_upgrade_downgrade_upgrade(
-        self, app, db,
-    ):
+    def test_full_round_trip_upgrade_downgrade_upgrade(self, app):
         """upgrade -> downgrade -> upgrade returns the DB to the post-C-43 state.
 
         End-to-end round trip starting from the post-upgrade state.

@@ -26,6 +26,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.services.statement_import import (
@@ -93,7 +94,7 @@ def _covering(start, end, lines, **balance):
     )
 
 
-def _a_card(db, seed_user):
+def _a_card(seed_user):
     """The owner's credit card."""
     return create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -105,18 +106,16 @@ class TestTheAccountsKind:
     """``_identity.verify_account_kind`` -- a source's files are for one kind."""
 
     @pytest.mark.parametrize("a_debt", [
-        _a_card, lambda db, seed_user: create_custom_debt(seed_user, db.session),
+        _a_card, lambda seed_user: create_custom_debt(seed_user, db.session),
     ])
-    def test_a_BANK_file_on_a_debt_is_refused_and_writes_nothing(
-        self, app, db, seed_user, a_debt,
-    ):
+    def test_a_BANK_file_on_a_debt_is_refused_and_writes_nothing(self, app, seed_user, a_debt):
         """A checking export offered to a card, and to a debt that is no card.
 
         The second is why the rule is "not a debt" and not "not a card": the
         balance in either would be stored in a sign no reader answered for.
         """
-        debt = a_debt(db, seed_user)
-        before = _audit_watermark(db)
+        debt = a_debt(seed_user)
+        before = _audit_watermark()
 
         with pytest.raises(StatementAccountKindMismatch) as caught:
             _record(seed_user, _file(), account=debt)
@@ -127,11 +126,9 @@ class TestTheAccountsKind:
             f"imported.  Import it on the statements page of the bank account "
             f"it is for."
         )
-        assert _audited_writes_since(db, before) == {}
+        assert _audited_writes_since(before) == {}
 
-    def test_a_bank_file_on_another_DEPOSIT_account_is_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_a_bank_file_on_another_DEPOSIT_account_is_recorded(self, app, seed_user):
         """The control: the rule is about debts, not about Checking.
 
         Without it the refusals above pass against a door that takes a bank's
@@ -143,11 +140,9 @@ class TestTheAccountsKind:
 
         assert _record(seed_user, _file(), account=savings).recorded_count == 3
 
-    def test_a_CARDS_file_on_a_bank_account_is_refused_and_writes_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_CARDS_file_on_a_bank_account_is_refused_and_writes_nothing(self, app, seed_user):
         """The other direction, on the seeded Checking account."""
-        before = _audit_watermark(db)
+        before = _audit_watermark()
 
         with pytest.raises(StatementAccountKindMismatch) as caught:
             _record_card_file(seed_user, seed_user["account"])
@@ -158,18 +153,14 @@ class TestTheAccountsKind:
             f"was imported.  Import it on the statements page of the card it "
             f"is for."
         )
-        assert _audited_writes_since(db, before) == {}
+        assert _audited_writes_since(before) == {}
 
-    def test_a_cards_file_on_a_debt_that_is_NOT_a_card_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_cards_file_on_a_debt_that_is_NOT_a_card_is_refused(self, app, seed_user):
         """A custom debt owes money and is still no card: the rule reads the card flag."""
         with pytest.raises(StatementAccountKindMismatch):
             _record_card_file(seed_user, create_custom_debt(seed_user, db.session))
 
-    def test_the_kind_is_refused_before_the_file_is_READ(
-        self, app, db, seed_user,
-    ):
+    def test_the_kind_is_refused_before_the_file_is_READ(self, app, seed_user):
         """Bytes no reader could parse, on the wrong kind of account.
 
         The owner is told the export is for another account, not that the
@@ -178,16 +169,14 @@ class TestTheAccountsKind:
         """
         with pytest.raises(StatementAccountKindMismatch):
             _record(
-                seed_user, b"\xff\xfe\x00", account=_a_card(db, seed_user),
+                seed_user, b"\xff\xfe\x00", account=_a_card(seed_user),
             )
 
 
 class TestTheHeldSign:
     """``ParsedStatement.stated_balance`` -- what the account HOLDS (finding#1512)."""
 
-    def test_a_card_owing_money_is_recorded_NEGATIVE(
-        self, app, db, seed_user,
-    ):
+    def test_a_card_owing_money_is_recorded_NEGATIVE(self, app, seed_user):
         """A card's file saying -12.50, which is how Capital One writes 12.50 owed.
 
         One $12.50 charge, so the card holds 0.00 - 12.50 = -12.50.  The
@@ -195,7 +184,7 @@ class TestTheHeldSign:
         carry it unchanged: nothing after the reader flips a sign, which is
         why the reader has to state it in this one.
         """
-        card = _a_card(db, seed_user)
+        card = _a_card(seed_user)
 
         outcome = _record_card_file(seed_user, card)
 
@@ -209,11 +198,9 @@ class TestTheHeldSign:
 class TestACardsFileThroughTheDoor:
     """The second source, end to end: what lands on the card, and landing it twice."""
 
-    def test_its_lines_land_on_the_card_under_the_stores_name(
-        self, app, db, seed_user,
-    ):
+    def test_its_lines_land_on_the_card_under_the_stores_name(self, app, seed_user):
         """The line keeps the bank's words and its rule key is the store alone."""
-        card = _a_card(db, seed_user)
+        card = _a_card(seed_user)
 
         outcome = _record_card_file(seed_user, card, ofx.build([
             ofx.line(
@@ -230,12 +217,12 @@ class TestACardsFileThroughTheDoor:
         assert line.description == "BOOKSHOP.COM*4X7K20Q19"
         assert db.session.get(Merchant, line.merchant_id).name == "BOOKSHOP.COM"
 
-    def test_a_LATER_file_adds_only_what_is_new(self, app, db, seed_user):
+    def test_a_LATER_file_adds_only_what_is_new(self, app, seed_user):
         """The second download covers the first one's days and one more charge.
 
         The balance is what the lines say: 0.00 - 12.50 - 7.50 = -20.00.
         """
-        card = _a_card(db, seed_user)
+        card = _a_card(seed_user)
         first = ofx.line(_MAR_3, "-12.50", "CORNER BOOKSHOP", line_id="A1")
         _record_card_file(
             seed_user, card, ofx.build([first], balance="-12.50"),
@@ -250,20 +237,18 @@ class TestACardsFileThroughTheDoor:
             row.amount for row in db.session.query(BankStatementLine)
         ) == [Decimal("-12.50"), Decimal("-7.50")]
 
-    def test_ANOTHER_cards_file_is_refused_once_the_card_is_known(
-        self, app, db, seed_user,
-    ):
+    def test_ANOTHER_cards_file_is_refused_once_the_card_is_known(self, app, seed_user):
         """The last four digits are the identity, so a second card's file stops."""
-        card = _a_card(db, seed_user)
+        card = _a_card(seed_user)
         _record_card_file(seed_user, card)
-        before = _audit_watermark(db)
+        before = _audit_watermark()
 
         with pytest.raises(
             StatementAccountMismatch, match="Capital One card ending 1111",
         ):
             _record_card_file(seed_user, card, ofx.build([], account="1111"))
 
-        assert _audited_writes_since(db, before) == {}
+        assert _audited_writes_since(before) == {}
 
 
 class TestTheDeclaredDays:
@@ -271,7 +256,7 @@ class TestTheDeclaredDays:
 
     @pytest.mark.parametrize("outside", [_MAR_2, _MAR_5])
     def test_a_line_OUTSIDE_the_window_is_refused_and_writes_nothing(
-        self, app, db, seed_user, monkeypatch, outside,
+        self, app, seed_user, monkeypatch, outside,
     ):
         """One day before the window, and one day after it.
 
@@ -281,7 +266,7 @@ class TestTheDeclaredDays:
         _hand_over(monkeypatch, _covering(
             _MAR_3, _MAR_4, [_a_line(_MAR_3), _a_line(outside)],
         ))
-        before = _audit_watermark(db)
+        before = _audit_watermark()
 
         with pytest.raises(StatementParseError) as caught:
             _record(seed_user, b"")
@@ -292,11 +277,11 @@ class TestTheDeclaredDays:
             f"-12.50.  Nothing was imported.  Download it from your bank "
             f"again."
         )
-        assert _audited_writes_since(db, before) == {}
+        assert _audited_writes_since(before) == {}
 
     @pytest.mark.parametrize("external_id", [None, "TRN-1"])
     def test_a_HELD_line_outside_the_window_is_refused_by_the_same_sentence(
-        self, app, db, seed_user, monkeypatch, external_id,
+        self, app, seed_user, monkeypatch, external_id,
     ):
         """The finding's two shapes: a re-sent line, without an id and with one.
 
@@ -311,16 +296,14 @@ class TestTheDeclaredDays:
         _hand_over(monkeypatch, _covering(_MAR_2, _MAR_2, [line]))
         _record(seed_user, b"", file_name="first.dat")
         _hand_over(monkeypatch, _covering(_MAR_3, _MAR_4, [line]))
-        before = _audit_watermark(db)
+        before = _audit_watermark()
 
         with pytest.raises(StatementParseError, match="outside those days"):
             _record(seed_user, b"", file_name="second.dat")
 
-        assert _audited_writes_since(db, before) == {}
+        assert _audited_writes_since(before) == {}
 
-    def test_both_EDGES_are_inside_the_window(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_both_EDGES_are_inside_the_window(self, app, seed_user, monkeypatch):
         """The control: a line on the first day and one on the last are recorded."""
         _hand_over(monkeypatch, _covering(
             _MAR_2, _MAR_4, [_a_line(_MAR_2), _a_line(_MAR_4)],
@@ -333,7 +316,7 @@ class TestTheDeclaredDays:
         ) == [_MAR_2, _MAR_4]
 
     def test_a_TRANSACTION_day_outside_the_window_is_not_refused(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """Swiped 03-02, posted 03-03, in a file that starts on 03-03.
 
@@ -346,9 +329,7 @@ class TestTheDeclaredDays:
 
         assert _record(seed_user, b"").recorded_count == 1
 
-    def test_a_window_that_ends_before_it_BEGINS_is_refused(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_a_window_that_ends_before_it_BEGINS_is_refused(self, app, seed_user, monkeypatch):
         """No line to be outside it, so the window itself is what is checked.
 
         ``ck_statement_imports_declared_ordered`` refuses the row too, and a
@@ -356,29 +337,27 @@ class TestTheDeclaredDays:
         comes first.
         """
         _hand_over(monkeypatch, _covering(_MAR_4, _MAR_3, []))
-        before = _audit_watermark(db)
+        before = _audit_watermark()
 
         with pytest.raises(
             StatementParseError, match="2026-03-04 to 2026-03-03, which ends",
         ):
             _record(seed_user, b"")
 
-        assert _audited_writes_since(db, before) == {}
+        assert _audited_writes_since(before) == {}
 
     @pytest.mark.parametrize("day", [date.min, date(1899, 12, 31), date.max])
-    def test_a_day_in_no_year_a_STATEMENT_is_from_is_refused(
-        self, app, db, seed_user, day,
-    ):
+    def test_a_day_in_no_year_a_STATEMENT_is_from_is_refused(self, app, seed_user, day):
         """A checking line dated at either end of the calendar, or just too early.
 
         Year 1 has no day before its first, which is the day the opening
         balance is read for: the import raised ``OverflowError`` there.
         """
-        before = _audit_watermark(db)
+        before = _audit_watermark()
 
         with pytest.raises(StatementParseError, match="no statement is from"):
             _record(seed_user, build.build([
                 build.row(day, "-12.50", "CORNER BOOKSHOP"),
             ]))
 
-        assert _audited_writes_since(db, before) == {}
+        assert _audited_writes_since(before) == {}

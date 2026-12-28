@@ -14,6 +14,7 @@ import pytest
 from app import ref_cache
 from app.exceptions import PayPeriodResetBlocked, ValidationError
 from app.enums import StatusEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
 from app.models.recurrence_rule import RecurrenceRule
@@ -93,7 +94,7 @@ def _make_every_n_template(db_session, seed_user, start_period, interval_n=2):
 class TestResetHappyPath:
     """Reset wipes every period and rebuilds the schedule."""
 
-    def test_wipes_all_and_the_balance_survives(self, app, db, seed_user):
+    def test_wipes_all_and_the_balance_survives(self, app, seed_user):
         """Every old period is deleted and the asserted balance is untouched.
 
         It proved the DEFERRED-FK path end to end: the account's anchor period
@@ -135,9 +136,7 @@ class TestResetHappyPath:
             assert all(r.passed for r in check_balance_anomalies(db.session))
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_the_reset_preserves_every_balance_assertion(
-        self, app, db, seed_user,
-    ):
+    def test_the_reset_preserves_every_balance_assertion(self, app, seed_user):
         """A schedule rebuild does not touch what the user said their bank held.
 
         **This test asserted the OPPOSITE until ruling R-EO** (plan step
@@ -202,9 +201,7 @@ class TestResetHappyPath:
                 f"rebuild.\nbefore={before}\nafter ={after}"
             )
 
-    def test_the_door_leaves_the_rebuilt_schedule_EMPTY(
-        self, app, db, seed_user,
-    ):
+    def test_the_door_leaves_the_rebuilt_schedule_EMPTY(self, app, seed_user):
         """The door wipes and rebuilds -- and generates nothing.
 
         The door's half of ruling **R-R38**, over BOTH engines: the fixture
@@ -252,7 +249,7 @@ class TestResetHappyPath:
                     "and the door must run neither"
                 )
 
-    def test_balance_preserved_and_correct_after_reset(self, app, db, seed_user):
+    def test_balance_preserved_and_correct_after_reset(self, app, seed_user):
         """Disciplines 2 + 3: anchor balance preserved, balances recompute.
 
         The Checking's $1000 assertion is dated 2024-01-05 (the seed's
@@ -290,7 +287,7 @@ class TestResetHappyPath:
             assert all(r.passed for r in check_balance_anomalies(db.session))
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_repopulates_transactions_and_transfers(self, app, db, seed_user):
+    def test_repopulates_transactions_and_transfers(self, app, seed_user):
         """The rebuilt periods get recurring transactions AND transfers.
 
         Each new period holds one template expense and one transfer, and the
@@ -331,7 +328,7 @@ class TestResetHappyPath:
             assert_pay_period_invariants(db.session, user_id)
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_a_rules_stated_start_survives_the_wipe(self, app, db, seed_user):
+    def test_a_rules_stated_start_survives_the_wipe(self, app, seed_user):
         """The reset does not touch the rule, and its bound is still there.
 
         The wipe used to SET NULL every rule's ``start_period_id`` -- the FK
@@ -388,7 +385,7 @@ class TestResetHappyPath:
             rule = db.session.get(RecurrenceRule, rule.id)
             assert rule.newest.starts_on == stated_start
 
-    def test_every_n_rule_rephased_onto_new_schedule(self, app, db, seed_user):
+    def test_every_n_rule_rephased_onto_new_schedule(self, app, seed_user):
         """An EVERY_N_PERIODS rule re-phases onto the rebuilt schedule.
 
         The regression the re-point half existed for: a rule phased to an OLD
@@ -433,7 +430,7 @@ class TestResetHappyPath:
             assert counts == {0: 1, 1: 0, 2: 1, 3: 0, 4: 1, 5: 0}
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_multiple_accounts_all_reanchored(self, app, db, seed_user):
+    def test_multiple_accounts_all_reanchored(self, app, seed_user):
         """Every account keeps its own asserted balance through the reset.
 
         It used to prove that the deferred FK let the reset re-point BOTH
@@ -466,7 +463,7 @@ class TestResetHappyPath:
             assert all(r.passed for r in check_balance_anomalies(db.session))
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_not_yet_anchored_user_can_reset(self, app, db, bare_user):
+    def test_not_yet_anchored_user_can_reset(self, app, bare_user):
         """A user with periods but no accounts resets cleanly.
 
         bare_user has a schedule (generated below) but no account, so there
@@ -490,7 +487,7 @@ class TestResetHappyPath:
             assert _all_indices(user_id) == {0, 1, 2}
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_persists_new_cadence(self, app, db, seed_user):
+    def test_persists_new_cadence(self, app, seed_user):
         """Reset stores the new cadence and builds at it."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -511,9 +508,7 @@ class TestResetHappyPath:
 class TestResetRefusals:
     """The bounded reset refuses unsafe states (Discipline 4)."""
 
-    def test_settled_transaction_blocks_and_changes_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_settled_transaction_blocks_and_changes_nothing(self, app, seed_user):
         """ANY settled transaction refuses the reset; the DB is unchanged.
 
         The gate runs before any delete, under the owner's write lock that
@@ -545,7 +540,7 @@ class TestResetRefusals:
             assert db.session.get(Transaction, settled.id) is not None
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_soft_deleted_settled_does_not_block(self, app, db, seed_user):
+    def test_soft_deleted_settled_does_not_block(self, app, seed_user):
         """A soft-deleted settled row does not count -- matches the classifier.
 
         The gate mirrors the lock classifier's notion of "settled"
@@ -581,7 +576,7 @@ class TestResetRefusals:
             assert [derived_span(p).period_index for p in new_periods] == [0, 1, 2]
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_invalid_cadence_rolls_back_partial_wipe(self, app, db, seed_user):
+    def test_invalid_cadence_rolls_back_partial_wipe(self, app, seed_user):
         """An invalid cadence refuses the reset; the schedule is unchanged.
 
         This said the wipe ran before the cadence was validated and that the

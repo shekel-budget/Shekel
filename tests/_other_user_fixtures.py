@@ -14,6 +14,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.models.category import Category
@@ -50,7 +51,7 @@ SEED_SECOND_USER_PASSWORD = "secondpass12"
 
 
 @pytest.fixture()
-def second_user(app, db):
+def second_user(app):
     """Create a second user for IDOR and cross-user isolation testing.
 
     Mirrors the shape of seed_user so the two can be used interchangeably,
@@ -136,7 +137,7 @@ def second_user(app, db):
 
 
 @pytest.fixture()
-def seed_second_user(app, db):
+def seed_second_user(app):
     """Create an independent second user for multi-user isolation testing.
 
     Mirrors seed_user in structure, two-factor included (task#3600), but
@@ -227,7 +228,7 @@ def seed_second_user(app, db):
 
 
 @pytest.fixture()
-def seed_second_periods(app, db, seed_second_user):
+def seed_second_periods(app, seed_second_user):
     """Rebuild the SECOND owner's schedule as 10 pay periods from 2026-01-02.
 
     :func:`seed_periods` for the isolation fixtures' other owner, through the
@@ -243,7 +244,7 @@ def seed_second_periods(app, db, seed_second_user):
 
 
 @pytest.fixture()
-def second_auth_client(app, db, seed_second_user):
+def second_auth_client(app, seed_second_user):
     """Provide an authenticated test client for the second user.
 
     Creates a NEW test client instance to avoid session conflicts
@@ -257,7 +258,7 @@ def second_auth_client(app, db, seed_second_user):
 
 
 @pytest.fixture()
-def seed_companion(app, db, seed_user):
+def seed_companion(app, seed_user):
     """Create a companion user linked to the seed_user owner.
 
     The companion has role_id set to the companion role and
@@ -290,7 +291,7 @@ def seed_companion(app, db, seed_user):
 
 
 @pytest.fixture()
-def companion_client(app, db, seed_companion):
+def companion_client(app, seed_companion):
     """A browser signed in as the companion, on a browser she trusts.
 
     ruling#3434: a companion without two-factor is held at its setup, so

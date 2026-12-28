@@ -13,6 +13,7 @@ from app.services.auth_service import hash_password
 from app.exceptions import NotFoundError, ValidationError
 from app import ref_cache
 from app.enums import RoleEnum
+from app.extensions import db
 from tests._cards import add_card
 from tests._events import event, events_of, paid, purchases_of
 from tests._test_helpers import (
@@ -31,7 +32,7 @@ from tests._test_helpers import (
 class TestCreateEntry:
     """Tests for entry_service.create_entry()."""
 
-    def test_create_entry_basic(self, app, db, seed_user, seed_entry_template):
+    def test_create_entry_basic(self, app, seed_user, seed_entry_template):
         """Create a debit entry with valid inputs. Verifies all fields persisted."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -55,7 +56,7 @@ class TestCreateEntry:
             assert made.description == "Kroger"
             assert made.happened_on == date(2026, 1, 5)
 
-    def test_create_entry_on_the_card(self, app, db, seed_user, seed_entry_template):
+    def test_create_entry_on_the_card(self, app, seed_user, seed_entry_template):
         """A ticked purchase is filed ON the owner's card.
 
         task#2930, ruling#2888: the tick says the money went on
@@ -82,9 +83,7 @@ class TestCreateEntry:
             assert made.side.account_id == card.id
             assert made.amount == Decimal("75.00")
 
-    def test_create_entry_returns_flushed_id(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_create_entry_returns_flushed_id(self, app, seed_user, seed_entry_template):
         """Created entry has a database-assigned id immediately (flushed)."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -100,9 +99,7 @@ class TestCreateEntry:
             assert isinstance(entry.side.id, int)
             assert entry.side.id > 0
 
-    def test_create_entry_rejects_non_tracking_template(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_create_entry_rejects_non_tracking_template(self, app, seed_user, seed_periods):
         """Reject entry on a transaction whose template has track=False."""
         with app.app_context():
             # A definition with tracking disabled, and its row.
@@ -136,9 +133,7 @@ class TestCreateEntry:
     # The envelope guard's refusal of a row that tracks no purchases is the
     # case above's.
 
-    def test_create_entry_rejects_income(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_create_entry_rejects_income(self, app, seed_user, seed_periods):
         """Income is refused as income, never advised to hold purchases.
 
         An income definition set to hold them cannot exist
@@ -164,8 +159,7 @@ class TestCreateEntry:
                 )
 
     def test_create_entry_rejects_other_user(
-        self, app, db, seed_user, seed_second_user,
-        seed_entry_template,
+        self, app, seed_user, seed_second_user, seed_entry_template,
     ):
         """Reject entry when user does not own the transaction (NotFoundError, not 403)."""
         with app.app_context():
@@ -183,9 +177,7 @@ class TestCreateEntry:
                     ),
                 )
 
-    def test_create_entry_rejects_nonexistent_transaction(
-        self, app, db, seed_user,
-    ):
+    def test_create_entry_rejects_nonexistent_transaction(self, app, seed_user):
         """NotFoundError when transaction_id does not exist."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -199,9 +191,7 @@ class TestCreateEntry:
                     ),
                 )
 
-    def test_create_entry_rejects_cancelled_transaction(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_create_entry_rejects_cancelled_transaction(self, app, seed_user, seed_entry_template):
         """Cannot add entries to a cancelled transaction."""
         with app.app_context():
             txn_id = seed_entry_template["transaction"].id
@@ -227,7 +217,7 @@ class TestCreateEntry:
                 )
 
     def test_create_entry_on_done_transaction_is_refused(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """A Paid (DONE) transaction refuses a late-posting purchase.
 
@@ -267,9 +257,7 @@ class TestCreateEntry:
             # No PURCHASE was recorded; the row keeps only the seam's covering movement (X-bi-3a).
             assert not purchases_of(txn)
 
-    def test_create_entry_boundary_minimum_amount(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_create_entry_boundary_minimum_amount(self, app, seed_user, seed_entry_template):
         """Minimum valid amount (Decimal('0.01')) succeeds."""
         with app.app_context():
             entry = entry_service.create_entry(
@@ -283,9 +271,7 @@ class TestCreateEntry:
             )
             assert event(entry.side.id).amount == Decimal("0.01")
 
-    def test_create_entry_boundary_large_amount(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_create_entry_boundary_large_amount(self, app, seed_user, seed_entry_template):
         """Large amount within Numeric(12,2) precision succeeds."""
         with app.app_context():
             entry = entry_service.create_entry(
@@ -299,9 +285,7 @@ class TestCreateEntry:
             )
             assert event(entry.side.id).amount == Decimal("9999999999.99")
 
-    def test_create_entry_description_at_max_length(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_create_entry_description_at_max_length(self, app, seed_user, seed_entry_template):
         """Description at exactly 200 characters succeeds."""
         with app.app_context():
             desc = "A" * 200
@@ -324,7 +308,7 @@ class TestCompanionAccess:
     """Tests for companion user access to entry operations."""
 
     def test_create_entry_as_companion_on_linked_owner(
-        self, app, db, seed_user, seed_entry_template, seed_companion,
+        self, app, seed_user, seed_entry_template, seed_companion,
     ):
         """Companion can create entries on their linked owner's transactions."""
         with app.app_context():
@@ -345,7 +329,7 @@ class TestCompanionAccess:
             assert event(entry.side.id).record.recorded_by_id == companion.id
 
     def test_create_entry_as_companion_on_different_owner(
-        self, app, db, seed_second_user, seed_entry_template, seed_companion,
+        self, app, seed_second_user, seed_entry_template, seed_companion,
     ):
         """Companion cannot create entries on transactions owned by a different user."""
         with app.app_context():
@@ -381,16 +365,14 @@ class TestCompanionAccess:
                     ),
                 )
 
-    def test_resolve_owner_id_for_owner(self, app, db, seed_user):
+    def test_resolve_owner_id_for_owner(self, app, seed_user):
         """Owner user resolves to their own id."""
         with app.app_context():
             owner = seed_user["user"]
             result = entry_service._resolve_owner_id(owner.id)
             assert result == owner.id
 
-    def test_resolve_owner_id_for_companion(
-        self, app, db, seed_user, seed_companion,
-    ):
+    def test_resolve_owner_id_for_companion(self, app, seed_user, seed_companion):
         """Companion user resolves to linked_owner_id."""
         with app.app_context():
             companion = seed_companion["user"]
@@ -398,15 +380,13 @@ class TestCompanionAccess:
             result = entry_service._resolve_owner_id(companion.id)
             assert result == owner.id
 
-    def test_resolve_owner_id_nonexistent_user(self, app, db):
+    def test_resolve_owner_id_nonexistent_user(self, app):
         """NotFoundError for a user_id that does not exist."""
         with app.app_context():
             with pytest.raises(NotFoundError, match="User not found"):
                 entry_service._resolve_owner_id(999999)
 
-    def test_resolve_owner_id_companion_no_linked_owner(
-        self, app, db, seed_user,
-    ):
+    def test_resolve_owner_id_companion_no_linked_owner(self, app, seed_user):
         """ValidationError when companion has linked_owner_id=None.
 
         This is a data integrity issue -- companion accounts must always

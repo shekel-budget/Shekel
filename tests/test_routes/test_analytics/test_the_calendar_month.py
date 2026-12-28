@@ -1,5 +1,6 @@
 """The Calendar tab's month detail view and its flow strip."""
 
+from app.extensions import db
 from tests._test_helpers import one_off_row_of
 
 from ._helpers import _extract_flow_strip_payload
@@ -107,7 +108,9 @@ class TestCalendarMonthView:
             html = resp.data.decode()
             assert "view=year" in html
 
-    def test_calendar_month_summary_strip_displayed(self, app, auth_client, seed_user, seed_periods, db):
+    def test_calendar_month_summary_strip_displayed(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Month view shows the cockpit band per the S5 recomposition (P-AN3).
 
         Redesign pin (analytics_audit.md Gate A locked the summary figures
@@ -264,7 +267,7 @@ class TestCalendarFlowStrip:
             assert len(payload["labels"]) == 31
             assert payload["labels"][0] == "Jan 1"
 
-    def test_flow_strip_low_trough_warning_cells(self, app, auth_client, seed_user, seed_periods, db):
+    def test_flow_strip_low_trough_warning_cells(self, app, auth_client, seed_user, seed_periods):
         """A low-but-positive trough renders the WARNING chip and cells.
 
         Hand-computed: anchor $1,000.00; one $600.00 expense SETTLED on Jan 5
@@ -319,7 +322,9 @@ class TestCalendarFlowStrip:
             # Wholly past month: measured treatment only, no modeled tilde.
             assert "~$" not in html
 
-    def test_flow_strip_negative_trough_danger_cells(self, app, auth_client, seed_user, seed_periods, db):
+    def test_flow_strip_negative_trough_danger_cells(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """A negative trough renders the DANGER chip and cells.
 
         Hand-computed: anchor $1,000.00; one $1,600.00 expense SETTLED on
@@ -398,7 +403,7 @@ class TestCalendarFlowStrip:
             assert "So far" not in html
             assert "Remaining" in html
 
-    def test_day_cell_flow_lines_cap_and_overflow(self, app, auth_client, seed_user, seed_periods, db):
+    def test_day_cell_flow_lines_cap_and_overflow(self, app, auth_client, seed_user, seed_periods):
         """A five-flow day shows three named lines plus the +N more residual.
 
         Hand-computed: on Jan 5, one $3,000.00 income and four expenses

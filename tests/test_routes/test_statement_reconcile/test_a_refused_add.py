@@ -12,6 +12,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from tests._events import all_events
 from tests.test_routes._statement_forms import (
@@ -39,7 +40,7 @@ def _groceries(app, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture(name="line")
-def _line(app, db, seed_user, groceries):  # pylint: disable=unused-argument
+def _line(app, seed_user, groceries):  # pylint: disable=unused-argument
     """A ``$54.12`` Food Lion charge, and an inbox with nothing beside it."""
     line = a_bank_line(
         seed_user, an_import(seed_user), amount="-54.12", merchant=MERCHANT,
@@ -84,7 +85,7 @@ def _box(card, line):
     return ticked
 
 
-def _amounts(db):
+def _amounts():
     """Return every purchase on the books, by amount."""
     db.session.expire_all()
     return sorted(one.amount for one in all_events())
@@ -101,7 +102,7 @@ class TestARowLoggedWhileThePageWasOpen:
     """The page listed nothing; by the press there is `$50.00` it could be."""
 
     @pytest.fixture(name="answered")
-    def _answered(self, auth_client, db, seed_user, groceries, line):
+    def _answered(self, auth_client, seed_user, groceries, line):
         """The first press: refused, and the page that answers it."""
         page = _page(auth_client, seed_user)
         assert f"separate-{line.id}" not in {
@@ -116,11 +117,9 @@ class TestARowLoggedWhileThePageWasOpen:
             _filed_in(page, line, str(groceries.id)), page,
         )
 
-    def test_nothing_is_added_and_the_receipt_says_why(
-        self, db, line, answered,
-    ):
+    def test_nothing_is_added_and_the_receipt_says_why(self, line, answered):
         """The sentence, and the one purchase the owner had made."""
-        assert _amounts(db) == [Decimal("50.00")]
+        assert _amounts() == [Decimal("50.00")]
         said = " ".join(answered.split())
         assert f"Food Lion, $54.12 on {line.posted_on}, was not added" in said
         assert "your records already hold $50.00 leaving" in said
@@ -140,7 +139,7 @@ class TestARowLoggedWhileThePageWasOpen:
         assert "ok" not in dict(fields)
 
     def test_ticking_its_box_and_pressing_again_adds_it_ONCE(
-        self, auth_client, db, seed_user, groceries, line, answered,
+        self, auth_client, seed_user, groceries, line, answered,
     ):
         """From the page that answered, with nothing picked again."""
         card = _card(answered, line.id)
@@ -153,11 +152,11 @@ class TestARowLoggedWhileThePageWasOpen:
             answered,
         )
 
-        assert _amounts(db) == [Decimal("50.00"), Decimal("54.12")]
+        assert _amounts() == [Decimal("50.00"), Decimal("54.12")]
         assert f'id="rec-card-{line.id}"' not in after
 
     def test_pressing_again_WITHOUT_the_box_is_refused_again(
-        self, auth_client, db, seed_user, line, answered,
+        self, auth_client, seed_user, line, answered,
     ):
         """The control: the box is what the second press turned on."""
         _pressed(
@@ -166,15 +165,13 @@ class TestARowLoggedWhileThePageWasOpen:
             answered,
         )
 
-        assert _amounts(db) == [Decimal("50.00")]
+        assert _amounts() == [Decimal("50.00")]
 
 
 class TestWhatElseComesBack:
     """What was typed and ticked, wherever it is still on offer."""
 
-    def test_a_NEW_envelopes_name_and_category(
-        self, auth_client, db, seed_user, groceries, line,
-    ):
+    def test_a_NEW_envelopes_name_and_category(self, auth_client, seed_user, groceries, line):
         """Neither is the page's own default for this line."""
         a_purchase(
             seed_user, groceries, amount="50.00", description=MERCHANT,
@@ -197,7 +194,7 @@ class TestWhatElseComesBack:
         assert db.session.query(Transaction).filter_by(name="Shop").count() == 0
 
     def test_a_box_ticked_over_every_row_still_listed_stays_ticked(
-        self, auth_client, db, seed_user, groceries, line,
+        self, auth_client, seed_user, groceries, line,
     ):
         """Refused for its day alone: the owner's answer about the rows holds."""
         a_purchase(
@@ -218,12 +215,12 @@ class TestWhatElseComesBack:
         )
 
         assert "the bank has restated the day" in answer
-        assert _amounts(db) == [Decimal("50.00")]
+        assert _amounts() == [Decimal("50.00")]
         fields = reconcile_form_fields(_card(answer, line.id))
         assert ticked in fields
         assert (f"line-{line.id}", f"{line.id}:{line.posted_on}") in fields
 
-    def test_a_DEPOSIT_with_its_rows(self, auth_client, db, seed_user):
+    def test_a_DEPOSIT_with_its_rows(self, auth_client, seed_user):
         """`$2,473.38` written down, `$2,400.00` paid in."""
         deposit = a_bank_line(
             seed_user, an_import(seed_user), amount="2400.00",
@@ -266,7 +263,7 @@ class TestAPageDrawnBeforeThis:
     """Its form carries no day at all."""
 
     def test_it_is_refused_and_the_answer_can_be_pressed(
-        self, auth_client, db, seed_user, groceries, line,
+        self, auth_client, seed_user, groceries, line,
     ):
         """One more press, not a dead end."""
         page = _page(auth_client, seed_user)
@@ -278,21 +275,19 @@ class TestAPageDrawnBeforeThis:
         answer = _pressed(auth_client, seed_user, old, page)
 
         assert "did not say which day it showed you" in answer
-        assert _amounts(db) == []
+        assert _amounts() == []
 
         _pressed(
             auth_client, seed_user,
             reconcile_form_fields(answer) + [("ok", str(line.id))], answer,
         )
-        assert _amounts(db) == [Decimal("54.12")]
+        assert _amounts() == [Decimal("54.12")]
 
 
 class TestACardTheLinkHadOpened:
     """``?open=`` draws a card on MATCH; its owner has since pressed ADD."""
 
-    def test_a_refused_ADD_opens_it_on_ADD(
-        self, auth_client, db, seed_user, groceries, line,
-    ):
+    def test_a_refused_ADD_opens_it_on_ADD(self, auth_client, seed_user, groceries, line):
         """Drawn by the link it opens on MATCH, which is the control."""
         page = auth_client.get(
             f"{_url(seed_user['account'].id)}?open={line.id}",
@@ -318,9 +313,7 @@ class TestACardTheLinkHadOpened:
 class TestARulesPickAndTheOwners:
     """One option is selected, and it is the owner's."""
 
-    def test_the_owners_pick_stands_over_the_rules(
-        self, auth_client, db, seed_user, groceries, line,
-    ):
+    def test_the_owners_pick_stands_over_the_rules(self, auth_client, seed_user, groceries, line):
         """The rule names Groceries, and they filed this one under Pets."""
         pets = an_envelope(seed_user, name="Pets")
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)

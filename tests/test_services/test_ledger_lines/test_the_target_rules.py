@@ -120,7 +120,7 @@ class TestTheMovementRuleNamesKeys:
     """``ledger_lines.purchase_target``: a movement's two legs, by key."""
 
     def test_a_paid_expense_books_its_account_against_its_category(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $40.00 Groceries payment: Checking -40.00, Groceries Expense +40.00.
 
@@ -145,9 +145,7 @@ class TestTheMovementRuleNamesKeys:
             }
             _assert_nothing_is_staged()
 
-    def test_each_side_of_a_transfer_books_against_transit(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_each_side_of_a_transfer_books_against_transit(self, app, seed_user, seed_periods):
         """$250.00 Checking -> Savings: each side against Transfers in transit.
 
         From-side ``{Checking -250.00, Transit +250.00}``, to-side
@@ -184,9 +182,7 @@ class TestTheMovementRuleNamesKeys:
 class TestTheAccountCorrectionRuleNamesKeys:
     """The account corrections' lines, by key (``ledger_lines._account_anchors``)."""
 
-    def test_an_opening_and_a_true_up_name_their_two_counters(
-        self, app, db, seed_user,
-    ):
+    def test_an_opening_and_a_true_up_name_their_two_counters(self, app, seed_user):
         """$1,000.00 opened, trued up to $1,150.00: Opening equity, then Interest.
 
         The opening books ``+1,000.00`` on the account (nothing before it) and
@@ -229,9 +225,7 @@ class TestTheLoanRulesNameKeys:
         """Freeze today after every payment period the case settles in."""
         freeze_today(monkeypatch, date(2026, 5, 15))
 
-    def test_a_payment_and_the_anchors_name_the_loans_lines(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_and_the_anchors_name_the_loans_lines(self, app, seed_user, seed_periods):
         """$1,000.00 on a 6% loan trued up to $100,000.00: interest $500.00.
 
         The month's interest is ``100,000.00 x 0.06 / 12 = 500.00``, so the
@@ -390,9 +384,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
         """Freeze today after every payment period the case settles in."""
         freeze_today(monkeypatch, date(2026, 5, 15))
 
-    def test_every_correction_of_every_kind_of_account(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_every_correction_of_every_kind_of_account(self, app, seed_user, seed_periods):
         """A true-up of each projection kind, and a loan's opening, true-up and split.
 
         The census says every correction was booked, so no rule's absence
@@ -453,9 +445,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                 ),
             ]) == _sorted_lines(_booked(worked_out_lines(scenario_pass(_db.session, scenario_id))))
 
-    def test_the_assertion_fires_on_a_leg_on_another_accounts_line(
-        self, app, db, seed_user,
-    ):
+    def test_the_assertion_fires_on_a_leg_on_another_accounts_line(self, app, seed_user):
         """The pin's negative control: a counter leg on another account's line."""
         with app.app_context():
             account = seed_user["account"]

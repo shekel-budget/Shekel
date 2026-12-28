@@ -32,11 +32,8 @@ class EchoUpstream(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def do_GET(self) -> None:  # pylint: disable=invalid-name
+    def do_GET(self) -> None:
         """Answer a GET, nginx's readiness probe and the tests' requests.
-
-        Pylint: ``invalid-name`` -- BaseHTTPRequestHandler dispatches each
-        request to a method named ``do_<METHOD>``.
         """
         self._answer()
 

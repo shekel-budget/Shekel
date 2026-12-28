@@ -79,7 +79,7 @@ class TestTemplateList:
             assert b"New Recurring Transfer" in response.data
 
     def test_the_create_form_names_the_destinations_that_derive_the_bounds(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The CREATE form carries which destinations lock both bound rows.
 
@@ -126,7 +126,7 @@ class TestTemplateList:
             )
 
     def test_an_edit_form_names_the_destinations_computed_for_this_edit(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """An EDIT form ships the sets too, computed for ITS definition.
 

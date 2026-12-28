@@ -6,6 +6,7 @@ refuses.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.utils.dates import display_today
@@ -30,9 +31,7 @@ class TestContributionPrompt:
     and the create_contribution_transfer route.
     """
 
-    def test_prompt_shown_ira_no_contribution(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_prompt_shown_ira_no_contribution(self, auth_client, seed_user, seed_periods_today):
         """IRA with params, no transfer or deduction: transfer prompt visible."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="Roth IRA",
@@ -51,9 +50,7 @@ class TestContributionPrompt:
         assert "Set up a recurring transfer" in html
         assert "Create recurring transfer" in html
 
-    def test_prompt_shown_401k_no_deduction(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_prompt_shown_401k_no_deduction(self, auth_client, seed_user, seed_periods_today):
         """401(k) with params, no deduction: deduction linkage prompt visible."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="401(k)",
@@ -74,9 +71,7 @@ class TestContributionPrompt:
         assert "Link a paycheck deduction" in html
         assert 'href="/salary"' in html
 
-    def test_prompt_hidden_transfer_exists(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_prompt_hidden_transfer_exists(self, auth_client, seed_user, seed_periods_today):
         """IRA with active recurring transfer: prompt hidden."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="Roth IRA",
@@ -99,9 +94,7 @@ class TestContributionPrompt:
         # absence pins the hidden state.
         assert "No funding linked to this account" not in html
 
-    def test_prompt_hidden_deduction_linked(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_prompt_hidden_deduction_linked(self, auth_client, seed_user, seed_periods_today):
         """401(k) with linked deduction: prompt hidden."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="401(k)",
@@ -121,9 +114,7 @@ class TestContributionPrompt:
         # P2 rebuild: hint copy replaces the deduction alert.
         assert "No funding linked to this account" not in html
 
-    def test_prompt_hidden_no_params(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_prompt_hidden_no_params(self, auth_client, seed_user, seed_periods_today):
         """Account without InvestmentParams: no prompt shown."""
         acct = _create_investment_account(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/investment")
@@ -132,9 +123,7 @@ class TestContributionPrompt:
         # P2 rebuild: hint copy replaces both alert variants.
         assert "No funding linked to this account" not in html
 
-    def test_prompt_shown_archived_transfer(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_prompt_shown_archived_transfer(self, auth_client, seed_user, seed_periods_today):
         """Archived transfer template: prompt still shown."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="Roth IRA",
@@ -157,9 +146,7 @@ class TestContributionPrompt:
         # P2 rebuild: alert copy -> band-foot funding hint.
         assert "No funding linked to this account" in html
 
-    def test_create_transfer_success(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_create_transfer_success(self, auth_client, seed_user, seed_periods_today):
         """POST with valid source creates RecurrenceRule + TransferTemplate."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="Roth IRA",
@@ -199,7 +186,7 @@ class TestContributionPrompt:
         assert tpl.recurrence_rule.transfer_template_id == tpl.id
 
     def test_create_transfer_generates_a_transfer_from_todays_paycheck_on(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """After creation: a transfer INTO the account in today's paycheck and each later one.
 
@@ -300,7 +287,7 @@ class TestContributionPrompt:
         } == {(savings.id, acct.id, Decimal("269.23"), False)}
 
     def test_create_transfer_redirect_hides_prompt(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """After creation, GET dashboard: prompt no longer visible."""
         acct = _create_investment_account(
@@ -328,7 +315,7 @@ class TestContributionPrompt:
         assert "No funding linked to this account" not in html
 
     def test_create_transfer_validates_source_not_self(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """POST with investment account as source: validation error."""
         acct = _create_investment_account(
@@ -347,7 +334,7 @@ class TestContributionPrompt:
         )
 
     def test_create_transfer_rejects_inactive_source(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Inactive source account -> rejected, no transfer wired (B7).
 
@@ -401,7 +388,7 @@ class TestContributionPrompt:
             "inactive" in message.lower() for _category, message in flashes
         )
 
-    def _post_contribution_from(self, auth_client, seed_user, db, source):
+    def _post_contribution_from(self, auth_client, seed_user, source):
         """POST a contribution transfer funded from *source*; return the response.
 
         Shared by the two source-kind refusal tests below so the request is
@@ -425,9 +412,7 @@ class TestContributionPrompt:
         )
         return acct, resp
 
-    def _assert_refused_with_flash(
-        self, auth_client, seed_user, db, acct, resp, phrase,
-    ):
+    def _assert_refused_with_flash(self, auth_client, seed_user, acct, resp, phrase):
         """The door rolled back, flashed *phrase*, and persisted no template."""
         assert resp.status_code == 302, resp.status_code
         assert f"/accounts/{acct.id}/investment" in resp.headers.get(
@@ -445,7 +430,7 @@ class TestContributionPrompt:
         ), flashes
 
     def test_create_transfer_from_a_credit_card_flashes_not_500(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A CARD as the funding source is refused with a flash, not a 500.
 
@@ -462,14 +447,14 @@ class TestContributionPrompt:
             anchor_balance=Decimal("-500.00"),
         )
         acct, resp = self._post_contribution_from(
-            auth_client, seed_user, db, card,
+            auth_client, seed_user, card,
         )
         self._assert_refused_with_flash(
-            auth_client, seed_user, db, acct, resp, "out of a credit card",
+            auth_client, seed_user, acct, resp, "out of a credit card",
         )
 
     def test_create_transfer_from_a_loan_flashes_not_500(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A LOAN as the funding source is refused with a flash, not a 500.
 
@@ -485,15 +470,13 @@ class TestContributionPrompt:
             ),
         )
         acct, resp = self._post_contribution_from(
-            auth_client, seed_user, db, loan,
+            auth_client, seed_user, loan,
         )
         self._assert_refused_with_flash(
-            auth_client, seed_user, db, acct, resp, "out of a loan",
+            auth_client, seed_user, acct, resp, "out of a loan",
         )
 
-    def test_create_transfer_idor(
-        self, auth_client, seed_user, second_user, db, seed_periods_today,
-    ):
+    def test_create_transfer_idor(self, auth_client, seed_user, second_user, seed_periods_today):
         """POST to other user's investment account returns 404 (security).
 
         The source posted is the owner's own checking, which this door
@@ -515,9 +498,7 @@ class TestContributionPrompt:
         )
         assert resp.status_code == 404
 
-    def test_create_transfer_amount_override(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_create_transfer_amount_override(self, auth_client, seed_user, seed_periods_today):
         """POST with custom amount: template uses the override amount."""
         acct = _create_investment_account(
             seed_user, db.session, type_name="Roth IRA",

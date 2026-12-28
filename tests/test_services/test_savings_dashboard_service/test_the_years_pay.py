@@ -13,6 +13,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum, PaycheckLineKindEnum
+from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
@@ -39,7 +40,7 @@ def _no_tax(tax_law):
     tax_law(NO_TAX_LAW)
 
 
-def _job(db, seed_user, *, pay="2000.00", line=None, name="Main Job"):
+def _job(seed_user, *, pay="2000.00", line=None, name="Main Job"):
     """A job paying *pay* a paycheck, with a $120.00 line of kind *line* taken twice a month."""
     profile = make_salary_profile(seed_user, db.session, name=name, pay=Decimal(pay))
     if line is not None:
@@ -49,7 +50,7 @@ def _job(db, seed_user, *, pay="2000.00", line=None, name="Main Job"):
     db.session.commit()
 
 
-def _goal(db, seed_user, unit, multiplier="3.00"):
+def _goal(seed_user, unit, multiplier="3.00"):
     """A goal of *multiplier* of *unit* of salary, on the seed owner's checking account."""
     db.session.add(SavingsGoal(
         user_id=seed_user["user"].id,
@@ -90,35 +91,35 @@ class TestAGoalHoldsAcrossAThirdPaycheck:
     """
 
     @pytest.mark.parametrize("day", _AROUND_A_THIRD_PAYCHECK)
-    def test_three_months_and_three_paychecks(self, db, seed_user, day):
+    def test_three_months_and_three_paychecks(self, seed_user, day):
         """49,120.00 / 4 = $12,280.00, and 3 x 49,120.00 / 26 = $5,667.69, on every day.
 
         Read from the current paycheck, three months were 3 x 1,880.00 x 26 /
         12 = $12,220.00 and, on the third paycheck, $13,000.00; three
         paychecks $5,640.00 and $6,000.00.
         """
-        _job(db, seed_user, line=PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
-        _goal(db, seed_user, IncomeUnitEnum.MONTHS)
-        _goal(db, seed_user, IncomeUnitEnum.PAYCHECKS)
+        _job(seed_user, line=PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
+        _goal(seed_user, IncomeUnitEnum.MONTHS)
+        _goal(seed_user, IncomeUnitEnum.PAYCHECKS)
 
         assert sorted(_targets(seed_user, day)) == [Decimal("5667.69"), Decimal("12280.00")]
 
-    def test_two_jobs_are_added_up(self, db, seed_user):
+    def test_two_jobs_are_added_up(self, seed_user):
         """A second job of $1,000.00 with no lines: (49,120.00 + 26,000.00) / 4 = $18,780.00."""
-        _job(db, seed_user, line=PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
-        _job(db, seed_user, pay="1000.00", name="Second Job")
-        _goal(db, seed_user, IncomeUnitEnum.MONTHS)
+        _job(seed_user, line=PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
+        _job(seed_user, pay="1000.00", name="Second Job")
+        _goal(seed_user, IncomeUnitEnum.MONTHS)
 
         assert _targets(seed_user, date(2026, 1, 30)) == [Decimal("18780.00")]
 
-    def test_before_the_first_payday_it_is_the_first_paychecks_year(self, db, seed_user):
+    def test_before_the_first_payday_it_is_the_first_paychecks_year(self, seed_user):
         """On 2025-12-20, thirteen days before the first payday: $12,280.00.
 
         The page read no salary there, and a $0.00 target, where the
         Recurring page already read the first paycheck (ruling R-SAL79).
         """
-        _job(db, seed_user, line=PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
-        _goal(db, seed_user, IncomeUnitEnum.MONTHS)
+        _job(seed_user, line=PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
+        _goal(seed_user, IncomeUnitEnum.MONTHS)
 
         assert _targets(seed_user, date(2025, 12, 20)) == [Decimal("12280.00")]
 
@@ -131,7 +132,7 @@ class TestDebtToIncomeHoldsAcrossAThirdPaycheck:
     """
 
     @pytest.mark.parametrize("day", _AROUND_A_THIRD_PAYCHECK)
-    def test_the_denominator(self, db, seed_user, day):
+    def test_the_denominator(self, seed_user, day):
         """The debt payments over $4,573.33 on every day.
 
         Read from the current paycheck it was 2,120.00 x 26 / 12 = $4,593.33,
@@ -139,7 +140,7 @@ class TestDebtToIncomeHoldsAcrossAThirdPaycheck:
         two years, so the ratio is several hundred percent and its one decimal
         tells the three apart.
         """
-        _job(db, seed_user, line=PaycheckLineKindEnum.TAXABLE_EARNING)
+        _job(seed_user, line=PaycheckLineKindEnum.TAXABLE_EARNING)
         _create_small_loan(seed_user, db.session, principal=Decimal("500000.00"))
         db.session.commit()
 

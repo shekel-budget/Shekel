@@ -127,7 +127,7 @@ def _stamp_kind(user_id, kind):
 class TestTheColumns:
     """Eight columns; nothing derivable stored."""
 
-    def test_it_carries_exactly_the_eight_columns(self, app, db):
+    def test_it_carries_exactly_the_eight_columns(self, app):
         """Named rather than counted, so a rename is as visible as an add.
 
         No ``aaguid`` and no ``transports``: no reader needs either.  No
@@ -139,7 +139,7 @@ class TestTheColumns:
             "name", "created_at", "last_used_at",
         }
 
-    def test_no_column_is_nullable_in_the_database(self, app, db):
+    def test_no_column_is_nullable_in_the_database(self, app):
         """Asked of ``information_schema``, not the model.
 
         Not even the last use: a passkey is kept only once it has signed in
@@ -153,7 +153,7 @@ class TestTheColumns:
 
         assert nullable == []
 
-    def test_the_user_id_is_indexed(self, app, db):
+    def test_the_user_id_is_indexed(self, app):
         """The Security page, the closed-road question and re-confirm ask by user."""
         definition = db.session.execute(sqlalchemy.text(
             "SELECT indexdef FROM pg_indexes "
@@ -165,7 +165,7 @@ class TestTheColumns:
             "ON auth.passkeys USING btree (user_id)"
         )
 
-    def test_a_new_passkey_counts_from_zero(self, app, db, seed_user):
+    def test_a_new_passkey_counts_from_zero(self, app, seed_user):
         """The database's default counter is 0, the count a new key reports."""
         passkey = _a_passkey(seed_user["user"].id)
         db.session.add(passkey)
@@ -178,7 +178,7 @@ class TestTheColumns:
 class TestTheKeys:
     """Each refusal, fired and named, beside the edge it admits."""
 
-    def test_a_passkey_that_never_signed_in_is_refused(self, app, db, seed_user):
+    def test_a_passkey_that_never_signed_in_is_refused(self, app, seed_user):
         """No last use: the row a passkey kept before its sign-in would be (ruling#3525).
 
         A NOT NULL refusal names its column rather than a constraint, so it is
@@ -192,15 +192,13 @@ class TestTheKeys:
         assert excinfo.value.orig.sqlstate == "23502"
         assert excinfo.value.orig.diag.column_name == "last_used_at"
 
-    def test_an_empty_credential_id_is_refused(self, app, db, seed_user):
+    def test_an_empty_credential_id_is_refused(self, app, seed_user):
         """A key the browser cannot name could never be found."""
         passkey = _a_passkey(seed_user["user"].id, credential_id=b"")
 
         assert _refusal_of(passkey) == "ck_passkeys_credential_id_length"
 
-    def test_a_credential_id_past_webauthns_bound_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_credential_id_past_webauthns_bound_is_refused(self, app, seed_user):
         """1024 bytes is one past the 1023 WebAuthn allows."""
         passkey = _a_passkey(
             seed_user["user"].id,
@@ -209,46 +207,44 @@ class TestTheKeys:
 
         assert _refusal_of(passkey) == "ck_passkeys_credential_id_length"
 
-    def test_a_credential_id_at_webauthns_bound_is_admitted(
-        self, app, db, seed_user,
-    ):
+    def test_a_credential_id_at_webauthns_bound_is_admitted(self, app, seed_user):
         """The control: 1023 bytes flushes."""
         assert _admitted(_a_passkey(
             seed_user["user"].id,
             credential_id=b"\x03" * CREDENTIAL_ID_MAX_BYTES,
         ))
 
-    def test_an_empty_public_key_is_refused(self, app, db, seed_user):
+    def test_an_empty_public_key_is_refused(self, app, seed_user):
         """No signature can be checked against nothing."""
         passkey = _a_passkey(seed_user["user"].id, public_key=b"")
 
         assert _refusal_of(passkey) == "ck_passkeys_public_key_not_empty"
 
-    def test_a_negative_count_is_refused(self, app, db, seed_user):
+    def test_a_negative_count_is_refused(self, app, seed_user):
         """The counter is unsigned."""
         passkey = _a_passkey(seed_user["user"].id, sign_count=-1)
 
         assert _refusal_of(passkey) == "ck_passkeys_sign_count_range"
 
-    def test_a_count_past_32_bits_is_refused(self, app, db, seed_user):
+    def test_a_count_past_32_bits_is_refused(self, app, seed_user):
         """The authenticator's field is 32 bits, so 2**32 cannot be read from one."""
         passkey = _a_passkey(seed_user["user"].id, sign_count=SIGN_COUNT_MAX + 1)
 
         assert _refusal_of(passkey) == "ck_passkeys_sign_count_range"
 
-    def test_the_largest_32_bit_count_is_admitted(self, app, db, seed_user):
+    def test_the_largest_32_bit_count_is_admitted(self, app, seed_user):
         """The control: 2**32 - 1 flushes."""
         assert _admitted(_a_passkey(
             seed_user["user"].id, sign_count=SIGN_COUNT_MAX,
         ))
 
-    def test_a_blank_name_is_refused(self, app, db, seed_user):
+    def test_a_blank_name_is_refused(self, app, seed_user):
         """Spaces alone label nothing on the Security page."""
         passkey = _a_passkey(seed_user["user"].id, name="   ")
 
         assert _refusal_of(passkey) == "ck_passkeys_name_not_blank"
 
-    def test_a_name_past_its_length_is_refused(self, app, db, seed_user):
+    def test_a_name_past_its_length_is_refused(self, app, seed_user):
         """The column holds :data:`NAME_MAX_LENGTH` characters and no more."""
         db.session.add(_a_passkey(
             seed_user["user"].id, name="x" * (NAME_MAX_LENGTH + 1),
@@ -257,7 +253,7 @@ class TestTheKeys:
             db.session.flush()
         db.session.rollback()
 
-    def test_one_credential_id_names_one_passkey(self, app, db, seed_user):
+    def test_one_credential_id_names_one_passkey(self, app, seed_user):
         """A second row with the same id is refused, whoever's it would be."""
         db.session.add(_a_passkey(seed_user["user"].id))
         db.session.flush()
@@ -266,11 +262,11 @@ class TestTheKeys:
             "uq_passkeys_credential_id"
         )
 
-    def test_a_passkey_of_no_user_is_refused(self, app, db):
+    def test_a_passkey_of_no_user_is_refused(self, app):
         """``user_id`` names a user that exists."""
         assert _refusal_of(_a_passkey(987654321)) == "fk_passkeys_user_id"
 
-    def test_a_deleted_users_passkeys_go_with_them(self, app, db, bare_user):
+    def test_a_deleted_users_passkeys_go_with_them(self, app, bare_user):
         """``ON DELETE CASCADE``: no passkey outlives its user."""
         user_id = bare_user["user"].id
         db.session.add(_a_passkey(user_id))
@@ -289,23 +285,21 @@ class TestTheKeys:
 class TestPasskeysAreAudited:
     """Adding a passkey adds a way in, so the trail records it."""
 
-    def test_the_table_is_in_the_audited_list(self, app, db):
+    def test_the_table_is_in_the_audited_list(self, app):
         """``app.audit_infrastructure.AUDITED_TABLES`` names it."""
         assert ("auth", "passkeys") in AUDITED_TABLES
 
-    def test_the_migration_and_the_audit_list_agree(self, app, db):
+    def test_the_migration_and_the_audit_list_agree(self, app):
         """Two lists that must agree are two lists that can drift."""
         audited = {name for schema, name in AUDITED_TABLES if schema == "auth"}
 
         assert _MIGRATION._NEW_TABLE in audited
 
-    def test_the_table_carries_its_trigger(self, app, db):
+    def test_the_table_carries_its_trigger(self, app):
         """Under the name the deploy's trigger census counts by."""
         assert _trigger_count() == 1
 
-    def test_adding_a_passkey_writes_its_row_to_the_audit_log(
-        self, app, db, seed_user,
-    ):
+    def test_adding_a_passkey_writes_its_row_to_the_audit_log(self, app, seed_user):
         """The INSERT row carries the passkey's user and name."""
         passkey = _a_passkey(seed_user["user"].id)
         db.session.add(passkey)
@@ -324,9 +318,7 @@ class TestTheBannerKinds:
     """The enum's every kind is one the database admits."""
 
     @pytest.mark.parametrize("kind", list(SecurityEventKind))
-    def test_every_kind_the_code_raises_is_admitted(
-        self, app, db, seed_user, kind,
-    ):
+    def test_every_kind_the_code_raises_is_admitted(self, app, seed_user, kind):
         """A kind the CHECK refused would turn a banner into a 500 at commit."""
         _stamp_kind(seed_user["user"].id, kind.value)
 
@@ -334,9 +326,7 @@ class TestTheBannerKinds:
             "SELECT last_security_event_kind FROM auth.users WHERE id = :id"
         ), {"id": seed_user["user"].id}).scalar() == kind.value
 
-    def test_a_kind_the_enum_does_not_name_is_still_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_kind_the_enum_does_not_name_is_still_refused(self, app, seed_user):
         """The widened CHECK is still a whitelist."""
         with pytest.raises(sqlalchemy.exc.IntegrityError) as excinfo:
             _stamp_kind(seed_user["user"].id, "passkey_renamed")
@@ -347,9 +337,8 @@ class TestTheBannerKinds:
         )
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_the_downgrade_drops_the_table_and_its_trigger(self, app):
         """Down: no passkey table, no trigger left behind."""

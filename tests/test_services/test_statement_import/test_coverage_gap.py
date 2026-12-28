@@ -160,15 +160,11 @@ class TestTheArmIsPure:
 class TestTheOpeningReadTellsTheThreeStatesApart:
     """:func:`window_opening`: priced, a gap, or nothing priced -- one fold."""
 
-    def test_an_account_with_no_import_is_priced_nowhere(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_with_no_import_is_priced_nowhere(self, app, seed_user):
         """Nothing recorded: ``None``, the first-import state."""
         assert opening_of_a_file_on(seed_user["account"].id, date(2026, 3, 2)) is None
 
-    def test_a_day_the_run_reaches_is_priced_and_a_day_past_a_gap_is_a_gap(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_the_run_reaches_is_priced_and_a_day_past_a_gap_is_a_gap(self, app, seed_user):
         """The first file's level is 1,575.00 at 03-03.  Before 03-04 the
         crossing is empty, so the opening is the level itself; before 03-10,
         03-04..03-09 were imported by nobody, so the record that prices
@@ -206,9 +202,7 @@ class TestTheOpeningReadTellsTheThreeStatesApart:
 class TestThroughTheUploadDoor:
     """The arm end to end: what is recorded, and what level stands after."""
 
-    def test_a_file_after_a_GAP_records_its_claim_and_places_no_level(
-        self, app, db, seed_user,
-    ):
+    def test_a_file_after_a_GAP_records_its_claim_and_places_no_level(self, app, seed_user):
         """The first file places 1,575.00 at 03-03 (assumed: a first
         import).  The second opens on 03-10 with 03-04..03-09 imported by
         nobody and states 1,571.00 as of 03-10.  Before the ruling it was
@@ -231,9 +225,7 @@ class TestThroughTheUploadDoor:
         assert level.statement_import_id == first.import_id
         assert release is None
 
-    def test_a_file_CONTIGUOUS_with_the_record_solves_against_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_file_CONTIGUOUS_with_the_record_solves_against_it(self, app, seed_user):
         """The control: the second file opens on 03-04, the day after the
         first's level.  1,571.00 - (-4.00) = 1,575.00 is the opening, so the
         day solves on 03-04, two levels stand, and the 4.00 between them is
@@ -250,9 +242,7 @@ class TestThroughTheUploadDoor:
         assert next_day.balance.evidence is _CORROBORATED
         assert len(bank_levels(seed_user["account"].id)) == 2
 
-    def test_once_every_level_is_released_the_next_import_re_establishes_one(
-        self, app, db, seed_user,
-    ):
+    def test_once_every_level_is_released_the_next_import_re_establishes_one(self, app, seed_user):
         """A released level prices nothing, so it must not keep the account
         out of the first-import arm, or no statement could place a level
         again.  The first file's level (03-03) is released by a second file

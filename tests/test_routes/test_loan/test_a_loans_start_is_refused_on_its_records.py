@@ -26,6 +26,7 @@ import pytest
 from markupsafe import escape
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_features import RateHistory
 from app.models.loan_params import LoanParams
@@ -75,7 +76,7 @@ def _setup_form(
     }
 
 
-def _unconfigured_loan(seed_user, db, name):
+def _unconfigured_loan(seed_user, name):
     """Return a committed Auto Loan account, not yet set up, whose record opens Jan 2.
 
     Through the factory alone (``create_account_via_service``): its one
@@ -90,13 +91,13 @@ def _unconfigured_loan(seed_user, db, name):
     return account
 
 
-def _paid_before_setup(seed_user, db, period, paid_on, name):
+def _paid_before_setup(seed_user, period, paid_on, name):
     """Return an unset-up loan account $500 was paid into on *paid_on*, settled and committed.
 
     The payment is a transfer from the owner's checking account, the shape
     a loan payment recorded before the loan's terms has.
     """
-    account = _unconfigured_loan(seed_user, db, name)
+    account = _unconfigured_loan(seed_user, name)
     create_settled_transfer(
         seed_user, db.session, seed_user["account"], account, period,
         amount=Decimal("500.00"), settled_on=paid_on,
@@ -105,7 +106,7 @@ def _paid_before_setup(seed_user, db, period, paid_on, name):
     return account
 
 
-def _assert_nothing_written(db, account):
+def _assert_nothing_written(account):
     """Assert the refused setup left no params, origination rate or stated balance."""
     assert db.session.query(LoanParams).filter_by(
         account_id=account.id,
@@ -118,7 +119,7 @@ def _assert_nothing_written(db, account):
     ).count() == 0, "a refused setup left the stated balance behind"
 
 
-def _paying_every_paycheck(seed_user, db, seed_periods, account, starts_on):
+def _paying_every_paycheck(seed_user, seed_periods, account, starts_on):
     """Return the Projected rows a $500 every-paycheck transfer into *account* generated.
 
     From the owner's checking account, from *starts_on*, over the ten seeded
@@ -153,7 +154,7 @@ def _paying_every_paycheck(seed_user, db, seed_periods, account, starts_on):
     return rows
 
 
-def _rows_into(db, account):
+def _rows_into(account):
     """Return every transfer into *account* as the database holds it: id, day, status, deletion."""
     db.session.expire_all()
     return db.session.query(
@@ -185,8 +186,8 @@ class TestALoansStartIsRefusedOnItsRecords:
         (date(2026, 2, 19), 3),  # before the origination
         (date(2026, 2, 27), 4),  # ON the origination day (ruling#4040)
     ])
-    def test_a_start_on_or_after_a_payment_is_refused_whole(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, auth_client, seed_user, db, seed_periods, paid_on, period_index,
+    def test_a_start_on_or_after_a_payment_is_refused_whole(
+        self, auth_client, seed_user, seed_periods, paid_on, period_index,
     ):
         """$500 moved into the account on or before Feb 27, so a loan starting Feb 27 is refused.
 
@@ -198,14 +199,9 @@ class TestALoansStartIsRefusedOnItsRecords:
         start's sentence is the one the owner reads, and the tracking start's
         is not.  Nothing is written: the refusal is asked before the params
         are added.
-
-        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments``
-        (6/5) -- four fixtures, each read (the signed-in client, the owner
-        and their checking account, the session, the seeded paychecks the
-        payment lands in), and the two parameters of the case.
         """
         account = _paid_before_setup(
-            seed_user, db, seed_periods[period_index], paid_on,
+            seed_user, seed_periods[period_index], paid_on,
             "Paid Before It Started",
         )
         refusal = escape(
@@ -224,10 +220,10 @@ class TestALoansStartIsRefusedOnItsRecords:
             assert resp.status_code == 200, stated_on
             assert refusal in resp.data, stated_on
             assert b"A payment into this loan already moved money" not in resp.data
-            _assert_nothing_written(db, account)
+            _assert_nothing_written(account)
 
     def test_a_start_the_day_before_a_payment_is_accepted(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """$500 moved Feb 28, the day after the origination: the loan sets up and starts Feb 27.
 
@@ -240,7 +236,7 @@ class TestALoansStartIsRefusedOnItsRecords:
         """
         paid_on = date(2026, 2, 28)
         account = _paid_before_setup(
-            seed_user, db, seed_periods[4], paid_on, "Paid After It Started",
+            seed_user, seed_periods[4], paid_on, "Paid After It Started",
         )
 
         resp = auth_client.post(
@@ -259,9 +255,7 @@ class TestALoansStartIsRefusedOnItsRecords:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_start_on_or_after_a_matched_line_is_refused_whole(
-        self, auth_client, seed_user, db,
-    ):
+    def test_a_start_on_or_after_a_matched_line_is_refused_whole(self, auth_client, seed_user):
         """A bank line matched on Feb 19 bounds the start as a payment would.
 
         FIRING CONTROL for the second bound: the account records no settled
@@ -276,7 +270,7 @@ class TestALoansStartIsRefusedOnItsRecords:
         (measured), not some earlier error.
         """
         early = date(2026, 2, 19)
-        account = _unconfigured_loan(seed_user, db, "Matched Before It Started")
+        account = _unconfigured_loan(seed_user, "Matched Before It Started")
         match_two_lines(
             seed_user, account,
             early, early + timedelta(days=12),
@@ -299,7 +293,7 @@ class TestALoansStartIsRefusedOnItsRecords:
             "amount and once in the row that explains the line.  Enter an "
             "origination date before 2026-02-19, or undo that match first."
         ).encode() in resp.data
-        _assert_nothing_written(db, account)
+        _assert_nothing_written(account)
 
 
 class TestALoansStartIsRefusedOverItsProjectedRows:
@@ -311,7 +305,7 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
     """
 
     def test_a_start_past_projected_rows_is_refused_whole(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Four $500 rows stand on Jan 16 to Feb 27, so a loan starting Feb 27 is refused.
 
@@ -323,9 +317,9 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         hold every one.  Nothing is written, the books start where the record
         says, and every row stands as it was.
         """
-        account = _unconfigured_loan(seed_user, db, "Planned Before It Started")
+        account = _unconfigured_loan(seed_user, "Planned Before It Started")
         rows = _paying_every_paycheck(
-            seed_user, db, seed_periods, account, seed_periods[0].start_date,
+            seed_user, seed_periods, account, seed_periods[0].start_date,
         )
         first_due = min(row.due_date for row in rows)
         assert first_due == date(2026, 1, 16), (
@@ -334,7 +328,7 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         assert earliest_recorded_movement_day(account.id) is None, (
             "this case isolates the PLANNED-ROW bound"
         )
-        before = _rows_into(db, account)
+        before = _rows_into(account)
 
         resp = auth_client.post(
             f"/accounts/{account.id}/loan/setup",
@@ -343,15 +337,15 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
 
         assert resp.status_code == 200
         assert _planned_row_refusal(_ORIGINATION, first_due) in resp.data
-        _assert_nothing_written(db, account)
+        _assert_nothing_written(account)
         assert books_start(account.id) == BooksStart(
             opened_on=_RECORD_OPENS, figure=Decimal("0.00"),
             kind=BooksStartKind.LOAN_NOT_SET_UP,
         )
-        assert _rows_into(db, account) == before
+        assert _rows_into(account) == before
 
     def test_a_start_on_a_projected_rows_day_is_refused(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A rule starting Feb 27 puts its first row on Feb 27, the day the loan would start.
 
@@ -360,9 +354,9 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         the strict comparison every books bound shares
         (``books_boundary.books_hold``).
         """
-        account = _unconfigured_loan(seed_user, db, "Planned On Its Start")
+        account = _unconfigured_loan(seed_user, "Planned On Its Start")
         rows = _paying_every_paycheck(
-            seed_user, db, seed_periods, account, seed_periods[4].start_date,
+            seed_user, seed_periods, account, seed_periods[4].start_date,
         )
         assert min(row.due_date for row in rows) == _ORIGINATION
 
@@ -373,10 +367,10 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
 
         assert resp.status_code == 200
         assert _planned_row_refusal(_ORIGINATION, _ORIGINATION) in resp.data
-        _assert_nothing_written(db, account)
+        _assert_nothing_written(account)
 
     def test_a_start_the_day_before_its_first_projected_row_is_accepted(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The same rule, the loan starting Feb 26: every row is after the start, so it sets up.
 
@@ -385,9 +379,9 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         inside them.
         """
         day_before = _ORIGINATION - timedelta(days=1)
-        account = _unconfigured_loan(seed_user, db, "Planned After Its Start")
+        account = _unconfigured_loan(seed_user, "Planned After Its Start")
         _paying_every_paycheck(
-            seed_user, db, seed_periods, account, seed_periods[4].start_date,
+            seed_user, seed_periods, account, seed_periods[4].start_date,
         )
 
         resp = auth_client.post(
@@ -404,8 +398,8 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
             kind=BooksStartKind.LOAN_TERMS,
         )
 
-    def test_a_schedule_no_walk_can_read_refuses_the_setup(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, auth_client, seed_user, db, seed_periods, monkeypatch, caplog,
+    def test_a_schedule_no_walk_can_read_refuses_the_setup(
+        self, auth_client, seed_user, seed_periods, monkeypatch, caplog,
     ):
         """Fail closed: with no walk there is no telling whether the start strands a row.
 
@@ -413,16 +407,11 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
         (``test_opening_restatement_planned_rows``), in the loan's words.  The
         start is Feb 26, which the readable schedule ACCEPTS (the case above),
         so the refusal is the unread schedule's and nothing else's.
-
-        Pylint: ``too-many-arguments`` / ``too-many-positional-arguments``
-        (7/5) -- six fixtures, each read (the signed-in client, the owner, the
-        session, the seeded paychecks the rule walks, the patch that breaks
-        the walk, the log the refusal writes).
         """
         day_before = _ORIGINATION - timedelta(days=1)
-        account = _unconfigured_loan(seed_user, db, "Unreadable Before It Started")
+        account = _unconfigured_loan(seed_user, "Unreadable Before It Started")
         _paying_every_paycheck(
-            seed_user, db, seed_periods, account, seed_periods[4].start_date,
+            seed_user, seed_periods, account, seed_periods[4].start_date,
         )
 
         def refusing(*_args, **_kwargs):
@@ -441,7 +430,7 @@ class TestALoansStartIsRefusedOverItsProjectedRows:
             "recurring item moving money in this account has a schedule that "
             "cannot be read: repair its schedule first."
         ).encode() in resp.data
-        _assert_nothing_written(db, account)
+        _assert_nothing_written(account)
         assert f"Refusing to set up account {account.id}'s loan" in caplog.text
 
 
@@ -453,7 +442,7 @@ class TestTheSetupIsTheRemedyAMovementRefusalNames:
     """
 
     def test_a_payment_refused_before_setup_lands_once_the_loan_starts_before_it(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """$500 paid Jan 2, the record's own day, is refused; set up as starting Dec 31, it lands.
 
@@ -463,7 +452,7 @@ class TestTheSetupIsTheRemedyAMovementRefusalNames:
         account that records nothing; the same settle then commits, and the
         books start on the loan's origination owing its original amount.
         """
-        account = _unconfigured_loan(seed_user, db, "Paid On Its Record")
+        account = _unconfigured_loan(seed_user, "Paid On Its Record")
         with pytest.raises(ValidationError, match=r"Paid On Its Record is not set up yet"):
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], account,

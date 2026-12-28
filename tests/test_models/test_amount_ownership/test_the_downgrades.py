@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import AmountSourceEnum
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import (
     load_migration_module,
@@ -54,9 +55,7 @@ class TestTheDowngradeRefusesToInventAFigure:
     the first in the chain ``c9a4e7b21d58``) come after this revision in it.
     """
 
-    def test_it_passes_when_every_row_owns_its_figure(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_it_passes_when_every_row_owns_its_figure(self, app, seed_user, seed_periods):
         """The state the chain leaves: no row is derived, so a downgrade is safe."""
         with app.app_context():
             db.session.add(_make_transaction(seed_user, seed_periods))
@@ -68,9 +67,7 @@ class TestTheDowngradeRefusesToInventAFigure:
                 db.session.connection()
             ) is None
 
-    def test_it_refuses_and_names_a_derived_transaction(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_it_refuses_and_names_a_derived_transaction(self, app, seed_user, seed_periods):
         """One derived row is enough to stop the downgrade, and it is NAMED.
 
         The id matters: the operator's next act is to downgrade the cutover that
@@ -90,7 +87,7 @@ class TestTheDowngradeRefusesToInventAFigure:
             with pytest.raises(RuntimeError, match=str(txn.id)):
                 _MIGRATION.refuse_rows_without_a_figure(db.session.connection())
 
-    def test_it_refuses_a_derived_transfer_too(self, db, seed_full_user_data):
+    def test_it_refuses_a_derived_transfer_too(self, seed_full_user_data):
         """The second table is probed, not just the first.
 
         Both columns are in the guard's loop, and a guard that checked only
@@ -153,9 +150,7 @@ class TestTheShadowCutoverDowngradeRefusesToInventAFigure:
     deleted its enum member.
     """
 
-    def test_it_passes_when_every_parent_states_a_figure(
-        self, app, db, seed_full_user_data,
-    ):
+    def test_it_passes_when_every_parent_states_a_figure(self, app, seed_full_user_data):
         """The state the chain leaves: every parent owns an amount.
 
         Returns ``None`` rather than raising, so the negative controls below
@@ -183,7 +178,7 @@ class TestTheShadowCutoverDowngradeRefusesToInventAFigure:
             ) is None
 
     def test_it_refuses_and_names_the_shadow_whose_parent_is_derived(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """A parent with no figure stops the downgrade, and the SHADOW is named.
 
@@ -216,7 +211,7 @@ class TestTheShadowCutoverDowngradeRefusesToInventAFigure:
                 ), f"leg {leg.id} not named in: {raised.value}"
 
     def test_a_derived_parent_with_no_declared_shadow_does_not_refuse(
-        self, app, db, seed_full_user_data,
+        self, app, seed_full_user_data,
     ):
         """The probe is scoped to DECLARED shadows, not to derived parents.
 

@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import WithholdingKindEnum
+from app.extensions import db
 from app.models.account import Account
 from app.models.credit_card_params import CreditCardParams
 from app.models.pay_stub import PayStub, PayStubWithholding
@@ -168,7 +169,7 @@ _CONVERTER_ROWS = {
 }
 
 
-def _build_baseline_less_owner(db):
+def _build_baseline_less_owner():
     """An OWNER holding every account kind, with the baseline removed.
 
     **Built ONCE per xdist worker and frozen into a snapshot database** (plan
@@ -196,14 +197,11 @@ def _build_baseline_less_owner(db):
     world, so an object in it would be bound to a session that closed with the
     build.
 
-    Args:
-        db: The Flask-SQLAlchemy extension to write the world through.
-
     Returns:
         A dict of the row ids each parametrised URL and assertion needs.
     """
-    seed_user = build_seed_user(db)
-    periods = build_periods_today(db, seed_user)
+    seed_user = build_seed_user()
+    periods = build_periods_today(seed_user)
     user = seed_user["user"]
     anchor = periods[0]
 

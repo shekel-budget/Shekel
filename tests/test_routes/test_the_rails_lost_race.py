@@ -26,6 +26,7 @@ from unittest.mock import patch
 
 import sqlalchemy
 
+from app.extensions import db
 from app.services.generation_schedule import GenerationSchedule
 from tests.test_routes.test_retirement._helpers import (
     _TestTheRailSavesARaisesEndYearMembers as _SAVES,
@@ -66,7 +67,7 @@ class TestTheRailsLostRace:
     """A version race lost inside the regeneration is the rail's 409, logged at INFO."""
 
     def test_a_raise_changed_inside_the_walk_is_a_409_and_no_error(
-        self, auth_client, seed_user, db, seed_periods_today, caplog,
+        self, auth_client, seed_user, seed_periods_today, caplog,
     ):
         """Another tab's save lands as the walk opens its schedule: 409, nothing saved.
 
@@ -85,9 +86,9 @@ class TestTheRailsLostRace:
         # own, shared rather than spelled a second time.
         # pylint: disable=protected-access
         raise_id, effective, _ = _SAVES._seed_saveable_raise(
-            seed_user, db, seed_periods_today,
+            seed_user, seed_periods_today,
         )
-        before = _SAVES._stored(db, raise_id)
+        before = _SAVES._stored(raise_id)
 
         with caplog.at_level(logging.INFO, logger="app"), _a_race_lost_in_the_walk(
             db.session, raise_id,
@@ -103,7 +104,7 @@ class TestTheRailsLostRace:
         row = _SAVES._row(html, raise_id)
         assert "This raise was changed by another action while you were editing." in row
         assert "Failed to save this end year." not in row
-        assert _SAVES._stored(db, raise_id) == before, "the write survived the rollback"
+        assert _SAVES._stored(raise_id) == before, "the write survived the rollback"
         assert [
             record.getMessage() for record in caplog.records
             if record.levelno == logging.INFO

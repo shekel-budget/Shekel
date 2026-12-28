@@ -60,7 +60,7 @@ class TestTheFigureCorrectionDoorOnAPair:
         return xfer
 
     def test_a_correction_records_once_on_a_paid_transfer_keeping_it_paid_and_both_sides_days(
-        self, app, db, transfer_data,
+        self, app, transfer_data,
     ):
         """The settlement record is ONE figure, on the transfer.
 
@@ -110,9 +110,7 @@ class TestTheFigureCorrectionDoorOnAPair:
                 "the correction moved the pair's status"
             )
 
-    def test_a_figure_on_an_UNSETTLED_transfer_is_refused_untouched(
-        self, app, db, transfer_data,
-    ):
+    def test_a_figure_on_an_UNSETTLED_transfer_is_refused_untouched(self, app, transfer_data):
         """An amount states what MOVED, and a Projected pair's money has not.
 
         Refused BEFORE any field is written, which is why the gate sits at the
@@ -178,9 +176,7 @@ class TestTheFigureCorrectionDoorOnAPair:
                 "the refusal ran AFTER the amount write"
             )
 
-    def test_an_echo_leaves_the_resolved_source_standing(
-        self, app, db, transfer_data,
-    ):
+    def test_an_echo_leaves_the_resolved_source_standing(self, app, transfer_data):
         """Re-posting the prefilled figure must not manufacture a correction.
 
         The figure's source is the only stored signal that a human read a
@@ -203,9 +199,7 @@ class TestTheFigureCorrectionDoorOnAPair:
 
             assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN
 
-    def test_a_settle_still_owns_a_figure_arriving_with_it(
-        self, app, db, transfer_data,
-    ):
+    def test_a_settle_still_owns_a_figure_arriving_with_it(self, app, transfer_data):
         """The correction door must not have stolen the SETTLE's figure.
 
         A figure riding a settling ``status_id`` is the settle's own

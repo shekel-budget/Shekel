@@ -113,9 +113,7 @@ def _assert_the_banks_500(transfer):
 class TestYesIsAMatchAtTheBanksAmount:
     """The line IS the transfer: matching it writes the bank's figure to the transfer."""
 
-    def test_a_planned_transfer_settles_at_the_banks_500(
-        self, app, db, seed_user,
-    ):
+    def test_a_planned_transfer_settles_at_the_banks_500(self, app, seed_user):
         """Josh's case: $500.00 leaves Checking, not $450.00 and not $950.00.
 
         The card opens owing $500.00 and the payment is $500.00, so it owes
@@ -136,9 +134,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
         assert len(transfers_of(seed_user)) == 1
 
-    def test_a_settled_transfer_is_corrected_to_the_banks_500(
-        self, app, db, seed_user,
-    ):
+    def test_a_settled_transfer_is_corrected_to_the_banks_500(self, app, seed_user):
         """Recorded at $450.00 on the owner's day, the bank's $500.00 and day replace both."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -155,9 +151,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         # -500.00 owed + 500.00 paid = 0.00, where $450.00 left it -50.00.
         assert balance_of(seed_user, card, line.posted_on) == Decimal("0.00")
 
-    def test_the_cards_statement_already_showing_450_refuses_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_cards_statement_already_showing_450_refuses_it(self, app, seed_user):
         """The two banks disagree about one transfer, and nothing here says which is wrong."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -188,9 +182,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert event_of(transfer).amount == PLANNED
         assert len(matches()) == 1
 
-    def test_UNDONE_after_the_cards_match_it_takes_the_banks_figure_again(
-        self, app, db, seed_user,
-    ):
+    def test_UNDONE_after_the_cards_match_it_takes_the_banks_figure_again(self, app, seed_user):
         """The undo takes the card's match with the payment, so nothing disagrees any more.
 
         Undone, the transfer is planned at $450.00 with no statement showing
@@ -215,9 +207,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert event_of(transfer).amount == MOVED
         assert len(matches()) == 1
 
-    def test_the_offer_says_whether_the_other_statement_has_shown_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_offer_says_whether_the_other_statement_has_shown_it(self, app, seed_user):
         """Checking's side names the card, and is correctable until the card's line is matched.
 
         Checking's statement holds a line, so the planned transfer is one it
@@ -248,9 +238,7 @@ class TestYesIsAMatchAtTheBanksAmount:
 class TestTransferAsksFirst:
     """No: the press carries the transfers it was shown, each at its revision."""
 
-    def test_an_unanswered_transfer_refuses_the_press(
-        self, app, db, seed_user,
-    ):
+    def test_an_unanswered_transfer_refuses_the_press(self, app, seed_user):
         """Nothing is made, nothing is matched, and the sentence names the transfer."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -270,9 +258,7 @@ class TestTransferAsksFirst:
         assert transfers_of(seed_user) == [transfer]
         assert not matches()
 
-    def test_separate_from_it_makes_the_second_transfer(
-        self, app, db, seed_user,
-    ):
+    def test_separate_from_it_makes_the_second_transfer(self, app, seed_user):
         """$450.00 planned and $500.00 made: $950.00 leaves Checking, as the owner said."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -288,9 +274,7 @@ class TestTransferAsksFirst:
         assert transfer_amount(planned) == PLANNED
         assert transfer_amount(second) == MOVED
 
-    def test_an_answer_about_an_earlier_revision_is_asked_again(
-        self, app, db, seed_user,
-    ):
+    def test_an_answer_about_an_earlier_revision_is_asked_again(self, app, seed_user):
         """Renamed since the page was drawn, the transfer is not the one the owner answered for."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -308,9 +292,7 @@ class TestTransferAsksFirst:
         assert "your records now hold $450.00 leaving" in str(caught.value)
         assert transfers_of(seed_user) == [transfer]
 
-    def test_a_settled_transfer_is_asked_about_too(
-        self, app, db, seed_user,
-    ):
+    def test_a_settled_transfer_is_asked_about_too(self, app, seed_user):
         """Recorded and unmatched, it could be this line as well as a planned one could."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -323,9 +305,7 @@ class TestTransferAsksFirst:
 
         assert transfers_of(seed_user) == [transfer]
 
-    def test_two_held_transfers_are_both_answered_for(
-        self, app, db, seed_user,
-    ):
+    def test_two_held_transfers_are_both_answered_for(self, app, seed_user):
         """Answering for one of two leaves both asked about: $450.00 + $40.00."""
         card = a_card(seed_user)
         first = _planned(seed_user, seed_user["account"], card)
@@ -352,9 +332,7 @@ class TestTransferAsksFirst:
 class TestItIsAddsQuestion:
     """ruling#5461: the rows ADD asks about, and ADD's refusal of a suggested line."""
 
-    def test_an_expense_named_for_the_merchant_is_asked_about(
-        self, app, db, seed_user,
-    ):
+    def test_an_expense_named_for_the_merchant_is_asked_about(self, app, seed_user):
         """$480.00 written as "Capital One payment" on Checking could be this $500.00."""
         card = a_card(seed_user)
         a_transaction(seed_user, name="Capital One payment", amount="480.00")
@@ -370,9 +348,7 @@ class TestItIsAddsQuestion:
         ) in str(caught.value)
         assert transfers_of(seed_user) == []
 
-    def test_a_line_the_app_suggests_a_transfer_for_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_the_app_suggests_a_transfer_for_is_refused(self, app, seed_user):
         """At the bank's own $500.00 the transfer is this line's suggestion: MATCH it."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card, amount=MOVED)
@@ -391,9 +367,7 @@ class TestItIsAddsQuestion:
         )
         assert transfers_of(seed_user) == [transfer]
 
-    def test_a_transfer_suggested_for_another_line_is_not_asked_about(
-        self, app, db, seed_user,
-    ):
+    def test_a_transfer_suggested_for_another_line_is_not_asked_about(self, app, seed_user):
         """Two $500.00 payments, one planned: the other line's TRANSFER makes the second."""
         card = a_card(seed_user)
         _planned(seed_user, seed_user["account"], card, amount=MOVED)
@@ -414,7 +388,7 @@ class TestItIsAddsQuestion:
 class TestWhichTransfersAreNotAskedAbout:
     """Only the two accounts, the line's way, near its day, with this side unshown."""
 
-    def test_a_transfer_with_another_account(self, app, db, seed_user):
+    def test_a_transfer_with_another_account(self, app, seed_user):
         """Checking to the card is not a transfer Checking to savings could be."""
         card = a_card(seed_user)
         savings = a_savings(seed_user)
@@ -425,7 +399,7 @@ class TestWhichTransfersAreNotAskedAbout:
 
         assert made.amount == -MOVED
 
-    def test_a_transfer_the_other_way(self, app, db, seed_user):
+    def test_a_transfer_the_other_way(self, app, seed_user):
         """Money arriving from savings is not the money leaving for it."""
         savings = a_savings(seed_user)
         _planned(seed_user, savings, seed_user["account"], amount=MOVED)
@@ -435,9 +409,7 @@ class TestWhichTransfersAreNotAskedAbout:
 
         assert made.amount == -MOVED
 
-    def test_a_transfer_far_from_the_lines_day(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_far_from_the_lines_day(self, app, seed_user, seed_periods):
         """Settled 15 days before the line, one past the 14-day window."""
         savings = a_savings(seed_user)
         settled_on = seed_periods[0].start_date + timedelta(days=1)
@@ -461,9 +433,7 @@ class TestWhichTransfersAreNotAskedAbout:
 
         assert made.amount == -MOVED
 
-    def test_a_transfer_another_line_here_already_shows(
-        self, app, db, seed_user,
-    ):
+    def test_a_transfer_another_line_here_already_shows(self, app, seed_user):
         """Its Checking side is matched, so no second line of Checking's can be it."""
         savings = a_savings(seed_user)
         transfer = _planned(seed_user, seed_user["account"], savings, amount=MOVED)
@@ -478,9 +448,7 @@ class TestWhichTransfersAreNotAskedAbout:
 class TestThePassAsksAfterItsMatches:
     """One press: MATCH the first payment to the transfer, TRANSFER the second."""
 
-    def test_a_transfer_this_press_matched_is_not_asked_about(
-        self, app, db, seed_user,
-    ):
+    def test_a_transfer_this_press_matched_is_not_asked_about(self, app, seed_user):
         """Two $500.00 payments: the first is the $450.00 planned, the second is new.
 
         No line is suggested the $450.00 transfer, so read before the press's

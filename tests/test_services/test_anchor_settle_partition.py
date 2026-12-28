@@ -290,7 +290,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
         return account, envelope
 
     def test_an_entry_alone_does_not_move_the_projected_end_balance(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Row 1: recording a purchase with NO true-up leaves the figure alone.
 
@@ -325,7 +325,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ) == _PROJECTED_END
 
     def test_recording_then_truing_up_then_ticking_cancels_out(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Row 2: record the purchase, true up, tick it -- the two cancel.
 
@@ -384,7 +384,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ) == _PROJECTED_END
 
     def test_truing_up_FIRST_then_recording_then_ticking_also_cancels(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Row 3: the order that was WRONG until plan step S1-c.
 
@@ -456,9 +456,7 @@ class TestOnCheckingTypingABalanceMovesNothing:
         pytest.param(("type", "buy", "tick"), id="typed, then bought"),
         pytest.param(("buy", "tick", "type"), id="typed last"),
     ])
-    def test_the_projected_end_never_moves(
-        self, app, db, seed_user, seed_periods_today, steps,
-    ):
+    def test_the_projected_end_never_moves(self, app, seed_user, seed_periods_today, steps):
         """-$19.95 before the session and after each of its steps."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -521,7 +519,7 @@ class TestTheProjectionIgnoresTheOrderOfABookkeepingSession:
     """
 
     def test_the_same_session_recorded_in_either_order_gives_one_answer(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Anchor-then-settle and settle-then-anchor render the same balance.
 

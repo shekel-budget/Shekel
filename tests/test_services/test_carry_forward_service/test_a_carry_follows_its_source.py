@@ -100,7 +100,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
     kept the leftover worked out on the day of the carry.
     """
 
-    def test_a_purchase_added(self, app, db, seed_user, seed_periods):
+    def test_a_purchase_added(self, app, seed_user, seed_periods):
         """`$65.00` spent, then `$10.00` more: `100 + (100 - 75) = $125.00`."""
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
@@ -112,7 +112,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _assert_rolled_into(target, "125.00", source)
             assert settled_figure(source) + _plan_of(target) == Decimal("200.00")
 
-    def test_a_purchase_removed(self, app, db, seed_user, seed_periods):
+    def test_a_purchase_removed(self, app, seed_user, seed_periods):
         """`$40.00` and `$25.00` spent, the `$25.00` removed: `100 + (100 - 40) = $160.00`."""
         with app.app_context():
             source, target, (_, errant) = _carried(
@@ -127,9 +127,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _assert_rolled_into(target, "160.00", source)
             assert settled_figure(source) + _plan_of(target) == Decimal("200.00")
 
-    def test_a_purchase_corrected_by_hand(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_corrected_by_hand(self, app, seed_user, seed_periods):
         """The question's own figures: a `$57.96` purchase that was `$67.96`.
 
         Two `$500.00` envelopes.  The next is worth ``500 + (500 - 57.96) =
@@ -156,9 +154,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             assert settled_figure(source) == Decimal("67.96")
             _assert_rolled_into(target, "932.04", source)
 
-    def test_a_purchase_re_costed_from_a_statement(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_re_costed_from_a_statement(self, app, seed_user, seed_periods):
         """The bank took `$62.40`, not `$65.00`: `100 + (100 - 62.40) = $137.60`.
 
         The statement matcher's own write: ``update_entry`` with a figure the
@@ -178,7 +174,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             assert settled_figure(source) == Decimal("62.40")
             _assert_rolled_into(target, "137.60", source)
 
-    def test_a_refund(self, app, db, seed_user, seed_periods):
+    def test_a_refund(self, app, seed_user, seed_periods):
         """A `-$20.00` refund on `$65.00` spent: `100 + (100 - 45) = $155.00`."""
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
@@ -189,7 +185,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _assert_rolled_into(target, "155.00", source)
 
     def test_an_overspend_after_the_carry_stops_at_the_targets_own_amount(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """`$115.00` spent of `$100.00`: ``max(100 - 115, 0) = 0``, so `$100.00`.
 
@@ -205,9 +201,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             assert settled_figure(source) == Decimal("115.00")
             _assert_rolled_into(target, "100.00", source)
 
-    def test_a_change_reaches_the_end_of_a_chain(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_change_reaches_the_end_of_a_chain(self, app, seed_user, seed_periods):
         """Two carries on, a `$10.00` purchase in the first paycheck still arrives.
 
         * first: `$65.00` of `$100.00` spent, `$35.00` rolls;
@@ -231,7 +225,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _assert_rolled_into(third, "175.00", second)
 
     def test_an_actual_typed_on_an_envelope_that_recorded_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Nothing spent, carried whole, then `$20.00` typed as its Actual: `$180.00`.
 
@@ -261,9 +255,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
 class TestAFullySpentEnvelopeIsLinkedToo:
     """ruling#3976: nothing rolls on the day, and a later removal still does."""
 
-    def test_a_purchase_removed_later_rolls_forward(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_removed_later_rolls_forward(self, app, seed_user, seed_periods):
         """`$60.00` and `$40.00` spent, the `$40.00` removed: `$100.00` becomes `$140.00`."""
         with app.app_context():
             source, target, (_, errant) = _carried(
@@ -277,7 +269,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             _assert_rolled_into(target, "140.00", source)
 
     def test_a_row_is_created_to_point_at_where_the_paycheck_holds_none(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """No row in the target: one appears worth `$0.00`, then `$40.00` on a removal.
 
@@ -309,7 +301,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             _assert_rolled_into(target, "40.00", source, own="0.00")
 
     def test_a_closed_target_refuses_it_and_names_a_remedy_that_works(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A rule-less envelope whose next row has closed: refused, mark it paid.
 
@@ -352,9 +344,7 @@ class TestAFullySpentEnvelopeIsLinkedToo:
 class TestTheTargetKeepsItsOwnPrice:
     """The carried money sits on top of whatever the target's own amount is."""
 
-    def test_use_the_templates_amount_keeps_the_carried_money(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_use_the_templates_amount_keeps_the_carried_money(self, app, seed_user, seed_periods):
         """A target re-priced to `$250.00`, handed back: `$285.00`, then `$135.00`.
 
         `$35.00` rolled in.  The recurrence chooser's "use the template's
@@ -409,7 +399,7 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
         )
         return template, sources, (source_period, target_period)
 
-    def test_into_a_paycheck_holding_two_rows_of_it(self, app, db, seed_user):
+    def test_into_a_paycheck_holding_two_rows_of_it(self, app, seed_user):
         """Both roll into the earlier row: `100 + 70 + 50 = $220.00`, as confirmed.
 
         The confirmation allowed this batch and Confirm refused it: the first
@@ -436,9 +426,7 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
             _assert_rolled_into(earlier, "220.00", *sources)
             _assert_rolled_into(later, "100.00")
 
-    def test_into_a_paycheck_holding_none_creates_one_row(
-        self, app, db, seed_user,
-    ):
+    def test_into_a_paycheck_holding_none_creates_one_row(self, app, seed_user):
         """One row is created and holds both: `0 + 70 + 50 = $120.00`.
 
         The definition stops firing there, so the row is a fresh one, and only

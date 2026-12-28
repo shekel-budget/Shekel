@@ -113,7 +113,7 @@ class TestWhatTheOwnerPutsIn:
     """The current paycheck's deduction and a year of recurring transfers."""
 
     def test_the_deduction_and_a_monthly_transfer_spread_over_the_year(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """$500.00 off each paycheck and $300.00 a month: $638.46.
 
@@ -134,9 +134,7 @@ class TestWhatTheOwnerPutsIn:
             year_to_date=Decimal("2500.00"),
         )
 
-    def test_a_one_time_transfer_is_not_a_paychecks(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_one_time_transfer_is_not_a_paychecks(self, seed_user, seed_periods):
         """$900.00 planned once into the current paycheck leaves $0.00.
 
         It is in the account, so it does use $900.00 of the year's $7,000.00.
@@ -166,9 +164,7 @@ class TestTheAmountSetIsNotWhatThisPaycheckTook:
         (date(2026, 9, 20), "0"),
         (date(2027, 1, 5), "300.00"),
     ])
-    def test_the_year_round(
-        self, db, seed_user, seed_periods, capped_by, as_of, this_paycheck,
-    ):
+    def test_the_year_round(self, seed_user, seed_periods, capped_by, as_of, this_paycheck):
         """$300.00 a paycheck with $1,400.00 a year allowed, read through the year.
 
         Four whole paychecks, 01-02 .. 02-13, make 1,200.00; 02-27's takes the
@@ -195,9 +191,7 @@ class TestTheAmountSetIsNotWhatThisPaycheckTook:
             )
         )
 
-    def test_this_paycheck_counts_its_transfers(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_this_paycheck_counts_its_transfers(self, seed_user, seed_periods):
         """$150.00 moved in as well: $200.00 this paycheck, 150.00 + 50.00.
 
         The transfer uses the limit first: 1,200.00 + 150.00 leaves 50.00 of
@@ -216,9 +210,7 @@ class TestTheAmountSetIsNotWhatThisPaycheckTook:
         assert answer.amount_set == Decimal("300.00")
         assert answer.limit_reached.this_paycheck == Decimal("200.00")
 
-    def test_a_limit_of_nothing_never_starts_again(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_limit_of_nothing_never_starts_again(self, seed_user, seed_periods):
         """A $0.00 limit takes none of the $300.00, this year or next."""
         account = _account(seed_user, seed_periods)
         _params(account).annual_contribution_limit = Decimal("0")
@@ -230,9 +222,7 @@ class TestTheAmountSetIsNotWhatThisPaycheckTook:
             this_paycheck=Decimal("0"), starts_again=None,
         )
 
-    def test_a_deduction_that_skips_paychecks_is_spread_over_them(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_deduction_that_skips_paychecks_is_spread_over_them(self, seed_user, seed_periods):
         """$100.00 on at most two paychecks a month: $92.31 on every one.
 
         100.00 * 2 * 12 / 26 = 92.3076...  January holds three paydays, 01-02,
@@ -255,9 +245,7 @@ class TestTheAmountSetIsNotWhatThisPaycheckTook:
             assert answer.limit_reached is None
         assert list(taken.values()) == [Decimal("0"), Decimal("100.00")]
 
-    def test_a_deduction_that_has_ended_is_set_to_nothing(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_deduction_that_has_ended_is_set_to_nothing(self, seed_user, seed_periods):
         """Its last day was 2026-02-14, so on 2026-03-01 it puts in $0.00."""
         account = _account(seed_user, seed_periods)
         line = _funded_by(seed_user, account, deduction="100.00")
@@ -275,9 +263,7 @@ class TestTheAmountSetIsNotWhatThisPaycheckTook:
 class TestWhatTheEmployerPutsIn:
     """What the employer puts in on the current paycheck, off its own record."""
 
-    def test_a_match_is_this_paychecks_own(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_match_is_this_paychecks_own(self, seed_user, seed_periods):
         """Half of up to 6% of $3,000.00: $0.00 with no transfer in it, then $90.00.
 
         $300.00 a month is $138.46 a paycheck, and none of it is in the
@@ -309,9 +295,7 @@ class TestWhatTheEmployerPutsIn:
             year_to_date=Decimal("300.00"),
         )
 
-    def test_a_rule_no_job_funds_puts_in_nothing(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_rule_no_job_funds_puts_in_nothing(self, seed_user, seed_periods):
         """The same match with no funding job recorded: $138.46 and $0.00.
 
         There is no pay to take 6% of, and the developer's 2026-09-04 ruling is
@@ -333,9 +317,7 @@ class TestWhatTheEmployerPutsIn:
             year_to_date=Decimal("0"),
         )
 
-    def test_before_the_first_payday_there_is_no_paycheck(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_before_the_first_payday_there_is_no_paycheck(self, seed_user, seed_periods):
         """Read on 2025-12-20, two weeks before the first payday: nothing."""
         account = _account(
             seed_user, seed_periods, employer_type="match",
@@ -359,9 +341,7 @@ class TestWhatTheEmployerPutsIn:
 class TestTheCurrentPaychecksRecord:
     """The seam's record is the walk's: its limit and its match."""
 
-    def test_the_yearly_limit_caps_the_current_paycheck(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_yearly_limit_caps_the_current_paycheck(self, seed_user, seed_periods):
         """$300.00 a paycheck against $1,400.00 a year leaves $200.00 on this one.
 
         Four paydays before this one took 4 * 300.00 = 1,200.00, so 200.00 is
@@ -396,7 +376,7 @@ class TestTheCurrentPaychecksRecord:
         )
 
     def test_the_year_to_date_counts_paydays_before_the_latest_balance_entry(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """A balance entered on 02-20 does not hand the year's limit back.
 

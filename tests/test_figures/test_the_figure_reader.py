@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.pay_schedule import PaySchedule
 from app.utils.dates import days_in_range
 from tests._test_helpers import rebuild_calendar
@@ -180,7 +181,7 @@ class TestWhoIsRead:
         with pytest.raises(NothingMeasured, match="no user holds a scenario"):
             read_figures(app, FAMILIES)
 
-    def test_a_rolling_schedule_is_filled_before_any_family_reads(self, app, db, world):
+    def test_a_rolling_schedule_is_filled_before_any_family_reads(self, app, world):
         """The app adds missing paychecks when the grid opens, so the balances span them too.
 
         Today is in the fifth of ten paychecks, so six are current or to come.  A target of
@@ -230,7 +231,6 @@ class TestARunThatCannotReadEnds:
         with pytest.raises(NothingMeasured, match="two figures are named twice/"):
             read_figures(app, {"twice": _twice})
 
-    @pytest.mark.usefixtures("db")
     def test_an_owner_whose_paychecks_ended_has_no_grid_to_read(self, app, seed_user):
         """The grid draws no table for them, so its cells are not taken for none."""
         rebuild_calendar(seed_user["user"].id, date(2024, 1, 19), 3, 14)

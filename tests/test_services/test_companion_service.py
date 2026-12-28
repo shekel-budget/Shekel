@@ -104,7 +104,7 @@ class TestVisibilityFiltering:
     """Verify companion only sees transactions from visible templates."""
 
     def test_companion_sees_visible_transactions(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Plan 10.1: 3 templates (2 visible, 1 not) -- only 2 returned.
 
@@ -132,7 +132,7 @@ class TestVisibilityFiltering:
         assert "Mortgage" not in names
 
     def test_companion_sees_no_non_visible(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Plan 10.2: All templates non-visible -- empty list, not error.
 
@@ -153,7 +153,7 @@ class TestVisibilityFiltering:
         assert period is not None
 
     def test_mix_tracked_and_untracked_visible(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Both tracked and non-tracked visible templates are returned.
 
@@ -177,7 +177,7 @@ class TestVisibilityFiltering:
         assert len(txns) == 2
 
     def test_visible_template_no_transactions_in_period(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Visible template exists but no transactions in the requested period.
 
@@ -195,7 +195,7 @@ class TestVisibilityFiltering:
         assert txns == []
 
     def test_soft_deleted_transactions_excluded(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Soft-deleted transactions are filtered out even if template is visible.
 
@@ -215,7 +215,7 @@ class TestVisibilityFiltering:
 
     @pytest.mark.parametrize("shown", [True, False])
     def test_a_placed_one_offs_visibility_is_its_definitions(
-        self, app, db, seed_user, seed_periods_today, seed_companion, shown,
+        self, app, seed_user, seed_periods_today, seed_companion, shown,
     ):
         """A one-off placed today (plan step balance:X-bi-7b) reads its DEFINITION's flag.
 
@@ -244,7 +244,7 @@ class TestVisibilityFiltering:
         assert [t.id for t in txns] == ([txn.id] if shown else [])
 
     def test_the_filter_costs_no_query_per_row(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Asking each row ``visible_to_companion`` issues no SELECT per row.
 
@@ -287,7 +287,7 @@ class TestVisibilityFiltering:
         assert _template_reads_with(4) == 1  # four more: six rows now
 
     def test_two_rows_of_one_name_are_ordered_by_id(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Within one name, rows come back by id -- the order the cards render.
 
@@ -324,7 +324,7 @@ class TestVisibilityFiltering:
         assert [t.id for t in txns] == [carried.id, canonical.id]
 
     def test_transactions_ordered_by_name(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Visible transactions are returned in alphabetical order by name."""
         t_z = _make_template(seed_user, companion_visible=True, name="Zucchini Fund")
@@ -341,7 +341,7 @@ class TestVisibilityFiltering:
         assert txns[1].name == "Zucchini Fund"
 
     def test_companion_sees_override_sibling_alongside_rule_generated(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Carry-forward override siblings stay visible to the companion.
 
@@ -394,7 +394,7 @@ class TestPeriodIsolation:
     """Verify transactions from other periods are not included."""
 
     def test_transactions_from_other_periods_excluded(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Only the requested period's transactions are returned.
 
@@ -416,7 +416,7 @@ class TestPeriodIsolation:
         assert period.period_id == seed_periods_today[0].id
 
     def test_period_id_belonging_to_different_owner_raises(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Plan 10.13: Companion with period from a different owner raises NotFoundError.
 
@@ -452,7 +452,7 @@ class TestPeriodIsolation:
             )
 
     def test_period_id_none_returns_current_period(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """period_id=None returns the current period's transactions.
 
@@ -475,7 +475,7 @@ class TestPeriodIsolation:
         assert view.period is not None
 
     def test_nonexistent_period_id_raises(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Requesting a non-existent period_id raises NotFoundError."""
         companion = seed_companion["user"]
@@ -491,9 +491,7 @@ class TestPeriodIsolation:
 class TestUserValidation:
     """Verify companion service rejects invalid user configurations."""
 
-    def test_owner_user_rejected(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_owner_user_rejected(self, app, seed_user, seed_periods_today):
         """Plan 10.12: Owner user passed to get_visible_transactions raises NotFoundError.
 
         Defense-in-depth: even though the route checks the role,
@@ -503,14 +501,12 @@ class TestUserValidation:
         with pytest.raises(NotFoundError, match="not a companion"):
             companion_service.get_visible_transactions(owner.id)
 
-    def test_nonexistent_user_id_raises(self, app, db):
+    def test_nonexistent_user_id_raises(self, app):
         """Non-existent user_id raises NotFoundError."""
         with pytest.raises(NotFoundError, match="not found"):
             companion_service.get_visible_transactions(999999)
 
-    def test_companion_with_no_linked_owner_raises(
-        self, app, db, seed_user,
-    ):
+    def test_companion_with_no_linked_owner_raises(self, app, seed_user):
         """Companion with linked_owner_id=None raises NotFoundError.
 
         This represents a data integrity issue that should not silently
@@ -532,9 +528,7 @@ class TestUserValidation:
         with pytest.raises(NotFoundError, match="no linked owner"):
             companion_service.get_visible_transactions(orphan.id)
 
-    def test_valid_companion_succeeds(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    def test_valid_companion_succeeds(self, app, seed_user, seed_periods_today, seed_companion):
         """Properly configured companion user passes all validation."""
         template = _make_template(seed_user, companion_visible=True, name="Groceries")
         _make_txn(seed_periods_today[0], template, name="Groceries")
@@ -554,7 +548,7 @@ class TestEntryEagerLoading:
     """Verify entries are eager-loaded on returned transactions."""
 
     def test_entries_accessible_without_lazy_load(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Entries are eagerly loaded via selectinload.
 
@@ -592,7 +586,7 @@ class TestEntryDataComputation:
     """
 
     def test_entry_sums_computed_correctly(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Plan 10.4: Entry data (total, remaining, count) is correct.
 
@@ -623,9 +617,7 @@ class TestEntryDataComputation:
         assert money.spent == Decimal("150.00")
         assert money.left == Decimal("350.00")
 
-    def test_over_budget(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    def test_over_budget(self, app, seed_user, seed_periods_today, seed_companion):
         """Over-budget scenario: $20.00 over, and nothing left.
 
         Arithmetic: estimated=$100, entries=$70+$50=$120.
@@ -690,7 +682,7 @@ class TestPeriodNavigationMovedToTheCalendar:
         )
 
     def test_returns_previous_and_next_together(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Period 1's neighbours are periods 0 and 2, from ONE calendar load."""
         with app.app_context():
@@ -701,7 +693,7 @@ class TestPeriodNavigationMovedToTheCalendar:
             assert view.next_period.period_id == seed_periods_today[2].id
 
     def test_returns_none_for_the_first_period(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """The first period has no previous, which is what hides the back link."""
         with app.app_context():
@@ -711,7 +703,7 @@ class TestPeriodNavigationMovedToTheCalendar:
             assert view.next_period.period_id == seed_periods_today[1].id
 
     def test_returns_none_for_the_last_period(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """The mirror the deleted pair never had a test for.
 
@@ -727,7 +719,7 @@ class TestPeriodNavigationMovedToTheCalendar:
             assert view.previous.period_id == seed_periods_today[-2].id
 
     def test_it_reads_the_LINKED_OWNERS_calendar(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """The schedule the page navigates is the linked OWNER's, not the requester's.
 

@@ -191,7 +191,7 @@ class TestCorrectionPeriodAttribution:
             ) == Decimal("600.00")
 
     def test_the_cash_and_loan_halves_file_one_day_under_one_period(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A cash opening and a loan opening on ONE day file in ONE period.
 
@@ -258,9 +258,7 @@ class TestCorrectionPeriodAttribution:
                     and line.entry_date == self._PRE_SCHEDULE_DAY
                 } == {earliest.id}, equity
 
-    def test_an_owner_with_no_materialised_period_is_refused_loudly(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_no_materialised_period_is_refused_loudly(self, app, seed_user):
         """No period to file a correction in is a LOUD failure of its filing.
 
         A correction's paycheck is DERIVED from its day, so an empty calendar
@@ -323,9 +321,7 @@ class TestLedgerAgreesWithTheGridOnAssertionPeriods:
     Comparing the opening would compare two different questions.
     """
 
-    def test_trueup_periods_match_the_grids_book_vs_bank_row(
-        self, app, db, seed_user,
-    ):
+    def test_trueup_periods_match_the_grids_book_vs_bank_row(self, app, seed_user):
         """Every period's true-up net on the read equals the grid's book_vs_bank.
 
         Three assertions across two periods on one account, so the comparison

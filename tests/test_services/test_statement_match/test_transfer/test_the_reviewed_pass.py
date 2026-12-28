@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services.statement_match import (
     Consent,
     ReviewedBatch,
@@ -36,9 +37,7 @@ def _batch(*transfers, consent=Consent.TICKED):
 class TestThePassReportsIt:
     """The count, the receipt item and the predicate the panel asks."""
 
-    def test_a_transfer_is_counted_as_one_and_as_nothing_else(
-        self, app, db, seed_user,
-    ):
+    def test_a_transfer_is_counted_as_one_and_as_nothing_else(self, app, seed_user):
         """It is not a purchase, a deposit, a residual or a row marked settled."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -54,9 +53,7 @@ class TestThePassReportsIt:
         ) == (0, 0, 0, 0, 0, 0)
         assert outcome.moved_nothing is False
 
-    def test_the_receipt_names_the_figure_the_day_and_the_transfer(
-        self, app, db, seed_user,
-    ):
+    def test_the_receipt_names_the_figure_the_day_and_the_transfer(self, app, seed_user):
         """In the BANK's direction: -500.00 left Checking."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -72,9 +69,7 @@ class TestThePassReportsIt:
             "settled that day."
         )
 
-    def test_on_the_cards_line_the_receipt_says_the_bank_paid_in(
-        self, app, db, seed_user,
-    ):
+    def test_on_the_cards_line_the_receipt_says_the_bank_paid_in(self, app, seed_user):
         """The other direction: +500.00 arrived on the card, from Checking."""
         card = a_card(seed_user)
         line = a_line(seed_user, account=card, amount=str(MOVED))
@@ -92,9 +87,7 @@ class TestThePassReportsIt:
             "settled that day."
         )
 
-    def test_the_pass_receipt_says_a_transfer_was_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_the_pass_receipt_says_a_transfer_was_recorded(self, app, seed_user):
         """The page's receipt renders the count's own line, and no "Nothing moved"."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)
@@ -112,9 +105,7 @@ class TestThePassReportsIt:
         ) in html
         assert "Nothing moved" not in html
 
-    def test_a_REFUSED_transfer_does_not_cost_the_others(
-        self, app, db, seed_user,
-    ):
+    def test_a_REFUSED_transfer_does_not_cost_the_others(self, app, seed_user):
         """The ruled policy: a refusal leaves nothing behind and the rest land."""
         savings = a_savings(seed_user)
         archived = a_savings(seed_user, name="Old Jar")
@@ -142,9 +133,7 @@ class TestThePassReportsIt:
 class TestTheBatchCarriesIt:
     """Its lines are locked and counted with every other arm's."""
 
-    def test_its_lines_are_among_the_pass_lines_and_its_items_counted(
-        self, app, db, seed_user,
-    ):
+    def test_its_lines_are_among_the_pass_lines_and_its_items_counted(self, app, seed_user):
         """``line_ids`` is what ``lock_lines`` locks first; ``item_count`` what the log counts."""
         savings = a_savings(seed_user)
         first = a_line(seed_user, ordinal=0)
@@ -155,7 +144,7 @@ class TestTheBatchCarriesIt:
         assert batch.line_ids == frozenset({first.id, second.id})
         assert batch.item_count == 2
 
-    def test_a_STANDING_RULE_may_not_carry_one(self, app, db, seed_user):
+    def test_a_STANDING_RULE_may_not_carry_one(self, app, seed_user):
         """No standing answer says a line is a transfer, so a rule pass carrying one is a bug."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)

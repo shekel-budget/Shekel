@@ -32,6 +32,7 @@ from itertools import permutations
 import pytest
 
 from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
+from app.extensions import db
 from app.services.statement_import import (
     DayFinding,
     bank_record,
@@ -95,7 +96,7 @@ _MONTHS = {
 
 
 @pytest.fixture(name="card")
-def _card(db, seed_user):
+def _card(seed_user):
     """The owner's credit card, beside the seeded Checking account."""
     account = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",

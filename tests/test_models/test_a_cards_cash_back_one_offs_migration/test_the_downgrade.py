@@ -11,6 +11,7 @@ import sqlalchemy
 
 from app import ref_cache
 from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.card_item import CardItem
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -45,9 +46,7 @@ from ._helpers import (
 class TestTheDowngrade:
     """Each redemption back to a one-off of its own; the item gone."""
 
-    def test_up_and_down_leaves_each_one_off_as_it_was(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_up_and_down_leaves_each_one_off_as_it_was(self, app, seed_user, card, books):
         """Row, movement, definition, price and the act's record: every column but keys."""
         with app.app_context():
             before = [_written(entry_id) for entry_id in books["payments"]]
@@ -59,9 +58,7 @@ class TestTheDowngrade:
             assert [_written(entry_id) for entry_id in books["payments"]] == before
             assert [_kept(entry_id) for entry_id in books["payments"]] == kept
 
-    def test_each_redemption_is_a_one_off_named_for_its_line(
-        self, app, db, seed_user, card,
-    ):
+    def test_each_redemption_is_a_one_off_named_for_its_line(self, app, seed_user, card):
         """Two the import recorded in one row: two Received income rows, each its own figure."""
         with app.app_context():
             entries = [
@@ -91,9 +88,7 @@ class TestTheDowngrade:
                 assert row.due_date == entry.settled_on == _day(seed_user, 5)
                 assert (entry.amount, entry.covers_settlement) == (figure, True)
 
-    def test_its_undo_takes_a_restored_one_off_back(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_its_undo_takes_a_restored_one_off_back(self, app, seed_user, card, books):
         """Up and down, the first act still removes its row: -800.00 + 25.00 + 40.00."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -109,9 +104,7 @@ class TestTheDowngrade:
             assert db.session.get(TransactionEntry, first) is None
             assert _balance(seed_user, card) == Decimal("-735.00")
 
-    def test_the_item_its_rows_and_its_link_are_gone(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_the_item_its_rows_and_its_link_are_gone(self, app, seed_user, card, books):
         """No item, so the revision below may drop its table."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -126,9 +119,7 @@ class TestTheDowngrade:
             assert db.session.get(Transaction, row_id) is None
             assert _versions(item_id) == []
 
-    def test_no_balance_moves_and_the_rest_is_untouched(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_no_balance_moves_and_the_rest_is_untouched(self, app, seed_user, card, books):
         """-720.00 on the card throughout; the deposit and checking as they were."""
         with app.app_context():
             untouched = [_whole(books[key]) for key in ("deposit", "on_checking")]
@@ -147,7 +138,7 @@ class TestTheDowngrade:
                 _whole(books[key]) for key in ("deposit", "on_checking")
             ] == untouched
 
-    def test_the_items_category_is_each_one_offs(self, app, db, seed_user, card):
+    def test_the_items_category_is_each_one_offs(self, app, seed_user, card):
         """Filed under Salary's group by the owner: the one-off is filed there too."""
         with app.app_context():
             entry = _redeemed(
@@ -166,9 +157,7 @@ class TestTheDowngrade:
             assert row.category_id == category
             assert _one_off_of(row).category_id == category
 
-    def test_a_figure_the_owner_edited_prices_its_one_off(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_figure_the_owner_edited_prices_its_one_off(self, app, seed_user, card):
         """$15.00 the bank showed, made $20.00 on the entry: the one-off is $20.00."""
         with app.app_context():
             entry = _redeemed(
@@ -187,9 +176,7 @@ class TestTheDowngrade:
             ]
             assert resolved_amount(row) == Decimal("20.00")
 
-    def test_one_made_before_it_posted_is_paid_the_day_it_posted(
-        self, app, db, seed_user, card,
-    ):
+    def test_one_made_before_it_posted_is_paid_the_day_it_posted(self, app, seed_user, card):
         """Redeemed day 3, on the statement day 5: due, received and paid on day 5.
 
         A row's payment has no day but the day it settled (ruling R-BAL39).
@@ -209,9 +196,7 @@ class TestTheDowngrade:
             assert entry.purchased_on == entry.settled_on == _day(seed_user, 5)
             assert entry.transaction.due_date == _day(seed_user, 5)
 
-    def test_a_redemption_is_named_for_its_earliest_posted_line(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_redemption_is_named_for_its_earliest_posted_line(self, app, seed_user, card):
         """A group of two cash back lines: the day-3 line names the one-off."""
         with app.app_context():
             entry = _redeemed(
@@ -228,9 +213,7 @@ class TestTheDowngrade:
             row = db.session.get(TransactionEntry, entry.id).transaction
             assert _one_off_of(row).name == _CASH_BACK[1]
 
-    def test_a_line_naming_no_merchant_names_it_by_its_description(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_line_naming_no_merchant_names_it_by_its_description(self, app, seed_user, card):
         """``merchant_label``'s fallback: what the bank calls the line NOW.
 
         A later download shows the line in other words, and those name it.
@@ -265,7 +248,7 @@ class TestTheDowngrade:
 class TestTheDowngradeRefuses:
     """Redemptions the shape it restores has no place for: named, nothing changed."""
 
-    def test_one_matching_no_line(self, app, db, seed_user, card):
+    def test_one_matching_no_line(self, app, seed_user, card):
         """A redemption added by hand (task#5577) has no line to be named for."""
         with app.app_context():
             entry = redeemed_by_hand(
@@ -295,9 +278,7 @@ class TestTheDowngradeRefuses:
             ("settled_on", None, "carries no bank day"),
         ),
     )
-    def test_one_no_received_income_row_can_state(
-        self, app, db, seed_user, card, column, value, why,
-    ):
+    def test_one_no_received_income_row_can_state(self, app, seed_user, card, column, value, why):
         """Matched, but edited above zero, or its bank day taken off it."""
         with app.app_context():
             entry = _redeemed(

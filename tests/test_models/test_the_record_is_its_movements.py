@@ -62,7 +62,6 @@ graded is the posting-ledger reconciliation oracles'
 (the migration's docstring).  The per-class list is in the commit that
 deleted them.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture
 # pattern; bodies bind fixtures by name.
 from __future__ import annotations
@@ -340,11 +339,11 @@ class TestTheRoundTrip:
         }
 
     def test_down_rebuilds_the_columns_from_the_movements_and_up_removes_them(
-        self, db, seed_user, seed_periods, capsys,
+        self, seed_user, seed_periods, capsys,
     ):
         """The shipped downgrade and upgrade, graded on the rows they leave.
 
-        Run in the ``db`` fixture's own app context rather than a nested one:
+        Run in the ``own_database`` fixture's own app context rather than a nested one:
         a nested context scopes a SECOND session, and the fixture's session
         then sits idle-in-transaction holding ``ACCESS SHARE`` on the tables
         the seed touched while the DDL waits for ``ACCESS EXCLUSIVE``.
@@ -408,7 +407,7 @@ class TestTheUpgradeRefusesALossyRow:
     """
 
     @staticmethod
-    def _downgraded(db, seed_user, seed_periods, *, submitted=None):
+    def _downgraded(seed_user, seed_periods, *, submitted=None):
         """A settled bill through the door, then the schema stepped down."""
         txn = _bill(seed_user, seed_periods[0], "100.00")
         _settle(txn, submitted=submitted)
@@ -422,27 +421,23 @@ class TestTheUpgradeRefusesALossyRow:
         with pytest.raises(RuntimeError, match=match):
             _M.refuse_lossy_rows(db.session.connection())
 
-    def test_a_clean_downgraded_database_passes_every_predicate(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_clean_downgraded_database_passes_every_predicate(self, seed_user, seed_periods):
         """Rows the downgrade itself wrote pass all three checks."""
-        self._downgraded(db, seed_user, seed_periods)
+        self._downgraded(seed_user, seed_periods)
         assert _M.refuse_lossy_rows(db.session.connection()) is None
 
     def test_a_settled_figure_differing_from_the_entry_sum_is_refused(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Predicate 1: the column says one thing, the entries another."""
-        row_id = self._downgraded(db, seed_user, seed_periods)
+        row_id = self._downgraded(seed_user, seed_periods)
         _exec(
             "UPDATE budget.transactions SET settled_amount = 100.01 "
             "WHERE id = :id", id=row_id,
         )
         self._refuses(r"^1 settled budget\.transactions row\(s\) store a non-zero figure")
 
-    def test_a_stored_zero_beside_a_later_purchase_is_exempt(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_stored_zero_beside_a_later_purchase_is_exempt(self, seed_user, seed_periods):
         """Predicate 1's exemption (R-BAL82): a ``$0.00`` close that took a purchase.
 
         Staged as the doors write it -- an envelope closed, a typed ``$0.00``
@@ -478,10 +473,10 @@ class TestTheUpgradeRefusesALossyRow:
         assert _M.refuse_lossy_rows(db.session.connection()) is None
 
     def test_a_covering_movement_disagreeing_with_the_row_is_refused(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Predicate 2: NULL beside a movement counts, and no ``$0.00`` exemption."""
-        row_id = self._downgraded(db, seed_user, seed_periods)
+        row_id = self._downgraded(seed_user, seed_periods)
         _exec(
             "UPDATE budget.transactions SET settled_amount = NULL, "
             "settled_basis_id = (SELECT id FROM ref.settlement_bases "
@@ -495,9 +490,7 @@ class TestTheUpgradeRefusesALossyRow:
         )
         self._refuses(r"^1 covering movement\(s\) disagree")
 
-    def test_a_reverted_correction_no_movement_carries_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_reverted_correction_no_movement_carries_is_refused(self, seed_user, seed_periods):
         """Predicate 3: out of the band, ``corrected``, non-zero, and no movement."""
         txn = _bill(seed_user, seed_periods[0], "120.00")
         _settle(txn, submitted=typed(Decimal("95.50")))
@@ -517,9 +510,7 @@ class TestTheUpgradeRefusesALossyRow:
             r"^1 budget\.transactions row\(s\) outside the settled band retain",
         )
 
-    def test_a_reverted_zero_correction_is_exempt(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_reverted_zero_correction_is_exempt(self, seed_user, seed_periods):
         """Predicate 3's exemption (R-BAL82): a ``$0.00`` typed figure is retained by nothing."""
         txn = _bill(seed_user, seed_periods[0], "120.00")
         _settle(txn, submitted=typed(Decimal("0.00")))
@@ -540,9 +531,7 @@ class TestTheUpgradeRefusesALossyRow:
 class TestTheDowngradeRefusesADatedRowOutOfTheBand:
     """The downgrade's one refusal: a settle day on an unsettled row with no movement."""
 
-    def test_it_refuses_before_re_creating_the_check_that_would(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_it_refuses_before_re_creating_the_check_that_would(self, seed_user, seed_periods):
         """A Projected row holding a settle day stops the downgrade before it changes a column."""
         txn = _bill(seed_user, seed_periods[0])
         _settle(txn)

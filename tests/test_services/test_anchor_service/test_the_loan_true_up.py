@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
+from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.services.anchor_service import AnchorTrueUpOutcome
@@ -23,7 +24,7 @@ class TestApplyLoanAnchorTrueUpCommitted:
     """COMMITTED outcome: helper appends an event and commits."""
 
     def test_commits_appends_new_event_without_mutating_prior(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Helper writes a single new user_trueup event; prior rows untouched.
 
@@ -126,9 +127,7 @@ class TestApplyLoanAnchorTrueUpCommitted:
 class TestApplyLoanAnchorTrueUpUnchanged:
     """UNCHANGED: a resubmit of the governing (date, balance) is idempotent."""
 
-    def test_double_call_same_balance_returns_unchanged(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_double_call_same_balance_returns_unchanged(self, app, seed_user, seed_periods_today):
         """Two identical trueups produce exactly one new event row.
 
         Hand-check: :func:`apply_loan_anchor_true_up` called twice
@@ -170,7 +169,7 @@ class TestApplyLoanAnchorTrueUpUnchanged:
             )
 
     def test_reasserting_a_superseded_balance_is_recorded(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Re-asserting a loan balance that was corrected away is a real change.
 
@@ -215,9 +214,7 @@ class TestApplyLoanAnchorTrueUpUnchanged:
                 "route flashed that the balance was already recorded."
             )
 
-    def test_back_dated_resubmit_is_idempotent(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_back_dated_resubmit_is_idempotent(self, app, seed_user, seed_periods_today):
         """A re-submitted BACK-DATED true-up appends nothing.
 
         **The defect the first version of ruling R-EQ's implementation had, and
@@ -271,9 +268,7 @@ class TestApplyLoanAnchorTrueUpUnchanged:
                 f"loan dashboard's drift card and cannot be deleted."
             )
 
-    def test_same_day_different_balance_both_commit(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_same_day_different_balance_both_commit(self, app, seed_user, seed_periods_today):
         """Same-day trueups with different balances both succeed.
 
         A legitimate same-day correction (the user noticed an error and
@@ -321,7 +316,7 @@ class TestApplyLoanAnchorTrueUpReraisesUnknownIntegrityError:
     """
 
     def test_integrity_error_from_the_commit_is_not_swallowed(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An ``IntegrityError`` raised by the door's commit reaches the caller."""
         with app.app_context():

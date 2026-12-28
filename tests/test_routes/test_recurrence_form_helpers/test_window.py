@@ -10,6 +10,7 @@ from flask import Response, get_flashed_messages
 
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
+from app.extensions import db
 from app.routes._recurrence_form_helpers import resolve_recurrence_rule_for_update
 from app.routes._recurrence_form_refusals import RecurrenceFormContext
 from app.routes._redirect_target import RedirectTarget
@@ -128,7 +129,7 @@ class TestAnUpdateMayNotInvertTheWindow:
         )
 
     def test_a_loan_cleared_before_its_first_installment_stores_no_inverted_pair(
-        self, app, auth_client, seed_user, db, seed_periods, monkeypatch,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,  # pylint: disable=unused-argument
     ):
         """The EMPTY derived window is a VALUE the door composes, never a stored pair (plan step R7d-g).
 
@@ -202,7 +203,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             )
 
     def test_clearing_the_start_while_setting_an_earlier_end_is_refused(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
         """The cleared date box drops the key, so the STORED start applies.
 
@@ -231,7 +232,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert rule.end_date is None, "the rule must be left untouched"
 
     def test_a_cadence_switch_that_lifts_the_stored_start_past_the_stop_is_refused(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
         """The pair the DOOR would store inverts though the authored pair does not (plan step R7d-g).
 
@@ -333,7 +334,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert rule.end_date == date(2026, 1, 18)
 
     def test_moving_the_start_PAST_a_stored_end_is_refused(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
         """The direction no reviewer listed, and the schema cannot see it AT ALL.
 
@@ -369,7 +370,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             )
 
     def test_an_end_ON_the_new_start_is_ALLOWED(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
         """The boundary, and the control for both cases above.
 
@@ -399,7 +400,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert rule.end_date == date(2026, 6, 1)
 
     def test_an_amount_only_edit_states_neither_and_is_not_graded(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
         """A partial update carries no recurrence keys and must stay savable.
 

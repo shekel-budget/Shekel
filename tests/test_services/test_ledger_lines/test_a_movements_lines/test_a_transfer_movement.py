@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db as _db
@@ -45,7 +43,6 @@ class TestATransferMovementIsReadUnderItsLeg:
     ``TestASettledTransferBooksEachSideAgainstTransit``.
     """
 
-    @pytest.mark.usefixtures("db")
     def test_a_transfer_deleted_around_the_service_holds_nothing(
         self, app, seed_user, savings,
     ):
@@ -93,7 +90,6 @@ class TestATransferMovementIsReadUnderItsLeg:
                 checking.id, savings.id,
             ]
 
-    @pytest.mark.usefixtures("db")
     def test_the_oracle_counts_a_dated_leg_whatever_the_transfers_status(
         self, app, seed_user, savings,
     ):

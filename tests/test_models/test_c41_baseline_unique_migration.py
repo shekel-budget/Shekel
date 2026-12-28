@@ -47,7 +47,6 @@ session's connection so the migration's ``op.create_index`` and the
 Operations proxy.  This mirrors the test-c19 round-trip pattern.
 """
 # pylint: disable=redefined-outer-name,unused-argument
-# pylint: disable=too-many-arguments,too-many-positional-arguments
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture
 # pattern; tests in this file declare local fixtures and consume them
 # under the same names.  ``unused-argument`` is unavoidable for the
@@ -64,7 +63,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.scenario import Scenario
 from tests._test_helpers import load_migration_module
 
@@ -160,7 +159,7 @@ def _insert_baseline_directly(session, user_id: int, name: str) -> int:
 
 
 @pytest.fixture
-def restore_baseline_index(db):
+def restore_baseline_index():
     """Ensure ``uq_scenarios_one_baseline`` is restored after the test.
 
     Several tests in this module drop the partial unique index to
@@ -227,7 +226,7 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
     bootstrap.
     """
 
-    def test_index_present_before_upgrade(self, app, db, seed_user):
+    def test_index_present_before_upgrade(self, app, seed_user):
         """Sanity: the per-worker test DB carries the index by default.
 
         Confirms the precondition for the rest of the idempotency
@@ -247,9 +246,7 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
                 "template via `python -m scripts.build_test_template`."
             )
 
-    def test_upgrade_is_noop_when_index_already_exists(
-        self, app, db, seed_user
-    ):
+    def test_upgrade_is_noop_when_index_already_exists(self, app, seed_user):
         """Running upgrade() leaves the existing index in place untouched.
 
         Asserts the round-trip: index present before, upgrade runs
@@ -282,9 +279,7 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
                 "must be a strict no-op in this case."
             )
 
-    def test_create_index_if_missing_returns_false_on_present_index(
-        self, app, db
-    ):
+    def test_create_index_if_missing_returns_false_on_present_index(self, app):
         """``_create_index_if_missing`` reports False when no DDL ran.
 
         The boolean return value is the load-bearing signal that the
@@ -317,9 +312,7 @@ class TestUpgradeRecreatesMissingIndex:
     existence and the canonical shape (UNIQUE + partial WHERE).
     """
 
-    def test_upgrade_recreates_index_when_missing(
-        self, app, db, seed_user, restore_baseline_index
-    ):
+    def test_upgrade_recreates_index_when_missing(self, app, seed_user, restore_baseline_index):
         """Drop the index, run upgrade(), assert the index is back.
 
         Mirrors the deployment-time scenario on production: a stamp-
@@ -358,9 +351,7 @@ class TestUpgradeRecreatesMissingIndex:
                 "in the F-069 production-drift state."
             )
 
-    def test_recreated_index_has_canonical_shape(
-        self, app, db, seed_user, restore_baseline_index
-    ):
+    def test_recreated_index_has_canonical_shape(self, app, seed_user, restore_baseline_index):
         """The recreated index is UNIQUE on user_id with the partial WHERE.
 
         Asserts the four shape invariants the
@@ -425,7 +416,7 @@ class TestUpgradeRecreatesMissingIndex:
             )
 
     def test_recreated_index_enforces_one_baseline_per_user(
-        self, app, db, seed_user, restore_baseline_index
+        self, app, seed_user, restore_baseline_index,
     ):
         """After recreation, a second baseline for the same user is rejected.
 
@@ -487,7 +478,7 @@ class TestUpgradeRefusesOnDuplicateBaselines:
     """
 
     def test_upgrade_raises_runtime_error_with_index_name(
-        self, app, db, seed_user, restore_baseline_index
+        self, app, seed_user, restore_baseline_index,
     ):
         """A duplicate baseline triggers RuntimeError naming the index.
 
@@ -517,7 +508,7 @@ class TestUpgradeRefusesOnDuplicateBaselines:
             assert _M_C41.INDEX_NAME in str(exc_info.value)
 
     def test_runtime_error_message_lists_every_violator(
-        self, app, db, seed_user, seed_second_user, restore_baseline_index
+        self, app, seed_user, seed_second_user, restore_baseline_index,
     ):
         """The message names every user_id, scenario id, and scenario name.
 
@@ -567,7 +558,7 @@ class TestUpgradeRefusesOnDuplicateBaselines:
             ) in message, message
 
     def test_index_not_created_when_pre_flight_refuses(
-        self, app, db, seed_user, restore_baseline_index
+        self, app, seed_user, restore_baseline_index,
     ):
         """A failed pre-flight does NOT create the index.
 
@@ -661,7 +652,7 @@ class TestAssertIndexShapeRejectsMalformedIndex:
     line of defense against such drift.
     """
 
-    def test_assert_index_shape_passes_on_canonical_index(self, app, db):
+    def test_assert_index_shape_passes_on_canonical_index(self, app):
         """The canonical post-upgrade index passes the shape check.
 
         Baseline assertion: the helper does not raise against the
@@ -678,9 +669,7 @@ class TestAssertIndexShapeRejectsMalformedIndex:
                 _M_C41.SCHEMA_NAME,
             )
 
-    def test_assert_index_shape_raises_on_non_partial_index(
-        self, app, db, restore_baseline_index
-    ):
+    def test_assert_index_shape_raises_on_non_partial_index(self, app, restore_baseline_index):
         """A non-partial index (no WHERE clause) is rejected.
 
         Drop the canonical partial-unique index and recreate it
@@ -709,7 +698,7 @@ class TestAssertIndexShapeRejectsMalformedIndex:
             assert "shape check failed" in message.lower(), message
             assert "WHERE" in message, message
 
-    def test_assert_index_shape_raises_when_index_absent(self, app, db):
+    def test_assert_index_shape_raises_when_index_absent(self, app):
         """A missing index raises a clear error with remediation hint.
 
         Different from the partial-vs-full check: the index is not
@@ -751,7 +740,7 @@ class TestRecreatedIndexPreservesPerUserScope:
     """
 
     def test_two_users_each_carry_one_baseline_after_recreate(
-        self, app, db, seed_user, seed_second_user, restore_baseline_index
+        self, app, seed_user, seed_second_user, restore_baseline_index,
     ):
         """seed_user and seed_second_user both have their own baseline.
 

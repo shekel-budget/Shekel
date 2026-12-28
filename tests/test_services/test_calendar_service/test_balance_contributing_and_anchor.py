@@ -5,11 +5,11 @@ for an unresolvable account or scenario (F-2 / Commit 11).
 from datetime import date
 from decimal import Decimal
 
-from app.exceptions import BaselineMissingError
-from app.enums import StatusEnum
-
 import pytest
 
+from app.exceptions import BaselineMissingError
+from app.enums import StatusEnum
+from app.extensions import db
 from app.services import balance_at, calendar_service
 from app.services.balance_at import BalanceContext
 from app.services.balance_at import _context as resolution_context
@@ -35,9 +35,7 @@ class TestBalanceContributingPredicate:
     re-check, as did its leg twin in ``TestATransferIsALegOfItsParent``.
     """
 
-    def test_c10_1_projected_and_settled_both_contribute(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_c10_1_projected_and_settled_both_contribute(self, app, seed_user, seed_periods):
         """F-3 / W-065 C10-1: Projected $500 + Paid $200 -> day total $700.
 
         Hand arithmetic: 500 (Projected expense, effective = estimated)
@@ -71,9 +69,7 @@ class TestBalanceContributingPredicate:
             names = sorted(e.name for e in result.day_entries[5])
             assert names == ["Paid Bill", "Projected Bill"]
 
-    def test_c10_2_cancelled_excluded(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_c10_2_cancelled_excluded(self, app, seed_user, seed_periods):
         """F-3 / W-065 C10-2: Cancelled excluded from day total.
 
         Same day as C10-1 plus a Cancelled $100 expense.  Hand arithmetic:
@@ -120,9 +116,7 @@ class TestBalanceContributingPredicate:
             names = sorted(e.name for e in result.day_entries[5])
             assert names == ["Paid Bill", "Projected Bill"]
 
-    def test_c10_3_grid_period_subtotal_excludes_cancelled(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_c10_3_grid_period_subtotal_excludes_cancelled(self, app, seed_user, seed_periods):
         """F-3 / W-065 C10-3: Cancelled never reaches the grid column.
 
         Same fixture as C10-2 (Projected $500 + Paid $200 +
@@ -210,9 +204,7 @@ class TestUnresolvableAccountOrScenario:
     and end-to-end in ``tests/test_routes/test_no_baseline_policy/``.
     """
 
-    def test_month_detail_raises_when_account_unresolvable(
-        self, app, seed_user, db, monkeypatch,
-    ):
+    def test_month_detail_raises_when_account_unresolvable(self, app, seed_user, monkeypatch):
         """C11-1 (service): None account -> CalendarAccountNotResolvableError."""
         with app.app_context():
             monkeypatch.setattr(
@@ -227,9 +219,7 @@ class TestUnresolvableAccountOrScenario:
                     user_settings=None,
                 )
 
-    def test_month_detail_raises_when_scenario_unresolvable(
-        self, app, seed_user, db, monkeypatch,
-    ):
+    def test_month_detail_raises_when_scenario_unresolvable(self, app, seed_user, monkeypatch):
         """A None baseline raises the SEAM's named exception, not this module's."""
         with app.app_context():
             # The baseline scenario is now resolved inside the balance context,
@@ -250,9 +240,7 @@ class TestUnresolvableAccountOrScenario:
                     user_settings=None,
                 )
 
-    def test_year_overview_raises_when_account_unresolvable(
-        self, app, seed_user, db, monkeypatch,
-    ):
+    def test_year_overview_raises_when_account_unresolvable(self, app, seed_user, monkeypatch):
         """C11-1 (service, year view): None account -> error."""
         with app.app_context():
             monkeypatch.setattr(
@@ -266,9 +254,7 @@ class TestUnresolvableAccountOrScenario:
                     user_settings=None,
                 )
 
-    def test_year_overview_raises_when_scenario_unresolvable(
-        self, app, seed_user, db, monkeypatch,
-    ):
+    def test_year_overview_raises_when_scenario_unresolvable(self, app, seed_user, monkeypatch):
         """C11-2 (service, year view): None scenario -> error."""
         with app.app_context():
             # The baseline scenario is now resolved inside the balance context,

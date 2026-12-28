@@ -24,6 +24,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.exceptions import RecurrenceConflict
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import balance_at, template_amount_service, transaction_service
 from app.services.cash_ledger import (
@@ -100,7 +101,7 @@ def _priced(db_session, row_id: int) -> "tuple[Decimal, Decimal]":
 class TestARowWithNoCarryIsItsOwnAmount:
     """No link: the amount is the row's own, which every other suite grades."""
 
-    def test_an_envelope_nothing_rolled_into(self, db, seed_user, seed_periods):
+    def test_an_envelope_nothing_rolled_into(self, seed_user, seed_periods):
         """A `$500.00` envelope's row answers `$500.00` both ways."""
         template = _envelope(db.session, seed_user, "500.00")
         row = generate_row_of(template, seed_periods[1])
@@ -113,7 +114,7 @@ class TestWhatEachEnvelopeCarries:
     """``carries_by_key``: the money on top of a row's own amount, named by its source."""
 
     def test_each_carry_names_its_source_and_they_sum_to_the_difference(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """`$400.00` and `$0.00` carried in, a deleted envelope's `$500.00` not.
 
@@ -147,9 +148,7 @@ class TestWhatEachEnvelopeCarries:
 class TestTheCarriedAmount:
     """A linked source's unspent budget sits on top of the target's own amount."""
 
-    def test_a_carry_adds_the_sources_unspent_budget(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_carry_adds_the_sources_unspent_budget(self, seed_user, seed_periods):
         """`$500.00` budget, `$57.96` spent: the next row is `500 + 442.04 = $942.04`.
 
         Its own amount stays its definition's `$500.00`: the carry is on top.
@@ -163,9 +162,7 @@ class TestTheCarriedAmount:
             Decimal("942.04"), Decimal("500.00"),
         )
 
-    def test_a_price_restated_before_the_source_moves_the_carry(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_price_restated_before_the_source_moves_the_carry(self, seed_user, seed_periods):
         """Restated `$450.00` from the source's paycheck: `450 + (450 - 57.96) = $842.04`.
 
         The source's budget is its CURRENT resolved amount (R-BAL207 at the
@@ -184,9 +181,7 @@ class TestTheCarriedAmount:
             Decimal("842.04"), Decimal("450.00"),
         )
 
-    def test_a_late_purchase_on_the_source_moves_the_target(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_late_purchase_on_the_source_moves_the_target(self, seed_user, seed_periods):
         """A `$30.00` purchase after the carry: `500 + (500 - 57.96 - 30) = $912.04`.
 
         The finding's own direction (N-249): a purchase recorded against the
@@ -206,9 +201,7 @@ class TestTheCarriedAmount:
             Decimal("912.04"), Decimal("500.00"),
         )
 
-    def test_two_sources_into_one_row_both_count(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_two_sources_into_one_row_both_count(self, seed_user, seed_periods):
         """`$400.00` and `$300.00` unspent into one row: `500 + 400 + 300 = $1,200.00`."""
         template = _envelope(db.session, seed_user, "500.00")
         first = _settled(db.session, template, seed_periods[0], ("100.00", date(2026, 1, 5)))
@@ -221,7 +214,7 @@ class TestTheCarriedAmount:
             Decimal("1200.00"), Decimal("500.00"),
         )
 
-    def test_a_deleted_source_carries_nothing(self, db, seed_user, seed_periods):
+    def test_a_deleted_source_carries_nothing(self, seed_user, seed_periods):
         """The source deleted: its budget left the plan with it, so `$500.00`.
 
         A source that spent nothing, carrying its whole `$500.00`
@@ -282,14 +275,14 @@ def _link_chain(rows, links):
 class TestAChainComposes:
     """A row carried into, settled and carried on passes forward what it kept."""
 
-    def test_three_carries_reach_the_fourth_row(self, db, seed_user, seed_periods):
+    def test_three_carries_reach_the_fourth_row(self, seed_user, seed_periods):
         """The whole chain linked: `$300.00` (worked in :func:`_chain`)."""
         *_, fourth = _chain(db.session, seed_user, seed_periods, links=3)
         assert _priced(db.session, fourth.id) == (
             Decimal("300.00"), Decimal("100.00"),
         )
 
-    def test_the_last_carry_alone(self, db, seed_user, seed_periods):
+    def test_the_last_carry_alone(self, seed_user, seed_periods):
         """Only the last carry linked: `$180.00` (worked in :func:`_chain`)."""
         *_, fourth = _chain(db.session, seed_user, seed_periods, links=1)
         assert _priced(db.session, fourth.id) == (
@@ -300,7 +293,7 @@ class TestAChainComposes:
 class TestTheChooserOffersTheOwnAmount:
     """The recurrence chooser's "your amount" is the figure the choice replaces."""
 
-    def test_your_amount_leaves_the_carry_out(self, db, seed_user, seed_periods):
+    def test_your_amount_leaves_the_carry_out(self, seed_user, seed_periods):
         """A target holding `$442.04` carried: "your amount" is its own `$500.00`.
 
         The chooser asks whether to keep the row's figure or take the
@@ -366,7 +359,7 @@ class TestTheCarriesLoadPerLevel:
     as the first costs nothing more.
     """
 
-    def test_the_balance_fold(self, app, db, seed_user, seed_periods, monkeypatch):
+    def test_the_balance_fold(self, app, seed_user, seed_periods, monkeypatch):
         """One carry, then three: the end balance falls `300 - 180 = $120.00`, same statements.
 
         The rows and their statuses are identical in both reads; only the two
@@ -401,8 +394,8 @@ class TestTheCarriesLoadPerLevel:
             [text for text, _ in three_statements]
         )
 
-    def test_the_grid(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
+    def test_the_grid(
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """One carry, then three: the grid shows `$180.00`, then `$300.00`, same statements.
 
@@ -413,9 +406,6 @@ class TestTheCarriesLoadPerLevel:
         three-carry page has no uncarried row left, skips the batch, and runs
         two statements FEWER, so the count would vary for a reason that is not
         the carries (measured 2026-12-19: 52 against 50).
-
-        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5)
-        -- pytest fixtures are the parameters, each one this case reads.
         """
         freeze_today(monkeypatch, _RENDER_DAY)
         rows = _three_into_the_fourth(db.session, seed_user, seed_periods, links=1)
@@ -446,8 +436,8 @@ class TestTheCarriesLoadPerLevel:
             [text for text, _ in three_statements]
         )
 
-    def test_a_second_chain_as_deep_costs_nothing_more(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
+    def test_a_second_chain_as_deep_costs_nothing_more(
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """A second three-carry chain adds no statement to the grid: per level, not per row.
 
@@ -458,9 +448,6 @@ class TestTheCarriesLoadPerLevel:
         it loads, so a load per row would show as the second chain's twelve
         rows, where varying only the links would not (each row is asked once
         either way, which a probe measured on 2026-11-13).
-
-        Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (7/5)
-        -- pytest fixtures are the parameters, each one this case reads.
         """
         freeze_today(monkeypatch, _RENDER_DAY)
         _chain(db.session, seed_user, seed_periods, links=3)

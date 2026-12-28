@@ -22,6 +22,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import BaselineMissingError
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
@@ -63,7 +64,7 @@ class TestLoanClosingDate:
         return loan
 
     def test_a_retired_loans_closing_date_does_NOT_move_with_the_read(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """THE regression: a finished loan's stop is a fact about the LOAN.
 
@@ -99,9 +100,7 @@ class TestLoanClosingDate:
                 f"got {early}"
             )
 
-    def test_a_retired_loan_closes_on_the_day_it_became_closed(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_retired_loan_closes_on_the_day_it_became_closed(self, app, seed_user, seed_periods):
         """The BACKWARD crossing, and the flag it makes unnecessary.
 
         ``payoff_date`` is ``None`` here and ``is_retired`` is True -- the pair
@@ -122,7 +121,7 @@ class TestLoanClosingDate:
             assert figures.closing_date == date(2026, 6, 15)
 
     def test_a_loan_closed_then_trued_back_UP_takes_the_LATER_crossing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two crossings, and the rule takes the last (developer, 2026-09-03).
 
@@ -152,9 +151,7 @@ class TestLoanClosingDate:
                 "first one"
             )
 
-    def test_a_loan_still_owing_closes_on_its_FORWARD_payoff(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loan_still_owing_closes_on_its_FORWARD_payoff(self, app, seed_user, seed_periods):
         """The other half, unchanged: a live loan reports the projected payoff.
 
         Asserted against the seam's own ``payoff_date`` as well as the date, so
@@ -189,9 +186,7 @@ class TestLoanClosingDate:
             )
             assert figures.closing_date == date(2028, 12, 1)
 
-    def test_a_loan_that_never_pays_off_answers_None(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loan_that_never_pays_off_answers_None(self, app, seed_user, seed_periods):
         """``None`` now means one thing only.
 
         A $240,000 / 30-year contract at 6% trued up to $900,000, paid by a
@@ -232,7 +227,7 @@ class TestLoanClosingDate:
 
 
     def test_a_loan_NOT_YET_ORIGINATED_reports_its_forward_payoff(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The zero before a loan exists is not a closed loan.
 
@@ -274,7 +269,7 @@ class TestLoanClosingDate:
             assert figures.closing_date == figures.payoff_date
 
     def test_a_loan_cleared_ON_its_origination_day_closes_that_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The first visible balance is already ``<= 0``, on ONE boundary.
 
@@ -314,9 +309,7 @@ class TestLoanClosingDate:
                 f"that day, got {figures.closing_date}"
             )
 
-    def test_it_REFUSES_without_a_baseline_scenario(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_REFUSES_without_a_baseline_scenario(self, app, seed_user, seed_periods):
         """Ruling **R-R30**: a producer needing a scenario refuses, never guesses.
 
         Pinned because the refusal arrives by a DIFFERENT mechanism here than
@@ -343,9 +336,7 @@ class TestLoanClosingDate:
             with pytest.raises(BaselineMissingError):
                 balance_at.loan_closing_date(loan, ctx)
 
-    def test_a_NON_loan_account_fails_loud(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_NON_loan_account_fails_loud(self, app, seed_user, seed_periods):
         """It refuses rather than returning the ``None`` that means *never*.
 
         Returning ``None`` for "not a loan" would re-introduce exactly the

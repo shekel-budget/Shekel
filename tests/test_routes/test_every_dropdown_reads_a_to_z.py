@@ -15,6 +15,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import FilingStatusEnum
+from app.extensions import db
 from app.models.category import Category
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
@@ -42,7 +43,7 @@ _NAMES = [name for name, _type in _ACCOUNTS]
 
 
 @pytest.fixture(name="ids")
-def _ids(db, seed_user, seed_periods_today):  # pylint: disable=unused-argument
+def _ids(seed_user, seed_periods_today):  # pylint: disable=unused-argument
     """An owner whose accounts and jobs mix capitals, made in an order no sort gives.
 
     Pylint: ``unused-argument`` -- ``seed_periods_today`` is asked for its rows.
@@ -106,7 +107,7 @@ class TestNamesThatMixCapitals:
         assert menu.words == ["barista", "Zoo keeper", "New profile"]
 
 
-def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client, db, seed_user):
+def test_a_merchants_answer_no_longer_offered_stands_among_the_names(auth_client, seed_user):
     """An answer whose bill is archived is listed where its name sorts, and stays the one chosen.
 
     Unchosen, the box would open on its first line and a Save would restate the merchant
@@ -206,7 +207,7 @@ def _marked(client, url, name):
     ]
 
 
-def test_an_edit_form_opens_on_what_is_stored(auth_client, db, seed_user, seed_periods_today):
+def test_an_edit_form_opens_on_what_is_stored(auth_client, seed_user, seed_periods_today):
     """A stored answer is the one line marked, so an untouched save writes it back.
 
     Each answer here is neither its list's first line nor the one a new form opens on, so a form
@@ -233,7 +234,7 @@ def test_an_edit_form_opens_on_what_is_stored(auth_client, db, seed_user, seed_p
     assert _marked(auth_client, f"/transactions/{bill.id}/full-edit", "status_id") == ["Projected"]
 
 
-def test_a_new_category_is_filed_under_the_group_shown(auth_client, db, seed_user):
+def test_a_new_category_is_filed_under_the_group_shown(auth_client, seed_user):
     """The dropdown opens on its first group and posts that one."""
     db.session.add_all(
         Category(user_id=seed_user["user"].id, group_name=group, item_name="Anything")

@@ -76,7 +76,7 @@ class TestTheOutstandingSet:
         ]
 
     def test_a_tick_records_WHICH_statement_showed_the_purchase(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The purchase arm writes the clearing fact, not just the day.
 
@@ -104,7 +104,7 @@ class TestTheOutstandingSet:
             assert side.bank_day.day == statement.observed_on
 
     def test_an_outstanding_debit_is_listed_and_stamped(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The happy path, so every refusal below is a real discrimination.
 
@@ -124,7 +124,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_an_already_recorded_purchase_matches_nothing(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """``settled_on IS NULL`` -- the definition of outstanding itself.
 
@@ -146,7 +146,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day.day == _BEFORE_THE_STATEMENT
 
     def test_a_purchase_made_after_the_statement_matches_nothing(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """``purchased_on <= observed_on`` -- and the DB backstop it fronts.
 
@@ -168,7 +168,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day is None
 
     def test_a_purchase_on_a_settled_parent_IS_offered(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """A CLOSED envelope's purchase still owes the bank's day.
 
@@ -207,7 +207,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_a_purchase_on_a_cancelled_parent_is_still_offered(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """A purchase waiting for the bank waits whatever became of its plan.
 
@@ -229,7 +229,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
 
     def test_another_accounts_purchase_matches_nothing(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """A balance assertion declares the real balance of ONE account.
 
@@ -275,7 +275,7 @@ class TestTheOutstandingSet:
             assert event(entry_b.ref).side.bank_day is None
 
     def test_a_card_swipe_in_a_checking_envelope_is_offered_on_the_CARDs_statement(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The scope asks the PURCHASE's account, not its row's (plan step CC-5-2).
 
@@ -324,8 +324,7 @@ class TestTheOutstandingSet:
             assert event(swipe.ref).side.bank_day.day == _BEFORE_THE_STATEMENT
 
     def test_another_users_purchase_matches_nothing(
-        self, app, db, seed_user, seed_second_user, seed_periods,
-        seed_entry_template,
+        self, app, seed_user, seed_second_user, seed_periods, seed_entry_template,
     ):
         """A forged id from another user's data changes nothing.
 
@@ -391,7 +390,7 @@ class TestTheOutstandingSet:
     # are reads that REFUSE, and this one SCOPES.
 
     def test_a_mixed_submission_stamps_only_what_is_in_scope(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """A partly-forged submission is neither rejected nor obeyed in full.
 
@@ -413,7 +412,7 @@ class TestTheOutstandingSet:
             assert event(forged.ref).side.bank_day is None
 
     def test_an_empty_submission_is_a_no_op(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """Ticking nothing changes nothing and issues no UPDATE.
 
@@ -432,7 +431,7 @@ class TestTheOutstandingSet:
             assert event(entry.ref).side.bank_day is None
 
     def test_the_list_is_ordered_oldest_purchase_first(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """Deterministic order, with ``id`` breaking a same-day tie.
 
@@ -480,7 +479,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
     """
 
     def test_a_negative_purchase_is_OFFERED_and_the_total_nets(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """`$120.00` out and `-$45.00` back: two rows, `$75.00` net."""
         with app.app_context():
@@ -503,7 +502,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
             )
 
     def test_a_refund_the_BANK_DOOR_filed_is_not_offered(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The control: a recorded posting day is what takes a row OUT.
 
@@ -625,7 +624,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
         )
 
     def test_a_row_in_a_period_the_calendar_lacks_is_not_offered(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The whole property, and the case that used to be a 500.
 
@@ -657,7 +656,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
             assert outside.id not in offered
 
     def test_the_WHOLE_calendar_offers_the_row_the_short_one_dropped(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The firing control for the case above.
 
@@ -682,7 +681,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
             assert outside.id in offered
 
     def test_the_PURCHASE_arm_is_scoped_the_same_way(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The third arm, which is what keeps the block HEADING total.
 

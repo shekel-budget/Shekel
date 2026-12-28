@@ -45,6 +45,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.services.statement_match import RuleAnswer
@@ -58,16 +59,13 @@ _REVISION = load_migration_module("e6b2c07d3f19_a_rule_has_four_answers.py")
 
 
 @pytest.fixture
-def pre_migration_shape(db):
+def pre_migration_shape():
     """Put the table back into the shape this revision found it in.
 
     Gives ``never_a_purchase`` the transient default the revision adds it with
     -- so a row staged by the ORM without stating it lands ``FALSE``, which is
     what every pre-revision row looks like the instant the column appears --
     and restores the three-shape CHECK the revision replaces.
-
-    Args:
-        db: The test database session.
 
     Yields:
         ``None`` -- it is requested for its side effect.
@@ -89,7 +87,7 @@ def pre_migration_shape(db):
     db.session.rollback()
 
 
-def _a_rule(db, seed_user, merchant_name, **columns):
+def _a_rule(seed_user, merchant_name, **columns):
     """Stage one rule row through raw SQL, in the PRE-migration shape.
 
     Raw rather than through the ORM because the model states
@@ -97,7 +95,6 @@ def _a_rule(db, seed_user, merchant_name, **columns):
     head -- and the whole subject here is a row that does NOT state it.
 
     Args:
-        db: The test database session.
         seed_user: The seeded user bundle.
         merchant_name: What the merchant is called.
         **columns: The container columns this answer names, if any.
@@ -133,9 +130,7 @@ def _a_rule(db, seed_user, merchant_name, **columns):
 class TestTheUpgradeKeepsEveryBar:
     """A container-less rule MEANT never a purchase, and still does."""
 
-    def test_a_container_less_rule_is_claimed_as_NEVER(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    def test_a_container_less_rule_is_claimed_as_NEVER(self, app, seed_user, pre_migration_shape):
         """THE arm that loses money silently if it is skipped.
 
         Measured on a clone of the developer's own database, 2026-08-26: of 29
@@ -151,7 +146,7 @@ class TestTheUpgradeKeepsEveryBar:
         screen offered to record those lines as purchases beside the payback
         rows that held them then (the card's purchases since step#1034).
         """
-        merchant_id = _a_rule(db, seed_user, "Capital One Credit Card")
+        merchant_id = _a_rule(seed_user, "Capital One Credit Card")
         db.session.flush()
 
         db.session.execute(text(_REVISION.CLAIM_NEVER_SQL))
@@ -164,7 +159,7 @@ class TestTheUpgradeKeepsEveryBar:
         assert RuleAnswer.of(row) is RuleAnswer.NEVER
 
     def test_a_rule_naming_a_CONTAINER_keeps_the_flag_FALSE(
-        self, app, db, seed_user, pre_migration_shape,
+        self, app, seed_user, pre_migration_shape,
     ):
         """The firing control: the predicate narrows, it does not sweep.
 
@@ -191,10 +186,10 @@ class TestTheUpgradeKeepsEveryBar:
             seed_user, name="Groceries", is_envelope=True,
         )
         by_template = _a_rule(
-            db, seed_user, "Amazon", template_id=envelope.template_id,
+            seed_user, "Amazon", template_id=envelope.template_id,
         )
         by_name = _a_rule(
-            db, seed_user, "Lowe's", envelope_name="Home Improvement",
+            seed_user, "Lowe's", envelope_name="Home Improvement",
             category_id=seed_user["categories"]["Groceries"].id,
         )
         db.session.flush()
@@ -221,9 +216,7 @@ class TestTheUpgradeKeepsEveryBar:
 class TestTheDowngradeInventsNoBar:
     """The answer the older schema cannot hold LEAVES rather than changing."""
 
-    def test_an_ALWAYS_ASK_rule_is_forgotten(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    def test_an_ALWAYS_ASK_rule_is_forgotten(self, app, seed_user, pre_migration_shape):
         """Keeping it would republish it as a bar the owner never set.
 
         The older schema reads a container-less row as *never a purchase* full
@@ -232,7 +225,7 @@ class TestTheDowngradeInventsNoBar:
         direction that INVENTS a decision rather than losing one.
         """
         merchant_id = _a_rule(
-            db, seed_user, "Public Library", never_a_purchase=False,
+            seed_user, "Public Library", never_a_purchase=False,
         )
         db.session.flush()
 
@@ -243,9 +236,7 @@ class TestTheDowngradeInventsNoBar:
             MerchantRule.merchant_id == merchant_id,
         ).count() == 0
 
-    def test_a_NEVER_rule_SURVIVES_the_downgrade(
-        self, app, db, seed_user, pre_migration_shape,
-    ):
+    def test_a_NEVER_rule_SURVIVES_the_downgrade(self, app, seed_user, pre_migration_shape):
         """The first firing control: the delete is scoped by the FLAG.
 
         Without the ``never_a_purchase IS FALSE`` term the case above would be
@@ -254,7 +245,7 @@ class TestTheDowngradeInventsNoBar:
         prevent, arriving on the way back.
         """
         merchant_id = _a_rule(
-            db, seed_user, "Capital One Credit Card", never_a_purchase=True,
+            seed_user, "Capital One Credit Card", never_a_purchase=True,
         )
         db.session.flush()
 
@@ -266,7 +257,7 @@ class TestTheDowngradeInventsNoBar:
         ).one().never_a_purchase is True
 
     def test_a_rule_naming_a_CONTAINER_survives_the_downgrade(
-        self, app, db, seed_user, pre_migration_shape,
+        self, app, seed_user, pre_migration_shape,
     ):
         """The second firing control, and the DESTRUCTIVE statement's own.
 
@@ -285,11 +276,11 @@ class TestTheDowngradeInventsNoBar:
             seed_user, name="Groceries", is_envelope=True,
         )
         by_template = _a_rule(
-            db, seed_user, "Amazon", template_id=envelope.template_id,
+            seed_user, "Amazon", template_id=envelope.template_id,
             never_a_purchase=False,
         )
         by_name = _a_rule(
-            db, seed_user, "Lowe's", envelope_name="Home Improvement",
+            seed_user, "Lowe's", envelope_name="Home Improvement",
             category_id=seed_user["categories"]["Groceries"].id,
             never_a_purchase=False,
         )

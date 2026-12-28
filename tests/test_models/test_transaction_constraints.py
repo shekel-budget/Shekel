@@ -30,8 +30,6 @@ balance projections.
 Audit reference: H-1 of
 shekel-audits/security-2026-04-15/model-migration-drift.md.
 """
-# Pylint: ``redefined-outer-name`` -- pytest fixture pattern
-# pylint: disable=redefined-outer-name
 from __future__ import annotations
 
 from decimal import Decimal
@@ -90,9 +88,7 @@ def _placed_row(seed_user, seed_periods_today, status_name="Projected"):
 class TestTransactionAmountCheckConstraints:
     """A negative plan is refused at flush; a negative record at construction."""
 
-    def test_negative_estimated_amount_rejected(
-        self, app, db, seed_user, seed_periods_today
-    ):
+    def test_negative_estimated_amount_rejected(self, app, seed_user, seed_periods_today):
         """Writing a row that OWNS estimated_amount < 0 raises IntegrityError.
 
         The ck_transactions_estimated_amount CHECK constraint pins
@@ -142,7 +138,7 @@ class TestTransactionAmountCheckConstraints:
             ).amount == Decimal("0.00")
 
     def test_a_settled_row_with_no_movement_is_the_zero_record(
-        self, app, db, seed_user, seed_periods_today
+        self, app, seed_user, seed_periods_today,
     ):
         """A settled row holding no entry records ``$0.00``, and storage admits it.
 

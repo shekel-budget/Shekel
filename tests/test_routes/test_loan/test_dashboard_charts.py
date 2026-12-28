@@ -10,6 +10,7 @@ from decimal import Decimal
 import sqlalchemy as sa
 
 from app.enums import AcctTypeEnum, StatusEnum
+from app.extensions import db
 
 from tests._test_helpers import (
     create_loan_account,
@@ -42,7 +43,7 @@ class TestDashboardPayoffConsistency:
     """
 
     def test_payoff_committed_matches_dashboard_chart(
-        self, auth_client, seed_user, db, monkeypatch, seed_periods,
+        self, auth_client, seed_user, monkeypatch, seed_periods,
     ):
         """Payoff committed chart data matches dashboard committed chart.
 
@@ -108,7 +109,7 @@ class TestDashboardPayoffConsistency:
         assert all(v is None for v in overlay[:current_index])
 
     def test_payoff_with_payments_no_crash(
-        self, auth_client, seed_user, db, monkeypatch, seed_periods,
+        self, auth_client, seed_user, monkeypatch, seed_periods,
     ):
         """Payoff calculator with prepared payments does not crash.
 
@@ -150,9 +151,7 @@ class TestDashboardPayoffConsistency:
         )
         assert resp.status_code == 200
 
-    def test_escrow_subtracted_consistently(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_escrow_subtracted_consistently(self, auth_client, seed_user, seed_periods):
         """Escrow-inclusive transfers do not inflate payoff savings.
 
         When transfers include escrow, both routes must subtract it
@@ -187,9 +186,7 @@ class TestDashboardPayoffConsistency:
         )
         assert resp.status_code == 200
 
-    def test_biweekly_overlap_handled_in_payoff(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_biweekly_overlap_handled_in_payoff(self, auth_client, seed_user, seed_periods):
         """Two payments in the same month are redistributed in payoff too.
 
         Creates two transfers in the same calendar month (biweekly
@@ -279,9 +276,7 @@ class TestDashboardChartComposer:
     pins, and not what "unchanged" means here.
     """
 
-    def test_dashboard_chart_values_unchanged(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_chart_values_unchanged(self, auth_client, seed_user, seed_periods):
         """C5-1: the band chart's line is the seam's balance on the contractual grid.
 
         Fixture: 30-yr / $250k / 6.5% mortgage originated 2026-01-01, its
@@ -343,9 +338,7 @@ class TestDashboardChartComposer:
             )
         assert balance[-1] == 0.0
 
-    def test_amortization_schedule_rows_unchanged(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_amortization_schedule_rows_unchanged(self, auth_client, seed_user, seed_periods):
         """C5-2: the schedule route renders term_months rows for a full loan.
 
         Uses the same fixture as C5-1.  The schedule renders the loan's
@@ -387,9 +380,7 @@ class TestDashboardChartComposer:
             f"({confirmed} confirmed + {projected} projected)"
         )
 
-    def test_payment_breakdown_unchanged(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_payment_breakdown_unchanged(self, auth_client, seed_user, seed_periods):
         """C5-3: Payment breakdown sums to total and percentages sum to 100.
 
         The breakdown card derives from the seam's NEXT planned installment
@@ -434,7 +425,7 @@ class TestDashboardChartComposer:
         )
 
     def test_payment_breakdown_skips_a_month_closed_at_zero(
-        self, auth_client, seed_user, db, seed_periods, monkeypatch,
+        self, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """An installment closed at $0.00 ahead of its day has nothing to allocate.
 
@@ -479,9 +470,7 @@ class TestDashboardChartComposer:
         for figure in ("$599.55", "$99.56", "$499.99"):
             assert figure in card, (figure, card)
 
-    def test_recurrence_start_sync_is_idempotent(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_recurrence_start_sync_is_idempotent(self, auth_client, seed_user, seed_periods):
         """The opening-bound sync writes recurrence_rules only on a change.
 
         Creating the recurring transfer writes the rule's start once and its
@@ -560,9 +549,7 @@ class TestDashboardChartComposer:
             "migration incomplete"
         )
 
-    def test_arm_dashboard_chart_unchanged(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_arm_dashboard_chart_unchanged(self, auth_client, seed_user, seed_periods):
         """C5-8: ARM dashboard band chart values come from the seam's fold.
 
         Creates an ARM mortgage in its fixed-rate window with no payments,

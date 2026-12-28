@@ -10,7 +10,7 @@ from tests._audit_trigger_workloads import build_owner
 
 
 @pytest.fixture()
-def perf_user(app, db):  # pylint: disable=unused-argument
+def perf_user(app):  # pylint: disable=unused-argument
     """Create the owner the benchmarks write as (a 52-paycheck calendar).
 
     Pylint: ``unused-argument`` -- ``app`` and ``db`` are requested for the

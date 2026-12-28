@@ -228,7 +228,7 @@ class TestEveryStatusLandsOnce:
     """The two halves together are every live, non-excluded transfer into the loan."""
 
     def test_the_two_halves_partition_the_transfers_into_the_loan(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The partition answers EVERY live, non-excluded transfer into the loan, ONCE.
 
@@ -367,9 +367,7 @@ class TestThePartitionReadsNoPricingTable:
     (finding#4542).
     """
 
-    def test_the_partition_reads_no_pricing_table(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_partition_reads_no_pricing_table(self, app, seed_user, seed_periods):
         """The two halves price nothing.
 
         The whole point of the seam: a caller that reads no figure must not
@@ -418,9 +416,7 @@ class TestThePartitionReadsNoPricingTable:
 class TestThePartitionIsTotal:
     """A shadow the partition cannot place RAISES rather than vanishing."""
 
-    def test_an_unplaceable_status_is_refused(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):
+    def test_an_unplaceable_status_is_refused(self, app, seed_user, seed_periods, monkeypatch):
         """A settled row stops being settled: the producer refuses it by name.
 
         The arm that keeps "settled or Projected, nothing else" from being a

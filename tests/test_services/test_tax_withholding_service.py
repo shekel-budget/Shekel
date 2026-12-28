@@ -47,7 +47,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import WithholdingKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import paycheck_calculator
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
@@ -171,7 +171,7 @@ class TestComputeWithNoStub:
     """With no stub recording its year to date, the whole year is modeled."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_fully_modeled_sum(self, db, seed_user):
+    def test_fully_modeled_sum(self, seed_user):
         """No stub -> measured zeros, remainder = all 10 periods.
 
         Gross is exact: 130,000 / 26 = 5,000.00 per period, so
@@ -206,9 +206,7 @@ class TestComputeWithNoStub:
         assert result.total.medicare == result.projected.medicare
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_stub_saved_before_the_column_measures_nothing(
-        self, db, seed_user,
-    ):
+    def test_a_stub_saved_before_the_column_measures_nothing(self, seed_user):
         """A stub on P4 recording no year to date: fully modeled, though it prices.
 
         It is a stub saved before its year-to-date column existed, which the
@@ -234,7 +232,7 @@ class TestComputeFromTheLatestStub:
     """The latest stub of the year recording its year to date splits measured from modeled."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_stub_on_the_first_payday(self, db, seed_user):
+    def test_a_stub_on_the_first_payday(self, seed_user):
         """A stub on P0 (01-02): measured is its column verbatim, P1..P9 are modeled.
 
         The year's first paycheck, so its year to date is its own figures:
@@ -279,9 +277,7 @@ class TestComputeFromTheLatestStub:
         assert result.total.medicare == Decimal("71.03") + expected["medicare"]
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_stubs_own_paycheck_is_measured_not_modeled(
-        self, db, seed_user,
-    ):
+    def test_the_stubs_own_paycheck_is_measured_not_modeled(self, seed_user):
         """A stub ON P1's payday (2026-01-16): P1 is in its column, so P2..P9 are modeled.
 
         ``start_date > stub.payday`` is STRICT, so P1 is not modeled a second
@@ -307,9 +303,7 @@ class TestComputeFromTheLatestStub:
         assert result.priced_from == (date(2026, 1, 16),) * 8
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_latest_stub_recording_it_is_measured_from(
-        self, db, seed_user,
-    ):
+    def test_the_latest_stub_recording_it_is_measured_from(self, seed_user):
         """Stubs on P1 and P4 record their column and one on P6 does not: P4 is measured from.
 
         The P6 stub was saved before the column existed, so it is passed over
@@ -353,9 +347,7 @@ class TestComputeFromTheLatestStub:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_switched_off_stub_is_not_measured_from(
-        self, db, seed_user,
-    ):
+    def test_a_switched_off_stub_is_not_measured_from(self, seed_user):
         """A switched-off P4 stub recording its column: the P1 stub is measured from.
 
         Switched off, a stub prices as if it had never been entered (R-SAL42
@@ -383,9 +375,7 @@ class TestComputeFromTheLatestStub:
         assert result.priced_from == (date(2026, 1, 16),) * 8
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_stub_of_another_year_is_not_measured_from(
-        self, db, seed_user,
-    ):
+    def test_a_stub_of_another_year_is_not_measured_from(self, seed_user):
         """A 2027 stub recording its column is not a 2026 measure: 2026 is fully modeled.
 
         Its year to date is 2027's.  It prices no 2026 paycheck either (a stub
@@ -419,7 +409,7 @@ class TestComputeEmptyPeriods:
     beside a populated calendar never was one.
     """
 
-    def test_a_year_with_no_paydays_and_a_stub(self, db, seed_user):
+    def test_a_year_with_no_paydays_and_a_stub(self, seed_user):
         """No paydays -> projected zeros; total == measured (the stub's column)."""
         profile = make_tax_profile(seed_user)
         _add_measured_stub(
@@ -444,7 +434,7 @@ class TestComputeEmptyPeriods:
         assert result.total.social_security == Decimal("3720.00")
         assert result.total.medicare == Decimal("870.00")
 
-    def test_a_year_with_no_paydays_and_no_stub(self, db, seed_user):
+    def test_a_year_with_no_paydays_and_no_stub(self, seed_user):
         """No paydays AND no stub -> everything zero."""
         profile = make_tax_profile(seed_user)
         db.session.commit()
@@ -461,7 +451,7 @@ class TestStubPricedWithholding:
     """A pay stub gives hand-computable per-line withholding (plan step salary:S11-c-2c)."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_stub_priced_remainder_exact(self, db, seed_user):
+    def test_stub_priced_remainder_exact(self, seed_user):
         """A stub of the paycheck's lines and pay -> its own four taxes, exactly.
 
         RE-BASED by rulings **R-SAL42** and **R-SAL100** (plan step
@@ -544,9 +534,7 @@ class TestTheCountStartsFromTheMeasuredStub:
     was counted from the app's own paychecks.
     """
 
-    def test_the_year_ends_at_the_limit_and_the_statutory_medicare(
-        self, db, seed_user,
-    ):
+    def test_the_year_ends_at_the_limit_and_the_statutory_medicare(self, seed_user):
         """260,000 a year, a 06-19 stub counting a 5,000 bonus the app never saw.
 
         Setup: 10,000.00 a paycheck (no lines), 26 paydays P0..P25 from

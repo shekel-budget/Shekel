@@ -11,6 +11,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.models.interest_params import InterestParams
 from app.services import balance_at, cash_ledger
 from app.services.balance_at import _kernel as net_worth_kernel
@@ -40,9 +41,7 @@ from ._helpers import (
 class TestGridBalanceView:
     """``grid_balance_view`` -- the kind-aware grid + obligations view."""
 
-    def test_plain_is_cash_flow_with_no_accrual(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_plain_is_cash_flow_with_no_accrual(self, app, seed_user, seed_periods_today):
         """A PLAIN account returns the cash-flow view verbatim, no accrual."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -62,9 +61,7 @@ class TestGridBalanceView:
                 for column in view.columns.values()
             )
 
-    def test_loan_stays_cash_flow_no_accrual(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_loan_stays_cash_flow_no_accrual(self, app, seed_user, seed_periods_today):
         """A loan grid account stays on the cash-flow view (no accrual row).
 
         Loans cannot reconcile on a transaction grid (payments land as
@@ -77,7 +74,7 @@ class TestGridBalanceView:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             mortgage, _params = _make_mortgage(
-                db, seed_user, periods[0], Decimal("240000.00"),
+                seed_user, periods[0], Decimal("240000.00"),
                 date(2024, 1, 1),
             )
 
@@ -94,7 +91,7 @@ class TestGridBalanceView:
             )
 
     def test_interest_balances_kind_correct_and_reconcile(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An HYSA shows the interest-accrued balance + a reconciling accrual.
 
@@ -110,7 +107,7 @@ class TestGridBalanceView:
             scenario = get_baseline_scenario(user_id)
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("8000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("8000.00"))
             one_off_row_of(
                 periods[6],
                 name="Deposit",
@@ -157,7 +154,7 @@ class TestGridBalanceView:
             assert total_accrual > Decimal("0.00")
 
     def test_investment_renders_the_modelled_balance_and_reconciles(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An INVESTMENT grid account shows the MODELLED balance (ruling R-W).
 
@@ -205,7 +202,7 @@ class TestGridBalanceView:
             _assert_grid_view_reconciles(view)
 
     def test_property_renders_the_modelled_balance_and_reconciles(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An APPRECIATING grid account shows the MODELLED value (ruling R-W).
 
@@ -243,9 +240,7 @@ class TestGridBalanceView:
             )
             _assert_grid_view_reconciles(view)
 
-    def test_none_scenario_raises(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_none_scenario_raises(self, app, seed_user, seed_periods_today):
         """grid_balance_view fails loud on a None scenario (seam contract)."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -255,7 +250,7 @@ class TestGridBalanceView:
                 )
 
     def test_an_interest_account_with_no_params_models_no_accrual(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """An INTEREST account with no params row shows cash, no accrual row.
 
@@ -278,7 +273,7 @@ class TestGridBalanceView:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("5000.00"))
             db.session.query(InterestParams).filter_by(
                 account_id=hysa.id,
             ).delete()
@@ -298,7 +293,7 @@ class TestGridBalanceView:
             )
 
     def test_the_accrual_is_pure_interest_on_one_income_basis(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The accrual stays pure interest when income is DERIVED (M1).
 
@@ -326,9 +321,9 @@ class TestGridBalanceView:
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
-            hysa = _make_hysa(db, seed_user, periods[0], Decimal("5000.00"))
+            hysa = _make_hysa(seed_user, periods[0], Decimal("5000.00"))
             income_txn = _derived_income_row(
-                db, seed_user, hysa, periods[6], Decimal("1500.00"),
+                seed_user, hysa, periods[6], Decimal("1500.00"),
             )
             db.session.commit()
             assert income_txn.estimated_amount is None
@@ -706,7 +701,7 @@ class TestTheViewIsBuiltOnOneAmountModel:
     """
 
     def test_the_column_and_the_published_budget_agree_on_one_row(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A derived row's income column and its published budget are one figure.
 
@@ -727,7 +722,7 @@ class TestTheViewIsBuiltOnOneAmountModel:
             periods = all_periods(user_id)
             account = seed_user["account"]
             income_txn = _derived_income_row(
-                db, seed_user, account, periods[1], Decimal("1500.00"),
+                seed_user, account, periods[1], Decimal("1500.00"),
             )
             db.session.commit()
 
@@ -769,7 +764,7 @@ class TestTheRemainderIsWhatTheRowsCannotExplain:
     """
 
     def test_a_period_where_everything_lands_in_its_own_column_has_no_remainder(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Still-projected rows landing in their own columns explain themselves.
 
@@ -783,7 +778,7 @@ class TestTheRemainderIsWhatTheRowsCannotExplain:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             account = seed_user["account"]
-            _seed_grid_activity(db, seed_user, periods)
+            _seed_grid_activity(seed_user, periods)
 
             view = balance_at.grid_balance_view(account, bctx)
 
@@ -804,7 +799,7 @@ class TestTheRemainderIsWhatTheRowsCannotExplain:
             _assert_grid_view_reconciles(view)
 
     def test_a_row_that_settled_in_another_column_is_exactly_the_remainder(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Budgeted here, paid there: both columns carry the timing difference.
 

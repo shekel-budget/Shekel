@@ -42,6 +42,7 @@ assertion grades the wrong document.
 
 import re
 
+from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -106,9 +107,7 @@ class TestTheGuardIsBoundBeforeAnythingItGuards:
         assert " defer" not in tag
         assert " async" not in tag
 
-    def test_it_precedes_the_FIRST_confirm_control_on_a_real_page(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_precedes_the_FIRST_confirm_control_on_a_real_page(self, auth_client, seed_user):
         """The property itself, graded on a page that arms the dialog.
 
         The statements page renders a delete form carrying ``data-confirm``

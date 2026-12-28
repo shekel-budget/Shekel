@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.services import account_service
 
 from tests._test_helpers import (
@@ -111,7 +112,7 @@ class TestCalendarTab:
             # ``tests/test_routes/test_no_baseline_policy/``.
 
     def test_calendar_tab_404_for_amortizing_account(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """X-a1 (route): ``?account_id=<loan>`` 404s instead of rendering.
 
@@ -208,7 +209,7 @@ class TestCalendarTab:
             assert "Checking account:" in html
 
     def test_calendar_default_is_the_saved_default_grid_account(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The route passes the settings row it holds to the service (CC-4-3).
 
@@ -239,7 +240,7 @@ class TestCalendarTab:
             assert "account: Rainy Day." in resp.data.decode()
 
     def test_calendar_account_id_naming_a_card_puts_it_on_the_line(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """``?account_id=<card>`` renders the card's calendar, not a 404.
 
@@ -284,7 +285,7 @@ class TestCalendarYearView:
                                b"September", b"October", b"November", b"December"]:
                 assert month_name in resp.data
 
-    def test_calendar_third_paycheck_badge(self, app, auth_client, seed_user, db):
+    def test_calendar_third_paycheck_badge(self, app, auth_client, seed_user):
         """Year with 26 periods shows '3rd check' badge."""
         with app.app_context():
             from datetime import date
@@ -345,7 +346,7 @@ class TestCalendarYearView:
 class TestCalendarInlineTotals:
     """Tests for inline day totals and day detail section."""
 
-    def test_calendar_day_totals_rendered(self, app, auth_client, seed_user, seed_periods, db):
+    def test_calendar_day_totals_rendered(self, app, auth_client, seed_user, seed_periods):
         """Day with transactions shows inline income/expense totals."""
         with app.app_context():
             from app.enums import TxnTypeEnum
@@ -383,7 +384,7 @@ class TestCalendarInlineTotals:
             assert "calendar-day-income" in html
             assert "calendar-day-expense" in html
 
-    def test_calendar_day_detail_template(self, app, auth_client, seed_user, seed_periods, db):
+    def test_calendar_day_detail_template(self, app, auth_client, seed_user, seed_periods):
         """Day with entries has a template element containing the transaction name."""
         with app.app_context():
             from app.enums import TxnTypeEnum
@@ -410,7 +411,7 @@ class TestCalendarInlineTotals:
             assert 'data-detail-day="10"' in html
             assert "Electric Bill Detail" in html
 
-    def test_calendar_no_popover_attributes(self, app, auth_client, seed_user, seed_periods, db):
+    def test_calendar_no_popover_attributes(self, app, auth_client, seed_user, seed_periods):
         """Calendar month view does not contain Bootstrap popover attributes."""
         with app.app_context():
             from app.enums import TxnTypeEnum
@@ -436,7 +437,7 @@ class TestCalendarInlineTotals:
             assert resp.status_code == 200
             assert 'data-bs-toggle="popover"' not in html
 
-    def test_calendar_day_click_attributes(self, app, auth_client, seed_user, seed_periods, db):
+    def test_calendar_day_click_attributes(self, app, auth_client, seed_user, seed_periods):
         """Day with entries has data-day and role=button attributes."""
         with app.app_context():
             from app.enums import TxnTypeEnum

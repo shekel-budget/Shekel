@@ -48,9 +48,10 @@ from decimal import Decimal
 import pytest
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services.statement_match import MatchCandidates, RowKind, review_set
-from app.services.statement_match._pairing import (  # pylint: disable=protected-access
+from app.services.statement_match._pairing import (
     DAY_WINDOW,
 )
 
@@ -138,9 +139,7 @@ def _offered(seed_user, kind):
 class TestAHandLoggedRowNamedForTheMerchantIsFound:
     """Shape (1): the merchant's name, at any figure."""
 
-    def test_a_purchase_logged_at_ANOTHER_amount_is_named(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_logged_at_ANOTHER_amount_is_named(self, app, seed_user):
         """`$50.00` logged for a `$54.12` swipe: 7.6% apart, the near tier's
         bound is 0.5%, and no rule is stated -- the row is found by name."""
         groceries = an_envelope(seed_user)
@@ -160,9 +159,7 @@ class TestAHandLoggedRowNamedForTheMerchantIsFound:
             "could count the same money twice"
         )
 
-    def test_a_BILL_named_for_the_merchant_at_another_figure_is_named(
-        self, app, db, seed_user,
-    ):
+    def test_a_BILL_named_for_the_merchant_at_another_figure_is_named(self, app, seed_user):
         """GEICO: a `$100.00` bill against the bank's `$101.37`, 1.37% out."""
         bill = a_transaction(seed_user, name="GEICO auto", amount="100.00")
         line = _a_swipe(
@@ -175,9 +172,7 @@ class TestAHandLoggedRowNamedForTheMerchantIsFound:
         assert held is not None
         assert [row.label for row in held.named_for_merchant] == [bill.name]
 
-    def test_NO_narrowing_by_amount_in_either_direction(
-        self, app, db, seed_user,
-    ):
+    def test_NO_narrowing_by_amount_in_either_direction(self, app, seed_user):
         """The inflow's proof is not copied: the amount is what is wrong.
 
         A `$5.00` row is smaller than the swipe and a `$500.00` row is larger;
@@ -204,9 +199,7 @@ class TestAHandLoggedRowNamedForTheMerchantIsFound:
 class TestARowInsideTheRulesEnvelopeIsFound:
     """Shape (2): the container's identity, whatever the row is called."""
 
-    def test_a_purchase_called_ANYTHING_in_the_destination_is_named(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_called_ANYTHING_in_the_destination_is_named(self, app, seed_user):
         """``weekly shop`` in Groceries, under a Food Lion -> Groceries rule."""
         groceries = an_envelope(seed_user)
         logged = a_purchase(
@@ -222,7 +215,7 @@ class TestARowInsideTheRulesEnvelopeIsFound:
         assert [row.row_id for row in held.inside_destination] == [logged.ref]
         assert "inside Groceries" in held.why_it_could_double_count
 
-    def test_a_purchase_in_ANOTHER_envelope_is_not(self, app, db, seed_user):
+    def test_a_purchase_in_ANOTHER_envelope_is_not(self, app, seed_user):
         """The container is the rule's, not the account's."""
         groceries = an_envelope(seed_user)
         gas = an_envelope(seed_user, name="Gas")
@@ -232,9 +225,7 @@ class TestARowInsideTheRulesEnvelopeIsFound:
 
         assert _the_fact_for(seed_user, line) is None
 
-    def test_a_line_NO_rule_reaches_has_no_container_to_look_in(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_NO_rule_reaches_has_no_container_to_look_in(self, app, seed_user):
         """Without a rule there is no destination, so only shape (1) can find
         anything -- and ``weekly shop`` does not name Food Lion."""
         groceries = an_envelope(seed_user)
@@ -245,7 +236,7 @@ class TestARowInsideTheRulesEnvelopeIsFound:
 
         assert _the_fact_for(seed_user, line) is None
 
-    def test_a_row_found_BOTH_ways_is_counted_once(self, app, db, seed_user):
+    def test_a_row_found_BOTH_ways_is_counted_once(self, app, seed_user):
         """A ``Food Lion`` purchase inside Groceries under the Groceries rule."""
         groceries = an_envelope(seed_user)
         logged = a_purchase(
@@ -272,21 +263,21 @@ class TestAPurchaseAndABillMayShareAnId:
     """
 
     @staticmethod
-    def _numbered_after(db, purchase, bill):
+    def _numbered_after(purchase, bill):
         """Give *purchase* the id *bill* has in its own table."""
         db.session.query(TransactionEntry).filter_by(id=purchase.ref).update(
             {"id": bill.id}, synchronize_session=False,
         )
         db.session.expire_all()
 
-    def test_BOTH_are_named_and_counted(self, app, db, seed_user):
+    def test_BOTH_are_named_and_counted(self, app, seed_user):
         """A bill named for Food Lion, and a purchase only the envelope finds."""
         groceries = an_envelope(seed_user)
         shop = a_purchase(
             seed_user, groceries, amount="50.00", description="weekly shop",
         )
         bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
-        self._numbered_after(db, shop, bill)
+        self._numbered_after(shop, bill)
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         line = _a_swipe(seed_user, an_import(seed_user))
 
@@ -298,16 +289,14 @@ class TestAPurchaseAndABillMayShareAnId:
         # -30.00 and -50.00.
         assert held.total == Decimal("-80.00")
 
-    def test_a_suggestion_takes_the_PURCHASE_and_not_the_bill(
-        self, app, db, seed_user,
-    ):
+    def test_a_suggestion_takes_the_PURCHASE_and_not_the_bill(self, app, seed_user):
         """Shell's `$50.00` charge is suggested the `$50.00` purchase alone."""
         bought = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
             description=MERCHANT,
         )
         bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
-        self._numbered_after(db, bought, bill)
+        self._numbered_after(bought, bill)
         statement = an_import(seed_user)
         shell = _a_swipe(
             seed_user, statement, amount="-50.00", merchant="Shell",
@@ -331,7 +320,7 @@ class TestAPurchaseAndABillMayShareAnId:
 class TestTheBoundIsTheDayWindow:
     """The one bound, and it is the pass's own (``DAY_WINDOW``)."""
 
-    def test_a_row_BEYOND_the_window_is_not_found(self, app, db, seed_user):
+    def test_a_row_BEYOND_the_window_is_not_found(self, app, seed_user):
         """A row the pass would never pair is not one it warns about.
 
         **The row is asserted to be ON OFFER first**, so that this measures
@@ -361,7 +350,7 @@ class TestTheBoundIsTheDayWindow:
         assert logged.ref in {row.row_id for row in review.held_rows.unexplained}
         assert _the_fact_for(seed_user, line) is None
 
-    def test_a_row_AT_the_window_s_edge_IS_found(self, app, db, seed_user):
+    def test_a_row_AT_the_window_s_edge_IS_found(self, app, seed_user):
         """The boundary from the other side, so the case above cannot pass
         on a value that returns ``None`` for everything."""
         a_later_period(seed_user)
@@ -396,7 +385,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
 
     @pytest.mark.parametrize("days_from_the_line", [2, -2])
     def test_a_PURCHASE_dated_outside_the_span_is_held_and_offered(
-        self, app, db, seed_user, days_from_the_line,
+        self, app, seed_user, days_from_the_line,
     ):
         """After the newest line and before the first one.  The MATCH pane
         offers the row too, since that is where the warning sends the owner."""
@@ -424,9 +413,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
             for row in MatchCandidates.of(scope, review, offered).in_period
         }
 
-    def test_a_BILL_marked_paid_after_the_newest_line_is_held(
-        self, app, db, seed_user,
-    ):
+    def test_a_BILL_marked_paid_after_the_newest_line_is_held(self, app, seed_user):
         """Marked paid is a record of money moving, whatever kind the row is."""
         day = seed_user["bootstrap_period"].start_date + timedelta(days=5)
         a_transaction(
@@ -440,9 +427,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
         assert held is not None
         assert held.total == Decimal("-50.00")
 
-    def test_a_BILL_planned_for_the_next_paycheck_is_not(
-        self, app, db, seed_user,
-    ):
+    def test_a_BILL_planned_for_the_next_paycheck_is_not(self, app, seed_user):
         """It is two days from the line and inside the window, and still only
         expected: one planned every paycheck would hold back each of its
         merchant's swipes for fourteen days before each."""
@@ -457,9 +442,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
 
         assert _the_fact_for(seed_user, line) is None
 
-    def test_that_same_plan_IS_once_the_statements_reach_its_paycheck(
-        self, app, db, seed_user,
-    ):
+    def test_that_same_plan_IS_once_the_statements_reach_its_paycheck(self, app, seed_user):
         """The control: a second line in the plan's own paycheck, and the bank
         could have shown it.  So it is the span that kept it out above."""
         later = a_later_period(seed_user)
@@ -485,9 +468,7 @@ class TestARecordCountsOnADayTheStatementsDoNotReach:
 class TestWhatIsNotSpendingTheBooksHold:
     """The rows the fact never names, each for its own reason."""
 
-    def test_an_ENVELOPE_named_for_the_merchant_is_not_money_the_books_hold(
-        self, app, db, seed_user,
-    ):
+    def test_an_ENVELOPE_named_for_the_merchant_is_not_money_the_books_hold(self, app, seed_user):
         """An envelope holding a purchase is not named beside it.
 
         Both new-envelope forms offer the MERCHANT as the envelope's name,
@@ -511,9 +492,7 @@ class TestWhatIsNotSpendingTheBooksHold:
         )
         assert held.total == Decimal("-50.00")
 
-    def test_an_EMPTY_envelope_named_for_the_merchant_is_a_plan(
-        self, app, db, seed_user,
-    ):
+    def test_an_EMPTY_envelope_named_for_the_merchant_is_a_plan(self, app, seed_user):
         """`$500.00` set aside for Food Lion, and nothing bought yet.
 
         With no purchase to be worth, the envelope IS a candidate and states
@@ -529,9 +508,7 @@ class TestWhatIsNotSpendingTheBooksHold:
         }
         assert _the_fact_for(seed_user, line) is None
 
-    def test_that_same_envelope_marked_PAID_with_no_purchase_is_held(
-        self, app, db, seed_user,
-    ):
+    def test_that_same_envelope_marked_PAID_with_no_purchase_is_held(self, app, seed_user):
         """The control: marked paid, it records `$60.00` that left the account."""
         paid = a_transaction(
             seed_user, name=MERCHANT, amount="60.00", is_envelope=True,
@@ -546,9 +523,7 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert [row.transaction_id for row in held.rows] == [paid.id]
         assert held.total == Decimal("-60.00")
 
-    def test_an_empty_envelope_paid_and_UNDONE_is_a_plan(
-        self, app, db, seed_user,
-    ):
+    def test_an_empty_envelope_paid_and_UNDONE_is_a_plan(self, app, seed_user):
         """The other control: the undo takes the `$60.00` back, so nothing is held.
 
         The paid envelope above, set back to Projected: a $54.12 swipe at the
@@ -567,7 +542,7 @@ class TestWhatIsNotSpendingTheBooksHold:
 
         assert _the_fact_for(seed_user, line) is None
 
-    def test_an_ARRIVING_row_is_not_spending(self, app, db, seed_user):
+    def test_an_ARRIVING_row_is_not_spending(self, app, seed_user):
         """A ``Food Lion`` refund is money arriving: the other fact's."""
         groceries = an_envelope(seed_user)
         a_purchase(
@@ -577,9 +552,7 @@ class TestWhatIsNotSpendingTheBooksHold:
 
         assert _the_fact_for(seed_user, line) is None
 
-    def test_a_row_a_PROPOSAL_claims_is_not_asked_about(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_a_PROPOSAL_claims_is_not_asked_about(self, app, seed_user):
         """The false-positive control: an exact match is the proposer's.
 
         A `$54.12` ``Food Lion`` purchase and a `$54.12` line are paired by
@@ -612,7 +585,7 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert _the_fact_for(seed_user, other) is None
 
     def test_a_bill_whose_label_does_NOT_name_the_merchant_is_the_known_limit(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """``Car insurance`` against a GEICO line, no rule: nothing fires.
 
@@ -632,9 +605,7 @@ class TestWhatIsNotSpendingTheBooksHold:
 class TestTheScreenAndTheDoorReadOneValue:
     """Finding **N-359**'s rule, one direction over."""
 
-    def test_the_withheld_sentence_IS_the_fact_s_own_clause(
-        self, app, db, seed_user,
-    ):
+    def test_the_withheld_sentence_IS_the_fact_s_own_clause(self, app, seed_user):
         """Under a rule, the verdict quotes the value the card carries."""
         groceries = an_envelope(seed_user)
         a_purchase(
@@ -665,9 +636,7 @@ class TestARefundIsAskedTheChargesOwnQuestion:
         (MERCHANT, "named for Food Lion"),
         ("returned the grill", "inside Groceries"),
     ])
-    def test_a_refund_logged_in_the_paycheck_BEFORE_is_found(
-        self, app, db, seed_user, called, found,
-    ):
+    def test_a_refund_logged_in_the_paycheck_BEFORE_is_found(self, app, seed_user, called, found):
         """`$18.06` written down on a paycheck's last day; `$20.00` arrives in
         the next one, whose own Groceries envelope the rule files into."""
         later = a_later_period(seed_user)
@@ -690,7 +659,7 @@ class TestARefundIsAskedTheChargesOwnQuestion:
         assert held.which == "arriving that no bank line explains"
         assert found in held.why_it_could_double_count
 
-    def test_a_paycheck_is_not_a_refund(self, app, db, seed_user):
+    def test_a_paycheck_is_not_a_refund(self, app, seed_user):
         """Money arriving that is neither named for the store nor in the
         envelope, at a figure the refund covers."""
         groceries = an_envelope(seed_user)
@@ -706,9 +675,7 @@ class TestARefundIsAskedTheChargesOwnQuestion:
         }
         assert _the_fact_for(seed_user, refund) is None
 
-    def test_a_CHARGE_in_the_envelope_is_not_the_refund(
-        self, app, db, seed_user,
-    ):
+    def test_a_CHARGE_in_the_envelope_is_not_the_refund(self, app, seed_user):
         """The direction: a `$20.00` purchase from the store left the account."""
         groceries = an_envelope(seed_user)
         a_purchase(
@@ -729,7 +696,7 @@ class TestARuleThatCannotFileHereStillNamesItsEnvelope:
     Groceries.
     """
 
-    def test_the_purchase_logged_in_it_is_found(self, app, db, seed_user):
+    def test_the_purchase_logged_in_it_is_found(self, app, seed_user):
         """``weekly shop``, which no name reaches."""
         later = a_later_period(seed_user)
         groceries = an_envelope(seed_user)

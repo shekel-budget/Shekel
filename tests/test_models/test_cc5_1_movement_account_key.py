@@ -41,6 +41,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from tests._card_items import (
@@ -162,9 +163,7 @@ def _owners_of(session, entry_ids):
 class TestTheRevisionRoundTrips:
     """``downgrade`` then ``upgrade``, over a database that HOLDS movements."""
 
-    def test_downgrade_removes_exactly_what_upgrade_added(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_downgrade_removes_exactly_what_upgrade_added(self, seed_user, seed_periods):
         """The column, the three keys and the superkey go; the old key returns.
 
         The movement rows staying is the half worth asserting: a downgrade
@@ -189,7 +188,7 @@ class TestTheRevisionRoundTrips:
         assert _installed(db.session) == _UPGRADED
 
     def test_upgrade_backfills_every_movement_from_its_row(
-        self, db, seed_user, seed_second_user, seed_periods,
+        self, seed_user, seed_second_user, seed_periods,
     ):
         """``_BACKFILL_OWNER_SQL`` writes each movement's ROW's owner onto it.
 
@@ -235,7 +234,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
     """The downgrade's one refusal, and its control."""
 
     def test_a_cross_account_movement_refuses_the_downgrade_by_count(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """A movement the old key cannot hold is REPORTED, never re-pointed.
 
@@ -271,7 +270,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
         assert _installed(db.session) == _UPGRADED
 
     def test_the_same_downgrade_SUCCEEDS_once_every_movement_is_on_its_rows_account(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """THE CONTROL for the refusal above.
 
@@ -294,7 +293,7 @@ class TestTheDoorsStateTheOwner:
     """Both writers of a movement state the ROW's owner, never the author."""
 
     def test_a_companions_purchase_is_the_owners(
-        self, app, db, seed_user, seed_periods, seed_companion,
+        self, app, seed_user, seed_periods, seed_companion,
     ):
         """``entry_service.create_entry``: the author is the companion, the owner the row's.
 
@@ -328,9 +327,7 @@ class TestTheDoorsStateTheOwner:
             assert entry.account_id == row.account_id
             db.session.rollback()
 
-    def test_the_seams_covering_movement_is_the_rows_owners(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_seams_covering_movement_is_the_rows_owners(self, app, seed_user, seed_periods):
         """``status_seam._covering._cover`` states the row's owner on the mirror."""
         with app.app_context():
             template = make_expense_template(

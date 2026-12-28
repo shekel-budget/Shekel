@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
@@ -66,9 +67,7 @@ class TestUnclearingDebtHasNoDebtFreeDate:
         db_session.commit()
         return acct
 
-    def test_the_debt_summary_reports_no_debt_free_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_debt_summary_reports_no_debt_free_date(self, app, seed_user, seed_periods):
         """The date is ``None`` and the reason is flagged, not silently dropped."""
         with app.app_context():
             acct = self._never_clearing_loan(seed_user, db.session, seed_periods)
@@ -91,7 +90,7 @@ class TestUnclearingDebtHasNoDebtFreeDate:
             assert summary.payoff_outlook.never_clears is True
 
     def test_a_clearing_loan_beside_it_does_not_supply_the_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The healthy loan's payoff must NOT stand in as the debt-free date.
 
@@ -115,9 +114,7 @@ class TestUnclearingDebtHasNoDebtFreeDate:
             )
             assert data["debt_summary"].payoff_outlook.all_clear_on is None
 
-    def test_the_horizon_is_not_loan_free(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_horizon_is_not_loan_free(self, app, seed_user, seed_periods):
         """The Horizon plants no "Debt-free" flag and does not go loan-free.
 
         Two assertions on two producers, because plan step X-q2 put each fact
@@ -240,9 +237,7 @@ class TestARetiredLoanHasNoDebtLine:
         db_session.commit()
         return retired, clearing
 
-    def test_the_retired_loan_is_not_a_debt_line(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_retired_loan_is_not_a_debt_line(self, app, seed_user, seed_periods):
         """The debt-free date is the SURVIVING loan's payoff, and it is flagged.
 
         End to end through ``compute_dashboard_data``: the domain runs to the
@@ -300,9 +295,7 @@ class TestARetiredLoanHasNoDebtLine:
                 self._CLEARING_PAYOFF
             )
 
-    def test_the_badging_predicate_loses_the_debt_free_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_badging_predicate_loses_the_debt_free_date(self, app, seed_user, seed_periods):
         """FIRING CONTROL: the replaced predicate, on the same real data.
 
         ``_debt_line.debt_line_loans`` selects on ``is_retired``; before plan
@@ -341,9 +334,7 @@ class TestARetiredLoanHasNoDebtLine:
                 "cannot tell them apart"
             )
 
-    def test_a_user_whose_only_loan_is_retired_is_loan_free(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_user_whose_only_loan_is_retired_is_loan_free(self, app, seed_user, seed_periods):
         """One loan, retired by a true-up: the user IS loan-free.
 
         The single-loan half of the same defect.  ``is_loan_free`` separates
@@ -467,7 +458,7 @@ class TestTheDebtFreeDateIsOneDerivation:
         db_session.commit()
 
     def test_an_unclosed_mortgage_sets_the_date_on_both_surfaces(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Both surfaces report the mortgage's payoff, not the car loan's."""
         with app.app_context():
@@ -532,9 +523,7 @@ class TestTheDebtFreeDateIsOneDerivation:
                 Decimal("526.46")
             )
 
-    def test_the_balance_rule_reports_the_wrong_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_balance_rule_reports_the_wrong_date(self, app, seed_user, seed_periods):
         """FIRING CONTROL: the replaced membership rule, on the same data.
 
         Before plan step X-q the caption's date was derived inside the
@@ -579,7 +568,7 @@ class TestTheDebtFreeDateIsOneDerivation:
             )
 
     def test_a_past_payoff_is_reported_but_cannot_size_the_axis(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The developer's ruling on a payoff date that is already behind us.
 
@@ -639,9 +628,7 @@ class TestTheDebtFreeDateIsOneDerivation:
                 "``_milestone_axis_x`` to clamp onto Today"
             )
 
-    def test_a_revolving_balance_is_named_beside_the_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_revolving_balance_is_named_beside_the_date(self, app, seed_user, seed_periods):
         """A card the payoff date cannot cover is reported, not implied away.
 
         Developer ruling on finding N-99 (plan step X-q3): the derivation
@@ -690,7 +677,7 @@ class TestTheDebtFreeDateIsOneDerivation:
             assert summary.debt_without_payoff_date == Decimal("500.00")
 
     def test_the_narrow_producer_reports_the_same_debt_without_payoff_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The two paths to the debt summary agree on EVERY key.
 

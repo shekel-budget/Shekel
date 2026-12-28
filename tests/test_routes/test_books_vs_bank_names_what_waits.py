@@ -74,7 +74,7 @@ class TestTheBooksVersusBankPage:
         """The line posted Jan 23 and matched: no word of waiting is left on the page."""
         card, movement, _bill = _example("cc_tick", seed_user, seed_periods)
         _seed_import(
-            db, card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
+            card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
             file_name="jan2.ofx",
         )
         db.session.commit()

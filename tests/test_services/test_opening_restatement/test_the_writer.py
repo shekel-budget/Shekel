@@ -8,6 +8,7 @@ import pytest
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import (
     account_opening_fact,
@@ -35,7 +36,7 @@ class TestTheWriter:
     """One writer, two events, and the rules that belong to the TABLE."""
 
     def test_a_restatement_APPENDS_and_the_superseded_row_survives(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The correction is a new row; what the books used to say is still there.
 
@@ -71,7 +72,7 @@ class TestTheWriter:
             assert governing.opening_equity == Decimal("742.00")
 
     def test_a_restatement_is_USER_DECLARED_whatever_it_replaced(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The door cannot write ``migration_derived``, and that is the point.
 
@@ -114,7 +115,7 @@ class TestTheWriter:
             )
 
     def test_restating_what_already_stands_writes_NOTHING(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Ruling **R-EQ**: idempotent success, not an error and not a row.
 
@@ -144,7 +145,7 @@ class TestTheWriter:
             )
 
     def test_CONFIRMING_a_derived_figure_promotes_its_provenance(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The guess that turns out RIGHT must still stop being a guess.
 
@@ -198,7 +199,7 @@ class TestTheWriter:
             assert promoted.opening_equity == standing.opening_equity
 
     def test_the_DAY_alone_changing_is_a_restatement(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The compare is over BOTH facts, so moving one is a change.
 
@@ -223,7 +224,7 @@ class TestTheWriter:
             assert _opening_count(account) == before + 1
 
     def test_the_EQUITY_alone_changing_is_a_restatement(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The other half of the pair above."""
         with app.app_context():
@@ -245,7 +246,7 @@ class TestTheWriter:
             )
 
     def test_create_account_writes_its_opening_through_THIS_writer(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The origination reaches the same door, which is ruling R-ES's shape.
 
@@ -275,7 +276,7 @@ class TestTheWriter:
             )
 
     def test_governing_account_opening_answers_NONE_where_the_reader_raises(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """"No opening yet" is honest to a writer and a broken invariant to a reader.
 
@@ -299,7 +300,7 @@ class TestTheDaysItRefuses:
     """The two bounds a restatement has, and the one it deliberately has not."""
 
     def test_a_FUTURE_day_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """An opening equity is the CLOSE of its day, and tomorrow has no close.
 
@@ -319,7 +320,7 @@ class TestTheDaysItRefuses:
             assert _opening_count(account) == before
 
     def test_TODAY_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The boundary's other side, so a ``<`` written for ``<=`` fails.
 
@@ -349,9 +350,7 @@ class TestTheDaysItRefuses:
             assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == display_today()
 
-    def test_the_day_a_movement_is_recorded_ON_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_a_movement_is_recorded_ON_is_refused(self, app, seed_user, seed_periods):
         """Ruling **R-HG** from the OPENING side: that money would count twice.
 
         The ``>=`` half.  Paired with the case below so neither can pass while
@@ -373,9 +372,7 @@ class TestTheDaysItRefuses:
                     ),
                 )
 
-    def test_the_day_BEFORE_the_earliest_movement_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_BEFORE_the_earliest_movement_is_accepted(self, app, seed_user, seed_periods):
         """The last legal day, so the bound is pinned from both sides."""
         with app.app_context():
             account = _cash_account(seed_user, "JustBefore")
@@ -396,7 +393,7 @@ class TestTheDaysItRefuses:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_day_AFTER_an_asserted_balance_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The bound the first two rules did not see, and it is a MONEY defect.
 
@@ -429,7 +426,7 @@ class TestTheDaysItRefuses:
             assert _opening_count(account) == before
 
     def test_the_day_OF_the_earliest_assertion_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Equality is legal, and it is the ORDINARY case rather than an edge.
 
@@ -454,9 +451,7 @@ class TestTheDaysItRefuses:
             assert outcome is OpeningRestatementOutcome.RESTATED
             assert account_opening_fact(account.id).opened_on == first
 
-    def test_it_is_NOT_bounded_by_the_owners_pay_calendar(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_it_is_NOT_bounded_by_the_owners_pay_calendar(self, app, seed_user, seed_periods):
         """The bound the plan says this door must NOT have.
 
         ``pay_period_service.earliest_recordable_day`` is a rule about
@@ -484,7 +479,7 @@ class TestTheDaysItRefuses:
             )
 
     def test_an_AMORTIZING_account_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """A loan's opening is its original principal, so this row is unread.
 

@@ -5,6 +5,7 @@ says instead, the badge.
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.cash_ledger import books_hold
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, reconcile_page, review_set, Tab
@@ -52,16 +53,14 @@ class TestTheComparisonItself:
 class TestTheReviewPassStopsOfferingIt:
     """The OFFER half: such a line reaches no list the screen draws from."""
 
-    def test_an_outflow_ON_the_books_day_is_not_creatable(
-        self, app, db, seed_user,
-    ):
+    def test_an_outflow_ON_the_books_day_is_not_creatable(self, app, seed_user):
         """FIRING CONTROL: this is the `-$108.87` Amazon line's shape.
 
         Before this step it sat in ``creatable`` with ``withheld=None``, so
         the screen rendered a live destination chooser and the door refused
         the submission it invited.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         a_bank_line(seed_user, an_import(seed_user), posted_on=day)
 
         review = review_set(a_scope(seed_user))
@@ -69,15 +68,13 @@ class TestTheReviewPassStopsOfferingIt:
         assert [item.line.line_id for item in review.creatable] == []
         assert [line.line_id for line in review.unmatched] == []
 
-    def test_an_inflow_ON_the_books_day_is_not_recordable(
-        self, app, db, seed_user,
-    ):
+    def test_an_inflow_ON_the_books_day_is_not_recordable(self, app, seed_user):
         """FIRING CONTROL: the `$2,573.42` payroll deposit's shape.
 
         The inflow arm is a separate list with a separate door, so a fix that
         only narrowed the outflow list would leave the larger figure offered.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         a_bank_line(
             seed_user, an_import(seed_user), amount="2573.42", posted_on=day,
         )
@@ -86,7 +83,7 @@ class TestTheReviewPassStopsOfferingIt:
 
         assert [item.line.line_id for item in review.recordable_inflows] == []
 
-    def test_no_PROPOSAL_is_made_for_it(self, app, db, seed_user):
+    def test_no_PROPOSAL_is_made_for_it(self, app, seed_user):
         """FIRING CONTROL, and the worst of the three exposures.
 
         Two of the four lines Checking's books cannot hold were proposals the
@@ -95,7 +92,7 @@ class TestTheReviewPassStopsOfferingIt:
         reading the line.  The row here is priced to the line's own figure so
         the proposer would certainly pair the two.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         # RE-EXPRESSED at plan step pay_calendar:C18-a under CLAUDE.md rule 5,
         # developer-confirmed 2026-09-22 ("Yes: open books before rows"; this
         # module's option: the row in the SECOND paycheck).  The books open ON
@@ -113,9 +110,7 @@ class TestTheReviewPassStopsOfferingIt:
         assert review.proposals == ()
         assert line.id not in {other.line_id for other in review.unmatched}
 
-    def test_the_same_line_past_EARLIER_books_IS_proposed_against_that_row(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_line_past_EARLIER_books_IS_proposed_against_that_row(self, app, seed_user):
         """POSITIVE CONTROL for the case above (C18-a adversarial review, L3).
 
         That case's row is filed a paycheck on, so its line sits at the very
@@ -129,7 +124,7 @@ class TestTheReviewPassStopsOfferingIt:
         would have emptied the case above and still passed here.)
         """
         day = seed_user["bootstrap_period"].start_date
-        _books_open_on(db, seed_user, day - timedelta(days=1))
+        _books_open_on(seed_user, day - timedelta(days=1))
         a_transaction(
             seed_user, name="Duke Energy", amount="180.00",
             period=a_later_period(seed_user),
@@ -143,13 +138,13 @@ class TestTheReviewPassStopsOfferingIt:
             for proposal in review.proposals
         ] == [[line.id]]
 
-    def test_a_line_the_day_AFTER_is_offered(self, app, db, seed_user):
+    def test_a_line_the_day_AFTER_is_offered(self, app, seed_user):
         """The other side of the boundary, so the split is not simply "all".
 
         Separated from the case above deliberately: a ``>=`` written for a
         ``>`` passes every case that only ever probes one side.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         line = a_bank_line(
             seed_user, an_import(seed_user),
             posted_on=day + timedelta(days=1),
@@ -160,9 +155,7 @@ class TestTheReviewPassStopsOfferingIt:
         assert [item.line.line_id for item in review.creatable] == [line.id]
         assert review.bounds.books is None
 
-    def test_the_bound_grades_the_POSTING_day_and_not_the_swipe_day(
-        self, app, db, seed_user,
-    ):
+    def test_the_bound_grades_the_POSTING_day_and_not_the_swipe_day(self, app, seed_user):
         """FIRING CONTROL for a RULED behaviour nothing else exercises.
 
         ``cash_ledger.reject_line_before_books_open`` rules it explicitly --
@@ -182,7 +175,7 @@ class TestTheReviewPassStopsOfferingIt:
         2026-08-31, twice -- once for the missing coverage and once for the
         docstring that overstated what this half reached.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         line = a_bank_line(
             seed_user, an_import(seed_user),
             posted_on=day + timedelta(days=1),
@@ -198,9 +191,7 @@ class TestTheReviewPassStopsOfferingIt:
 class TestWhatTheScreenSaysInstead:
     """The bound: a count, its day, the figure it is inside, and the act."""
 
-    def test_the_bound_names_the_opening_and_the_lines(
-        self, app, db, seed_user,
-    ):
+    def test_the_bound_names_the_opening_and_the_lines(self, app, seed_user):
         """A count with no day and no figure cannot be acted on.
 
         Built on ACCOUNT 10's shape -- books opening ten days into the pay
@@ -218,7 +209,7 @@ class TestWhatTheScreenSaysInstead:
         2026-08-31; the case below separates them.
         """
         account, opened_on = _an_account_opening_inside_the_calendar(
-            db, seed_user, days_in=10,
+            seed_user, days_in=10,
         )
         statement = an_import(seed_user, account=account)
         a_bank_line(
@@ -254,15 +245,13 @@ class TestWhatTheScreenSaysInstead:
         assert review.bounds.before_calendar_count == 0
         assert len(review.unmatched) == 1
 
-    def test_a_cards_opening_is_written_as_every_page_writes_a_negative(
-        self, app, db, seed_user,
-    ):
+    def test_a_cards_opening_is_written_as_every_page_writes_a_negative(self, app, seed_user):
         """A Visa opened owing $250.00, one line that day: the minus before the dollar sign.
 
         The statement screen keeps a card's minus sign (ruling#7059).  It read
         "$-250.00", which no page writes.
         """
-        opened_on = _the_calendars_first_day(db, seed_user) + timedelta(days=10)
+        opened_on = _the_calendars_first_day(seed_user) + timedelta(days=10)
         card = create_account_via_service(
             seed_user, db.session, "Credit Card", "Visa", Decimal("-250.00"), opened_on,
         )
@@ -272,9 +261,7 @@ class TestWhatTheScreenSaysInstead:
 
         assert "opening balance of -$250.00.  Its books open" in bound.said
 
-    def test_the_last_day_is_the_LATEST_HELD_LINE_and_not_the_books_day(
-        self, app, db, seed_user,
-    ):
+    def test_the_last_day_is_the_LATEST_HELD_LINE_and_not_the_books_day(self, app, seed_user):
         """FIRING CONTROL: ``last_day`` is ``max(held)``, not ``opened_on``.
 
         Every other case in this file puts a held line ON the books day, so
@@ -285,7 +272,7 @@ class TestWhatTheScreenSaysInstead:
         differ and only the correct derivation passes.
         """
         account, opened_on = _an_account_opening_inside_the_calendar(
-            db, seed_user, days_in=10,
+            seed_user, days_in=10,
         )
         statement = an_import(seed_user, account=account)
         a_bank_line(
@@ -304,7 +291,7 @@ class TestWhatTheScreenSaysInstead:
         assert bound.last_day < bound.opened_on
         assert bound.opened_on == opened_on
 
-    def test_the_act_is_stated_apart_from_the_bound(self, app, db, seed_user):
+    def test_the_act_is_stated_apart_from_the_bound(self, app, seed_user):
         """A surface with a URL links the act; one without prints it.
 
         They are separate strings for that reason, so neither restates the
@@ -312,7 +299,7 @@ class TestWhatTheScreenSaysInstead:
         single string would force every surface without a URL to render an
         anchor's words as prose or drop the remedy.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         a_bank_line(seed_user, an_import(seed_user), posted_on=day)
 
         bound = review_set(a_scope(seed_user)).bounds.books
@@ -330,7 +317,7 @@ class TestWhatTheScreenSaysInstead:
     # Reconcile page decides for itself which bounds it states
     # (``_reconcile._unexamined``).
 
-    def test_the_two_day_bounds_are_DISJOINT(self, app, db, seed_user):
+    def test_the_two_day_bounds_are_DISJOINT(self, app, seed_user):
         """A line before BOTH bounds is counted ONCE, under the calendar.
 
         FIRING CONTROL for the ORDER in ``bounded_lines``.  On the developer's
@@ -339,7 +326,7 @@ class TestWhatTheScreenSaysInstead:
         whole set would report 264 held back out of 378 and tell him 134 lines
         are inside an opening balance that accounts for 4.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         a_bank_line(
             seed_user, statement, posted_on=day - timedelta(days=10),
@@ -352,9 +339,7 @@ class TestWhatTheScreenSaysInstead:
         assert bounds.before_calendar_count == 1
         assert bounds.books.count == 1
 
-    def test_the_reconcile_page_carries_the_bound_and_its_act(
-        self, app, db, seed_user,
-    ):
+    def test_the_reconcile_page_carries_the_bound_and_its_act(self, app, seed_user):
         """The page surfaces the bound whole, with the act the template links.
 
         A bound with no way to act on it is the shape this package moved the
@@ -366,7 +351,7 @@ class TestWhatTheScreenSaysInstead:
         lines later.  The chip row is asserted empty of it here so that going
         back to the chip fails rather than quietly restoring the duplication.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, posted_on=day, sequence_in_group=0)
         # A line BEFORE the calendar, so the pay-calendar chip renders and the
@@ -400,25 +385,21 @@ class TestWhatTheScreenSaysInstead:
 class TestTheGridBadgeAgreesWithTheScreen:
     """A figure and its caption may not disagree."""
 
-    def test_a_line_the_books_cannot_hold_is_not_counted(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_the_books_cannot_hold_is_not_counted(self, app, seed_user):
         """FIRING CONTROL: the badge would promise work no screen offers.
 
         ``awaiting_review_count`` applies exactly the predicates the review
         splits on and no others; a third predicate added to one and not the
         other is how a badge comes to sit permanently non-zero.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         a_bank_line(seed_user, an_import(seed_user), posted_on=day)
 
         assert awaiting_review_count(
             seed_user["account"].id, calendar_for(seed_user["user"].id),
         ) == 0
 
-    def test_it_still_equals_proposals_plus_unmatched(
-        self, app, db, seed_user,
-    ):
+    def test_it_still_equals_proposals_plus_unmatched(self, app, seed_user):
         """The invariant the badge exists to keep, with BOTH kinds present.
 
         **The fixture stages a row for the later line to be PROPOSED against,
@@ -434,7 +415,7 @@ class TestTheGridBadgeAgreesWithTheScreen:
         against.  ``test_awaiting_count.py``'s sibling invariant already
         spells it this way.
         """
-        day = _the_calendars_first_day(db, seed_user)
+        day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
         a_bank_line(seed_user, statement, posted_on=day, sequence_in_group=0)
         a_bank_line(

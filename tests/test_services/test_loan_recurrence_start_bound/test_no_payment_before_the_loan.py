@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum, RecurrenceUnitEnum
+from app.extensions import db
 from app.models.category import Category
 from app.models.transfer import Transfer
 from app.services import balance_at, transfer_recurrence
@@ -30,7 +31,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
     """The behaviour the bound exists for, on the route that produced the defect."""
 
     def test_the_route_generates_no_pre_origination_payment(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Every generated installment falls after the loan originates.
 
@@ -65,7 +66,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
             assert xfer.due_date > ORIGINATION
 
     def test_the_cash_projection_is_unmoved_by_a_loan_that_has_not_closed(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Setting up the payment cannot debit checking before the loan exists.
 
@@ -101,9 +102,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
                     f"moved before the loan's first installment"
                 )
 
-    def test_a_regeneration_cannot_reintroduce_them(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_regeneration_cannot_reintroduce_them(self, auth_client, seed_user, seed_periods):
         """The bound holds on the path ``start_period_id`` does NOT.
 
         ``transfer_recurrence.regenerate_for_template`` passes its own
@@ -149,7 +148,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         assert [x.due_date for x in xfers] == [date(2026, 5, 1)]
 
     def test_the_generic_transfers_route_bounds_a_loan_destination(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A loan payment set up through /transfers is bounded too.
 
@@ -213,9 +212,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         assert [x.due_date for x in xfers] == [date(2026, 5, 1)]
         assert xfers[0].template.recurrence_rule.newest.starts_on == date(2026, 5, 1)
 
-    def test_a_non_loan_destination_is_left_unbounded(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_non_loan_destination_is_left_unbounded(self, auth_client, seed_user, seed_periods):
         """The derivation is a no-op for every non-loan destination.
 
         ``settle_first_occurrence`` runs for every create on the generic route
@@ -268,7 +265,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         assert xfers[0].due_date == display_today()
 
     def test_an_already_originated_loan_generates_normally(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The bound must not clip a normal, long-originated loan.
 
@@ -327,7 +324,7 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
     what everything else does.
     """
 
-    def _post_a_monthly_transfer(self, auth_client, seed_user, db, to_account):
+    def _post_a_monthly_transfer(self, auth_client, seed_user, to_account):
         """POST /transfers with a MONTHLY cadence and NO ``starts_on``.
 
         What a locked control produces: the field is disabled, so the browser
@@ -337,7 +334,6 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
         Args:
             auth_client: The signed-in test client.
             seed_user: The owner fixture.
-            db: The session fixture.
             to_account: The destination :class:`Account`.
 
         Returns:
@@ -364,7 +360,7 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
         })
 
     def test_a_loan_destination_derives_the_start_it_was_not_given(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """No ``starts_on`` posted, and the loan's own contract supplies it.
 
@@ -376,7 +372,7 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
         db.session.commit()
 
         resp = self._post_a_monthly_transfer(
-            auth_client, seed_user, db, acct,
+            auth_client, seed_user, acct,
         )
         assert resp.status_code == 302
 
@@ -390,7 +386,7 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
         assert xfer.template.recurrence_rule.newest.starts_on == date(2026, 5, 1)
 
     def test_a_non_loan_destination_still_has_to_state_one(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The requirement did not lapse, it moved to where it can be judged.
 
@@ -412,7 +408,7 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
         db.session.commit()
 
         resp = self._post_a_monthly_transfer(
-            auth_client, seed_user, db, savings,
+            auth_client, seed_user, savings,
         )
         assert resp.status_code == 302
         assert resp.headers["Location"].endswith("/transfers/new")

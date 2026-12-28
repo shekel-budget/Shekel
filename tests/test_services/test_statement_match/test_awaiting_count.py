@@ -36,6 +36,7 @@ one decays where it is read as a reason.
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import account_service, statement_match
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.statement_match import awaiting_review_count
@@ -109,9 +110,7 @@ class TestTheCountTheGridRenders:
     design review 2026-09-02.
     """
 
-    def test_an_account_with_nothing_recorded_counts_zero(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_with_nothing_recorded_counts_zero(self, app, seed_user):
         """The state the developer is in before the first import.
 
         The door still renders at zero -- that is the template's rule, and
@@ -122,9 +121,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 0
 
-    def test_an_unmatched_line_inside_the_calendar_counts(
-        self, app, db, seed_user,
-    ):
+    def test_an_unmatched_line_inside_the_calendar_counts(self, app, seed_user):
         """The ordinary case: the bank said something nobody has filed yet."""
         a_bank_line(seed_user, an_import(seed_user))
 
@@ -132,9 +129,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 1
 
-    def test_a_line_BEFORE_the_calendar_opens_is_not_counted(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_BEFORE_the_calendar_opens_is_not_counted(self, app, seed_user):
         """FIRING CONTROL: the predicate that keeps the badge meaningful.
 
         Delete the ``posted_on >= opens`` filter and this reads 1.  On the
@@ -152,7 +147,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 0
 
-    def test_a_line_ON_the_opening_day_IS_counted(self, app, db, seed_user):
+    def test_a_line_ON_the_opening_day_IS_counted(self, app, seed_user):
         """The boundary is inclusive, matching ``_split_at_calendar_open``.
 
         Separated from the case above deliberately: a ``>`` written for a
@@ -165,9 +160,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 1
 
-    def test_an_owner_with_NO_calendar_counts_every_unmatched_line(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_NO_calendar_counts_every_unmatched_line(self, app, seed_user):
         """A calendar with no payday puts nothing before it.
 
         ``_split_at_calendar_open``'s own rule: "before the calendar" is not
@@ -192,9 +185,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _no_paydays(seed_user),
         ) == 1
 
-    def test_a_line_an_accepted_match_names_is_not_counted(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_an_accepted_match_names_is_not_counted(self, app, seed_user):
         """Accepting is what disposes of a line, and the count has to follow.
 
         Asserted on BOTH sides of the accept, so a count that was always 0
@@ -219,7 +210,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 0
 
-    def test_it_counts_ONE_account(self, app, db, seed_user):
+    def test_it_counts_ONE_account(self, app, seed_user):
         """The grid renders one account's door; it may not total the owner's.
 
         Two accounts, one line each: a count missing its ``account_id``
@@ -257,7 +248,7 @@ class TestASkippedLineIsNotWork:
     the figure-and-caption disagreement this module exists to refuse.
     """
 
-    def test_a_skipped_line_is_not_counted(self, app, db, seed_user):
+    def test_a_skipped_line_is_not_counted(self, app, seed_user):
         """FIRING CONTROL: drop the skip term and this reads 1.
 
         The pair matters: 1 before and 0 after, from ONE line, so the case
@@ -272,7 +263,7 @@ class TestASkippedLineIsNotWork:
 
         assert awaiting_review_count(account_id, _calendar(seed_user)) == 0
 
-    def test_undoing_the_skip_makes_it_work_again(self, app, db, seed_user):
+    def test_undoing_the_skip_makes_it_work_again(self, app, seed_user):
         """The question comes back, so the badge does too."""
         line = a_bank_line(seed_user, an_import(seed_user))
         db.session.flush()
@@ -309,7 +300,7 @@ class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
             source_category="Financial Services/Credit Card Payment",
         )
 
-    def test_the_parked_line_is_still_in_unmatched(self, app, db, seed_user):
+    def test_the_parked_line_is_still_in_unmatched(self, app, seed_user):
         """It is out of the COUNT and in the LIST, which are different sets."""
         line = self._a_card_payment(seed_user)
 
@@ -318,7 +309,7 @@ class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
         assert [one.line_id for one in review.unmatched] == [line.id]
         assert [one.line.line_id for one in review.parked] == [line.id]
 
-    def test_its_MATCH_pane_still_resolves(self, app, db, seed_user):
+    def test_its_MATCH_pane_still_resolves(self, app, seed_user):
         """The route's own membership question, asked the way the route asks it.
 
         ``accounts.statement_reconcile_match`` answers ``card_subject`` and
@@ -340,9 +331,7 @@ class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
             "stop"
         )
 
-    def test_taking_a_line_off_the_proposer_FREES_ITS_ROW(
-        self, app, db, seed_user,
-    ):
+    def test_taking_a_line_off_the_proposer_FREES_ITS_ROW(self, app, seed_user):
         """The consequence that is not about the parked line at all.
 
         ``propose`` is a cascade over a SHARED row pool, and
@@ -389,9 +378,7 @@ class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
             card_payment.id,
         ]
 
-    def test_the_list_is_still_ascending_by_posted_day(
-        self, app, db, seed_user,
-    ):
+    def test_the_list_is_still_ascending_by_posted_day(self, app, seed_user):
         """The parked lines rejoin in ORDER, not appended after the rest.
 
         ``unmatched`` is documented ascending by day and the workbench renders
@@ -429,9 +416,7 @@ class TestTheCountAgreesWithTheScreenItLinksTo:
     grading the old disagreement as the invariant.
     """
 
-    def test_the_badge_equals_the_page_it_links_to(
-        self, app, db, seed_user,
-    ):
+    def test_the_badge_equals_the_page_it_links_to(self, app, seed_user):
         """The number the grid shows IS the number the inbox shows.
 
         Compared against ``page.hero.to_explain`` -- which is the count of the
@@ -470,9 +455,7 @@ class TestTheCountAgreesWithTheScreenItLinksTo:
             seed_user["account"].id, scope.calendar,
         ) == page.hero.to_explain
 
-    def test_the_parked_line_is_on_the_page_and_out_of_the_count(
-        self, app, db, seed_user,
-    ):
+    def test_the_parked_line_is_on_the_page_and_out_of_the_count(self, app, seed_user):
         """The other side, so the equality above is not agreeing about nothing.
 
         Without it a badge and a page that BOTH dropped the parked line -- or

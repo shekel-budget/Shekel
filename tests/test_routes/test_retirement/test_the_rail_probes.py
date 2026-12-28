@@ -4,6 +4,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
 from app.utils.dates import display_today
@@ -17,7 +18,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
     """The rail's end-year pair is a WHAT-IF the readiness GET carries (S3-f-2b)."""
 
     def test_what_the_rail_emits_is_the_stored_plan(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The pre-filled controls, submitted verbatim, resolve to no what-if.
 
@@ -27,7 +28,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         rendered page rather than hand-written, so this grades the pair the
         browser actually sends.
         """
-        raise_id, _ = self._seed_forever_raise(seed_user, db)
+        raise_id, _ = self._seed_forever_raise(seed_user)
         html = auth_client.get("/retirement").data.decode()
         controls = self._rail_controls(html)
         assert controls == {
@@ -43,7 +44,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         )
 
     def test_a_probed_end_year_moves_the_verdict_and_the_levers(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Ending the raise after its first year is a what-if with a delta.
 
@@ -53,7 +54,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         against the displayed what-if since plan step C2-f2d-4 -- comes back
         different from the stored plan's.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user, db)
+        raise_id, effective = self._seed_forever_raise(seed_user)
         _, stored = self._fragment(auth_client, {})
         status, probed = self._fragment(auth_client, {
             f"raise_end_mode_{raise_id}": "year",
@@ -76,7 +77,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         )
 
     def test_a_probe_on_a_raise_that_does_not_exist_is_refused(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A stale bookmark or a URL edit is a designed 422, not a silent no-op.
 
@@ -86,7 +87,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         A rail-level notice for a refusal that names no row is a known
         opening, not built here.
         """
-        raise_id, _ = self._seed_forever_raise(seed_user, db)
+        raise_id, _ = self._seed_forever_raise(seed_user)
         stale = raise_id + 999
         html = self._refused(auth_client, {
             f"raise_end_mode_{stale}": "none",
@@ -98,7 +99,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert "Not one of your recurring raises" not in html
 
     def test_a_probe_on_another_owners_raise_is_refused_and_discloses_nothing(
-        self, auth_client, seed_user, seed_second_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_second_user, seed_periods_today,
     ):
         """Another owner's raise id is refused EXACTLY as a dead id is.
 
@@ -116,7 +117,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         renders, and every assertion on the rail passed with the IDOR in
         place; the JSON body this case read until S3-f-4 was what caught it.
         """
-        self._seed_forever_raise(seed_user, db)
+        self._seed_forever_raise(seed_user)
         foreign_profile = _create_salary_profile(seed_second_user, db.session)
         foreign_effective = display_today().year + 7
         foreign = make_recurring_raise(
@@ -138,7 +139,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert "invalid-feedback" not in html
 
     def test_a_year_before_the_raises_effective_year_is_refused(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The ONE end-year rule, applied against the ROW, answers the rail too.
 
@@ -146,7 +147,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         rail refuses it through ``plan_with`` with the same sentence, because
         both call ``salary_raises.end_year_of``.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user, db)
+        raise_id, effective = self._seed_forever_raise(seed_user)
         html = self._refused(auth_client, {
             f"raise_end_mode_{raise_id}": "year",
             f"raise_end_year_{raise_id}": str(effective - 1),
@@ -164,7 +165,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert '<option value="year" selected>' in row, "the submitted mode was not echoed"
 
     def test_a_mode_outside_the_vocabulary_is_refused_by_the_schema(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The field-tier half of the rule stays the schema's, as on the form.
 
@@ -172,7 +173,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         exactly as the Save re-keys it -- the readiness GET no longer emits
         that nested shape (ledger row SAL-548's second 422 shape).
         """
-        raise_id, _ = self._seed_forever_raise(seed_user, db)
+        raise_id, _ = self._seed_forever_raise(seed_user)
         html = self._refused(auth_client, {
             f"raise_end_mode_{raise_id}": "forever",
         })
@@ -183,7 +184,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert "raise_probes" not in html
 
     def test_a_refused_probe_echoes_the_swr_what_if_and_every_other_row(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The rail comes back stating what is ON SCREEN, not the stored plan.
 
@@ -194,7 +195,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         box stating 3.5.  The date row, which no refresh carries, states its
         stored value.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user, db)
+        raise_id, effective = self._seed_forever_raise(seed_user)
         profile = (
             db.session.query(SalaryProfile)
             .filter_by(user_id=seed_user["user"].id).one()
@@ -237,7 +238,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert f'value="{planned.isoformat()}"' in date_input
 
     def test_no_swr_what_if_leaves_the_box_on_its_stored_rate(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """An untouched mirror submits ``swr=`` -- no what-if -- and echoes nothing.
 
@@ -245,7 +246,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         string is the ordinary case; a rail that echoed it would blank the
         SWR box on every refused probe.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user, db)
+        raise_id, effective = self._seed_forever_raise(seed_user)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
         ).one()

@@ -26,6 +26,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum
+from app.extensions import db
 from app.models.user import User
 from app.services import pay_schedule_service
 from app.services.pay_rhythm import FixedDays
@@ -196,9 +197,7 @@ class TestTheManageCardPreselectsTheLatestErasConvention:
 class TestEachDoorPersistsTheAnswer:
     """The chosen convention reaches ``budget.pay_schedule``."""
 
-    def test_registration_stores_the_convention_the_form_states(
-        self, app, db, client,
-    ):
+    def test_registration_stores_the_convention_the_form_states(self, app, client):
         """Sign-up's answer lands on the schedule row its paydays create."""
         with app.app_context():
             response = client.post("/register", data=register_form_data(
@@ -214,9 +213,7 @@ class TestEachDoorPersistsTheAnswer:
             ).one()
             assert _stored_shift(user.id) is BusinessDayShiftEnum.PRIOR
 
-    def test_registration_defaults_to_none_when_nobody_answers(
-        self, app, db, client,
-    ):
+    def test_registration_defaults_to_none_when_nobody_answers(self, app, client):
         """The OFF state is what an unanswered sign-up leaves behind.
 
         R-PC56 refused defaulting to ``prior`` on the reasoning that real
@@ -256,9 +253,7 @@ class TestEachDoorPersistsTheAnswer:
             assert _stored_shift(user_id) is BusinessDayShiftEnum.NEXT
             assert len(all_periods(user_id)) == 3
 
-    def test_regenerate_stores_a_changed_convention(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_regenerate_stores_a_changed_convention(self, app, auth_client, seed_user):
         """Correcting the tail is also how an owner changes their answer."""
         user_id = seed_user["user"].id
         with app.app_context():
@@ -277,9 +272,7 @@ class TestEachDoorPersistsTheAnswer:
             db.session.expire_all()
             assert _stored_shift(user_id) is BusinessDayShiftEnum.PRIOR
 
-    def test_reset_stores_the_convention(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_reset_stores_the_convention(self, app, auth_client, seed_user):
         """The first-time-setup correction states the whole rhythm again."""
         user_id = seed_user["user"].id
         with app.app_context():

@@ -9,7 +9,7 @@ import pytest
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import statement_match
 from app.services.statement_match import (
@@ -83,9 +83,7 @@ class TestARefusedItemDoesNotCostTheOthers:
         ]
         return (good_line, good_row, bad_line, bad_rows)
 
-    def test_the_good_one_lands_and_the_bad_one_is_quoted(
-        self, app, db, seed_user,
-    ):
+    def test_the_good_one_lands_and_the_bad_one_is_quoted(self, app, seed_user):
         """One pass, two outcomes, and the refusal keeps its own sentence."""
         with app.app_context():
             good_line, good_row, bad_line, bad_rows = self._good_and_bad(
@@ -104,7 +102,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert outcome.applied[0].line_ids == (good_line.id,)
 
     def test_a_payment_the_cards_opening_refuses_does_not_say_nothing_was_saved(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """The bill matched beside it is saved, so only the payment is said to be refused.
 
@@ -140,9 +138,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert refused.reason.endswith(f"The payment is {payment.name}.")
             assert "Nothing was saved" not in refused.reason
 
-    def test_the_page_is_told_which_match_was_refused(
-        self, app, db, seed_user,
-    ):
+    def test_the_page_is_told_which_match_was_refused(self, app, seed_user):
         """The one that landed is not among them, so its card is not drawn again."""
         with app.app_context():
             good_line, good_row, bad_line, bad_rows = self._good_and_bad(
@@ -161,7 +157,7 @@ class TestARefusedItemDoesNotCostTheOthers:
                 outcome,
             ) == (bad,)
 
-    def test_the_refused_item_wrote_nothing(self, app, db, seed_user):
+    def test_the_refused_item_wrote_nothing(self, app, seed_user):
         """The item that could not be applied left no trace of trying.
 
         **This refusal fires BEFORE the item writes anything** -- an unbalanced
@@ -193,7 +189,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert payment_of(good_row) is not None
             assert len(matches()) == 1
 
-    def test_a_HALF_APPLIED_group_is_undone(self, app, db, seed_user):
+    def test_a_HALF_APPLIED_group_is_undone(self, app, seed_user):
         """A match can refuse AFTER it has already moved one of its members.
 
         The accept door applies each member in turn, and a settle verb can
@@ -241,9 +237,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert event(second.ref).side.bank_day is None
             assert not matches()
 
-    def test_a_refused_CREATION_takes_its_new_envelope_with_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_refused_CREATION_takes_its_new_envelope_with_it(self, app, seed_user):
         """The arm that stages a budget row BEFORE the refusal can fire.
 
         A creation stages an envelope, then a purchase, and only then records
@@ -341,7 +335,7 @@ class TestWhatIsNOTCaughtPerItem:
                 ])
 
     def test_a_ValidationError_is_the_ONLY_thing_reported_per_item(
-        self, app, db, seed_user, monkeypatch,
+        self, app, seed_user, monkeypatch,
     ):
         """The control for the arm above: the designed refusal IS caught."""
         with app.app_context():
@@ -377,9 +371,7 @@ class TestThePassIsOneUnitOfWorkForTheCALLER:
     what makes the route's own "nothing was changed" true on a database error.
     """
 
-    def test_nothing_survives_a_rollback_by_the_caller(
-        self, app, db, seed_user,
-    ):
+    def test_nothing_survives_a_rollback_by_the_caller(self, app, seed_user):
         """A released savepoint is still inside the outer transaction."""
         with app.app_context():
             statement = an_import(seed_user)
@@ -396,6 +388,6 @@ class TestThePassIsOneUnitOfWorkForTheCALLER:
             ])
             assert outcome.applied_count == 1
 
-            _db.session.rollback()
+            db.session.rollback()
 
             assert not matches()

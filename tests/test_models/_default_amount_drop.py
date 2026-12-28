@@ -9,7 +9,7 @@ find the schema it expected.  Each helper here runs the X-bp revision's OWN
 statements rather than DDL of its own (the reason
 ``tests._test_helpers.restore_rule_due_day_column`` gives), and neither puts
 the database at any particular revision: it is head's schema with the column
-back.  Neither comes back up; the ``db`` fixture re-clones the case's database
+back.  Neither comes back up; the ``own_database`` fixture re-clones the case's database
 for the next test.
 
 Beside the tests, not in ``tests/_test_helpers.py``: that module was over the

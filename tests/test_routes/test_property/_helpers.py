@@ -4,19 +4,19 @@
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.asset_appreciation_params import AssetAppreciationParams
 from app.models.ref import AccountType
 from app.services import account_service
 
 
-def _property_type_id(db):
+def _property_type_id():
     """Return the seeded Property account-type id."""
     return db.session.query(AccountType).filter_by(name="Property").one().id
 
 
 def _make_property(
-    db, seed_user, periods, name="House", rate=None,
-    anchor_balance=Decimal("400000.00"),
+    seed_user, periods, name="House", rate=None, anchor_balance=Decimal("400000.00"),
 ):
     """Create a Property via the service (no params unless ``rate`` given).
 
@@ -28,7 +28,7 @@ def _make_property(
     acct = account_service.create_account(
         account_service.AccountSpec(
             user_id=seed_user["user"].id,
-            account_type_id=_property_type_id(db),
+            account_type_id=_property_type_id(),
             name=name,
             anchor_balance=anchor_balance,
         ),

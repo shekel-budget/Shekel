@@ -71,7 +71,7 @@ def _ref_id(table: str, name: str) -> int:
 
 
 @pytest.fixture(autouse=True)
-def _the_terms_are_on_the_rule(app, db, seed_user):
+def _the_terms_are_on_the_rule(app, seed_user):
     """Every guard reads the rule's own columns, which step#5218 moved to another table.
 
     The owner is made first: recording their paydays reads their rules.
@@ -120,7 +120,7 @@ def _plant_rule(seed_user, starts_on, nominal_day=None):
 
 
 @pytest.mark.usefixtures("app")
-def test_the_nominal_day_guard_names_the_rule_before_the_ddl_runs(db, seed_user):
+def test_the_nominal_day_guard_names_the_rule_before_the_ddl_runs(seed_user):
     """``refuse_inconsistent_nominal_days`` finds the row and says which.
 
     The state is unreachable through the application -- every write door
@@ -133,7 +133,6 @@ def test_the_nominal_day_guard_names_the_rule_before_the_ddl_runs(db, seed_user)
     the state it grades is one that exists only before the DDL runs.
 
     Args:
-        db: The session fixture.
         seed_user: The owner fixture, whose account and category the rule's
             owning definition is built on.
     """
@@ -158,7 +157,7 @@ def test_the_nominal_day_guard_names_the_rule_before_the_ddl_runs(db, seed_user)
 
 
 @pytest.mark.usefixtures("app")
-def test_the_nominal_day_guard_admits_a_real_clamp(db, seed_user):
+def test_the_nominal_day_guard_admits_a_real_clamp(seed_user):
     """The control: the guard grades the pair, not the presence of a day.
 
     April has no 31st, so ``(2026-04-30, 31)`` is precisely the state
@@ -167,7 +166,6 @@ def test_the_nominal_day_guard_admits_a_real_clamp(db, seed_user):
     pass the case above and abort a deploy on healthy data.
 
     Args:
-        db: The session fixture.
         seed_user: The owner fixture, whose account and category the rule's
             owning definition is built on.
     """
@@ -180,7 +178,7 @@ def test_the_nominal_day_guard_admits_a_real_clamp(db, seed_user):
 
 
 @pytest.mark.usefixtures("app")
-def test_the_calendar_window_guard_names_the_rule_before_the_ddl_runs(db, seed_user):
+def test_the_calendar_window_guard_names_the_rule_before_the_ddl_runs(seed_user):
     """``refuse_out_of_range_starts`` finds a date past the app's calendar.
 
     ``ck_recurrence_rules_starts_on_range`` backs a MEASURED 500: past the
@@ -190,7 +188,6 @@ def test_the_calendar_window_guard_names_the_rule_before_the_ddl_runs(db, seed_u
     This is what names the rule that would block the constraint being added.
 
     Args:
-        db: The session fixture.
         seed_user: The owner fixture, whose account and category the rule's
             owning definition is built on.
     """
@@ -213,14 +210,13 @@ def test_the_calendar_window_guard_names_the_rule_before_the_ddl_runs(db, seed_u
 
 
 @pytest.mark.usefixtures("app")
-def test_the_calendar_window_guard_admits_a_date_inside_it(db, seed_user):
+def test_the_calendar_window_guard_admits_a_date_inside_it(seed_user):
     """The control: a date the application's calendar reaches passes.
 
     Without it the case above would pass against a guard whose query matched
     every row, which would abort a deploy on every healthy database.
 
     Args:
-        db: The session fixture.
         seed_user: The owner fixture, whose account and category the rule's
             owning definition is built on.
     """

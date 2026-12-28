@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.ref import AccountType
 from app.models.statement_import import BankStatementLine, StatementImport, StatementLineSighting
 from app.models.statement_match import StatementMatchCreation, StatementMatchMember
@@ -26,11 +27,10 @@ from tests._test_helpers import (
 _MIGRATION = load_migration_module("c1e7d4b3a850_a_bank_line_is_this_row.py")
 
 
-def _another_account(db, seed_user, name="Other Checking"):
+def _another_account(seed_user, name="Other Checking"):
     """Create a second cash account for the same owner.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
         name: The new account's name (unique per user).
 
@@ -53,11 +53,10 @@ def _another_account(db, seed_user, name="Other Checking"):
     return account
 
 
-def _a_line(db, seed_user, account=None, **overrides):
+def _a_line(seed_user, account=None, **overrides):
     """Stage and return one recorded bank line, with its import.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
         account: The account it belongs to; the seeded checking one by default.
         **overrides: Line fields to replace.
@@ -100,11 +99,10 @@ def _a_line(db, seed_user, account=None, **overrides):
     return line
 
 
-def _a_match(db, seed_user, account=None, *, holding=None):
+def _a_match(seed_user, account=None, *, holding=None):
     """Stage and return one match act.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
         account: The account it is for; the seeded checking one by default.
         holding: The record it holds, on its own account; a new purchase by default.
@@ -117,13 +115,12 @@ def _a_match(db, seed_user, account=None, *, holding=None):
         record from the start, since a match must name one of its own as the
         one that takes the rest of its line (step#7250).
     """
-    del db
     if holding is not None:
         return a_match_of(holding.id)
     return a_match_of_one_purchase(seed_user, account)
 
 
-def _rows(db, table, row_id, column="id", value=None):
+def _rows(table, row_id, column="id", value=None):
     """Return how many rows the DATABASE holds, bypassing the identity map.
 
     A raw ``DELETE`` leaves the ORM session's identity map untouched, so
@@ -132,7 +129,6 @@ def _rows(db, table, row_id, column="id", value=None):
     ``tests/test_services/test_statement_match`` has already paid for once.
 
     Args:
-        db: The session fixture.
         table: The schema-qualified table name.
         row_id: The id to look for, when *column* is the default.
         column: The column to filter on.
@@ -147,11 +143,10 @@ def _rows(db, table, row_id, column="id", value=None):
     ).scalar()
 
 
-def _a_member(db, match, **overrides):
+def _a_member(match, **overrides):
     """Stage and return one member of *match*.
 
     Args:
-        db: The session fixture.
         match: The act it belongs to.
         **overrides: Member fields to replace.
 
@@ -172,7 +167,7 @@ def _a_member(db, match, **overrides):
     return member
 
 
-def _a_transaction(db, seed_user, name="Electricity"):
+def _a_transaction(seed_user, name="Electricity"):
     """Stage and return one transaction on the seeded checking account.
 
     **``seed_user`` creates NO transaction at all**, which is a trap this arc
@@ -183,7 +178,6 @@ def _a_transaction(db, seed_user, name="Electricity"):
     not a hand-built copy of one.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
         name: The row's name, unique per template here.
 
@@ -199,11 +193,10 @@ def _a_transaction(db, seed_user, name="Electricity"):
     return generate_row_of(template, seed_user["bootstrap_period"])
 
 
-def _an_entry(db, seed_user, transaction, amount="25.00", *, covers_settlement=False):
+def _an_entry(seed_user, transaction, amount="25.00", *, covers_settlement=False):
     """Stage and return one purchase under *transaction*, or its payment.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
         transaction: The parent budget row.
         amount: Its figure, as a string.
@@ -235,11 +228,10 @@ def _an_entry(db, seed_user, transaction, amount="25.00", *, covers_settlement=F
     return entry
 
 
-def _a_creation(db, match, **overrides):
+def _a_creation(match, **overrides):
     """Stage and return one creation record of *match*.
 
     Args:
-        db: The session fixture.
         match: The act that made the subject.
         **overrides: Creation fields to replace.
 

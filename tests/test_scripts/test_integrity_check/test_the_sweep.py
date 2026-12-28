@@ -3,6 +3,7 @@ categories by default or only those a filter names and exits zero with no critic
 clean database.
 """
 
+from app.extensions import db
 from scripts.integrity_check import CheckResult, run_all_checks
 
 
@@ -48,15 +49,13 @@ class TestCheckResult:
 class TestRunAllChecks:
     """Tests for the top-level run_all_checks() function."""
 
-    def test_runs_all_categories_by_default(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_runs_all_categories_by_default(self, app, seed_user, seed_periods):
         """run_all_checks() returns results from all 4 categories."""
         results = run_all_checks(db.session)
         categories = {r.category for r in results}
         assert categories == {"referential", "orphan", "balance", "consistency"}
 
-    def test_category_filter(self, app, db, seed_user, seed_periods):
+    def test_category_filter(self, app, seed_user, seed_periods):
         """run_all_checks(categories=['referential']) only runs FK checks."""
         results = run_all_checks(db.session, categories=["referential"])
         assert all(r.category == "referential" for r in results)
@@ -65,16 +64,12 @@ class TestRunAllChecks:
         # since balance:X-bi-6-4c-4's transfer twins FK-14..16 (R-BAL160).
         assert len(results) == 15
 
-    def test_returns_check_result_objects(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_returns_check_result_objects(self, app, seed_user, seed_periods):
         """All returned items are CheckResult instances."""
         results = run_all_checks(db.session)
         assert all(isinstance(r, CheckResult) for r in results)
 
-    def test_exit_code_zero_on_clean_db(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_exit_code_zero_on_clean_db(self, app, seed_user, seed_periods):
         """No critical failures on a properly seeded database."""
         results = run_all_checks(db.session)
         critical = [r for r in results if not r.passed and r.severity == "critical"]
@@ -83,9 +78,7 @@ class TestRunAllChecks:
             f"{[(r.check_id, r.description) for r in critical]}"
         )
 
-    def test_clean_database_zero_critical_anomalies(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_clean_database_zero_critical_anomalies(self, app, seed_user, seed_periods):
         """All checks on a clean seeded database report zero critical anomalies.
 
         This is a regression guard: if a future schema change introduces a

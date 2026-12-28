@@ -737,9 +737,7 @@ class TestTheAccrualRowLabelIsPerKind:
 
         assert set(_ACCRUAL_ROW_LABELS) == set(AccountProjectionKind)
 
-    def test_each_kind_resolves_its_own_word(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_each_kind_resolves_its_own_word(self, app, seed_user, seed_periods_today):
         """A real account of each modelled kind gets that kind's word."""
         # pylint: disable=import-outside-toplevel
         from app.routes.grid import _accrual_row_label

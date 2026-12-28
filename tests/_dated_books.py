@@ -4,6 +4,7 @@ the balance typed for one.
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import account_service
 from tests._events import entered_at, event_of
 from tests._settle_days import display_instant
@@ -50,7 +51,7 @@ def an_account_opened_on(seed_user, day, balance="500.00", name="Fresh"):
     return account
 
 
-def a_balance_typed_on(seed_user, db, balance, day, *, account=None):
+def a_balance_typed_on(seed_user, balance, day, *, account=None):
     """Append one balance assertion on *day*, defaulting to the seeded account."""
     append_balance_assertion(
         db.session, account or seed_user["account"],

@@ -28,6 +28,7 @@ from typing import NamedTuple
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.amortization_engine import calculate_monthly_payment
 from app.services.balance_at import BalanceContext
@@ -492,9 +493,7 @@ class TestTheSearchStartsAfterAMissedInstallment:
 class TestTheSeamsReader:
     """``balance_at.loan_contract_required_extra`` over a stored loan, off the pass."""
 
-    def test_it_searches_the_stored_loans_contract_line_on_the_read_day(
-        self, app, db, seed_user,
-    ):
+    def test_it_searches_the_stored_loans_contract_line_on_the_read_day(self, app, seed_user):
         """The $200,000 / 6.5% / 360 loan stored from Jan 1, 2026, read that day: $478.08.
 
         The search over the hand-stated loan above, reached through the

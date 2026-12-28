@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.enums import StatementSourceEnum
+from app.extensions import db
 from app.models.statement_import import StatementLineSighting
 from app.services import account_service
 from app.services.statement_import import record_statement
@@ -48,7 +49,7 @@ def _file(entries=None, start="100.00", account_number=None):
     return build.build(rows)
 
 
-def _counts(db, account_id):
+def _counts(account_id):
     """Return ``{import_id: (sighted, first)}`` -- the ONE derived count.
 
     What ``statement_imports.line_count`` / ``recorded_count`` stored until
@@ -63,18 +64,17 @@ def _counts(db, account_id):
     }
 
 
-def _audit_watermark(db):
+def _audit_watermark():
     """Return the newest ``system.audit_log`` id, ``0`` while it is empty."""
     return db.session.execute(
         text("SELECT coalesce(max(id), 0) FROM system.audit_log"),
     ).scalar_one()
 
 
-def _audited_writes_since(db, watermark):
+def _audited_writes_since(watermark):
     """Return ``{(table, operation): rows}`` the audit trigger logged after *watermark*.
 
     Args:
-        db: The session fixture.
         watermark: An id :func:`_audit_watermark` returned.
 
     Returns:
@@ -108,7 +108,7 @@ def _record(
     )
 
 
-def _second_account(db, seed_user):
+def _second_account(seed_user):
     """Create a second cash account for the same owner."""
     checking_type = (
         db.session.query(AccountType).filter_by(name="Checking").one()

@@ -12,6 +12,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.routes._period_population import populate_new_periods
@@ -73,7 +74,7 @@ def _period_length(period):
 class TestPopulateFromActiveTemplates:
     """The repopulation helper fills periods with txns and transfers."""
 
-    def test_populates_one_transaction_per_period(self, app, db, seed_user):
+    def test_populates_one_transaction_per_period(self, app, seed_user):
         """An active every-period template yields one txn per period."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=3)
@@ -93,7 +94,7 @@ class TestPopulateFromActiveTemplates:
                 assert len(txns) == 1
                 assert resolved_amount(txns[0]) == Decimal("1200.00")
 
-    def test_includes_transfer_templates(self, app, db, seed_user):
+    def test_includes_transfer_templates(self, app, seed_user):
         """Active transfer templates generate transfers too.
 
         New periods must never silently miss a recurring transfer, so the
@@ -119,7 +120,7 @@ class TestPopulateFromActiveTemplates:
             assert len(transfers) == 3
             assert_pay_period_invariants(db.session, seed_user["user"].id)
 
-    def test_archived_template_generates_nothing(self, app, db, seed_user):
+    def test_archived_template_generates_nothing(self, app, seed_user):
         """An inactive (archived) template produces no rows."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=3)
@@ -130,7 +131,7 @@ class TestPopulateFromActiveTemplates:
             db.session.commit()
             assert created == 0
 
-    def test_idempotent_second_run_creates_nothing(self, app, db, seed_user):
+    def test_idempotent_second_run_creates_nothing(self, app, seed_user):
         """Re-running over already-populated periods creates nothing.
 
         ``OccurrenceClaims`` skips any occurrence already answered by a
@@ -167,7 +168,7 @@ class TestPopulateFromActiveTemplates:
 class TestExtendPayPeriods:
     """``extend_pay_periods`` tail-appends; the ROUTE repopulates."""
 
-    def test_appends_contiguously_after_last_period(self, app, db, seed_user):
+    def test_appends_contiguously_after_last_period(self, app, seed_user):
         """New periods continue the index sequence and start the next day."""
         with app.app_context():
             existing = _future_periods(db.session, seed_user, count=3)
@@ -183,7 +184,7 @@ class TestExtendPayPeriods:
             assert new_periods[0].start_date == last_covered_day(last) + timedelta(days=1)
             assert_pay_period_invariants(db.session, seed_user["user"].id)
 
-    def test_this_door_takes_no_cadence_at_all(self, app, db, seed_user):
+    def test_this_door_takes_no_cadence_at_all(self, app, seed_user):
         """Finding **P29**: the parameter is GONE, not newly honoured.
 
         This test asserted the opposite -- that an explicit ``cadence_days``
@@ -219,9 +220,7 @@ class TestExtendPayPeriods:
             assert _period_length(new_periods[0]) == 14
             assert_pay_period_invariants(db.session, seed_user["user"].id)
 
-    def test_stored_schedule_cadence_used_when_unspecified(
-        self, app, db, seed_user,
-    ):
+    def test_stored_schedule_cadence_used_when_unspecified(self, app, seed_user):
         """A persisted schedule cadence wins over the inferred one."""
         with app.app_context():
             periods = _future_periods(db.session, seed_user, count=2)
@@ -250,7 +249,7 @@ class TestExtendPayPeriods:
     # ``test_stored_schedule_cadence_used_when_unspecified`` directly above,
     # which is the only source there is now.
 
-    def test_the_door_leaves_the_new_periods_EMPTY(self, app, db, seed_user):
+    def test_the_door_leaves_the_new_periods_EMPTY(self, app, seed_user):
         """The door RECORDS and stops; nothing recurring is generated.
 
         The other half of ruling **R-R38**, and the reason it is asserted
@@ -279,7 +278,7 @@ class TestExtendPayPeriods:
                     "above this layer, so the door must record and return"
                 )
 
-    def test_new_periods_get_recurring_rows(self, app, db, seed_user):
+    def test_new_periods_get_recurring_rows(self, app, seed_user):
         """Extend + populate fills the new periods from the active templates."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=2)
@@ -298,7 +297,7 @@ class TestExtendPayPeriods:
                 assert resolved_amount(txns[0]) == Decimal("1200.00")
             assert_pay_period_invariants(db.session, seed_user["user"].id)
 
-    def test_archived_template_leaves_new_periods_empty(self, app, db, seed_user):
+    def test_archived_template_leaves_new_periods_empty(self, app, seed_user):
         """An archived template generates nothing into the new periods."""
         with app.app_context():
             _future_periods(db.session, seed_user, count=2)
@@ -330,7 +329,7 @@ class TestExtendPayPeriods:
                     bare_user_with_cadence["user"].id, num_periods=2,
                 )
 
-    def test_balances_correct_after_extend(self, app, db, seed_user):
+    def test_balances_correct_after_extend(self, app, seed_user):
         """Disciplines 1-3: as-of balances march correctly after extend.
 
         Anchor $1000 at the bootstrap period (index 0, no expense).  A

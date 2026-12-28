@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.services.balance_at import _asset_contributions, _cash_fold
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.cash_ledger import ReconciledThrough
@@ -59,7 +60,7 @@ class TestTheContributionTier:
     """
 
     def test_a_flat_percentage_employer_contributes_with_no_employee_feed(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The real Empower shape: 5% of gross, and no deduction at all.
 
@@ -176,9 +177,7 @@ class TestTheContributionTier:
         assert columns[seed_periods[1].id].contribution == Decimal("0.00")
         assert columns[seed_periods[2].id].contribution == Decimal("500.00")
 
-    def test_a_recorded_transfer_is_counted_once_not_twice(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_recorded_transfer_is_counted_once_not_twice(self, seed_user, seed_periods):
         """Ruling R-R's partition: the row is cash, never a modelled contribution.
 
         The account carries a $100.00 payroll deduction, so the modelled
@@ -221,9 +220,7 @@ class TestTheContributionTier:
             params=params, feed=feed,
         )[seed_periods[1].id].contribution == Decimal("100.00")
 
-    def test_a_withdrawal_gives_none_of_the_years_limit_back(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_withdrawal_gives_none_of_the_years_limit_back(self, seed_user, seed_periods):
         """ruling#4200: what is taken out does not make room to put more in.
 
         $500.00 off each paycheck against a $4,000.00 limit, at 0%, with
@@ -256,7 +253,7 @@ class TestTheContributionTier:
         ) == {last_saved_day: Decimal("22500.00")}
 
     def test_the_employer_match_sizes_off_the_resolved_employee_total(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Ruling R-R consequence (a): the match reads BOTH feeds' total.
 
@@ -302,7 +299,7 @@ class TestTheContributionTier:
 
     # pylint: disable-next=protected-access
     def test_a_LINKED_feed_pricing_zero_folds_exactly_as_NO_feed_does(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The state plan step salary:S3-e-1's gate change moved, measured.
 
@@ -701,7 +698,7 @@ class TestTheContributionTierIsDecidedByTheKind:
     """
 
     def test_a_property_handed_an_investments_feed_contributes_nothing(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The Property appreciates and receives no contribution at all.
 

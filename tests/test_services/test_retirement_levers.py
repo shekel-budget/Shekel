@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.models.pension_profile import PensionProfile
 from app.models.ref import AccountType, FilingStatus
@@ -309,8 +310,7 @@ class TestHeadroomPerPeriod:
 # ── Seeded scenarios ─────────────────────────────────────────────
 
 
-def _seed_scenario(db, seed_user, *, balance, annual_return,
-                   pension_multiplier=None, months_out=240):
+def _seed_scenario(seed_user, *, balance, annual_return, pension_multiplier=None, months_out=240):
     """Seed a salary profile, optional pension, settings date, and a 401(k).
 
     The retirement date lives on the settings row (add_months(today,
@@ -376,7 +376,7 @@ def _seed_scenario(db, seed_user, *, balance, annual_return,
 class TestComputeLeverData:
     """The full producer against seeded scenarios."""
 
-    def test_no_horizon_state(self, app, db, seed_user, seed_periods_today):
+    def test_no_horizon_state(self, app, seed_user, seed_periods_today):
         """No pension date and no settings date -> the no_horizon state."""
         with app.app_context():
             data = retirement_levers.compute_lever_data(
@@ -387,9 +387,7 @@ class TestComputeLeverData:
             assert data["no_horizon"] is True
             assert "contribution" not in data
 
-    def test_underfunded_solvable_scenario(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_underfunded_solvable_scenario(self, app, seed_user, seed_periods_today):
         """The real-shaped underfunded case: both levers solve.
 
         $100k 401(k) at 10.5%, no pension, retirement in 240 months, no
@@ -402,7 +400,7 @@ class TestComputeLeverData:
         with app.app_context():
             user_id = seed_user["user"].id
             _seed_scenario(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("100000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -468,7 +466,7 @@ class TestComputeLeverData:
                 inputs.base_date, solved_months,
             )
 
-    def test_stepper_overrides(self, app, db, seed_user, seed_periods_today):
+    def test_stepper_overrides(self, app, seed_user, seed_periods_today):
         """Overrides drive the displayed outcome without re-solving.
 
         contribution_override=0 must reproduce the baseline funded ratio
@@ -478,7 +476,7 @@ class TestComputeLeverData:
         with app.app_context():
             user_id = seed_user["user"].id
             _seed_scenario(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("100000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -504,9 +502,7 @@ class TestComputeLeverData:
             assert retire_later["funded_ratio"] == probe_24.funded_state[0]
             assert retire_later["retirement_date"] == probe_24.retirement_date
 
-    def test_already_funded_scenario(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_already_funded_scenario(self, app, seed_user, seed_periods_today):
         """A $5M balance is already funded: both levers report it.
 
         $5M at 10.5% projects to ~$36M by the plan date against a ~$1.5M
@@ -516,7 +512,7 @@ class TestComputeLeverData:
         with app.app_context():
             user_id = seed_user["user"].id
             _seed_scenario(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("5000000.00"),
                 annual_return=Decimal("0.10500"),
             )
@@ -530,9 +526,7 @@ class TestComputeLeverData:
             assert data["retire_later"]["solved_months"] == 0
             assert data["retire_later"]["months"] == 0
 
-    def test_not_within_cap_scenario(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_not_within_cap_scenario(self, app, seed_user, seed_periods_today):
         """A hopeless plan reports not_within_cap with the at-cap facts.
 
         A $5,000 balance at 0.5% return against an ~80k-salary income
@@ -544,7 +538,7 @@ class TestComputeLeverData:
         with app.app_context():
             user_id = seed_user["user"].id
             _seed_scenario(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("5000.00"),
                 annual_return=Decimal("0.00500"),
                 pension_multiplier=Decimal("0.00100"),
@@ -570,7 +564,7 @@ class TestPastHorizon:
     """M1: a positive shortfall with zero remaining periods is honest."""
 
     def test_a_date_before_the_next_payday_has_no_paycheck_to_solve_with(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Retiring inside the current paycheck: no payday is left to pay on.
 
@@ -583,7 +577,7 @@ class TestPastHorizon:
         with app.app_context():
             user_id = seed_user["user"].id
             _seed_scenario(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("10000.00"),
                 annual_return=Decimal("0.07000"),
             )
@@ -607,9 +601,7 @@ class TestPastHorizon:
                 data["baseline"]["funded_ratio"]
             )
 
-    def test_past_date_reports_past_horizon_not_funded(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_past_date_reports_past_horizon_not_funded(self, app, seed_user, seed_periods_today):
         """A stored past planned date yields the past_horizon state.
 
         The hero's picture stays a shortfall (funded < 1: the $10k
@@ -623,7 +615,7 @@ class TestPastHorizon:
         with app.app_context():
             user_id = seed_user["user"].id
             _seed_scenario(
-                db, seed_user,
+                seed_user,
                 balance=Decimal("10000.00"),
                 annual_return=Decimal("0.07000"),
             )

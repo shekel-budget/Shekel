@@ -58,7 +58,7 @@ class TestAStaleTabIsToldTheRowIsGone:
     """R-CC104: a click on a row deleted minutes ago shows the sentence, not nothing."""
 
     def test_mark_paid_on_the_cell_shows_deleted(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The $120.00 Hotel is deleted, then a stale grid presses its checkmark.
 
@@ -74,7 +74,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             )
 
     def test_mark_paid_on_the_card_shows_the_banner(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The same press from the phone card: the banner-only card, keyed to the card."""
         with app.app_context():
@@ -87,7 +87,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_a_save_with_an_actual_says_the_change_cannot_be_saved(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Review 3's P1 case, the popover's own form, answered in words (R-CC105)."""
         with app.app_context():
@@ -102,7 +102,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_a_save_on_an_unpaid_row_says_the_same(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An unpaid Hotel's estimate typed from $120.00 to $130.00: one Save sentence."""
         with app.app_context():
@@ -120,7 +120,7 @@ class TestAStaleTabIsToldTheRowIsGone:
 
     @pytest.mark.parametrize("host", ["", "tp"])
     def test_a_purchase_shows_the_banner_alone(
-        self, app, db, auth_client, seed_user, seed_periods_today, host,
+        self, app, auth_client, seed_user, seed_periods_today, host,
     ):
         """A $12.34 purchase on the deleted Groceries envelope, popover and phone list."""
         with app.app_context():
@@ -136,9 +136,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             _is_the_banner_list(response, root, ROW_NO_LONGER_EXISTS_MSG)
             _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
-    def test_an_erased_one_off_is_not_named(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_an_erased_one_off_is_not_named(self, app, auth_client, seed_user, seed_periods_today):
         """A one-off's delete takes its item with it: the same sentence, at both doors."""
         with app.app_context():
             period = seed_periods_today[3]
@@ -167,8 +165,7 @@ class TestAStaleTabIsToldTheRowIsGone:
             )
 
     def test_another_users_row_reads_the_same_words(
-        self, app, db, auth_client, seed_user, seed_second_user,
-        seed_periods_today,
+        self, app, auth_client, seed_user, seed_second_user, seed_periods_today,
     ):
         """Another user's row, an id that never existed, an erased one-off: one body.
 
@@ -215,7 +212,7 @@ class TestTheOtherDoorsStillSayNotFound:
     """R-CC104 names three doors; every other door keeps R-CC89's bare answer."""
 
     def test_a_live_row_the_door_refuses_is_never_called_deleted(
-        self, app, db, companion_client, seed_user, seed_periods_today,
+        self, app, companion_client, seed_user, seed_periods_today,
     ):
         """A companion's malformed Mark Paid asking for the owner-only desktop cell.
 
@@ -241,9 +238,7 @@ class TestTheOtherDoorsStillSayNotFound:
                 404, b"Not found",
             )
 
-    def test_a_stale_cancel_is_not_found(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_a_stale_cancel_is_not_found(self, app, auth_client, seed_user, seed_periods_today):
         """Cancel on a deleted row: the ownership door's bare "Not found", unchanged.
 
         A PIN, not a grader (review 6, L6): Cancel's own door

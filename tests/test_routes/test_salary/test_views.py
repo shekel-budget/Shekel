@@ -150,7 +150,7 @@ class TestDeductionFrequencyDisplay:
             def calendar_loads():
                 statements = []
 
-                def _count(*args):  # pylint: disable=unused-argument
+                def _count(*args):
                     statements.append(args[2])
 
                 event.listen(db.engine, "before_cursor_execute", _count)

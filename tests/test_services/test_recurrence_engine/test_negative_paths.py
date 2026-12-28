@@ -59,9 +59,7 @@ class TestCrossUserIsolation:
         return template
 
 
-    def test_cross_user_isolation(
-        self, app, db, seed_user, seed_periods, second_user
-    ):
+    def test_cross_user_isolation(self, app, seed_user, seed_periods, second_user):
         """Template owned by user A must not generate into B's scenario.
 
         generate_for_template validates that the template's user_id
@@ -145,9 +143,7 @@ class TestNegativePaths:
         db.session.refresh(template)
         return template
 
-    def test_template_with_zero_estimated_amount(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_template_with_zero_estimated_amount(self, app, seed_user, seed_periods):
         """Zero-amount template generates transactions with amount=0.00.
 
         Input: Template stating a price of 0.00, every_period pattern.
@@ -171,9 +167,7 @@ class TestNegativePaths:
             for txn in created:
                 assert resolved_amount(txn) == Decimal("0.00")
 
-    def test_template_with_none_recurrence_rule(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_template_with_none_recurrence_rule(self, app, seed_user, seed_periods):
         """Template with no recurrence rule returns empty list.
 
         Input: Template with recurrence_rule_id=None.
@@ -209,7 +203,7 @@ class TestNegativePaths:
             assert created == []
 
     def test_received_status_in_existing_transaction_is_immutable(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Received transactions must NOT be deleted or recreated on regeneration.
 
@@ -254,9 +248,7 @@ class TestNegativePaths:
             assert preserved.status.name == "Received"
             assert preserved.id == target_id
 
-    def test_generate_with_empty_periods_list(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_generate_with_empty_periods_list(self, app, seed_user, seed_periods):
         """Empty periods list returns empty without error.
 
         Input: Template with valid rule, periods=[].
@@ -276,9 +268,7 @@ class TestNegativePaths:
 
             assert created == []
 
-    def test_cancelled_status_in_existing_is_immutable(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_cancelled_status_in_existing_is_immutable(self, app, seed_user, seed_periods):
         """Cancelled transactions must be preserved on regeneration.
 
         Input: Generate for all periods, cancel one, regenerate.

@@ -33,7 +33,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service
 from tests._test_helpers import bare_expense_template, load_migration_module
@@ -97,12 +97,12 @@ def _make_transaction_with_null_account_id(
     in this file reads, so the helper carries only what varies per case.
     """
     projected = (
-        _db.session.query(Status).filter_by(name="Projected").one()
+        db.session.query(Status).filter_by(name="Projected").one()
     )
     expense = (
-        _db.session.query(TransactionType).filter_by(name="Expense").one()
+        db.session.query(TransactionType).filter_by(name="Expense").one()
     )
-    row = _db.session.execute(_db.text(
+    row = db.session.execute(db.text(
         "INSERT INTO budget.transactions "
         "(template_id, account_id, user_id, pay_period_id, scenario_id, "
         " status_id, name, transaction_type_id, estimated_amount, due_date, "
@@ -123,18 +123,18 @@ def _make_transaction_with_null_account_id(
         "tt": expense.id,
         "amt": str(estimated_amount),
     }).scalar()
-    _db.session.flush()
+    db.session.flush()
     return row
 
 
-def _resolved_account_id(db, transaction_id: int) -> int | None:
+def _resolved_account_id(transaction_id: int) -> int | None:
     """Read account_id back from the DB for a specific transaction row.
 
     Bypasses the SQLAlchemy ORM identity map so the value reflects
     the latest committed/flushed state rather than a possibly stale
     in-memory object.
     """
-    return db.session.execute(_db.text(
+    return db.session.execute(db.text(
         "SELECT account_id FROM budget.transactions WHERE id = :id"
     ), {"id": transaction_id}).scalar()
 
@@ -145,7 +145,7 @@ def _resolved_account_id(db, transaction_id: int) -> int | None:
 
 
 @pytest.fixture
-def nullable_account_id(db):
+def nullable_account_id():
     """Drop NOT NULL on budget.transactions.account_id for one test.
 
     The C-40 backfill tests need to insert ``budget.transactions``
@@ -160,11 +160,11 @@ def nullable_account_id(db):
     migration was designed to prevent, leaving the schema half-
     reverted for the next test.  This belt-and-braces cleanup
     matters because the per-worker test database persists across
-    tests in the same worker (conftest's ``db`` fixture truncates
+    tests in the same worker (conftest's ``own_database`` fixture truncates
     rows but does not reset DDL); a schema regression here would
     cascade to every later test that touches the column.
     """
-    db.session.execute(_db.text(
+    db.session.execute(db.text(
         "ALTER TABLE budget.transactions "
         "ALTER COLUMN account_id DROP NOT NULL"
     ))
@@ -176,10 +176,10 @@ def nullable_account_id(db):
         # behind that would block the ALTER ... SET NOT NULL.  Delete
         # them so the schema reliably restores to the production state.
         db.session.rollback()
-        db.session.execute(_db.text(
+        db.session.execute(db.text(
             "DELETE FROM budget.transactions WHERE account_id IS NULL"
         ))
-        db.session.execute(_db.text(
+        db.session.execute(db.text(
             "ALTER TABLE budget.transactions "
             "ALTER COLUMN account_id SET NOT NULL"
         ))
@@ -204,7 +204,7 @@ class TestBackfillResolution:
     """
 
     def test_resolves_from_default_grid_account_when_set(
-        self, db, seed_user, seed_periods, nullable_account_id
+        self, seed_user, seed_periods, nullable_account_id,
     ):
         """Tier 1: explicit default_grid_account_id wins over every fallback.
 
@@ -242,16 +242,16 @@ class TestBackfillResolution:
             estimated_amount=Decimal("10.00"),
         )
 
-        db.session.execute(_db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
+        db.session.execute(db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
         db.session.flush()
 
-        assert _resolved_account_id(db, txn_id) == savings.id, (
+        assert _resolved_account_id(txn_id) == savings.id, (
             "Tier 1 resolution failed: backfill ignored "
             "default_grid_account_id and fell through to a lower tier."
         )
 
     def test_falls_back_to_first_checking_account_when_default_grid_is_null(
-        self, db, seed_user, seed_periods, nullable_account_id
+        self, seed_user, seed_periods, nullable_account_id,
     ):
         """Tier 2: a NULL default_grid_account_id falls through to Checking.
 
@@ -275,16 +275,16 @@ class TestBackfillResolution:
             estimated_amount=Decimal("20.00"),
         )
 
-        db.session.execute(_db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
+        db.session.execute(db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
         db.session.flush()
 
-        assert _resolved_account_id(db, txn_id) == seed_user["account"].id, (
+        assert _resolved_account_id(txn_id) == seed_user["account"].id, (
             "Tier 2 resolution failed: backfill did not pick the user's "
             "active Checking account when default_grid_account_id was NULL."
         )
 
     def test_falls_back_to_any_active_account_when_no_checking_exists(
-        self, db, seed_user, seed_periods, nullable_account_id
+        self, seed_user, seed_periods, nullable_account_id,
     ):
         """Tier 3: with no Checking account, any active account is picked.
 
@@ -324,7 +324,7 @@ class TestBackfillResolution:
 
         # Sanity: tier 1 and tier 2 should both miss for this user.
         assert seed_user["settings"].default_grid_account_id is None
-        no_checking = db.session.execute(_db.text(
+        no_checking = db.session.execute(db.text(
             "SELECT count(*) FROM budget.accounts a "
             "JOIN ref.account_types ref_at ON ref_at.id = a.account_type_id "
             "WHERE a.user_id = :uid AND ref_at.name = 'Checking' "
@@ -345,16 +345,16 @@ class TestBackfillResolution:
             estimated_amount=Decimal("30.00"),
         )
 
-        db.session.execute(_db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
+        db.session.execute(db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
         db.session.flush()
 
-        assert _resolved_account_id(db, txn_id) == savings.id, (
+        assert _resolved_account_id(txn_id) == savings.id, (
             "Tier 3 resolution failed: backfill did not pick the only "
             "active account available to the user."
         )
 
     def test_skips_inactive_accounts_in_tier_two(
-        self, db, seed_user, seed_periods, nullable_account_id
+        self, seed_user, seed_periods, nullable_account_id,
     ):
         """An inactive Checking account is not eligible for tier-2 backfill.
 
@@ -390,16 +390,16 @@ class TestBackfillResolution:
             estimated_amount=Decimal("40.00"),
         )
 
-        db.session.execute(_db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
+        db.session.execute(db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
         db.session.flush()
 
-        assert _resolved_account_id(db, txn_id) == active_checking.id, (
+        assert _resolved_account_id(txn_id) == active_checking.id, (
             "Tier 2 picked the inactive Checking account, violating "
             "the ``is_active = TRUE`` predicate."
         )
 
     def test_is_idempotent_against_already_populated_rows(
-        self, db, seed_user, seed_periods, nullable_account_id
+        self, seed_user, seed_periods, nullable_account_id,
     ):
         """Re-running the backfill does not change rows with non-NULL account_id.
 
@@ -412,7 +412,7 @@ class TestBackfillResolution:
         """
         # Insert one row WITH account_id set and one WITHOUT.  Both name a
         # rule-less definition and are dated, for the helper's reason.
-        db.session.execute(_db.text(
+        db.session.execute(db.text(
             "INSERT INTO budget.transactions "
             "(template_id, account_id, user_id, pay_period_id, scenario_id, "
             " status_id, name, transaction_type_id, estimated_amount, "
@@ -434,7 +434,7 @@ class TestBackfillResolution:
             "amt": "50.00",
         })
         db.session.flush()
-        populated_id = db.session.execute(_db.text(
+        populated_id = db.session.execute(db.text(
             "SELECT id FROM budget.transactions WHERE name = 'Already Populated'"
         )).scalar()
 
@@ -459,19 +459,19 @@ class TestBackfillResolution:
         db.session.flush()
 
         # Run the backfill twice.
-        db.session.execute(_db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
+        db.session.execute(db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
         db.session.flush()
-        db.session.execute(_db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
+        db.session.execute(db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
         db.session.flush()
 
         # The already-populated row must still point at Checking.
-        assert _resolved_account_id(db, populated_id) == seed_user["account"].id, (
+        assert _resolved_account_id(populated_id) == seed_user["account"].id, (
             "Backfill rewrote a row whose account_id was already non-NULL; "
             "the WHERE account_id IS NULL guard is broken."
         )
 
     def test_leaves_null_when_user_has_no_active_accounts(
-        self, db, seed_user, seed_periods, nullable_account_id
+        self, seed_user, seed_periods, nullable_account_id,
     ):
         """All three tiers miss when the user has no active accounts.
 
@@ -496,10 +496,10 @@ class TestBackfillResolution:
             estimated_amount=Decimal("60.00"),
         )
 
-        db.session.execute(_db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
+        db.session.execute(db.text(_M_ACCOUNT_ID.BACKFILL_SQL))
         db.session.flush()
 
-        assert _resolved_account_id(db, txn_id) is None, (
+        assert _resolved_account_id(txn_id) is None, (
             "Backfill resolved an account_id for a user with no active "
             "accounts; an unintended fallback path was triggered."
         )

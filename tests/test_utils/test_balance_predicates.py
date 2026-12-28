@@ -35,6 +35,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.utils.balance_predicates import (
@@ -52,7 +53,7 @@ from tests._repo_root import REPO_ROOT
 from tests._test_helpers import one_off_row_of
 
 
-def _make_txn(db, seed_user, seed_periods, status_member, *, is_deleted=False):
+def _make_txn(seed_user, seed_periods, status_member, *, is_deleted=False):
     """Build, persist, and return a Transaction with the given status.
 
     Centralizes the boilerplate so each test pins its own status and
@@ -90,7 +91,7 @@ class TestIsBalanceContributing:
     ``Transaction.effective_amount``'s own gate exactly.
     """
 
-    def test_projected_contributes(self, app, db, seed_user, seed_periods):
+    def test_projected_contributes(self, app, seed_user, seed_periods):
         """C2-1: a Projected txn contributes to the balance.
 
         ``Projected`` has ``excludes_from_balance=False`` in the seed
@@ -99,10 +100,10 @@ class TestIsBalanceContributing:
         whole reason the grid renders a projected balance series.
         """
         with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.PROJECTED)
+            txn = _make_txn(seed_user, seed_periods, StatusEnum.PROJECTED)
             assert is_balance_contributing(txn) is True
 
-    def test_cancelled_excluded(self, app, db, seed_user, seed_periods):
+    def test_cancelled_excluded(self, app, seed_user, seed_periods):
         """C2-3: a Cancelled txn does not contribute to the balance.
 
         ``Cancelled`` is the status a row stores that carries
@@ -111,10 +112,10 @@ class TestIsBalanceContributing:
         Credit since (ruling#5552).
         """
         with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.CANCELLED)
+            txn = _make_txn(seed_user, seed_periods, StatusEnum.CANCELLED)
             assert is_balance_contributing(txn) is False
 
-    def test_received_contributes(self, app, db, seed_user, seed_periods):
+    def test_received_contributes(self, app, seed_user, seed_periods):
         """C2-4: a Received txn contributes to the balance.
 
         ``Received`` has ``is_settled=True`` but
@@ -130,10 +131,10 @@ class TestIsBalanceContributing:
         went.
         """
         with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.RECEIVED)
+            txn = _make_txn(seed_user, seed_periods, StatusEnum.RECEIVED)
             assert is_balance_contributing(txn) is True
 
-    def test_soft_deleted_excluded(self, app, db, seed_user, seed_periods):
+    def test_soft_deleted_excluded(self, app, seed_user, seed_periods):
         """C2-5: a soft-deleted txn never contributes, even with a
         contributing status.
 
@@ -146,7 +147,7 @@ class TestIsBalanceContributing:
         """
         with app.app_context():
             txn = _make_txn(
-                db, seed_user, seed_periods,
+                seed_user, seed_periods,
                 StatusEnum.PROJECTED, is_deleted=True,
             )
             assert is_balance_contributing(txn) is False
@@ -169,7 +170,7 @@ class TestPredicateClauseParity:
     wrong.
     """
 
-    def test_clause_matches_predicate(self, app, db, seed_user, seed_periods):
+    def test_clause_matches_predicate(self, app, seed_user, seed_periods):
         """C2-6: clause-filtered IDs == Python-filtered IDs on a realistic mix.
 
         Seeded mix: one txn per status a row stores (4 rows) plus a
@@ -186,11 +187,11 @@ class TestPredicateClauseParity:
         """
         with app.app_context():
             txns_by_status = {
-                member: _make_txn(db, seed_user, seed_periods, member)
+                member: _make_txn(seed_user, seed_periods, member)
                 for member in StatusEnum
             }
             deleted_projected = _make_txn(
-                db, seed_user, seed_periods,
+                seed_user, seed_periods,
                 StatusEnum.PROJECTED, is_deleted=True,
             )
 
@@ -233,7 +234,7 @@ class TestPredicateClauseParity:
 class TestBalanceExcludedStatusIds:
     """Pins the cached exclusion ID set."""
 
-    def test_the_excluded_id_is_cancelled_alone(self, app, db):
+    def test_the_excluded_id_is_cancelled_alone(self, app):
         """C2-7: the set is exactly {Cancelled.id}, Credit's too until step#1034 (ruling#5810).
 
         Derives the expected IDs by querying the seeded ``Status``
@@ -260,7 +261,7 @@ class TestBalanceExcludedStatusIds:
             )
             assert balance_excluded_status_ids() == frozenset(seeded_excluded_ids)
 
-    def test_excluded_ids_is_frozenset(self, app, db):
+    def test_excluded_ids_is_frozenset(self, app):
         """``balance_excluded_status_ids`` returns an immutable frozenset.
 
         Mutation of the returned set could corrupt the cached lookup
@@ -274,7 +275,7 @@ class TestBalanceExcludedStatusIds:
 class TestSettledStatusIds:
     """Pins the cached settled-status ID set against the ``is_settled`` column."""
 
-    def test_settled_ids_are_paid_and_received(self, app, db):
+    def test_settled_ids_are_paid_and_received(self, app):
         """The set is exactly the rows whose ``is_settled`` column is True.
 
         Derives the expected IDs by querying the seeded ``Status`` rows
@@ -307,7 +308,7 @@ class TestSettledStatusIds:
             )
             assert settled_status_ids() == frozenset(seeded_settled_ids)
 
-    def test_settled_ids_is_frozenset(self, app, db):
+    def test_settled_ids_is_frozenset(self, app):
         """``settled_status_ids`` returns an immutable frozenset.
 
         Mutation of the returned set could corrupt the cached lookup
@@ -376,17 +377,13 @@ class TestIsProjected:
     semantics. These tests lock the documented contract.
     """
 
-    def test_is_projected_true_for_projected_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_is_projected_true_for_projected_txn(self, app, seed_user, seed_periods):
         """A txn with ``status_id == Projected.id`` returns ``True``."""
         with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.PROJECTED)
+            txn = _make_txn(seed_user, seed_periods, StatusEnum.PROJECTED)
             assert is_projected(txn) is True
 
-    def test_is_projected_false_for_non_projected_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_is_projected_false_for_non_projected_txn(self, app, seed_user, seed_periods):
         """A txn with any other status returns ``False``.
 
         Iterates every non-Projected status so a future new status added to
@@ -396,14 +393,12 @@ class TestIsProjected:
             for member in StatusEnum:
                 if member is StatusEnum.PROJECTED:
                     continue
-                txn = _make_txn(db, seed_user, seed_periods, member)
+                txn = _make_txn(seed_user, seed_periods, member)
                 assert is_projected(txn) is False, (
                     f"is_projected returned True for {member.name}"
                 )
 
-    def test_is_projected_ignores_is_deleted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_is_projected_ignores_is_deleted(self, app, seed_user, seed_periods):
         """``is_projected`` is pure status equality; ``is_deleted`` is
         irrelevant.
 
@@ -415,7 +410,7 @@ class TestIsProjected:
         """
         with app.app_context():
             txn = _make_txn(
-                db, seed_user, seed_periods,
+                seed_user, seed_periods,
                 StatusEnum.PROJECTED, is_deleted=True,
             )
             assert is_projected(txn) is True
@@ -430,36 +425,32 @@ class TestIsCancelled:
     (ruling#5552).
     """
 
-    def test_is_cancelled_true_for_cancelled_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_is_cancelled_true_for_cancelled_txn(self, app, seed_user, seed_periods):
         """A txn with ``status_id == Cancelled.id`` returns ``True``."""
         with app.app_context():
             txn = _make_txn(
-                db, seed_user, seed_periods, StatusEnum.CANCELLED,
+                seed_user, seed_periods, StatusEnum.CANCELLED,
             )
             assert is_cancelled(txn) is True
 
-    def test_is_cancelled_false_for_non_cancelled_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_is_cancelled_false_for_non_cancelled_txn(self, app, seed_user, seed_periods):
         """A txn in any other status a row stores returns ``False``."""
         with app.app_context():
             for member in StatusEnum:
                 if member is StatusEnum.CANCELLED:
                     continue
-                txn = _make_txn(db, seed_user, seed_periods, member)
+                txn = _make_txn(seed_user, seed_periods, member)
                 assert is_cancelled(txn) is False, (
                     f"is_cancelled returned True for {member.name}"
                 )
 
     def test_a_move_starts_or_stops_a_cancel_where_one_end_is_cancelled(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Every move from each status a row stores to each other, and to its own."""
         with app.app_context():
             for before in StatusEnum:
-                txn = _make_txn(db, seed_user, seed_periods, before)
+                txn = _make_txn(seed_user, seed_periods, before)
                 for after in StatusEnum:
                     ends = [before, after].count(StatusEnum.CANCELLED)
                     assert starts_or_stops_a_cancel(
@@ -480,18 +471,14 @@ class TestIsDone:
     helper. These pin the contract until that step rules on it.
     """
 
-    def test_is_done_true_for_paid_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_is_done_true_for_paid_txn(self, app, seed_user, seed_periods):
         """A txn with ``status_id == DONE.id`` (display "Paid")
         returns ``True``."""
         with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.DONE)
+            txn = _make_txn(seed_user, seed_periods, StatusEnum.DONE)
             assert is_done(txn) is True
 
-    def test_is_done_false_for_non_paid_txn(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_is_done_false_for_non_paid_txn(self, app, seed_user, seed_periods):
         """A txn in any other status a row stores returns ``False``.
 
         Includes ``Received``, which is also ``is_settled=True`` but
@@ -502,7 +489,7 @@ class TestIsDone:
             for member in StatusEnum:
                 if member is StatusEnum.DONE:
                     continue
-                txn = _make_txn(db, seed_user, seed_periods, member)
+                txn = _make_txn(seed_user, seed_periods, member)
                 assert is_done(txn) is False, (
                     f"is_done returned True for {member.name}"
                 )
@@ -520,9 +507,7 @@ class TestIsProjectedClause:
     rows identically to the Python ``is_projected`` predicate.
     """
 
-    def test_clause_returns_only_projected_transactions(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_clause_returns_only_projected_transactions(self, app, seed_user, seed_periods):
         """Seeded mix of Transaction rows: filter via
         ``is_projected_clause(Transaction)`` returns only the
         Projected IDs.
@@ -533,7 +518,7 @@ class TestIsProjectedClause:
         """
         with app.app_context():
             txns_by_status = {
-                member: _make_txn(db, seed_user, seed_periods, member)
+                member: _make_txn(seed_user, seed_periods, member)
                 for member in StatusEnum
             }
             seeded_ids = {t.id for t in txns_by_status.values()}
@@ -554,9 +539,7 @@ class TestIsProjectedClause:
                 "different set than {Projected}"
             )
 
-    def test_clause_matches_python_is_projected(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_clause_matches_python_is_projected(self, app, seed_user, seed_periods):
         """The SQL clause classifies the same rows as the Python
         predicate.
 
@@ -570,7 +553,7 @@ class TestIsProjectedClause:
         """
         with app.app_context():
             txns = [
-                _make_txn(db, seed_user, seed_periods, member)
+                _make_txn(seed_user, seed_periods, member)
                 for member in StatusEnum
             ]
             seeded_ids = {t.id for t in txns}

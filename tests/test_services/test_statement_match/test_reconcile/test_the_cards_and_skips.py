@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.statement_line_skip import StatementLineSkip
 from app.services.statement_match import Tab, skip_line
 from app.services.statement_match._cards import CardKind
@@ -50,7 +51,7 @@ class TestWhichKindOfCARDAPageHoldsIsSTATEDByWhatBuiltThem:
     render can make.
     """
 
-    def test_the_three_predicates_partition_the_kinds(self, app, db, seed_user):
+    def test_the_three_predicates_partition_the_kinds(self, app, seed_user):
         """Exactly one of the three is true of every kind.
 
         The body renders one arm per predicate and NO ``else``, so a kind that
@@ -63,9 +64,7 @@ class TestWhichKindOfCARDAPageHoldsIsSTATEDByWhatBuiltThem:
 
             assert sum(answers) == 1, (kind, answers)
 
-    def test_the_page_states_the_kind_its_own_cards_ARE(
-        self, app, db, seed_user,
-    ):
+    def test_the_page_states_the_kind_its_own_cards_ARE(self, app, seed_user):
         """The page's ``kind`` against the fields its cards actually carry.
 
         **Not a reconciler**: there is one producer now, and this grades that
@@ -132,9 +131,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
     plants BOTH and asserts the barred line is absent.
     """
 
-    def test_a_recorded_skip_is_a_card_on_this_tab_and_on_no_other(
-        self, app, db, seed_user,
-    ):
+    def test_a_recorded_skip_is_a_card_on_this_tab_and_on_no_other(self, app, seed_user):
         """One skip, five tabs, and the count that names it.
 
         **Every tab is asked**, because "it is on Skipped" and "it is on
@@ -168,9 +165,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         assert _counts(_page(seed_user, Tab.TO_EXPLAIN))[Tab.SKIPPED] == 1
         assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == []
 
-    def test_a_line_a_standing_NEVER_answer_bars_is_NOT_on_this_tab(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_a_standing_NEVER_answer_bars_is_NOT_on_this_tab(self, app, seed_user):
         """Ruling **R-JH**, asked of the tab it names.
 
         *Not a purchase* is not *explained by nothing*, so such a line is inbox
@@ -201,9 +196,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         assert [card.line.line_id for card in inbox] == [barred.id]
         assert _counts(page)[Tab.SKIPPED] == 1
 
-    def test_the_tab_is_EMPTY_with_no_section_when_nothing_is_skipped(
-        self, app, db, seed_user,
-    ):
+    def test_the_tab_is_EMPTY_with_no_section_when_nothing_is_skipped(self, app, seed_user):
         """An empty section is ABSENT rather than rendered empty.
 
         A heading over no rows reads as work the owner has somewhere to do,
@@ -217,9 +210,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         assert page.sections == ()
         assert _counts(page)[Tab.SKIPPED] == 0
 
-    def test_the_caption_equals_RENDERED_PLUS_WITHHELD_at_every_size(
-        self, app, db, seed_user,
-    ):
+    def test_the_caption_equals_RENDERED_PLUS_WITHHELD_at_every_size(self, app, seed_user):
         """The count and the cards, over an account with several skips.
 
         **The defect this refuses is finding N-389's**: a caption derived by
@@ -255,9 +246,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
             assert withheld == 0
             assert rendered + withheld == _counts(page)[Tab.SKIPPED]
 
-    def test_the_card_carries_the_BANKS_facts_and_the_past_tense_sentence(
-        self, app, db, seed_user,
-    ):
+    def test_the_card_carries_the_BANKS_facts_and_the_past_tense_sentence(self, app, seed_user):
         """What the card renders, from the line and from nothing else.
 
         The locked direction gives this tab as *the same card with Undo*, so
@@ -314,9 +303,7 @@ class TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY:
     corrected before it was.*
     """
 
-    def test_both_tabs_render_it_and_the_inbox_does_not(
-        self, app, db, seed_user,
-    ):
+    def test_both_tabs_render_it_and_the_inbox_does_not(self, app, seed_user):
         """One line, two answers, two cards, and an inbox that never asks.
 
         **The inbox half is not an aside.**  It is the second independent
@@ -369,9 +356,7 @@ class TestTheSettledBoundIsLIFTABLE:
     this grades that the PAGE threads the parameter to the settled tabs and to no others.
     """
 
-    def test_the_bound_cuts_and_says_so_and_None_lifts_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_bound_cuts_and_says_so_and_None_lifts_it(self, app, seed_user):
         """One act past the boundary, both renders, one account.
 
         The bounded render must WITHHOLD -- an equal pair of counts would be
@@ -389,9 +374,7 @@ class TestTheSettledBoundIsLIFTABLE:
         )
         assert sum(one.withheld for one in everything.sections) == 0
 
-    def test_the_caption_is_the_whole_record_at_either_bound(
-        self, app, db, seed_user,
-    ):
+    def test_the_caption_is_the_whole_record_at_either_bound(self, app, seed_user):
         """A tab bar states what the account HOLDS, not what it drew.
 
         Lifting the bound may not move the caption, and the caption must equal
@@ -426,7 +409,7 @@ class TestTheChipsNameOnlyATabThatCanRenderThem:
     tab whose count it equals, or names no tab at all.
     """
 
-    def test_no_chip_counts_settled_acts(self, app, db, seed_user):
+    def test_no_chip_counts_settled_acts(self, app, seed_user):
         """Staged so the deleted chip WOULD have rendered."""
         envelope = an_envelope(seed_user)
         line = an_unexplained_outflow(
@@ -444,7 +427,7 @@ class TestTheChipsNameOnlyATabThatCanRenderThem:
         )
         assert not [chip for chip in page.chips if chip.tab is Tab.EXPLAINED]
 
-    def test_every_chip_equals_the_tab_it_names(self, app, db, seed_user):
+    def test_every_chip_equals_the_tab_it_names(self, app, seed_user):
         """The property the route's URL builder rests on, over real chips.
 
         A parked card payment gives the Transfers chip a member, so this is

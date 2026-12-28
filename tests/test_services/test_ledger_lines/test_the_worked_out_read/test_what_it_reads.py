@@ -60,9 +60,7 @@ def _writes_in(statements):
 class TestTheReadWritesNothing:
     """It reads the records alone, and issues no write of its own."""
 
-    def test_no_statement_writes(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_statement_writes(self, app, seed_user, seed_periods):
         """A bill, a transfer and a loan payment read in SELECTs alone.
 
         Every statement is a SELECT, and the session holds nothing new, changed
@@ -99,7 +97,7 @@ class TestTheReadWritesNothing:
             assert not _db.session.deleted
 
     def test_a_pending_change_is_read_as_flushed_and_is_its_one_write(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $1,100.00 balance check staged, not flushed: read, and the one write.
 
@@ -139,7 +137,7 @@ class TestTheReadWritesNothing:
 class TestWhoseRecordsItReads:
     """The owner's own records, and nothing when there are none."""
 
-    def test_an_owner_with_no_records_reads_nothing(self, app, db, bare_user):
+    def test_an_owner_with_no_records_reads_nothing(self, app, bare_user):
         """An owner holding no account, no paycheck and no pay schedule: no line.
 
         There is nothing to book.  The owner holds no pay schedule, so
@@ -158,7 +156,7 @@ class TestWhoseRecordsItReads:
             assert worked_out_lines(scenario_pass(_db.session, scenario.id)) == []
 
     def test_an_owner_whose_one_account_is_a_loan_reads_its_loan_lines(
-        self, app, db, bare_user, bare_periods,
+        self, app, bare_user, bare_periods,
     ):
         """An owner holding only a 6% loan trued up to $100,000.00: four lines.
 
@@ -273,7 +271,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
     """finding#2147's requirement (ruling#2136), and ruling#2623's."""
 
     def test_three_times_the_sources_read_in_the_same_statements(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """One bill, transfer and loan payment, then three of each: one count.
 
@@ -315,9 +313,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
             assert len(many) > len(few)
             assert len(many_statements) == len(few_statements)
 
-    def test_six_accounts_read_in_the_statements_two_do(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_six_accounts_read_in_the_statements_two_do(self, app, seed_user, seed_periods):
         """Two non-loan accounts, then six: one count (ruling#2623).
 
         Each account holds its opening, its balance check and a settled
@@ -355,9 +351,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
             assert len(six) > len(two)
             assert len(six_statements) == len(two_statements)
 
-    def test_three_loans_read_in_the_statements_one_does(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_three_loans_read_in_the_statements_one_does(self, app, seed_user, seed_periods):
         """One loan, then three: one count (ruling#2623, task#2649).
 
         Each loan holds its terms, a true-up, an escrow line and a settled

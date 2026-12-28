@@ -450,7 +450,7 @@ class TestShorteningTheSchedulePastASettledDayGoesThrough:
         )
 
     def test_truncate_removes_the_tail_and_keeps_the_stranded_row(
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """The door the refusal actually blocked.
 
@@ -492,7 +492,7 @@ class TestShorteningTheSchedulePastASettledDayGoesThrough:
             assert survivor.pay_period_id == seed_periods[-1].id
 
     def test_generate_can_only_WIDEN_the_covered_interval(
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """A batch through this door cannot pull the horizon back at all.
 

@@ -165,7 +165,7 @@ class TestTheMigrationRoundTrips:
     """``bf50951a3599``'s two steps, driven over this test's own clone."""
 
     def test_the_upgrade_nulls_the_ruled_set_and_binds_and_the_downgrade_drops_only_the_check(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Down, plant one row per R-R80 class, up, and grade what each holds.
 
@@ -233,7 +233,7 @@ class TestTheMigrationRoundTrips:
             assert _constraint_is_bound()
 
     def test_the_upgrade_refuses_a_pair_its_first_step_does_not_clear(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A second transfer's inverted pair fails the ALTER TABLE whole.
 

@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from tests import _money_moved as money_moved
 from tests._test_helpers import (
     create_account_of_type,
@@ -48,7 +49,7 @@ def _street_items(html):
 
 
 def test_a_bill_on_the_card_is_drawn_and_left_out_of_still_due(
-    app, auth_client, seed_user, seed_periods_today, db,
+    app, auth_client, seed_user, seed_periods_today,
 ):  # pylint: disable=unused-argument
     """Rent $300.00 on checking and the phone $45.00 on the card, both this paycheck.
 

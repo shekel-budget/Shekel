@@ -137,9 +137,7 @@ class TestALegacyScheduleHole:
             if first <= date(year, month, day) <= last
         ]
 
-    def test_the_writer_no_longer_leaves_a_gapped_batch(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_writer_no_longer_leaves_a_gapped_batch(self, app, seed_user, seed_periods):
         """The CONTROL: appending a late batch now absorbs the days it skips.
 
         This test used to assert the opposite -- that the real writer leaves a
@@ -178,7 +176,7 @@ class TestALegacyScheduleHole:
             assert preceding.end_date == later_start - timedelta(days=1)
 
     def test_the_calendar_absorbs_the_hole_into_the_preceding_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The occurrence in the hole is SEATED, not skipped.
 
@@ -256,7 +254,7 @@ class TestALegacyScheduleHole:
                 assert derived.start_date <= row.occurrence <= derived.end_date
 
     def test_the_regenerate_sweep_and_the_regeneration_share_ONE_period_end(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The bound both halves of a regenerate read must be the same end.
 
@@ -376,7 +374,7 @@ class TestALegacyScheduleHole:
             )
 
     def test_an_absorbed_occurrence_is_DATED_by_its_cadence_not_its_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Plan ledger row **D18**, closed by plan step R5-a (ruling **R-R94**).
 
@@ -432,7 +430,7 @@ class TestALegacyScheduleHole:
             ) == 1
 
     def test_an_absorbed_hole_can_make_one_paycheck_owe_a_bill_twice(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The cost of absorbing, now WRITTEN rather than refused.
 
@@ -495,7 +493,7 @@ class TestALegacyScheduleHole:
             assert len({row.occurs_on for row in both}) == 2
 
     def test_a_contiguous_schedule_past_its_last_payday_places_nothing_there(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The control that matters: "not yet" is ordinary, and now unique.
 

@@ -18,6 +18,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from tests._test_helpers import insert_trueup_event, make_loan_payment_template
 
 from ._helpers import _create_mortgage, _create_transfer_to_loan
@@ -39,9 +40,7 @@ def _payoff_html(auth_client, acct):
 class TestThePayoffComparisonReadsTheSeam:
     """The comparison line follows ``LoanFigures.has_own_plan``, case by case."""
 
-    def test_a_projected_row_only_is_compared(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_projected_row_only_is_compared(self, auth_client, seed_user, seed_periods):
         """A projected payment in period 7 (2026-04-10), after the 2026-01-01
         assertion, is folded by the plan, so the plan is the owner's own."""
         acct = _create_mortgage(seed_user, db.session)
@@ -53,7 +52,7 @@ class TestThePayoffComparisonReadsTheSeam:
         assert _COMPARISON in _payoff_html(auth_client, acct)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_definition_only_is_compared(self, auth_client, seed_user, db):
+    def test_a_definition_only_is_compared(self, auth_client, seed_user):
         """A recurring payment with no row generated is the owner's plan too."""
         acct = _create_mortgage(seed_user, db.session)
         make_loan_payment_template(db.session, seed_user, acct)
@@ -61,9 +60,7 @@ class TestThePayoffComparisonReadsTheSeam:
 
         assert _COMPARISON in _payoff_html(auth_client, acct)
 
-    def test_a_row_its_true_up_covers_is_not_compared(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_row_its_true_up_covers_is_not_compared(self, auth_client, seed_user, seed_periods):
         """A projected payment in period 1 (2026-01-16) inside a true-up dated
         2026-02-15 is not folded (ruling R-R72), so the plan is the contract and
         no comparison is drawn.  The payment list counted the row and drew one."""

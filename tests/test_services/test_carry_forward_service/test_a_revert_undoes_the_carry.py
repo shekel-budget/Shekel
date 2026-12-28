@@ -79,9 +79,7 @@ def _carried(seed_user, seed_periods, *purchases, budget="157.60"):
 class TestTheBudgetComesBackWhole:
     """Both envelopes return to their own budgets, and what follows decides afresh."""
 
-    def test_the_target_drops_and_the_source_holds_its_budget(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_target_drops_and_the_source_holds_its_budget(self, app, seed_user, seed_periods):
         """`$257.60` falls to `$100.00` and the source plans `$157.60` again.
 
         Priced before and after in one request with nothing committed between,
@@ -102,9 +100,7 @@ class TestTheBudgetComesBackWhole:
             assert source.rolled_into_id is None
             _assert_rolled_into(target, "100.00")
 
-    def test_carrying_it_again_rolls_the_budget_once(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_carrying_it_again_rolls_the_budget_once(self, app, seed_user, seed_periods):
         """``100.00 + 157.60 = $257.60``, never ``257.60 + 157.60 = $415.20``."""
         with app.app_context():
             source, target = _carried(seed_user, seed_periods)
@@ -116,9 +112,7 @@ class TestTheBudgetComesBackWhole:
             assert settled_figure(source) == Decimal("0.00")
             _assert_rolled_into(target, "257.60", source)
 
-    def test_marking_it_paid_books_the_budget_once(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_marking_it_paid_books_the_budget_once(self, app, seed_user, seed_periods):
         """The source books `$157.60` and the target stays at `$100.00`: `$257.60` in all.
 
         A link left standing would leave `$157.60` booked here and nothing taken
@@ -136,9 +130,7 @@ class TestTheBudgetComesBackWhole:
             assert source.rolled_into is None
             _assert_rolled_into(target, "100.00")
 
-    def test_a_partly_spent_envelope_keeps_its_purchases(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_partly_spent_envelope_keeps_its_purchases(self, app, seed_user, seed_periods):
         """`$65.00` of `$100.00` spent: `$135.00` falls to `$100.00`, the purchase stays.
 
         Marked paid afterwards, the envelope books the `$65.00` it spent and its
@@ -169,7 +161,7 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
     """The next envelope is paid, so undoing the carry would count the money twice."""
 
     def test_a_paid_target_refuses_it_and_the_remedy_it_names_works(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Refused with nothing changed; the target set back first, it goes through."""
         with app.app_context():
@@ -199,9 +191,7 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
             _assert_rolled_into(target, "100.00")
             assert _plan_of(source) == Decimal("157.60")
 
-    def test_a_chain_unwinds_from_its_latest_paycheck(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_chain_unwinds_from_its_latest_paycheck(self, app, seed_user, seed_periods):
         """Carried twice: the first is refused until the second is set back.
 
         * first: `$157.60`, nothing spent, so the second is worth `$257.60`;
@@ -239,9 +229,7 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
     """
 
     @pytest.mark.parametrize("spent", ["100.00", "130.00"])
-    def test_spent_whole_or_over(
-        self, app, db, seed_user, seed_periods, spent,
-    ):
+    def test_spent_whole_or_over(self, app, seed_user, seed_periods, spent):
         """Nothing left of `$100.00`, so nothing to count twice: it is set back.
 
         ``max(100 - 100, 0)`` and ``max(100 - 130, 0)`` are both `$0.00`, so the
@@ -266,9 +254,7 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
             _assert_rolled_into(target, "100.00")
             assert settled_figure(target) == Decimal("100.00")
 
-    def test_a_purchase_removed_since_made_it_money(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_removed_since_made_it_money(self, app, seed_user, seed_periods):
         """Spent whole when carried, `$40.00` removed after: `$40.00` is carried now.
 
         The paid envelope is worth ``100 + (100 - 60) = $140.00``, so setting the
@@ -301,9 +287,7 @@ class TestATargetThatLeftThePlanRefusesNothing:
     """ruling#3979: its carried money left with it, so none was spent there."""
 
     @pytest.mark.parametrize("paid_first", [False, True])
-    def test_a_deleted_target(
-        self, app, db, seed_user, seed_periods, paid_first,
-    ):
+    def test_a_deleted_target(self, app, seed_user, seed_periods, paid_first):
         """Deleted while planned or after it was paid, the source still comes back."""
         with app.app_context():
             source, target = _carried(seed_user, seed_periods)
@@ -321,7 +305,7 @@ class TestATargetThatLeftThePlanRefusesNothing:
             assert source.rolled_into is None
             assert _plan_of(source) == Decimal("157.60")
 
-    def test_a_cancelled_target(self, app, db, seed_user, seed_periods):
+    def test_a_cancelled_target(self, app, seed_user, seed_periods):
         """The owner's Clothes case: the cancelled envelope stays cancelled."""
         with app.app_context():
             source, target = _carried(seed_user, seed_periods)
@@ -340,7 +324,7 @@ class TestATargetThatLeftThePlanRefusesNothing:
 class TestOnlyARevertUndoesIt:
     """A settled envelope corrected in place keeps its carry."""
 
-    def test_a_corrected_settle_day(self, app, db, seed_user, seed_periods):
+    def test_a_corrected_settle_day(self, app, seed_user, seed_periods):
         """The day moves and the `$157.60` stays rolled, even onto a paid target.
 
         The refusal is the revert's alone: correcting the day undoes nothing,

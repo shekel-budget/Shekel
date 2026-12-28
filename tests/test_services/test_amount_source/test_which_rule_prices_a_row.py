@@ -11,6 +11,7 @@ import pytest
 from app import ref_cache
 from app.enums import AmountSourceEnum, CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.cash_ledger import (
@@ -159,9 +160,7 @@ class TestOneReadingOfATransferDefinition:
     priced by one rule.
     """
 
-    def test_a_transfer_priced_from_its_series_is_rule_3(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_priced_from_its_series_is_rule_3(self, seed_user, seed_periods):
         """No settings row: the definition's own dated series prices it."""
         template = _priced_transfer_template(seed_user)
         xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
@@ -233,24 +232,20 @@ class TestWhichRulePricesARow:
     """The classification, and the order two of its arms depend on."""
 
     def test_a_one_off_placed_today_is_priced_by_its_definition(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An ordinary row since ``balance:X-bi-7b``: a rule-less definition prices it."""
         txn = add_txn(db.session, seed_user, seed_periods[0], "Haircut", "35.00")
         assert txn.recurs is False and txn.is_placed is True
         assert amount_rule(txn) is AmountRule.TEMPLATE
 
-    def test_a_template_row_is_priced_by_its_definition(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_template_row_is_priced_by_its_definition(self, app, seed_user, seed_periods):
         """A generated row's price comes from the template's series."""
         template = _priced_template(seed_user)
         txn = _template_row(seed_periods[0], template)
         assert amount_rule(txn) is AmountRule.TEMPLATE
 
-    def test_a_salary_row_beats_the_template_rule(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_salary_row_beats_the_template_rule(self, app, seed_user, seed_periods):
         """SALARY is tested first, because a profile names an ordinary template.
 
         The precedence control: this row satisfies BOTH arms -- it has a
@@ -262,9 +257,7 @@ class TestWhichRulePricesARow:
         txn = _template_row(seed_periods[0], template)
         assert amount_rule(txn) is AmountRule.SALARY
 
-    def test_a_loan_payment_TRANSFER_beats_the_series_rule(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loan_payment_TRANSFER_beats_the_series_rule(self, app, seed_user, seed_periods):
         """LOAN_PAYMENT is tested first, because a loan payment HAS a series.
 
         The precedence control R-BAL10 moved here from the shadow, and its
@@ -280,9 +273,7 @@ class TestWhichRulePricesARow:
         xfer = _loan_payment(seed_user, derive=True)
         assert transfer_amount_rule(xfer) is AmountRule.LOAN_PAYMENT
 
-    def test_a_row_that_took_its_figure_back_owns_it_again(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_that_took_its_figure_back_owns_it_again(self, app, seed_user, seed_periods):
         """A template-generated row that carries a figure owns it, definition or not.
 
         The state a hand re-price leaves and the state the freeze leaves are the
@@ -297,7 +288,7 @@ class TestWhichRulePricesARow:
         assert _resolve(seed_user, txn) == Decimal(_NOT_AN_ANSWER)
 
     def test_soft_deleting_a_row_does_not_change_which_rule_prices_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Deletion says whether a row counts, never who owns its figure.
 
@@ -330,7 +321,7 @@ class TestTheDeclarationDecides:
         StatusEnum.DONE, StatusEnum.RECEIVED, StatusEnum.CANCELLED,
     ])
     def test_leaving_projected_does_not_take_a_declared_row_back(
-        self, app, db, seed_user, seed_periods, status,
+        self, app, seed_user, seed_periods, status,
     ):
         """A declared row keeps its relation in every status a row can be in.
 
@@ -364,7 +355,7 @@ class TestTheDeclarationDecides:
         assert _resolve(seed_user, txn) == _OLD_PRICE
 
     def test_the_override_flag_does_not_take_a_declared_row_back(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The flag carries four facts and pricing is not one of them.
 
@@ -381,7 +372,7 @@ class TestTheDeclarationDecides:
         assert _resolve(seed_user, txn) == _OLD_PRICE
 
     def test_a_bulk_flag_update_does_not_take_a_declared_row_back(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The carry-forward shape: the flag set by SQL, past every ORM hook.
 
@@ -418,9 +409,7 @@ class TestThePinsAreTheContractNow:
     where the membership set was only ever as good as the caller's row list.
     """
 
-    def test_a_row_from_another_scenario_is_REFUSED(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_from_another_scenario_is_REFUSED(self, app, seed_user, seed_periods):
         """The pins are checked, and the refusal names both scenarios.
 
         Asked of ``amounts_by_key`` with the row a set of one since
@@ -478,7 +467,7 @@ class TestPricingReadsNoSTATUS:
         [StatusEnum.CANCELLED, StatusEnum.RECEIVED],
     )
     def test_a_paycheck_prices_the_same_whatever_its_status(
-        self, app, db, seed_user, seed_periods, status_enum,
+        self, app, seed_user, seed_periods, status_enum,
     ):
         """Rule 2 answers the live net for a row no repair would touch."""
         template, _profile = _salary_template(seed_user)
@@ -508,7 +497,7 @@ class TestPricingReadsNoSTATUS:
         "status_enum", [StatusEnum.CANCELLED],
     )
     def test_a_loan_payment_prices_the_same_whatever_its_status(
-        self, app, db, seed_user, seed_periods, status_enum,
+        self, app, seed_user, seed_periods, status_enum,
     ):
         """Rule 4 resolves the loan for a transfer no balance is counting.
 

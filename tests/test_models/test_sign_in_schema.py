@@ -100,7 +100,7 @@ def _trigger_count():
 class TestTheColumnsAreWhatTheRulingSaid:
     """Four columns; no ended-at, no revoked flag and no expiry, by ruling."""
 
-    def test_it_carries_exactly_the_four_columns_ruled(self, app, db):
+    def test_it_carries_exactly_the_four_columns_ruled(self, app):
         """Named rather than counted, so a rename is as visible as an add.
 
         No ``ended_at`` or ``revoked`` (a sign-in ends by its row being
@@ -112,7 +112,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
             "id", "user_id", "token_hash", "signed_in_at",
         }
 
-    def test_no_column_is_nullable_in_the_database(self, app, db):
+    def test_no_column_is_nullable_in_the_database(self, app):
         """Asked of ``information_schema``, not the model."""
         nullable = db.session.execute(sqlalchemy.text(
             "SELECT column_name FROM information_schema.columns "
@@ -122,7 +122,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
 
         assert nullable == []
 
-    def test_the_user_id_is_indexed(self, app, db):
+    def test_the_user_id_is_indexed(self, app):
         """The purge at each sign-in asks for one user's rows."""
         definition = db.session.execute(sqlalchemy.text(
             "SELECT indexdef FROM pg_indexes "
@@ -138,7 +138,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
 class TestTheKeys:
     """Each refusal, fired and named."""
 
-    def test_a_raw_token_is_refused(self, app, db, seed_user):
+    def test_a_raw_token_is_refused(self, app, seed_user):
         """A writer storing the token itself (43 URL-safe characters) is refused."""
         sign_in = _a_sign_in(
             seed_user["user"].id, token_hash=secrets.token_urlsafe(32),
@@ -146,14 +146,14 @@ class TestTheKeys:
 
         assert _refusal_of(sign_in) == "ck_sign_ins_token_hash_sha256_hex"
 
-    def test_an_uppercase_hash_is_refused(self, app, db, seed_user):
+    def test_an_uppercase_hash_is_refused(self, app, seed_user):
         """One spelling of a hash: an uppercase digest could never be found."""
         sign_in = _a_sign_in(seed_user["user"].id)
         sign_in.token_hash = sign_in.token_hash.upper()
 
         assert _refusal_of(sign_in) == "ck_sign_ins_token_hash_sha256_hex"
 
-    def test_a_lowercase_sha256_hex_is_admitted(self, app, db, seed_user):
+    def test_a_lowercase_sha256_hex_is_admitted(self, app, seed_user):
         """The control: the one shape the CHECK admits flushes."""
         db.session.add(_a_sign_in(seed_user["user"].id))
         db.session.flush()
@@ -162,7 +162,7 @@ class TestTheKeys:
             user_id=seed_user["user"].id, signed_in_at=_T0,
         ).count() == 1
 
-    def test_one_hash_names_one_sign_in(self, app, db, seed_user):
+    def test_one_hash_names_one_sign_in(self, app, seed_user):
         """A second row with the same hash is refused."""
         first = _a_sign_in(seed_user["user"].id)
         db.session.add(first)
@@ -172,11 +172,11 @@ class TestTheKeys:
 
         assert _refusal_of(second) == "uq_sign_ins_token_hash"
 
-    def test_a_sign_in_of_no_user_is_refused(self, app, db):
+    def test_a_sign_in_of_no_user_is_refused(self, app):
         """``user_id`` names a user that exists."""
         assert _refusal_of(_a_sign_in(987654321)) == "fk_sign_ins_user_id"
 
-    def test_a_deleted_users_sign_ins_go_with_them(self, app, db, bare_user):
+    def test_a_deleted_users_sign_ins_go_with_them(self, app, bare_user):
         """``ON DELETE CASCADE``: the database removes the rows, so none outlives its user."""
         user_id = bare_user["user"].id
         db.session.add(_a_sign_in(user_id))
@@ -195,23 +195,21 @@ class TestTheKeys:
 class TestASignOutIsAudited:
     """A sign-out is a DELETE, so the trail is the record."""
 
-    def test_the_table_is_in_the_audited_list(self, app, db):
+    def test_the_table_is_in_the_audited_list(self, app):
         """``app.audit_infrastructure.AUDITED_TABLES`` names it."""
         assert ("auth", "sign_ins") in AUDITED_TABLES
 
-    def test_the_migration_and_the_audit_list_agree(self, app, db):
+    def test_the_migration_and_the_audit_list_agree(self, app):
         """Two lists that must agree are two lists that can drift."""
         audited = {name for schema, name in AUDITED_TABLES if schema == "auth"}
 
         assert _MIGRATION._NEW_TABLE in audited
 
-    def test_the_table_carries_its_trigger(self, app, db):
+    def test_the_table_carries_its_trigger(self, app):
         """Under the name the deploy's trigger census counts by."""
         assert _trigger_count() == 1
 
-    def test_a_sign_out_writes_the_whole_row_to_the_audit_log(
-        self, app, db, seed_user,
-    ):
+    def test_a_sign_out_writes_the_whole_row_to_the_audit_log(self, app, seed_user):
         """The DELETE row carries the sign-in's user and hash."""
         sign_in = _a_sign_in(seed_user["user"].id)
         db.session.add(sign_in)
@@ -230,9 +228,8 @@ class TestASignOutIsAudited:
         assert old["token_hash"] == hashed
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone).
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone).
 
     In the test's own app context, not a nested one: dropping the table drops
     its foreign key, which locks ``auth.users``, and the runner commits only

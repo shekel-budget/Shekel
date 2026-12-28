@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services.balance_at import _asset_fold, _cash_fold, _cash_periods
 from tests._test_helpers import (
     create_savings_account,
@@ -42,9 +43,7 @@ class TestAnAccountThatModelsNothingIsItsCashFold:
     them would put growth on a screen the account has never earned.
     """
 
-    def test_a_plain_savings_account_reads_its_cash_fold(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_plain_savings_account_reads_its_cash_fold(self, seed_user, seed_periods):
         """A PLAIN account has no modelled tier at all, and folds as cash."""
         account = create_savings_account(
             seed_user, db.session, "Plain", Decimal("4000.00"),
@@ -94,9 +93,7 @@ class TestThePerPeriodIdentity:
     again, which is the figure the ruling exists to delete.
     """
 
-    def test_it_holds_over_every_period_of_a_mixed_shape(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_it_holds_over_every_period_of_a_mixed_shape(self, seed_user, seed_periods):
         """Settled money, a still-projected row, an accrual and a contribution.
 
         The shape that can break it: a settled transfer whose cash clock differs

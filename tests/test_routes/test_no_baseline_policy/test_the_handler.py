@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import cadence_payload
 
@@ -137,7 +138,7 @@ class TestTheHandlerItself:
         assert "/create-baseline" in body
 
     def test_a_transfer_create_refuses_instead_of_reporting_success(
-        self, app, owner_client, db, baseline_less_owner,
+        self, app, owner_client, baseline_less_owner,
     ):
         """A CREATE that materialises nothing may not say it created something.
 

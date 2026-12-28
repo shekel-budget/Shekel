@@ -6,6 +6,7 @@ Split from ``tests/test_services/test_balance_at.py`` by ``tools/split`` (ruling
 from dataclasses import replace
 from datetime import date, timedelta
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import balance_at
 from app.services.recurrence import build_transient_rule, reauthor_rule, recurrence_spec
@@ -32,7 +33,7 @@ class TestTheReadPassOwnsTheReportingDomain:
     """
 
     def test_the_calendar_is_derived_once_per_pass(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The memo, asserted by IDENTITY rather than by counting queries.
 
@@ -47,7 +48,7 @@ class TestTheReadPassOwnsTheReportingDomain:
             assert ctx.calendar() is ctx.calendar()
 
     def test_a_fresh_context_re_derives_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """A memo whose lifetime is ONE read, not a cache to invalidate.
 
@@ -63,7 +64,7 @@ class TestTheReadPassOwnsTheReportingDomain:
             assert first == second
 
     def test_the_reported_window_is_every_saved_period_in_payday_order(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The domain: the owner's whole schedule, keyed by the real row ids."""
         with app.app_context():
@@ -76,7 +77,7 @@ class TestTheReadPassOwnsTheReportingDomain:
             ]
 
     def test_every_per_period_entry_answers_that_same_domain(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """One domain, so two entries in one render cannot report two column sets.
 
@@ -96,9 +97,7 @@ class TestTheReadPassOwnsTheReportingDomain:
                 balance_at.grid_balance_view(account, ctx).columns
             ) == expected
 
-    def test_an_owner_with_no_pay_periods_gets_empty_maps_not_an_error(
-        self, app, db, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_an_owner_with_no_pay_periods_gets_empty_maps_not_an_error(self, app, seed_user):
         """A brand-new owner has no columns, which is an answer.
 
         Load-bearing since ``balance:X-ad-a`` stopped registration writing a
@@ -134,9 +133,7 @@ class TestTheReadPassResolvesARuleByWhatItSays:
     two apart without patching the resolver.
     """
 
-    def test_a_rule_re_authored_on_one_pass_is_resolved_afresh(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_rule_re_authored_on_one_pass_is_resolved_afresh(self, app, seed_user, seed_periods):
         """The write door moves the first occurrence; the same pass sees it.
 
         With the id key the second read returned the first read's object and
@@ -182,7 +179,7 @@ class TestTheReadPassResolvesARuleByWhatItSays:
             assert ctx.resolved_recurrence_of(rule) is before
 
     def test_rules_stating_one_spec_share_one_resolution(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Two stored rules and a transient one, one spec, one entry.
 
@@ -241,7 +238,7 @@ class TestTheReadPassProjectsOverOneCalendar:
     """
 
     def test_the_axis_is_the_owners_real_schedule_projected_past_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Saved where the schedule reaches, projected at the owner's cadence."""
         with app.app_context():
@@ -257,7 +254,7 @@ class TestTheReadPassProjectsOverOneCalendar:
             assert axis[-1].end_date >= saved[-1].end_date + timedelta(days=90)
 
     def test_the_axis_and_the_reported_window_share_one_calendar(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """One derivation per pass, so the two domains cannot disagree."""
         with app.app_context():
@@ -267,9 +264,7 @@ class TestTheReadPassProjectsOverOneCalendar:
                 saved[0].start_date, saved[-1].end_date,
             )) == list(saved)
 
-    def test_an_owner_with_no_paydays_gets_an_empty_axis(
-        self, app, db, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_an_owner_with_no_paydays_gets_an_empty_axis(self, app, seed_user):
         """Nothing to project FROM, so nothing is invented -- and no 500."""
         with app.app_context():
             user_id = seed_user["user"].id

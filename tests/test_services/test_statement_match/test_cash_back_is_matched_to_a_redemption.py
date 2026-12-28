@@ -25,7 +25,7 @@ from app.enums import (
     StatusEnum,
 )
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext, card_rewards
@@ -78,7 +78,7 @@ _WHY = (
 
 
 @pytest.fixture(name="card")
-def _card(app, db, seed_user):  # pylint: disable=unused-argument
+def _card(app, seed_user):  # pylint: disable=unused-argument
     """The module's Visa: $0.00 owed and $30.00 of cash back, redeemed by hand."""
     start = seed_user["bootstrap_period"].start_date
     card = create_account_of_type(
@@ -110,7 +110,7 @@ def _line(seed_user, card, amount="25.00", *, merchant=_CASH_BACK, on=_LINE_DAY)
         ),
         amount=amount, posted_on=on, description=merchant, merchant=merchant,
     )
-    _db.session.commit()
+    db.session.commit()
     return line
 
 
@@ -126,7 +126,7 @@ def _income(seed_user, account, amount="25.00", *, on=_LINE_DAY, name="Rewards")
         seed_user, name=name, amount=amount, income=True,
         status=StatusEnum.RECEIVED, settled_on=on, account=account,
     )
-    _db.session.commit()
+    db.session.commit()
     return row
 
 
@@ -155,9 +155,9 @@ def _match(seed_user, card, **members):
             a_submission(scope, **members), scope,
         )
     except ValidationError:
-        _db.session.rollback()
+        db.session.rollback()
         raise
-    _db.session.commit()
+    db.session.commit()
     return accepted
 
 
@@ -185,7 +185,7 @@ class TestTheMoney:
         line = _line(seed_user, card)
 
         add_income(seed_user, IncomeCreation(line_id=line.id), account=card)
-        _db.session.commit()
+        db.session.commit()
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
@@ -217,9 +217,9 @@ class TestTheMoney:
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("30.00"))
 
         delete_transaction(row, seed_user["user"].id)
-        _db.session.commit()
+        db.session.commit()
         add_income(seed_user, IncomeCreation(line_id=line.id), account=card)
-        _db.session.commit()
+        db.session.commit()
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
@@ -335,7 +335,7 @@ class TestTheMoney:
         assert str(refused.value) == (
             f"{TRANSFER_SHUT_CASH_BACK}  Nothing was changed."
         )
-        assert _db.session.query(Transfer).count() == 0
+        assert db.session.query(Transfer).count() == 0
         assert _reads(seed_user, card) == (_ZERO, Decimal("30.00"))
 
 
@@ -415,7 +415,7 @@ class TestARedemptionIsStillItsMatch:
             seed_user, name="Water", amount="25.00", account=card,
             status=StatusEnum.DONE, settled_on=_LINE_DAY,
         )
-        _db.session.commit()
+        db.session.commit()
         line = _line(seed_user, card, "-25.00")
 
         assert _suggested(seed_user, card, line) is None
@@ -570,7 +570,7 @@ class TestNothingHeldBackIsFiledInstead:
         filing = file_new_swipes(
             a_scope(seed_user, card), _import_of(line),
         )
-        _db.session.commit()
+        db.session.commit()
         assert filing.filed_count == 0
         [withheld] = filing.withheld
         return withheld
@@ -610,7 +610,7 @@ class TestNothingHeldBackIsFiledInstead:
             seed_user, name="Rewards", amount="25.00", income=True,
             period=a_later_period(seed_user), account=card,
         )
-        _db.session.commit()
+        db.session.commit()
         line = _line(seed_user, card)
 
         held = held_as(seed_user, card, line)
@@ -640,7 +640,7 @@ class TestNothingHeldBackIsFiledInstead:
         filing = file_new_swipes(
             a_scope(seed_user, card), _import_of(line),
         )
-        _db.session.commit()
+        db.session.commit()
 
         assert (filing.filed_count, filing.withheld) == (1, ())
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
@@ -690,14 +690,14 @@ class TestAnotherLineDoesNotClearTheWay:
             )
             for merchant, amount, on in lines
         ]
-        _db.session.commit()
+        db.session.commit()
         return statement, staged
 
     @staticmethod
     def _filed(seed_user, card, statement):
         """File *statement* as the import does; return what was filed and what waits."""
         filing = file_new_swipes(a_scope(seed_user, card), statement.id)
-        _db.session.commit()
+        db.session.commit()
         return filing.filed_count, [held.line.line_id for held in filing.withheld]
 
     @pytest.mark.parametrize("named, row_name, other, days_off", [

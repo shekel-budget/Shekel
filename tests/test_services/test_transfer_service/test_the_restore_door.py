@@ -11,6 +11,7 @@ from app.models.account import Account
 from app.services import transfer_service
 from app.services.transfer_legs import planned_transfer_legs
 from app.exceptions import NotFoundError, ValidationError
+from app.extensions import db
 from tests._test_helpers import transfer_amount
 
 from ._helpers import _create_basic_transfer, _reread
@@ -128,7 +129,7 @@ class TestRestoreTransfer:
                     )
                 ] == [xfer_id]
 
-    def test_rejects_nonexistent_transfer(self, app, db, transfer_data):
+    def test_rejects_nonexistent_transfer(self, app, transfer_data):
         """Verify that restore_transfer raises NotFoundError for a transfer
         ID that does not exist, using the same generic message as other
         not-found conditions to avoid leaking valid ID information.
@@ -139,7 +140,7 @@ class TestRestoreTransfer:
                     999999, transfer_data["user"].id
                 )
 
-    def test_rejects_wrong_user(self, app, db, transfer_data, second_user):
+    def test_rejects_wrong_user(self, app, transfer_data, second_user):
         """Verify that restore_transfer raises NotFoundError when called
         with a user_id that does not own the transfer.  The error message
         must be identical to the nonexistent case to prevent ownership
@@ -198,9 +199,7 @@ class TestRestoreTransfer:
                 False, Decimal("250.00"),
             )
 
-    def test_rejects_when_source_account_archived(
-        self, app, db, transfer_data,
-    ):
+    def test_rejects_when_source_account_archived(self, app, transfer_data):
         """F-164 / C-20: refuse to restore a transfer onto an archived
         source account.
 
@@ -240,9 +239,7 @@ class TestRestoreTransfer:
 
             assert _reread(xfer_id).is_deleted is True
 
-    def test_rejects_when_destination_account_archived(
-        self, app, db, transfer_data,
-    ):
+    def test_rejects_when_destination_account_archived(self, app, transfer_data):
         """F-164 / C-20: refuse to restore a transfer onto an archived
         destination account.
 
@@ -272,9 +269,7 @@ class TestRestoreTransfer:
 
             assert _reread(xfer_id).is_deleted is True
 
-    def test_rejects_when_both_accounts_archived(
-        self, app, db, transfer_data,
-    ):
+    def test_rejects_when_both_accounts_archived(self, app, transfer_data):
         """F-164 / C-20: refuse to restore when both accounts are archived.
 
         Defense-in-depth case: if the user has archived both ends of
@@ -300,7 +295,7 @@ class TestRestoreTransfer:
             with pytest.raises(ValidationError, match="archived"):
                 transfer_service.restore_transfer(xfer_id, td["user"].id)
 
-    def test_succeeds_when_accounts_active(self, app, db, transfer_data):
+    def test_succeeds_when_accounts_active(self, app, transfer_data):
         """F-164 / C-20 sanity check: the active-account guard does
         not regress the happy path.
 

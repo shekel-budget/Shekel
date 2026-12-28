@@ -59,7 +59,7 @@ from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
 from app.enums import CardItemKindEnum
-from app.schemas.validation.merchant_rules import (  # pylint: disable=protected-access
+from app.schemas.validation.merchant_rules import (
     _MAX_RULE_ITEMS,
     _NAMES_NOTHING,
     _PREFIXED_ANSWERS,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import (
     balance_at,
@@ -74,18 +74,18 @@ def _seed_boundary_loan(bare_user):
         user_id=user_id, first_payday=date(2025, 12, 25),
         num_periods=6, rhythm=rhythm_of(14),
     )
-    _db.session.flush()
+    db.session.flush()
     scenario = Scenario(user_id=user_id, name="Baseline", is_baseline=True)
-    _db.session.add(scenario)
-    _db.session.flush()
+    db.session.add(scenario)
+    db.session.flush()
     ctx = {"user": bare_user["user"], "scenario": scenario}
-    checking = create_account_of_type(ctx, _db.session, "Checking", "Checking")
+    checking = create_account_of_type(ctx, db.session, "Checking", "Checking")
     # Originated the month before the first payment's 2026-01-01 installment
     # (plan step recurrence:R16-c-2, ruling R-R101): every contractual
     # installment from origination is charged now, so the 2025-11-01 it
     # carried until then left the 2025-12-01 installment unpaid ahead of it.
     loan = create_loan_account(
-        ctx, _db.session,
+        ctx, db.session,
         LoanSpec(
             name="Boundary Loan", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
             term=360, origination_date=date(2025, 12, 1),
@@ -118,7 +118,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
     """
 
     def test_scalar_reader_reads_the_hand_worked_balance_on_schedule(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """On schedule, the reader's point-in-time balance is the hand-worked 99,001.12.
 
@@ -139,7 +139,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             assert reader == _ledger_balance(loan.id, scenario_id)
 
     def test_period_map_reads_the_hand_worked_balance_across_the_window(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The per-period map steps down as each payment lands, then holds.
 
@@ -174,7 +174,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             assert [balance_map[period.id] for period in seed_periods] == expected
 
     def test_an_early_settled_payment_posts_its_split_at_settle(
-        self, app, db, monkeypatch, seed_user, seed_periods,
+        self, app, monkeypatch, seed_user, seed_periods,
     ):
         """A payment settled a month before its installment keeps the ledger exact.
 
@@ -257,9 +257,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             # guarantee that now covers the early settle.
             _assert_loan_reconciles(loan, scenario_id)
 
-    def test_reader_includes_the_pre_trueup_payment(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_reader_includes_the_pre_trueup_payment(self, app, seed_user, seed_periods):
         """A pre-true-up payment is summed by the reader, not excluded -- the verified balance.
 
         Genesis retires the read-switch boundary the prior draft carved out: the
@@ -297,9 +295,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             # The pre-true-up payment is summed AND absorbed by the true-up.
             assert _posted_balance(loan.id, scenario_id) == _ANCHOR_BALANCE
 
-    def test_reader_reflects_a_mid_life_true_up_correction(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_reader_reflects_a_mid_life_true_up_correction(self, app, seed_user, seed_periods):
         """A user balance true-up moves the reader to the verified value.
 
         After a $1,000 payment the reader owes 99,500.00.  The user reconciles the
@@ -330,9 +326,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             assert _posted_balance(loan.id, scenario_id) == Decimal("95000.00")
             _assert_loan_reconciles(loan, scenario_id)
 
-    def test_reader_bounds_confirmed_postings_at_the_year_boundary(
-        self, app, db, bare_user,
-    ):
+    def test_reader_bounds_confirmed_postings_at_the_year_boundary(self, app, bare_user):
         """The reader's settled-date bound separates December from January.
 
         A pay period straddling 2025-12-31 (start 2025-12-25) holds a December
@@ -382,7 +376,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_reader_is_scenario_scoped_and_an_unpaid_one_reads_its_anchor(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The reader reads each scenario's own balance, and never another's.
 
@@ -433,7 +427,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
             _assert_loan_reconciles(loan, whatif.id)
 
     def test_biweekly_due_month_collision_charges_the_month_once(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two payments in one due month: the month's interest is charged once.
 
@@ -512,9 +506,7 @@ class TestReadSwitchProductionPath:
     the check now.
     """
 
-    def test_production_path_reads_the_ledger_off_schedule(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_production_path_reads_the_ledger_off_schedule(self, app, seed_user, seed_periods):
         """What the seam scalar owes == the ledger / reader == the hand-worked figure.
 
         Two identical $100,000 @ 6% loans (interest 500.00).  An EXTRA $2,000
@@ -563,7 +555,7 @@ class TestReadSwitchProductionPath:
             assert short_production == _posted_balance(short_loan.id, scenario_id)
 
     def test_production_schedule_confirmed_rows_are_the_ledger_rows(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The production schedule's confirmed rows ARE the ledger history (C11).
 
@@ -600,7 +592,7 @@ class TestReadSwitchProductionPath:
             assert row.remaining_balance == Decimal("98500.00")
 
     def test_production_path_reads_the_hand_worked_balance_on_schedule(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """On schedule the seam scalar owes the hand-worked 99,001.12, as the ledger does.
 

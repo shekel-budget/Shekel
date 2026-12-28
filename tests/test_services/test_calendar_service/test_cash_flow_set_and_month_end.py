@@ -5,11 +5,11 @@
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import TxnTypeEnum
-
 import pytest
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.services import calendar_service
 from tests._test_helpers import (
     add_txn,
@@ -77,9 +77,7 @@ class TestTheCalendarReadsTheCashFlowSet:
         )
         db_session.commit()
 
-    def test_a_bill_on_the_card_is_on_the_months_calendar(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_bill_on_the_card_is_on_the_months_calendar(self, app, seed_user, seed_periods):
         """The card's row is drawn at $45.00 and adds $0.00 (ruling#3526).
 
         total_expenses = 300.00, checking's Rent alone (it read 345.00 until
@@ -103,9 +101,7 @@ class TestTheCalendarReadsTheCashFlowSet:
             assert result.projected_end_balance == Decimal("700.00")
             assert result.daily.daily_balances[30] == Decimal("700.00")
 
-    def test_a_member_named_by_account_id_goes_on_the_line(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_member_named_by_account_id_goes_on_the_line(self, app, seed_user, seed_periods):
         """``account_id=<card>`` is the same paycheck, seen from the card.
 
         The rows are unchanged (Rent still on the 2nd, now adding $0.00);
@@ -130,7 +126,7 @@ class TestTheCalendarReadsTheCashFlowSet:
             assert result.daily.daily_balances[30] == Decimal("-545.00")
 
     def test_a_transfer_between_members_shows_once_from_the_lines_side(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Ruling R-CC23 on the calendar: the far leg is not a day cell.
 
@@ -163,9 +159,7 @@ class TestTheCalendarReadsTheCashFlowSet:
             assert card_view.total_income == Decimal("165.00")
             assert card_view.total_expenses == Decimal("0")
 
-    def test_an_account_outside_the_set_is_its_own_calendar(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_an_account_outside_the_set_is_its_own_calendar(self, app, seed_user, seed_periods):
         """``account_id=<savings>`` is the single-account calendar as before.
 
         A $75.00 fee on savings due 04-03 beside the class's two rows: the
@@ -197,7 +191,7 @@ class TestTheCalendarReadsTheCashFlowSet:
             assert checking_view.total_expenses == Decimal("300.00")
 
     def test_an_archived_owned_account_is_refused_not_fallen_through(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """An explicit id the admission test refuses raises, as a loan's does.
 
@@ -220,9 +214,7 @@ class TestTheCalendarReadsTheCashFlowSet:
                     user_settings=None,
                 )
 
-    def test_the_default_reads_the_saved_default_grid_account(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_default_reads_the_saved_default_grid_account(self, app, seed_user, seed_periods):
         """The default is the set's PRIMARY, read off the settings row passed.
 
         ``resolve_analytics_account`` read "first active checking" and no
@@ -252,9 +244,7 @@ class TestTheCalendarReadsTheCashFlowSet:
             assert with_layer.account_name == "Rainy Day"
             assert without.account_name == "Checking"
 
-    def test_the_year_overview_reads_the_same_set(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_year_overview_reads_the_same_set(self, app, seed_user, seed_periods):
         """The year's twelve months are the set's rows behind one line.
 
         April's summary carries checking's 300.00 of expenses on its line and,
@@ -301,7 +291,7 @@ class TestPaycheckDays:
 class TestMonthEndBalance:
     """Tests for projected month-end balance calculation."""
 
-    def test_month_end_balance(self, app, seed_user, seed_periods, db):
+    def test_month_end_balance(self, app, seed_user, seed_periods):
         """Projected end balance reflects anchor + income - expenses.
 
         Anchor balance = $1000 (seed_user).
@@ -355,9 +345,7 @@ class TestMonthEndBalance:
             )
             assert result.projected_end_balance == Decimal("4000.00")
 
-    def test_month_end_balance_includes_straddling_period(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_month_end_balance_includes_straddling_period(self, app, seed_user, seed_periods):
         """C9-1 (calendar surface): month-end mid-period includes that period.
 
         HIGH-02 / W-277: pre-Commit-9 the calendar selected the last

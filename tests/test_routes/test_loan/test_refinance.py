@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.enums import AcctTypeEnum, StatusEnum
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
@@ -32,7 +33,7 @@ class TestRefinanceCalculator:
     break-even calculation, and edge cases.
     """
 
-    def test_refinance_lower_rate(self, auth_client, seed_user, db, seed_periods):
+    def test_refinance_lower_rate(self, auth_client, seed_user, seed_periods):
         """C-5.10-1: Lower rate refinance shows monthly and interest savings.
 
         Mortgage at 6.5% refinanced to 5.0%, same term (360 months).
@@ -51,7 +52,7 @@ class TestRefinanceCalculator:
         assert "Monthly Payment" in html
         assert "Total Interest" in html
 
-    def test_refinance_shorter_term(self, auth_client, seed_user, db, seed_periods):
+    def test_refinance_shorter_term(self, auth_client, seed_user, seed_periods):
         """C-5.10-2: Shorter term increases monthly but decreases total interest.
 
         30yr loan refinanced to 15yr at the same rate.  Monthly payment
@@ -71,7 +72,7 @@ class TestRefinanceCalculator:
         # No break-even when monthly savings <= 0.
         assert "Break-even" not in html
 
-    def test_refinance_with_closing_costs(self, auth_client, seed_user, db, seed_periods):
+    def test_refinance_with_closing_costs(self, auth_client, seed_user, seed_periods):
         """C-5.10-3: Closing costs produce a break-even calculation.
 
         Refinance to lower rate with $5,000 closing costs.
@@ -101,7 +102,7 @@ class TestRefinanceCalculator:
         {"new_rate": "5.0", "new_term_months": "0"},
         {"new_rate": "5.0", "new_term_months": "700"},
     ])
-    def test_refinance_validation(self, auth_client, seed_user, db, seed_periods, data):
+    def test_refinance_validation(self, auth_client, seed_user, seed_periods, data):
         """C-5.10-4: Invalid inputs return validation error.
 
         Tests missing required fields, negative rate, zero term, and
@@ -115,7 +116,7 @@ class TestRefinanceCalculator:
         assert resp.status_code == 200
         assert b"Please correct" in resp.data
 
-    def test_refinance_idor(self, auth_client, second_user, db, seed_periods):
+    def test_refinance_idor(self, auth_client, second_user, seed_periods):
         """C-5.10-5: Refinance on another user's loan returns 404."""
         other = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
         resp = auth_client.post(
@@ -124,9 +125,7 @@ class TestRefinanceCalculator:
         )
         assert resp.status_code == 404
 
-    def test_refinance_principal_auto_calculated(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_principal_auto_calculated(self, auth_client, seed_user, seed_periods):
         """C-5.10-6: Without new_principal, refinance uses current + closing.
 
         Auto-calculated: refi_principal = current_real_principal + closing_costs.
@@ -150,9 +149,7 @@ class TestRefinanceCalculator:
         # Refi principal = $250,000 + $3,000 = $253,000.
         assert "$253,000.00" in html
 
-    def test_refinance_principal_override(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_principal_override(self, auth_client, seed_user, seed_periods):
         """C-5.10-7: User-provided principal overrides auto-calculation.
 
         When new_principal is specified, the refinance ignores current
@@ -175,9 +172,7 @@ class TestRefinanceCalculator:
         # Should NOT show $255,000 (current + closing).
         assert "$255,000.00" not in html
 
-    def test_refinance_no_closing_costs(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_no_closing_costs(self, auth_client, seed_user, seed_periods):
         """C-5.10-8: Zero closing costs means no break-even calculation.
 
         With closing_costs=0, refi_principal = current_real_principal
@@ -198,9 +193,7 @@ class TestRefinanceCalculator:
         # Lower rate still produces savings.
         assert "text-success" in html
 
-    def test_refinance_higher_rate(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_higher_rate(self, auth_client, seed_user, seed_periods):
         """C-5.10-9: Higher rate refinance shows negative savings.
 
         Refinancing to a higher rate increases both monthly payment
@@ -218,9 +211,7 @@ class TestRefinanceCalculator:
         # No break-even when savings are negative.
         assert "Break-even" not in html
 
-    def test_refinance_with_confirmed_payments(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_with_confirmed_payments(self, auth_client, seed_user, seed_periods):
         """C-5.10-10: Confirmed payments reduce real principal for refinance.
 
         With confirmed payments, the current side uses the committed
@@ -248,9 +239,7 @@ class TestRefinanceCalculator:
         assert "Monthly Payment" in html
         assert "Total Interest" in html
 
-    def test_refinance_arm_current_side(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_arm_current_side(self, auth_client, seed_user, seed_periods):
         """C-5.10-11: ARM loan current side reflects rate-adjusted schedule.
 
         An ARM mortgage with rate history uses the adjusted committed
@@ -284,9 +273,7 @@ class TestRefinanceCalculator:
         # 5% < 7% current ARM rate → savings expected.
         assert "text-success" in html
 
-    def test_refinance_paid_off_loan(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_paid_off_loan(self, auth_client, seed_user, seed_periods):
         """C-5.10-12: Paid-off loan returns error, not a comparison."""
         acct = _create_loan_account(
             seed_user, db.session, AcctTypeEnum.MORTGAGE, "Paid Off Mortgage",
@@ -300,9 +287,7 @@ class TestRefinanceCalculator:
         assert resp.status_code == 200
         assert b"paid off" in resp.data
 
-    def test_refinance_no_params(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_no_params(self, auth_client, seed_user, seed_periods):
         """C-5.10-13: Loan with no LoanParams returns 404."""
         loan_type = db.session.query(AccountType).filter_by(name="Mortgage").one()
         acct = account_service.create_account(
@@ -322,9 +307,7 @@ class TestRefinanceCalculator:
         )
         assert resp.status_code == 404
 
-    def test_refinance_break_even_calculation_exact(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_break_even_calculation_exact(self, auth_client, seed_user, seed_periods):
         """C-5.10-14: Break-even equals ceil(closing_costs / monthly_savings).
 
         200K mortgage at 6.5%, refinance to 5.0%, 360 months.
@@ -350,9 +333,7 @@ class TestRefinanceCalculator:
         assert "Break-even" in html
         assert "31 months" in html
 
-    def test_refinance_lever_exists(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_lever_exists(self, auth_client, seed_user, seed_periods):
         """C-5.10-15: the dashboard for a configured loan includes the Refinance lever."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.get(f"/accounts/{acct.id}/loan")
@@ -361,9 +342,7 @@ class TestRefinanceCalculator:
         assert "Refinance" in html
         assert 'name="new_rate"' in html
 
-    def test_refinance_tab_hidden_no_params(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_tab_hidden_no_params(self, auth_client, seed_user, seed_periods):
         """C-5.10-16: Loan without params shows setup page, no Refinance tab."""
         loan_type = db.session.query(AccountType).filter_by(name="Mortgage").one()
         acct = account_service.create_account(
@@ -383,9 +362,7 @@ class TestRefinanceCalculator:
         # Setup page does not contain the Refinance tab.
         assert "Refinance Calculator" not in html
 
-    def test_refinance_rate_conversion(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_refinance_rate_conversion(self, auth_client, seed_user, seed_periods):
         """C-5.10-17: Rate input as percentage is correctly converted to decimal.
 
         Submitting new_rate=5.0 (meaning 5%) must produce a monthly
@@ -410,7 +387,7 @@ class TestRefinanceCalculator:
         assert "$1,073.64" in html
 
     def test_refinance_comparison_metrics_hand_calculated(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """C-5.10-18: Exact comparison metrics match engine calculation.
 
@@ -471,9 +448,7 @@ class TestRefinanceForwardOnlyBaseline:
     aggregates, counting sunk history against a from-today refinance.
     """
 
-    def test_current_side_reads_the_contract_line_through_its_payoff(
-        self, seed_user, db,
-    ):
+    def test_current_side_reads_the_contract_line_through_its_payoff(self, seed_user):
         """The current side is the contract's installments through the one that clears it.
 
         The contract line here bills two installments: Mar 2026 (interest

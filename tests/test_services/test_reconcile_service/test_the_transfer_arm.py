@@ -123,7 +123,7 @@ class TestTheTransferArm:
     _settle = staticmethod(_transaction_arm_settle)
 
     def test_a_tick_records_the_STATEMENT_on_this_accounts_leg_alone(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The clearing fact is NOT shared with the other side, though the tick dates both.
 
@@ -165,7 +165,7 @@ class TestTheTransferArm:
             )
 
     def test_a_tick_settles_the_parent_and_BOTH_legs_on_the_statement_day(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The arm's whole point: the transfer settles, both sides dated by the statement.
 
@@ -199,7 +199,7 @@ class TestTheTransferArm:
             ).status_id == settled
 
     def test_it_is_offered_under_its_OWN_section_with_the_both_sides_note(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """TRANSFER sorts last and carries the sentence about the other account.
 
@@ -228,7 +228,7 @@ class TestTheTransferArm:
             assert block.settle.amount == Decimal("75.00")
 
     def test_the_expense_leg_counts_as_a_PAYMENT_and_the_income_leg_a_DEPOSIT(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """One act, one section -- but the statement shows a direction.
 
@@ -261,7 +261,7 @@ class TestTheTransferArm:
             assert transfer.id  # the same transfer, offered on both panels
 
     def test_a_row_that_is_not_yet_overdue_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The shared bound applies to this arm too, from BOTH doors.
 
@@ -283,7 +283,7 @@ class TestTheTransferArm:
             self._assert_unsettled(transfer)
 
     def test_another_accounts_transfer_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """A balance assertion declares ONE account's balance.
 
@@ -321,7 +321,7 @@ class TestTheTransferArm:
             self._assert_unsettled(transfer)
 
     def test_a_soft_deleted_transfer_is_neither_offered_nor_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """A deleted transfer is not money this account owes.
 
@@ -340,7 +340,7 @@ class TestTheTransferArm:
             assert self._settle(seed_user, [], transfer_ids=[transfer.id]) == 0
 
     def test_a_settled_transfer_is_neither_offered_nor_re_settled(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """Already recorded is not outstanding, and a replay must not re-date.
 
@@ -370,7 +370,7 @@ class TestTheTransferArm:
             ]
 
     def test_a_correction_books_on_both_legs_and_counts_as_one(
-        self, app, db, seed_user, seed_periods, seed_entry_template, caplog,
+        self, app, seed_user, seed_periods, seed_entry_template, caplog,
     ):
         """A transfer's tick is correctable, and the figure lands on the pair.
 
@@ -440,7 +440,7 @@ class TestTheTransferArm:
             assert events[0].corrected_count == 1
 
     def test_an_ECHOED_prefill_leaves_both_legs_NULL_and_counts_ZERO(
-        self, app, db, seed_user, seed_periods, seed_entry_template, caplog,
+        self, app, seed_user, seed_periods, seed_entry_template, caplog,
     ):
         """An untouched box is not a correction, on this arm either.
 
@@ -496,7 +496,7 @@ class TestWhatATickBooks:
     _settle = staticmethod(_transaction_arm_settle)
 
     def test_an_envelope_with_entries_offers_sum_entries_and_no_box(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """`$40` + `$60` against a `$500` estimate offers `$100.00`, read-only.
 
@@ -521,7 +521,7 @@ class TestWhatATickBooks:
             ) == Decimal("100.00")
 
     def test_an_envelope_with_NO_entries_offers_its_estimate_WITH_a_box(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """Ruling **R-FF**: correctable exactly when the verb goes manual.
 
@@ -540,7 +540,7 @@ class TestWhatATickBooks:
             assert offer.is_correctable is True
 
     def test_a_bill_ticked_untouched_leaves_actual_amount_NULL(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The prefill echoed back is not a correction.
 
@@ -572,7 +572,7 @@ class TestWhatATickBooks:
             assert settled_contribution(reloaded) == Decimal("180.00")
 
     def test_a_bill_ticked_with_a_different_figure_books_it(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """Ruling **R-FB**: a bill's tick MAY correct its amount.
 
@@ -599,7 +599,7 @@ class TestWhatATickBooks:
             assert resolved_amount(reloaded) == Decimal("300.00")
 
     def test_a_correction_on_a_DERIVED_row_is_ignored_not_applied(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """A forged box for an envelope with entries changes nothing.
 
@@ -627,7 +627,7 @@ class TestWhatATickBooks:
             ) == Decimal("40.00")
 
     def test_income_is_offered_as_a_DEPOSIT_and_settles_to_Received(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Ruling **R-FD**: a deposit you are waiting on is what a statement settles.
 
@@ -656,7 +656,7 @@ class TestWhatATickBooks:
             )
 
     def test_the_two_totals_are_never_summed_into_one(
-        self, app, db, seed_user, seed_periods, seed_entry_template,
+        self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The double-count ruling R-FA's own text warns about.
 

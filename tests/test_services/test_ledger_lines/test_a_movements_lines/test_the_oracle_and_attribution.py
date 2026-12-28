@@ -80,7 +80,7 @@ class TestPostedPurchaseEffect:
                 _db.session, account_id, scenario_id,
             ) == Decimal("2950.00")
 
-    def test_effect_leaves_a_card_purchase_out(self, app, db, seed_user):
+    def test_effect_leaves_a_card_purchase_out(self, app, seed_user):
         """The oracle sums checking's DATED movements and leaves a card purchase out.
 
         Arithmetic: a settled envelope with $60 + $50 checking purchases and
@@ -108,7 +108,7 @@ class TestPostedPurchaseEffect:
                 seed_user["account"].id, _scenario_id(seed_user),
             ) == Decimal("-110.00")
 
-    def test_effect_is_blind_to_the_parents_status(self, app, db, seed_user):
+    def test_effect_is_blind_to_the_parents_status(self, app, seed_user):
         """A dated purchase under a PROJECTED envelope counts exactly as one under a closed one.
 
         The narrowing the oracle lost at plan step ``balance:X-bi-4a``: it
@@ -154,7 +154,7 @@ class TestPeriodAttribution:
     """
 
     def test_revert_and_move_leaves_the_settles_paycheck_no_line(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The settle's paycheck holds nothing after the move; the re-settle books into F.
 
@@ -209,7 +209,7 @@ class TestPeriodAttribution:
             }
 
     def test_transfer_revert_and_move_leaves_the_settles_paycheck_no_line(
-        self, app, db, seed_user, seed_periods, savings,
+        self, app, seed_user, seed_periods, savings,
     ):
         """A transfer's revert-and-move leaves the settle's paycheck with no line, like a row's.
 

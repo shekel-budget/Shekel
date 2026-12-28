@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import LedgerAccountKindEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import (
     loan_ledger,
     loan_walk_reads,
@@ -72,7 +72,7 @@ class TestASkippedMonthIsTheNextPaymentsArrears:
     """
 
     def test_the_first_payment_clears_thirteen_months_and_books_them(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """$250,000 at 6% originated 2025-01-01, first payment $1,000 due 2026-02-01.
 
@@ -87,7 +87,7 @@ class TestASkippedMonthIsTheNextPaymentsArrears:
         """
         with app.app_context():
             loan = create_loan_account(
-                seed_user, _db.session,
+                seed_user, db.session,
                 LoanSpec(
                     name="Never Paid", principal=_ORIGINATION_PRINCIPAL, rate=_RATE, term=360,
                     origination_date=_ORIGINATION_DATE, payment_day=1,
@@ -125,9 +125,7 @@ class TestAPaymentBooksItsSplit:
     escrow / refund lines, which the opening / true-up never touch.
     """
 
-    def test_a_payment_books_one_balanced_split(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_books_one_balanced_split(self, app, seed_user, seed_periods):
         """The split is Loan -500 / Interest +500, summing to zero.
 
         Arithmetic: cash 1000, interest 500, principal 500.  The split's
@@ -152,12 +150,12 @@ class TestAPaymentBooksItsSplit:
                 loan, Decimal("-500.00"), Decimal("500.00"),
             )
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99500.00")
             assert _interest_net(loan, scenario_id) == Decimal("500.00")
 
     def test_each_payment_of_a_multi_payment_loan_books_its_split(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Three payments each book a split; the loan nets to -(final balance).
 
@@ -189,10 +187,10 @@ class TestAPaymentBooksItsSplit:
                 )
             ]
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-98492.49")
 
-    def test_a_payoff_books_a_refund_leg(self, app, db, seed_user, seed_periods):
+    def test_a_payoff_books_a_refund_leg(self, app, seed_user, seed_periods):
         """A payoff overpayment books a refund-receivable leg.
 
         Arithmetic (anchor 300 @ 6%, cash 1000): interest 1.50, principal
@@ -213,12 +211,10 @@ class TestAPaymentBooksItsSplit:
                 LedgerAccountKindEnum.LOAN_REFUND, loan, scenario_id,
             ) == Decimal("698.50")
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("0.00")
 
-    def test_the_split_is_apart_from_the_payments_cash_line(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_split_is_apart_from_the_payments_cash_line(self, app, seed_user, seed_periods):
         """The loan's own line holds the cash and the split's leg as two lines.
 
         The CRITICAL invariant (plan Section 5): the split is a line of its
@@ -238,7 +234,7 @@ class TestAPaymentBooksItsSplit:
 
             assert Counter(
                 (line.budgeted_period_id, line.entry_date, line.amount)
-                for line in budgeted_lines(_db.session, scenario_id)
+                for line in budgeted_lines(db.session, scenario_id)
                 if line.key == linked_key(loan)
             ) == Counter([
                 (seed_periods[_P1].id, settled_on, Decimal("1000.00")),
@@ -247,11 +243,11 @@ class TestAPaymentBooksItsSplit:
             # The full line (opening -250000 + true-up +150000 + cash 1000
             # + split -500) nets to -(current balance 99500) = -99500.
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99500.00")
 
     def test_new_trueup_resplits_later_payments_and_keeps_earlier(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A new trueup re-splits payments after it and KEEPS those before it.
 
@@ -294,7 +290,7 @@ class TestAPaymentBooksItsSplit:
             )
 
     def test_an_ordinary_row_at_a_payments_key_leaves_its_split_whole(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An ordinary row on the loan at a payment's own key leaves its split whole.
 
@@ -325,7 +321,7 @@ class TestAPaymentBooksItsSplit:
             # The split: 100000 * 0.06 / 12 = 500.00 of interest.
             whole = _a_split(loan, Decimal("-500.00"), Decimal("500.00"))
             assert _split_lines(xfer, loan) == whole
-            without_the_row = account_net(_db.session, loan.id, scenario_id)
+            without_the_row = account_net(db.session, loan.id, scenario_id)
 
             # The row settled: the loan line -25.00.
             row = create_settled_cash_transaction(
@@ -338,9 +334,9 @@ class TestAPaymentBooksItsSplit:
             # key, beside the split it leaves whole.
             assert Counter(
                 (line.key, line.amount)
-                for line in loan_correction_lines(_db.session, xfer.id, loan.id)
+                for line in loan_correction_lines(db.session, xfer.id, loan.id)
             ) == Counter([*whole.items(), (linked_key(loan), Decimal("-25.00"))])
-            assert account_net(_db.session, loan.id, scenario_id) == (
+            assert account_net(db.session, loan.id, scenario_id) == (
                 without_the_row - Decimal("25.00")
             )
 
@@ -350,7 +346,7 @@ class TestAPaymentBooksItsSplit:
             )
             db.session.commit()
             assert _split_lines(xfer, loan) == whole
-            assert account_net(_db.session, loan.id, scenario_id) == without_the_row
+            assert account_net(db.session, loan.id, scenario_id) == without_the_row
 
             # Deleted through the delete door.
             transaction_service.delete_transaction(
@@ -361,10 +357,10 @@ class TestAPaymentBooksItsSplit:
             )
             db.session.commit()
             assert _split_lines(xfer, loan) == whole
-            assert account_net(_db.session, loan.id, scenario_id) == without_the_row
+            assert account_net(db.session, loan.id, scenario_id) == without_the_row
 
     def test_early_settled_payment_splits_at_settle(
-        self, app, db, monkeypatch, seed_user, seed_periods,
+        self, app, monkeypatch, seed_user, seed_periods,
     ):
         """A payment settled before its period begins books its split AND shows at settle.
 
@@ -440,7 +436,7 @@ class TestTheSplitIsADateKeyedCorrection:
     """
 
     def test_a_zero_dollar_payment_books_its_charge_with_no_movement(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A loan payment recorded at $0.00 has no movement and a $500.00 split.
 
@@ -480,13 +476,11 @@ class TestTheSplitIsADateKeyedCorrection:
                 loan, scenario_id, seed_periods[_P1].id, date(2026, 2, 1),
             ) == _a_split(loan, Decimal("-500.00"), Decimal("500.00"))
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100500.00")
             assert _interest_net(loan, scenario_id) == Decimal("500.00")
 
-    def test_two_payments_at_one_key_book_a_split_each(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_payments_at_one_key_book_a_split_each(self, app, seed_user, seed_periods):
         """Two payments in one period on one day book a split EACH at that key.
 
         Both settle in P1 on the same day against P1's installment and the
@@ -507,7 +501,7 @@ class TestTheSplitIsADateKeyedCorrection:
                 settled_on=day,
             )
             second_xfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, db.session, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("800.00"), settled_on=day,
                 due_date=date(2026, 3, 1),
             )
@@ -525,7 +519,7 @@ class TestTheSplitIsADateKeyedCorrection:
 
             assert Counter(
                 (line.key, line.amount) for line in loan_correction_lines(
-                    _db.session, first_xfer.id, loan.id,
+                    db.session, first_xfer.id, loan.id,
                 )
             ) == Counter([
                 *_a_split(loan, Decimal("-500.00"), Decimal("500.00")).items(),
@@ -542,7 +536,7 @@ class TestTheSplitIsADateKeyedCorrection:
             ]
 
     def test_a_figure_re_recorded_to_zero_moves_the_split_to_its_installment(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Correcting a settled $1,000 payment to $0.00 moves its split, not its size.
 
@@ -565,7 +559,7 @@ class TestTheSplitIsADateKeyedCorrection:
             )
             db.session.commit()
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99500.00")
             split = _a_split(loan, Decimal("-500.00"), Decimal("500.00"))
             assert _split_lines(xfer, loan) == split
@@ -588,6 +582,6 @@ class TestTheSplitIsADateKeyedCorrection:
                 loan, scenario_id, seed_periods[_P1].id, date(2026, 2, 1),
             ) == split
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100500.00")
             assert _interest_net(loan, scenario_id) == Decimal("500.00")

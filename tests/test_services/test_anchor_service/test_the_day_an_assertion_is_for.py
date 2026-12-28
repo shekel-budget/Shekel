@@ -9,6 +9,7 @@ import pytest
 import sqlalchemy as sa
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
 from app.services import anchor_service, pay_period_service
@@ -37,9 +38,7 @@ class TestGoverningAnchorOnIsDayScoped:
     because a rule with no reachable caller has no negative control.
     """
 
-    def test_it_ignores_assertions_made_for_later_days(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_it_ignores_assertions_made_for_later_days(self, app, seed_user, seed_periods_today):
         """An assertion for a LATER day does not govern an earlier one.
 
         Three assertions on the days AFTER the account's opening -- $100 on
@@ -77,9 +76,7 @@ class TestGoverningAnchorOnIsDayScoped:
                 "300.00"
             ), "resolve_anchor still answers as of NOW -- the two differ"
 
-    def test_it_answers_none_before_the_first_assertion(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_it_answers_none_before_the_first_assertion(self, app, seed_user, seed_periods_today):
         """A day before every assertion has nothing governing it.
 
         The writer's honest answer, and the reason this returns ``None`` where
@@ -112,9 +109,7 @@ class TestResolveObservationDay:
     R-EO deleted from it.
     """
 
-    def test_an_absent_day_is_the_users_today(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_absent_day_is_the_users_today(self, app, seed_user, seed_periods_today):
         """``None`` means "the balance I am asserting is true now"."""
         with app.app_context():
             assert anchor_service.resolve_observation_day(
@@ -122,7 +117,7 @@ class TestResolveObservationDay:
             ).civil_day == display_today()
 
     def test_the_default_day_is_the_DISPLAY_clock_not_the_process_clock(
-        self, app, db, monkeypatch, seed_user, seed_periods_today,
+        self, app, monkeypatch, seed_user, seed_periods_today,
     ):
         """The default is ``display_today()``, and this is what proves it.
 
@@ -158,7 +153,7 @@ class TestResolveObservationDay:
             ).civil_day == split_day - timedelta(days=1)
 
     def test_a_future_day_is_judged_on_the_DISPLAY_clock(
-        self, app, db, monkeypatch, seed_user, seed_periods_today,
+        self, app, monkeypatch, seed_user, seed_periods_today,
     ):
         """The future bound uses the user's civil day too, not the server's.
 
@@ -185,9 +180,7 @@ class TestResolveObservationDay:
                 )
             assert "has not happened yet" in str(exc.value)
 
-    def test_a_supplied_day_inside_both_bounds_survives(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_supplied_day_inside_both_bounds_survives(self, app, seed_user, seed_periods_today):
         """A day the user typed, within bounds, is returned unchanged.
 
         Non-vacuity: the day is derived from the schedule's own floor and
@@ -208,9 +201,7 @@ class TestResolveObservationDay:
                 seed_user["user"].id, typed,
             ).civil_day == typed
 
-    def test_a_future_day_is_refused(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_future_day_is_refused(self, app, seed_user, seed_periods_today):
         """A balance cannot have been observed on a day nobody has seen.
 
         The message names the offending value and the bound, because the route
@@ -226,9 +217,7 @@ class TestResolveObservationDay:
             assert "has not happened yet" in str(exc.value)
             assert tomorrow.isoformat() in str(exc.value)
 
-    def test_a_day_below_the_schedule_is_refused(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_day_below_the_schedule_is_refused(self, app, seed_user, seed_periods_today):
         """A day before the recorded history is refused at the SAME floor R-EL
         gave the settle door.
 
@@ -256,9 +245,7 @@ class TestResolveObservationDay:
                 seed_user["user"].id, floor,
             ).civil_day == floor
 
-    def test_an_owner_with_no_pay_periods_can_still_assert_today(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_no_pay_periods_can_still_assert_today(self, app, seed_user):
         """The schedule arm SPLIT OUT, and this is its negative control.
 
         Ruling R-ER.  The rule this replaced refused outright when the owner had
@@ -346,7 +333,7 @@ class TestBackDatedCashTrueUp:
         return opening, back_dated, later
 
     def test_the_submitted_day_is_what_the_assertion_carries(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A back-dated true-up is dated by the submission, not by the clock."""
         with app.app_context():
@@ -373,9 +360,7 @@ class TestBackDatedCashTrueUp:
             # a door that ignored the parameter could not pass this.
             assert back_dated != display_today()
 
-    def test_a_back_dated_resubmit_is_idempotent(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_back_dated_resubmit_is_idempotent(self, app, seed_user, seed_periods_today):
         """Re-submitting a back-dated assertion appends nothing.
 
         **The defect this grades was reproduced on the loan door twice**, before
@@ -424,7 +409,7 @@ class TestBackDatedCashTrueUp:
             ).count() == rows_after_first
 
     def test_a_back_dated_assertion_does_not_become_the_current_one(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Recording a past balance does not re-point what the app displays.
 
@@ -454,7 +439,7 @@ class TestBackDatedCashTrueUp:
             assert current.observed_on == later
 
     def test_a_back_dated_assertion_rebases_the_balance_at_its_own_day(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """The fold re-bases at the back-dated day AND replays the flows around it.
 
@@ -528,7 +513,7 @@ class TestBackDatedCashTrueUp:
             assert reads[20] == Decimal("210.00")
 
     def test_a_refused_day_stages_nothing_and_holds_no_lock(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A refusal stages nothing, and the door takes no lock of its own.
 

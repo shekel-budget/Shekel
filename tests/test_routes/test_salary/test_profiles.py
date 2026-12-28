@@ -318,7 +318,7 @@ class TestProfileCreate:
             # cadence, not just relabelled.  A 7-day cadence beside 14-day
             # paydays is a state no door in the application can produce, and
             # asserting a figure for one pins nothing about a real owner.
-            _respace_paydays(db, seed_user["user"].id, cadence_days=7)
+            _respace_paydays(seed_user["user"].id, cadence_days=7)
 
             auth_client.post("/salary", data={
                 "name": "Weekly Check",
@@ -370,7 +370,7 @@ class TestProfileCreate:
         """
         with app.app_context():
             for cadence_days, shown in ((7, ">52<"), (14, ">26<")):
-                _respace_paydays(db, seed_user["user"].id, cadence_days)
+                _respace_paydays(seed_user["user"].id, cadence_days)
 
                 response = auth_client.get("/salary/new")
 

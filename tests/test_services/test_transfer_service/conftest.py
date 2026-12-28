@@ -5,12 +5,13 @@ here reaches exactly the tests that module held, at the scope it declared.
 
 import pytest
 
+from app.extensions import db
 from app.models.category import Category
 from app.models.ref import Status
 
 
 @pytest.fixture()
-def transfer_data(app, db, seed_full_user_data):
+def transfer_data(app, seed_full_user_data):
     """Provide everything the transfer service needs for creation tests.
 
     Adds the default Transfers: Incoming and Transfers: Outgoing

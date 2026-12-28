@@ -26,7 +26,7 @@ from tests._test_helpers import (
 class TestRefCacheStatuses:
     """Tests for ref_cache status ID resolution."""
 
-    def test_ref_cache_loads_all_statuses(self, app, db):
+    def test_ref_cache_loads_all_statuses(self, app):
         """ref_cache.status_id() returns an integer for every StatusEnum member."""
         with app.app_context():
             for member in StatusEnum:
@@ -35,7 +35,7 @@ class TestRefCacheStatuses:
                     f"status_id({member.name}) returned {type(result)}, expected int"
                 )
 
-    def test_ref_cache_loads_all_txn_types(self, app, db):
+    def test_ref_cache_loads_all_txn_types(self, app):
         """ref_cache.txn_type_id() returns an integer for every TxnTypeEnum member."""
         with app.app_context():
             for member in TxnTypeEnum:
@@ -44,7 +44,7 @@ class TestRefCacheStatuses:
                     f"txn_type_id({member.name}) returned {type(result)}, expected int"
                 )
 
-    def test_ref_cache_fails_on_missing_status(self, app, db):
+    def test_ref_cache_fails_on_missing_status(self, app):
         """ref_cache.init() raises RuntimeError when a status row is missing."""
         with app.app_context():
             # Delete one status row to trigger the failure.
@@ -65,9 +65,7 @@ class TestRefCacheStatuses:
             # Re-init cache with all rows present.
             ref_cache.init(db.session)
 
-    def test_init_records_unavailable_table_and_keeps_others_usable(
-        self, app, db, monkeypatch
-    ):
+    def test_init_records_unavailable_table_and_keeps_others_usable(self, app, monkeypatch):
         """A missing ref table is reported, skipped, and never fatal.
 
         Simulates the pre-migration bootstrap window by making the
@@ -158,7 +156,7 @@ class TestCreateAppRefCacheGate:
 class TestStatusBooleanColumns:
     """Tests for the boolean columns on the Status model."""
 
-    def test_status_boolean_columns_correct(self, app, db):
+    def test_status_boolean_columns_correct(self, app):
         """All 4 statuses have the correct boolean column values.
 
         Expected:
@@ -214,9 +212,7 @@ class TestStatusBooleanColumns:
 class TestEffectiveAmount:
     """Tests for Transaction.effective_amount with boolean status columns."""
 
-    def test_effective_amount_returns_zero_for_excluded_status(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_effective_amount_returns_zero_for_excluded_status(self, app, seed_user, seed_periods):
         """effective_amount returns Decimal('0') for Cancelled status
         (excludes_from_balance=True).
 
@@ -245,9 +241,7 @@ class TestEffectiveAmount:
 
             assert settled_contribution(txn) == Decimal("0")
 
-    def test_effective_amount_uses_actual_for_settled_status(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_effective_amount_uses_actual_for_settled_status(self, app, seed_user, seed_periods):
         """effective_amount returns actual_amount for Paid status
         (is_settled=True) when actual_amount is set.
         """
@@ -272,7 +266,7 @@ class TestEffectiveAmount:
             assert settled_contribution(txn) == Decimal("487.00")
 
     def test_effective_amount_uses_the_plan_figure_for_projected(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """effective_amount returns the PLAN figure for Projected status.
 

@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from app.exceptions import ValidationError
 from app.enums import BusinessDayShiftEnum
+from app.extensions import db
 from app.services import pay_calendar, pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.pay_calendar import calendar_for
 from tests._test_helpers import rhythm_of, all_periods
@@ -43,9 +44,7 @@ class TestTheForwardOnlyFloor:
             num_periods=2, rhythm=rhythm_of(14),
         )
 
-    def test_a_payday_between_two_existing_ones_is_refused(
-        self, app, db, bare_user,
-    ):
+    def test_a_payday_between_two_existing_ones_is_refused(self, app, bare_user):
         """2026-01-09 splits the first paycheck in half; refused, nothing written."""
         with app.app_context():
             user_id = bare_user["user"].id
@@ -60,9 +59,7 @@ class TestTheForwardOnlyFloor:
             db.session.rollback()
             assert len(all_periods(user_id)) == 2
 
-    def test_the_floor_is_one_CADENCE_after_the_latest_payday(
-        self, app, db, bare_user,
-    ):
+    def test_the_floor_is_one_CADENCE_after_the_latest_payday(self, app, bare_user):
         """The day before the next cadence payday refuses; that day is accepted.
 
         Paydays 2026-01-02 and 2026-01-16 at cadence 14: the last paycheck runs
@@ -96,9 +93,7 @@ class TestTheForwardOnlyFloor:
                 (date(2026, 1, 30), date(2026, 2, 12), 2),
             ]
 
-    def test_a_payday_inside_the_last_periods_span_is_REFUSED(
-        self, app, db, bare_user,
-    ):
+    def test_a_payday_inside_the_last_periods_span_is_REFUSED(self, app, bare_user):
         """The regression C3-b's first cut shipped, and its control.
 
         With a floor of ``latest_payday + 2`` this was ACCEPTED, and an
@@ -131,9 +126,7 @@ class TestTheForwardOnlyFloor:
                 (date(2026, 1, 16), date(2026, 1, 29), 1),
             ]
 
-    def test_the_cadence_may_still_be_SHORTENED_going_forward(
-        self, app, db, bare_user,
-    ):
+    def test_the_cadence_may_still_be_SHORTENED_going_forward(self, app, bare_user):
         """What the floor costs, and what it does not.
 
         An owner moving from fortnightly to weekly records their next real
@@ -162,7 +155,7 @@ class TestTheForwardOnlyFloor:
             ]
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(7)
 
-    def test_a_first_batch_has_no_floor(self, app, db, bare_user):
+    def test_a_first_batch_has_no_floor(self, app, bare_user):
         """An owner with no paydays can open a schedule on any day."""
         with app.app_context():
             periods = pay_period_write.record_paydays(
@@ -256,7 +249,7 @@ class TestTheFloorFollowsTheProducer:
         ids=lambda value: getattr(value, "name", str(value)).lower(),
     )
     def test_the_day_below_the_floor_is_refused_and_the_floor_is_taken(
-        self, app, db, bare_user, shift, floor, below,
+        self, app, bare_user, shift, floor, below,
     ):
         """Both sides of the boundary, wherever the convention puts it.
 
@@ -309,9 +302,7 @@ class TestTheFloorFollowsTheProducer:
                 date(2025, 12, 4), date(2025, 12, 18), floor,
             ]
 
-    def test_the_accepted_payday_is_the_one_the_LAST_PAYCHECK_ends_before(
-        self, app, db, bare_user,
-    ):
+    def test_the_accepted_payday_is_the_one_the_LAST_PAYCHECK_ends_before(self, app, bare_user):
         """The floor and the derived end are ONE value, shown as a calendar.
 
         Under ``prior`` the 2025-12-18 paycheck runs to 2025-12-30, because the
@@ -341,7 +332,7 @@ class TestTheFloorFollowsTheProducer:
                 (date(2025, 12, 31), date(2026, 1, 13), 2),
             ]
 
-    def test_the_floor_follows_a_RETIRED_tail_down(self, app, db, bare_user):
+    def test_the_floor_follows_a_RETIRED_tail_down(self, app, bare_user):
         """The floor reads what the operation LEAVES, not what the table holds.
 
         ``record_paydays`` takes the retirements and the recordings in ONE call
@@ -387,7 +378,7 @@ class TestTheFloorFollowsTheProducer:
             ]
 
     def test_a_displaced_ANCHOR_still_refuses_a_real_payday_and_that_is_N_495(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """What asking the producer does NOT fix, pinned so it cannot be missed.
 
@@ -494,9 +485,7 @@ class TestTheFloorReadsTheSTOREDConventionAndNotTheBatchS:
             num_periods=1, rhythm=rhythm_of(14, shift),
         )
 
-    def test_a_batch_changing_to_NEXT_is_bounded_by_the_stored_PRIOR(
-        self, app, db, bare_user,
-    ):
+    def test_a_batch_changing_to_NEXT_is_bounded_by_the_stored_PRIOR(self, app, bare_user):
         """Stored ``prior`` closes the paycheck on 2030-11-26, so 11-27 is legal.
 
         Hand-computed.  The owner is paid ``prior``, so their 2030-11-28
@@ -526,9 +515,7 @@ class TestTheFloorReadsTheSTOREDConventionAndNotTheBatchS:
                 date(2030, 11, 27),
             ]
 
-    def test_a_batch_changing_to_PRIOR_is_bounded_by_the_stored_NEXT(
-        self, app, db, bare_user,
-    ):
+    def test_a_batch_changing_to_PRIOR_is_bounded_by_the_stored_NEXT(self, app, bare_user):
         """Stored ``next`` closes the paycheck on 2030-11-28, so 11-27 SPLITS it.
 
         The mirror, and the direction a floor reading the batch's own half gets
@@ -599,9 +586,7 @@ class TestTheFloorAnchorsOnTheEra:
             date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 29),
         ]
 
-    def test_the_planned_payday_after_the_early_one_is_the_floor(
-        self, app, db, bare_user,
-    ):
+    def test_the_planned_payday_after_the_early_one_is_the_floor(self, app, bare_user):
         """02-12 is refused and 02-13 accepted: the 01-29 record IS the 01-30 paycheck.
 
         Stepped from the record the floor was 02-12, and a batch on 02-12
@@ -630,7 +615,7 @@ class TestTheFloorAnchorsOnTheEra:
             db.session.commit()
             assert [p.start_date for p in created] == [date(2026, 2, 13)]
 
-    def test_the_extend_door_offers_exactly_the_floor(self, app, db, bare_user):
+    def test_the_extend_door_offers_exactly_the_floor(self, app, bare_user):
         """The horizon is on the grid, so the day extend hands the writer is admitted.
 
         ``C14-c``'s premise restored (ledger row **N-495**): the horizon the
@@ -648,7 +633,7 @@ class TestTheFloorAnchorsOnTheEra:
             assert calendar_for(user_id).periods[-1].end_date == date(2026, 2, 26)
 
     def test_a_minted_eras_first_payday_is_bounded_even_when_the_record_holds_it(
-        self, app, db, bare_user,
+        self, app, bare_user,
     ):
         """The seam the calendar refuses is unwritable: a mint below the floor is refused.
 
@@ -712,7 +697,7 @@ class TestTheFloorAnchorsOnTheEra:
             ]
             assert calendar_for(user_id).periods[-1].start_date == date(2026, 1, 27)
 
-    def test_the_refusal_names_the_covering_eras_cadence(self, app, db, bare_user):
+    def test_the_refusal_names_the_covering_eras_cadence(self, app, bare_user):
         """A piecewise owner is told the cadence of the era their last paycheck runs at."""
         with app.app_context():
             user_id = bare_user["user"].id

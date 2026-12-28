@@ -24,7 +24,7 @@ class TestGenerationIsStillGated:
     """The gates R4b-1 moved but did not remove."""
 
     def test_a_cross_user_scenario_generates_nothing(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """The ownership defence still fires before any resolution."""
         with app.app_context():
@@ -40,9 +40,7 @@ class TestGenerationIsStillGated:
 
             assert created == []
 
-    def test_a_populated_period_is_not_written_twice(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_populated_period_is_not_written_twice(self, app, seed_user, seed_periods):
         """Re-running a pass over the same window creates nothing new."""
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -63,9 +61,7 @@ class TestGenerationIsStillGated:
             assert len(first) == 10
             assert second == []
 
-    def test_a_settled_row_is_left_alone(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_settled_row_is_left_alone(self, app, seed_user, seed_periods):
         """An immutable row blocks regeneration into its period."""
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -111,7 +107,7 @@ class TestABoundedRuleDoesNotRestartItsCount:
     """
 
     def test_a_bounded_rule_is_exhausted_and_an_extend_adds_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Three occurrences total, not three per window.
 
@@ -190,7 +186,7 @@ class TestTheTransferEngineTakesTheSameSchedule:
         return template
 
     def test_an_extend_does_not_duplicate_a_monthly_first_transfer(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The transfer engine inherits the fix through the shared preamble.
 
@@ -251,9 +247,7 @@ class TestRegenerateSweepsOnlyWhatItRewrites:
     whole-schedule window -- and nothing in the signature said it was illegal.
     """
 
-    def test_a_narrow_window_does_not_sweep_the_whole_schedule(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_narrow_window_does_not_sweep_the_whole_schedule(self, app, seed_user, seed_periods):
         """Regenerating into periods 5-9 leaves periods 0-4 alone."""
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -307,7 +301,7 @@ class TestTheSweepDomainIsTheWINDOWAndNotABoundOnIt:
     """
 
     def test_a_window_with_a_HOLE_sweeps_neither_side_of_the_hole(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Periods 2 and 6 are the window; 3, 4 and 5 keep their rows."""
         with app.app_context():

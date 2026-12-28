@@ -33,6 +33,7 @@ day of its range and guards the loop so a vacuous domain cannot pass.
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
@@ -114,9 +115,7 @@ class TestACleanShapeAgreesOnEveryDay:
     also disagreed with the shipping answer where the shipping answer is right.
     """
 
-    def test_it_matches_the_daily_series_on_every_day(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_it_matches_the_daily_series_on_every_day(self, seed_user, seed_periods):
         """Every day from the anchor period's start to the horizon's end.
 
         The daily series is the only one of the three that is daily, so this is
@@ -139,9 +138,7 @@ class TestACleanShapeAgreesOnEveryDay:
         folded = _folded(seed_user, account, as_of, days)
         assert {day: folded[day] for day in days} == dict(series)
 
-    def test_it_matches_the_scalar_at_every_period_end(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_it_matches_the_scalar_at_every_period_end(self, seed_user, seed_periods):
         """Every period end in the horizon, not a sample of them.
 
         A period END is where the period-flat scalar and a daily ramp are
@@ -161,9 +158,7 @@ class TestACleanShapeAgreesOnEveryDay:
                 account, ctx, end,
             ), f"diverged at period end {end}"
 
-    def test_it_matches_the_period_map_everywhere_the_map_answers(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_it_matches_the_period_map_everywhere_the_map_answers(self, seed_user, seed_periods):
         """Every period, since the map is TOTAL over the periods it is given.
 
         The map is keyed by period.  It used to omit pre-anchor periods
@@ -198,9 +193,7 @@ class TestEveryFindingIsClosedAtTheSeam:
     records both so the cutover's effect is legible from the test alone.
     """
 
-    def test_cash_d1_the_settled_row_the_producers_count_nowhere(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_cash_d1_the_settled_row_the_producers_count_nowhere(self, seed_user, seed_periods):
         """A settle attributed after the assertion is counted (cash D1 closed).
 
         The developer's reported bug.  Checking holds $5,644.27, typed the same on
@@ -247,9 +240,7 @@ class TestEveryFindingIsClosedAtTheSeam:
         assert mapped[seed_periods[6].id] == Decimal("3644.27")
         assert folded[last_covered_day(seed_periods[6])] == Decimal("3644.27")
 
-    def test_cash_d2_the_scalar_steps_on_the_day_the_money_moves(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_cash_d2_the_scalar_steps_on_the_day_the_money_moves(self, seed_user, seed_periods):
         """The scalar is date-precise, not period-flat (cash D2 closed).
 
         A $1,200.00 bill due 2026-04-08, inside period 6 (2026-03-27 .. 04-09).
@@ -290,9 +281,7 @@ class TestEveryFindingIsClosedAtTheSeam:
                 account, ctx, day,
             ) == expected, f"scalar wrong on {day}"
 
-    def test_cash_d3_a_past_date_reads_the_assertion_in_force_then(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_cash_d3_a_past_date_reads_the_assertion_in_force_then(self, seed_user, seed_periods):
         """A past date is replayed, not fabricated or omitted (cash D3 closed).
 
         Two assertions: $1,000.00 opening (2026-01-01) and $5,644.27
@@ -340,8 +329,8 @@ class TestEveryFindingIsClosedAtTheSeam:
         ) == Decimal("5644.27")
 
     def test_ruling_r_g_the_overdue_bill_the_producers_keep_in_the_past(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """An overdue projected bill lands tomorrow, not on its stale due date.
 
         A $50.00 bill due 2026-03-29, read at ``as_of = 2026-04-02``.

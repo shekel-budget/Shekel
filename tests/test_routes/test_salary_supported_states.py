@@ -343,7 +343,7 @@ class TestTheEngine:
         ("ZZ", Decimal("0.00")),  # the explicit $0.00 entry
     ])
     def test_a_listed_state_is_priced(
-        self, app, db, seed_user, seed_periods, law, state_code, expected,
+        self, app, seed_user, seed_periods, law, state_code, expected,
     ):  # pylint: disable=unused-argument
         """NC withholds $150.00 and ZZ, listed with no income tax, $0.00."""
         profile = make_salary_profile(
@@ -355,7 +355,7 @@ class TestTheEngine:
         assert _priced(profile, date(2026, 2, 13)).taxes.state == expected
 
     def test_an_unlisted_state_is_refused_by_name(
-        self, app, db, seed_user, seed_periods, law,
+        self, app, seed_user, seed_periods, law,
     ):  # pylint: disable=unused-argument
         """QQ was priced $0.00; now the refusal names the profile, its state and the law's.
 
@@ -378,7 +378,7 @@ class TestTheEngine:
         )
 
     def test_lower_case_nc_is_refused(
-        self, app, db, seed_user, seed_periods, law,
+        self, app, seed_user, seed_periods, law,
     ):  # pylint: disable=unused-argument
         """nc was priced $0.00 state tax while NC priced $150.00: it is not NC to the law."""
         profile = make_salary_profile(
@@ -391,7 +391,7 @@ class TestTheEngine:
             _priced(profile, date(2026, 2, 13))
 
     def test_a_stub_priced_paycheck_is_refused_too(
-        self, app, db, seed_user, seed_periods, law,
+        self, app, seed_user, seed_periods, law,
     ):  # pylint: disable=unused-argument
         """A stub printing $145.00 at $2,900.00 no longer carries $145.00 into a QQ paycheck.
 
@@ -603,7 +603,7 @@ class TestTheFixItPage:
             )
 
     def test_a_companion_is_told_to_ask_the_owner(
-        self, app, db, seed_user, seed_companion,
+        self, app, seed_user, seed_companion,
     ):  # pylint: disable=unused-argument
         """The companion's page names the owner's profile and offers no edit button.
 

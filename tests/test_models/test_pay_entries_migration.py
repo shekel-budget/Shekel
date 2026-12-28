@@ -124,7 +124,7 @@ def _monthly_owner(seed_user):
 
 
 @pytest.fixture
-def _pair_shape(app, db):
+def _pair_shape(app):
     """Step the raise table back to the year-and-month shape this revision met.
 
     ``70680a4a7405`` reads ``salary_raises.effective_year`` and
@@ -139,7 +139,7 @@ def _pair_shape(app, db):
 
 
 @pytest.fixture
-def _without_the_pay_entry_rule(app, db):
+def _without_the_pay_entry_rule(app):
     """Step the at-least-one-entry rule back: this revision met a database without it.
 
     ``c3a7e5d91f42`` installed it after this revision, on the table this
@@ -182,7 +182,7 @@ class TestTheUpgrade:
     """One entry per profile, half-up to the cent, on the first saved payday."""
 
     def test_each_profile_gets_one_entry_on_the_first_saved_payday(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``$52,000.13`` biweekly -> ``$2,000.01`` from 2026-01-02, and the column goes.
 
@@ -199,7 +199,7 @@ class TestTheUpgrade:
             ]
             assert not _annual_column_exists()
 
-    def test_a_weekly_owner_divides_by_52(self, app, db, seed_user):
+    def test_a_weekly_owner_divides_by_52(self, app, seed_user):
         """``$75,000.00`` weekly -> 75,000 / 52 = 1,442.3077 -> ``$1,442.31``."""
         with app.app_context():
             rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 6, 7)
@@ -212,7 +212,7 @@ class TestTheUpgrade:
                 (profile_id, date(2026, 1, 2), Decimal("1442.31")),
             ]
 
-    def test_a_semi_monthly_owner_divides_by_24(self, app, db, seed_user):
+    def test_a_semi_monthly_owner_divides_by_24(self, app, seed_user):
         """``$50,000.00`` on the 1st and 15th -> 50,000 / 24 = 2,083.3333 -> ``$2,083.33``.
 
         The count's semi-monthly arm (an era with ``other_day``): 24, as
@@ -229,7 +229,7 @@ class TestTheUpgrade:
                 (profile_id, date(2026, 1, 1), Decimal("2083.33")),
             ]
 
-    def test_a_monthly_owner_divides_by_12(self, app, db, seed_user):
+    def test_a_monthly_owner_divides_by_12(self, app, seed_user):
         """``$50,000.00`` on the 15th -> 50,000 / 12 = 4,166.6667 -> ``$4,166.67``.
 
         The count's monthly arm (neither ``cadence_days`` nor ``other_day``).
@@ -245,7 +245,7 @@ class TestTheUpgrade:
                 (profile_id, date(2026, 1, 15), Decimal("4166.67")),
             ]
 
-    def test_the_conversion_is_audited(self, app, db, seed_user, seed_periods):
+    def test_the_conversion_is_audited(self, app, seed_user, seed_periods):
         """The trigger exists before the entries are written, so each write is logged.
 
         Counted past the log's high-water mark: the table is re-created, so
@@ -270,9 +270,7 @@ class TestTheUpgrade:
                 before=logged_before, id=entry_id,
             ) == 1
 
-    def test_a_raise_landing_after_the_first_payday_does_not_refuse(
-        self, app, db, seed_user,
-    ):
+    def test_a_raise_landing_after_the_first_payday_does_not_refuse(self, app, seed_user):
         """First payday 2026-01-01; a raise landing 2026-02-01 is after it: converted."""
         with app.app_context():
             rebuild_calendar(seed_user["user"].id, date(2026, 1, 1), 6, 14)
@@ -287,9 +285,7 @@ class TestTheUpgrade:
                 (profile_id, date(2026, 1, 1), Decimal("2000.00")),
             ]
 
-    def test_a_raise_landing_on_the_first_payday_refuses_and_writes_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_raise_landing_on_the_first_payday_refuses_and_writes_nothing(self, app, seed_user):
         """First payday 2026-01-01; a raise landing 2026-01-01 is ON it: refused, named.
 
         The boundary of ``<=``: the entry would replace the raise, so it would
@@ -318,7 +314,7 @@ class TestTheUpgrade:
             assert _annual_column_exists()
 
     def test_an_owner_with_two_pay_eras_refuses_and_writes_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A later weekly era: which count divides is the calendar's rule, not guessed here."""
         with app.app_context():
@@ -338,9 +334,7 @@ class TestTheUpgrade:
             assert not _pay_list_exists()
             assert _annual_column_exists()
 
-    def test_an_owner_with_no_saved_payday_refuses_and_writes_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_an_owner_with_no_saved_payday_refuses_and_writes_nothing(self, app, seed_user):
         """No payday to date the entry on: refused, named."""
         with app.app_context():
             migration, profile_id = _downgraded(seed_user)
@@ -364,9 +358,7 @@ class TestTheUpgrade:
 class TestTheDowngrade:
     """The yearly figure back as entry x count; history, emptiness and eras refused."""
 
-    def test_the_yearly_figure_is_the_entry_times_its_count(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_yearly_figure_is_the_entry_times_its_count(self, app, seed_user, seed_periods):
         """``$2,000.01`` biweekly -> 2,000.01 x 26 = ``$52,000.26``."""
         with app.app_context():
             _, profile_id = _downgraded(seed_user, pay=Decimal("2000.01"))
@@ -374,7 +366,7 @@ class TestTheDowngrade:
             assert _annual_of(profile_id) == Decimal("52000.26")
             assert not _pay_list_exists()
 
-    def test_a_weekly_entry_multiplies_by_52(self, app, db, seed_user):
+    def test_a_weekly_entry_multiplies_by_52(self, app, seed_user):
         """``$1,442.31`` weekly -> 1,442.31 x 52 = ``$75,000.12``."""
         with app.app_context():
             rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 6, 7)
@@ -382,7 +374,7 @@ class TestTheDowngrade:
 
             assert _annual_of(profile_id) == Decimal("75000.12")
 
-    def test_a_semi_monthly_entry_multiplies_by_24(self, app, db, seed_user):
+    def test_a_semi_monthly_entry_multiplies_by_24(self, app, seed_user):
         """``$2,083.33`` on the 1st and 15th -> 2,083.33 x 24 = ``$49,999.92``."""
         with app.app_context():
             _semi_monthly_owner(seed_user)
@@ -390,7 +382,7 @@ class TestTheDowngrade:
 
             assert _annual_of(profile_id) == Decimal("49999.92")
 
-    def test_a_monthly_entry_multiplies_by_12(self, app, db, seed_user):
+    def test_a_monthly_entry_multiplies_by_12(self, app, seed_user):
         """``$4,166.67`` on the 15th -> 4,166.67 x 12 = ``$50,000.04``."""
         with app.app_context():
             _monthly_owner(seed_user)
@@ -399,7 +391,7 @@ class TestTheDowngrade:
             assert _annual_of(profile_id) == Decimal("50000.04")
 
     def test_a_profile_the_restore_missed_refuses_before_not_null(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A profile left without a yearly figure is named, with the diagnostic SELECT.
 
@@ -431,7 +423,7 @@ class TestTheDowngrade:
             assert not _annual_column_exists()
 
     def test_the_diagnostic_lists_a_profile_the_restore_really_missed(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A profile with no entry that gets past the refusals is named, and the diagnostic lists it.
 
@@ -470,7 +462,7 @@ class TestTheDowngrade:
             ]
             assert not _annual_column_exists()
 
-    def test_the_round_trip_keeps_the_entry(self, app, db, seed_user, seed_periods):
+    def test_the_round_trip_keeps_the_entry(self, app, seed_user, seed_periods):
         """52,000.13 -> 2,000.01 -> 52,000.26 -> 2,000.01: every paycheck priced alike.
 
         The stored yearly figure moves to a multiple of the count; the entry,
@@ -488,9 +480,7 @@ class TestTheDowngrade:
                 (profile_id, date(2026, 1, 2), Decimal("2000.01")),
             ]
 
-    def test_pay_history_refuses_and_writes_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_pay_history_refuses_and_writes_nothing(self, app, seed_user, seed_periods):
         """A second entry is history the one yearly figure cannot hold: refused."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -514,9 +504,7 @@ class TestTheDowngrade:
             assert _pay_list_exists()
             assert not _annual_column_exists()
 
-    def test_a_profile_without_pay_refuses_and_writes_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_profile_without_pay_refuses_and_writes_nothing(self, app, seed_user, seed_periods):
         """No door leaves a profile without an entry; the downgrade names one that has none."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -540,7 +528,7 @@ class TestTheDowngrade:
             assert not _annual_column_exists()
 
     def test_a_raise_the_entry_already_holds_refuses_and_writes_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Entry from 2026-01-16; a raise landing 2026-01-01 is inside it: refused, named.
 
@@ -571,9 +559,7 @@ class TestTheDowngrade:
             assert _pay_list_exists()
             assert not _annual_column_exists()
 
-    def test_a_raise_landing_on_the_entry_payday_refuses(
-        self, app, db, seed_user,
-    ):
+    def test_a_raise_landing_on_the_entry_payday_refuses(self, app, seed_user):
         """Entry from 2026-01-01; a raise landing 2026-01-01 is ON it: the boundary of ``<=``."""
         with app.app_context():
             rebuild_calendar(seed_user["user"].id, date(2026, 1, 1), 6, 14)
@@ -589,9 +575,7 @@ class TestTheDowngrade:
             assert "on or before the pay entry of 2026-01-01" in str(excinfo.value)
             assert _pay_list_exists()
 
-    def test_a_raise_landing_after_the_entry_does_not_refuse(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_raise_landing_after_the_entry_does_not_refuse(self, app, seed_user, seed_periods):
         """Entry from 2026-01-02; a raise landing 2026-02-01 is after it: restored."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -605,9 +589,7 @@ class TestTheDowngrade:
 
             assert _annual_of(profile.id) == Decimal("52000.00")
 
-    def test_no_saved_payday_does_not_refuse_the_downgrade(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_saved_payday_does_not_refuse_the_downgrade(self, app, seed_user, seed_periods):
         """The downgrade dates nothing, so an owner without a saved payday restores."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -624,9 +606,7 @@ class TestTheDowngrade:
 
             assert _annual_of(profile.id) == Decimal("52000.00")
 
-    def test_an_owner_with_two_pay_eras_refuses_the_downgrade(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_owner_with_two_pay_eras_refuses_the_downgrade(self, app, seed_user, seed_periods):
         """The yearly figure multiplies by one era's count; two are refused, not guessed."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -702,9 +682,7 @@ class TestTheTable:
             }
 
     @pytest.mark.parametrize("amount", [Decimal("0.00"), Decimal("-1.00")])
-    def test_an_amount_not_above_zero_is_refused(
-        self, app, db, seed_user, seed_periods, amount,
-    ):
+    def test_an_amount_not_above_zero_is_refused(self, app, seed_user, seed_periods, amount):
         """``ck_pay_entries_positive_amount``: a paycheck pays something."""
         with app.app_context():
             profile = make_salary_profile(seed_user, db.session)
@@ -718,9 +696,7 @@ class TestTheTable:
             db.session.rollback()
             assert "ck_pay_entries_positive_amount" in str(excinfo.value)
 
-    def test_a_second_entry_on_one_payday_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_second_entry_on_one_payday_is_refused(self, app, seed_user, seed_periods):
         """``uq_pay_entries_profile_payday``: one pay per payday per profile."""
         with app.app_context():
             profile = make_salary_profile(seed_user, db.session)

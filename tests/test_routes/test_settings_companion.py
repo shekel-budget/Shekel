@@ -60,7 +60,7 @@ def _find_companion(email):
 class TestCreateCompanion:
     """POST /settings/companions creates a companion for the current owner."""
 
-    def test_create_companion_with_valid_data(self, auth_client, db, seed_user):
+    def test_create_companion_with_valid_data(self, auth_client, seed_user):
         """Valid form creates the companion with correct role and owner link.
 
         Verifies that role_id is set to COMPANION, linked_owner_id
@@ -102,9 +102,7 @@ class TestCreateCompanion:
         )
         assert settings_row is not None
 
-    def test_create_companion_rejects_duplicate_of_owner_email(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_duplicate_of_owner_email(self, auth_client, seed_user):
         """Cannot create a companion with the owner's own email address.
 
         Email uniqueness is enforced against ALL users, not just
@@ -121,7 +119,7 @@ class TestCreateCompanion:
         assert db.session.query(User).count() == 1
 
     def test_create_companion_rejects_duplicate_of_other_user_email(
-        self, auth_client, db, seed_user, second_user,
+        self, auth_client, seed_user, second_user,
     ):
         """Email uniqueness is enforced across all users, including other owners."""
         resp = auth_client.post(
@@ -135,9 +133,7 @@ class TestCreateCompanion:
         assert other is not None
         assert other.role_id != ref_cache.role_id(RoleEnum.COMPANION)
 
-    def test_create_companion_rejects_duplicate_case_insensitive(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_duplicate_case_insensitive(self, auth_client, seed_user):
         """Email duplication check is case-insensitive.
 
         TEST@SHEKEL.LOCAL and test@shekel.local are the same address.
@@ -149,9 +145,7 @@ class TestCreateCompanion:
         assert resp.status_code == 400
         assert b"already in use" in resp.data
 
-    def test_create_companion_rejects_mismatched_passwords(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_mismatched_passwords(self, auth_client, seed_user):
         """Password confirmation must match the password field."""
         resp = auth_client.post(
             "/settings/companions",
@@ -164,9 +158,7 @@ class TestCreateCompanion:
         assert b"do not match" in resp.data
         assert _find_companion("new@shekel.local") is None
 
-    def test_create_companion_rejects_short_password(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_short_password(self, auth_client, seed_user):
         """Passwords shorter than 12 characters are rejected."""
         resp = auth_client.post(
             "/settings/companions",
@@ -177,9 +169,7 @@ class TestCreateCompanion:
         assert b"Shorter than minimum" in resp.data or b"at least" in resp.data.lower()
         assert _find_companion("new@shekel.local") is None
 
-    def test_create_companion_rejects_missing_email(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_missing_email(self, auth_client, seed_user):
         """Missing email fails validation; no user created."""
         data = _companion_form()
         data["email"] = ""
@@ -187,9 +177,7 @@ class TestCreateCompanion:
         assert resp.status_code == 400
         assert _find_companion("new@shekel.local") is None
 
-    def test_create_companion_rejects_missing_display_name(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_missing_display_name(self, auth_client, seed_user):
         """Missing display name fails validation; no user created."""
         data = _companion_form()
         data["display_name"] = ""
@@ -197,9 +185,7 @@ class TestCreateCompanion:
         assert resp.status_code == 400
         assert _find_companion("new@shekel.local") is None
 
-    def test_create_companion_rejects_invalid_email_format(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_invalid_email_format(self, auth_client, seed_user):
         """Bare strings without @ are rejected by the regex validator."""
         resp = auth_client.post(
             "/settings/companions",
@@ -208,9 +194,7 @@ class TestCreateCompanion:
         assert resp.status_code == 400
         assert b"Invalid email format" in resp.data
 
-    def test_create_companion_rejects_display_name_over_limit(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_rejects_display_name_over_limit(self, auth_client, seed_user):
         """Display name longer than 100 characters (the column limit) is rejected."""
         long_name = "A" * 101
         resp = auth_client.post(
@@ -220,9 +204,7 @@ class TestCreateCompanion:
         assert resp.status_code == 400
         assert _find_companion("new@shekel.local") is None
 
-    def test_create_companion_accepts_display_name_at_boundary(
-        self, auth_client, db, seed_user,
-    ):
+    def test_create_companion_accepts_display_name_at_boundary(self, auth_client, seed_user):
         """Display name of exactly 100 characters is accepted (boundary)."""
         boundary_name = "B" * 100
         resp = auth_client.post(
@@ -234,9 +216,7 @@ class TestCreateCompanion:
         assert created is not None
         assert created.display_name == boundary_name
 
-    def test_create_companion_created_can_authenticate(
-        self, app, auth_client, db, seed_user,
-    ):
+    def test_create_companion_created_can_authenticate(self, app, auth_client, seed_user):
         """Companion created via settings can log in with the chosen password.
 
         Signs in as a stranger's browser does with the companion's new
@@ -262,9 +242,7 @@ class TestCreateCompanion:
 class TestEditCompanion:
     """POST /settings/companions/<id>/edit updates fields."""
 
-    def test_edit_companion_display_name(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_edit_companion_display_name(self, auth_client, seed_user, seed_companion):
         """Updating display_name writes the new value and preserves others."""
         comp_id = seed_companion["user"].id
         original_hash = seed_companion["user"].password_hash
@@ -286,9 +264,7 @@ class TestEditCompanion:
         assert updated.email == seed_companion["user"].email
         assert updated.password_hash == original_hash
 
-    def test_edit_companion_email_to_new_unique(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_edit_companion_email_to_new_unique(self, auth_client, seed_user, seed_companion):
         """Changing email to an unused address succeeds."""
         comp_id = seed_companion["user"].id
 
@@ -308,7 +284,7 @@ class TestEditCompanion:
         assert updated.email == "renamed@shekel.local"
 
     def test_edit_companion_email_to_duplicate_rejected(
-        self, auth_client, db, seed_user, seed_companion,
+        self, auth_client, seed_user, seed_companion,
     ):
         """Cannot rename a companion to another user's email."""
         comp_id = seed_companion["user"].id
@@ -329,9 +305,7 @@ class TestEditCompanion:
         updated = db.session.get(User, comp_id)
         assert updated.email == "companion@shekel.local"
 
-    def test_edit_companion_allows_keeping_own_email(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_edit_companion_allows_keeping_own_email(self, auth_client, seed_user, seed_companion):
         """Submitting the same email without changes is allowed.
 
         The edit uniqueness check excludes the companion's own row,
@@ -356,7 +330,7 @@ class TestEditCompanion:
         assert updated.email == "companion@shekel.local"
 
     def test_edit_companion_password_updates_hash(
-        self, app, auth_client, db, seed_user, seed_companion,
+        self, app, auth_client, seed_user, seed_companion,
     ):
         """Setting a new password changes the hash; old password stops working."""
         comp_id = seed_companion["user"].id
@@ -387,7 +361,7 @@ class TestEditCompanion:
                 stranger_signs_in(updated.email, "companionpass")
 
     def test_edit_companion_blank_password_keeps_hash(
-        self, app, auth_client, db, seed_user, seed_companion,
+        self, app, auth_client, seed_user, seed_companion,
     ):
         """Leaving password blank keeps the existing hash unchanged."""
         comp_id = seed_companion["user"].id
@@ -413,7 +387,7 @@ class TestEditCompanion:
             assert user.id == comp_id
 
     def test_edit_companion_password_change_sets_trusts_ended_at(
-        self, auth_client, db, seed_user, seed_companion,
+        self, auth_client, seed_user, seed_companion,
     ):
         """Changing the password stamps trusts_ended_at.
 
@@ -439,7 +413,7 @@ class TestEditCompanion:
         assert updated.trusts_ended_at is not None
 
     def test_edit_companion_rejects_mismatched_password_confirm(
-        self, auth_client, db, seed_user, seed_companion,
+        self, auth_client, seed_user, seed_companion,
     ):
         """Mismatched password_confirm fails validation."""
         comp_id = seed_companion["user"].id
@@ -460,9 +434,7 @@ class TestEditCompanion:
         db.session.expire_all()
         assert db.session.get(User, comp_id).password_hash == original_hash
 
-    def test_edit_companion_rejects_short_password(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_edit_companion_rejects_short_password(self, auth_client, seed_user, seed_companion):
         """Short passwords rejected on edit too."""
         comp_id = seed_companion["user"].id
         original_hash = seed_companion["user"].password_hash
@@ -488,9 +460,7 @@ class TestEditCompanion:
 class TestDeactivateCompanion:
     """POST /settings/companions/<id>/deactivate flips is_active to False."""
 
-    def test_deactivate_sets_is_active_false(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_deactivate_sets_is_active_false(self, auth_client, seed_user, seed_companion):
         """Deactivation sets is_active to False and stamps trusts_ended_at."""
         comp_id = seed_companion["user"].id
 
@@ -504,9 +474,7 @@ class TestDeactivateCompanion:
         assert updated.is_active is False
         assert updated.trusts_ended_at is not None
 
-    def test_deactivate_prevents_login(
-        self, app, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_deactivate_prevents_login(self, app, auth_client, seed_user, seed_companion):
         """Deactivated companions cannot authenticate through auth_service."""
         comp_id = seed_companion["user"].id
 
@@ -518,7 +486,7 @@ class TestDeactivateCompanion:
                 stranger_signs_in("companion@shekel.local", "companionpass")
 
     def test_deactivate_preserves_entries(
-        self, app, db, auth_client, seed_user, seed_companion, seed_periods_today,
+        self, app, auth_client, seed_user, seed_companion, seed_periods_today,
     ):
         """Deactivating a companion leaves their TransactionEntries intact.
 
@@ -555,9 +523,7 @@ class TestDeactivateCompanion:
         assert preserved.amount == Decimal("42.50")
         assert preserved.record.recorded_by_id == comp.id
 
-    def test_deactivate_idempotent(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_deactivate_idempotent(self, auth_client, seed_user, seed_companion):
         """Deactivating an already-deactivated companion returns 302 and no-ops."""
         comp_id = seed_companion["user"].id
         auth_client.post(f"/settings/companions/{comp_id}/deactivate")
@@ -581,9 +547,7 @@ class TestDeactivateCompanion:
 class TestReactivateCompanion:
     """POST /settings/companions/<id>/reactivate restores access."""
 
-    def test_reactivate_sets_is_active_true(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_reactivate_sets_is_active_true(self, auth_client, seed_user, seed_companion):
         """Reactivation flips is_active back to True."""
         comp_id = seed_companion["user"].id
 
@@ -600,9 +564,7 @@ class TestReactivateCompanion:
         updated = db.session.get(User, comp_id)
         assert updated.is_active is True
 
-    def test_reactivated_companion_can_login(
-        self, app, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_reactivated_companion_can_login(self, app, auth_client, seed_user, seed_companion):
         """After reactivation the companion can log in with the old password."""
         comp_id = seed_companion["user"].id
         auth_client.post(f"/settings/companions/{comp_id}/deactivate")
@@ -613,9 +575,7 @@ class TestReactivateCompanion:
             assert user.id == comp_id
             assert user.is_active is True
 
-    def test_reactivate_preserves_trusts_ended_at(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_reactivate_preserves_trusts_ended_at(self, auth_client, seed_user, seed_companion):
         """Reactivation does NOT clear trusts_ended_at.
 
         Trusts from before deactivation must stay ended -- the companion
@@ -635,9 +595,7 @@ class TestReactivateCompanion:
         stamp_after = db.session.get(User, comp_id).trusts_ended_at
         assert stamp_after == deactivation_stamp
 
-    def test_reactivate_idempotent(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_reactivate_idempotent(self, auth_client, seed_user, seed_companion):
         """Reactivating an already-active companion is a no-op."""
         comp_id = seed_companion["user"].id
 
@@ -702,9 +660,7 @@ class TestCompanionMgmtGuards:
         assert resp.status_code == 302
         assert "/login" in resp.headers["Location"]
 
-    def test_owner_cannot_edit_another_owner(
-        self, auth_client, db, seed_user, second_user,
-    ):
+    def test_owner_cannot_edit_another_owner(self, auth_client, seed_user, second_user):
         """Editing a non-companion user via the companion route returns 404.
 
         The target's role_id is OWNER, which fails the
@@ -726,9 +682,7 @@ class TestCompanionMgmtGuards:
         db.session.expire_all()
         assert db.session.get(User, other_owner_id).email == "other@shekel.local"
 
-    def test_owner_cannot_edit_self_via_companion_route(
-        self, auth_client, db, seed_user,
-    ):
+    def test_owner_cannot_edit_self_via_companion_route(self, auth_client, seed_user):
         """The owner cannot edit their own user row through the companion route.
 
         current_user has role_id OWNER, not COMPANION, so the guard
@@ -750,9 +704,7 @@ class TestCompanionMgmtGuards:
         db.session.expire_all()
         assert db.session.get(User, self_id).email == "test@shekel.local"
 
-    def test_owner_cannot_deactivate_self_via_companion_route(
-        self, auth_client, db, seed_user,
-    ):
+    def test_owner_cannot_deactivate_self_via_companion_route(self, auth_client, seed_user):
         """The owner cannot deactivate themselves through the companion route."""
         self_id = seed_user["user"].id
         resp = auth_client.post(
@@ -764,7 +716,7 @@ class TestCompanionMgmtGuards:
         assert db.session.get(User, self_id).is_active is True
 
     def test_owner_cannot_edit_other_owners_companion(
-        self, app, db, auth_client, seed_user, second_user,
+        self, app, auth_client, seed_user, second_user,
     ):
         """One owner cannot edit a companion linked to another owner.
 
@@ -791,7 +743,7 @@ class TestCompanionMgmtGuards:
         assert db.session.get(User, foreign_id).display_name == "Foreign Companion"
 
     def test_owner_cannot_deactivate_other_owners_companion(
-        self, auth_client, db, seed_user, second_user,
+        self, auth_client, seed_user, second_user,
     ):
         """Cross-owner deactivation is blocked by linked_owner_id guard."""
         foreign_id = another_owners_companion(second_user["user"].id)
@@ -804,9 +756,7 @@ class TestCompanionMgmtGuards:
         db.session.expire_all()
         assert db.session.get(User, foreign_id).is_active is True
 
-    def test_nonexistent_companion_returns_404(
-        self, auth_client, db, seed_user,
-    ):
+    def test_nonexistent_companion_returns_404(self, auth_client, seed_user):
         """Editing a companion id that does not exist returns 404."""
         resp = auth_client.post(
             "/settings/companions/999999/edit",
@@ -826,25 +776,21 @@ class TestCompanionMgmtGuards:
 class TestCompanionSectionRendering:
     """GET /settings?section=companions renders the companion list."""
 
-    def test_section_renders_empty_state(self, auth_client, db, seed_user):
+    def test_section_renders_empty_state(self, auth_client, seed_user):
         """With no companions, the section shows the empty-state message."""
         resp = auth_client.get("/settings?section=companions")
         assert resp.status_code == 200
         assert b"Companion Accounts" in resp.data
         assert b"No active companion accounts" in resp.data
 
-    def test_section_renders_companion_row(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_section_renders_companion_row(self, auth_client, seed_user, seed_companion):
         """Existing companion appears in the active list with email and name."""
         resp = auth_client.get("/settings?section=companions")
         assert resp.status_code == 200
         assert b"companion@shekel.local" in resp.data
         assert b"Companion User" in resp.data
 
-    def test_section_renders_inactive_companion(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_section_renders_inactive_companion(self, auth_client, seed_user, seed_companion):
         """Deactivated companions appear in the inactive (collapsed) section."""
         comp_id = seed_companion["user"].id
         auth_client.post(f"/settings/companions/{comp_id}/deactivate")
@@ -855,9 +801,7 @@ class TestCompanionSectionRendering:
         assert b"Deactivated" in resp.data
         assert b"Reactivate" in resp.data
 
-    def test_edit_query_param_renders_edit_form(
-        self, auth_client, db, seed_user, seed_companion,
-    ):
+    def test_edit_query_param_renders_edit_form(self, auth_client, seed_user, seed_companion):
         """?edit=<id> renders the inline edit form with pre-filled values."""
         comp_id = seed_companion["user"].id
         resp = auth_client.get(
@@ -868,9 +812,7 @@ class TestCompanionSectionRendering:
         assert b"value=\"companion@shekel.local\"" in resp.data
         assert b"value=\"Companion User\"" in resp.data
 
-    def test_edit_query_param_ignores_invalid_id(
-        self, auth_client, db, seed_user,
-    ):
+    def test_edit_query_param_ignores_invalid_id(self, auth_client, seed_user):
         """?edit=invalid or ?edit=<nonexistent> renders the create form instead."""
         resp = auth_client.get(
             "/settings?section=companions&edit=nonnumeric",
@@ -883,7 +825,7 @@ class TestCompanionSectionRendering:
         assert b"Create Companion Account" in resp.data
 
     def test_edit_query_param_ignores_a_digit_int_cannot_convert(
-        self, auth_client, db, seed_user, seed_companion,
+        self, auth_client, seed_user, seed_companion,
     ):
         """Finding N-136: this door 500'd, but only for an owner WITH companions.
 
@@ -903,7 +845,7 @@ class TestCompanionSectionRendering:
         assert b"Edit Companion Account" not in resp.data
 
     def test_edit_query_param_ignores_an_id_in_another_digit_script(
-        self, auth_client, db, seed_user, seed_companion,
+        self, auth_client, seed_user, seed_companion,
     ):
         """One companion id has ONE spelling (X-ae's ASCII ruling).
 
@@ -954,7 +896,7 @@ class TestSettingsRegression:
         assert resp.status_code == 200
         assert b"General Settings" in resp.data
 
-    def test_settings_update_still_works(self, auth_client, db, seed_user):
+    def test_settings_update_still_works(self, auth_client, seed_user):
         """POST /settings (user preferences update) is unaffected."""
         resp = auth_client.post("/settings", data={
             "grid_default_periods": "8",

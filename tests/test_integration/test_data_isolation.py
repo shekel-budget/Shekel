@@ -14,7 +14,7 @@ to another user.
 # Fixture parameters are injected by pytest and intentionally not
 # referenced in the function body when they only need to trigger
 # data creation.
-# pylint: disable=unused-argument,too-many-arguments,too-many-positional-arguments
+# pylint: disable=unused-argument
 
 from datetime import date
 

@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import bank_agreement, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
@@ -24,9 +25,7 @@ from ._helpers import _ZERO, _settled, _agreement, _day
 class TestThereIsNothingToCompareWithoutAStatement:
     """An absence, not an empty comparison."""
 
-    def test_an_account_with_no_recorded_line_answers_NOTHING(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_an_account_with_no_recorded_line_answers_NOTHING(self, app, seed_user, seed_periods):
         """No outside record exists, so there is no comparison to draw."""
         with app.app_context():
             assert _agreement(seed_user) is None
@@ -39,9 +38,7 @@ class TestATrueUpCannotHideADisagreement:
     ``asserted`` is ``0.00`` on every day.
     """
 
-    def test_a_day_whose_gap_is_ZERO_still_reports_its_residue(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_day_whose_gap_is_ZERO_still_reports_its_residue(self, app, seed_user, seed_periods):
         """The 2026-06-02 shape: real money missing, balances identical.
 
         The app records ``-100.00`` the bank never posted, and the owner trues
@@ -53,7 +50,7 @@ class TestATrueUpCannotHideADisagreement:
         with app.app_context():
             make_its_typed_balance_set_it(seed_user["account"])
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
                        (date(2026, 3, 4), "-25.00")],
@@ -79,7 +76,7 @@ class TestATrueUpCannotHideADisagreement:
             assert row.asserted != _ZERO
 
     def test_agrees_is_decided_on_the_RESIDUE_and_never_on_the_gap(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A FIRING control over the one predicate the design replaced.
 
@@ -89,7 +86,7 @@ class TestATrueUpCannotHideADisagreement:
         with app.app_context():
             make_its_typed_balance_set_it(seed_user["account"])
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
                        (date(2026, 3, 4), "-25.00")],
@@ -114,9 +111,7 @@ class TestATrueUpCannotHideADisagreement:
 class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
     """What each side has that the other does not."""
 
-    def test_a_line_the_app_never_recorded_shows_as_a_residue(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_line_the_app_never_recorded_shows_as_a_residue(self, app, seed_user, seed_periods):
         """The bank moved money the app has no row for, BOTH ways.
 
         A ``-60.00`` debit nobody entered leaves the app's total ``+60.00``
@@ -128,7 +123,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
         """
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-60.00"),
                        (date(2026, 3, 3), "10.00")],
@@ -142,13 +137,11 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
             assert agreement.app_ahead == Decimal("60.00")
             assert agreement.bank_ahead == Decimal("10.00")
 
-    def test_a_matching_day_agrees_and_is_not_counted(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_matching_day_agrees_and_is_not_counted(self, app, seed_user, seed_periods):
         """Both records say the same thing, so nothing is reported."""
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
@@ -167,9 +160,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
 class TestTheSpanStopsAtTheReadersNow:
     """Past today the app's balance is a PLAN, and a plan is not a record."""
 
-    def test_a_line_dated_beyond_today_is_not_compared(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_line_dated_beyond_today_is_not_compared(self, app, seed_user, seed_periods):
         """Ruling R-G clamps a still-Projected row to ``as_of + 1``.
 
         So every day past the reader's NOW carries plan, and putting a plan
@@ -182,7 +173,7 @@ class TestTheSpanStopsAtTheReadersNow:
             ctx = BalanceContext.build(seed_user["user"].id)
             beyond = ctx.as_of + timedelta(days=7)
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
             )
@@ -194,7 +185,7 @@ class TestTheSpanStopsAtTheReadersNow:
             assert all(row.day <= ctx.as_of for row in agreement.days)
 
     def test_a_statement_ENTIRELY_in_the_future_is_not_reported_as_ABSENT(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The lines exist; none of them is comparable yet.
 
@@ -208,7 +199,7 @@ class TestTheSpanStopsAtTheReadersNow:
             ctx = BalanceContext.build(seed_user["user"].id)
             beyond = ctx.as_of + timedelta(days=5)
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=beyond, proved=True,
                 lines=[(beyond, "-99.00"),
                        (beyond + timedelta(days=1), "-1.00")],
@@ -223,9 +214,7 @@ class TestTheSpanStopsAtTheReadersNow:
             assert agreement.compared == []
             assert agreement.constant_offset is None
 
-    def test_the_truncation_is_REPORTED_and_never_silent(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_truncation_is_REPORTED_and_never_silent(self, app, seed_user, seed_periods):
         """A span stopping short of what is recorded must say so.
 
         A report of part of the record, presented as a report of the record,
@@ -236,7 +225,7 @@ class TestTheSpanStopsAtTheReadersNow:
             ctx = BalanceContext.build(seed_user["user"].id)
             beyond = ctx.as_of + timedelta(days=7)
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
             )
@@ -247,13 +236,11 @@ class TestTheSpanStopsAtTheReadersNow:
             assert agreement.span.recorded_through == beyond
             assert agreement.span.ends_early
 
-    def test_an_ordinary_span_reports_no_truncation(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_an_ordinary_span_reports_no_truncation(self, app, seed_user, seed_periods):
         """The common case: every recorded line is inside the comparison."""
         with app.app_context():
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
@@ -286,21 +273,20 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             BalanceContext.build(seed_user["user"].id, as_of=as_of),
         )
 
-    def _statement(self, db, seed_user, *lines):
+    def _statement(self, seed_user, *lines):
         """Record one anchored statement on the seed account.
 
         Args:
-            db: The session fixture.
             seed_user: The seeded user bundle.
             *lines: ``(day, amount)`` pairs; the figure is placed on the last.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=lines[-1][0], proved=True, lines=list(lines),
         )
 
     def test_rows_settled_after_every_statement_are_drawn_UNPRICED(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The finding's shape: Feb 15 and Feb 23 are drawn, and the hero counts them.
 
@@ -311,7 +297,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             self._statement(
-                db, seed_user, (date(2026, 1, 30), "-10.00"),
+                seed_user, (date(2026, 1, 30), "-10.00"),
                 (self._LAST_LINE, "-20.00"),
             )
             a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
@@ -351,7 +337,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         (False, "980.00", "0.00"),
     ])
     def test_a_TRUE_UP_after_every_statement_is_a_record(
-        self, app, seed_user, seed_periods, db, sets_it, declared, moved,
+        self, app, seed_user, seed_periods, sets_it, declared, moved,
     ):  # pylint: disable=too-many-arguments
         """ruling#2400: a true-up speaks for the books on a day no statement priced.
 
@@ -372,7 +358,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         with app.app_context():
             if sets_it:
                 make_its_typed_balance_set_it(seed_user["account"])
-            self._statement(db, seed_user, (self._LAST_LINE, "-20.00"))
+            self._statement(seed_user, (self._LAST_LINE, "-20.00"))
             append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal(declared), display_instant(2026, 2, 20),
@@ -390,7 +376,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert hero.records_through == date(2026, 2, 20)
 
     def test_records_that_end_before_the_last_line_leave_the_end_ON_the_line(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The mirror: a statement reaching past the last record is drawn as before.
 
@@ -400,7 +386,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             self._statement(
-                db, seed_user, (self._LAST_LINE, "-20.00"),
+                seed_user, (self._LAST_LINE, "-20.00"),
                 (date(2026, 2, 25), "-5.00"),
             )
             a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
@@ -416,16 +402,14 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert hero.unpriced_after == 0
             assert hero.records_through is None
 
-    def test_a_record_dated_after_NOW_does_not_move_the_end(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_record_dated_after_NOW_does_not_move_the_end(self, app, seed_user, seed_periods):
         """The NOW bound is load-bearing (ruling R-G), and it binds the records too.
 
         With NOW pinned to Feb 20, the row settled Feb 23 is not a record yet,
         so the books' last record is Feb 15 and the drawn days end there.
         """
         with app.app_context():
-            self._statement(db, seed_user, (self._LAST_LINE, "-20.00"))
+            self._statement(seed_user, (self._LAST_LINE, "-20.00"))
             a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))
             a_row_settled_on(seed_user, seed_periods[4], "60.00", date(2026, 2, 23))
             db.session.commit()
@@ -437,7 +421,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert all(row.day <= date(2026, 2, 20) for row in agreement.days)
 
     def test_the_LEVEL_summary_still_reads_through_the_banks_last_day(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """ruling#2399: the summary numbers stay as they were.
 
@@ -457,7 +441,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )
             _seed_import(
-                db, seed_user["account"], stated="500.00",
+                seed_user["account"], stated="500.00",
                 effective_on=second,
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
@@ -483,9 +467,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.constant_offset == Decimal("450.00")
             assert agreement.standing_gap == Decimal("450.00")
 
-    def test_a_record_past_the_last_line_moves_NO_compared_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_record_past_the_last_line_moves_NO_compared_day(self, app, seed_user, seed_periods):
         """ruling#2399, past two years: the window counts back from the bank's end.
 
         The lines run 2024-01-10 to 2026-03-20, longer than the two-year
@@ -497,7 +479,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         with app.app_context():
             self._statement(
-                db, seed_user, (date(2024, 1, 10), "-10.00"),
+                seed_user, (date(2024, 1, 10), "-10.00"),
                 (date(2026, 3, 20), "-20.00"),
             )
             with today_is(date(2026, 4, 19)):
@@ -511,9 +493,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.span.last_day == date(2026, 4, 19)
             assert agreement.span.starts_late is True
 
-    def test_the_days_past_the_last_line_are_BOUNDED_apart(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_days_past_the_last_line_are_BOUNDED_apart(self, app, seed_user, seed_periods):
         """The two-year bound's own reason holds for the tail.
 
         One line on 2024-01-10 and a row settled 2026-04-19: drawn to the
@@ -522,7 +502,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         2025-01-10, plus 365 is 2026-01-10.
         """
         with app.app_context():
-            self._statement(db, seed_user, (date(2024, 1, 10), "-10.00"))
+            self._statement(seed_user, (date(2024, 1, 10), "-10.00"))
             with today_is(date(2026, 4, 19)):
                 a_row_settled_on(seed_user, seed_periods[4], "40.00", date(2026, 4, 19))
                 db.session.commit()

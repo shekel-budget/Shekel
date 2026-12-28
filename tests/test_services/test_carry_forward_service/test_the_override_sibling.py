@@ -5,6 +5,7 @@ discrete definition and for a transfer's.
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -46,9 +47,7 @@ class TestCarryForwardOverrideSibling:
     ``idx_transactions_template_scenario_undated``.
     """
 
-    def test_carries_into_target_with_existing_rule_generated(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_carries_into_target_with_existing_rule_generated(self, app, seed_user, seed_periods):
         """Override sibling coexists with rule-generated parent.
 
         Reproduces the production traceback:
@@ -121,7 +120,7 @@ class TestCarryForwardOverrideSibling:
             assert override_flags == [False, True]
 
     def test_balance_calculator_sums_both_override_sibling_rows(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Balance calculator reflects the doubled obligation.
 
@@ -175,9 +174,7 @@ class TestCarryForwardOverrideSibling:
                 "500.00"
             )
 
-    def test_recurrence_engine_does_not_double_generate(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_recurrence_engine_does_not_double_generate(self, app, seed_user, seed_periods):
         """A subsequent recurrence-engine pass must not add a third row.
 
         The engine treats override siblings as a "this period is
@@ -276,7 +273,7 @@ class TestCarryForwardOverrideSiblingTransfers:
     """
 
     def test_carries_transfer_into_target_with_existing_rule_generated(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Override-sibling transfer coexists with rule-generated parent."""
         with app.app_context():
@@ -314,9 +311,7 @@ class TestCarryForwardOverrideSiblingTransfers:
             assert source_xfer.transfer_template_id == template.id
             assert target_xfer.transfer_template_id == template.id
 
-    def test_transfer_recurrence_does_not_double_generate(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_transfer_recurrence_does_not_double_generate(self, app, seed_user, seed_periods):
         """transfer_recurrence skips a period that already has an
         override-sibling transfer.
         """

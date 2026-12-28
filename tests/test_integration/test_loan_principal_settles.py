@@ -215,7 +215,7 @@ def _create_mortgage(
     return account, loan_params
 
 
-def _create_piti_transfer(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def _create_piti_transfer(  # pylint: disable=too-many-arguments
     *,
     user_id: int,
     from_account_id: int,
@@ -233,6 +233,8 @@ def _create_piti_transfer(  # pylint: disable=too-many-arguments,too-many-positi
     the door also wrote the two shadows Transfer Invariant 1 named.  Status
     is Projected; the caller settles via the live ``mark_done`` route when
     it wants the balance seam to count the payment as settled.
+
+    Pylint: ``too-many-arguments`` (7/5) -- each is one field of the transfer, by name.
     """
     projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
     xfer = transfer_service.create_transfer(
@@ -335,7 +337,7 @@ class TestLoanPrincipalSettles:
         }
 
     def test_settled_transfer_reduces_principal(  # C14-1
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """C14-1: One settled PITI transfer drops the loan's balance by
         exactly the hand-computed principal portion.
@@ -421,7 +423,7 @@ class TestLoanPrincipalSettles:
             )
 
     def test_escrow_interest_do_not_reduce_principal(  # C14-2
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """C14-2: E-01 split -- escrow rides through checking but never
         reduces loan principal.
@@ -508,7 +510,7 @@ class TestLoanPrincipalSettles:
             )
 
     def test_unsettled_transfer_no_reduction(  # C14-3
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """C14-3: A Projected (unconfirmed) transfer leaves the loan's
         balance unchanged.
@@ -558,7 +560,7 @@ class TestLoanPrincipalSettles:
             )
 
     def test_multiple_settlements_cumulative(  # C14-4
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """C14-4: Three settled transfers reduce the loan's balance by
         the sum of their principal portions.
@@ -630,7 +632,7 @@ class TestLoanPrincipalSettles:
     ids=["as_of_+1mo", "as_of_+2mo", "as_of_+3mo", "as_of_+6mo"],
 )
 def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
-    app, auth_client, seed_user, seed_periods, db, as_of_offset_months,
+    app, auth_client, seed_user, seed_periods, as_of_offset_months,
 ):
     """Symptom-#3 corollary: once a transfer settles, the loan's balance is
     the same for any ``as_of`` after the money moved, regardless of how far
@@ -687,7 +689,7 @@ def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
 
 @pytest.mark.parametrize("days_before_settle", [1, 0])
 def test_the_seam_counts_a_payment_from_the_day_the_money_moved(
-    app, auth_client, seed_user, seed_periods, db, days_before_settle,
+    app, auth_client, seed_user, seed_periods, days_before_settle,
 ):
     """Plan step **X-an** / finding **N-187**: a payment counts from its cash day.
 

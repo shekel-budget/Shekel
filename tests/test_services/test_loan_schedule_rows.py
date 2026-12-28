@@ -30,6 +30,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.services import balance_at, transfer_service
 from app.services.balance_at import BalanceContext
@@ -49,9 +50,7 @@ _LEVEL_PI = Decimal("1199.10")
 _ZERO = Decimal("0.00")
 
 
-def _loan(
-    seed_user, db, *, origination=date(2026, 1, 1), payment_day=1, escrow=None,
-):
+def _loan(seed_user, *, origination=date(2026, 1, 1), payment_day=1, escrow=None):
     """The module's loan, escrowing *escrow* a year from its origination, or nothing."""
     loan = create_loan_account(
         seed_user, db.session,
@@ -68,7 +67,7 @@ def _loan(
     return loan
 
 
-def _settled(seed_user, db, loan, period, due, cash):
+def _settled(seed_user, loan, period, due, cash):
     """Settle a payment of *cash* due *due*, its money moving that day."""
     create_settled_transfer(
         seed_user, db.session, seed_user["account"], loan, period,
@@ -123,7 +122,7 @@ class TestARowsEscrowIsWhatItsPaymentImpounded:
     """
 
     def test_a_second_payment_inside_one_interval_impounds_none(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Two payments toward Feb 1: the first clears its charge, the second only pays down.
 
@@ -135,10 +134,10 @@ class TestARowsEscrowIsWhatItsPaymentImpounded:
         """
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 2, 20))
-            loan = _loan(seed_user, db, escrow=Decimal("1200.00"))
-            _settled(seed_user, db, loan, seed_periods[2], date(2026, 2, 1),
+            loan = _loan(seed_user, escrow=Decimal("1200.00"))
+            _settled(seed_user, loan, seed_periods[2], date(2026, 2, 1),
                      Decimal("1500.00"))
-            _settled(seed_user, db, loan, seed_periods[3], date(2026, 2, 15),
+            _settled(seed_user, loan, seed_periods[3], date(2026, 2, 15),
                      Decimal("200.00"))
             db.session.commit()
 
@@ -158,7 +157,7 @@ class TestARowsEscrowIsWhatItsPaymentImpounded:
             )
 
     def test_a_payment_after_a_balance_statement_impounds_none(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A true-up squares the month's charge, so the payment behind it owes none of it.
 
@@ -169,12 +168,12 @@ class TestARowsEscrowIsWhatItsPaymentImpounded:
         """
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 2, 20))
-            loan = _loan(seed_user, db, escrow=Decimal("1200.00"))
+            loan = _loan(seed_user, escrow=Decimal("1200.00"))
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("199000.00"),
                 anchor_date=date(2026, 2, 10),
             )
-            _settled(seed_user, db, loan, seed_periods[3], date(2026, 2, 15),
+            _settled(seed_user, loan, seed_periods[3], date(2026, 2, 15),
                      Decimal("1500.00"))
             db.session.commit()
 
@@ -186,7 +185,7 @@ class TestARowsEscrowIsWhatItsPaymentImpounded:
             assert _moved(row) == Decimal("1500.00")
 
     def test_a_payment_clearing_two_months_impounds_both(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """February unpaid, March's $2,500.00 clears both months' charges.
 
@@ -198,8 +197,8 @@ class TestARowsEscrowIsWhatItsPaymentImpounded:
         """
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 3, 5))
-            loan = _loan(seed_user, db, escrow=Decimal("1200.00"))
-            _settled(seed_user, db, loan, seed_periods[4], date(2026, 3, 1),
+            loan = _loan(seed_user, escrow=Decimal("1200.00"))
+            _settled(seed_user, loan, seed_periods[4], date(2026, 3, 1),
                      Decimal("2500.00"))
             db.session.commit()
 
@@ -219,7 +218,7 @@ class TestARowIsNamedByTheInstallmentItPays:
     """Finding REC-543 and ruling R-R109: the planned rows are named as the recorded ones are."""
 
     def test_skipped_months_behind_a_later_payment_are_rows_of_their_own(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Feb, Mar and Jun paid, Apr and May skipped and still planned; read Jun 15.
 
@@ -235,12 +234,12 @@ class TestARowIsNamedByTheInstallmentItPays:
             as_of = date(2026, 6, 15)
             freeze_today(monkeypatch, as_of)
             cash = Decimal("1500.00")
-            loan = _loan(seed_user, db)
-            _settled(seed_user, db, loan, seed_periods[2], date(2026, 2, 1), cash)
-            _settled(seed_user, db, loan, seed_periods[4], date(2026, 3, 1), cash)
+            loan = _loan(seed_user)
+            _settled(seed_user, loan, seed_periods[2], date(2026, 2, 1), cash)
+            _settled(seed_user, loan, seed_periods[4], date(2026, 3, 1), cash)
             _projected(seed_user, loan, seed_periods[6], date(2026, 4, 1), cash)
             _projected(seed_user, loan, seed_periods[8], date(2026, 5, 1), cash)
-            _settled(seed_user, db, loan, seed_periods[9], date(2026, 6, 1), cash)
+            _settled(seed_user, loan, seed_periods[9], date(2026, 6, 1), cash)
             db.session.commit()
 
             rows = _rows(seed_user, loan, as_of)
@@ -267,7 +266,7 @@ class TestARowIsNamedByTheInstallmentItPays:
             assert owed == _ZERO
 
     def test_an_overdue_installment_keeps_its_own_date(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):  # pylint: disable=unused-argument
         """Nothing paid by Mar 20: Feb 1 and Mar 1 are #1 and #2, though paid on Mar 21.
 
@@ -278,7 +277,7 @@ class TestARowIsNamedByTheInstallmentItPays:
         with app.app_context():
             as_of = date(2026, 3, 20)
             freeze_today(monkeypatch, as_of)
-            loan = _loan(seed_user, db)
+            loan = _loan(seed_user)
             db.session.commit()
 
             ctx = BalanceContext.build(seed_user["user"].id, as_of)
@@ -292,7 +291,7 @@ class TestARowIsNamedByTheInstallmentItPays:
             ]
 
     def test_one_off_day_payment_reads_alike_planned_and_paid(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Due Mar 10 on a loan due the 22nd: the Feb 22 row, before and after it settles.
 
@@ -303,9 +302,9 @@ class TestARowIsNamedByTheInstallmentItPays:
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 3, 12))
             loan = _loan(
-                seed_user, db, origination=date(2026, 1, 22), payment_day=22,
+                seed_user, origination=date(2026, 1, 22), payment_day=22,
             )
-            _settled(seed_user, db, loan, seed_periods[4], date(2026, 3, 10),
+            _settled(seed_user, loan, seed_periods[4], date(2026, 3, 10),
                      Decimal("1500.00"))
             db.session.commit()
 
@@ -320,7 +319,7 @@ class TestARowIsNamedByTheInstallmentItPays:
             )
 
     def test_a_payment_before_the_first_installment_is_number_zero(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Due Feb 10 on a loan whose first installment is Feb 22: #0, planned and paid.
 
@@ -331,9 +330,9 @@ class TestARowIsNamedByTheInstallmentItPays:
         with app.app_context():
             freeze_today(monkeypatch, date(2026, 2, 12))
             loan = _loan(
-                seed_user, db, origination=date(2026, 1, 5), payment_day=22,
+                seed_user, origination=date(2026, 1, 5), payment_day=22,
             )
-            _settled(seed_user, db, loan, seed_periods[2], date(2026, 2, 10),
+            _settled(seed_user, loan, seed_periods[2], date(2026, 2, 10),
                      Decimal("250.00"))
             db.session.commit()
 
@@ -354,7 +353,7 @@ class TestThePlanIsGroupedByTheInstallmentItPays:
     """:func:`app.services.balance_at.loan_planned_periods`, the one grouping."""
 
     def test_two_payments_toward_one_installment_are_one_period(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A $1,500.00 payment due Mar 1 and $200.00 due Mar 15 are March's period.
 
@@ -366,8 +365,8 @@ class TestThePlanIsGroupedByTheInstallmentItPays:
         with app.app_context():
             as_of = date(2026, 2, 5)
             freeze_today(monkeypatch, as_of)
-            loan = _loan(seed_user, db)
-            _settled(seed_user, db, loan, seed_periods[2], date(2026, 2, 1),
+            loan = _loan(seed_user)
+            _settled(seed_user, loan, seed_periods[2], date(2026, 2, 1),
                      Decimal("1500.00"))
             _projected(seed_user, loan, seed_periods[4], date(2026, 3, 1),
                        Decimal("1500.00"))
@@ -400,7 +399,7 @@ class TestTheLastInstallmentHoldsNoExtra:
 
     @pytest.mark.parametrize("derives", [True, False])
     def test_a_last_bill_above_the_level_is_all_payment(
-        self, app, db, seed_user, seed_periods, monkeypatch, derives,
+        self, app, seed_user, seed_periods, monkeypatch, derives,
     ):
         """$30,000.00 at 7.25% over 60 months closes on $597.64, six cents over its level.
 
@@ -433,7 +432,7 @@ class TestTheLastInstallmentHoldsNoExtra:
         assert {row.extra_payment for row in rows} == {_ZERO}
 
     def test_a_recorded_last_payment_is_all_payment(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """$3,000.00 at 5% over three months, paid to the end: Apr 15 is $1,008.35, no extra.
 
@@ -460,7 +459,7 @@ class TestTheLastInstallmentHoldsNoExtra:
                     (seed_periods[5], date(2026, 3, 15), march),
                     (seed_periods[7], date(2026, 4, 15), april),
                 ):
-                    _settled(seed_user, db, loan, period, due, Decimal(cash))
+                    _settled(seed_user, loan, period, due, Decimal(cash))
                 db.session.commit()
 
                 _feb, mar, apr = _rows(seed_user, loan, as_of)

@@ -5,6 +5,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from app.models.user import UserSettings
 from app.utils.dates import add_months, display_today
@@ -59,7 +60,7 @@ def _owners_derivations(counts):
     return counts["derive_periods"] - counts["rhythm_held_at"]
 
 
-def _seed_projecting_account(db, seed_user, seed_periods_today):
+def _seed_projecting_account(seed_user, seed_periods_today):
     """Give the owner a 401(k) AND a retirement date, so both engines run.
 
     Necessary for ``/savings`` and not merely tidy: its Horizon skips the
@@ -118,7 +119,7 @@ def _seed_projecting_account(db, seed_user, seed_periods_today):
     return account
 
 
-def _seed_dashboard_owner(db, seed_user, seed_periods_today):
+def _seed_dashboard_owner(seed_user, seed_periods_today):
     """Widen :func:`_seed_projecting_account`'s owner until ``/`` runs it all.
 
     **Necessary for the budget dashboard, and the reason is the recorded
@@ -134,7 +135,7 @@ def _seed_dashboard_owner(db, seed_user, seed_periods_today):
         The seeded loan :class:`~app.models.account.Account`, so a caller can
         assert the tier it feeds actually rendered.
     """
-    _seed_projecting_account(db, seed_user, seed_periods_today)
+    _seed_projecting_account(seed_user, seed_periods_today)
     loan = create_loan_account(
         seed_user, db.session, LoanSpec(name="Dashboard Mortgage", principal=Decimal("200000.00")),
     )

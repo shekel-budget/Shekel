@@ -32,6 +32,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.exceptions import RecurrenceConflict
+from app.extensions import db
 from app.services import salary_regeneration, template_amount_service
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import make_salary_profile, leftover_answer_for
@@ -68,7 +69,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
     """The contract the move from the route tier changed (R-SAL24)."""
 
     def test_the_retained_ids_come_back_rather_than_being_flashed(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, seed_periods_today, monkeypatch,
     ):
         """A conflict's retained rows are the return value, in full.
 
@@ -97,9 +98,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             assert retained == [7, 9]
             assert seen["template"] is profile.template
 
-    def test_a_clean_regeneration_returns_nothing_kept(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_clean_regeneration_returns_nothing_kept(self, app, seed_user, seed_periods_today):
         """No conflict, no retained rows: an empty list, never ``None``.
 
         The route hands the answer straight to ``flash_retained_notice``,
@@ -116,7 +115,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             assert retained == []
 
     def test_it_prices_no_paycheck_and_states_no_amount(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, seed_periods_today, monkeypatch,
     ):
         """The regeneration redraws rows and writes no figure (plan step X-bp).
 
@@ -142,7 +141,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             assert template_amount_service.amount_versions(profile.template) == []
 
     def test_a_profile_with_no_template_is_left_alone(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, seed_periods_today, monkeypatch,
     ):
         """No template, no rows to regenerate: nothing priced, nothing called."""
         with app.app_context():
@@ -165,7 +164,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             assert salary_regeneration.regenerate_salary_transactions(ctx, profile) == []
 
     def test_a_database_error_is_logged_with_the_profile_and_re_raised(
-        self, app, db, seed_user, seed_periods_today, monkeypatch, caplog,
+        self, app, seed_user, seed_periods_today, monkeypatch, caplog,
     ):
         """The narrow catch is a logging hook, not a swallow (C-46 / F-145)."""
         with app.app_context():
@@ -190,7 +189,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             ), "the failure was re-raised without the profile id being logged"
 
     def test_a_lost_race_is_re_raised_and_logged_as_a_conflict(
-        self, app, db, seed_user, seed_periods_today, caplog,
+        self, app, seed_user, seed_periods_today, caplog,
     ):
         """A ``StaleDataError`` from the walk's flush leaves as itself, logged at INFO only.
 
@@ -244,7 +243,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             db.session.rollback()
 
     def test_a_failed_flush_is_logged_with_the_profile_it_expired(
-        self, app, db, seed_user, seed_periods_today, monkeypatch, caplog,
+        self, app, seed_user, seed_periods_today, monkeypatch, caplog,
     ):
         """A flush that fails inside the walk expires the profile; the log still names it.
 

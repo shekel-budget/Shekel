@@ -5,6 +5,7 @@ back to it.
 
 from datetime import timedelta
 
+from app.extensions import db
 from tests._test_helpers import add_txn as _add_txn, current_pay_period
 
 
@@ -15,7 +16,7 @@ class TestPulseSection:
     """``dashboard.pulse_section`` -- the balanceChanged swap target."""
 
     def test_pulse_section_htmx_returns_partial(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET /dashboard/pulse with HX-Request -> 200 with the pulse partial.
 
@@ -119,7 +120,7 @@ class TestBalanceSection:
             assert "/dashboard" in resp.headers["Location"]
 
     def test_balance_section_no_account_renders_fallback(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """No resolvable account -> 200 with the neutral no-data fallback.
 

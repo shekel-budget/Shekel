@@ -81,7 +81,7 @@ class TestAPlannedWithdrawalReachesTheProjection:
     """Money planned out of the account is out of every later balance."""
 
     def test_it_takes_the_withdrawal_and_the_growth_it_would_have_earned(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """$1,000.00 out on 03-26 is $1,070.00 less on 2027-03-25.
 
@@ -110,9 +110,7 @@ class TestAPlannedWithdrawalReachesTheProjection:
         assert after["path"][0] == before["path"][0]
         assert after["current_balance"] == before["current_balance"]
 
-    def test_an_account_stating_no_return_moves_by_its_transfers(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_an_account_stating_no_return_moves_by_its_transfers(self, seed_user, seed_periods):
         """No parameters, $20,000.00, $250.00 planned in on 03-13.
 
         20,000.00 through the current paycheck and 20,250.00 after it.  It was
@@ -145,9 +143,7 @@ class TestTheCurrentPaychecksMoneyIsInTheProjection:
     both of these were missing until the next payday passed.
     """
 
-    def test_a_balance_entered_this_paycheck(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_balance_entered_this_paycheck(self, seed_user, seed_periods):
         """$25,000.00 entered on 02-28 is what the account retires with."""
         account = _plan(
             seed_user, seed_periods,
@@ -163,9 +159,7 @@ class TestTheCurrentPaychecksMoneyIsInTheProjection:
         assert projection["current_balance"] == Decimal("25000.00")
         assert projection["projected_balance"] == Decimal("25000.00")
 
-    def test_a_transfer_filed_last_paycheck_and_settled_in_this_one(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_filed_last_paycheck_and_settled_in_this_one(self, seed_user, seed_periods):
         """$1,000.00 filed under 02-13 that settled on 02-28: 21,000.00."""
         account = _plan(
             seed_user, seed_periods,
@@ -185,9 +179,7 @@ class TestTheCurrentPaychecksMoneyIsInTheProjection:
 class TestTheWhatIfRateReachesTheProjection:
     """The assumed-return box governs the days still to come, and only those."""
 
-    def test_the_typed_rate_grows_every_day_after_today(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_typed_rate_grows_every_day_after_today(self, seed_user, seed_periods):
         """7% through today, then the typed 5% to the retirement date.
 
         $20,000.00 from 2026-01-02 through today, 2026-03-01, is 59 days at the
@@ -220,9 +212,7 @@ class TestTheWhatIfRateReachesTheProjection:
 class TestAPlanPointReadsNothingAgain:
     """What a plan point does not change is read from the database once."""
 
-    def test_a_second_plan_point_issues_no_statement(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_second_plan_point_issues_no_statement(self, seed_user, seed_periods):
         """The stored plan loads everything; a 5% what-if then loads nothing.
 
         The retire-later search pictures a page's accounts at ten or so plan
@@ -268,9 +258,7 @@ class TestAPlanPointReadsNothingAgain:
 class TestOneContributionDay:
     """The solver pays in on the day the fold does."""
 
-    def test_paying_in_the_solved_amount_reaches_the_target(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_paying_in_the_solved_amount_reaches_the_target(self, seed_user, seed_periods):
         """The fold, given the solved amount each paycheck, ends on the target.
 
         A Roth IRA, so a dollar in it is a dollar toward the after-tax target,

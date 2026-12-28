@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction_template import TransactionTemplate
 from app.services import account_service
@@ -24,7 +25,7 @@ from tests._test_helpers import (
 
 
 @pytest.fixture
-def _transfer_setup(app, db, seed_user, seed_periods):
+def _transfer_setup(app, seed_user, seed_periods):
     """Build the minimum state needed for a transfer.
 
     seed_user has a Checking account; the transfer needs a second
@@ -68,7 +69,7 @@ def _transfer_setup(app, db, seed_user, seed_periods):
 
 
 @pytest.fixture
-def _projected_expense(app, db, seed_user, seed_periods):
+def _projected_expense(app, seed_user, seed_periods):
     """Build a Projected expense in the first seeded period."""
     from app.models.ref import TransactionType  # noqa: WPS433
     expense_type = db.session.query(
@@ -94,7 +95,7 @@ def _projected_expense(app, db, seed_user, seed_periods):
 
 
 @pytest.fixture
-def _envelope_transaction(app, db, seed_user, seed_periods):
+def _envelope_transaction(app, seed_user, seed_periods):
     """Build a Projected envelope-tracked expense for entry tests.
 
     The engine's own row of a priced, every-paycheck envelope definition
@@ -114,7 +115,7 @@ def _envelope_transaction(app, db, seed_user, seed_periods):
 
 
 @pytest.fixture
-def _recurrence_setup(app, db, seed_user, seed_periods):
+def _recurrence_setup(app, seed_user, seed_periods):
     """Build a template + every-period rule to drive the recurrence engine."""
     from app.models.ref import TransactionType  # noqa: WPS433
     expense_type = db.session.query(

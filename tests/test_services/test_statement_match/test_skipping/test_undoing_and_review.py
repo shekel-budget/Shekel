@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_import import BankStatementLine
@@ -36,9 +37,7 @@ from ._helpers import (
 class TestUndoingASkip:
     """What :func:`unskip_line` destroys, and what it refuses to touch."""
 
-    def test_it_deletes_the_decision_and_names_the_line(
-        self, app, db, seed_user,
-    ):
+    def test_it_deletes_the_decision_and_names_the_line(self, app, seed_user):
         """The line comes back as the QUESTION it was."""
         line = an_unexplained_outflow(seed_user)
         db.session.flush()
@@ -50,7 +49,7 @@ class TestUndoingASkip:
         assert freed == line.id
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_a_skip_that_has_gone_is_refused(self, app, db, seed_user):
+    def test_a_skip_that_has_gone_is_refused(self, app, seed_user):
         """Two presses of one Undo: the second says so rather than passing."""
         line = an_unexplained_outflow(seed_user)
         db.session.flush()
@@ -61,9 +60,7 @@ class TestUndoingASkip:
         with pytest.raises(ValidationError):
             unskip_line(recorded.skip_id, owner_id, account_id)
 
-    def test_ANOTHER_owners_skip_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_ANOTHER_owners_skip_is_refused(self, app, seed_user, seed_second_user):
         """FIRING CONTROL: the ownership filter on the undo door.
 
         Drop either term of the filter and this deletes a decision belonging to
@@ -84,9 +81,7 @@ class TestUndoingASkip:
 
         assert db.session.get(StatementLineSkip, recorded.skip_id) is not None
 
-    def test_the_CALLERS_OWN_OTHER_ACCOUNT_cannot_undo_this_ones_skip(
-        self, app, db, seed_user,
-    ):
+    def test_the_CALLERS_OWN_OTHER_ACCOUNT_cannot_undo_this_ones_skip(self, app, seed_user):
         """FIRING CONTROL for the ACCOUNT term, isolated from the owner term.
 
         :meth:`test_ANOTHER_owners_skip_is_refused` cannot do this: its two
@@ -119,7 +114,7 @@ class TestUndoingASkip:
 
         assert db.session.query(StatementLineSkip).count() == 1
 
-    def test_the_pair_round_trips(self, app, db, seed_user):
+    def test_the_pair_round_trips(self, app, seed_user):
         """Skip, undo, skip again: the second skip is a NEW decision.
 
         The uniqueness rule is on the line, so a line whose skip has been
@@ -141,9 +136,7 @@ class TestUndoingASkip:
 class TestTheReviewPassStopsAsking:
     """The whole point of the store: a skip nothing reads is a line that returns."""
 
-    def test_a_skipped_line_leaves_the_undisposed_list(
-        self, app, db, seed_user,
-    ):
+    def test_a_skipped_line_leaves_the_undisposed_list(self, app, seed_user):
         """FIRING CONTROL for ``statement_match._undisposed.undisposed``'s second term.
 
         Delete that ``NOT IN`` and this reads 1: the line is back, the card is
@@ -158,9 +151,7 @@ class TestTheReviewPassStopsAsking:
 
         assert undisposed_lines(account_id) == []
 
-    def test_the_pass_renders_no_card_for_it_at_all(
-        self, app, db, seed_user,
-    ):
+    def test_the_pass_renders_no_card_for_it_at_all(self, app, seed_user):
         """Ruling **R-HP**: a line with an answer is not inbox work.
 
         **Asked through**
@@ -191,7 +182,7 @@ class TestTheReviewPassStopsAsking:
         assert after.card_subject(line.id) is None
         assert after.creatable == ()
 
-    def test_undoing_the_skip_puts_the_line_back(self, app, db, seed_user):
+    def test_undoing_the_skip_puts_the_line_back(self, app, seed_user):
         """The question returns, which is what makes the act reversible."""
         an_envelope(seed_user)
         line = an_unexplained_outflow(seed_user)
@@ -212,9 +203,7 @@ class TestTheReviewPassStopsAsking:
     # header carries the predicate count.  Named by adversarial design review
     # 2026-09-02.
 
-    def test_the_reconcile_pages_TO_EXPLAIN_count_drops(
-        self, app, db, seed_user,
-    ):
+    def test_the_reconcile_pages_TO_EXPLAIN_count_drops(self, app, seed_user):
         """The hero's own figure, which is what the owner reads.
 
         The Skipped TAB is plan step ``bank_import:X-gj-4c``'s, so this
@@ -236,7 +225,7 @@ class TestTheReviewPassStopsAsking:
         ).hero.to_explain == 0
 
     def test_ANOTHER_accounts_skip_does_not_hide_this_accounts_line(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """One owner's answer may not narrow another's pass.
 
@@ -270,7 +259,7 @@ class TestTheReviewPassStopsAsking:
 class TestASkipMovesNoMoney:
     """The claim that makes this leaf safe, measured rather than asserted."""
 
-    def test_it_writes_no_row_in_any_money_table(self, app, db, seed_user):
+    def test_it_writes_no_row_in_any_money_table(self, app, seed_user):
         """Two tables counted, and the ledger read, before and after both doors.
 
         A transaction and a purchase are where this app records that money
@@ -282,22 +271,20 @@ class TestASkipMovesNoMoney:
         line = an_unexplained_outflow(seed_user)
         db.session.commit()
         owner_id, account_id = _owner(seed_user)
-        before = _money_snapshot(db, seed_user)
+        before = _money_snapshot(seed_user)
         # Not empty: Checking's $1,000.00 opening + the Projected envelope's 0.00 = 1,000.00.
         assert account_net(db.session, account_id, seed_user["scenario"].id) == Decimal("1000.00")
 
         recorded = skip_line(line.id, owner_id, account_id)
         db.session.commit()
-        after_skip = _money_snapshot(db, seed_user)
+        after_skip = _money_snapshot(seed_user)
         unskip_line(recorded.skip_id, owner_id, account_id)
         db.session.commit()
 
         assert after_skip == before
-        assert _money_snapshot(db, seed_user) == before
+        assert _money_snapshot(seed_user) == before
 
-    def test_the_banks_own_record_still_shows_the_skipped_line(
-        self, app, db, seed_user,
-    ):
+    def test_the_banks_own_record_still_shows_the_skipped_line(self, app, seed_user):
         """FIRING CONTROL over the producer that prices the bank side.
 
         **This is the financial point of the whole act.**  Skipping says the
@@ -315,7 +302,7 @@ class TestASkipMovesNoMoney:
         """
         day = seed_user["bootstrap_period"].start_date
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=day, proved=True,
             lines=[(day, "-25.00"), (day, "-40.00")],
         )
@@ -332,9 +319,7 @@ class TestASkipMovesNoMoney:
         after = _day_of(_real_agreement(seed_user), day)
         assert after.bank_lines == Decimal("-65.00")
 
-    def test_the_two_records_still_disagree_by_the_same_figure(
-        self, app, db, seed_user,
-    ):
+    def test_the_two_records_still_disagree_by_the_same_figure(self, app, seed_user):
         """``off_by`` is re-derived from the REAL producer on both sides.
 
         **The agreement is BUILT from the database twice, not injected once.**
@@ -370,7 +355,7 @@ class TestASkipMovesNoMoney:
         """
         day = seed_user["bootstrap_period"].start_date
         _seed_import(
-            db, seed_user["account"], stated="960.00",
+            seed_user["account"], stated="960.00",
             effective_on=day, proved=True,
             lines=[(day, "-25.00")],
         )
@@ -386,7 +371,7 @@ class TestASkipMovesNoMoney:
         after = _real_hero(seed_user)
         assert after.off_by == Decimal("40.00")
         assert after.to_explain == 0
-    def test_it_does_not_touch_the_accounts_opening(self, app, db, seed_user):
+    def test_it_does_not_touch_the_accounts_opening(self, app, seed_user):
         """The books' own starting figure, which nothing here may restate.
 
         Named separately from the row counts because an opening is APPEND-ONLY

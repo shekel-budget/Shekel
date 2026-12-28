@@ -190,7 +190,7 @@ class TestEndDateIntegration:
         db.session.refresh(template)
         return template
 
-    def test_generate_respects_end_date(self, app, db, seed_user, seed_periods):
+    def test_generate_respects_end_date(self, app, seed_user, seed_periods):
         """generate_for_template stops at end_date."""
         with app.app_context():
             # Use the 5th period's start_date as end_date.
@@ -210,7 +210,7 @@ class TestEndDateIntegration:
                 period = txn.pay_period
                 assert period.start_date <= end
 
-    def test_regenerate_respects_end_date(self, app, db, seed_user, seed_periods):
+    def test_regenerate_respects_end_date(self, app, seed_user, seed_periods):
         """regenerate_for_template leaves an end-dated rule bounded at 3 rows.
 
         **RE-RULED at plan step R10-a** (ruling **R-R19**): the assertion was
@@ -359,7 +359,7 @@ class TestDueDateGeneration:
 
     # -- Basic pattern tests ---------------------------------------------------
 
-    def test_due_date_monthly_pattern(self, app, db, seed_user, seed_periods):
+    def test_due_date_monthly_pattern(self, app, seed_user, seed_periods):
         """Monthly pattern with fires_on_day=15 sets due_date to the 15th.
 
         seed_periods P0 = Jan 2 - Jan 15, which contains Jan 15.
@@ -385,9 +385,7 @@ class TestDueDateGeneration:
             assert len(jan_txns) == 1
             assert jan_txns[0].due_date == date(2026, 1, 15)
 
-    def test_due_date_every_period_pattern(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_due_date_every_period_pattern(self, app, seed_user, seed_periods):
         """Every Period with no day_of_month sets due_date to period.start_date.
 
         P0 starts Jan 2, so due_date == 2026-01-02.
@@ -416,7 +414,7 @@ class TestDueDateGeneration:
 
     # -- Month-end clamping tests ----------------------------------------------
 
-    def test_due_date_feb_clamping(self, app, db, seed_user):
+    def test_due_date_feb_clamping(self, app, seed_user):
         """fires_on_day=30 clamped to Feb 28 in a non-leap year (2026).
 
         Custom period covers all of February to ensure Feb 28 falls inside.
@@ -438,7 +436,7 @@ class TestDueDateGeneration:
             assert len(created) == 1
             assert created[0].due_date == date(2026, 2, 28)
 
-    def test_due_date_feb_leap_year(self, app, db, seed_user):
+    def test_due_date_feb_leap_year(self, app, seed_user):
         """fires_on_day=29 in Feb 2028 (leap year) gives Feb 29.
 
         2028 is a leap year, so min(29, 29) = 29.
@@ -460,7 +458,7 @@ class TestDueDateGeneration:
             assert len(created) == 1
             assert created[0].due_date == date(2028, 2, 29)
 
-    def test_due_date_day31_in_30day_month(self, app, db, seed_user):
+    def test_due_date_day31_in_30day_month(self, app, seed_user):
         """fires_on_day=31 clamped to 30 in April (30-day month).
 
         April has 30 days: min(31, 30) = 30.
@@ -484,9 +482,7 @@ class TestDueDateGeneration:
 
     # -- No recurrence rule ----------------------------------------------------
 
-    def test_due_date_no_recurrence_rule(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_due_date_no_recurrence_rule(self, app, seed_user, seed_periods):
         """Template with no recurrence rule returns empty list.
 
         A template with recurrence_rule_id=None is manually placed and
@@ -522,7 +518,7 @@ class TestDueDateGeneration:
 
     # -- Quarterly and annual patterns -----------------------------------------
 
-    def test_due_date_quarterly_pattern(self, app, db, seed_user):
+    def test_due_date_quarterly_pattern(self, app, seed_user):
         """Quarterly pattern with fires_in_month=1 produces due dates in Jan, Apr, Jul, Oct.
 
         Creates four custom periods -- one covering the 15th of each
@@ -558,7 +554,7 @@ class TestDueDateGeneration:
             actual_dates = sorted(txn.due_date for txn in created)
             assert actual_dates == expected_dates
 
-    def test_due_date_annual_pattern(self, app, db, seed_user):
+    def test_due_date_annual_pattern(self, app, seed_user):
         """Annual pattern with fires_in_month=10, fires_on_day=1 gives Oct 1.
 
         Custom period covers October 2026.
@@ -581,7 +577,7 @@ class TestDueDateGeneration:
             assert len(created) == 1
             assert created[0].due_date == date(2026, 10, 1)
 
-    def test_due_date_semi_annual_pattern(self, app, db, seed_user):
+    def test_due_date_semi_annual_pattern(self, app, seed_user):
         """Semi-Annual with fires_in_month=1 produces due dates in Jan and Jul.
 
         Two custom periods cover Jan and Jul. fires_on_day=15.
@@ -608,7 +604,7 @@ class TestDueDateGeneration:
 
     # -- Period spanning two months --------------------------------------------
 
-    def test_due_date_period_spanning_two_months(self, app, db, seed_user):
+    def test_due_date_period_spanning_two_months(self, app, seed_user):
         """fires_on_day=1, period Jan 17 - Feb 1: due_date is Feb 1, not Jan 1.
 
         The period spans two months. Jan 1 is before the period start;
@@ -635,7 +631,7 @@ class TestDueDateGeneration:
 
     # -- Pure function test for compute_due_date ------------------------------
 
-    def test_compute_due_date_is_pure_function(self, app, db):
+    def test_compute_due_date_is_pure_function(self, app):
         """compute_due_date does not touch the database -- it's a pure function.
 
         Constructs a rule and a REAL :class:`DerivedPeriod` to verify that
@@ -675,9 +671,7 @@ class TestDueDateGeneration:
             )
             assert result == date(2026, 3, 13)
 
-    def test_a_weekly_rule_is_dated_from_its_occurrence_or_its_funding_payday(
-        self, app, db,
-    ):
+    def test_a_weekly_rule_is_dated_from_its_occurrence_or_its_funding_payday(self, app):
         """The WEEK unit's two readings at the pure door (plan step R8-b).
 
         A weekly occurrence names no day of the month, so until R8-b this
@@ -722,9 +716,7 @@ class TestDueDateGeneration:
                 deferring, date(2026, 3, 17), later, place_in_line=None,
             ) == date(2026, 3, 27)
 
-    def test_every_other_week_rows_carry_their_occurrences(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_every_other_week_rows_carry_their_occurrences(self, app, seed_user, seed_periods):
         """``(2, WEEK)`` funded by the containing paycheck: each row due on its date.
 
         seed_periods: ten 14-day paychecks from 2026-01-02.  The rule fires
@@ -760,7 +752,7 @@ class TestDueDateGeneration:
             }
 
     def test_every_other_week_funded_from_the_next_paycheck_is_due_on_its_payday(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``(2, WEEK)`` funded from the next paycheck: each row due on THAT payday.
 
@@ -818,7 +810,7 @@ class TestDueDateGeneration:
         assert due(following.start_date, own) == own.start_date
 
     def test_two_weekly_rows_in_one_paycheck_each_carry_their_own_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``(1, WEEK)``: two occurrences in one biweekly paycheck, two dates.
 

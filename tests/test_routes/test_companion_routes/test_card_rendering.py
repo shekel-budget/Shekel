@@ -5,6 +5,7 @@ inline entry list and its tap to expand.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from tests._events import bought, paid
 from tests._test_helpers import generate_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
@@ -19,7 +20,7 @@ class TestEntryDataInHTML:
     """Verify companion view renders correct entry progress information."""
 
     def test_tracked_txn_with_entries_shows_progress(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Visible tracked transaction with entries shows "$X / $Y" progress.
 
@@ -41,7 +42,7 @@ class TestEntryDataInHTML:
         assert "$300 left" in html
 
     def test_tracked_txn_without_entries_shows_estimated(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Visible tracked transaction without entries shows estimated amount only.
 
@@ -62,7 +63,7 @@ class TestEntryDataInHTML:
         assert "/ $500" not in html
 
     def test_non_tracked_txn_shows_estimated_amount(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Visible non-tracked transaction shows estimated amount."""
         template = _make_template(
@@ -80,7 +81,7 @@ class TestEntryDataInHTML:
         assert "$100" in html
 
     def test_over_budget_shows_over_indicator(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Over-budget transaction shows "over" indicator with danger styling.
 
@@ -104,7 +105,7 @@ class TestEntryDataInHTML:
         assert "text-danger" in html
 
     def test_progress_bar_pct_rendered_as_decimal_string(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """C9-4 (F-23 / MED-04 / E-16): the rendered ``data-progress-pct``
         attribute carries the Decimal-quantised percentage produced by
@@ -159,7 +160,7 @@ class TestMarkPaidButtonVisibility:
     """
 
     def test_projected_transaction_shows_mark_paid_button(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """PROJECTED transaction shows the 'Mark Paid' button.
 
@@ -183,7 +184,7 @@ class TestMarkPaidButtonVisibility:
         assert "Mark Paid" in html
 
     def test_paid_transaction_shows_paid_indicator(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Paid (Done) transaction shows the settled badge, not a button.
 
@@ -237,7 +238,7 @@ class TestEntryListInlineRendering:
     """
 
     def test_envelope_txn_renders_entries_inline(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Envelope transaction card renders the entries list server-side.
 
@@ -275,7 +276,7 @@ class TestEntryListInlineRendering:
         assert 'hx-trigger="load"' not in html
 
     def test_non_envelope_txn_has_no_entries_section(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Non-envelope transaction card does NOT render an entries section.
 
@@ -322,7 +323,7 @@ class TestCardTapToExpand:
     """
 
     def test_companion_card_has_tap_to_expand_attribute(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion (can_edit=False) card carries data-mobile-txn-id.
 
@@ -344,7 +345,7 @@ class TestCardTapToExpand:
         assert f'data-mobile-txn-id="{txn.id}"' in html
 
     def test_companion_card_keeps_owner_only_controls_hidden(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """can_edit=False still drops the owner-only Edit/Open buttons.
 

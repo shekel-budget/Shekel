@@ -13,6 +13,7 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.transfer_legs import planned_transfer_legs
 from app.exceptions import NotFoundError
+from app.extensions import db
 from tests._test_helpers import transfer_amount
 
 from ._helpers import _create_basic_transfer, _reread
@@ -43,7 +44,7 @@ class TestDeleteTransfer:
     :class:`TestHideTransfer`'s.
     """
 
-    def test_hard_removes_the_transfer(self, app, db, transfer_data):
+    def test_hard_removes_the_transfer(self, app, transfer_data):
         """Hard delete removes the transfer row.
 
         It also collected the transfer's two shadow rows and asserted each
@@ -65,7 +66,7 @@ class TestDeleteTransfer:
 
             assert db.session.get(Transfer, xfer_id) is None
 
-    def test_a_hidden_transfer_is_removed(self, app, db, transfer_data):
+    def test_a_hidden_transfer_is_removed(self, app, transfer_data):
         """One its item's archive hid is gone, as a live one is."""
         with app.app_context():
             td = transfer_data
@@ -82,7 +83,7 @@ class TestDeleteTransfer:
 
             assert db.session.get(Transfer, xfer_id) is None
 
-    def test_wrong_user_rejected(self, app, db, transfer_data, second_user):
+    def test_wrong_user_rejected(self, app, transfer_data, second_user):
         """A non-owner's delete of the owner's LIVE transfer is not found and leaves it live.
 
         The service refuses someone else's transfer itself, whether or not any caller
@@ -107,9 +108,7 @@ class TestDeleteTransfer:
             transfer_service.delete_transfer(xfer_id, td["user"].id)
             assert _reread(xfer_id) is None
 
-    def test_someone_elses_hidden_transfer_is_not_found(
-        self, app, db, transfer_data, second_user,
-    ):
+    def test_someone_elses_hidden_transfer_is_not_found(self, app, transfer_data, second_user):
         """A non-owner's delete of the owner's HIDDEN transfer is not found and leaves it hidden.
 
         The delete reaches a hidden transfer on purpose (``allow_deleted``), so its
@@ -133,7 +132,7 @@ class TestDeleteTransfer:
             transfer_service.delete_transfer(xfer_id, td["user"].id)
             assert _reread(xfer_id) is None
 
-    def test_nonexistent_rejected(self, app, db, transfer_data):
+    def test_nonexistent_rejected(self, app, transfer_data):
         """Delete of non-existent transfer raises NotFoundError."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -191,7 +190,7 @@ class TestHideTransfer:
 
             assert _reread(xfer_id).is_deleted is True
 
-    def test_someone_elses_is_not_found(self, app, db, transfer_data, second_user):
+    def test_someone_elses_is_not_found(self, app, transfer_data, second_user):
         """A non-owner's hide leaves the owner's transfer showing, read after a COMMIT."""
         with app.app_context():
             td = transfer_data

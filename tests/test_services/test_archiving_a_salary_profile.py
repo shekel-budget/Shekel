@@ -160,7 +160,7 @@ class TestArchivingFreezesWhatItWasPricing:
     """
 
     def test_the_balance_does_not_move_and_the_figures_are_the_PAYCHECKS(
-        self, app, auth_client, db, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Every declared row keeps what its profile paid, not the scalar.
 
@@ -200,7 +200,7 @@ class TestArchivingFreezesWhatItWasPricing:
                 assert row.amount_source_id is None
 
     def test_freezing_AFTER_the_flag_would_record_the_vestigial_scalar(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """WHY the service is order-sensitive, in both of its wrong orders.
 
@@ -252,7 +252,7 @@ class TestArchivingFreezesWhatItWasPricing:
             )
 
     def test_a_SETTLED_row_is_frozen_too_and_its_money_is_untouched(
-        self, app, auth_client, db, seed_user, seed_periods, tax_law,
+        self, app, auth_client, seed_user, seed_periods, tax_law,
     ):
         """A settled row's PLAN is a derivation like any other (ruling R-JB).
 
@@ -297,9 +297,7 @@ class TestArchivingFreezesWhatItWasPricing:
                 ).values(),
             ) == recorded
 
-    def test_a_profile_with_no_template_freezes_nothing(
-        self, app, db, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_a_profile_with_no_template_freezes_nothing(self, app, seed_user):
         """The totality arm: a profile that prices nothing is a no-op.
 
         ``SalaryProfile.template_id`` is nullable, so this is a state the
@@ -321,9 +319,7 @@ class TestArchivingFreezesWhatItWasPricing:
 
             assert salary_profile_service.archive_profile(profile) == 0
 
-    def test_a_row_that_OWNS_its_figure_is_left_alone(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_that_OWNS_its_figure_is_left_alone(self, app, seed_user, seed_periods):
         """A hand-priced paycheck has no derivation to lose.
 
         The freeze is about rows whose producer is going away; a row that
@@ -341,7 +337,6 @@ class TestArchivingFreezesWhatItWasPricing:
             assert salary_profile_service.archive_profile(profile) == 0
             assert owned.estimated_amount == Decimal("1234.56")
 
-    @pytest.mark.usefixtures("db")
     def test_a_refused_row_among_priced_ones_is_left_declared_alone(
         self, app, seed_user, seed_periods,
     ):
@@ -389,9 +384,7 @@ class TestTheFreezeResolvesOneBasisPerScenario:
     once per row.  On production that is 59 projections for one click.
     """
 
-    def test_the_projection_is_resolved_once_however_many_rows(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_projection_is_resolved_once_however_many_rows(self, app, seed_user, seed_periods):
         """Six rows in one scenario, one read of the owner's pay schedule.
 
         Graded on the QUERY the projection makes rather than on elapsed time:
@@ -438,7 +431,7 @@ class TestReactivationNeedsNoCounterpart:
 
     def test_a_frozen_FUTURE_row_is_re_declared_by_the_regeneration(
         self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    ):
         """Archive then reactivate, through the app's own two doors.
 
         ``reactivate_profile`` regenerates, and the maintain pass writes each
@@ -477,7 +470,7 @@ class TestReactivationNeedsNoCounterpart:
 
     def test_a_frozen_PAST_row_stays_frozen(
         self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    ):
         """The boundary, asserted rather than described.
 
         Without this case the class's claim would read as total, and the first

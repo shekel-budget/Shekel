@@ -38,6 +38,8 @@ way -- so the field names asserted below are read out of the RENDERED page.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, TxnTypeEnum
@@ -526,7 +528,7 @@ class TestWhatTheCardSAYS:
 
     def test_the_ceiling_STOPS_before_the_earliest_movement(
         self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    ):
         """The MOVEMENT term, isolated by an account that asserts nothing.
 
         A movement is refused ON the opening day as well as after it, so the
@@ -565,7 +567,7 @@ class TestWhatTheCardSAYS:
 
     def test_the_ceiling_is_TODAY_when_the_account_records_nothing(
         self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    ):
         """The clock term, and the only state in which it is the smallest.
 
         An account with neither an assertion nor a movement is bounded only by
@@ -711,9 +713,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
     The route composes both now, and these cases grade that they agree.
     """
 
-    def test_the_MATCHED_LINE_term_bounds_the_box(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_MATCHED_LINE_term_bounds_the_box(self, app, auth_client, seed_user, seed_periods):
         """The fourth term, isolated by an account that records nothing else.
 
         FIRING CONTROL: without it the ceiling reads TODAY on an account whose
@@ -754,8 +754,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert early.strftime("%b %-d, %Y") in html
 
     def test_the_MATCHED_LINE_term_WINS_over_a_LATER_movement(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The PRODUCTION shape, which no other case renders.
 
         Every other matched-line case isolates the term on an account that
@@ -818,8 +818,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "already records money moving" not in html
 
     def test_the_sentence_names_the_bound_the_MAX_came_from(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """FIRING CONTROL for the defect this refactor fixed.
 
         An account asserted early and first settled LATER: the ceiling comes
@@ -860,8 +860,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "already records money moving" not in html
 
     def test_the_PLANNED_ROW_term_bounds_the_box_where_the_door_does(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The fifth term (ruling R-PC88; plan step pay_calendar:C18-a, review M2).
 
         An account whose only record is an every-paycheck recurring bill,
@@ -894,9 +894,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             ).data.decode()
             assert "Books restated" in accepted
 
-    def test_a_BRAND_NEW_account_is_not_told_it_records_nothing(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_BRAND_NEW_account_is_not_told_it_records_nothing(self, app, auth_client, seed_user):
         """FIRING CONTROL for the TIE, which is the ordinary case and not an edge.
 
         ``account_service.create_account`` writes the origination opening and
@@ -939,8 +938,8 @@ class TestAnUnreadableScheduleIsRefusedNotA500:
     """The step's review, L7: the POST raised on a rule no walk can read."""
 
     def test_the_POST_flashes_the_refusal_and_writes_nothing(
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
         """The service fails closed, and the page it returns to still renders.
 
         The day is the box's own ``max``, which the walkable schedule ACCEPTS

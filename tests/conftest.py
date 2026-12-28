@@ -55,6 +55,10 @@ and the failures that decision produced; do not restore
 # * ``TOTP_ENCRYPTION_KEY``, the suite's one two-factor key
 #   (ruling#3890).
 #
+# ``HIBP_CHECK_ENABLED``, which turns the breached-password check off, is set
+# here too: the app reads it at each call, and a session's first owner may be
+# built before any one test's fixtures run.
+#
 # So the two modules imported first, ``tests._fixture_profile`` and
 # ``tests._worker_database``, import nothing from ``app``, and every
 # fixture module after them may.
@@ -91,6 +95,15 @@ os.environ["TOTP_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(
     b"shekel-test-suite-two-factor-key",
 ).decode()
 
+# The online breached-password check (audit finding F-086, on by default in
+# production) is off for the whole run.  ``hash_password`` runs in every
+# owner's set-up, and asking the service each time would take the suite onto
+# the network, slow it by an order of magnitude, and turn an outage of that
+# service into test failures.  ``app.services.auth_service`` reads the variable
+# at each call, so a test of the check itself turns it on with ``monkeypatch``
+# after replacing ``requests.get``.
+os.environ["HIBP_CHECK_ENABLED"] = "false"
+
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
 from tests._worker_database import (
     _ADMIN_CONNECTION,
@@ -111,10 +124,9 @@ from tests._app_fixtures import (
     below_the_old_credit_drop,
     below_the_transfer_column_drop,
     client,
-    db,
-    disable_hibp_check,
     each_request_has_its_own_g,
     fast_bcrypt,
+    own_database,
     owner_client,
     seeded_world,
     setup_database,
@@ -256,7 +268,7 @@ def pytest_sessionfinish():
     """Drop the per-pytest-worker database if one stands, AND emit the profile summary.
 
     Pytest invokes this hook at the end of every session -- including
-    failed sessions.  The ``db`` fixture drops each test's database as
+    failed sessions.  The ``own_database`` fixture drops each test's database as
     the test ends and ``setup_database`` drops the bootstrap's, so on
     an ordinary session the name is already free and this drop finds
     nothing; it is there for a session that ended with a database
@@ -274,7 +286,7 @@ def pytest_sessionfinish():
         context would require either keeping the session-scoped app
         alive via module-level state or building a new app, both
         of which add complexity for the same end state.  The per-
-        test ``db`` fixture already calls ``_db.session.remove`` and
+        test ``own_database`` fixture already calls ``_db.session.remove`` and
         ``_db.engine.dispose`` inside its app context after every
         test, so by the time this hook runs there are no live
         SQLAlchemy connections to release -- and the

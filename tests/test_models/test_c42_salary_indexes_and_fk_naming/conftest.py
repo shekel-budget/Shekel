@@ -14,6 +14,7 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import text
 
+from app.extensions import db
 from tests._rewind_tax_tables import rewind_the_per_user_tax_tables
 from tests._test_helpers import rewind_paycheck_lines_rename, step_down_through_the_old_credit_drop
 
@@ -26,7 +27,7 @@ from ._helpers import _M_C42
 
 
 @pytest.fixture(autouse=True)
-def _c42_schema(app, db, seed_user):  # pylint: disable=unused-argument
+def _c42_schema(app, seed_user):  # pylint: disable=unused-argument
     """Run every case here under plan step ``salary:R18-a``'s downgrade.
 
     Two of the six C-42 indexes and two of its four FK renames live on
@@ -44,7 +45,7 @@ def _c42_schema(app, db, seed_user):  # pylint: disable=unused-argument
 
     Pylint: ``unused-argument`` -- *seed_user* is asked for only so it is built first.
 
-    Nothing is replayed: the ``db`` fixture re-clones the per-worker
+    Nothing is replayed: the ``own_database`` fixture re-clones the per-worker
     database for every test, and no case here reads a line through the
     models.
 
@@ -70,7 +71,7 @@ def _c42_schema(app, db, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture
-def restore_c42_state(db):
+def restore_c42_state():
     """Ensure every C-42 artifact is restored after the test.
 
     Several tests in this module drop indexes or rename FKs back to

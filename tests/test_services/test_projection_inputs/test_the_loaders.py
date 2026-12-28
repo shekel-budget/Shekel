@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.services.projection_inputs import (
     load_active_deductions_for_account,
     load_active_deductions_for_accounts,
@@ -26,12 +27,12 @@ class TestLoadActiveDeductionsHelpers:
     """
 
     def test_single_account_loader_returns_only_active_owned_rows(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """Single-account loader filters by user, active profile, active deduction."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, db, seed_user, seed_second_user,
+                app, seed_user, seed_second_user,
             )
             result = load_active_deductions_for_account(
                 ctx["user_id"], ctx["acct_a_id"],
@@ -41,26 +42,22 @@ class TestLoadActiveDeductionsHelpers:
             # 999 (inactive) and 888 (inactive profile) excluded.
             assert amounts == [Decimal("500")]
 
-    def test_single_account_loader_rejects_other_user(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_single_account_loader_rejects_other_user(self, app, seed_user, seed_second_user):
         """Single-account loader does not bleed across users."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, db, seed_user, seed_second_user,
+                app, seed_user, seed_second_user,
             )
             result = load_active_deductions_for_account(
                 ctx["user_id"], ctx["other_acct_id"],
             )
             assert result == []
 
-    def test_batch_loader_groups_by_target_account_id(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_batch_loader_groups_by_target_account_id(self, app, seed_user, seed_second_user):
         """Batch loader returns dict keyed by target_account_id."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, db, seed_user, seed_second_user,
+                app, seed_user, seed_second_user,
             )
             result = load_active_deductions_for_accounts(
                 ctx["user_id"], [ctx["acct_a_id"], ctx["acct_b_id"]],
@@ -77,13 +74,11 @@ class TestLoadActiveDeductionsHelpers:
                 == [Decimal("250")]
             )
 
-    def test_batch_loader_empty_account_ids(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_batch_loader_empty_account_ids(self, app, seed_user, seed_second_user):
         """Batch loader returns {} for empty account_ids without an IN () query."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, db, seed_user, seed_second_user,
+                app, seed_user, seed_second_user,
             )
             result = load_active_deductions_for_accounts(
                 ctx["user_id"], [],
@@ -91,14 +86,14 @@ class TestLoadActiveDeductionsHelpers:
             assert result == {}
 
     def test_batch_loader_omits_accounts_with_no_deductions(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """Accounts without active deductions are absent from the dict."""
         from app.enums import AcctTypeEnum
         from app.models.account import Account
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, db, seed_user, seed_second_user,
+                app, seed_user, seed_second_user,
             )
             retire_type_id = ref_cache.acct_type_id(AcctTypeEnum.K401)
             bare_acct = Account(
@@ -125,9 +120,7 @@ class TestLoadInvestmentParamsForAccounts:
     ``app.app_context()`` so the inserts share the test's session.
     """
 
-    def test_returns_only_investment_accounts_with_a_params_row(
-        self, app, db, seed_user,
-    ):
+    def test_returns_only_investment_accounts_with_a_params_row(self, app, seed_user):
         """Map holds exactly the INVESTMENT account that has a params row.
 
         Locks the classifier predicate

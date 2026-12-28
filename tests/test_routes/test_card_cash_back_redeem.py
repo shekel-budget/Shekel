@@ -602,7 +602,7 @@ class TestOneFormRecordsOneRedemption:
         card = _visa(seed_user, seed_periods_today)
         used = _form(auth_client, card, "5.00")
         auth_client.post(_door(card.id), data=used)
-        build_periods_today(db, seed_second_user)
+        build_periods_today(seed_second_user)
         other = _card(seed_second_user, threshold=None, opening="3.00")
         form = _form(second_auth_client, other, "2.00")
         form["form_key"] = used["form_key"]

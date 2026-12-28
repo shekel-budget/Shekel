@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from app.extensions import db
 from app.models.statement_line_skip import StatementLineSkip
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, unskip_line
@@ -20,7 +21,7 @@ from ._helpers import _owner, _skip
 class TestTheDoorsAreLogged:
     """A decision about money the bank moved leaves a structured event."""
 
-    def test_recording_one_emits_its_event(self, app, db, seed_user, caplog):
+    def test_recording_one_emits_its_event(self, app, seed_user, caplog):
         """``statement_line_skipped``, carrying the line and the act."""
         line = an_unexplained_outflow(seed_user)
         db.session.flush()
@@ -36,7 +37,7 @@ class TestTheDoorsAreLogged:
         assert emitted[0].line_id == line.id
         assert emitted[0].skip_id == recorded.skip_id
 
-    def test_a_repeat_emits_NOTHING(self, app, db, seed_user, caplog):
+    def test_a_repeat_emits_NOTHING(self, app, seed_user, caplog):
         """It wrote nothing, so it says nothing.
 
         An event asserting a skip was recorded, emitted for a call that
@@ -56,9 +57,7 @@ class TestTheDoorsAreLogged:
             if getattr(record, "event", None) == "statement_line_skipped"
         ] == []
 
-    def test_undoing_one_emits_its_own_event(
-        self, app, db, seed_user, caplog,
-    ):
+    def test_undoing_one_emits_its_own_event(self, app, seed_user, caplog):
         """``statement_line_unskipped``, its own event and not a direction."""
         line = an_unexplained_outflow(seed_user)
         db.session.flush()
@@ -87,9 +86,7 @@ class TestSkippedAmongAnswersAnEmptySubmission:
     return the wrong thing and stay green.
     """
 
-    def test_an_empty_submission_answers_an_empty_set(
-        self, app, db, seed_user,
-    ):
+    def test_an_empty_submission_answers_an_empty_set(self, app, seed_user):
         """Empty in, empty out, with no query issued and no refusal raised."""
         line = an_unexplained_outflow(seed_user)
         db.session.flush()
@@ -103,9 +100,7 @@ class TestSkippedAmongAnswersAnEmptySubmission:
         assert skipped == frozenset()
         assert not asked
 
-    def test_it_answers_only_the_ids_it_was_ASKED_about(
-        self, app, db, seed_user,
-    ):
+    def test_it_answers_only_the_ids_it_was_ASKED_about(self, app, seed_user):
         """The narrowing, which the empty case cannot see.
 
         Two lines, one skipped: asking about the OTHER must come back empty,
@@ -141,9 +136,7 @@ class TestABoundedLineCannotBeSkipped:
     consequence: skipping such a line changes no count, because it was in none.
     """
 
-    def test_skipping_a_pre_calendar_line_changes_no_count(
-        self, app, db, seed_user,
-    ):
+    def test_skipping_a_pre_calendar_line_changes_no_count(self, app, seed_user):
         """It was never counted, so it cannot stop being counted.
 
         The assertion is the pair: the badge reads 0 before AND after, so a

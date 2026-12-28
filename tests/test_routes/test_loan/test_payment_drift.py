@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.services.balance_at import BalanceContext
 from app.services import balance_at, escrow_calculator, loan_loaders
@@ -101,9 +102,7 @@ class TestPaymentDrift:
         db_session.commit()
         return tpl
 
-    def test_dashboard_warns_when_manual_payment_short(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_warns_when_manual_payment_short(self, auth_client, seed_user, seed_periods):
         """A manual payment $50 below contract warns with the exact shortfall.
 
         The transfer is created via the amount override (manual mode,
@@ -134,7 +133,7 @@ class TestPaymentDrift:
         assert "Track the loan" in html
 
     def test_dashboard_warns_when_legacy_manual_payment_short(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The real-loan shape -- a manual payment with NO settings row -- warns too.
 
@@ -156,7 +155,7 @@ class TestPaymentDrift:
         assert "$50.00" in html
 
     def test_dashboard_warns_when_base_short_despite_standing_extra(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A short BASE warns even when a standing extra pushes total cash over contract.
 
@@ -189,7 +188,7 @@ class TestPaymentDrift:
 
     @pytest.mark.parametrize("delta", [Decimal("0.00"), Decimal("100.00")])
     def test_dashboard_no_warning_when_manual_at_or_above_contract(
-        self, auth_client, seed_user, db, seed_periods, delta,
+        self, auth_client, seed_user, seed_periods, delta,
     ):
         """A payment exactly at or above contract never warns.
 
@@ -212,7 +211,7 @@ class TestPaymentDrift:
         assert "short of the" not in resp.data.decode()
 
     def test_dashboard_no_warning_when_derive_even_after_escrow_rise(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A DERIVE payment never warns, even while its next row is below today's contract.
 
@@ -273,7 +272,7 @@ class TestPaymentDrift:
         assert "loan-payment--short" not in html
 
     def test_track_payment_flips_to_derive_and_clears_warning(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The one-click switch flips a short manual payment to auto-track.
 
@@ -313,7 +312,7 @@ class TestPaymentDrift:
         assert "short of the" not in post.data.decode()
 
     def test_track_payment_creates_settings_row_for_legacy_manual(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Switching a legacy no-settings payment creates the settings row (derive).
 
@@ -339,9 +338,7 @@ class TestPaymentDrift:
         assert tpl.settings.extra_principal == Decimal("0.00")
         assert _todays_figure(tpl, seed_user) == contract
 
-    def test_track_payment_preserves_standing_extra(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_track_payment_preserves_standing_extra(self, auth_client, seed_user, seed_periods):
         """Switching to auto-track preserves the standing extra principal.
 
         A manual payment with a $75 standing extra, $50 below contract on its base:
@@ -372,9 +369,7 @@ class TestPaymentDrift:
         assert tpl.settings.extra_principal == Decimal("75.00")
         assert _todays_figure(tpl, seed_user) == contract + Decimal("75.00")
 
-    def test_track_payment_unknown_template_404s(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_track_payment_unknown_template_404s(self, auth_client, seed_user, seed_periods):
         """A template id naming none of this loan's payments is a 404, no 500."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -383,7 +378,7 @@ class TestPaymentDrift:
         assert resp.status_code == 404
 
     def test_track_payment_flips_the_named_definition_not_the_oldest(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Two payments into one loan: the door flips the one its URL names.
 
@@ -431,7 +426,7 @@ class TestPaymentDrift:
         assert newest_price(sweep) == Decimal("50.00")
 
     def test_track_payment_refuses_another_loans_template(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The owner's payment into a DIFFERENT loan is a 404 on this loan's track door.
 
@@ -455,7 +450,7 @@ class TestPaymentDrift:
         assert newest_price(other_tpl) == contract - Decimal("50.00")
 
     def test_the_card_renders_one_strip_per_definition_with_its_own_controls(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Two payments into one loan: two strips, each with ITS figure and doors.
 
@@ -536,7 +531,7 @@ class TestPaymentDrift:
         assert "No recurring payment set up" not in html
 
     def test_the_strip_prices_the_next_payment_not_the_newest_stated_price(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A fixed payment's figure and drift are its NEXT row's price, per the amount model.
 
@@ -571,7 +566,7 @@ class TestPaymentDrift:
         assert "$50.00" in html and "short of the" in html
 
     def test_a_second_tracker_is_refused_at_the_door_and_hidden_on_the_card(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """One definition tracks a loan (developer, 2026-09-14).
 
@@ -624,9 +619,7 @@ class TestPaymentDrift:
         db.session.expire_all()
         assert tracker.settings.derive_from_loan is True
 
-    def test_track_payment_idor(
-        self, second_auth_client, seed_user, db, seed_periods,
-    ):
+    def test_track_payment_idor(self, second_auth_client, seed_user, seed_periods):
         """A non-owner switching a loan's payment gets a 404 (not-yours == not-found).
 
         With the owner's real template id in the URL, so the 404 is the

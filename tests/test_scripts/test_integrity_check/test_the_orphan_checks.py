@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.category import Category
 from app.models.ref import TransactionType
 from app.models.savings_goal import SavingsGoal
@@ -28,7 +29,7 @@ class TestOrphanDetection:
     """Tests for OR-* orphan detection checks."""
 
     @pytest.mark.usefixtures("seed_user", "seed_periods")
-    def test_clean_database_no_orphans(self, db):
+    def test_clean_database_no_orphans(self):
         """No orphans detected on a properly seeded database.
 
         Note: OR-03 (unused categories) and OR-04 (empty pay periods) will
@@ -45,7 +46,7 @@ class TestOrphanDetection:
         # All should return CheckResult objects regardless of pass/fail.
         assert all(isinstance(r, CheckResult) for r in results)
 
-    def test_or02_is_retired_because_its_state_is_inexpressible(self, db):
+    def test_or02_is_retired_because_its_state_is_inexpressible(self):
         """OR-02 is GONE, and the schema is what replaced it (plan step R-F6).
 
         It scanned for recurrence rules no template referenced -- finding
@@ -68,7 +69,7 @@ class TestOrphanDetection:
         )
 
     @pytest.mark.usefixtures("seed_user")
-    def test_or03_detects_unused_category(self, db):
+    def test_or03_detects_unused_category(self):
         """OR-03 detects a category not used by any template or transaction."""
         # The seed_user fixture creates categories that are unused by default.
         results = check_orphaned_records(db.session)
@@ -80,7 +81,7 @@ class TestOrphanDetection:
         assert or03.detail_count == 5
 
     def test_or03_counts_a_transfer_and_a_transfer_definition_as_use(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """A category a transfer or a recurring transfer names is not unused.
 
@@ -134,7 +135,7 @@ class TestOrphanDetection:
         assert by_definition.id not in listed
         assert by_transfer.id not in listed
 
-    def test_or01_detects_orphaned_template(self, db, seed_user):
+    def test_or01_detects_orphaned_template(self, seed_user):
         """OR-01: Template with no recurrence rule and no transactions."""
         txn_type = db.session.query(TransactionType).filter_by(name="Expense").one()
         category = list(seed_user["categories"].values())[0]
@@ -160,7 +161,7 @@ class TestOrphanDetection:
         assert or01.detail_count == 1
         assert or01.details[0]["name"] == "Orphaned Template"
 
-    def test_or06_detects_goal_on_inactive_account(self, db, seed_user):
+    def test_or06_detects_goal_on_inactive_account(self, seed_user):
         """OR-06 flags a savings goal on an inactive account."""
         account = seed_user["account"]
         account.is_active = False

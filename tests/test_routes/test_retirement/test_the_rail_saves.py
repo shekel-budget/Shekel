@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import RaiseTypeEnum
+from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, RETARGET_HEADER
@@ -29,7 +30,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
     """A refused end-year probe is the rail's own refusal body (S3-f-2b)."""
 
     def test_an_swr_what_if_outside_its_range_is_refused_on_its_box(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The SWR box's refusal renders on the box, under the GET's own name.
 
@@ -39,7 +40,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         Until plan step salary:S3-f-4 the answer was a JSON the page never
         rendered.
         """
-        raise_id, _ = self._seed_forever_raise(seed_user, db)
+        raise_id, _ = self._seed_forever_raise(seed_user)
         html = self._refused(auth_client, {
             "swr": "150",
             f"raise_end_mode_{raise_id}": "none",
@@ -56,7 +57,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert "is-invalid" not in self._rows(html)[str(raise_id)]
 
     def test_a_lever_refusal_beside_a_bad_year_is_the_rail_with_the_row_unasked(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """One answer for every refusal, and the tiers are asked in order.
 
@@ -67,7 +68,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         outside the rail, so the refusal itself renders nowhere yet; the
         answer is still the rail, not a JSON.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user, db)
+        raise_id, effective = self._seed_forever_raise(seed_user)
         html = self._refused(auth_client, {
             "months": "181",
             f"raise_end_mode_{raise_id}": "year",
@@ -78,9 +79,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         assert f'value="{effective - 1}"' in row
         assert "invalid-feedback" not in html
 
-    def test_the_refusal_is_the_saves_own_body(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_the_refusal_is_the_saves_own_body(self, auth_client, seed_user, seed_periods_today):
         """ONE 422 shape: the what-if's refusal IS the Save's, retargeted.
 
         The same pair refused by the same rule through both doors renders the
@@ -88,7 +87,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         aside; the Save's answer is built for its form's target and the GET's
         carries the retarget that points it there.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user, db)
+        raise_id, effective = self._seed_forever_raise(seed_user)
         pair = {
             f"raise_end_mode_{raise_id}": "year",
             f"raise_end_year_{raise_id}": str(effective - 1),
@@ -127,7 +126,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
     """
 
     def test_what_the_rail_emits_saved_back_writes_nothing(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The pre-filled pair, submitted verbatim, is a no-op on the row.
 
@@ -136,8 +135,8 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         claim the year alone cannot grade -- the same optimistic-lock counter,
         so no UPDATE was issued against the raise.
         """
-        raise_id, _, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
-        before = self._stored(db, raise_id)
+        raise_id, _, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
+        before = self._stored(raise_id)
         html = auth_client.get("/retirement").data.decode()
         controls = TestTheRailProbesARaisesEndYear._rail_controls(html)
         assert controls == {
@@ -152,10 +151,10 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
 
         assert resp.status_code == 200
         assert 'id="assumptions-panel"' in resp.data.decode()
-        assert self._stored(db, raise_id) == before
+        assert self._stored(raise_id) == before
 
     def test_an_end_year_is_written_and_the_paychecks_regenerated(
-        self, auth_client, seed_user, db, seed_periods_52, monkeypatch,
+        self, auth_client, seed_user, seed_periods_52, monkeypatch,
     ):
         """Ending the raise after its first year writes the column AND re-prices.
 
@@ -197,7 +196,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         # the old session is expired here, as a real one would be.
         log_in_seed_user(auth_client)
         raise_id, effective, profile_id = self._seed_saveable_raise(
-            seed_user, db, seed_periods_52, effective_month=2,
+            seed_user, seed_periods_52, effective_month=2,
         )
 
         def _todays_paycheck():
@@ -215,7 +214,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
 
         ended = self._save(auth_client, raise_id, "year", str(effective))
         assert ended.status_code == 200
-        assert self._stored(db, raise_id)[0] == effective
+        assert self._stored(raise_id)[0] == effective
         priced_ended = _todays_paycheck()
         assert priced_ended.earnings.gross_biweekly == Decimal("3230.77")
         assert priced_ended.earnings.net_pay < priced_forever.earnings.net_pay, (
@@ -228,7 +227,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         assert f'value="{effective}"' in row
 
     def test_no_end_year_with_a_stale_year_in_the_box_writes_null(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The mode is authoritative (R-SAL13): "no end year" clears the column.
 
@@ -243,14 +242,14 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         )
         ends = current_payday.year - 1 + 3
         raise_id, _, _ = self._seed_saveable_raise(
-            seed_user, db, seed_periods_today, terminal_year=ends,
+            seed_user, seed_periods_today, terminal_year=ends,
         )
-        assert self._stored(db, raise_id)[0] == ends
+        assert self._stored(raise_id)[0] == ends
 
         resp = self._save(auth_client, raise_id, "none", str(ends))
 
         assert resp.status_code == 200
-        assert self._stored(db, raise_id)[0] is None
+        assert self._stored(raise_id)[0] is None
         row = self._row(resp.data.decode(), raise_id)
         assert '<option value="none" selected>' in row
         year_input = re.search(
@@ -259,7 +258,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         assert 'value=""' in year_input, "the cleared row still shows the old year"
 
     def test_a_year_before_the_effective_year_is_refused_on_the_row(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The ONE end-year rule refuses, and the refusal renders on the row.
 
@@ -268,7 +267,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         fragment with the year control marked invalid and the submitted pair
         echoed on THIS row, and nothing written.
         """
-        raise_id, effective, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         resp = self._save(auth_client, raise_id, "year", str(effective - 1))
 
@@ -287,10 +286,10 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         assert "is-invalid" in year_input
         assert f'value="{effective - 1}"' in year_input, "the refused year was not echoed"
         assert '<option value="year" selected>' in row, "the submitted mode was not echoed"
-        assert self._stored(db, raise_id)[0] is None
+        assert self._stored(raise_id)[0] is None
 
     def test_a_mode_outside_the_vocabulary_is_refused_on_the_row(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The field-tier half of the rule is the schema's, keyed to the control.
 
@@ -298,7 +297,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         the route re-keys it onto ``raise_end_mode_<id>`` so the fragment
         renders it where the rail renders every other field error.
         """
-        raise_id, _, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        raise_id, _, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         resp = self._save(auth_client, raise_id, "forever", "")
 
@@ -308,10 +307,10 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         select = re.search(r"<select[^>]*>", row).group(0)
         assert "is-invalid" in select
         assert "Must be one of: year, none." in row
-        assert self._stored(db, raise_id)[0] is None
+        assert self._stored(raise_id)[0] is None
 
     def test_a_refusal_on_one_row_leaves_every_other_row_stating_its_value(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The echo is per row: a 422 for one raise must not blank another.
 
@@ -319,7 +318,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         pre-selects its stored mode and fills its stored year.
         """
         raise_id, effective, profile_id = self._seed_saveable_raise(
-            seed_user, db, seed_periods_today,
+            seed_user, seed_periods_today,
         )
         other = make_recurring_raise(
             profile_id, db.session, effective_date=date(effective + 1, 1, 1),
@@ -354,7 +353,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         )
 
     def test_another_owners_raise_id_is_404_and_writes_nothing(
-        self, auth_client, seed_user, seed_second_user, db, seed_periods_today, caplog,
+        self, auth_client, seed_user, seed_second_user, seed_periods_today, caplog,
     ):
         """Not yours is not found, as everywhere; the refusal leaves a trail.
 
@@ -363,7 +362,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         against and is the constant 404; ``log_refused_lookup`` records it at
         the one severity the ambiguity supports.
         """
-        self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        self._seed_saveable_raise(seed_user, seed_periods_today)
         foreign_profile = _create_salary_profile(seed_second_user, db.session)
         foreign = make_recurring_raise(
             foreign_profile.id, db.session, effective_date=date(display_today().year + 2, 1, 1),
@@ -375,14 +374,14 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
             resp = self._save(auth_client, foreign_id, "year", "2099")
 
         assert resp.status_code == 404
-        assert self._stored(db, foreign_id)[0] is None
+        assert self._stored(foreign_id)[0] is None
         assert any(
             "Owner-scoped lookup found no such record" in record.getMessage()
             for record in caplog.records
         ), "the refused id left no audit trail"
 
     def test_a_dead_id_and_a_one_time_raise_are_404(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Only a row the rail LISTS can be saved: recurring, on an active profile.
 
@@ -391,7 +390,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         is refused exactly as a dead id is.
         """
         raise_id, effective, profile_id = self._seed_saveable_raise(
-            seed_user, db, seed_periods_today,
+            seed_user, seed_periods_today,
         )
         one_time = SalaryRaise(
             salary_profile_id=profile_id,
@@ -405,14 +404,14 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
 
         assert self._save(auth_client, raise_id + 999, "none", "").status_code == 404
         assert self._save(auth_client, one_time_id, "year", str(effective + 1)).status_code == 404
-        assert self._stored(db, one_time_id)[0] is None
+        assert self._stored(one_time_id)[0] is None
 
     def test_an_archived_profiles_raise_is_not_a_rail_row(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The rail lists ACTIVE profiles' raises; an archived one's is a 404."""
         raise_id, effective, profile_id = self._seed_saveable_raise(
-            seed_user, db, seed_periods_today,
+            seed_user, seed_periods_today,
         )
         db.session.get(SalaryProfile, profile_id).is_active = False
         db.session.commit()
@@ -420,10 +419,10 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         resp = self._save(auth_client, raise_id, "year", str(effective + 2))
 
         assert resp.status_code == 404
-        assert self._stored(db, raise_id)[0] is None
+        assert self._stored(raise_id)[0] is None
 
     def test_an_id_that_is_not_an_id_is_refused_by_the_schema(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """``raise_end_mode_abc`` is a refused KEY, keyed to a control, never a 500.
 
@@ -431,7 +430,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         [...]}`` and the route re-keys that onto the mode control of the id
         as submitted, so the arm has a home even though no row renders it.
         """
-        raise_id, _, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        raise_id, _, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         resp = auth_client.post(
             "/retirement/settings",
@@ -442,10 +441,10 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         assert resp.status_code == 422
         assert resp.headers.get(DESIGNED_FRAGMENT_HEADER) == "1"
         assert 'id="assumptions-panel"' in resp.data.decode()
-        assert self._stored(db, raise_id)[0] is None
+        assert self._stored(raise_id)[0] is None
 
     def test_a_concurrent_edit_is_a_409_conflict_on_the_row(
-        self, auth_client, seed_user, db, seed_periods_today, monkeypatch,
+        self, auth_client, seed_user, seed_periods_today, monkeypatch,
     ):
         """A stale race rolls back and re-renders the rail fresh at 409.
 
@@ -462,7 +461,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
         from sqlalchemy.orm.exc import StaleDataError  # pylint: disable=import-outside-toplevel
 
-        raise_id, effective, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         def _raise_stale(_ctx, _profile):
             raise StaleDataError("simulated concurrent edit")
@@ -480,13 +479,13 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         row = self._row(html, raise_id)
         assert "This raise was changed by another action while you were editing." in row
         assert "is-invalid" in re.search(r"<select[^>]*>", row).group(0)
-        assert self._stored(db, raise_id)[0] is None, "the write survived the rollback"
+        assert self._stored(raise_id)[0] is None, "the write survived the rollback"
         assert '<option value="none" selected>' in row, (
             "the conflict re-render did not state the FRESH row"
         )
 
     def test_a_database_failure_is_a_designed_500_on_the_row(
-        self, auth_client, seed_user, db, seed_periods_today, monkeypatch, caplog,
+        self, auth_client, seed_user, seed_periods_today, monkeypatch, caplog,
     ):
         """The rail's twin of the salary package's ``handle_db_error`` arm.
 
@@ -501,7 +500,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
         from sqlalchemy.exc import DataError  # pylint: disable=import-outside-toplevel
 
-        raise_id, effective, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         def _fail(_ctx, _profile):
             raise DataError("stmt", None, Exception("simulated NUMERIC overflow"))
@@ -519,7 +518,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         assert 'id="assumptions-panel"' in html
         row = self._row(html, raise_id)
         assert "Failed to save this end year." in row
-        assert self._stored(db, raise_id)[0] is None, "the write survived the rollback"
+        assert self._stored(raise_id)[0] is None, "the write survived the rollback"
         assert any(
             "failed to save raise end years" in record.getMessage()
             and str(raise_id) in record.getMessage()
@@ -527,7 +526,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         )
 
     def test_the_retained_rows_are_told_to_the_owner(
-        self, auth_client, seed_user, db, seed_periods_today, monkeypatch,
+        self, auth_client, seed_user, seed_periods_today, monkeypatch,
     ):
         """What the regeneration declined to touch is flashed, not dropped.
 
@@ -539,7 +538,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         # to stub the regeneration's answer.
         from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
 
-        raise_id, effective, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
         monkeypatch.setattr(
             retirement_mod.salary_regeneration,
             "regenerate_salary_transactions", lambda _ctx, _profile: [7],
@@ -548,7 +547,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         resp = self._save(auth_client, raise_id, "year", str(effective + 2))
 
         assert resp.status_code == 200
-        assert self._stored(db, raise_id)[0] == effective + 2
+        assert self._stored(raise_id)[0] == effective + 2
         with auth_client.session_transaction() as sess:
             flashes = sess.get("_flashes", [])
         assert any(
@@ -556,7 +555,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         )
 
     def test_the_saved_raises_own_profile_is_regenerated_and_no_other(
-        self, auth_client, seed_user, db, seed_periods_today, monkeypatch,
+        self, auth_client, seed_user, seed_periods_today, monkeypatch,
     ):
         """Two profiles, one Save: the raise's OWN profile is regenerated.
 
@@ -575,7 +574,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
 
         # The first profile, with no raise, is what _seed_underfunded builds.
-        _, effective, first_id = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        _, effective, first_id = self._seed_saveable_raise(seed_user, seed_periods_today)
         first_raise = db.session.query(SalaryRaise).filter_by(
             salary_profile_id=first_id,
         ).one()
@@ -599,26 +598,26 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         resp = self._save(auth_client, raise_id, "year", str(effective + 2))
 
         assert resp.status_code == 200
-        assert self._stored(db, raise_id)[0] == effective + 2
+        assert self._stored(raise_id)[0] == effective + 2
         assert first_id != second_id
         assert calls == [second_id], (
             "the regeneration ran for a profile other than the raise's own"
         )
 
     def test_a_non_htmx_save_writes_and_redirects_to_retirement(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The plain-form fallback writes the same column and lands on the page."""
-        raise_id, effective, _ = self._seed_saveable_raise(seed_user, db, seed_periods_today)
+        raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         resp = self._save(auth_client, raise_id, "year", str(effective + 2), htmx=False)
 
         assert resp.status_code == 302
         assert "/retirement" in resp.headers["Location"]
-        assert self._stored(db, raise_id)[0] == effective + 2
+        assert self._stored(raise_id)[0] == effective + 2
 
     def test_two_rows_posted_together_both_write(
-        self, auth_client, seed_user, db, seed_periods_today, monkeypatch,
+        self, auth_client, seed_user, seed_periods_today, monkeypatch,
     ):
         """Every pair the POST carries is resolved and written.
 
@@ -632,7 +631,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
 
         raise_id, effective, profile_id = self._seed_saveable_raise(
-            seed_user, db, seed_periods_today,
+            seed_user, seed_periods_today,
         )
         other = make_recurring_raise(
             profile_id, db.session, effective_date=date(effective + 1, 1, 1),
@@ -662,6 +661,6 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         )
 
         assert resp.status_code == 200
-        assert self._stored(db, raise_id)[0] == effective + 5
-        assert self._stored(db, other_id)[0] == effective + 6
+        assert self._stored(raise_id)[0] == effective + 5
+        assert self._stored(other_id)[0] == effective + 6
         assert calls == [profile_id]

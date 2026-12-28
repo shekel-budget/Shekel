@@ -10,6 +10,7 @@ import pytest
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services import statement_match
@@ -56,9 +57,7 @@ class TestTheDoorRefusesAnIMPOSSIBLEDayLine:
             description="POINT OF SALE DEBIT L340 LOWES #00907 (Lowe's)",
         )
 
-    def test_it_is_refused_BEFORE_an_envelope_is_minted(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_refused_BEFORE_an_envelope_is_minted(self, app, seed_user):
         """The order is the point, so the case is written on the minting arm.
 
         Submitted against a NEW ENVELOPE, the old tree resolved the
@@ -87,9 +86,7 @@ class TestTheDoorRefusesAnIMPOSSIBLEDayLine:
             assert db.session.query(Transaction).count() == before
             assert not matches()
 
-    def test_a_line_dated_made_BEFORE_it_posted_is_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_dated_made_BEFORE_it_posted_is_recorded(self, app, seed_user):
         """The other side, so the refusal is not refusing every line.
 
         Without it a door that raised unconditionally would pass the case
@@ -111,9 +108,7 @@ class TestTheDoorRefusesAnIMPOSSIBLEDayLine:
 
             assert db.session.get(Transaction, recorded.transaction_id)
 
-    def test_the_DOOR_and_the_CARD_say_the_same_thing(
-        self, app, db, seed_user,
-    ):
+    def test_the_DOOR_and_the_CARD_say_the_same_thing(self, app, seed_user):
         """ONE sentence, which is the whole reason it lives in ``_scope``.
 
         The screen withholds the ADD control on
@@ -144,7 +139,7 @@ class TestTheDoorRefusesAnIMPOSSIBLEDayLine:
 class TestWhatTheCreateDoorRefuses:
     """Every refusal, each written to fail if the refusal were deleted."""
 
-    def test_an_UNCLAIMED_INFLOW_line_is_refused(self, app, db, seed_user):
+    def test_an_UNCLAIMED_INFLOW_line_is_refused(self, app, seed_user):
         """A deposit no rule claims is not a refund, so this door refuses it.
 
         **The backstop is no longer the schema** (ruling **bank_import:R-II**,
@@ -174,7 +169,7 @@ class TestWhatTheCreateDoorRefuses:
                 _record(seed_user, line, transaction_id=envelope.id)
             assert all_events() == before
 
-    def test_a_CLAIMED_inflow_is_NOT_refused(self, app, db, seed_user):
+    def test_a_CLAIMED_inflow_is_NOT_refused(self, app, seed_user):
         """The other side of the same refusal, asserted beside it.
 
         **The refusal is about the ANSWER and not the direction** since plan
@@ -199,7 +194,7 @@ class TestWhatTheCreateDoorRefuses:
 
             assert recorded.amount == Decimal("-28.29")
 
-    def test_an_ALREADY_MATCHED_line_is_refused(self, app, db, seed_user):
+    def test_an_ALREADY_MATCHED_line_is_refused(self, app, seed_user):
         """Refused HERE rather than by the unique index after a write.
 
         The database refuses a line's second match either way,
@@ -227,9 +222,7 @@ class TestWhatTheCreateDoorRefuses:
                 "a refused second submission staged a purchase anyway"
             )
 
-    def test_a_line_on_ANOTHER_account_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_a_line_on_ANOTHER_account_is_refused(self, app, seed_user, seed_second_user):
         """The scope is the account, and a statement is one bank's record of one.
 
         Reaching another account's line by id would book money against a
@@ -258,9 +251,7 @@ class TestWhatTheCreateDoorRefuses:
                 "a foreign statement line staged a purchase on this account"
             )
 
-    def test_an_envelope_the_screen_could_not_OFFER_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_the_screen_could_not_OFFER_is_refused(self, app, seed_user):
         """One scope for the reader and the writer.
 
         A row closed at a FIXED figure cannot record a new purchase: its
@@ -294,9 +285,7 @@ class TestWhatTheCreateDoorRefuses:
             assert all_events() == before
             assert not purchases_of(fixed)
 
-    def test_ANOTHER_USERS_category_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_ANOTHER_USERS_category_is_refused(self, app, seed_user, seed_second_user):
         """The IDOR probe every create door in this project performs.
 
         A foreign ``category_id`` satisfies the foreign key -- the row exists
@@ -322,7 +311,7 @@ class TestWhatTheCreateDoorRefuses:
                 Transaction.name == "Lowe's",
             ).count() == 0
 
-    def test_naming_BOTH_destinations_is_refused(self, app, db, seed_user):
+    def test_naming_BOTH_destinations_is_refused(self, app, seed_user):
         """A purchase has exactly one parent.
 
         Stated as a refusal rather than a precedence rule: a door that silently
@@ -345,7 +334,7 @@ class TestWhatTheCreateDoorRefuses:
                     ),
                 )
 
-    def test_naming_NEITHER_destination_is_refused(self, app, db, seed_user):
+    def test_naming_NEITHER_destination_is_refused(self, app, seed_user):
         """The same rule's other half."""
         with app.app_context():
             statement = an_import(seed_user)
@@ -357,7 +346,7 @@ class TestWhatTheCreateDoorRefuses:
             with pytest.raises(ValidationError, match="exactly one place"):
                 _record(seed_user, line)
 
-    def test_a_line_MADE_after_it_POSTED_is_refused(self, app, db, seed_user):
+    def test_a_line_MADE_after_it_POSTED_is_refused(self, app, seed_user):
         """Money does not leave an account before it is spent.
 
         **The rule is ``entry_service``'s and this door does not restate it.**
@@ -395,7 +384,7 @@ class TestWhatTheCreateDoorRefuses:
                 Transaction.name == "Lowe's",
             ).count() == 0
 
-    def test_a_day_NO_PAY_PERIOD_covers_is_refused(self, app, db, seed_user):
+    def test_a_day_NO_PAY_PERIOD_covers_is_refused(self, app, seed_user):
         """130 of the developer's own 361 lines predate their first payday.
 
         There is no budget for such a purchase to belong to, and
@@ -449,9 +438,7 @@ class TestTheDestinationMustBeInTheLINEsOwnPeriod:
     screen's set.
     """
 
-    def test_an_envelope_in_ANOTHER_period_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_in_ANOTHER_period_is_refused(self, app, seed_user):
         """The crafted request, refused, with nothing written."""
         with app.app_context():
             other = a_later_period(seed_user)
@@ -476,9 +463,7 @@ class TestTheDestinationMustBeInTheLINEsOwnPeriod:
             db.session.flush()
             assert not events_of(elsewhere)
 
-    def test_the_SAME_envelope_in_the_line_s_own_period_is_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_the_SAME_envelope_in_the_line_s_own_period_is_accepted(self, app, seed_user):
         """The control, without which the case above could pass vacuously.
 
         Same shape, same door, same figures -- only the period differs.  A

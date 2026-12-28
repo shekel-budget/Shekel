@@ -15,7 +15,8 @@ re-run writes them and finishes, or refuses a figure the copy cannot hold.
 
 **Both directions are EXECUTED** (``run_migration_callable``; the downgrade
 inside the Alembic environment its ``-x`` arguments need,
-``step_down_through_the_default_amount_drop``) over each case's own database, which the ``db`` fixture re-clones per test.  The models on this
+``step_down_through_the_default_amount_drop``) over each
+case's own database, which the ``own_database`` fixture re-clones per test.  The models on this
 tree do not map the column, so every world is built through the ORM FIRST and
 the restored copies are read back by SQL.  Each refusal is a control SHOWN TO
 FIRE, and every restore arm is built so that the predicate it rests on can
@@ -222,9 +223,7 @@ class TestTheUpgrade:
         with app.app_context():
             _assert_head_schema()
 
-    def test_down_then_up_drops_both_copies_again_and_moves_no_price(
-        self, app, db, seed_user,
-    ):
+    def test_down_then_up_drops_both_copies_again_and_moves_no_price(self, app, seed_user):
         """A round trip leaves the schema at head and every version as it was.
 
         The step down dates each first price, and the later revision's upgrade
@@ -255,7 +254,7 @@ class TestTheDowngradeRestoresEachCopy:
     """ruling#2695's two restores, each arm's predicate able to fail."""
 
     def test_a_stated_price_comes_back_as_its_series_newest_version(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The NEWEST by effective date, a price scheduled ahead included.
 
@@ -311,7 +310,7 @@ class TestTheDowngradeRestoresEachCopy:
                 assert _constraint(table, check) == definition, table
 
     def test_a_paycheck_comes_back_as_its_latest_received_figure(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The latest non-deleted Received row's entries, never a newer deleted one.
 
@@ -336,7 +335,7 @@ class TestTheDowngradeRestoresEachCopy:
             assert _copy("transaction_templates", paycheck.id) == Decimal("2572.35")
 
     def test_a_received_row_recording_nothing_comes_back_as_zero(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A settled row with no entry recorded ``$0.00`` (ruling R-BAL82).
 
@@ -359,7 +358,7 @@ class TestTheDowngradeRestoresEachCopy:
 
 
 @pytest.fixture(name="unrestorable")
-def _unrestorable(app, db, seed_user, seed_periods):
+def _unrestorable(app, seed_user, seed_periods):
     """A world holding one restorable definition and the three no fact restores.
 
     * ``Rent`` states $1,200.00: restored, so it is not named;
@@ -414,7 +413,7 @@ class TestTheDowngradeRefuses:
     """No stored fact restores three kinds, and the downgrade changes nothing."""
 
     def test_the_restores_leave_exactly_the_three_named_with_their_reasons(
-        self, app, db, unrestorable,
+        self, app, unrestorable,
     ):
         """The module-level probe, driven over the re-added columns.
 
@@ -441,9 +440,7 @@ class TestTheDowngradeRefuses:
             )
             db.session.rollback()
 
-    def test_the_downgrade_refuses_naming_each_and_changes_nothing(
-        self, app, db, unrestorable,
-    ):
+    def test_the_downgrade_refuses_naming_each_and_changes_nothing(self, app, unrestorable):
         """It raises before the ``NOT NULL``, and the rollback leaves head.
 
         The message counts the three and names each with its reason, then
@@ -476,7 +473,7 @@ class TestTheDowngradeRefuses:
             assert f"transaction_templates.{unrestorable['rent']}=" not in message
             _assert_head_schema()
 
-    def test_stating_each_copy_finishes_the_undo(self, app, db, unrestorable):
+    def test_stating_each_copy_finishes_the_undo(self, app, unrestorable):
         """The re-run the refusal prints writes each figure, then the NOT NULLs.
 
         ``Day Job`` takes its net pay, $2,572.35; ``Gadget`` $40.00;
@@ -508,7 +505,7 @@ class TestTheDowngradeRefuses:
                 assert _constraint(table, check) == definition, table
 
     def test_a_copy_left_unstated_is_named_and_the_command_keeps_the_others(
-        self, app, db, unrestorable,
+        self, app, unrestorable,
     ):
         """Two of three stated: the one left is named, and nothing is written.
 
@@ -545,9 +542,7 @@ class TestTheDowngradeRefuses:
         ("day_job", "-1.00", "admitted by default_amount >= 0"),
         ("mortgage", "0.00", "admitted by default_amount > 0"),
     ])
-    def test_a_figure_the_copy_cannot_hold_is_refused(
-        self, app, db, unrestorable, key, value, why,
-    ):
+    def test_a_figure_the_copy_cannot_hold_is_refused(self, app, unrestorable, key, value, why):
         """Each ``-x`` names a refused definition and a figure its column admits.
 
         A figure for ``Rent``, which its series restores, would overwrite
@@ -575,7 +570,7 @@ class TestTheDowngradeRefuses:
 
 
 @pytest.fixture(name="tracked_after_fixed")
-def _tracked_after_fixed(app, db, seed_user):
+def _tracked_after_fixed(app, seed_user):
     """A loan payment priced $500.00 while fixed, then switched to follow its loan.
 
     The Track door's path (``routes/loan/payment_transfer.track_payment``):
@@ -613,9 +608,7 @@ def _series_of(transfer_template_id):
 class TestADormantSeriesDoesNotAnswerForATrackingPayment:
     """A tracking payment's old price is refused, never handed back (ruling#2695)."""
 
-    def test_the_restores_leave_it_without_a_copy(
-        self, app, db, tracked_after_fixed,
-    ):
+    def test_the_restores_leave_it_without_a_copy(self, app, tracked_after_fixed):
         """The probe names it with the loan-payment reason; its copy stays ``NULL``.
 
         Precondition first: the series holds the $500.00 stated while it was
@@ -636,9 +629,7 @@ class TestADormantSeriesDoesNotAnswerForATrackingPayment:
             ]
             db.session.rollback()
 
-    def test_the_downgrade_refuses_it_by_name_and_changes_nothing(
-        self, app, db, tracked_after_fixed,
-    ):
+    def test_the_downgrade_refuses_it_by_name_and_changes_nothing(self, app, tracked_after_fixed):
         """The whole downgrade refuses it, with the command for its one copy.
 
         It is the world's only definition without a copy, so the refusal

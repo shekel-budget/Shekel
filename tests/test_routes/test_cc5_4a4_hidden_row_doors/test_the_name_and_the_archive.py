@@ -9,6 +9,7 @@ import pytest
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.transaction_service import settle_transaction
@@ -65,7 +66,7 @@ class TestNothingLeaksThroughTheName:
 
     @pytest.mark.parametrize("surface", _SURFACES)
     def test_another_users_hidden_row_is_not_named(
-        self, app, db, auth_client, seed_user, seed_second_user, surface,
+        self, app, auth_client, seed_user, seed_second_user, surface,
     ):
         """Another user's made-up $81.00 Gym, archived by them: its name never reaches you."""
         with app.app_context():
@@ -82,7 +83,7 @@ class TestNothingLeaksThroughTheName:
 
     @pytest.mark.parametrize("surface", ("card", "list", "list_tp"))
     def test_a_row_hidden_from_a_companion_is_not_named(
-        self, app, db, companion_client, seed_user, seed_periods_today, surface,
+        self, app, companion_client, seed_user, seed_periods_today, surface,
     ):
         """The owner's archived Spa, never shown to the companion: the companion's controls.
 
@@ -141,7 +142,7 @@ class TestAnArchivedItemsRowSaysArchived:
 
     @pytest.mark.parametrize("surface", _SURFACES)
     def test_a_stale_tab_is_told_the_item_was_archived(
-        self, app, db, auth_client, seed_user, seed_periods_today, surface,
+        self, app, auth_client, seed_user, seed_periods_today, surface,
     ):
         """Gym is archived, then a stale page presses each door on its hidden occurrence."""
         with app.app_context():
@@ -163,7 +164,7 @@ class TestAnArchivedItemsRowSaysArchived:
             _holds_nothing_and_locks_nothing(row_id, period, user_id)
 
     def test_a_row_deleted_and_then_archived_no_longer_exists(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """One Gym row deleted, and later the whole item archived: there is no row to name."""
         with app.app_context():
@@ -178,7 +179,7 @@ class TestAnArchivedItemsRowSaysArchived:
             _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
     def test_a_row_deleted_after_the_archive_no_longer_exists(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Gym archived first, and its row deleted by the owner afterwards.
 
@@ -207,7 +208,7 @@ class TestAnArchivedItemsRowSaysArchived:
             _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
     def test_a_deactivated_salary_profiles_row_no_longer_exists(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A made-up salary profile deactivated, then its Day Job row deleted.
 
@@ -251,9 +252,7 @@ class TestAnArchivedItemsRowSaysArchived:
 
             _a_stale_checkmark_is_told_it_is_gone(auth_client, row_id, period, user_id)
 
-    def test_the_settle_verb_says_archived(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_the_settle_verb_says_archived(self, app, auth_client, seed_user, seed_periods_today):
         """A service caller that skipped the door settles Gym's hidden occurrence.
 
         The words a SERVICE caller reads (``reject_unsettleable``); the

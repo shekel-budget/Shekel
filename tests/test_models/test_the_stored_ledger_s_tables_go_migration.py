@@ -27,6 +27,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app import enums, models, ref_cache
 from app.audit_infrastructure import AUDITED_TABLES, EXPECTED_TRIGGER_COUNT
+from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.services.ledger_lines import linked_ledger_class
@@ -102,12 +103,12 @@ class TestTheRevision:
 class TestTheyAreGoneAtHead:
     """What a database at head, and the code beside it, no longer holds."""
 
-    def test_no_table_and_no_function_is_left(self, db):
+    def test_no_table_and_no_function_is_left(self):
         """None of the seven tables exists, nor the function dropping a table leaves."""
         assert _left(db.session) == []
         assert _balance_functions(db.session) == []
 
-    def test_the_audited_list_names_none_and_the_count_agrees(self, db):
+    def test_the_audited_list_names_none_and_the_count_agrees(self):
         """``AUDITED_TABLES`` holds none of them, and head's triggers are exactly its own.
 
         A forgotten entry would leave the deploy expecting a trigger no table
@@ -156,7 +157,7 @@ class TestTheDowngradeRecreatesThem:
     """The downgrade brings the seven back in production's shape, empty."""
 
     @pytest.mark.parametrize("table", _TABLES)
-    def test_the_columns_are_production_s(self, db, table):
+    def test_the_columns_are_production_s(self, table):
         """Each column in production's order, with its type, nullability and default."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         schema, name = table.split(".")
@@ -169,7 +170,7 @@ class TestTheDowngradeRecreatesThem:
         assert [tuple(row) for row in columns] == PRODUCTION_COLUMNS[table]
 
     @pytest.mark.parametrize("table", _TABLES)
-    def test_the_constraints_are_production_s(self, db, table):
+    def test_the_constraints_are_production_s(self, table):
         """Every key, CHECK and NOT NULL, by production's names and definitions."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         constraints = db.session.execute(text(
@@ -179,7 +180,7 @@ class TestTheDowngradeRecreatesThem:
         assert [tuple(row) for row in constraints] == PRODUCTION_CONSTRAINTS[table]
 
     @pytest.mark.parametrize("table", _TABLES)
-    def test_the_indexes_are_production_s(self, db, table):
+    def test_the_indexes_are_production_s(self, table):
         """Every index, by production's names and definitions."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         schema, name = table.split(".")
@@ -190,7 +191,7 @@ class TestTheDowngradeRecreatesThem:
         assert [tuple(row) for row in indexes] == PRODUCTION_INDEXES[table]
 
     @pytest.mark.parametrize("table", _TABLES)
-    def test_the_triggers_are_production_s(self, db, table):
+    def test_the_triggers_are_production_s(self, table):
         """The audit trigger an earlier image's deploy asks for, and the balance trigger."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         triggers = db.session.execute(text(
@@ -200,13 +201,13 @@ class TestTheDowngradeRecreatesThem:
         ), {"t": table}).all()
         assert [tuple(row) for row in triggers] == PRODUCTION_TRIGGERS[table]
 
-    def test_the_earlier_image_s_trigger_count_is_met(self, db):
+    def test_the_earlier_image_s_trigger_count_is_met(self):
         """Three more audit triggers than head: what the earlier image's deploy counts."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT + 3
 
     @pytest.mark.parametrize("table", tuple(PRODUCTION_REF_ROWS))
-    def test_the_reference_rows_are_production_s(self, db, table):
+    def test_the_reference_rows_are_production_s(self, table):
         """Every row under production's id, and the next insert takes the id after the last.
 
         The audit log's deleted rows name their kinds and classes by these ids.
@@ -220,7 +221,7 @@ class TestTheDowngradeRecreatesThem:
         ), {"table": table}).scalar_one()
         assert following == PRODUCTION_REF_ROWS[table][-1][0] + 1
 
-    def test_the_three_come_back_empty(self, db, seed_user):
+    def test_the_three_come_back_empty(self, seed_user):
         """No entry, leg or chart row is restored, though the owner has an account."""
         assert seed_user["account"].id is not None
         run_migration_callable(_MIGRATION.downgrade, db.session)
@@ -229,7 +230,7 @@ class TestTheDowngradeRecreatesThem:
                 text(f"SELECT count(*) FROM {table}"),
             ).scalar_one() == 0, table
 
-    def test_the_web_login_may_add_to_the_journal_and_not_rewrite_it(self, db):
+    def test_the_web_login_may_add_to_the_journal_and_not_rewrite_it(self):
         """``shekel_app`` gets INSERT and SELECT on the journal, never UPDATE or DELETE.
 
         The default privileges ``scripts/init_db_role.sql`` sets, set here
@@ -294,12 +295,12 @@ class TestTheRestoredBalanceRule:
                 "        (SELECT id FROM ref.posting_kinds WHERE name = 'transfer'))"
             ), {"entry": entry, "chart_row": chart_row, "amount": amount})
 
-    def test_the_function_s_body_is_production_s(self, db):
+    def test_the_function_s_body_is_production_s(self):
         """Its source's md5 is the one production's ``pg_proc`` held."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         assert _balance_functions(db.session) == [PRODUCTION_BALANCE_FUNCTION_MD5]
 
-    def test_a_balanced_entry_commits(self, db, seed_user):
+    def test_a_balanced_entry_commits(self, seed_user):
         """Two legs summing to zero: 42.17 against -42.17."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         self._entry(db.session, seed_user, (Decimal("42.17"), Decimal("-42.17")))
@@ -308,7 +309,7 @@ class TestTheRestoredBalanceRule:
             text("SELECT count(*) FROM budget.account_postings"),
         ).scalar_one() == 2
 
-    def test_an_unbalanced_entry_is_refused_at_commit(self, db, seed_user):
+    def test_an_unbalanced_entry_is_refused_at_commit(self, seed_user):
         """42.17 against -42.16 sums to 0.01, which the deferred rule refuses."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         self._entry(db.session, seed_user, (Decimal("42.17"), Decimal("-42.16")))
@@ -320,7 +321,7 @@ class TestTheRestoredBalanceRule:
 class TestTheWayBack:
     """Down through the revision below, and up again, as a rollback and re-deploy run."""
 
-    def test_down_through_the_emptying_restores_each_account_s_own_row(self, db, seed_user):
+    def test_down_through_the_emptying_restores_each_account_s_own_row(self, seed_user):
         """The recreated tables and reference rows are what ``d913d743c78c``'s downgrade needs.
 
         It looks the classes and the ``linked`` kind up by name and writes one
@@ -358,7 +359,7 @@ class TestTheWayBack:
         assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT
 
     @pytest.mark.parametrize("table", _TABLES)
-    def test_a_key_added_later_refuses_the_drop(self, db, table):
+    def test_a_key_added_later_refuses_the_drop(self, table):
         """No CASCADE: a key onto any of the seven from outside stops the upgrade whole.
 
         A CASCADE would drop the key and say nothing.

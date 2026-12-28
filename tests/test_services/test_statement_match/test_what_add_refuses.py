@@ -17,6 +17,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service, statement_match
 from app.services.statement_match import (
@@ -88,7 +89,7 @@ def _press(seed_user, *creations, matches=(), incomes=(),
     )
 
 
-def _on_the_books(db):
+def _on_the_books():
     """Return every row an ADD could have written, as the database holds it."""
     db.session.flush()
     db.session.expire_all()
@@ -133,15 +134,15 @@ class TestARowNobodyAnsweredFor:
     """`$50.00` written down, `$54.12` at the bank, one shop."""
 
     def test_the_charge_is_refused_and_NOTHING_is_written(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """The sentence names the line, what the books hold, and what to do."""
         line = _a_charge(seed_user, statement)
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, _into(groceries, line)))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert refusal.line_ids == (line.id,)
         assert refusal.reason == (
             f"Food Lion, $54.12 on {line.posted_on}, was not added: your "
@@ -151,9 +152,7 @@ class TestARowNobodyAnsweredFor:
             f"all of them, then add it again."
         )
 
-    def test_saying_it_is_SEPARATE_adds_it(
-        self, app, db, seed_user, groceries, logged, statement,
-    ):
+    def test_saying_it_is_SEPARATE_adds_it(self, app, seed_user, groceries, logged, statement):
         """The same press with the box ticked: two purchases, `$104.12`."""
         line = _a_charge(seed_user, statement)
         [sent] = answered(a_scope(seed_user), _into(groceries, line))
@@ -167,11 +166,11 @@ class TestARowNobodyAnsweredFor:
         ) == [Decimal("50.00"), Decimal("54.12")]
 
     def test_a_NEW_envelope_is_not_made_for_a_refused_charge(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """The door makes the envelope first, so the refusal must come sooner."""
         line = _a_charge(seed_user, statement)
-        before = _on_the_books(db)
+        before = _on_the_books()
         minted = MintedEnvelopes.none_yet()
 
         with pytest.raises(ValidationError, match="was not added"):
@@ -189,10 +188,10 @@ class TestARowNobodyAnsweredFor:
                 minted,
             )
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
 
     def test_a_WEEKLY_SHOP_in_the_envelope_picked_is_asked_about(
-        self, app, db, seed_user, groceries, statement,
+        self, app, seed_user, groceries, statement,
     ):
         """No rule, and no store in its name: only the pick finds it."""
         a_purchase(
@@ -209,7 +208,7 @@ class TestARowNobodyAnsweredFor:
         )
 
     def test_a_row_SUGGESTED_for_another_store_is_still_this_ones(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """A `$50.00` Shell charge takes the row by its figure alone."""
         _a_charge(seed_user, statement, amount="-50.00", merchant="Shell")
@@ -224,9 +223,7 @@ class TestARowNobodyAnsweredFor:
 class TestMoneyComingIn:
     """Ruling#5150: asked about the same way."""
 
-    def test_a_DEPOSIT_below_the_paycheck_written_down_is_refused(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_DEPOSIT_below_the_paycheck_written_down_is_refused(self, app, seed_user, statement):
         """`$2,473.38` expected and `$2,400.00` paid: one paycheck."""
         a_transaction(seed_user, name="Salary", amount="2473.38", income=True)
         line = _a_charge(
@@ -235,19 +232,17 @@ class TestMoneyComingIn:
         deposit = IncomeCreation(
             line_id=line.id, reviewed_line=as_shown(line),
         )
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, incomes=(deposit,)))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert "already hold $2,473.38 arriving" in refusal.reason
 
         separate = answered(a_scope(seed_user), deposit)
         assert _press(seed_user, incomes=separate).deposited_count == 1
 
-    def test_a_REFUND_already_written_down_is_refused(
-        self, app, db, seed_user, groceries, statement,
-    ):
+    def test_a_REFUND_already_written_down_is_refused(self, app, seed_user, groceries, statement):
         """`$18.06` written down and `$20.00` paid back: one refund.
 
         The owner has said where Food Lion's spending goes, which is what lets
@@ -258,11 +253,11 @@ class TestMoneyComingIn:
         )
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         line = _a_charge(seed_user, statement, amount="20.00")
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, _into(groceries, line)))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert "already hold $18.06 arriving" in refusal.reason
 
         separate = answered(a_scope(seed_user), _into(groceries, line))
@@ -273,7 +268,7 @@ class TestWhatChangedSinceThePageWasDrawn:
     """The page is what was answered; the books are what is added to."""
 
     def test_a_row_logged_at_ANOTHER_amount_is_asked_about(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """The box was ticked over `$50.00`; `$12.00` was written since."""
         line = _a_charge(seed_user, statement)
@@ -281,16 +276,16 @@ class TestWhatChangedSinceThePageWasDrawn:
         a_purchase(
             seed_user, groceries, amount="12.00", description=MERCHANT,
         )
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, sent))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         # 50.00 + 12.00, and "now" because a box WAS ticked.
         assert "your records now hold $62.00 leaving" in refusal.reason
 
     def test_a_row_logged_at_the_EXACT_amount_is_offered_instead(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """It becomes the line's own suggestion and leaves the list.
 
@@ -302,11 +297,11 @@ class TestWhatChangedSinceThePageWasDrawn:
         exact = a_purchase(
             seed_user, groceries, amount="54.12", description=MERCHANT,
         )
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, sent))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert "the app now suggests this line is" in refusal.reason
         assert "($54.12)" in refusal.reason
         assert "Match it to that instead." in refusal.reason
@@ -321,7 +316,7 @@ class TestWhatChangedSinceThePageWasDrawn:
         {"description": "Food Lion, big shop"},
     ])
     def test_a_row_EDITED_since_is_asked_about_again(
-        self, app, db, seed_user, groceries, logged, statement, edit,
+        self, app, seed_user, groceries, logged, statement, edit,
     ):
         """Its figure, or only its words: the answer was about the old row."""
         line = _a_charge(seed_user, statement)
@@ -329,18 +324,18 @@ class TestWhatChangedSinceThePageWasDrawn:
         [sent] = answered(a_scope(seed_user), _into(groceries, line))
         entry_service.update_entry(logged.ref, seed_user["user"].id, **edit)
         db.session.commit()
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, sent))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert "your records now hold" in refusal.reason
         assert _press(
             seed_user, *answered(a_scope(seed_user), sent),
         ).recorded_count == 1
 
     def test_a_BILL_whose_price_was_restated_is_asked_about_again(
-        self, app, db, seed_user, groceries, statement,
+        self, app, seed_user, groceries, statement,
     ):
         """Its row is untouched: only what it comes to has moved.
 
@@ -361,18 +356,18 @@ class TestWhatChangedSinceThePageWasDrawn:
         assert bill.version_id == answered_for.version_id, (
             "the revision has not moved, so the figure alone is what is graded"
         )
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, sent))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert "your records now hold $35.00 leaving" in refusal.reason
         assert _press(
             seed_user, *answered(a_scope(seed_user), sent),
         ).recorded_count == 1
 
     def test_a_row_that_has_GONE_needs_no_answer(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """Answering for a row that is no longer there refuses nothing."""
         line = _a_charge(seed_user, statement)
@@ -386,9 +381,7 @@ class TestWhatChangedSinceThePageWasDrawn:
 class TestTheDayThePageShowed:
     """R-BI14: the bank's day dates the purchase and picks its paycheck."""
 
-    def test_a_day_the_bank_RESTATED_is_refused(
-        self, app, db, seed_user, groceries, statement,
-    ):
+    def test_a_day_the_bank_RESTATED_is_refused(self, app, seed_user, groceries, statement):
         """Shown as made the day it posted; a later import says the day before."""
         line = _a_charge(seed_user, statement, days_in=3)
         sent = _into(groceries, line)
@@ -396,11 +389,11 @@ class TestTheDayThePageShowed:
             seed_user, an_import(seed_user), line, merchant=MERCHANT,
             transaction_on=line.posted_on - timedelta(days=1),
         )
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, sent))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert f"it was shown as {line.posted_on}" in refusal.reason
         assert f"now states {line.transaction_on}" in refusal.reason
         assert _press(
@@ -409,7 +402,7 @@ class TestTheDayThePageShowed:
 
     @pytest.mark.parametrize("shown", ["nothing", "another line's"])
     def test_a_page_that_states_no_day_FOR_THIS_LINE_is_refused(
-        self, app, db, seed_user, groceries, statement, shown,
+        self, app, seed_user, groceries, statement, shown,
     ):
         """A page drawn before the check, and a body naming some other line."""
         line = _a_charge(seed_user, statement)
@@ -420,17 +413,15 @@ class TestTheDayThePageShowed:
             _into(groceries, line),
             reviewed_line=None if shown == "nothing" else as_shown(other),
         )
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(seed_user, sent))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert "did not say which day it showed you" in refusal.reason
         assert "Reload the page" in refusal.reason
 
-    def test_a_DEPOSIT_is_held_to_its_day_too(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_DEPOSIT_is_held_to_its_day_too(self, app, seed_user, statement):
         """The second door, through the one refusal both call."""
         line = _a_charge(
             seed_user, statement, amount="500.00", merchant="Some Employer",
@@ -447,7 +438,7 @@ class TestTheDayThePageShowed:
         assert db.session.query(Transaction).count() == 0
 
     def test_a_line_already_MATCHED_says_that_and_not_its_day(
-        self, app, db, seed_user, groceries, statement,
+        self, app, seed_user, groceries, statement,
     ):
         """The door's own refusals come first: reloading would not help."""
         line = _a_charge(seed_user, statement)
@@ -476,7 +467,7 @@ class TestOnePress:
         return exact, _into(groceries, line), match
 
     def test_a_row_MATCHED_in_the_same_press_is_not_asked_about(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """It is the other charge now, so it cannot be this one.
 
@@ -495,7 +486,7 @@ class TestOnePress:
         ]
 
     def test_a_review_read_BEFORE_the_match_is_not_what_it_asks(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """The caller's own reading still names the row the match has taken."""
         _exact, sent, match = self._shop_and_match(
@@ -518,7 +509,7 @@ class TestOnePress:
         assert outcome.refused == ()
 
     def test_a_row_whose_match_was_REFUSED_still_is(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """The match named the row as it used to be, so it did not land."""
         exact, sent, match = self._shop_and_match(
@@ -538,7 +529,7 @@ class TestOnePress:
         assert "$50.00 leaving" in outcome.refused[1].reason
 
     def test_TWO_charges_from_one_store_are_not_each_other(
-        self, app, db, seed_user, groceries, statement,
+        self, app, seed_user, groceries, statement,
     ):
         """The first ADD writes a Food Lion purchase the second never meets.
 
@@ -557,7 +548,7 @@ class TestOnePress:
         assert outcome.recorded_count == 2, outcome.refused
 
     def test_one_refused_ADD_does_not_cost_the_other(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """Each is answered for on its own."""
         first = _a_charge(seed_user, statement)
@@ -623,9 +614,7 @@ class TestAnEnvelopeThisPressSettled:
         assert refusal.line_ids == (adds[1].line_id,)
         return refusal.reason
 
-    def test_the_second_charge_is_asked_about_what_is_in_it(
-        self, app, db, seed_user, shop, charges,
-    ):
+    def test_the_second_charge_is_asked_about_what_is_in_it(self, app, seed_user, shop, charges):
         """`$50.00` and `$54.12` for one shop, and the page had nothing to ask."""
         first, second = charges
         joining = PurchaseCreation(line_id=second.id, new_envelope=NewEnvelope(
@@ -642,9 +631,7 @@ class TestAnEnvelopeThisPressSettled:
         ))
         assert _press(seed_user, separate).recorded_count == 1
 
-    def test_and_wherever_else_the_owner_files_it(
-        self, app, db, seed_user, shop, charges, later,
-    ):
+    def test_and_wherever_else_the_owner_files_it(self, app, seed_user, shop, charges, later):
         """Its rule names Shop now, so Shop is searched beside the one picked."""
         first, second = charges
         pets = a_transaction(
@@ -672,7 +659,7 @@ class TestAnEnvelopeThisPressSettled:
         return PurchaseCreation(line_id=line.id, new_envelope=wanted)
 
     def test_a_store_with_no_rule_is_asked_through_the_owners_answer(
-        self, app, db, seed_user, statement, shop, charges,
+        self, app, seed_user, statement, shop, charges,
     ):
         """Typed under the same name and category, it goes into the same Shop."""
         elsewhere = self._another_store_wanting(
@@ -686,7 +673,7 @@ class TestAnEnvelopeThisPressSettled:
         assert "already hold $50.00 leaving" in reason
 
     def test_a_new_envelope_of_ANOTHER_category_is_another_envelope(
-        self, app, db, seed_user, statement, shop, charges,
+        self, app, seed_user, statement, shop, charges,
     ):
         """Shop under Rent is made for it, and holds nothing to be asked about."""
         elsewhere = self._another_store_wanting(
@@ -704,7 +691,7 @@ class TestAnEnvelopeThisPressSettled:
         assert outcome.recorded_count == 2
 
     def test_an_IMPORT_files_the_first_and_leaves_the_second(
-        self, app, db, seed_user, statement, shop, later,
+        self, app, seed_user, statement, shop, later,
     ):
         """The weekly shop is near the second charge and not near the first."""
         a_purchase(
@@ -731,9 +718,7 @@ class TestAnEnvelopeThisPressSettled:
 class TestARulesOwnFiling:
     """No page and no answers, so what stops it is the books alone."""
 
-    def test_it_files_with_NO_day_and_no_answer(
-        self, app, db, seed_user, groceries, statement,
-    ):
+    def test_it_files_with_NO_day_and_no_answer(self, app, seed_user, groceries, statement):
         """The same act a page would be refused for."""
         line = _a_charge(seed_user, statement)
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
@@ -746,9 +731,7 @@ class TestARulesOwnFiling:
         assert match.filed_at_import is True
         assert line.id in match.line_ids
 
-    def test_it_works_the_review_out_ONCE(
-        self, app, db, seed_user, groceries, statement, monkeypatch,
-    ):
+    def test_it_works_the_review_out_ONCE(self, app, seed_user, groceries, statement, monkeypatch):
         """What the rule files is checked against the reading it chose from."""
         _a_charge(seed_user, statement)
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
@@ -770,11 +753,11 @@ class TestARulesOwnFiling:
         assert len(searches) == 1
 
     def test_a_row_that_COULD_be_the_charge_stops_a_rule_too(
-        self, app, db, seed_user, groceries, logged, statement,
+        self, app, seed_user, groceries, logged, statement,
     ):
         """The door's own word, for a pass that offered it all the same."""
         line = _a_charge(seed_user, statement)
-        before = _on_the_books(db)
+        before = _on_the_books()
 
         refusal = _refused(_press(
             seed_user,
@@ -782,16 +765,14 @@ class TestARulesOwnFiling:
             consent=Consent.STANDING,
         ))
 
-        assert _on_the_books(db) == before
+        assert _on_the_books() == before
         assert "$50.00 leaving" in refusal.reason
 
 
 class TestAReviewThatNeverSawTheLine:
     """Nothing to check it against is not a pass."""
 
-    def test_it_RAISES_rather_than_adding(
-        self, app, db, seed_user, groceries, statement,
-    ):
+    def test_it_RAISES_rather_than_adding(self, app, seed_user, groceries, statement):
         """A review read before the line was imported holds no card for it."""
         scope = a_scope(seed_user)
         stale = AddPass.after_the_matches(scope, filed_at_import=False)

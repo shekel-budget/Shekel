@@ -144,7 +144,7 @@ class TestCarryForwardPreviewSuccess:
     """Happy-path response: 200 + rendered modal partial."""
 
     def test_returns_200_with_modal_html_for_owned_period(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET preview returns 200 and a renderable modal partial.
 
@@ -177,7 +177,7 @@ class TestCarryForwardPreviewSuccess:
             )
 
     def test_envelope_row_labeled_as_envelope(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Envelope source row gets the 'Envelope' badge in the modal.
 
@@ -201,7 +201,7 @@ class TestCarryForwardPreviewSuccess:
             )
 
     def test_a_fully_spent_envelope_says_what_a_later_change_does(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Nothing rolls, a row is created, and money left unspent later would roll.
 
@@ -235,7 +235,7 @@ class TestCarryForwardPreviewSuccess:
             ) in said
 
     def test_an_empty_envelope_is_said_to_move_and_moves(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Nothing in it and nothing spent: one row moves, and none is created.
 
@@ -291,7 +291,7 @@ class TestCarryForwardPreviewSuccess:
             )
 
     def test_discrete_row_labeled_as_discrete(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Discrete source row gets the 'Discrete' badge."""
         with app.app_context():
@@ -306,7 +306,7 @@ class TestCarryForwardPreviewSuccess:
             assert ">Discrete<" in html
 
     def test_transfer_row_labeled_as_transfer(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Transfer source row gets the 'Transfer' badge."""
         with app.app_context():
@@ -319,9 +319,7 @@ class TestCarryForwardPreviewSuccess:
             html = resp.data.decode()
             assert ">Transfer<" in html
 
-    def test_summary_line_includes_counts(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    def test_summary_line_includes_counts(self, app, auth_client, seed_user, seed_periods_today):
         """Modal summary line names the per-kind action counts.
 
         The count words ("envelope", "discrete", "transfer") must
@@ -360,7 +358,7 @@ class TestCarryForwardPreviewConfirmGating:
     """Confirm button enabled vs disabled by preview state."""
 
     def test_confirm_enabled_when_all_actionable(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """All-actionable preview: Confirm button is NOT disabled.
 
@@ -388,7 +386,7 @@ class TestCarryForwardPreviewConfirmGating:
             )
 
     def test_confirm_disabled_when_envelope_target_ambiguous(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Ambiguous doubled-row target -> Confirm is disabled.
 
@@ -439,7 +437,7 @@ class TestCarryForwardPreviewConfirmGating:
             # And the blocked alert appears in the body.
             assert "blocked" in html.lower()
 
-    @pytest.mark.usefixtures("db", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_confirm_disabled_when_period_is_empty(
         self, app, auth_client, seed_periods_today,
     ):
@@ -463,9 +461,7 @@ class TestCarryForwardPreviewConfirmGating:
 class TestCarryForwardPreviewSecurity:
     """404 for unowned/missing periods; companion blocked."""
 
-    @pytest.mark.usefixtures(
-        "db", "seed_user", "seed_periods_today", "seed_second_user",
-    )
+    @pytest.mark.usefixtures("seed_user", "seed_periods_today", "seed_second_user")
     def test_returns_404_for_unowned_period(
         self, app, auth_client, seed_second_periods,
     ):
@@ -482,7 +478,7 @@ class TestCarryForwardPreviewSecurity:
             )
             assert resp.status_code == 404
 
-    @pytest.mark.usefixtures("db", "seed_user", "seed_periods_today")
+    @pytest.mark.usefixtures("seed_user", "seed_periods_today")
     def test_returns_404_for_missing_period(self, app, auth_client):
         """Unknown period_id -> 404."""
         with app.app_context():
@@ -491,7 +487,7 @@ class TestCarryForwardPreviewSecurity:
             )
             assert resp.status_code == 404
 
-    @pytest.mark.usefixtures("db", "seed_user", "seed_companion")
+    @pytest.mark.usefixtures("seed_user", "seed_companion")
     def test_companion_blocked(self, app, seed_periods_today):
         """Companion gets 404 from @require_owner.
 
@@ -515,7 +511,7 @@ class TestCarryForwardPreviewConfiguration:
     """Mirrors the POST route's configuration checks."""
 
     def test_returns_400_when_no_baseline_scenario(
-        self, app, db, seed_user, seed_periods_today, auth_client,
+        self, app, seed_user, seed_periods_today, auth_client,
     ):
         """No baseline scenario -> 400 (matches POST route's check).
 
@@ -543,7 +539,7 @@ class TestCarryForwardPreviewConfiguration:
             assert b"baseline scenario" in resp.data.lower()
 
     def test_returns_400_when_no_current_period(
-        self, app, db, seed_user, auth_client, seed_periods_today,
+        self, app, seed_user, auth_client, seed_periods_today,
     ):
         """No current period -> 400 (matches POST route's check).
 
@@ -602,7 +598,7 @@ class TestCarryForwardPreviewReadOnly:
     """Repeated GETs do not mutate any state."""
 
     def test_repeated_preview_does_not_change_database(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Calling the preview twice produces identical state -- proof of read-only.
 
@@ -646,7 +642,7 @@ class TestCarryForwardPreviewReadOnly:
             )
 
     def test_preview_does_not_generate_canonical_for_missing_target(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Engine-would-generate case must not actually generate.
 
@@ -696,7 +692,7 @@ class TestCarryForwardPreviewEndToEnd:
     """Preview -> Confirm POST flow produces the predicted state."""
 
     def test_preview_then_confirm_runs_carry_forward(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """GET preview, then POST carry_forward, sees expected state.
 

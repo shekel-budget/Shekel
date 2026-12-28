@@ -37,7 +37,7 @@ def _empty_account(owner, name="Empty"):
 class TestEachKindOfRecordMakesALine:
     """A correction, a movement and a loan's terms: each is a line of its account."""
 
-    def test_an_opening_is_one(self, app, db, seed_user):
+    def test_an_opening_is_one(self, app, seed_user):
         """A non-zero opening books on the account's own line and its counter."""
         with app.app_context():
             account = create_account_of_type(
@@ -46,7 +46,7 @@ class TestEachKindOfRecordMakesALine:
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
 
-    def test_a_settled_purchase_is_one(self, app, db, seed_user):
+    def test_a_settled_purchase_is_one(self, app, seed_user):
         """A $0.00 opening holds a line once a purchase settles on it."""
         with app.app_context():
             account = _empty_account(seed_user)
@@ -58,7 +58,7 @@ class TestEachKindOfRecordMakesALine:
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True
 
-    def test_a_loans_terms_are_one(self, app, db, seed_user):
+    def test_a_loans_terms_are_one(self, app, seed_user):
         """A configured loan's opening comes from its terms."""
         with app.app_context():
             loan = create_loan_account(
@@ -71,9 +71,7 @@ class TestEachKindOfRecordMakesALine:
 class TestALineMustBeTheAccountsOwn:
     """Negative controls: what stands beside an account is not its line."""
 
-    def test_an_account_holding_nothing_beside_one_holding_lines(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_holding_nothing_beside_one_holding_lines(self, app, seed_user):
         """The seed Checking holds its opening; the account beside it holds none."""
         with app.app_context():
             account = _empty_account(seed_user)
@@ -82,7 +80,7 @@ class TestALineMustBeTheAccountsOwn:
             ) is True
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is False
 
-    def test_any_of_several_is_enough(self, app, db, seed_user):
+    def test_any_of_several_is_enough(self, app, seed_user):
         """The type edit asks of all a type's accounts, and none is an answer too."""
         with app.app_context():
             account = _empty_account(seed_user)
@@ -91,9 +89,7 @@ class TestALineMustBeTheAccountsOwn:
             ) is True
             assert accounts_hold_lines([], route_pass(seed_user["user"].id)) is False
 
-    def test_another_owners_account_is_refused(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_another_owners_account_is_refused(self, app, seed_user, seed_second_user):
         """Another owner's account is not this pass's to answer for: refused by name.
 
         The second owner's Checking holds its opening, in a ledger the seed
@@ -115,9 +111,7 @@ class TestALineMustBeTheAccountsOwn:
             ):
                 accounts_hold_lines([account, theirs], route_pass(owner_id))
 
-    def test_a_category_line_sharing_the_accounts_id_is_not_its_line(
-        self, app, db, seed_user,
-    ):
+    def test_a_category_line_sharing_the_accounts_id_is_not_its_line(self, app, seed_user):
         """A key's record id means an account only on a key that names an account.
 
         The test database's id offsets keep accounts' and categories' ids apart, so
@@ -142,7 +136,7 @@ class TestALineMustBeTheAccountsOwn:
 class TestTheBaselineIsWhatIsAsked:
     """The route's pass reads its owner's baseline, the one scenario the app writes."""
 
-    def test_a_line_only_in_another_scenario_does_not_count(self, app, db, seed_user):
+    def test_a_line_only_in_another_scenario_does_not_count(self, app, seed_user):
         """A purchase settled in a what-if is no line of the baseline.
 
         No door writes a scenario beside the baseline, so the test writes one by

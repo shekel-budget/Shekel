@@ -178,7 +178,7 @@ class TestNetCashFlowRow:
             )
         db.session.commit()
 
-    def test_net_cash_flow_row_present(self, app, db, auth_client, seed_user, seed_periods_today):
+    def test_net_cash_flow_row_present(self, app, auth_client, seed_user, seed_periods_today):
         """Grid contains a net-cash-flow-row with correct label."""
         with app.app_context():
             self._seed_txns(seed_user, seed_periods_today, "2000", "1400")
@@ -188,7 +188,7 @@ class TestNetCashFlowRow:
             assert "Net Cash Flow" in html
             assert "$600" in html
 
-    def test_net_cash_flow_negative(self, app, db, auth_client, seed_user, seed_periods_today):
+    def test_net_cash_flow_negative(self, app, auth_client, seed_user, seed_periods_today):
         """Negative net cash flow shows warning indicator."""
         with app.app_context():
             self._seed_txns(seed_user, seed_periods_today, "1000", "1500")
@@ -198,7 +198,7 @@ class TestNetCashFlowRow:
             # Warning icon for negative net.
             assert "bi-exclamation-triangle-fill" in html
 
-    def test_net_cash_flow_zero(self, app, db, auth_client, seed_user, seed_periods_today):
+    def test_net_cash_flow_zero(self, app, auth_client, seed_user, seed_periods_today):
         """Breakeven period shows empty net cash flow cell."""
         with app.app_context():
             self._seed_txns(seed_user, seed_periods_today, "1000", "1000")
@@ -214,7 +214,7 @@ class TestNetCashFlowRow:
 class TestFooterCondensation:
     """Tests verifying the footer contains only Projected End Balance."""
 
-    def test_footer_single_row(self, app, db, auth_client, seed_user, seed_periods_today):
+    def test_footer_single_row(self, app, auth_client, seed_user, seed_periods_today):
         """The footer has exactly 1 row, Projected End Balance, on the page and drawn again."""
         with app.app_context():
             for html in (grid_page(auth_client), table_read(auth_client)):
@@ -226,7 +226,9 @@ class TestFooterCondensation:
                 assert "net-cash-flow-row" not in footer
                 assert footer.count("<tr") == 1
 
-    def test_subtotals_still_present_in_tbody(self, app, db, auth_client, seed_user, seed_periods_today):
+    def test_subtotals_still_present_in_tbody(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """Tbody subtotal and net cash flow rows survive footer condensation."""
         with app.app_context():
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()

@@ -210,7 +210,7 @@ class TestTheFormsStartingWith:
         """A crafted id: nothing is saved, and the form says so."""
         with app.app_context():
             template, _rows = _groceries(seed_user, seed_periods_today)
-            theirs = build_periods_today(db, seed_second_user)[_NOW]
+            theirs = build_periods_today(seed_second_user)[_NOW]
 
             resp = _save(
                 auth_client, template, name="Renamed",

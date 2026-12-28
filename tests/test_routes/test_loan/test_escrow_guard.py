@@ -21,6 +21,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from app.services.loan_ledger import walk_loan_ledger
 
@@ -38,7 +39,7 @@ _MAR_10 = date(2026, 3, 10)
 
 
 @pytest.fixture(name="loan")
-def _loan(seed_user, db):
+def _loan(seed_user):
     """The loan due the 22nd and its tax line, with nothing paid yet."""
     account = create_loan_account(
         seed_user, db.session,
@@ -54,7 +55,7 @@ def _loan(seed_user, db):
     return account
 
 
-def _tax(db, loan) -> EscrowLine:
+def _tax(loan) -> EscrowLine:
     """The loan's tax line, read back from the database."""
     db.session.expire_all()
     return db.session.query(EscrowLine).filter_by(
@@ -62,10 +63,10 @@ def _tax(db, loan) -> EscrowLine:
     ).one()
 
 
-def _add_version(db, loan, effective_date, annual="8400.00") -> int:
+def _add_version(loan, effective_date, annual="8400.00") -> int:
     """Write a version of the tax line straight to the database; return its id."""
     version = EscrowComponentVersion(
-        line_id=_tax(db, loan).id, effective_date=effective_date,
+        line_id=_tax(loan).id, effective_date=effective_date,
         annual_amount=Decimal(annual),
     )
     db.session.add(version)
@@ -73,7 +74,7 @@ def _add_version(db, loan, effective_date, annual="8400.00") -> int:
     return version.id
 
 
-def _pay(db, seed_user, loan, period, **paid) -> None:
+def _pay(seed_user, loan, period, **paid) -> None:
     """Record a payment into the loan, $1,500.00 unless *paid* says otherwise."""
     create_settled_transfer(
         seed_user, db.session, seed_user["account"], loan, period,
@@ -98,21 +99,21 @@ class TestAPaymentDueOffTheLoansDay:
     _SPLIT = [(Decimal("500.00"), Decimal("600.00"), Decimal("400.00"))]
 
     @pytest.fixture(autouse=True)
-    def _paid(self, db, seed_user, seed_periods, loan):
+    def _paid(self, seed_user, seed_periods, loan):
         """$1,500.00 due and paid Mar 10: 500.00 interest, 600.00 escrow, 400.00 principal."""
         assert seed_periods[4].start_date == date(2026, 2, 27)
         _pay(
-            db, seed_user, loan, seed_periods[4],
+            seed_user, loan, seed_periods[4],
             due_date=_MAR_10, settled_on=_MAR_10,
         )
         assert _splits(loan, seed_user) == self._SPLIT
 
     @pytest.mark.parametrize("effective", ["2026-02-23", "2026-03-01", "2026-03-10"])
     def test_a_change_after_its_installment_is_accepted_and_moves_no_split(
-        self, auth_client, db, seed_user, loan, effective,
+        self, auth_client, seed_user, loan, effective,
     ):
         """From the day after Feb 22 a new amount is recorded; the payment keeps its $600.00."""
-        line_id = _tax(db, loan).id
+        line_id = _tax(loan).id
         resp = auth_client.post(
             f"/accounts/{loan.id}/loan/escrow/{line_id}/version",
             data={"annual_amount": "8400.00", "effective_date": effective},
@@ -121,7 +122,7 @@ class TestAPaymentDueOffTheLoansDay:
         assert [
             (version.effective_date.isoformat(), version.annual_amount)
             for version in sorted(
-                _tax(db, loan).versions, key=lambda v: v.effective_date,
+                _tax(loan).versions, key=lambda v: v.effective_date,
             )
         ] == [
             ("2026-01-22", Decimal("7200.00")), (effective, Decimal("8400.00")),
@@ -130,14 +131,14 @@ class TestAPaymentDueOffTheLoansDay:
 
     @pytest.mark.parametrize("effective", ["2026-02-22", "2026-02-10"])
     def test_a_change_on_or_before_its_installment_is_refused_by_that_name(
-        self, auth_client, db, loan, effective,
+        self, auth_client, loan, effective,
     ):
         """Feb 22 is the day its escrow was read on, and the refusal names that day.
 
         Not Mar 10: the page lists the payment under the installment it pays
         (ruling R-R108), so the message does too.
         """
-        line_id = _tax(db, loan).id
+        line_id = _tax(loan).id
         resp = auth_client.post(
             f"/accounts/{loan.id}/loan/escrow/{line_id}/version",
             data={"annual_amount": "8400.00", "effective_date": effective},
@@ -147,23 +148,21 @@ class TestAPaymentDueOffTheLoansDay:
             "An escrow change must take effect after the installment your "
             "latest recorded payment pays (Feb 22, 2026)."
         )
-        assert len(_tax(db, loan).versions) == 1
+        assert len(_tax(loan).versions) == 1
 
-    def test_the_refused_date_would_have_moved_the_split(
-        self, db, seed_user, loan,
-    ):
+    def test_the_refused_date_would_have_moved_the_split(self, seed_user, loan):
         """Why Feb 22 itself is refused: a $700.00 version on it re-splits the payment.
 
         Written past the guard: escrow 700.00 for 600.00, so principal 300.00
         for 400.00.
         """
-        _add_version(db, loan, _FEB_22)
+        _add_version(loan, _FEB_22)
 
         assert _splits(loan, seed_user) == [
             (Decimal("500.00"), Decimal("700.00"), Decimal("300.00")),
         ]
 
-    def test_a_new_line_is_bounded_the_same_way(self, auth_client, db, loan):
+    def test_a_new_line_is_bounded_the_same_way(self, auth_client, loan):
         """A new line from Feb 22 would charge the payment; one from Feb 23 does not."""
         url = f"/accounts/{loan.id}/loan/escrow"
         form = {"name": "Insurance", "annual_amount": "1200.00"}
@@ -177,10 +176,10 @@ class TestAPaymentDueOffTheLoansDay:
         assert [v.effective_date for v in insurance.versions] == [date(2026, 2, 23)]
 
     def test_a_version_after_its_installment_is_corrected_in_place(
-        self, auth_client, db, seed_user, loan,
+        self, auth_client, seed_user, loan,
     ):
         """The Mar 1 version is editable, and may not be moved back onto Feb 22."""
-        version_id = _add_version(db, loan, date(2026, 3, 1))
+        version_id = _add_version(loan, date(2026, 3, 1))
         url = f"/accounts/{loan.id}/loan/escrow/version/{version_id}/edit"
 
         moved_back = auth_client.post(
@@ -198,18 +197,16 @@ class TestAPaymentDueOffTheLoansDay:
         )
         assert _splits(loan, seed_user) == self._SPLIT
 
-    def test_the_drawer_offers_the_edit_the_route_accepts(
-        self, auth_client, db, loan,
-    ):
+    def test_the_drawer_offers_the_edit_the_route_accepts(self, auth_client, loan):
         """The page and the card a write swaps in both edit Mar 1 and freeze January.
 
         The two build the drawer on passes of their own, so each is asked.
         """
-        frozen_id = _tax(db, loan).versions[0].id
-        open_id = _add_version(db, loan, date(2026, 3, 1))
+        frozen_id = _tax(loan).versions[0].id
+        open_id = _add_version(loan, date(2026, 3, 1))
         page = auth_client.get(f"/accounts/{loan.id}/loan")
         swapped = auth_client.post(
-            f"/accounts/{loan.id}/loan/escrow/{_tax(db, loan).id}/rename",
+            f"/accounts/{loan.id}/loan/escrow/{_tax(loan).id}/rename",
             data={"name": "Property Tax"},
         )
 
@@ -224,19 +221,17 @@ class TestAPaymentMadeAhead:
     """Due Apr 10 and paid Mar 18: it pays the Mar 22 installment, two days from now."""
 
     @pytest.fixture(autouse=True)
-    def _paid(self, db, seed_user, seed_periods, loan):
+    def _paid(self, seed_user, seed_periods, loan):
         """$1,500.00 for Apr 10, paid before the installment it pays has fallen."""
         _pay(
-            db, seed_user, loan, seed_periods[6],
+            seed_user, loan, seed_periods[6],
             due_date=date(2026, 4, 10), settled_on=date(2026, 3, 18),
         )
 
-    def test_a_scheduled_change_after_its_installment_is_deletable(
-        self, auth_client, db, loan,
-    ):
+    def test_a_scheduled_change_after_its_installment_is_deletable(self, auth_client, loan):
         """Apr 1 is after Mar 22, so it may be undone; Mar 22 itself may not."""
-        on_it = _add_version(db, loan, date(2026, 3, 22))
-        after_it = _add_version(db, loan, date(2026, 4, 1))
+        on_it = _add_version(loan, date(2026, 3, 22))
+        after_it = _add_version(loan, date(2026, 4, 1))
 
         refused = auth_client.post(
             f"/accounts/{loan.id}/loan/escrow/version/{on_it}/delete",
@@ -249,22 +244,22 @@ class TestAPaymentMadeAhead:
         assert b"settled payment" in refused.data
         assert [
             version.effective_date for version in sorted(
-                _tax(db, loan).versions, key=lambda v: v.effective_date,
+                _tax(loan).versions, key=lambda v: v.effective_date,
             )
         ] == [_OPENED, date(2026, 3, 22)]
 
     def test_the_line_cannot_be_removed_until_the_installment_passes(
-        self, auth_client, db, seed_user, loan,
+        self, auth_client, seed_user, loan,
     ):
         """Removing it today, Mar 20, would zero the Mar 22 escrow the payment cleared."""
         before = _splits(loan, seed_user)
         resp = auth_client.post(
-            f"/accounts/{loan.id}/loan/escrow/{_tax(db, loan).id}/delete",
+            f"/accounts/{loan.id}/loan/escrow/{_tax(loan).id}/delete",
         )
 
         assert resp.status_code == 400
         assert b"latest recorded payment pays (Mar 22, 2026)" in resp.data
-        assert not any(version.is_removed for version in _tax(db, loan).versions)
+        assert not any(version.is_removed for version in _tax(loan).versions)
         assert _splits(loan, seed_user) == before
 
 
@@ -272,7 +267,7 @@ class TestWhatDoesNotBoundAChange:
     """Payments that were charged for no installment, or for none yet."""
 
     def test_a_line_is_removable_once_the_installment_has_passed(
-        self, auth_client, db, seed_user, seed_periods, loan,
+        self, auth_client, seed_user, seed_periods, loan,
     ):
         """Paid Mar 18 for Mar 21, which is in February's interval: removable on Mar 20.
 
@@ -280,16 +275,16 @@ class TestWhatDoesNotBoundAChange:
         Feb 22, is not.  Its split keeps the $600.00.
         """
         _pay(
-            db, seed_user, loan, seed_periods[5],
+            seed_user, loan, seed_periods[5],
             due_date=date(2026, 3, 21), settled_on=date(2026, 3, 18),
         )
         resp = auth_client.post(
-            f"/accounts/{loan.id}/loan/escrow/{_tax(db, loan).id}/delete",
+            f"/accounts/{loan.id}/loan/escrow/{_tax(loan).id}/delete",
         )
 
         assert resp.status_code == 200
         assert [
-            version.effective_date for version in _tax(db, loan).versions
+            version.effective_date for version in _tax(loan).versions
             if version.is_removed
         ] == [date(2026, 3, 20)]
         assert _splits(loan, seed_user) == [
@@ -297,18 +292,18 @@ class TestWhatDoesNotBoundAChange:
         ]
 
     def test_a_payment_before_the_first_installment_bounds_nothing(
-        self, auth_client, db, seed_user, seed_periods, loan,
+        self, auth_client, seed_user, seed_periods, loan,
     ):
         """Due Feb 10: all principal, no escrow read, so a Feb 1 change is allowed."""
         all_principal = [(Decimal("0.00"), Decimal("0.00"), Decimal("1500.00"))]
         _pay(
-            db, seed_user, loan, seed_periods[2],
+            seed_user, loan, seed_periods[2],
             due_date=date(2026, 2, 10), settled_on=date(2026, 2, 10),
         )
         assert _splits(loan, seed_user) == all_principal
 
         resp = auth_client.post(
-            f"/accounts/{loan.id}/loan/escrow/{_tax(db, loan).id}/version",
+            f"/accounts/{loan.id}/loan/escrow/{_tax(loan).id}/version",
             data={"annual_amount": "8400.00", "effective_date": "2026-02-01"},
         )
 
@@ -316,7 +311,7 @@ class TestWhatDoesNotBoundAChange:
         assert _splits(loan, seed_user) == all_principal
 
     def test_an_owner_with_no_baseline_scenario_can_still_record_escrow(
-        self, auth_client, db, seed_user, loan,
+        self, auth_client, seed_user, loan,
     ):
         """Recorded payments live in the baseline scenario: without one there are none.
 
@@ -328,7 +323,7 @@ class TestWhatDoesNotBoundAChange:
         db.session.commit()
 
         resp = auth_client.post(
-            f"/accounts/{loan.id}/loan/escrow/{_tax(db, loan).id}/version",
+            f"/accounts/{loan.id}/loan/escrow/{_tax(loan).id}/version",
             data={"annual_amount": "8400.00", "effective_date": "2026-02-01"},
         )
 
@@ -337,12 +332,12 @@ class TestWhatDoesNotBoundAChange:
         assert b"$700.00/mo" in resp.data
         assert [
             version.effective_date for version in sorted(
-                _tax(db, loan).versions, key=lambda v: v.effective_date,
+                _tax(loan).versions, key=lambda v: v.effective_date,
             )
         ] == [_OPENED, date(2026, 2, 1)]
 
     def test_an_installment_skipped_ahead_bounds_from_its_own_day(
-        self, auth_client, db, seed_user, seed_periods, loan,
+        self, auth_client, seed_user, seed_periods, loan,
     ):
         """Apr 22 closed at $0.00 on Mar 18: an Apr 1 change still applies to it.
 
@@ -351,11 +346,11 @@ class TestWhatDoesNotBoundAChange:
         on Apr 22 the skip has happened, and the bound is that installment.
         """
         _pay(
-            db, seed_user, loan, seed_periods[4],
+            seed_user, loan, seed_periods[4],
             due_date=_MAR_10, settled_on=_MAR_10,
         )
         _pay(
-            db, seed_user, loan, seed_periods[7],
+            seed_user, loan, seed_periods[7],
             due_date=date(2026, 4, 22), settled_on=date(2026, 3, 18),
             settled_amount=Decimal("0.00"),
         )
@@ -370,7 +365,7 @@ class TestWhatDoesNotBoundAChange:
             _FEB_22, date(2026, 4, 22),
         ]
         resp = auth_client.post(
-            f"/accounts/{loan.id}/loan/escrow/{_tax(db, loan).id}/version",
+            f"/accounts/{loan.id}/loan/escrow/{_tax(loan).id}/version",
             data={"annual_amount": "8400.00", "effective_date": "2026-04-01"},
         )
         assert resp.status_code == 200

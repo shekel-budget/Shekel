@@ -26,6 +26,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import create_loan_account, LoanSpec
@@ -42,7 +43,7 @@ def _rows(installments):
     ]
 
 
-def _refinanced_loan(seed_user, db, payment_day):
+def _refinanced_loan(seed_user, payment_day):
     """A configured $25,000.00 loan due on *payment_day*, the loan being refinanced."""
     return create_loan_account(
         seed_user, db.session,
@@ -56,9 +57,7 @@ def _refinanced_loan(seed_user, db, payment_day):
 class TestTheRefinanceIsTheOneReplay:
     """The new loan's installments, split by the replay and closed by its last."""
 
-    def test_each_installment_is_split_and_the_last_closes_the_loan(
-        self, seed_user, db,
-    ):
+    def test_each_installment_is_split_and_the_last_closes_the_loan(self, seed_user):
         """$3,000.00 at 5% over three months, read Jan 15 on a loan due the 15th.
 
         ruling#4029's loan, as a new note.  The level payment is M =
@@ -75,7 +74,7 @@ class TestTheRefinanceIsTheOneReplay:
         Every installment's period is the new loan's one period, whose P&I
         is the level payment the panel shows.
         """
-        account = _refinanced_loan(seed_user, db, payment_day=15)
+        account = _refinanced_loan(seed_user, payment_day=15)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 1, 15))
 
         installments = balance_at.loan_refinance_installments(
@@ -94,14 +93,14 @@ class TestTheRefinanceIsTheOneReplay:
             Decimal("1008.34"),
         ] * 3
 
-    def test_a_zero_rate_bills_the_principal_over_the_term(self, seed_user, db):
+    def test_a_zero_rate_bills_the_principal_over_the_term(self, seed_user):
         """$1,000.00 at 0% over three months: $333.33 twice, then $333.34 closes it.
 
         The level payment is 1,000.00 / 3 = 333.333..., $333.33; no
         interest accrues at a zero rate, so the first two leave $666.67 and
         $333.34, and the third pays that.
         """
-        account = _refinanced_loan(seed_user, db, payment_day=1)
+        account = _refinanced_loan(seed_user, payment_day=1)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 1, 15))
 
         installments = balance_at.loan_refinance_installments(
@@ -122,9 +121,7 @@ class TestTheRefinanceIsTheOneReplay:
 class TestTheNewLoanIsTheRefinancedLoansOnTheReadsDay:
     """It opens on the pass's as-of, due on the refinanced loan's own day."""
 
-    def test_it_opens_on_the_reads_day_and_keeps_the_loans_due_day(
-        self, seed_user, db,
-    ):
+    def test_it_opens_on_the_reads_day_and_keeps_the_loans_due_day(self, seed_user):
         """Read Jun 10, 2030 on a loan due the 22nd: due Jul 22 and Aug 22, 2030.
 
         The read is years from the process's clock, so a new loan opened on
@@ -140,7 +137,7 @@ class TestTheNewLoanIsTheRefinancedLoansOnTheReadsDay:
         * Aug 22 closes the loan: 501.25 x 0.06 / 12 = 2.50625, $2.51, so it
           pays $501.25 + $2.51 = $503.76.
         """
-        account = _refinanced_loan(seed_user, db, payment_day=22)
+        account = _refinanced_loan(seed_user, payment_day=22)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2030, 6, 10))
 
         installments = balance_at.loan_refinance_installments(

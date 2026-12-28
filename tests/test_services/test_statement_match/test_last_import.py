@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 # package's own test modules already keep (``test_bars``,
 # ``test_candidates``, ``test_reconcile``).
 # pylint: disable=shekel-private-module-import
+from app.extensions import db
 from app.services.statement_match._last_import import last_import
 
 from ._builders import (
@@ -64,13 +65,11 @@ def _an_import_that_sighted(
     return statement, lines
 
 
-def _a_filed_line(seed_user, db, statement, envelope, *, merchant,
-                  sequence, by_rule):
+def _a_filed_line(seed_user, statement, envelope, *, merchant, sequence, by_rule):
     """Record one of *statement*'s lines as a purchase, by rule or by hand.
 
     Args:
         seed_user: The seeded user bundle.
-        db: The session fixture.
         statement: The import that recorded the line.
         envelope: The budget line to file it into.
         merchant: What the bank names the merchant.
@@ -115,7 +114,7 @@ class TestWhichImportItIsAbout:
     about a file from three weeks ago.
     """
 
-    def test_the_LATER_instant_is_the_one_reported(self, app, db, seed_user):
+    def test_the_LATER_instant_is_the_one_reported(self, app, seed_user):
         """Ordered by when the import RAN, newest first."""
         _an_import_that_sighted(
             seed_user, fresh=9,
@@ -129,7 +128,7 @@ class TestWhichImportItIsAbout:
 
         assert _reported(seed_user).recorded_count == 4
 
-    def test_the_ID_breaks_a_tie_the_CLOCK_cannot(self, app, db, seed_user):
+    def test_the_ID_breaks_a_tie_the_CLOCK_cannot(self, app, seed_user):
         """Two imports in ONE transaction carry the identical instant.
 
         ``created_at`` defaults to ``now()``, which in PostgreSQL is the
@@ -150,9 +149,7 @@ class TestWhichImportItIsAbout:
 
         assert _reported(seed_user).recorded_count == 4
 
-    def test_an_account_nobody_has_imported_into_reports_NOTHING(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_nobody_has_imported_into_reports_NOTHING(self, app, seed_user):
         """``None`` rather than a row of zeroes.
 
         A hero reading *Last import -- 0 lines recorded* over an account that
@@ -161,9 +158,7 @@ class TestWhichImportItIsAbout:
         """
         assert _reported(seed_user) is None
 
-    def test_it_reads_no_OTHER_account_s_import(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_it_reads_no_OTHER_account_s_import(self, app, seed_user, seed_second_user):
         """Bounded by the account, which is what the route proved."""
         _an_import_that_sighted(
             seed_user, fresh=9,
@@ -179,9 +174,7 @@ class TestWhichImportItIsAbout:
 class TestWhatItSaysWasRecorded:
     """*N lines recorded* is what the import WROTE, not what the file held."""
 
-    def test_a_re_import_reports_what_it_ADDED_and_not_the_file_s_size(
-        self, app, db, seed_user,
-    ):
+    def test_a_re_import_reports_what_it_ADDED_and_not_the_file_s_size(self, app, seed_user):
         """The two counts differ, and the line prints the smaller one.
 
         Measured on a restored production clone 2026-08-30: the developer's
@@ -205,7 +198,7 @@ class TestWhatItSaysWasRecorded:
 
         assert _reported(seed_user).recorded_count == 2
 
-    def test_an_import_that_added_NOTHING_says_so(self, app, db, seed_user):
+    def test_an_import_that_added_NOTHING_says_so(self, app, seed_user):
         """Zero is a real answer and the honest one for a repeat upload."""
         _older, held = _an_import_that_sighted(
             seed_user, fresh=3,
@@ -229,9 +222,7 @@ class TestWhatItSaysWasFiledByRules:
     person ticked is not what a rule did by itself (**R-GT**).
     """
 
-    def test_only_the_acts_a_RULE_performed_are_counted(
-        self, app, db, seed_user,
-    ):
+    def test_only_the_acts_a_RULE_performed_are_counted(self, app, seed_user):
         """One import, two lines filed, one of them by hand."""
         statement = an_import(
             seed_user,
@@ -239,11 +230,11 @@ class TestWhatItSaysWasFiledByRules:
         )
         envelope = an_envelope(seed_user)
         _a_filed_line(
-            seed_user, db, statement, envelope,
+            seed_user, statement, envelope,
             merchant="Amazon", sequence=0, by_rule=True,
         )
         _a_filed_line(
-            seed_user, db, statement, envelope,
+            seed_user, statement, envelope,
             merchant="Walmart", sequence=1, by_rule=False,
         )
 
@@ -252,9 +243,7 @@ class TestWhatItSaysWasFiledByRules:
         # The sentence's two halves are comparable only if this holds.
         assert reported.filed_at_import <= reported.recorded_count
 
-    def test_an_EARLIER_import_s_filed_line_is_not_counted(
-        self, app, db, seed_user,
-    ):
+    def test_an_EARLIER_import_s_filed_line_is_not_counted(self, app, seed_user):
         """The count is about the newest import and not the account.
 
         Ruling **bank_import:R-GI** reaches new swipe lines only, so a
@@ -268,7 +257,7 @@ class TestWhatItSaysWasFiledByRules:
         )
         envelope = an_envelope(seed_user)
         _a_filed_line(
-            seed_user, db, older, envelope,
+            seed_user, older, envelope,
             merchant="Amazon", sequence=0, by_rule=True,
         )
         _an_import_that_sighted(
@@ -279,9 +268,7 @@ class TestWhatItSaysWasFiledByRules:
 
         assert _reported(seed_user).filed_at_import == 0
 
-    def test_it_counts_no_other_owner_s_acts(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_it_counts_no_other_owner_s_acts(self, app, seed_user, seed_second_user):
         """Scoped by owner AND account, as every reader beside it is.
 
         The import itself is found -- an import belongs to one account and
@@ -296,7 +283,7 @@ class TestWhatItSaysWasFiledByRules:
         )
         envelope = an_envelope(seed_user)
         _a_filed_line(
-            seed_user, db, statement, envelope,
+            seed_user, statement, envelope,
             merchant="Amazon", sequence=0, by_rule=True,
         )
 
@@ -318,7 +305,7 @@ class TestTheInstantIsCarriedWhole:
     ``timestamptz`` it renders; the route test asserts the rendered day.
     """
 
-    def test_it_is_the_stored_UTC_instant(self, app, db, seed_user):
+    def test_it_is_the_stored_UTC_instant(self, app, seed_user):
         """Not a date, and not shifted."""
         ran_at = datetime(2026, 8, 31, 1, 0, tzinfo=timezone.utc)
         an_import(

@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam
 from app.services.cash_ledger import walk_cash_ledger
@@ -38,7 +39,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
     """
 
     def test_a_link_across_a_statement_boundary_does_not_move_the_balance(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The state the fold cannot render answers the DATE rule instead.
 
@@ -93,7 +94,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         )
 
     def test_an_assertion_BACK_DATED_under_a_link_moves_no_balance(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The act that strands a link is ordinary, and it costs nothing.
 
@@ -138,7 +139,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         )
 
     def test_a_link_WITHIN_a_statement_day_is_admitted_and_moves_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Two assertions on ONE day: the link picks between them, freely.
 
@@ -203,7 +204,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         )
 
     def test_a_PURCHASE_carries_its_OWN_link_not_its_parents(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The per-purchase clearing path, which nothing else in the suite reads.
 
@@ -326,7 +327,7 @@ class TestTheSourceOrderIsLoadBearing:
     """
 
     def test_a_later_id_on_an_earlier_day_is_still_absorbed(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """A source recorded second, for an earlier day, is inside the assertion.
 
@@ -393,7 +394,7 @@ class TestTheSameDayTieBreakIsTheMovementId:
     """
 
     def test_the_row_settled_second_sorts_second(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """Electric created first and settled second, both on 02-10."""
         # Pylint: ``import-outside-toplevel`` -- the module convention.

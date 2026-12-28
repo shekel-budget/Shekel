@@ -2,6 +2,8 @@
 of a rule that states its start (D1).
 """
 
+import pytest
+
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
 from app.routes._recurrence_form_helpers import resolve_recurrence_rule_for_update
@@ -166,8 +168,9 @@ class TestUpdateKeepsTheStatedStartsPhase:
     period on an edit that changed only the amount.
     """
 
+    @pytest.mark.usefixtures("auth_client")
     def test_an_edit_does_not_re_phase_a_rule_with_a_stated_start(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
     ):
         """The phase stays ``period_index % interval_n`` across an edit.
 

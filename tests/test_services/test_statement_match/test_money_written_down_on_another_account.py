@@ -33,10 +33,10 @@ from app.services.statement_match import (
     review_set,
 )
 from app.services.statement_match._held_transfers import held_for_transfer
-from app.services.statement_match._pairing import (  # pylint: disable=protected-access
+from app.services.statement_match._pairing import (
     DAY_WINDOW,
 )
-from app.services.statement_match._reconcile import (  # pylint: disable=protected-access
+from app.services.statement_match._reconcile import (
     _unexamined,
 )
 from tests._events import events_of, payment_of
@@ -122,7 +122,7 @@ class TestOneShopOnTwoAccounts:
         ("checking", "savings"),
     ])
     def test_ADD_is_refused_until_the_owner_says_it_is_separate(
-        self, app, db, seed_user, groceries, statement_on, written_on,
+        self, app, seed_user, groceries, statement_on, written_on,
     ):
         """Refused, Groceries holds $50.00; said to be separate, $104.12."""
         own = _ACCOUNTS[statement_on](seed_user)
@@ -155,7 +155,7 @@ class TestOneShopOnTwoAccounts:
         ("checking", "card"),
     ])
     def test_a_rule_does_not_file_it_as_the_file_is_imported(
-        self, app, db, seed_user, groceries, statement_on, written_on,
+        self, app, seed_user, groceries, statement_on, written_on,
     ):
         """The Food Lion rule waits; the Shell rule beside it files $30.00.
 
@@ -194,9 +194,7 @@ class TestOneShopOnTwoAccounts:
             f"could count the same money twice"
         ) in withheld.reason
 
-    def test_one_answer_covers_the_rows_on_BOTH_accounts(
-        self, app, db, seed_user, card, groceries,
-    ):
+    def test_one_answer_covers_the_rows_on_BOTH_accounts(self, app, seed_user, card, groceries):
         """$12.00 on the card and $50.00 on Checking: $62.00, and both are answered for."""
         here = a_purchase(
             seed_user, groceries, amount="12.00", description=MERCHANT,
@@ -223,7 +221,7 @@ class TestOneShopOnTwoAccounts:
         {"description": "Food Lion, big shop"},
     ])
     def test_a_row_edited_since_the_page_was_drawn_is_asked_about_again(
-        self, app, db, seed_user, card, groceries, edit,
+        self, app, seed_user, card, groceries, edit,
     ):
         """Its figure, or only its words: the box was ticked about the old row."""
         logged = a_purchase(
@@ -258,7 +256,7 @@ class TestASharedEnvelopeIsNoEvidence:
     ])
     @pytest.mark.parametrize("written_on", ["checking", "card"])
     def test_in_the_envelope_the_RULE_names(
-        self, app, db, seed_user, card, groceries, written_on, amount, charged,
+        self, app, seed_user, card, groceries, written_on, amount, charged,
     ):
         """A Walmart shop, or its refund, in Groceries, for Food Lion's line on the card."""
         on_the_card = written_on == "card"
@@ -280,9 +278,7 @@ class TestASharedEnvelopeIsNoEvidence:
             assert held is None
 
     @pytest.mark.parametrize("written_on", ["checking", "card"])
-    def test_in_the_envelope_the_owner_PICKS(
-        self, app, db, seed_user, card, groceries, written_on,
-    ):
+    def test_in_the_envelope_the_owner_PICKS(self, app, seed_user, card, groceries, written_on):
         """No rule and no name: picking Groceries asks about the card's own shop alone."""
         on_the_card = written_on == "card"
         shop = a_purchase(
@@ -303,7 +299,7 @@ class TestASharedEnvelopeIsNoEvidence:
 
     @pytest.mark.parametrize("written_on", ["card", "checking"])
     def test_a_RULE_files_beside_another_accounts_shop(
-        self, app, db, seed_user, card, groceries, written_on,
+        self, app, seed_user, card, groceries, written_on,
     ):
         """$15.00 at Food Lion on Checking files itself beside the card's $50.00 Walmart.
 
@@ -345,7 +341,7 @@ class TestWhatCountsForACharge:
     ])
     @pytest.mark.parametrize("kind", ["purchase", "paid bill", "planned bill"])
     def test_the_banks_EXACT_amount_counts_with_no_name_in_common(
-        self, app, db, seed_user, card, kind, written, asked,
+        self, app, seed_user, card, kind, written, asked,
     ):
         """To the cent, and a cent either way is not it: recorded or only planned."""
         if kind == "purchase":
@@ -367,7 +363,7 @@ class TestWhatCountsForACharge:
         ] if asked else [])
 
     def test_a_planned_BILL_named_for_the_merchant_counts_at_any_figure(
-        self, app, db, seed_user, card,
+        self, app, seed_user, card,
     ):
         """A $30.00 club bill planned on Checking, for the card's $54.12."""
         bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
@@ -377,9 +373,7 @@ class TestWhatCountsForACharge:
             (bill.id, Decimal("-30.00"), seed_user["account"].name),
         ]
 
-    def test_a_REFUND_is_asked_about_as_a_charge_is(
-        self, app, db, seed_user, card, groceries,
-    ):
+    def test_a_REFUND_is_asked_about_as_a_charge_is(self, app, seed_user, card, groceries):
         """$18.06 back from Food Lion, logged on Checking; $20.00 on the card: one refund."""
         refund = a_purchase(
             seed_user, groceries, amount="-18.06",
@@ -400,7 +394,7 @@ class TestWhatCountsForACharge:
         "it is too far away",
     ])
     def test_a_row_that_could_not_be_the_line_does_not_count(
-        self, app, db, seed_user, card, groceries, why_not,
+        self, app, seed_user, card, groceries, why_not,
     ):
         """Each names the merchant and is at $54.12, and none could be this charge.
 
@@ -434,9 +428,7 @@ class TestWhatCountsForADeposit:
     """The payer's name or the bank's exact amount, and never any arriving row."""
 
     @pytest.mark.parametrize("written_on", ["checking", "savings"])
-    def test_another_accounts_INTEREST_is_its_own(
-        self, app, db, seed_user, written_on,
-    ):
+    def test_another_accounts_INTEREST_is_its_own(self, app, seed_user, written_on):
         """A $15.00 dividend on Checking beside $0.23 of interest received.
 
         On Checking itself the $0.23 is asked about, because no rule says what
@@ -466,7 +458,7 @@ class TestWhatCountsForADeposit:
         ("Some Fund payout", "12.00", True),
     ])
     def test_the_exact_amount_and_the_payers_name_each_count(
-        self, app, db, seed_user, name, amount, asked,
+        self, app, seed_user, name, amount, asked,
     ):
         """$15.00 from Some Fund: at $15.00, and at $12.00 under its name."""
         savings = _ACCOUNTS["savings"](seed_user)
@@ -484,9 +476,7 @@ class TestWhatCountsForADeposit:
         ] if asked else [])
 
     @pytest.mark.parametrize("paid", [True, False])
-    def test_CASH_BACK_on_a_card_is_not_a_paycheck_on_checking(
-        self, app, db, seed_user, card, paid,
-    ):
+    def test_CASH_BACK_on_a_card_is_not_a_paycheck_on_checking(self, app, seed_user, card, paid):
         """$25.00 back on the card, and a $2,000.00 paycheck received or planned.
 
         No rule says what the cash back is, which is when any row arriving on
@@ -511,9 +501,7 @@ class TestWhatCountsForADeposit:
         assert cash_back.line.line_id == line.id
         assert cash_back.already_held is None
 
-    def test_a_deposit_written_down_elsewhere_is_refused_and_a_rule_waits(
-        self, app, db, seed_user,
-    ):
+    def test_a_deposit_written_down_elsewhere_is_refused_and_a_rule_waits(self, app, seed_user):
         """$300.00 received on Rainy Day and Checking's $312.00 from the same payer.
 
         By hand it is refused until it is answered for; the payer's rule files
@@ -562,9 +550,7 @@ class TestWhatCountsForADeposit:
 class TestWhatCountsForATransfer:
     """The merchant's name and nothing else (ruling#5461)."""
 
-    def test_a_row_NAMED_for_it_is_asked_about_and_answered_for(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_row_NAMED_for_it_is_asked_about_and_answered_for(self, app, seed_user, card):
         """$480.00 "Capital One payment" on Rainy Day, $500.00 leaving Checking."""
         savings = _ACCOUNTS["savings"](seed_user)
         paid = payment_of(a_transaction(
@@ -593,9 +579,7 @@ class TestWhatCountsForATransfer:
         )
         assert len(transfers_of(seed_user)) == 1
 
-    def test_the_exact_AMOUNT_alone_is_not(
-        self, app, db, seed_user, card,
-    ):
+    def test_the_exact_AMOUNT_alone_is_not(self, app, seed_user, card):
         """$500.00 of rent from Rainy Day, the day $500.00 went to the card."""
         a_transaction(
             seed_user, name="Rent", amount="500.00", status=StatusEnum.DONE,
@@ -616,9 +600,7 @@ class TestARowElsewhereThatNothingCanPrice:
     """It could be the line's money and no figure says so, so no rule files past it."""
 
     @pytest.mark.parametrize("unpriced", [True, False])
-    def test_it_stops_every_rule_and_no_press(
-        self, app, db, seed_user, card, groceries, unpriced,
-    ):
+    def test_it_stops_every_rule_and_no_press(self, app, seed_user, card, groceries, unpriced):
         """A bill on Checking with no price stated, over a card's charge and its cash back.
 
         Without the bill both rules file: $54.12 spent and $25.00 back.  With

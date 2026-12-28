@@ -8,6 +8,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import CardItemKindEnum
+from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.services.statement_match import (
@@ -32,7 +33,7 @@ from tests.test_services.test_statement_match._builders import (
 class TestTheTableRefusesWhatIsNotAnAnswer:
     """The CHECKs, each shown refusing a row the ORM would happily write."""
 
-    def _row(self, db, seed_user, **columns):
+    def _row(self, seed_user, **columns):
         """Stage a rule row with these columns and flush it.
 
         ``never_a_purchase`` is NOT NULL with no default, so it is stated here
@@ -50,9 +51,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         db.session.flush()
         return row
 
-    def test_a_template_AND_a_new_envelope_is_unwritable(
-        self, app, db, seed_user,
-    ):
+    def test_a_template_AND_a_new_envelope_is_unwritable(self, app, seed_user):
         """Two answers to one question.
 
         ``ck_merchant_rules_one_answer`` spells the three legal shapes
@@ -64,16 +63,14 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         )
         with pytest.raises(Exception) as caught:
             self._row(
-                db, seed_user, template_id=envelope.template_id,
+                seed_user, template_id=envelope.template_id,
                 envelope_name="Lowe's",
                 category_id=seed_user["categories"]["Groceries"].id,
             )
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
-    def test_a_new_envelope_stated_by_HALVES_is_unwritable(
-        self, app, db, seed_user,
-    ):
+    def test_a_new_envelope_stated_by_HALVES_is_unwritable(self, app, seed_user):
         """A name with no category, or a category with no name, is neither answer.
 
         ``transactions.category_id`` is what every spending report groups by,
@@ -81,7 +78,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         purchase exists to feed.
         """
         with pytest.raises(Exception) as caught:
-            self._row(db, seed_user, envelope_name="Lowe's")
+            self._row(seed_user, envelope_name="Lowe's")
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
@@ -89,9 +86,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         "template_id", "envelope_name", "income_category_id",
         "never_a_purchase",
     ))
-    def test_a_CARDS_ITEM_beside_any_other_answer_is_unwritable(
-        self, app, db, seed_user, beside,
-    ):
+    def test_a_CARDS_ITEM_beside_any_other_answer_is_unwritable(self, app, seed_user, beside):
         """A card's own item is an answer alone (step#1247, ruling#6720).
 
         ``ck_merchant_rules_card_item_alone``, once per answer it could sit
@@ -110,7 +105,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         }
         with pytest.raises(Exception) as caught:
             self._row(
-                db, seed_user,
+                seed_user,
                 card_item_kind_id=ref_cache.card_item_kind_id(
                     CardItemKindEnum.INTEREST,
                 ),
@@ -119,7 +114,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "ck_merchant_rules_card_item_alone" in str(caught.value)
 
-    def test_a_BLANK_merchant_is_unwritable(self, app, db, seed_user):
+    def test_a_BLANK_merchant_is_unwritable(self, app, seed_user):
         """A blank name is a merchant the owner could neither read nor restate.
 
         **The rule moved to where the string now lives once** (plan step
@@ -136,9 +131,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "ck_merchants_name_not_blank" in str(caught.value)
 
-    def test_ANOTHER_ACCOUNTS_merchant_is_unwritable(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_ANOTHER_ACCOUNTS_merchant_is_unwritable(self, app, seed_user, seed_second_user):
         """THE guard the scope check used to be, now structural.
 
         A stated answer keyed on a merchant belonging to somebody else's
@@ -165,13 +158,11 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "fk_merchant_rules_merchant_account" in str(caught.value)
 
-    def test_TWO_answers_for_ONE_merchant_are_unwritable(
-        self, app, db, seed_user,
-    ):
+    def test_TWO_answers_for_ONE_merchant_are_unwritable(self, app, seed_user):
         """One answer per merchant per account, structurally."""
         a_rule(seed_user, "Amazon")
         with pytest.raises(Exception) as caught:
-            self._row(db, seed_user)
+            self._row(seed_user)
 
         assert "uq_merchant_rules_account_merchant" in str(
             caught.value,
@@ -196,7 +187,7 @@ class TestTheSixAnswersRoundTrip:
     derived from the enum.
     """
 
-    def test_every_answer_reads_back_as_itself(self, app, db, seed_user):
+    def test_every_answer_reads_back_as_itself(self, app, seed_user):
         """All of them, driven off the enum rather than off a list here.
 
         ``for answer in RuleAnswer`` is the point: a list re-typed in this file
@@ -239,7 +230,7 @@ class TestTheSixAnswersRoundTrip:
 
             assert RuleAnswer.of(row) is answer
 
-    def test_every_answer_gets_its_OWN_sentence(self, app, db, seed_user):
+    def test_every_answer_gets_its_OWN_sentence(self, app, seed_user):
         """The receipt is a fourth place the answer set is enumerated.
 
         ``_columns_of`` derives the flag and ``_apply_one`` DISPATCHED on three
@@ -294,9 +285,7 @@ class TestTheSixAnswersRoundTrip:
 
         assert len(set(said)) == len(RuleAnswer)
 
-    def test_a_field_belonging_to_ANOTHER_answer_is_not_written(
-        self, app, db, seed_user,
-    ):
+    def test_a_field_belonging_to_ANOTHER_answer_is_not_written(self, app, seed_user):
         """A submission that pairs an answer with the wrong arm states nothing.
 
         ``state_rules`` is exported from the package, so its input is a public
@@ -340,7 +329,7 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
     a destination and the other forbids one, on the same row.
     """
 
-    def _row(self, db, seed_user, **columns):
+    def _row(self, seed_user, **columns):
         """Stage a rule row with these columns and flush it."""
         row = MerchantRule(
             user_id=seed_user["user"].id,
@@ -352,9 +341,7 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
         db.session.flush()
         return row
 
-    def test_a_TEMPLATE_answer_claiming_never_is_unwritable(
-        self, app, db, seed_user,
-    ):
+    def test_a_TEMPLATE_answer_claiming_never_is_unwritable(self, app, seed_user):
         """The contradiction, on the arm that names a recurring envelope."""
         envelope = a_transaction(
             seed_user, name="Groceries", is_envelope=True,
@@ -362,28 +349,24 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
 
         with pytest.raises(Exception) as caught:
             self._row(
-                db, seed_user, template_id=envelope.template_id,
+                seed_user, template_id=envelope.template_id,
                 never_a_purchase=True,
             )
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
-    def test_a_NEW_ENVELOPE_answer_claiming_never_is_unwritable(
-        self, app, db, seed_user,
-    ):
+    def test_a_NEW_ENVELOPE_answer_claiming_never_is_unwritable(self, app, seed_user):
         """...and on the arm that creates one."""
         with pytest.raises(Exception) as caught:
             self._row(
-                db, seed_user, envelope_name="Lowe's",
+                seed_user, envelope_name="Lowe's",
                 category_id=seed_user["categories"]["Groceries"].id,
                 never_a_purchase=True,
             )
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
-    def test_BOTH_container_less_shapes_are_writable(
-        self, app, db, seed_user,
-    ):
+    def test_BOTH_container_less_shapes_are_writable(self, app, seed_user):
         """The firing control: the CHECK closes a contradiction, not an answer.
 
         Without this the two cases above would be satisfied by a constraint
@@ -395,19 +378,17 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
         # the instance just constructed re-reads what Python set and would pass
         # against a column that was never written.  Found by adversarial review
         # 2026-08-26.
-        barred = self._row(db, seed_user, never_a_purchase=True).id
+        barred = self._row(seed_user, never_a_purchase=True).id
         db.session.expire_all()
         assert db.session.get(MerchantRule, barred).never_a_purchase is True
 
         db.session.rollback()
 
-        asking = self._row(db, seed_user, never_a_purchase=False).id
+        asking = self._row(seed_user, never_a_purchase=False).id
         db.session.expire_all()
         assert db.session.get(MerchantRule, asking).never_a_purchase is False
 
-    def test_a_row_that_STATES_no_flag_is_unwritable(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_that_STATES_no_flag_is_unwritable(self, app, seed_user):
         """NOT NULL with no default, and this is what that buys.
 
         A writer that does not state the answer gets a refusal rather than one
@@ -417,7 +398,7 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
         behalf.
         """
         with pytest.raises(Exception) as caught:
-            self._row(db, seed_user)
+            self._row(seed_user)
 
         assert "never_a_purchase" in str(caught.value)
 

@@ -7,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
+from app.extensions import db
 from tests import _ledger_reads
 from tests._ledger_reads import account_net, trial_balance
 from tests._test_helpers import create_settled_cash_transaction
@@ -22,9 +23,7 @@ from ._helpers import _assert_full_reconciliation
 class TestOracleIsNotVacuous:
     """Prove the reconciliation and trial-balance checks catch real breakage."""
 
-    def test_the_linked_sweep_catches_a_wrong_read(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_linked_sweep_catches_a_wrong_read(self, app, seed_user, monkeypatch):
         """A read that loses every movement's lines fails the linked comparison.
 
         A $100 Groceries expense on the $1,000.00 Checking reconciles: ledger
@@ -52,9 +51,7 @@ class TestOracleIsNotVacuous:
             with pytest.raises(AssertionError, match="combined source effect"):
                 _assert_full_reconciliation(scenario_id)
 
-    def test_the_trial_balance_catches_a_wrong_read(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_trial_balance_catches_a_wrong_read(self, app, seed_user, monkeypatch):
         """A read that loses one side of an expense pushes the trial balance off zero.
 
         A $100 Groceries expense books Checking -100.00 and Groceries +100.00.  A

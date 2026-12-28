@@ -117,9 +117,7 @@ def _sighting_ids():
 class TestTheRoundTrip:
     """Head -> down -> up, over every shape the downgrade treats differently."""
 
-    def test_down_writes_each_id_to_its_OWN_sources_sightings_and_up_keys_it_once(
-        self, db, seed_user,
-    ):
+    def test_down_writes_each_id_to_its_OWN_sources_sightings_and_up_keys_it_once(self, seed_user):
         """Three lines, two sources, one id whose source no longer shows its line.
 
         * ``shared`` -- SECU's two imports and the other source's one all
@@ -198,9 +196,7 @@ class TestTheRoundTrip:
 class TestTheRefusals:
     """Each direction refuses the state the other side cannot hold, and lists it."""
 
-    def test_the_upgrade_REFUSES_one_sources_id_on_two_lines(
-        self, db, seed_user,
-    ):
+    def test_the_upgrade_REFUSES_one_sources_id_on_two_lines(self, seed_user):
         """Below the revision nothing held the rule; the key would fail half-way.
 
         Stepped down over an empty key, then two SECU sightings of two lines
@@ -239,9 +235,7 @@ class TestTheRefusals:
             (account.id, secu, "FIT-1", [one.id, two.id], [statement.id]),
         ]
 
-    def test_the_downgrade_REFUSES_a_line_holding_two_ids_its_source_still_shows(
-        self, db, seed_user,
-    ):
+    def test_the_downgrade_REFUSES_a_line_holding_two_ids_its_source_still_shows(self, seed_user):
         """Below the revision an id is one import's; which import stated which is lost.
 
         One SECU line holds ``FIT-1`` and ``FIT-2`` and a SECU sighting still
@@ -273,9 +267,7 @@ class TestTheRefusals:
             (account.id, secu, line.id, ["FIT-1", "FIT-2"]),
         ]
 
-    def test_two_ids_on_a_line_its_source_NO_LONGER_shows_are_dropped_not_refused(
-        self, db, seed_user,
-    ):
+    def test_two_ids_on_a_line_its_source_NO_LONGER_shows_are_dropped_not_refused(self, seed_user):
         """The refusal's reach ends where the old rule's did.
 
         The same two ids, but only the other source sights the line: no SECU

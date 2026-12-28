@@ -3,7 +3,7 @@
 Importing this module runs :func:`_bootstrap_worker_database`, which clones this worker's
 database from ``shekel_test_template`` and points ``TEST_DATABASE_URL`` at it, so it must be
 imported before any ``app`` module is: ``tests/conftest.py`` imports it right after the
-profile harness, and it imports nothing from ``app``.  The ``db`` fixture
+profile harness, and it imports nothing from ``app``.  The ``own_database`` fixture
 (:mod:`tests._app_fixtures`) clones the database for every test with
 :func:`_clone_worker_database` and drops it with :func:`_drop_worker_database` when the test
 ends, so a test's database lives exactly as long as the test (ruling#3870).
@@ -14,7 +14,7 @@ test runs.  libpq reads its settings from the environment (``PGHOSTADDR``, ``PGS
 ``PGOPTIONS`` and dozens more) only when a connection opens, and a test sets them with
 ``monkeypatch`` on purpose to test code that reads them
 (``tests/test_scripts/test_dev_two_factor.py``).  pytest-flask's autouse fixtures take the
-shared ``monkeypatch`` before ``db``, so it is undone only after ``db``'s teardown: a
+shared ``monkeypatch`` before ``own_database``, so it is undone only after that one's teardown: a
 connection opened there would read the test's settings, and a drop sent to the wrong server
 leaves the database standing for every later clone on the worker to refuse.  A connection
 opened before any test reads none of them.  It is never reopened, since a reopen would read
@@ -172,7 +172,7 @@ def _bootstrap_worker_database():
 
     Returns:
         ``None`` when bootstrap is skipped (xdist master).
-        ``(db_name, admin_url)`` otherwise: the ``db`` fixture
+        ``(db_name, admin_url)`` otherwise: the ``own_database`` fixture
         clones and drops each test's database under ``db_name``, and
         ``pytest_sessionfinish`` drops it if a session ended with one
         standing.
@@ -345,7 +345,7 @@ _BOOTSTRAP_RESULT = _bootstrap_worker_database()
 
 
 # Pull the worker DB name and admin DSN into module-level constants so
-# the per-test ``db`` fixture (Phase 3b) can clone and drop without
+# the per-test ``own_database`` fixture (Phase 3b) can clone and drop without
 # unpacking ``_BOOTSTRAP_RESULT`` on every call, and open the worker's
 # one admin connection (the module docstring says why it is one, and
 # why now).  ``_WORKER_ADMIN_URL`` stays for a DSN a test builds to
@@ -386,7 +386,7 @@ def database_exists(name):
 def _drop_worker_database(db_name):
     """Drop the per-worker test database on the worker's admin connection.
 
-    Phase 3b helper.  The ``db`` fixture calls it as each test ends,
+    Phase 3b helper.  The ``own_database`` fixture calls it as each test ends,
     ``setup_database`` for the bootstrap's start-up database, a world's
     build for its scratch database, :func:`built_worlds`
     (:mod:`tests._seeded_start_states`) for each snapshot, and
@@ -421,7 +421,7 @@ def _drop_worker_database(db_name):
 def _clone_worker_database(db_name, template=None):
     """Create the per-worker test DB by cloning ``shekel_test_template``.
 
-    Phase 3b helper.  Called once per test by the ``db`` fixture, under
+    Phase 3b helper.  Called once per test by the ``own_database`` fixture, under
     the name the previous test's teardown dropped, to give every test
     the same start state the prior TRUNCATE+reseed cycle provided:
     empty ``system.audit_log``, no rows in ``budget.*`` / ``auth.*`` /

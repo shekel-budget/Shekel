@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.extensions import db
 from app.models.passkey import Passkey
 from app.models.passkey_add import PasskeyAdd
 from app.models.user import MfaConfig, User
@@ -29,7 +30,7 @@ _BACKUP_CODES = ["aaaaaaaa", "bbbbbbbb"]
 class TestResetMfa:
     """Tests for scripts/reset_mfa.py reset_mfa() function."""
 
-    def test_reset_mfa_disables_for_user(self, app, db, seed_user):
+    def test_reset_mfa_disables_for_user(self, app, seed_user):
         """reset_mfa() clears MFA config for the given email."""
         with app.app_context():
             store_backup_codes(db.session, seed_user["user"].id, _BACKUP_CODES)
@@ -52,9 +53,7 @@ class TestResetMfa:
             # commit C-09.
             assert config.last_totp_timestep is None
 
-    def test_reset_mfa_ends_sessions_and_forgets_devices(
-        self, app, db, seed_user,
-    ):
+    def test_reset_mfa_ends_sessions_and_forgets_devices(self, app, seed_user):
         """The reset moves ``trusts_ended_at`` to the moment it ran.
 
         That is what forgets every trusted device (step#2173,
@@ -76,7 +75,7 @@ class TestResetMfa:
             assert bumped is not None
             assert before <= bumped <= after
 
-    def test_reset_mfa_user_not_found(self, app, db, capsys):
+    def test_reset_mfa_user_not_found(self, app, capsys):
         """reset_mfa() prints error and exits for unknown email."""
         with app.app_context():
             with pytest.raises(SystemExit) as exc_info:
@@ -86,7 +85,7 @@ class TestResetMfa:
             captured = capsys.readouterr()
             assert "No user found" in captured.out
 
-    def test_reset_mfa_not_enabled(self, app, db, seed_companion, capsys):
+    def test_reset_mfa_not_enabled(self, app, seed_companion, capsys):
         """reset_mfa() prints message when MFA is not enabled.
 
         The seed companion has no two-factor row: her owner has just made her.
@@ -100,7 +99,7 @@ class TestResetMfa:
             captured = capsys.readouterr()
             assert "MFA is not enabled" in captured.out
 
-    def test_reset_empty_email(self, app, db, seed_user, capsys):
+    def test_reset_empty_email(self, app, seed_user, capsys):
         """reset_mfa('') exits with code 1 and prints error without DB changes."""
         with app.app_context():
             mfa_count_before = db.session.query(MfaConfig).count()
@@ -116,7 +115,7 @@ class TestResetMfa:
             mfa_count_after = db.session.query(MfaConfig).count()
             assert mfa_count_after == mfa_count_before
 
-    def test_reset_none_email(self, app, db, seed_user, capsys):
+    def test_reset_none_email(self, app, seed_user, capsys):
         """reset_mfa(None) exits with code 1 and prints error without DB changes."""
         with app.app_context():
             mfa_count_before = db.session.query(MfaConfig).count()
@@ -132,7 +131,7 @@ class TestResetMfa:
             mfa_count_after = db.session.query(MfaConfig).count()
             assert mfa_count_after == mfa_count_before
 
-    def test_reset_partial_mfa_state(self, app, db, seed_user, capsys):
+    def test_reset_partial_mfa_state(self, app, seed_user, capsys):
         """reset_mfa() clears an orphaned TOTP secret on a disabled config.
 
         A row can carry is_enabled=False with leftover
@@ -175,9 +174,7 @@ class TestResetMfa:
             assert config.confirmed_at is None
             assert config.last_totp_timestep is None
 
-    def test_reset_clears_abandoned_pending_setup(
-        self, app, db, seed_companion, capsys,
-    ):
+    def test_reset_clears_abandoned_pending_setup(self, app, seed_companion, capsys):
         """reset_mfa() scrubs a pending-setup ciphertext on a disabled row.
 
         An abandoned /mfa/setup leaves ONLY pending_secret_encrypted +
@@ -218,9 +215,7 @@ class TestResetMfa:
             assert config.pending_secret_expires_at is None
             assert config.is_enabled is False
 
-    def test_reset_clears_pending_alongside_active_material(
-        self, app, db, seed_user, capsys
-    ):
+    def test_reset_clears_pending_alongside_active_material(self, app, seed_user, capsys):
         """reset_mfa() on an enabled row clears pending fields too.
 
         Pending material cannot coexist with an enabled row through
@@ -257,7 +252,7 @@ class TestResetMfa:
             assert config.pending_secret_encrypted is None
             assert config.pending_secret_expires_at is None
 
-    def test_reset_mfa_idempotent(self, app, db, seed_user, capsys):
+    def test_reset_mfa_idempotent(self, app, seed_user, capsys):
         """Calling reset_mfa() twice does not crash on the second call."""
         with app.app_context():
             store_backup_codes(db.session, seed_user["user"].id, _BACKUP_CODES)
@@ -301,7 +296,7 @@ class TestResetMfaPasskeys:
             session.query(PasskeyAdd).filter_by(user_id=user_id).count(),
         )
 
-    def test_the_passkeys_go_with_the_mfa(self, app, db, seed_user, second_user, capsys):
+    def test_the_passkeys_go_with_the_mfa(self, app, seed_user, second_user, capsys):
         """MFA on and two passkeys: all cleared, said so; another account's passkey kept."""
         with app.app_context():
             user = seed_user["user"]
@@ -322,7 +317,7 @@ class TestResetMfaPasskeys:
             ).one().is_enabled is False
             assert db.session.get(Passkey, theirs) is not None
 
-    def test_a_passkey_with_no_mfa_is_reset(self, app, db, seed_companion, capsys):
+    def test_a_passkey_with_no_mfa_is_reset(self, app, seed_companion, capsys):
         """No MFA row, one passkey: it goes and every trust ends."""
         with app.app_context():
             user = seed_companion["user"]
@@ -339,7 +334,7 @@ class TestResetMfaPasskeys:
             ).scalar()
             assert bumped is not None and bumped >= before
 
-    def test_an_add_in_flight_alone_is_reset(self, app, db, seed_companion, capsys):
+    def test_an_add_in_flight_alone_is_reset(self, app, seed_companion, capsys):
         """No MFA and no passkey, an add begun: the add goes and every trust ends."""
         with app.app_context():
             user = seed_companion["user"]
@@ -355,9 +350,7 @@ class TestResetMfaPasskeys:
                 id=user.id,
             ).scalar() is not None
 
-    def test_nothing_to_reset_says_there_is_no_passkey_either(
-        self, app, db, seed_companion, capsys,
-    ):
+    def test_nothing_to_reset_says_there_is_no_passkey_either(self, app, seed_companion, capsys):
         """No MFA and no passkey: told so, and every trust is left alone."""
         with app.app_context():
             user = seed_companion["user"]
@@ -445,7 +438,7 @@ class TestParseArgs:
 class TestResetMfaAuditLog:
     """Tests for audit logging on MFA reset."""
 
-    def test_reset_mfa_logs_audit_event(self, app, db, seed_user, caplog):
+    def test_reset_mfa_logs_audit_event(self, app, seed_user, caplog):
         """reset_mfa() emits a WARNING-level audit log entry on success."""
         with app.app_context():
             with caplog.at_level(logging.WARNING, logger="scripts.reset_mfa"):

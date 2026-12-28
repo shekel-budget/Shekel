@@ -99,8 +99,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
 
     @pytest.mark.parametrize("sets_it", [True, False], ids=["it sets it", "checking"])
     def test_every_period_reconciles_against_the_independent_fold(
-        self, db, seed_user, seed_periods, sets_it,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, sets_it,
+    ):
         """All ten periods, not a sample of them, whatever a typed balance does.
 
         The shape carries a record between the books and the first assertion, a
@@ -122,9 +122,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
                 f"moved {balance_delta} but its rows explain {explained}"
             )
 
-    def test_the_shape_actually_exercises_the_remainder(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_shape_actually_exercises_the_remainder(self, seed_user, seed_periods):
         """Non-vacuity: the identity above is not ten copies of ``0 == 0``.
 
         Four of the ten periods must carry a non-zero remainder, each
@@ -193,7 +191,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         assert len({figures[p.id].balance for p in seed_periods}) > 1
 
     def test_a_gapped_window_is_REFUSED_rather_than_reported_over(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The NEGATIVE CONTROL for plan finding **P32**, shown firing.
 
@@ -227,8 +225,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
         assert "14 day(s) in no column" in str(excinfo.value)
 
     def test_the_producer_given_a_REVERSED_window_answers_identically(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """Ordering is DERIVED at construction, so a caller cannot state it wrong.
 
         The other half of the window type's contract (plan finding **P24**).
@@ -268,9 +266,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         assert columns[seed_periods[0].id].period_timing == Decimal("0.00")
         assert columns[seed_periods[0].id].net == Decimal("-250.00")
 
-    def test_a_settle_day_past_the_window_keeps_every_column_exact(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_settle_day_past_the_window_keeps_every_column_exact(self, seed_user, seed_periods):
         """A day off the TOP of the schedule breaks nothing, and this is why.
 
         **The measurement that deleted pay_calendar C3-b's coverage rule**
@@ -352,8 +348,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
         assert full[seed_periods[5].id].balance == Decimal("750.00")
 
     def test_an_empty_period_reports_zeros_against_its_folded_balance(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """Every requested period is present, TOTAL over the window.
 
         With no rows at all, all ten periods report ``$0.00`` on every subtotal
@@ -380,8 +376,8 @@ class TestTheIdentityHoldsOnEveryPeriod:
 
 
     def test_money_that_moved_here_but_is_budgeted_off_window_is_all_remainder(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The user's sharpest question: the balance dropped, both rows are zero.
 
         Reports period 2 ONLY, with a ``$180.00`` expense budgeted to period 0
@@ -459,9 +455,7 @@ class TestAStoredScheduleHoleNoLongerBreaksTheIdentity:
     recurrence engine and is owned by ``C4``, the column a hole lives in).
     """
 
-    def test_every_day_between_two_paydays_lands_in_some_column(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_every_day_between_two_paydays_lands_in_some_column(self, seed_user, seed_periods):
         """A 28-day gap in the SAVED rows, and the identity still holds.
 
         Period 1 (2026-01-16..01-29) is deleted outright, which is the shape a
@@ -500,9 +494,7 @@ class TestAStoredScheduleHoleNoLongerBreaksTheIdentity:
                 f"period {period.period_id}"
             )
 
-    def test_the_reported_columns_telescope_across_the_gap(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_reported_columns_telescope_across_the_gap(self, seed_user, seed_periods):
         """The property the identity alone does not give: the COLUMN adds up.
 
         Each column reconciling against its own boundaries held even with a
@@ -545,8 +537,8 @@ class TestTheViewCarriesTheBasisItWasValuedOn:
     """
 
     def test_a_declared_salary_row_is_priced_by_its_PROFILE_in_the_subtotal(
-        self, db, seed_user, seed_periods, tax_law,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods, tax_law,
+    ):
         """A salary row's income subtotal is what its profile pays.
 
         A salary-linked Projected income row DECLARES its definition and stores

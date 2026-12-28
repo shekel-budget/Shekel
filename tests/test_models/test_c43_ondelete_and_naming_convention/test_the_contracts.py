@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.extensions import SHEKEL_NAMING_CONVENTION
+from app.extensions import db, SHEKEL_NAMING_CONVENTION
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import AccountType
 from app.models.salary_profile import SalaryProfile
@@ -195,9 +195,7 @@ class TestHelperReturnValueContracts:
     """The migration's helpers return True iff DDL ran on this call."""
 
     @pytest.mark.usefixtures("seed_user", "restore_c43_state")
-    def test_drop_and_recreate_fk_returns_true_when_creating(
-        self, app, db,
-    ):
+    def test_drop_and_recreate_fk_returns_true_when_creating(self, app):
         """``drop_and_recreate_fk`` returns True when DDL runs.
 
         Drops the new FK and re-installs the legacy state; calls the
@@ -237,9 +235,7 @@ class TestHelperReturnValueContracts:
             )
 
     @pytest.mark.usefixtures("seed_user")
-    def test_assert_fk_ondelete_passes_when_clause_matches(
-        self, app, db,
-    ):
+    def test_assert_fk_ondelete_passes_when_clause_matches(self, app):
         """``assert_fk_ondelete`` passes silently on the canonical state."""
         with app.app_context():
             bind = db.session.connection()
@@ -249,9 +245,7 @@ class TestHelperReturnValueContracts:
             )
 
     @pytest.mark.usefixtures("seed_user")
-    def test_assert_fk_ondelete_raises_on_mismatch(
-        self, app, db,
-    ):
+    def test_assert_fk_ondelete_raises_on_mismatch(self, app):
         """``assert_fk_ondelete`` raises RuntimeError on ondelete mismatch."""
         with app.app_context():
             bind = db.session.connection()
@@ -261,9 +255,7 @@ class TestHelperReturnValueContracts:
                 )
 
     @pytest.mark.usefixtures("seed_user")
-    def test_assert_fk_ondelete_raises_on_missing(
-        self, app, db,
-    ):
+    def test_assert_fk_ondelete_raises_on_missing(self, app):
         """``assert_fk_ondelete`` raises RuntimeError when the FK is absent."""
         with app.app_context():
             bind = db.session.connection()

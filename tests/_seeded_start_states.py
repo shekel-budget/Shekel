@@ -1,13 +1,12 @@
 """Named seeded start states: the registry, the one build pass, and the marker reader.
 
-A test declares a world with ``@pytest.mark.seeded_start_state("name")``, and the ``db``
+A test declares a world with ``@pytest.mark.seeded_start_state("name")``, and the ``own_database``
 fixture (:mod:`tests._app_fixtures`) clones its database from that world's snapshot,
 which :func:`built_worlds` made with every other world the run declares.  The module
-also holds :func:`_refresh_ref_cache_and_jinja_globals`, which a build, the ``db``
+also holds :func:`_refresh_ref_cache_and_jinja_globals`, which a build, the ``own_database``
 fixture and ``setup_database`` each call: this is the lowest module all three reach.
 """
 
-import os
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
@@ -116,17 +115,16 @@ from tests._worker_database import (
 # each module that holds one, so a world's fixture imported into a second module
 # was built twice.
 #
-# **A world is built inside the ``db`` fixture of whichever declaring test
+# **A world is built inside the ``own_database`` fixture of whichever declaring test
 # reaches it first on the worker, which may be another world's, and that is a
 # real limit rather than an oversight.**  Every world's build sees exactly the
 # fixtures THAT test has set up by then:
 #
-# - ``db`` names the autouse fixture beside it in ``tests/_app_fixtures.py``
-#   that a builder needs, ``disable_hibp_check``, which orders it ahead of
-#   ``db``.  The two-factor key a builder also needs is in the environment
-#   before the app is imported (``tests/conftest.py``).
+# - What a builder needs of the environment, the two-factor key and the
+#   breached-password check turned off, is in it before the app is imported
+#   (``tests/conftest.py``), so no fixture has to run first.
 # - A function-scoped fixture defined below it in the tree, a SUBDIRECTORY
-#   conftest's autouse one included, sorts after ``db`` unconditionally, so no
+#   conftest's autouse one included, sorts after ``own_database`` unconditionally, so no
 #   build sees it.
 # - A session-, package-, module- or class-scoped fixture active for that test
 #   is set up before every function-scoped one, so the build of each world sees
@@ -175,7 +173,7 @@ def register_seeded_state(name, builder):
 
     Args:
         name: The name tests pass to ``@pytest.mark.seeded_start_state``.
-        builder: ``builder(db) -> dict`` -- writes the world through
+        builder: ``builder() -> dict`` -- writes the world through
             ``db.session`` and returns plain data (ids, scalars) describing it.
             It must COMMIT nothing it does not want in the snapshot and must
             not depend on the wall clock beyond ``display_today()``.
@@ -263,39 +261,6 @@ def _plain_data_or_raise(name, ids):
     return ids
 
 
-def _refuse_a_build_the_environment_is_not_ready_for(name):
-    """Refuse to build a world before the fixtures it needs have run.
-
-    A builder is ordinary application code, so it needs the environment an
-    ordinary fixture gets.  The ``db`` fixture NAMES the autouse fixtures that
-    supply it, which orders them first -- and that enumeration is what this
-    checks, because the first build ran without it and ``hash_password``
-    refused the suite's own seed password with a message about a data breach,
-    naming nothing about ordering.
-
-    **It is a diagnostic, not a guarantee**: it can only name the one the
-    ``db`` fixture enumerates, and it cannot see an autouse fixture in a
-    SUBDIRECTORY conftest -- those sort after ``db`` and no dependency in the
-    root conftest's fixtures can reach them.  See the block comment above.
-    The two-factor key a builder also needs is not a fixture's: it is in the
-    environment before the app is imported (``tests/conftest.py``).
-
-    Args:
-        name: The world's registered name, for the message.
-
-    Raises:
-        RuntimeError: The environment is not the one a fixture would see.
-    """
-    if os.environ.get("HIBP_CHECK_ENABLED") != "false":
-        raise RuntimeError(
-            f"the world {name!r} is being built before disable_hibp_check "
-            f"has run, so its builder would see an environment no ordinary "
-            f"fixture sees. The `db` fixture must DEPEND on every autouse "
-            f"fixture a builder needs -- pytest orders fixtures defined in one "
-            f"module by name, so coexisting with them is not enough."
-        )
-
-
 def _build_seeded_snapshot(name, app):
     """Build a world once and freeze it into a snapshot database.
 
@@ -333,8 +298,7 @@ def _build_seeded_snapshot(name, app):
 
     Raises:
         KeyError: No builder is registered under *name*.
-        RuntimeError: The environment a builder needs is not in place yet, or
-            the builder returned something other than plain data.
+        RuntimeError: The builder returned something other than plain data.
         psycopg.errors.DuplicateDatabase: A database already stands under this
             worker's name, or under the snapshot's.
     """
@@ -347,21 +311,20 @@ def _build_seeded_snapshot(name, app):
             f"at import time; known worlds: {sorted(_SEEDED_STATE_BUILDERS)}"
         ) from None
 
-    _refuse_a_build_the_environment_is_not_ready_for(name)
     snapshot = _seeded_snapshot_name(name)
     _clone_worker_database(_WORKER_DB_NAME)
     try:
         with app.app_context():
             # ``try``/``finally`` so a builder that RAISES still releases this
             # nested context's session.  Flask-SQLAlchemy scopes a session to
-            # the app context, so the one opened here is not the ``db``
+            # the app context, so the one opened here is not the ``own_database``
             # fixture's; a raise that popped the context without removing it
             # would leave a session holding an aborted transaction, and the
             # connection it holds is exactly what the freeze below is refused
             # for.
             try:
                 _refresh_ref_cache_and_jinja_globals(app)
-                ids = _plain_data_or_raise(name, builder(_db))
+                ids = _plain_data_or_raise(name, builder())
                 # The seed's own audit rows are not a test's to see -- same
                 # contract, and same reason, as the template builder's
                 # post-seed TRUNCATE.
@@ -394,7 +357,7 @@ def declared_seeded_state(node):
     """The world *node* DECLARED, or ``None``.  Builds nothing.
 
     It only reads a marker, so the build pass asks it of every collected test
-    (:func:`declared_worlds`) and the ``db`` and ``seeded_world`` fixtures ask
+    (:func:`declared_worlds`) and the ``own_database`` and ``seeded_world`` fixtures ask
     it of their own test, none of them touching a database.
 
     Args:
@@ -449,11 +412,9 @@ def built_worlds(items, app):
 
     **The only place a world is built** (ruling#3767): the
     ``_seeded_snapshots`` fixture runs it once per worker, under the first test
-    whose ``db`` fixture asks for a world.  It must run there, before that
+    whose ``own_database`` fixture asks for a world.  It must run there, before that
     test's clone holds the worker's database name, with the worker's engine
-    released and the environment fixtures applied; see
-    :func:`_build_seeded_snapshot` and
-    :func:`_refuse_a_build_the_environment_is_not_ready_for`.
+    released; see :func:`_build_seeded_snapshot`.
 
     A build that raises leaves no snapshot behind: the ones built before it are
     dropped as the error leaves.
@@ -499,7 +460,7 @@ def _refresh_ref_cache_and_jinja_globals(app):
 
       1. ``setup_database`` at session start, against the bootstrap's
          start-up database.
-      2. The ``db`` fixture, against each test's clone.
+      2. The ``own_database`` fixture, against each test's clone.
       3. :func:`_build_seeded_snapshot`, against a world's scratch
          database before its builder runs.
 

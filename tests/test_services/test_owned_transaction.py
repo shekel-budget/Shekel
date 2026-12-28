@@ -30,16 +30,14 @@ def _hotel(seed_user):
 class TestLoadOwnedTransaction:
     """The owner's row comes back; another user's and a missing one get one identical refusal."""
 
-    def test_the_owners_row_is_returned(self, app, db, seed_user):
+    def test_the_owners_row_is_returned(self, app, seed_user):
         """The seed user's $120.00 Hotel loads for the seed user."""
         with app.app_context():
             row_id = _hotel(seed_user)
             txn = load_owned_transaction(row_id, seed_user["user"].id)
             assert txn.id == row_id
 
-    def test_another_users_row_reads_as_not_found(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_another_users_row_reads_as_not_found(self, app, seed_user, second_user):
         """The seed user's Hotel, asked for by the second user: the same words as a missing id."""
         with app.app_context():
             row_id = _hotel(seed_user)
@@ -51,9 +49,7 @@ class TestLoadOwnedTransaction:
             assert str(foreign.value) == f"Transaction {row_id} not found."
             assert str(missing.value) == f"Transaction {missing_id} not found."
 
-    def test_a_deleted_row_is_returned_for_its_caller_to_refuse(
-        self, app, db, seed_user,
-    ):
+    def test_a_deleted_row_is_returned_for_its_caller_to_refuse(self, app, seed_user):
         """A hidden Hotel still loads for its owner: which door refuses it, and how, is the door's."""
         with app.app_context():
             row_id = _hotel(seed_user)

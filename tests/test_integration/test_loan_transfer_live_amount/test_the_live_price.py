@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import LedgerAccountKindEnum
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.transfer import Transfer
 from app.services import loan_ledger, transfer_legs, transfer_recurrence
@@ -28,9 +29,7 @@ from ._helpers import (
 )
 
 
-def test_derived_transfer_amount_tracks_escrow_without_regeneration(
-    app, db, seed_user, seed_periods,
-):
+def test_derived_transfer_amount_tracks_escrow_without_regeneration(app, seed_user, seed_periods):
     """The transfer's live cash amount = P&I + escrow, and reflows on escrow change.
 
     Loan $200,000 / 6% / 360mo, escrow $3,600/yr:
@@ -96,9 +95,7 @@ def test_derived_transfer_amount_tracks_escrow_without_regeneration(
         assert stored_after == {(None, False)}
 
 
-def test_non_derived_transfer_has_no_live_override(
-    app, db, seed_user, seed_periods,
-):
+def test_non_derived_transfer_has_no_live_override(app, seed_user, seed_periods):
     """A transfer whose template is NOT derive_from_loan is worth its DEFINITION's price.
 
     Confirms the loan derivation is dormant unless explicitly enabled (the
@@ -133,9 +130,7 @@ def test_non_derived_transfer_has_no_live_override(
         assert all(v == Decimal("1.00") for v in resolved.values())
 
 
-def test_derived_transfer_due_date_matches_loan_due_date(
-    app, db, seed_user, seed_periods,
-):
+def test_derived_transfer_due_date_matches_loan_due_date(app, seed_user, seed_periods):
     """A derive_from_loan transfer is due on the loan's true monthly due date.
 
     The loan card derives its due dates from LoanParams.payment_day via
@@ -179,9 +174,7 @@ def test_derived_transfer_due_date_matches_loan_due_date(
             assert xfer.due_date.day == 1
 
 
-def test_derived_override_is_per_leg_date_aware(
-    app, db, seed_user, seed_periods,
-):
+def test_derived_override_is_per_leg_date_aware(app, seed_user, seed_periods):
     """A future-dated escrow version changes only the legs due on/after its date.
 
     Loan $200k / 6% / 360mo, P&I 1,199.10.  Escrow $3,600/yr (300/mo) from
@@ -240,7 +233,7 @@ def test_derived_override_is_per_leg_date_aware(
 
 
 def test_live_cash_and_split_agree_on_a_mid_window_escrow_change(
-    app, db, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user, seed_periods,
 ):
     """An escrow version inside the period-to-due window moves BOTH cash and split.
 
@@ -337,7 +330,7 @@ def test_live_cash_and_split_agree_on_a_mid_window_escrow_change(
 
 
 def test_an_off_day_payment_is_priced_on_its_intervals_installment(
-    app, db, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user, seed_periods,
 ):
     """An off-day payment's cash and its split read ONE installment (ruling R-R104).
 
@@ -420,7 +413,7 @@ def test_an_off_day_payment_is_priced_on_its_intervals_installment(
 
 
 def test_an_early_extra_is_charged_nothing_in_the_posted_ledger(
-    app, db, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user, seed_periods,
 ):
     """Ruling R-C's early extra, settled: no charge stands over it, so it is all principal.
 

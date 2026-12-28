@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import account_opening_fact, earliest_recorded_movement_day
 from app.services.opening_service import BooksOpening, apply_opening_restatement
@@ -43,9 +44,7 @@ class TestTheTwoTiersAgree:
     cases plant the rows they could most plausibly disagree about.
     """
 
-    def test_a_deleted_bill_bounds_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_deleted_bill_bounds_nothing(self, app, seed_user, seed_periods):
         """Its payment went with it, so there is no money for the opening to have inside.
 
         Both tiers counted the day it was paid until step#6236, while its row stayed
@@ -66,9 +65,7 @@ class TestTheTwoTiersAgree:
             db.session.commit()
             assert account_opening_fact(account.id).opened_on == paid_on
 
-    def test_a_POSTED_PURCHASE_bounds_the_books_too(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_POSTED_PURCHASE_bounds_the_books_too(self, app, seed_user, seed_periods):
         """A purchase the bank has shown is money as a payment is (ruling **R-FM**).
 
         The purchase is dated EARLIER than the day its envelope closed, so the
@@ -96,9 +93,7 @@ class TestTheTwoTiersAgree:
                     opening=BooksOpening(purchase_day, Decimal("1.00"), rewards=None),
                 )
 
-    def test_the_DATABASE_refuses_a_posted_purchase_too(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_DATABASE_refuses_a_posted_purchase_too(self, app, seed_user, seed_periods):
         """The tier the case above does NOT reach.
 
         Adversarial review, 2026-08-31: it asserts
@@ -135,9 +130,7 @@ class TestTheTwoTiersAgree:
                 db.session.commit()
             db.session.rollback()
 
-    def test_the_service_refuses_BEFORE_the_database_has_to(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_service_refuses_BEFORE_the_database_has_to(self, app, seed_user, seed_periods):
         """The pairing's whole purpose: a sentence, not a COMMIT abort.
 
         ``ValidationError`` is a 400 a date box renders verbatim; the trigger's
@@ -172,7 +165,7 @@ class TestTheTwoTiersAgree:
             ).scalar() == account_opening_fact(account.id).opened_on
 
     def test_the_LATER_ROW_governs_even_when_its_instant_is_EARLIER(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The governing order is ``id``, and ``created_at`` would invert it.
 
@@ -244,7 +237,7 @@ class TestTheTwoTiersAgree:
             ).scalar() == date(2026, 1, 6)
 
     def test_the_python_reader_and_the_SQL_function_name_one_row(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """After a restatement both tiers agree which row governs.
 

@@ -5,6 +5,7 @@ restore) and transfer recurrence's generate event.
 import logging
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
 from app.models.amount_ownership import AmountOwnership
@@ -40,7 +41,7 @@ def _make_transfer(td, **overrides):
 class TestTransferServiceLogging:
     """transfer_service emits one event per public mutation."""
 
-    def test_create_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_create_transfer_emits_event(self, app, _transfer_setup):
         """create_transfer emits ``transfer_created``, naming the transfer.
 
         The event no longer carries the two shadow-id fields it carried until
@@ -72,7 +73,7 @@ class TestTransferServiceLogging:
         assert not hasattr(record, "expense_shadow_id")
         assert not hasattr(record, "income_shadow_id")
 
-    def test_update_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_update_transfer_emits_event(self, app, _transfer_setup):
         """update_transfer emits ``transfer_updated`` with sorted fields_changed."""
         td = _transfer_setup
         with app.app_context():
@@ -94,7 +95,7 @@ class TestTransferServiceLogging:
         # was actually stated.
         assert record.fields_changed == ["amount_ownership", "notes"]
 
-    def test_hide_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_hide_transfer_emits_event(self, app, _transfer_setup):
         """hide_transfer emits ``transfer_soft_deleted``."""
         td = _transfer_setup
         with app.app_context():
@@ -111,7 +112,7 @@ class TestTransferServiceLogging:
         # none to hide.  The read pins that field's absence only.
         assert not hasattr(record, "shadow_count")
 
-    def test_delete_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_delete_transfer_emits_event(self, app, _transfer_setup):
         """delete_transfer emits ``transfer_hard_deleted``."""
         td = _transfer_setup
         with app.app_context():
@@ -125,7 +126,7 @@ class TestTransferServiceLogging:
         assert record.transfer_id == xid
         assert not hasattr(record, "orphan_count")
 
-    def test_restore_transfer_emits_event(self, app, db, _transfer_setup):
+    def test_restore_transfer_emits_event(self, app, _transfer_setup):
         """restore_transfer emits ``transfer_restored`` after soft-delete."""
         td = _transfer_setup
         with app.app_context():
@@ -150,7 +151,7 @@ class TestTransferServiceLogging:
 class TestTransferRecurrenceLogging:
     """transfer_recurrence emits the analogous events for transfers."""
 
-    def test_generate_emits_event(self, app, db, _transfer_setup, seed_periods):
+    def test_generate_emits_event(self, app, _transfer_setup, seed_periods):
         """generate_for_template emits ``transfer_recurrence_generated``."""
         td = _transfer_setup
 

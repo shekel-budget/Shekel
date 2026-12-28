@@ -9,6 +9,7 @@ the tombstone at the foot of this file.
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.asset_appreciation_params import AssetAppreciationParams
 from app.models.ref import AccountType
 from app.services.balance_at import BalanceContext
@@ -29,7 +30,7 @@ from app.services.account_projection import (
 )
 
 
-def _make_property(db, seed_user, periods, anchor_period, balance, rate=None):
+def _make_property(seed_user, periods, anchor_period, balance, rate=None):
     """Create a Property account, optionally with an appreciation rate.
 
     **The opening assertion is DATED at the anchor period's first day**, the
@@ -72,7 +73,7 @@ def _make_property(db, seed_user, periods, anchor_period, balance, rate=None):
 class TestClassify:
     """The flag-driven classifier routes a Property to APPRECIATING."""
 
-    def test_property_classifies_appreciating(self, app, db, seed_user, seed_periods_today):
+    def test_property_classifies_appreciating(self, app, seed_user, seed_periods_today):
         """A Property (has_appreciation=True) classifies as APPRECIATING.
 
         Checked before INVESTMENT, so the ``has_parameters=True`` Property is
@@ -80,7 +81,7 @@ class TestClassify:
         """
         with app.app_context():
             acct = _make_property(
-                db, seed_user, seed_periods_today, seed_periods_today[0],
+                seed_user, seed_periods_today, seed_periods_today[0],
                 Decimal("400000.00"), rate=Decimal("0.03000"),
             )
             assert classify_account(acct) is AccountProjectionKind.APPRECIATING
@@ -89,7 +90,7 @@ class TestClassify:
 class TestAppreciationBalanceMap:
     """The net-worth kernel projects appreciation forward, flat backward."""
 
-    def test_compound_forward_flat_backward(self, app, db, seed_user, seed_periods_today):
+    def test_compound_forward_flat_backward(self, app, seed_user, seed_periods_today):
         """Pre-anchor holds flat; the ANCHOR period and everything after compound.
 
         **The anchor period moved at plan step X-g2b (ruling R-Y).**  It used to
@@ -112,7 +113,7 @@ class TestAppreciationBalanceMap:
             )
             anchor = all_periods[4]  # mid-list: real pre- and post-anchor periods
             acct = _make_property(
-                db, seed_user, all_periods, anchor,
+                seed_user, all_periods, anchor,
                 Decimal("400000.00"), rate=Decimal("0.03000"),
             )
             balances = net_worth_kernel.build_account_balance_map(
@@ -156,14 +157,14 @@ class TestAppreciationBalanceMap:
                     balances[period.id] - expected[period.id],
                 ) <= Decimal("0.01"), f"period {derived_span(period).period_index} diverged"
 
-    def test_zero_rate_is_flat(self, app, db, seed_user, seed_periods_today):
+    def test_zero_rate_is_flat(self, app, seed_user, seed_periods_today):
         """A Property with a 0% rate carries its value flat at every period."""
         with app.app_context():
             all_periods = sorted(
                 seed_periods_today, key=lambda p: derived_span(p).period_index,
             )
             acct = _make_property(
-                db, seed_user, all_periods, all_periods[0],
+                seed_user, all_periods, all_periods[0],
                 Decimal("400000.00"), rate=Decimal("0.00000"),
             )
             balances = net_worth_kernel.build_account_balance_map(
@@ -174,7 +175,7 @@ class TestAppreciationBalanceMap:
             for period in all_periods:
                 assert balances[period.id] == Decimal("400000.00")
 
-    def test_no_params_flat_carries(self, app, db, seed_user, seed_periods_today):
+    def test_no_params_flat_carries(self, app, seed_user, seed_periods_today):
         """A Property with no appreciation params row flat-carries its value.
 
         The create flow seeds a zero-rate row, but the kernel must still
@@ -185,7 +186,7 @@ class TestAppreciationBalanceMap:
                 seed_periods_today, key=lambda p: derived_span(p).period_index,
             )
             acct = _make_property(
-                db, seed_user, all_periods, all_periods[0],
+                seed_user, all_periods, all_periods[0],
                 Decimal("400000.00"), rate=None,  # no params row
             )
             balances = net_worth_kernel.build_account_balance_map(
@@ -199,7 +200,7 @@ class TestAppreciationBalanceMap:
 class TestSavingsDashboardProjection:
     """The savings dashboard projects a Property without error."""
 
-    def test_property_horizons_and_no_setup_badge(self, app, db, seed_user, seed_periods_today):
+    def test_property_horizons_and_no_setup_badge(self, app, seed_user, seed_periods_today):
         """A past-anchored Property tile reports its model-from-anchor value, no badge.
 
         The Property is anchored at ``seed_periods_today[0]`` -- three periods
@@ -214,7 +215,7 @@ class TestSavingsDashboardProjection:
         """
         with app.app_context():
             acct = _make_property(
-                db, seed_user, seed_periods_today, seed_periods_today[0],
+                seed_user, seed_periods_today, seed_periods_today[0],
                 Decimal("400000.00"), rate=Decimal("0.03000"),
             )
             data = savings_dashboard_service.compute_dashboard_data(

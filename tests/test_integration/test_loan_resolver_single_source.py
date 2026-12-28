@@ -223,9 +223,7 @@ def _savings_debt_card_total_debt(user_id):
 # -- C15-1 / C15-6 fixed-rate cross-surface tests --------------------------
 
 
-def test_fixed_loan_card_equals_savings_before_settle(
-    app, auth_client, seed_user, seed_periods, db,
-):
+def test_fixed_loan_card_equals_savings_before_settle(app, auth_client, seed_user, seed_periods):
     """C15-1 (pre-settle): every surface displays the same $300,000 anchor.
 
     Fresh fixed-rate mortgage with one origination event and zero
@@ -259,7 +257,7 @@ def test_fixed_loan_card_equals_savings_before_settle(
 
 
 def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
-    app, auth_client, seed_user, seed_periods, db,
+    app, auth_client, seed_user, seed_periods,
 ):
     """C15-1 (post-settle) + C15-6: after one settled PITI transfer,
     every display surface shows the same hand-computed balance.
@@ -302,7 +300,7 @@ def test_fixed_loan_card_equals_savings_after_settle(  # C15-1 / C15-6
 
 
 def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
-    app, auth_client, seed_user, seed_periods, db,
+    app, auth_client, seed_user, seed_periods,
 ):
     """C15-2 / E-02 invariant: ARM in its fixed-rate window displays
     the SAME monthly P&I as the resolver's hand-computed constant.

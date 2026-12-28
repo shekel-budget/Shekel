@@ -38,6 +38,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import InterestAccrualConventionEnum
+from app.extensions import db
 from app.services import loan_resolver
 from app.services.amortization_engine import RateChangeRecord
 from app.services.installment_calendar import installment_dates
@@ -343,8 +344,7 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         )
 
     def test_the_payoff_strategy_charges_a_stored_loan_under_it(
-        self, auth_client, seed_user, db, seed_periods_today,
-        producer_calls, sentinel_convention,
+        self, auth_client, seed_user, seed_periods_today, producer_calls, sentinel_convention,
     ):
         """``debt_strategy_service``: a stored loan's convention reaches the payoff projection.
 
@@ -380,8 +380,7 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         )
 
     def test_the_refinance_prices_its_hypothetical_loan_under_it(
-        self, auth_client, seed_user, db, seed_periods_today,
-        producer_calls, sentinel_convention,
+        self, auth_client, seed_user, seed_periods_today, producer_calls, sentinel_convention,
     ):
         """The refinance calculator: the hypothetical loan keeps the refinanced loan's convention.
 

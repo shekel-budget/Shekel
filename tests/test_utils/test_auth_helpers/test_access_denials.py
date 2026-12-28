@@ -53,9 +53,9 @@ def _the_next_row_takes_id(sequence, row_id):
     apart now; the restart states the probed row's id rather than leaning on them, and every
     caller's *row_id* (9,001) is below every range, so it differs from each user id with the
     ranges or without them.  The builders take no id, hence the restart.  A rollback does not
-    undo ``setval``, but the autouse ``db`` fixture re-clones the database before every test,
-    so the restart reaches no other case.  Each caller asserts its row took *row_id*, and that
-    the ids its denial could name are pairwise distinct.
+    undo ``setval``, but the autouse ``own_database`` fixture re-clones the database before every
+    test, so the restart reaches no other case.  Each caller asserts its row took *row_id*,
+    and that the ids its denial could name are pairwise distinct.
 
     Args:
         sequence: The id sequence to restart, schema-qualified
@@ -77,9 +77,7 @@ class TestAccessDeniedLogging:
     trace.
     """
 
-    def test_get_or_404_emits_resource_not_found_for_missing_pk(
-        self, app, db, seed_user,
-    ):
+    def test_get_or_404_emits_resource_not_found_for_missing_pk(self, app, seed_user):
         """A missing-PK denial emits ``resource_not_found`` at INFO level."""
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
@@ -100,9 +98,7 @@ class TestAccessDeniedLogging:
         assert record.pk == 999_999
         assert record.path == "/some/path"
 
-    def test_get_or_404_emits_cross_user_for_other_users_record(
-        self, app, db, seed_user, second_user,
-    ):
+    def test_get_or_404_emits_cross_user_for_other_users_record(self, app, seed_user, second_user):
         """A cross-user denial emits ``access_denied_cross_user`` at WARNING level.
 
         This is the IDOR signal SOC tooling alerts on, so the level
@@ -147,7 +143,7 @@ class TestAccessDeniedLogging:
         assert record.owner_id == second_user["user"].id
         assert record.path == "/some/path"
 
-    def test_get_or_404_silent_on_success(self, app, db, seed_user):
+    def test_get_or_404_silent_on_success(self, app, seed_user):
         """A successful load emits NO ACCESS event.
 
         Otherwise every page load would write multiple records and
@@ -170,7 +166,7 @@ class TestAccessDeniedLogging:
         )
 
     def test_get_owned_via_parent_emits_resource_not_found_for_missing_pk(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A missing-PK denial through the parent path emits ``resource_not_found``."""
         with app.test_request_context("/some/path"):
@@ -186,7 +182,7 @@ class TestAccessDeniedLogging:
         assert record.pk == 999_999
 
     def test_get_owned_via_parent_emits_cross_user_for_other_users_child(
-        self, app, db, seed_user, second_user, seed_periods,
+        self, app, seed_user, second_user, seed_periods,
     ):
         """A cross-user denial through the parent path emits ``access_denied_cross_user``."""
         # Build a transaction owned by the second user.
@@ -228,9 +224,7 @@ class TestAccessDeniedLogging:
         assert record.owner_id == second_user["user"].id
         assert record.parent_attr == "pay_period"
 
-    def test_require_owner_emits_access_denied_for_companion(
-        self, app, db, seed_user,
-    ):
+    def test_require_owner_emits_access_denied_for_companion(self, app, seed_user):
         """A non-owner hitting an owner-only route emits ``access_denied_owner_only``.
 
         The decorator must abort(404) AFTER the log_event call so the
@@ -278,7 +272,7 @@ class TestAccessDeniedLogging:
         assert record.path == "/owner-only"
         assert record.method == "POST"
 
-    def test_require_owner_silent_for_owner(self, app, db, seed_user):
+    def test_require_owner_silent_for_owner(self, app, seed_user):
         """An owner hitting an owner-only route emits NO ACCESS event."""
         @require_owner
         def owner_only_view():
@@ -302,7 +296,7 @@ class TestAccessDeniedLogging:
     # ── get_accessible_transaction F-144 logging (deep-hunt #85) ──────
 
     @staticmethod
-    def _make_owned_txn(db, owner, period):
+    def _make_owned_txn(owner, period):
         """Create a one-off, non-companion-visible expense owned by *owner*.
 
         A rule-less definition's placed row (plan step balance:X-bi-7c), so
@@ -326,9 +320,7 @@ class TestAccessDeniedLogging:
         db.session.flush()
         return txn
 
-    def test_get_accessible_transaction_emits_resource_not_found(
-        self, app, db, seed_user,
-    ):
+    def test_get_accessible_transaction_emits_resource_not_found(self, app, seed_user):
         """A missing-PK denial emits ``resource_not_found`` at INFO (deep-hunt #85)."""
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
@@ -349,7 +341,7 @@ class TestAccessDeniedLogging:
         assert record.path == "/some/path"
 
     def test_get_accessible_transaction_emits_cross_user_for_other_owner(
-        self, app, db, seed_user, second_user,
+        self, app, seed_user, second_user,
     ):
         """Owner A reaching owner B's transaction emits ``access_denied_cross_user``.
 
@@ -367,7 +359,7 @@ class TestAccessDeniedLogging:
             db.session.flush()
             probed_row_id = 9_001
             _the_next_row_takes_id("budget.transactions_id_seq", probed_row_id)
-            txn = self._make_owned_txn(db, second_user, periods2[0])
+            txn = self._make_owned_txn(second_user, periods2[0])
             requester = seed_user["user"]
             # Precondition: the requester is an OWNER (its ``role_id``, the one read the
             # door branches on), so the owner branch refuses the row, and an owner acts on
@@ -403,7 +395,7 @@ class TestAccessDeniedLogging:
         assert record.path == "/some/path"
 
     def test_get_accessible_transaction_emits_cross_user_for_companion_denied(
-        self, app, db, seed_user, seed_periods, seed_companion,
+        self, app, seed_user, seed_periods, seed_companion,
     ):
         """A companion denied by visibility emits ``access_denied_cross_user``.
 
@@ -416,7 +408,7 @@ class TestAccessDeniedLogging:
             probed_row_id = 9_001
             _the_next_row_takes_id("budget.transactions_id_seq", probed_row_id)
             # Ad-hoc txn owned by seed_user -> companion_visible False.
-            txn = self._make_owned_txn(db, seed_user, seed_periods[0])
+            txn = self._make_owned_txn(seed_user, seed_periods[0])
             assert txn.visible_to_companion is False
             companion = seed_companion["user"]
             # Precondition: the requester is a COMPANION (its ``role_id``, the one read the
@@ -454,13 +446,11 @@ class TestAccessDeniedLogging:
         assert record.owner_id == seed_user["user"].id
         assert record.path == "/some/path"
 
-    def test_get_accessible_transaction_silent_on_success(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_get_accessible_transaction_silent_on_success(self, app, seed_user, seed_periods):
         """A successful owner load emits NO ACCESS event (deep-hunt #85)."""
         with app.test_request_context("/some/path"):
             login_user(seed_user["user"])
-            txn = self._make_owned_txn(db, seed_user, seed_periods[0])
+            txn = self._make_owned_txn(seed_user, seed_periods[0])
             with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_accessible_transaction(txn.id)
 
@@ -476,7 +466,7 @@ class TestAccessDeniedLogging:
         )
 
     def test_get_accessible_transaction_denies_an_anonymous_principal(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """No session: the door answers ``None`` and logs the probe, never raising.
 
@@ -491,7 +481,7 @@ class TestAccessDeniedLogging:
         same app context would leave the case measuring an owner.
         """
         with app.test_request_context("/some/path"):
-            txn = self._make_owned_txn(db, seed_user, seed_periods[0])
+            txn = self._make_owned_txn(seed_user, seed_periods[0])
             assert not current_user.is_authenticated
             with LogCapture("app.utils.auth_helpers") as cap:
                 result = get_accessible_transaction(txn.id)
@@ -695,7 +685,7 @@ class TestRequireOwnerFailsClosed:
         not the gate: through the test client the gate answers first and the
         decorator is never consulted.  ``current_user`` is asserted anonymous
         BEFORE the call because Flask-Login caches the loaded user on ``g``
-        for the life of the app context the autouse ``db`` fixture holds; a login
+        for the life of the app context the autouse ``own_database`` fixture holds; a login
         earlier in the same context would leave this case measuring an owner
         and passing for the wrong reason.
         """

@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
@@ -53,7 +54,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
     """
 
     def test_transfer_creation_writes_the_start_and_not_the_stop(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Creating the recurring transfer bounds its START to the contract only.
 
@@ -83,9 +84,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         # Mortgage payoff is years in the future.
         assert stop.on > date.today()
 
-    def test_a_settled_payment_leaves_the_column_alone(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_settled_payment_leaves_the_column_alone(self, auth_client, seed_user, seed_periods):
         """Settling a loan payment moves the payoff and writes nothing (settle path).
 
         The transfer settle chokepoint (``_loan_posting._sync_loan_postings_if_loan``)
@@ -109,9 +108,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         stop = _assert_column_untouched_and_stop_derived(rule, tpl, seed_user)
         assert stop.on > date.today()
 
-    def test_dashboard_get_is_read_only(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_get_is_read_only(self, auth_client, seed_user, seed_periods):
         """Loading the loan dashboard NEVER writes the recurrence rule (R-4).
 
         A mortgage with a recurring transfer stays as stored across a GET:
@@ -127,9 +124,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
 
         _assert_column_untouched_and_stop_derived(rule, tpl, seed_user)
 
-    def test_no_update_when_no_transfer(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_no_update_when_no_transfer(self, auth_client, seed_user, seed_periods):
         """Mortgage without recurring transfer: no error, no update.
 
         The dashboard should render normally when there is no
@@ -142,9 +137,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert resp.status_code == 200
         assert b"Balance owed" in resp.data
 
-    def test_a_params_edit_leaves_the_column_alone(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_params_edit_leaves_the_column_alone(self, auth_client, seed_user, seed_periods):
         """Editing loan params moves the payoff and writes no stop (params path).
 
         The one chokepoint that still syncs anything: a term / rate /
@@ -169,7 +162,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert stop.on > date.today()
 
     def test_a_params_edit_that_moves_the_start_past_an_authored_stop_is_refused(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The ONE state the window CHECK refuses that a loan edit can reach (ruling **R-R82**).
 
@@ -220,9 +213,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert rule.newest.starts_on == first_installment
         assert rule.end_date == first_installment + timedelta(days=2)
 
-    def test_a_rate_change_leaves_the_column_alone(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_a_rate_change_leaves_the_column_alone(self, auth_client, seed_user, seed_periods):
         """Recording an ARM rate change moves the payoff and writes nothing (rate path)."""
         acct = _create_loan_account(
             seed_user, db.session, AcctTypeEnum.MORTGAGE, "ARM End Date Mortgage",
@@ -242,7 +233,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert stop.on > date.today()
 
     def test_a_true_up_to_zero_leaves_the_column_alone_and_the_stop_is_PAST(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Trueing a loan up to $0 retires it: the derived stop is past, the column NULL.
 
@@ -274,7 +265,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         )
 
     def test_the_extra_principal_and_track_doors_leave_the_column_alone(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The two settings-row doors move the payoff and write no stop."""
         acct = _create_mortgage(seed_user, db.session)
@@ -294,9 +285,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert resp.status_code == 302
         _assert_column_untouched_and_stop_derived(rule, tpl, seed_user)
 
-    def test_end_date_no_params_no_crash(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_end_date_no_params_no_crash(self, auth_client, seed_user, seed_periods):
         """Loan account with no LoanParams: dashboard renders setup page.
 
         Nothing about the rule is reached because the dashboard returns
@@ -341,9 +330,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         db.session.refresh(rule)
         assert rule.end_date is None
 
-    def test_end_date_idor(
-        self, auth_client, seed_user, second_user, db, seed_periods,
-    ):
+    def test_end_date_idor(self, auth_client, seed_user, second_user, seed_periods):
         """Other user's loan: 404-redirect, no rule modification.
 
         Confirms the ownership check prevents cross-user mutation of a
@@ -456,7 +443,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         return acct
 
     def test_each_row_carries_the_escrow_in_force_for_its_installment(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """A future-dated escrow version reaches exactly the rows it governs.
 
@@ -489,7 +476,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         assert set(after) == {Decimal("400.00")}
 
     def test_the_escrow_total_sums_the_rows_rather_than_scaling_one(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The footer's escrow total is the SUM, not one figure times the count.
 
@@ -526,7 +513,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         ] == context["schedule_row_totals"]
 
     def test_a_loan_with_no_escrow_hides_the_column(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """No escrow line anywhere in the schedule means no Escrow column.
 
@@ -548,7 +535,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         assert ">Escrow</th>" not in html
 
     def test_a_loan_whose_escrow_STARTS_mid_schedule_shows_the_column(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The case the OLD predicate got wrong, and the one it was changed for.
 
@@ -598,7 +585,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         } == {Decimal("400.00")}
 
     def test_every_rendered_row_carries_its_own_rate(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The Rate column reads each row's rate; there is no fallback to today's.
 
@@ -695,7 +682,7 @@ class TestTheLoanPageNamesAPaymentByItsInstallment:
         return acct
 
     def test_the_schedule_row_is_the_installment_in_every_column(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """``#1 . Feb 22, 2026``, escrow ``$100.00``, total ``$1,299.10`` = the cash."""
         acct = self._mortgage_paid_off_day(seed_user, seed_periods, db.session)
@@ -723,7 +710,7 @@ class TestTheLoanPageNamesAPaymentByItsInstallment:
         assert "Mar 10, 2026" not in html
 
     def test_the_card_and_the_chart_name_the_feb_22_installment(
-        self, app, auth_client, seed_user, db, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The card lists it under ``Feb 2026``; the chart plots every installment.
 

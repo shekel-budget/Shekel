@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.extensions import db
 from tests._test_helpers import create_account_of_type, number_an_older_writers_rows
 
 from ._helpers import (
@@ -16,13 +17,13 @@ from ._helpers import (
 
 
 @pytest.fixture(autouse=True)
-def _older_rows_are_numbered(app, db):  # pylint: disable=unused-argument
+def _older_rows_are_numbered(app):  # pylint: disable=unused-argument
     """The revision under test writes rows that name no price series."""
     number_an_older_writers_rows(db.session)
 
 
 @pytest.fixture(name="card")
-def _card(app, db, seed_user):  # pylint: disable=unused-argument
+def _card(app, seed_user):  # pylint: disable=unused-argument
     """The owner's one credit card, owing $800.00."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -33,7 +34,7 @@ def _card(app, db, seed_user):  # pylint: disable=unused-argument
 
 
 @pytest.fixture(name="books")
-def _books(app, db, seed_user, card):  # pylint: disable=unused-argument
+def _books(app, seed_user, card):  # pylint: disable=unused-argument
     """The old shape: two cash-back one-offs and a deposit on the card, one on checking.
 
     $15.00 of cash back on day 5 and $25.00 on day 7, under both of Capital

@@ -4,6 +4,7 @@ its empty states.
 
 from datetime import date
 
+from app.extensions import db
 from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
 from tests._test_helpers import generate_row_of, open_owner_calendar
@@ -19,7 +20,7 @@ class TestRouteAccess:
     """Verify access control on companion routes."""
 
     def test_companion_gets_200_with_visible_transactions(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion GET /companion/period/<id> returns 200 with visible names.
 
@@ -55,9 +56,7 @@ class TestRouteAccess:
         assert resp.status_code == 302
         assert "/login" in resp.headers["Location"]
 
-    def test_companion_view_with_no_periods(
-        self, app, db, seed_user, seed_companion,
-    ):
+    def test_companion_view_with_no_periods(self, app, seed_user, seed_companion):
         """Companion with no owner periods gets 200 (empty state).
 
         When no period contains the owner's day, the route should
@@ -77,9 +76,7 @@ class TestRouteAccess:
 class TestPeriodNavigation:
     """Verify period navigation routes and arrow rendering."""
 
-    def test_companion_period_view_valid(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    def test_companion_period_view_valid(self, app, seed_user, seed_periods_today, seed_companion):
         """Plan 10.3: GET /companion/period/<valid_id> returns 200.
 
         Shows the correct period's transactions.
@@ -95,7 +92,7 @@ class TestPeriodNavigation:
         assert "Groceries P1" in html
 
     def test_companion_period_view_other_owner(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion accessing another owner's period gets 404."""
         second_user = User(
@@ -117,16 +114,14 @@ class TestPeriodNavigation:
         assert resp.status_code == 404
 
     def test_companion_period_view_nonexistent(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Companion accessing a non-existent period gets 404."""
         comp = sign_in_seed_companion(app)
         resp = comp.get("/companion/period/999999")
         assert resp.status_code == 404
 
-    def test_prev_next_links_present(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    def test_prev_next_links_present(self, app, seed_user, seed_periods_today, seed_companion):
         """Response HTML contains previous/next period links when applicable.
 
         Viewing period[1] (middle period) should show both arrows.
@@ -145,7 +140,7 @@ class TestPeriodNavigation:
         assert f"/companion/period/{seed_periods_today[2].id}" in html
 
     def test_no_prev_link_on_first_period(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """First period has no previous link (no chevron-left href).
 
@@ -167,9 +162,7 @@ class TestPeriodNavigation:
             and f"/companion/period/{seed_periods_today[0].id}" not in html
         )
 
-    def test_no_next_link_on_last_period(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    def test_no_next_link_on_last_period(self, app, seed_user, seed_periods_today, seed_companion):
         """Last period has no next link.
 
         Viewing the last period should not contain a link to a next period.
@@ -203,7 +196,7 @@ class TestEmptyStates:
     """Verify empty state rendering."""
 
     def test_period_with_no_visible_transactions(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Period with no visible transactions shows empty state message."""
         comp = sign_in_seed_companion(app)
@@ -213,7 +206,7 @@ class TestEmptyStates:
         assert "No transactions for this period" in html
 
     def test_period_with_only_non_visible_shows_empty(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Period with only non-visible transactions shows empty state.
 

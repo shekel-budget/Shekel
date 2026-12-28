@@ -5,6 +5,7 @@ from datetime import date, time
 from decimal import Decimal
 from html import unescape
 
+from app.extensions import db
 from app.utils.dates import display_today
 
 from tests._test_helpers import (
@@ -131,8 +132,7 @@ class TestIncomeStatementTab:
             assert resp.status_code == 200
             assert b"No income or expenses in Jan 05 - Jan 18, 2024" in resp.data
 
-    def test_income_statement_pay_period_content(self, app, auth_client,
-                                                 seed_user, seed_periods, db):
+    def test_income_statement_pay_period_content(self, app, auth_client, seed_user, seed_periods):
         """A settled income + expense in a period section and net out.
 
         Income 2000, expense 300 -> net income 1700.  Both settle through
@@ -270,7 +270,7 @@ class TestTheWindowIsAnsweredByTheDerivation:
     # render one label rule.
 
     def test_the_default_window_follows_the_OWNERS_day_not_the_containers(
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """Midnight UTC on a payday is the PREVIOUS paycheck for the owner.
 
@@ -323,7 +323,7 @@ class TestTheWindowIsAnsweredByTheDerivation:
         assert value == expected_id
 
     def test_the_option_and_the_heading_are_one_label_rule(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The selected ``<option>`` and the report heading render one string.
 
@@ -448,7 +448,7 @@ class TestBalanceSheetTab:
             assert "text/csv" not in resp.headers.get("Content-Type", "")
 
     def test_balance_sheet_shows_posted_content_and_ties_out(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """A settled income posts to the sheet and the tie-out stays green.
 
@@ -537,7 +537,7 @@ class TestACardsBillOnBothTabs:
     """
 
     @staticmethod
-    def _two_bills(seed_user, period, db):
+    def _two_bills(seed_user, period):
         """The Visa and its two unmarked bills, committed."""
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa",
@@ -563,7 +563,7 @@ class TestACardsBillOnBothTabs:
         return dict(rows), " ".join(html.split())
 
     def test_both_bills_count_once_their_days_have_come(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Read Mar 20: the Visa owes 40 + 25 = $65.00, and March spent $65.00.
 
@@ -571,7 +571,7 @@ class TestACardsBillOnBothTabs:
         thing in the confirmed ledger that has not posted.
         """
         with app.app_context():
-            self._two_bills(seed_user, seed_periods[5], db)
+            self._two_bills(seed_user, seed_periods[5])
 
             sheet, sheet_words = self._tab(auth_client, "/analytics/balance-sheet")
             income, income_words = self._tab(
@@ -588,7 +588,7 @@ class TestACardsBillOnBothTabs:
         assert caption in income_words
 
     def test_the_day_they_stop_at_is_the_owners(
-        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """02:00 UTC on Mar 20 is still Mar 19 in New York: the Mar 20 bill has not come.
 
@@ -600,7 +600,7 @@ class TestACardsBillOnBothTabs:
         with app.app_context():
             assert date.today() == date(2026, 3, 20)
             assert display_today() == date(2026, 3, 19)
-            self._two_bills(seed_user, seed_periods[5], db)
+            self._two_bills(seed_user, seed_periods[5])
 
             sheet, _words = self._tab(auth_client, "/analytics/balance-sheet")
             income, _words = self._tab(

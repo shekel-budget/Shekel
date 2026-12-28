@@ -101,9 +101,7 @@ class TestRegistration:
             assert f'min="{CALENDAR_DATE_MIN.isoformat()}"'.encode() in body
             assert f'max="{CALENDAR_DATE_MAX.isoformat()}"'.encode() in body
 
-    def test_register_persists_a_stated_pay_history_opening(
-        self, app, db, client,
-    ):
+    def test_register_persists_a_stated_pay_history_opening(self, app, client):
         """The form's fourth control reaches ``budget.pay_schedule``.
 
         Plan step **balance:X-bh-2**.  End to end over HTTP rather than at the
@@ -131,9 +129,7 @@ class TestRegistration:
                 user.id,
             ).history_opens_on.isoformat() == opening
 
-    def test_register_with_the_history_box_untouched_stores_NULL(
-        self, app, db, client,
-    ):
+    def test_register_with_the_history_box_untouched_stores_NULL(self, app, client):
         """THE CONTROL, and the commonest sign-up.
 
         ``register_form_data`` posts ``history_opens_on=""`` because that is

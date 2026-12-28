@@ -73,9 +73,7 @@ class TestTheBillAMatchPaidIsNoLongerAPlan:
         )
         return bill, paid_by, _add_into(other, pets)
 
-    def test_the_other_charge_is_added_once_the_bill_is_matched(
-        self, app, db, seed_user,
-    ):
+    def test_the_other_charge_is_added_once_the_bill_is_matched(self, app, seed_user):
         """One press matches the bill and adds the other charge: both land."""
         bill, paid_by, add = self._staged(seed_user)
         match = a_submission(a_scope(seed_user), lines=[paid_by], transactions=[bill])
@@ -87,7 +85,7 @@ class TestTheBillAMatchPaidIsNoLongerAPlan:
             (paid_by.id,), (add.line_id,),
         ]
 
-    def test_and_is_refused_while_the_bill_is_unpaid(self, app, db, seed_user):
+    def test_and_is_refused_while_the_bill_is_unpaid(self, app, seed_user):
         """The control: with no match, the unpaid bill could be this charge."""
         _bill, _paid_by, add = self._staged(seed_user)
 
@@ -152,9 +150,7 @@ class TestAnEnvelopeIsWorthWhatWasCarriedIntoItNow:
     @pytest.mark.parametrize("charge, suggested", [
         ("-155.00", True), ("-160.00", False),
     ])
-    def test_the_add_is_checked_against_the_new_worth(
-        self, app, db, seed_user, charge, suggested,
-    ):
+    def test_the_add_is_checked_against_the_new_worth(self, app, seed_user, charge, suggested):
         """`$155.00` is the envelope's to the cent now, and `$160.00` no longer is."""
         match, add = self._staged(seed_user, charge)
 

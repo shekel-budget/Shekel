@@ -11,17 +11,17 @@ from decimal import Decimal
 import pytest
 import sqlalchemy.exc
 
+from app.extensions import db
 from app.models.statement_match import StatementMatchCreation
 from tests._test_helpers import create_transfer
 
 from ._helpers import _another_account, _a_match, _rows, _a_transaction, _an_entry, _a_creation
 
 
-def _a_transfer(db, seed_user, savings=None):
+def _a_transfer(seed_user, savings=None):
     """Stage and return one Projected transfer from the seeded Checking to *savings*.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
         savings: The other side; a new account of the owner's by default.
 
@@ -32,7 +32,7 @@ def _a_transfer(db, seed_user, savings=None):
     """
     transfer = create_transfer(
         seed_user, seed_user["account"],
-        savings or _another_account(db, seed_user, name="Savings"),
+        savings or _another_account(seed_user, name="Savings"),
         seed_user["bootstrap_period"], amount=Decimal("500.00"),
     )
     db.session.flush()
@@ -49,43 +49,43 @@ class TestACreationNamesExactlyOneAppRow:
     test below asserts it.
     """
 
-    def test_naming_no_subject_is_refused(self, app, db, seed_user):
+    def test_naming_no_subject_is_refused(self, app, seed_user):
         """A creation of nothing is a row the undo would have to skip."""
-        match = _a_match(db, seed_user)
+        match = _a_match(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_creation(db, match)
+            _a_creation(match)
 
         assert "ck_statement_match_creations_one_subject" in str(caught.value)
 
-    def test_naming_two_subjects_is_refused(self, app, db, seed_user):
+    def test_naming_two_subjects_is_refused(self, app, seed_user):
         """One record cannot say two rows were created by one act."""
-        match = _a_match(db, seed_user)
-        transaction = _a_transaction(db, seed_user)
-        entry = _an_entry(db, seed_user, transaction)
+        match = _a_match(seed_user)
+        transaction = _a_transaction(seed_user)
+        entry = _an_entry(seed_user, transaction)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_creation(
-                db, match,
+                match,
                 transaction_id=transaction.id,
                 transaction_entry_id=entry.id,
             )
 
         assert "ck_statement_match_creations_one_subject" in str(caught.value)
 
-    def test_a_zero_revision_is_refused(self, app, db, seed_user):
+    def test_a_zero_revision_is_refused(self, app, seed_user):
         """``OptimisticLockMixin`` starts every counter at 1.
 
         A zero would compare equal to nothing the row could ever carry, so an
         undo would silently decline to remove a row it created -- the failure
         mode a NOT NULL alone cannot see.
         """
-        match = _a_match(db, seed_user)
-        transaction = _a_transaction(db, seed_user)
+        match = _a_match(seed_user)
+        transaction = _a_transaction(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_creation(
-                db, match, transaction_id=transaction.id,
+                match, transaction_id=transaction.id,
                 created_version_id=0,
             )
 
@@ -93,35 +93,35 @@ class TestACreationNamesExactlyOneAppRow:
             "ck_statement_match_creations_version_positive" in str(caught.value)
         )
 
-    def test_naming_one_subject_is_accepted(self, app, db, seed_user):
+    def test_naming_one_subject_is_accepted(self, app, seed_user):
         """The control: the arm admits the only shape a creation may take."""
-        match = _a_match(db, seed_user)
-        transaction = _a_transaction(db, seed_user)
+        match = _a_match(seed_user)
+        transaction = _a_transaction(seed_user)
 
-        _a_creation(db, match, transaction_id=transaction.id)
+        _a_creation(match, transaction_id=transaction.id)
 
         assert db.session.query(StatementMatchCreation).count() == 1
 
-    def test_naming_a_row_AND_a_transfer_is_refused(self, app, db, seed_user):
+    def test_naming_a_row_AND_a_transfer_is_refused(self, app, seed_user):
         """The third term counts: a transfer is no second subject beside a row."""
-        match = _a_match(db, seed_user)
-        transaction = _a_transaction(db, seed_user)
-        transfer = _a_transfer(db, seed_user)
+        match = _a_match(seed_user)
+        transaction = _a_transaction(seed_user)
+        transfer = _a_transfer(seed_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_creation(
-                db, match,
+                match,
                 transaction_id=transaction.id, transfer_id=transfer.id,
             )
 
         assert "ck_statement_match_creations_one_subject" in str(caught.value)
 
-    def test_naming_a_transfer_ALONE_is_accepted(self, app, db, seed_user):
+    def test_naming_a_transfer_ALONE_is_accepted(self, app, seed_user):
         """The Transfer button's record: the transfer, nothing else."""
-        match = _a_match(db, seed_user)
-        transfer = _a_transfer(db, seed_user)
+        match = _a_match(seed_user)
+        transfer = _a_transfer(seed_user)
 
-        creation = _a_creation(db, match, transfer_id=transfer.id)
+        creation = _a_creation(match, transfer_id=transfer.id)
 
         db.session.expire_all()
         assert (
@@ -138,44 +138,40 @@ class TestASubjectIsCreatedByAtMostOneAct:
     it, and the second undo would find it gone.
     """
 
-    def test_one_transaction_created_by_two_acts_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_one_transaction_created_by_two_acts_is_refused(self, app, seed_user):
         """The partial unique index, shown to fire."""
-        transaction = _a_transaction(db, seed_user)
-        _a_creation(db, _a_match(db, seed_user), transaction_id=transaction.id)
+        transaction = _a_transaction(seed_user)
+        _a_creation(_a_match(seed_user), transaction_id=transaction.id)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_creation(
-                db, _a_match(db, seed_user), transaction_id=transaction.id,
+                _a_match(seed_user), transaction_id=transaction.id,
             )
 
         assert "uq_statement_match_creations_transaction" in str(caught.value)
 
-    def test_two_creations_naming_no_entry_do_not_collide(
-        self, app, db, seed_user,
-    ):
+    def test_two_creations_naming_no_entry_do_not_collide(self, app, seed_user):
         """The index is PARTIAL: a NULL is not a claim.
 
         Without the ``WHERE`` clause the second transaction-creation here
         would collide on ``transaction_entry_id IS NULL``, and the table could
         hold exactly one creation of each kind for the whole database.
         """
-        first = _a_transaction(db, seed_user, name="Water")
-        second = _a_transaction(db, seed_user, name="Gas")
+        first = _a_transaction(seed_user, name="Water")
+        second = _a_transaction(seed_user, name="Gas")
 
-        _a_creation(db, _a_match(db, seed_user), transaction_id=first.id)
-        _a_creation(db, _a_match(db, seed_user), transaction_id=second.id)
+        _a_creation(_a_match(seed_user), transaction_id=first.id)
+        _a_creation(_a_match(seed_user), transaction_id=second.id)
 
         assert db.session.query(StatementMatchCreation).count() == 2
 
-    def test_one_TRANSFER_made_by_two_acts_is_refused(self, app, db, seed_user):
+    def test_one_TRANSFER_made_by_two_acts_is_refused(self, app, seed_user):
         """``uq_statement_match_creations_transfer``: two undos would each take it."""
-        transfer = _a_transfer(db, seed_user)
-        _a_creation(db, _a_match(db, seed_user), transfer_id=transfer.id)
+        transfer = _a_transfer(seed_user)
+        _a_creation(_a_match(seed_user), transfer_id=transfer.id)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_creation(db, _a_match(db, seed_user), transfer_id=transfer.id)
+            _a_creation(_a_match(seed_user), transfer_id=transfer.id)
 
         assert "uq_statement_match_creations_transfer" in str(caught.value)
 
@@ -194,87 +190,79 @@ class TestACreatedRowIsTheActsOwners:
     """
 
     def test_a_creation_naming_another_OWNERS_row_is_refused(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """Shown to fire against a row that really exists."""
-        match = _a_match(db, seed_user)
-        foreign = _a_transaction(db, seed_second_user, name="Elsewhere")
+        match = _a_match(seed_user)
+        foreign = _a_transaction(seed_second_user, name="Elsewhere")
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_creation(db, match, transaction_id=foreign.id)
+            _a_creation(match, transaction_id=foreign.id)
 
         assert (
             "fk_statement_match_creations_transaction_owner"
             in str(caught.value)
         )
 
-    def test_a_row_on_ANOTHER_ACCOUNT_of_the_owners_is_held_and_LOADS(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_on_ANOTHER_ACCOUNT_of_the_owners_is_held_and_LOADS(self, app, seed_user):
         """Read back through the relationship, which is what the undo reads.
 
         A key moved without its join would store the row and load ``None``,
         which the undo takes for a row that has gone.
         """
-        other = _another_account(db, seed_user)
-        match = _a_match(db, seed_user, account=other)
-        elsewhere = _a_transaction(db, seed_user, name="Groceries")
+        other = _another_account(seed_user)
+        match = _a_match(seed_user, account=other)
+        elsewhere = _a_transaction(seed_user, name="Groceries")
         assert elsewhere.account_id != match.account_id
 
-        creation = _a_creation(db, match, transaction_id=elsewhere.id)
+        creation = _a_creation(match, transaction_id=elsewhere.id)
 
         db.session.expire_all()
         assert creation.transaction is elsewhere
 
-    def test_the_creations_owner_is_its_accounts_owner(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_the_creations_owner_is_its_accounts_owner(self, app, seed_user, seed_second_user):
         """``fk_statement_match_creations_owner``: a co-located key, not a copy."""
-        match = _a_match(db, seed_user)
-        foreign = _a_transaction(db, seed_second_user, name="Elsewhere")
+        match = _a_match(seed_user)
+        foreign = _a_transaction(seed_second_user, name="Elsewhere")
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_creation(
-                db, match, transaction_id=foreign.id,
+                match, transaction_id=foreign.id,
                 user_id=seed_second_user["user"].id,
             )
 
         assert "fk_statement_match_creations_owner" in str(caught.value)
 
-    def test_a_created_PURCHASE_is_still_held_to_the_statements_account(
-        self, app, db, seed_user,
-    ):
+    def test_a_created_PURCHASE_is_still_held_to_the_statements_account(self, app, seed_user):
         """The money the bank showed moved on the statement's account."""
-        other = _another_account(db, seed_user)
-        match = _a_match(db, seed_user, account=other)
+        other = _another_account(seed_user)
+        match = _a_match(seed_user, account=other)
         entry = _an_entry(
-            db, seed_user, _a_transaction(db, seed_user, name="Groceries"),
+            seed_user, _a_transaction(seed_user, name="Groceries"),
         )
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_creation(db, match, transaction_entry_id=entry.id)
+            _a_creation(match, transaction_entry_id=entry.id)
 
         assert (
             "fk_statement_match_creations_entry_account" in str(caught.value)
         )
 
     def test_a_creation_naming_another_OWNERS_transfer_is_refused(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """``fk_statement_match_creations_transfer_owner``, against a real transfer."""
-        match = _a_match(db, seed_user)
-        foreign = _a_transfer(db, seed_second_user)
+        match = _a_match(seed_user)
+        foreign = _a_transfer(seed_second_user)
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_creation(db, match, transfer_id=foreign.id)
+            _a_creation(match, transfer_id=foreign.id)
 
         assert (
             "fk_statement_match_creations_transfer_owner" in str(caught.value)
         )
 
-    def test_a_transfer_is_held_and_LOADS_from_its_OTHER_sides_act(
-        self, app, db, seed_user,
-    ):
+    def test_a_transfer_is_held_and_LOADS_from_its_OTHER_sides_act(self, app, seed_user):
         """Keyed to the owner, so an act on either account loads it.
 
         The act is on the transfer's TO side: keyed to the statement's
@@ -282,11 +270,11 @@ class TestACreatedRowIsTheActsOwners:
         relationship would load ``None`` there, which an undo reads as a
         transfer that has gone.
         """
-        savings = _another_account(db, seed_user, name="Savings")
-        transfer = _a_transfer(db, seed_user, savings)
-        match = _a_match(db, seed_user, account=savings)
+        savings = _another_account(seed_user, name="Savings")
+        transfer = _a_transfer(seed_user, savings)
+        match = _a_match(seed_user, account=savings)
 
-        creation = _a_creation(db, match, transfer_id=transfer.id)
+        creation = _a_creation(match, transfer_id=transfer.id)
 
         db.session.expire_all()
         assert creation.transfer is transfer
@@ -301,13 +289,11 @@ class TestASubjectTakesItsCreationRecordWithIt:
     deleting is the dead end finding **N-302** records one table over.
     """
 
-    def test_deleting_the_created_row_removes_the_record(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_the_created_row_removes_the_record(self, app, seed_user):
         """Read from the DATABASE, not the identity map."""
-        match = _a_match(db, seed_user)
-        transaction = _a_transaction(db, seed_user, name="Vanishing")
-        creation = _a_creation(db, match, transaction_id=transaction.id)
+        match = _a_match(seed_user)
+        transaction = _a_transaction(seed_user, name="Vanishing")
+        creation = _a_creation(match, transaction_id=transaction.id)
         creation_id = creation.id
 
         db.session.execute(
@@ -317,16 +303,14 @@ class TestASubjectTakesItsCreationRecordWithIt:
         db.session.flush()
 
         assert _rows(
-            db, "budget.statement_match_creations", creation_id,
+            "budget.statement_match_creations", creation_id,
         ) == 0
 
-    def test_deleting_the_created_TRANSFER_removes_the_record(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_the_created_TRANSFER_removes_the_record(self, app, seed_user):
         """The transfer's key cascades as the row's does."""
-        transfer = _a_transfer(db, seed_user)
+        transfer = _a_transfer(seed_user)
         creation = _a_creation(
-            db, _a_match(db, seed_user), transfer_id=transfer.id,
+            _a_match(seed_user), transfer_id=transfer.id,
         )
         creation_id = creation.id
 
@@ -337,14 +321,14 @@ class TestASubjectTakesItsCreationRecordWithIt:
         db.session.flush()
 
         assert _rows(
-            db, "budget.statement_match_creations", creation_id,
+            "budget.statement_match_creations", creation_id,
         ) == 0
 
-    def test_deleting_the_ACT_removes_the_record(self, app, db, seed_user):
+    def test_deleting_the_ACT_removes_the_record(self, app, seed_user):
         """The act's own key cascades too, so a release leaves nothing."""
-        match = _a_match(db, seed_user)
-        transaction = _a_transaction(db, seed_user, name="Kept")
-        creation = _a_creation(db, match, transaction_id=transaction.id)
+        match = _a_match(seed_user)
+        transaction = _a_transaction(seed_user, name="Kept")
+        creation = _a_creation(match, transaction_id=transaction.id)
         creation_id = creation.id
 
         db.session.execute(
@@ -354,9 +338,9 @@ class TestASubjectTakesItsCreationRecordWithIt:
         db.session.flush()
 
         assert _rows(
-            db, "budget.statement_match_creations", creation_id,
+            "budget.statement_match_creations", creation_id,
         ) == 0
-        assert _rows(db, "budget.transactions", transaction.id) == 1, (
+        assert _rows("budget.transactions", transaction.id) == 1, (
             "the CASCADE runs from the act to its record, never on to the row "
             "the record names -- removing that is the release DOOR's decision"
         )

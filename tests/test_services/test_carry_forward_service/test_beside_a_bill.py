@@ -167,7 +167,7 @@ def _engine_pass(seed_user, template, periods):
 class TestTheMoneyWaitsOnALineOfItsOwn:
     """$80.00 of Gas, $52.10 spent: $27.90 carried into a paycheck where Gas is a bill."""
 
-    def test_the_bill_keeps_its_price(self, app, db, seed_user, seed_periods_today):
+    def test_the_bill_keeps_its_price(self, app, seed_user, seed_periods_today):
         """The bill plans $80.00 and the line beside it $27.90, and the window says so."""
         with app.app_context():
             here, there = seed_periods_today[:2]
@@ -189,9 +189,7 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             assert source.rolled_into.occurs_on is None
             assert source.rolled_into.tracks_purchases is False
 
-    def test_paid_on_the_bill_records_its_price_alone(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_paid_on_the_bill_records_its_price_alone(self, app, seed_user, seed_periods_today):
         """$80.00 left checking, not $107.90, and the $27.90 still waits."""
         with app.app_context():
             here, there = seed_periods_today[:2]
@@ -208,9 +206,7 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             )
             assert _plan_of(source.rolled_into) == Decimal("27.90")
 
-    def test_the_line_moves_whole_next_time(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_line_moves_whole_next_time(self, app, seed_user, seed_periods_today):
         """The bill is paid; the line is carried on as a bill is, still worth $27.90."""
         with app.app_context():
             here, there, after = seed_periods_today[:3]
@@ -231,9 +227,7 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             assert _plan_of(next_bill) == Decimal("80.00")
             _assert_rolled_into(line, "27.90", source, own="0.00")
 
-    def test_a_second_envelopes_money_joins_the_first(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_second_envelopes_money_joins_the_first(self, app, seed_user, seed_periods_today):
         """27.90 from the first and 80.00 - 30.00 from the second: one line of $77.90."""
         with app.app_context():
             first_pay, second_pay, there = seed_periods_today[:3]
@@ -252,7 +246,7 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             assert _plan_of(bill) == Decimal("80.00")
 
     def test_a_bill_typed_down_to_nothing_is_still_the_bill(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """This month's Gas is $0.00, so it plans $0.00 and the $27.90 waits beside it."""
         with app.app_context():
@@ -268,7 +262,7 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             _assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
 
     def test_one_fully_spent_is_followed_by_an_empty_line(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A purchase removed later still reaches the paycheck (ruling#3976): $52.10."""
         with app.app_context():
@@ -303,7 +297,7 @@ class TestTheDayTheLineIsDue:
         (True, date(2026, 1, 22)), (False, date(2026, 1, 16)),
     ])
     def test_a_card_dates_it_today(  # pylint: disable=too-many-arguments
-        self, app, db, monkeypatch, seed_user, seed_periods, on_a_card, due,
+        self, app, monkeypatch, seed_user, seed_periods, on_a_card, due,
     ):
         """Jan 22 on the card, and the paycheck's first day in checking.
 
@@ -326,7 +320,7 @@ class TestTheDayTheLineIsDue:
         (True, date(2026, 1, 22)), (False, date(2026, 1, 16)),
     ])
     def test_a_one_time_items_line_too(  # pylint: disable=too-many-arguments
-        self, app, db, monkeypatch, seed_user, seed_periods, on_a_card, due,
+        self, app, monkeypatch, seed_user, seed_periods, on_a_card, due,
     ):
         """With no bill placed there, its one row there is the line: 80.00 - 52.10.
 
@@ -346,14 +340,12 @@ class TestTheDayTheLineIsDue:
             assert source.rolled_into.due_date == due
 
     @pytest.mark.parametrize("make", [_gas, _trip], ids=["repeating", "one-time"])
-    def test_an_empty_envelope_that_moves_there_too(  # pylint: disable=too-many-arguments
-        self, app, db, monkeypatch, seed_user, seed_periods, make,
+    def test_an_empty_envelope_that_moves_there_too(
+        self, app, monkeypatch, seed_user, seed_periods, make,
     ):
         """An untouched $0.00 envelope moves to be the line, due Jan 22 on the card.
 
         Left on its own day it would be due by Jan 16, before the Jan 20 balance.
-
-        Pylint: ``too-many-arguments`` (7/5) -- five fixtures and the item's kind.
         """
         freeze_today(monkeypatch, date(2026, 1, 22))
         with app.app_context():
@@ -372,9 +364,7 @@ class TestTheDayTheLineIsDue:
 class TestTheBillIsStillPlanned:
     """The waiting line never stops the schedule planning the bill beside it."""
 
-    def test_a_bill_not_written_yet_is_written_later(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_bill_not_written_yet_is_written_later(self, app, seed_user, seed_periods_today):
         """The paycheck held no row of Gas when the money came: its $80.00 comes too."""
         with app.app_context():
             here, there = seed_periods_today[:2]
@@ -390,9 +380,7 @@ class TestTheBillIsStillPlanned:
             assert _plan_of(bill) == Decimal("80.00")
             _assert_rolled_into(line, "27.90", source, own="0.00")
 
-    def test_a_bill_whose_day_moves_is_kept(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_bill_whose_day_moves_is_kept(self, app, seed_user, seed_periods):
         """Gas moves from every paycheck to the 15th: Jan 2 to 15's holds bill and line.
 
         The pass takes the old row out and writes the new one.  Read as holding the
@@ -425,7 +413,7 @@ class TestTheBillIsStillPlanned:
 
 
     def test_following_the_template_leaves_the_line_as_it_is(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Gas goes to $90.00 from there on and he follows it: $90.00 beside $27.90.
 
@@ -466,9 +454,7 @@ def _days_of(period):
 class TestAOneTimeItem:
     """It holds one row a paycheck, so its money has no line to wait on beside a bill."""
 
-    def test_the_window_stops_it_and_says_what_to_press(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_window_stops_it_and_says_what_to_press(self, app, seed_user, seed_periods_today):
         """Blocked before the press, refused by it, and nothing is written."""
         with app.app_context():
             here, there = seed_periods_today[:2]
@@ -486,9 +472,7 @@ class TestAOneTimeItem:
             assert source.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert _plan_of(bill) == Decimal("80.00")
 
-    def test_what_it_says_to_press_lets_it_through(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_what_it_says_to_press_lets_it_through(self, app, seed_user, seed_periods_today):
         """Set to go back on its card, it closes at $52.10 and the bill is still a bill.
 
         A one-time item's card edits the item's own answer, from its paycheck to the
@@ -527,9 +511,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
         assert source.rolled_into is target
         return template, source, target
 
-    def test_it_is_refused_there_and_named_the_next_paycheck(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_is_refused_there_and_named_the_next_paycheck(self, app, seed_user, seed_periods):
         """Paid would record 80.00 + 67.90 = $147.90 for an $80.00 bill."""
         with app.app_context():
             template, source, target = self._carried(seed_user, *seed_periods[:2])
@@ -546,9 +528,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             assert target.tracks_purchases is True
             _assert_rolled_into(target, "147.90", source)
 
-    def test_it_is_taken_from_the_paycheck_the_refusal_names(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_is_taken_from_the_paycheck_the_refusal_names(self, app, seed_user, seed_periods):
         """The envelope keeps its $147.90, and the next paycheck's Gas is a bill."""
         with app.app_context():
             template, source, target = self._carried(seed_user, *seed_periods[:2])
@@ -562,7 +542,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             assert _plan_of(bill) == Decimal("80.00")
 
     def test_a_fully_spent_envelope_carried_into_it_is_refused_too(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """$0.00 today, but a purchase of it lowered later would reach the bill."""
         with app.app_context():
@@ -574,9 +554,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             with pytest.raises(ValidationError, match="holds money carried into the"):
                 _set(template, _UNPAID, seed_periods[1])
 
-    def test_a_one_time_envelope_given_no_date_is_refused_too(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_one_time_envelope_given_no_date_is_refused_too(self, app, seed_user, seed_periods):
         """Trip's row there is $0.00 of its own, given no day, and holds 80.00 - 12.10.
 
         A repeating item's row like it is the line money waits on beside its bill, which
@@ -594,9 +572,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             with pytest.raises(ValidationError, match="holds money carried into the"):
                 _set(source.template, _UNPAID, there)
 
-    def test_it_can_not_become_income_either(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_can_not_become_income_either(self, app, seed_user, seed_periods):
         """Income holds no money left over."""
         with app.app_context():
             template, _source, _target = self._carried(seed_user, *seed_periods[:2])
@@ -612,9 +588,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
                     payday=seed_periods[1].start_date,
                 ))
 
-    def test_the_line_beside_a_bill_holds_nobody_back(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_line_beside_a_bill_holds_nobody_back(self, app, seed_user, seed_periods):
         """A wrong press put right: the bill is $80.00 again and the line still $67.90."""
         with app.app_context():
             here, there = seed_periods[:2]

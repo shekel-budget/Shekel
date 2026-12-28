@@ -31,6 +31,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services.pay_calendar import (
     DAYS_PER_YEAR,
     MAX_CADENCE_DAYS,
@@ -545,9 +546,7 @@ class TestBothDoorsReachOneDerivation:
             user_id = seed_user["user"].id
             assert cadence_for(user_id) == calendar_for(user_id).cadence
 
-    def test_the_loader_reads_the_stored_schedule_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_loader_reads_the_stored_schedule_row(self, app, seed_user, seed_periods):
         """Changing the stored cadence changes the answer, with no period touched.
 
         Proves the loader reads ``budget.pay_schedule.cadence_days`` rather

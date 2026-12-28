@@ -33,7 +33,7 @@ copies the transfer's figure back onto its records, the shape every revision
 below holds.  Every case whose last act is an upgrade runs one for each
 revision it or its fixture downgraded, :data:`_COLUMN_DROP`'s last, and so
 ends at head; a case that ends in a refusal ends where the refusal left it, on
-a database the ``db`` fixture clones for that case alone.
+a database the ``own_database`` fixture clones for that case alone.
 
 **A case whose premise is a settle or a ``$0.00`` close the app made AT this
 revision builds the twins first and then drives that act through the app's

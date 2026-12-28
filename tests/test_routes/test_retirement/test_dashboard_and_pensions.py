@@ -4,6 +4,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.pension_profile import PensionProfile
 from app.models.user import UserSettings
 from app.models.paycheck_line import PaycheckLine
@@ -16,7 +17,7 @@ from ._helpers import _create_salary_profile, _create_pension, _create_retiremen
 class TestRetirementDashboard:
     """Tests for the retirement dashboard page."""
 
-    def test_dashboard_empty(self, auth_client, seed_user, db, seed_periods_today):
+    def test_dashboard_empty(self, auth_client, seed_user, seed_periods_today):
         """GET returns 200 with the direction-D empty states, no pension footer.
 
         Realigned for the locked direction-D rebuild (P3b): with nothing
@@ -35,7 +36,7 @@ class TestRetirementDashboard:
         assert "Retirement Income Gap Analysis" not in html
         assert "retire-pension-line" not in html
 
-    def test_dashboard_with_pension(self, auth_client, seed_user, db, seed_periods_today):
+    def test_dashboard_with_pension(self, auth_client, seed_user, seed_periods_today):
         """The per-pension derivation footer renders the real derivation.
 
         Realigned for direction D (P3b): the 'Pension Benefit Details'
@@ -68,7 +69,7 @@ class TestRetirementDashboard:
         assert "Pension Benefit Details" not in html
 
     def test_past_planned_date_renders_honest_lever_state(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """A stored past date cannot make the lever claim "already funded".
 
@@ -96,7 +97,7 @@ class TestRetirementDashboard:
         assert "Already fully funded" not in html
 
     def test_assumptions_rail_echoes_non_default_stored_values(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The full page renders the STORED assumption values, not fallbacks.
 
@@ -127,7 +128,7 @@ class TestRetirementDashboard:
         assert 'data-assumption-flag="tax-missing"' in html
 
     def test_pension_owned_date_row_is_editable_with_provenance(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The pension-owned date row is editable and names its target.
 
@@ -151,7 +152,7 @@ class TestRetirementDashboard:
         assert f"/retirement/pension/{pension.id}/edit" in html
 
     def test_settings_owned_date_row_keeps_the_editable_input(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Without a pension date the editable input + Save remain."""
         _create_salary_profile(seed_user, db.session)
@@ -169,14 +170,14 @@ class TestRetirementDashboard:
         assert 'data-assumption-source="pension"' not in html
 
     def test_dashboard_no_stale_settings_migration_message(
-        self, auth_client, seed_user, db, seed_periods_today
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Dashboard must not contain the old 'settings have moved' notice."""
         resp = auth_client.get("/retirement")
         assert resp.status_code == 200
         assert b"have moved to" not in resp.data
 
-    def test_dashboard_requires_auth(self, client, db):
+    def test_dashboard_requires_auth(self, client):
         """Unauthenticated → redirect to login."""
         resp = client.get("/retirement")
         assert resp.status_code == 302
@@ -186,14 +187,14 @@ class TestRetirementDashboard:
 class TestPensionCRUD:
     """Tests for pension profile CRUD operations."""
 
-    def test_pension_list(self, auth_client, seed_user, db, seed_periods_today):
+    def test_pension_list(self, auth_client, seed_user, seed_periods_today):
         """GET pension list returns 200 with pension form."""
         resp = auth_client.get("/retirement/pension")
         assert resp.status_code == 200
         assert b"Pension Profiles" in resp.data
         assert b'name="benefit_multiplier"' in resp.data
 
-    def test_create_pension(self, auth_client, seed_user, db, seed_periods_today):
+    def test_create_pension(self, auth_client, seed_user, seed_periods_today):
         """POST creates a new pension profile."""
         profile = _create_salary_profile(seed_user, db.session)
         resp = auth_client.post("/retirement/pension", data={
@@ -213,7 +214,7 @@ class TestPensionCRUD:
         assert pension.benefit_multiplier == Decimal("0.01850")
 
     def test_create_pension_percent_normalized_by_schema(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """C12-2 (F-17 / Commit 12): pension-create schema's @pre_load
         converts ``benefit_multiplier`` percent input to its fraction
@@ -237,7 +238,7 @@ class TestPensionCRUD:
         assert pension.benefit_multiplier == Decimal("0.02500")
 
     def test_update_pension_percent_normalized_by_schema(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """F-17 / Commit 12: pension-update schema's @pre_load converts
         ``benefit_multiplier`` percent input to its fraction equivalent
@@ -258,7 +259,7 @@ class TestPensionCRUD:
         # Hand-computed: 3.5 / 100 = 0.035.
         assert pension.benefit_multiplier == Decimal("0.03500")
 
-    def test_edit_pension_form(self, auth_client, seed_user, db, seed_periods_today):
+    def test_edit_pension_form(self, auth_client, seed_user, seed_periods_today):
         """GET edit form returns 200 with pre-populated pension data."""
         pension = _create_pension(seed_user, db.session)
         resp = auth_client.get(f"/retirement/pension/{pension.id}/edit")
@@ -268,7 +269,7 @@ class TestPensionCRUD:
         assert b'name="benefit_multiplier"' in resp.data
         assert b'name="hire_date"' in resp.data
 
-    def test_update_pension(self, auth_client, seed_user, db, seed_periods_today):
+    def test_update_pension(self, auth_client, seed_user, seed_periods_today):
         """POST update modifies pension fields."""
         profile = _create_salary_profile(seed_user, db.session)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
@@ -285,9 +286,7 @@ class TestPensionCRUD:
         assert pension.name == "Updated Pension"
         assert pension.benefit_multiplier == Decimal("0.02000")
 
-    def test_update_pension_clears_salary_link(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_pension_clears_salary_link(self, auth_client, seed_user, seed_periods_today):
         """The form's "-- None --" option (salary_profile_id="") unlinks.
 
         The deep-hunt follow-up defect: the update schema's pre_load
@@ -308,7 +307,7 @@ class TestPensionCRUD:
         assert pension.salary_profile_id is None
 
     def test_create_pension_rejects_cross_user_salary_profile(
-        self, auth_client, seed_user, seed_second_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_second_user, seed_periods_today,
     ):
         """IDOR: a foreign salary_profile_id is rejected 404 and not persisted.
 
@@ -334,7 +333,7 @@ class TestPensionCRUD:
         ).first() is None
 
     def test_update_pension_rejects_cross_user_salary_profile(
-        self, auth_client, seed_user, seed_second_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_second_user, seed_periods_today,
     ):
         """IDOR: re-linking a pension to a foreign salary_profile_id is rejected.
 
@@ -357,7 +356,7 @@ class TestPensionCRUD:
         # The existing owned link is unchanged.
         assert pension.salary_profile_id == own.id
 
-    def test_delete_pension(self, auth_client, seed_user, db, seed_periods_today):
+    def test_delete_pension(self, auth_client, seed_user, seed_periods_today):
         """POST delete deactivates pension."""
         pension = _create_pension(seed_user, db.session)
         resp = auth_client.post(f"/retirement/pension/{pension.id}/delete")
@@ -365,9 +364,7 @@ class TestPensionCRUD:
         db.session.refresh(pension)
         assert pension.is_active is False
 
-    def test_create_pension_double_submit(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_create_pension_double_submit(self, auth_client, seed_user, seed_periods_today):
         """F-105 / C-22: same-name double-submit creates exactly one pension.
 
         The composite unique ``uq_pension_profiles_user_name`` rejects
@@ -402,7 +399,7 @@ class TestPensionCRUD:
         )
 
     def test_create_pension_different_names_allowed(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """F-105 / C-22: distinct names create distinct pension rows."""
         profile = _create_salary_profile(seed_user, db.session)
@@ -431,7 +428,7 @@ class TestPensionCRUD:
         assert count == 2
 
     def test_update_pension_collision_returns_422(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """F-105 / C-22: renaming pension to an existing name returns 422.
 
@@ -466,9 +463,7 @@ class TestPensionCRUD:
             "Failed update should not have mutated the row."
         )
 
-    def test_edit_pension_idor(
-        self, auth_client, second_user, db, seed_periods_today,
-    ):
+    def test_edit_pension_idor(self, auth_client, second_user, seed_periods_today):
         """GET another user's pension edit form is rejected
         and does not leak victim data."""
         pension = PensionProfile(
@@ -487,9 +482,7 @@ class TestPensionCRUD:
             "IDOR response leaked victim's pension name"
         )
 
-    def test_delete_pension_idor(
-        self, auth_client, second_user, db, seed_periods_today,
-    ):
+    def test_delete_pension_idor(self, auth_client, second_user, seed_periods_today):
         """POST delete on another user's pension is rejected
         and leaves all fields unchanged."""
         pension = PensionProfile(
@@ -526,7 +519,7 @@ class TestPensionCRUD:
 class TestRetirementSettings:
     """Tests for retirement settings update."""
 
-    def test_update_settings(self, auth_client, seed_user, db, seed_periods_today):
+    def test_update_settings(self, auth_client, seed_user, seed_periods_today):
         """POST updates retirement settings."""
         resp = auth_client.post("/retirement/settings", data={
             "safe_withdrawal_rate": "4",
@@ -542,7 +535,7 @@ class TestRetirementSettings:
         assert settings.estimated_retirement_tax_rate == Decimal("0.2000")
 
     def test_update_settings_clears_planned_retirement_date(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """An emptied date input clears the stored planned retirement date.
 
@@ -565,7 +558,7 @@ class TestRetirementSettings:
         assert settings.planned_retirement_date is None
 
     def test_update_settings_percent_normalized_by_schema(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """C12-3 (F-17 / Commit 12): retirement-settings schema's
         @pre_load converts both percent fields to fractions before the
@@ -585,9 +578,7 @@ class TestRetirementSettings:
         # Hand-computed: 22 / 100 = 0.22.
         assert settings.estimated_retirement_tax_rate == Decimal("0.2200")
 
-    def test_update_settings_partial(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_settings_partial(self, auth_client, seed_user, seed_periods_today):
         """POST with only SWR persists the value and leaves
         other retirement fields unchanged."""
         # Snapshot pre-request values.
@@ -622,7 +613,7 @@ class TestRetirementProjections:
     """Tests that retirement dashboard projects with full contribution inputs."""
 
     def test_dashboard_projects_with_contributions(
-        self, auth_client, seed_user, db, seed_periods_today
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Dashboard projection includes employee contributions and employer match."""
         profile = _create_salary_profile(seed_user, db.session)
@@ -673,7 +664,7 @@ class TestRetirementProjections:
         )
 
     def test_dashboard_projects_without_retirement_date(
-        self, auth_client, seed_user, db, seed_periods_today
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Without planned retirement date, dashboard still renders correctly.
 
@@ -693,9 +684,7 @@ class TestRetirementProjections:
         assert resp.status_code == 200
         assert b"Retirement Planning" in resp.data
 
-    def test_dashboard_pension_tax_shown(
-        self, auth_client, seed_user, db, seed_periods_today
-    ):
+    def test_dashboard_pension_tax_shown(self, auth_client, seed_user, seed_periods_today):
         """After-tax pension line shown when tax rate is set."""
         profile = _create_salary_profile(seed_user, db.session)
         _create_pension(seed_user, db.session, salary_profile=profile)
@@ -720,7 +709,7 @@ class TestRetirementProjections:
         assert "(not set" not in html
 
     def test_dashboard_projects_multiple_accounts(
-        self, auth_client, seed_user, db, seed_periods_today
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Multiple retirement accounts all project correctly."""
         _create_retirement_account(seed_user, db.session, "401(k)")
@@ -738,7 +727,7 @@ class TestRetirementProjections:
         assert b"Test Roth IRA" in resp.data
 
     def test_dashboard_uses_projected_salary_for_gap(
-        self, auth_client, seed_user, db, seed_periods_today
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Gap analysis uses projected pre-retirement income, not current."""
         from app.models.salary_raise import SalaryRaise

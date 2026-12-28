@@ -90,7 +90,7 @@ class TestTheRule:
 
     @pytest.mark.parametrize("second_is_active", [True, False])
     def test_a_second_profile_on_one_template_is_refused(
-        self, app, db, seed_user, seed_periods, second_is_active,
+        self, app, seed_user, seed_periods, second_is_active,
     ):
         """Active or archived, the second profile is refused by the rule's name.
 
@@ -110,9 +110,7 @@ class TestTheRule:
             db.session.rollback()
             assert constraint_name_from(excinfo.value) == _CONSTRAINT
 
-    def test_another_scenario_may_name_the_same_template(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_another_scenario_may_name_the_same_template(self, app, seed_user, seed_periods):
         """A what-if scenario's profile on the baseline's template stores (R-SAL69)."""
         with app.app_context():
             template = make_income_template(db.session, seed_user)
@@ -129,9 +127,7 @@ class TestTheRule:
             )
             assert names == ["Day job", "Day job, what-if"]
 
-    def test_profiles_that_lost_their_template_all_store(
-        self, app, db, seed_user,
-    ):
+    def test_profiles_that_lost_their_template_all_store(self, app, seed_user):
         """Two profiles with no template in one scenario both store: NULLs stay distinct."""
         with app.app_context():
             _profile_on(seed_user, None, "Old job")
@@ -154,7 +150,7 @@ class TestTheUpgrade:
     """Refuses while a scenario's profiles share a definition; adds the rule once none do."""
 
     def test_a_shared_template_refuses_the_upgrade_and_writes_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Downgraded, two profiles share a template; the upgrade names both.
 
@@ -189,9 +185,7 @@ class TestTheUpgrade:
             run_migration_callable(migration.upgrade, db.session)
             assert _template_rule() == _DEFINITION
 
-    def test_the_refusal_names_every_shared_template(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_refusal_names_every_shared_template(self, app, seed_user, seed_periods):
         """Two shared templates, one under three profiles: each named, in order."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -219,9 +213,7 @@ class TestTheUpgrade:
             db.session.rollback()
             assert expected in str(excinfo.value)
 
-    def test_one_template_across_two_scenarios_does_not_refuse(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_template_across_two_scenarios_does_not_refuse(self, app, seed_user, seed_periods):
         """A template named once in each of two scenarios is not shared (R-SAL69)."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)
@@ -239,9 +231,7 @@ class TestTheUpgrade:
             run_migration_callable(migration.upgrade, db.session)
             assert _template_rule() == _DEFINITION
 
-    def test_profiles_with_no_template_do_not_refuse_the_upgrade(
-        self, app, db, seed_user,
-    ):
+    def test_profiles_with_no_template_do_not_refuse_the_upgrade(self, app, seed_user):
         """Two template-less profiles in one scenario share nothing: the rule is added.
 
         A template's hard delete sets ``template_id`` NULL, so the state is
@@ -263,7 +253,7 @@ class TestTheUpgrade:
 class TestTheDowngrade:
     """Drops the rule; the upgrade restores it exactly."""
 
-    def test_the_round_trip_drops_and_restores_the_rule(self, app, db):
+    def test_the_round_trip_drops_and_restores_the_rule(self, app):
         """Head holds the rule; down removes it; up puts it back."""
         with app.app_context():
             migration = load_migration_module(_MIGRATION)

@@ -30,6 +30,7 @@ from datetime import date, datetime, timezone
 import pytest
 import time_machine
 
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.routes import _period_options
 from app.routes._period_options import period_move_options
@@ -65,9 +66,7 @@ def frozen_today(monkeypatch):
 class TestTheOfferedPeriods:
     """The three cases ``get_current_and_future_periods`` carried."""
 
-    def test_excludes_ended_periods(
-        self, app, db, bare_user, bare_periods, frozen_today,
-    ):
+    def test_excludes_ended_periods(self, app, bare_user, bare_periods, frozen_today):
         """Periods whose end_date is before today are excluded.
 
         Today = 2026-02-01 sits in period 2 (Jan 30 - Feb 12); periods 0 and 1
@@ -81,7 +80,7 @@ class TestTheOfferedPeriods:
             assert [p.period_index for p in result] == [2, 3, 4, 5, 6, 7, 8, 9]
 
     def test_current_period_included_on_its_end_date(
-        self, app, db, bare_user, bare_periods, frozen_today,
+        self, app, bare_user, bare_periods, frozen_today,
     ):
         """A period whose end_date equals today counts as current.
 
@@ -96,7 +95,7 @@ class TestTheOfferedPeriods:
             assert [p.period_index for p in result] == list(range(10))
 
     def test_the_rows_own_period_is_forced_back_in(
-        self, app, db, bare_user, bare_periods, frozen_today,
+        self, app, bare_user, bare_periods, frozen_today,
     ):
         """The row's own ended period returns without un-excluding its neighbours.
 
@@ -121,7 +120,7 @@ class TestWhatTheResultIsAndIsNot:
     """The two properties C2-f1 changed, each shown rather than asserted once."""
 
     def test_the_forced_period_leaves_a_hole_a_window_would_refuse(
-        self, app, db, bare_user, bare_periods, frozen_today,
+        self, app, bare_user, bare_periods, frozen_today,
     ):
         """The reason this returns a list: the offer set is legitimately gapped.
 
@@ -141,7 +140,7 @@ class TestWhatTheResultIsAndIsNot:
             assert "unbroken span" in str(exc.value)
 
     def test_it_reads_the_display_clock_not_the_process_clock(
-        self, app, db, bare_user, bare_periods, frozen_today,
+        self, app, bare_user, bare_periods, frozen_today,
     ):
         """The offer follows ``display_today``, which is the correction C2-f1 made.
 
@@ -193,7 +192,7 @@ class TestWhatTheResultIsAndIsNot:
                 ]
 
     def test_an_owner_with_no_paydays_is_offered_nothing(
-        self, app, db, bare_user_with_cadence, frozen_today,
+        self, app, bare_user_with_cadence, frozen_today,
     ):
         """An empty calendar answers an empty list rather than raising.
 
@@ -218,7 +217,7 @@ class TestWhatTheResultIsAndIsNot:
             ) == []
 
     def test_every_offered_period_carries_an_id_the_form_can_submit(
-        self, app, db, bare_user, bare_periods, frozen_today,
+        self, app, bare_user, bare_periods, frozen_today,
     ):
         """The ``<option value>`` is ``period_id``, and it is never ``None``.
 
@@ -251,7 +250,7 @@ class TestTheRenderedSelect:
     """
 
     def test_the_transaction_popover_offers_the_calendar_ids(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Every ``<option value>`` is a real period id, and the row's is selected.
 
@@ -290,7 +289,7 @@ class TestTheRenderedSelect:
             ).period_by_id(seed_periods_today[1].id).label in html
 
     def test_the_transfer_popover_offers_the_calendar_ids(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The transfer twin, whose own period is ended for the same reason.
 
@@ -379,7 +378,7 @@ class TestTheCardNamesTheDERIVEDPaycheck:
     """
 
     def test_the_context_line_is_the_region_that_carries_it(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Located rather than searched for, so the assertion cannot drift.
 

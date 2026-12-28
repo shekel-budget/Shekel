@@ -5,6 +5,7 @@ move, the earliest line, the receipt, the screen, the narrowness boundary and bo
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at, entry_service, statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission
@@ -57,9 +58,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
             seed_user, envelope, amount="25.00", purchased_on=purchased_on,
         )
 
-    def test_a_purchase_recorded_AFTER_the_posting_day_is_re_dated(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_recorded_AFTER_the_posting_day_is_re_dated(self, app, seed_user):
         """The refuted day moves back onto the day the bank posted.
 
         This is the six-in-one-session shape: the money left on the bank's day
@@ -80,9 +79,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
         assert event(purchase.ref).happened_on == bank_day
         assert event(purchase.ref).side.bank_day.day == bank_day
 
-    def test_it_takes_the_day_the_bank_STATED_over_the_day_it_cleared(
-        self, app, db, seed_user,
-    ):
+    def test_it_takes_the_day_the_bank_STATED_over_the_day_it_cleared(self, app, seed_user):
         """Two different facts, and the swipe day is the one a purchase wants.
 
         SECU states the swipe day inside a card line's description on 182 of
@@ -106,9 +103,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
         assert event(purchase.ref).happened_on == swipe_day
         assert event(purchase.ref).side.bank_day.day == bank_day
 
-    def test_a_purchase_the_bank_does_NOT_contradict_keeps_its_day(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_the_bank_does_NOT_contradict_keeps_its_day(self, app, seed_user):
         """THE FIRING CONTROL for the narrowness, and it is the whole ruling.
 
         A purchase recorded BEFORE the bank posted it is not refuted by
@@ -132,9 +127,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
         assert event(purchase.ref).happened_on == made_on
         assert event(purchase.ref).side.bank_day.day == bank_day
 
-    def test_a_TRANSACTION_has_no_purchase_day_to_correct(
-        self, app, db, seed_user,
-    ):
+    def test_a_TRANSACTION_has_no_purchase_day_to_correct(self, app, seed_user):
         """Only a purchase carries the second clock.
 
         A transaction's ``settled_on`` is its only date column -- what says
@@ -155,9 +148,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
         assert payment_of(row).side.bank_day.day == bank_day
         assert accepted.settled_count == 1
 
-    def test_a_GROUP_re_dates_to_its_EARLIEST_stated_day(
-        self, app, db, seed_user,
-    ):
+    def test_a_GROUP_re_dates_to_its_EARLIEST_stated_day(self, app, seed_user):
         """Earliest for the purchase day, latest for the posting day.
 
         A purchase the bank split across several lines was made no later than
@@ -187,9 +178,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
         assert event(purchase.ref).side.bank_day.day == last_day
         assert accepted.posts_on == last_day
 
-    def test_a_re_dated_purchase_already_settled_counts_as_CORRECTED(
-        self, app, db, seed_user,
-    ):
+    def test_a_re_dated_purchase_already_settled_counts_as_CORRECTED(self, app, seed_user):
         """A day moved is work done, whichever of the two columns moved.
 
         A settled purchase already carrying the bank's posting day but a
@@ -270,9 +259,7 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         )
         return purchase, _submit(seed_user, lines=[line], entries=[purchase])
 
-    def test_a_re_dated_purchase_books_what_an_un_re_dated_one_books(
-        self, app, db, seed_user,
-    ):
+    def test_a_re_dated_purchase_books_what_an_un_re_dated_one_books(self, app, seed_user):
         """The difference between the two runs is the purchase day and nothing.
 
         Delete the ``expected_on <= posted_first`` test so that BOTH are
@@ -309,7 +296,7 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
                  if with_correction[d] != without_correction[d]} }"
         )
 
-    def test_the_window_can_SEE_a_money_move(self, app, db, seed_user):
+    def test_the_window_can_SEE_a_money_move(self, app, seed_user):
         """THE POSITIVE CONTROL, without which the test above proves nothing.
 
         A null result over a window is worth what the window's sensitivity is
@@ -355,9 +342,7 @@ class TestWhatRefutesAPurchaseDayIsTheEARLIESTLine:
     else would catch it either.  Found by adversarial design review 2026-08-18.
     """
 
-    def test_a_purchase_after_the_EARLIEST_line_is_corrected(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_after_the_EARLIEST_line_is_corrected(self, app, seed_user):
         """It is refuted by the first line even though the last one covers it."""
         statement = an_import(seed_user)
         first_day = seed_user["bootstrap_period"].start_date
@@ -395,9 +380,7 @@ class TestTheReceiptNamesAPurchaseDayCorrection:
     2026-08-18.
     """
 
-    def test_an_unsettled_purchase_that_is_re_dated_is_counted(
-        self, app, db, seed_user,
-    ):
+    def test_an_unsettled_purchase_that_is_re_dated_is_counted(self, app, seed_user):
         """It counts as settled AND as re-dated, because it was both."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -419,9 +402,7 @@ class TestTheReceiptNamesAPurchaseDayCorrection:
             "a purchase day moved and the receipt does not say so"
         )
 
-    def test_a_match_that_moves_no_purchase_day_reports_none(
-        self, app, db, seed_user,
-    ):
+    def test_a_match_that_moves_no_purchase_day_reports_none(self, app, seed_user):
         """THE FIRING CONTROL: the count is not simply the purchase count."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date + timedelta(days=6)
@@ -454,9 +435,7 @@ class TestTheStoredTransactionDayReachesTheScreen:
     Found by adversarial test-quality review 2026-08-18.
     """
 
-    def test_the_screen_offers_the_day_the_bank_STATED(
-        self, app, db, seed_user,
-    ):
+    def test_the_screen_offers_the_day_the_bank_STATED(self, app, seed_user):
         """Through ``review_set``, not through a hand-built value."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date + timedelta(days=6)
@@ -494,9 +473,7 @@ class TestTheStoredTransactionDayReachesTheScreen:
             for row in offered[0].redated_purchases
         ] == [5]
 
-    def test_a_proposal_from_the_screen_is_ACCEPTABLE(
-        self, app, db, seed_user,
-    ):
+    def test_a_proposal_from_the_screen_is_ACCEPTABLE(self, app, seed_user):
         """The end-to-end claim "0 proposals whose Accept can never succeed".
 
         Nothing took a proposal from :func:`propose` and fed it to the accept
@@ -547,9 +524,7 @@ class TestTheNarrownessBoundary:
     Found by adversarial test-quality review 2026-08-18.
     """
 
-    def test_a_purchase_made_ON_the_posting_day_is_left_alone(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_made_ON_the_posting_day_is_left_alone(self, app, seed_user):
         """Equal is not contradicted."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date + timedelta(days=6)
@@ -569,9 +544,7 @@ class TestTheNarrownessBoundary:
         assert event(purchase.ref).happened_on == bank_day
         assert accepted.redated_count == 0
 
-    def test_a_purchase_made_ONE_DAY_after_it_is_corrected(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_made_ONE_DAY_after_it_is_corrected(self, app, seed_user):
         """The first refuted value, so the boundary is pinned from both sides."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date + timedelta(days=6)
@@ -592,9 +565,7 @@ class TestTheNarrownessBoundary:
         assert event(purchase.ref).happened_on == bank_day - timedelta(days=2)
         assert accepted.redated_count == 1
 
-    def test_a_GROUP_whose_lines_MIX_stated_and_unstated_days(
-        self, app, db, seed_user,
-    ):
+    def test_a_GROUP_whose_lines_MIX_stated_and_unstated_days(self, app, seed_user):
         """``happened_on`` falls back per LINE, not per match.
 
         Both lines in the existing group test state a day, so nothing graded
@@ -647,9 +618,7 @@ class TestARowCarryingTheBanksDayIsStillWrittenIfItsPurchaseDayMoves:
     and predicted this case.
     """
 
-    def test_it_is_written_and_reported_as_corrected(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_written_and_reported_as_corrected(self, app, seed_user):
         """Delete ``and purchase_day is None`` and the purchase day stops moving."""
         statement = an_import(seed_user)
         first_day = seed_user["bootstrap_period"].start_date

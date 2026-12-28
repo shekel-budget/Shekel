@@ -116,9 +116,7 @@ def _owner_with_records(seed_user, seed_periods):
 class TestEachWalkIsItsAccountsOwn:
     """The owner's one load hands each account the walk its own read gives."""
 
-    def test_each_walk_equals_its_accounts_walk(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_each_walk_equals_its_accounts_walk(self, app, seed_user, seed_periods):
         """Checking's and Savings' walks equal ``walk_cash_ledger``'s for each.
 
         Equal as frozen values: the same opening, the same balance checks
@@ -154,7 +152,7 @@ class TestEachWalkIsItsAccountsOwn:
             ]
 
     def test_an_account_with_books_and_no_balance_check_walks_its_money(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Books opened, no balance typed, a $40.00 bill settled on it: its walk holds it.
 
@@ -195,8 +193,7 @@ class TestEachWalkIsItsAccountsOwn:
             assert [share.amount for share in walk.moved] == [Decimal("-40.00")]
 
     def test_the_movements_are_the_owners_each_once(
-        self, app, db, seed_user, seed_periods, seed_second_user,
-        seed_second_periods,
+        self, app, seed_user, seed_periods, seed_second_user, seed_second_periods,
     ):
         """Every dated movement the owner holds, the loan's too, and no other's.
 
@@ -251,7 +248,7 @@ class TestTheLoadRefusesWhatItCannotWalk:
     """The owner's load refuses an account it would walk wrongly."""
 
     def test_an_account_another_owner_holds_is_refused(
-        self, app, db, seed_user, seed_periods, seed_second_user,
+        self, app, seed_user, seed_periods, seed_second_user,
     ):
         """The second owner's Checking, asked for under the first owner: refused.
 
@@ -265,9 +262,7 @@ class TestTheLoadRefusesWhatItCannotWalk:
                     [seed_user["account"], seed_second_user["account"]],
                 )
 
-    def test_an_account_built_without_its_opening_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_account_built_without_its_opening_is_refused(self, app, seed_user, seed_periods):
         """An account carrying no ``AccountOpening`` row: the reader's refusal."""
         with app.app_context():
             account = account_never_asserted(

@@ -9,6 +9,7 @@ from app.enums import StatusEnum, TxnTypeEnum
 
 from app.exceptions import ValidationError
 from app import ref_cache
+from app.extensions import db
 from app.services import money_writer, status_seam
 from app.services.cash_ledger import (
     AnchorPoint,
@@ -41,7 +42,7 @@ class TestTheBoundaryItself:
     """
 
     def test_a_day_before_the_books_open_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """The day before the opening raises, naming both dates."""
         with app.app_context():
@@ -59,7 +60,7 @@ class TestTheBoundaryItself:
             assert opened_on.isoformat() in message
 
     def test_the_opening_day_itself_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """**The `<=` half of the rule, and the whole of R-HG.**
 
@@ -77,7 +78,7 @@ class TestTheBoundaryItself:
                 reject_movement_before_books_open(account.id, opened_on)
 
     def test_the_day_after_the_books_open_is_accepted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """One day past the opening is the first recordable day."""
         with app.app_context():
@@ -90,7 +91,7 @@ class TestTheBoundaryItself:
             )
 
     def test_an_account_with_no_opening_record_RAISES_rather_than_permitting(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
         """A broken invariant fails loud instead of reading as "anything goes".
 
@@ -120,9 +121,7 @@ class TestTheWriterOfADay:
     there and not at each door.
     """
 
-    def test_a_payment_cannot_be_moved_to_the_opening_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_payment_cannot_be_moved_to_the_opening_day(self, app, seed_user, seed_periods):
         """And the payment is left UNTOUCHED: the day, and how it is known."""
         with app.app_context():
             account = seed_user["account"]
@@ -136,9 +135,7 @@ class TestTheWriterOfADay:
                 money_writer.state_bank_day({payment.ref: an_entered_day(opened_on)})
             assert payment_of(row) == payment
 
-    def test_a_purchase_cannot_be_settled_on_the_opening_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_purchase_cannot_be_settled_on_the_opening_day(self, app, seed_user, seed_periods):
         """A purchase carries the same rule: the balance reads it as it reads a payment
         (ruling **R-FM**).
         """
@@ -153,9 +150,7 @@ class TestTheWriterOfADay:
                 money_writer.state_bank_day({purchase.ref: an_entered_day(opened_on)})
             assert purchases_of(envelope) == (purchase,)
 
-    def test_taking_a_payment_back_is_never_bounded(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_taking_a_payment_back_is_never_bounded(self, app, seed_user, seed_periods):
         """An undo withdraws an assertion and states nothing about when.
 
         The same carve-out ``settle_day_for_status`` makes for the schedule
@@ -171,9 +166,7 @@ class TestTheWriterOfADay:
             assert payment_of(row) is None
             assert row.closed_on is None
 
-    def test_a_plan_closed_at_nothing_may_close_on_any_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_plan_closed_at_nothing_may_close_on_any_day(self, app, seed_user, seed_periods):
         """No money moved, so the opening has nothing of it inside (step#6236's Decision).
 
         Its day was refused too while the row's own column carried it.
@@ -187,9 +180,7 @@ class TestTheWriterOfADay:
             db.session.commit()
             assert row.closed_on == opened_on
 
-    def test_the_seam_refuses_it_for_every_caller(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_seam_refuses_it_for_every_caller(self, app, seed_user, seed_periods):
         """``apply_status_change`` inherits it, so a programmatic caller does too.
 
         The bound is a SEAM invariant and not a door policy, which is the
@@ -235,8 +226,8 @@ class TestReconcileAsksFirst:
     """
 
     def test_a_statement_dated_inside_the_opening_stamps_NOTHING(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The whole act is refused, and no entry is written.
 
         Refused per ACT rather than per entry, because the day being stamped is

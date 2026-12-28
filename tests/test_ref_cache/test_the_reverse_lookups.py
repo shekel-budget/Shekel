@@ -7,6 +7,7 @@ import pytest
 from app import ref_cache
 from app.ref_cache import _state
 from app.enums import AcctCategoryEnum, AmountSourceEnum, FilingStatusEnum, RaiseTypeEnum
+from app.extensions import db
 from app.models.ref import AmountSource, FilingStatus, RaiseType
 
 
@@ -21,7 +22,7 @@ class TestAcctCategoryMemberRefCache:
     single comparison plan step X-z1 replaced.
     """
 
-    def test_round_trips_every_member(self, app, db):
+    def test_round_trips_every_member(self, app):
         """Every member's id resolves back to that member, and only that one.
 
         The VALUE assertion the inversion could get wrong: a builder that
@@ -35,7 +36,7 @@ class TestAcctCategoryMemberRefCache:
                     f"{member.name}: id {category_id} did not round-trip"
                 )
 
-    def test_the_inversion_is_total_and_one_to_one(self, app, db):
+    def test_the_inversion_is_total_and_one_to_one(self, app):
         """Every cached category id appears exactly once in the reverse map.
 
         A collision would silently shadow one category -- the reverse map is
@@ -52,7 +53,7 @@ class TestAcctCategoryMemberRefCache:
             resolved = {ref_cache.acct_category_member(i) for i in ids}
             assert resolved == set(AcctCategoryEnum)
 
-    def test_an_unmodelled_category_id_answers_none(self, app, db):
+    def test_an_unmodelled_category_id_answers_none(self, app):
         """An id no member names answers ``None`` -- it does NOT raise.
 
         **This is the deliberate difference from ``acct_category_id``**,
@@ -71,7 +72,7 @@ class TestAcctCategoryMemberRefCache:
             }
             assert ref_cache.acct_category_member(max(known) + 1000) is None
 
-    def test_requires_initialization(self, app, db):
+    def test_requires_initialization(self, app):
         """An uninitialized cache raises rather than answering ``None``.
 
         The ``None`` above means "no such category"; a ``None`` from an
@@ -107,7 +108,7 @@ class TestRaiseTypeMemberRefCache:
     read breaking it.
     """
 
-    def test_round_trips_every_member(self, app, db):
+    def test_round_trips_every_member(self, app):
         """Every member's id resolves back to that member, and only that one."""
         with app.app_context():
             for member in RaiseTypeEnum:
@@ -116,7 +117,7 @@ class TestRaiseTypeMemberRefCache:
                     f"{member.name}: id {type_id} did not round-trip"
                 )
 
-    def test_the_member_value_is_the_rows_name(self, app, db):
+    def test_the_member_value_is_the_rows_name(self, app):
         """``member.value`` IS ``ref.raise_types.name``, which is what makes the
         cache a source of the display name at all."""
         with app.app_context():
@@ -127,7 +128,7 @@ class TestRaiseTypeMemberRefCache:
                 )
                 assert member.value == row.name
 
-    def test_an_unmodelled_type_id_answers_none(self, app, db):
+    def test_an_unmodelled_type_id_answers_none(self, app):
         """An id no member names answers ``None`` -- the caller reads the row's
         own name for a hand-inserted type, never a 500."""
         with app.app_context():
@@ -145,7 +146,7 @@ class TestFilingStatusMemberRefCache:
     status's brackets.
     """
 
-    def test_every_row_resolves_to_the_member_its_name_is(self, app, db):
+    def test_every_row_resolves_to_the_member_its_name_is(self, app):
         """Each ``ref.filing_statuses`` row resolves to the member whose value is its name."""
         with app.app_context():
             rows = db.session.query(FilingStatus).all()
@@ -155,13 +156,13 @@ class TestFilingStatusMemberRefCache:
                     f"ref.filing_statuses row {row.name!r} (id {row.id}) resolved wrongly"
                 )
 
-    def test_an_unmodelled_status_id_answers_none(self, app, db):
+    def test_an_unmodelled_status_id_answers_none(self, app):
         """An id no member names answers ``None`` -- the caller prices no federal rules."""
         with app.app_context():
             known = {row.id for row in db.session.query(FilingStatus).all()}
             assert ref_cache.filing_status_member(max(known) + 1000) is None
 
-    def test_requires_initialization(self, app, db):
+    def test_requires_initialization(self, app):
         """An uninitialized cache raises rather than answering ``None``.
 
         ``None`` means "no status the law models"; from an unloaded cache it
@@ -193,7 +194,7 @@ class TestAmountSourceRefCache:
     can price.
     """
 
-    def test_ids_are_distinct_and_positive(self, app, db):
+    def test_ids_are_distinct_and_positive(self, app):
         """Every AmountSourceEnum member resolves to its own positive ID.
 
         A collision would merge two relations into one, so a row priced by its
@@ -214,7 +215,7 @@ class TestAmountSourceRefCache:
                 f"AmountSourceEnum members must have distinct IDs; got {ids}"
             )
 
-    def test_enum_matches_db(self, app, db):
+    def test_enum_matches_db(self, app):
         """``ref.amount_sources`` holds exactly the enum's values.
 
         There is deliberately no ``own`` row: owning an amount is the ABSENCE of
@@ -231,7 +232,7 @@ class TestAmountSourceRefCache:
                 f"AmountSourceEnum values {sorted(enum_values)}"
             )
 
-    def test_ref_cache_fails_on_missing_amount_source(self, app, db):
+    def test_ref_cache_fails_on_missing_amount_source(self, app):
         """``ref_cache.init()`` raises when an amount-source row is missing.
 
         The parity gate fires for this vocabulary as it does for every other:

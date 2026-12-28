@@ -6,6 +6,7 @@ Pins the shared category-picker query contract so the form dropdowns
 consistent with the categories settings page.
 """
 
+from app.extensions import db
 from app.models.category import Category
 from app.services.category_service import (
     list_active_categories,
@@ -16,7 +17,7 @@ from app.services.category_service import (
 class TestListActiveCategories:
     """``list_active_categories`` ordering and active-only filtering."""
 
-    def test_orders_by_sort_order_before_name(self, db, seed_user):
+    def test_orders_by_sort_order_before_name(self, seed_user):
         """deep-quality-hunt #66: the picker orders by sort_order first.
 
         The query used to order by ``(group_name, item_name)`` only,
@@ -49,7 +50,7 @@ class TestListActiveCategories:
         # which would be Apple, Mango, Zebra).
         assert ours == ["Zebra", "Mango", "Apple"]
 
-    def test_excludes_archived_categories(self, db, seed_user):
+    def test_excludes_archived_categories(self, seed_user):
         """Archived (is_active=False) categories are not returned."""
         user_id = seed_user["user"].id
         db.session.add(Category(
@@ -65,9 +66,7 @@ class TestListActiveCategories:
 class TestListCategoriesForEdit:
     """``list_categories_for_edit``: the active list, plus the record's own if archived."""
 
-    def test_an_archived_own_category_is_appended_after_the_active_ones(
-        self, db, seed_user,
-    ):
+    def test_an_archived_own_category_is_appended_after_the_active_ones(self, seed_user):
         """The record's archived category comes last, after the active order.
 
         task#3267: an edit form's select needs the stored value among
@@ -92,7 +91,7 @@ class TestListCategoriesForEdit:
         assert offered == list_active_categories(user_id)
         assert offered.count(rent) == 1
 
-    def test_no_own_category_is_the_active_list(self, db, seed_user):
+    def test_no_own_category_is_the_active_list(self, seed_user):
         """A record with no category yet is offered the active list alone."""
         user_id = seed_user["user"].id
         db.session.add(Category(

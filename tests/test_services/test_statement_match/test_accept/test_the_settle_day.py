@@ -5,6 +5,7 @@ confirmation of a day the panel only bounded writes the basis, not the day.
 from datetime import timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import release_match
@@ -73,9 +74,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
     the plant measured that false.
     """
 
-    def test_the_OLD_days_balance_stops_carrying_the_row(
-        self, app, db, seed_user,
-    ):
+    def test_the_OLD_days_balance_stops_carrying_the_row(self, app, seed_user):
         """MONEY: the figure the app PUBLISHES moves to the bank's day.
 
         The row settles on the day the app guessed.  The bank says it moved
@@ -115,9 +114,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         # ...and the bank's day still carries it, exactly once.
         assert _balance_on(seed_user, bank_day) == before_at_bank_day
 
-    def test_the_rows_cash_NETS_to_the_banks_day_alone(
-        self, app, db, seed_user,
-    ):
+    def test_the_rows_cash_NETS_to_the_banks_day_alone(self, app, seed_user):
         """The same fact read from the LEDGER rather than from a balance.
 
         A balance is one sum over everything, so a leftover line here and a
@@ -134,7 +131,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         )
         db.session.flush()
         account = seed_user["account"]
-        assert _posted_cash_by_day(db, txn, account) == {
+        assert _posted_cash_by_day(txn, account) == {
             guessed: Decimal("-180.00"),
         }
 
@@ -145,7 +142,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         _submit(seed_user, lines=[line], transactions=[txn])
         db.session.flush()
 
-        assert _posted_cash_by_day(db, txn, account) == {
+        assert _posted_cash_by_day(txn, account) == {
             bank_day: Decimal("-180.00"),
         }
 
@@ -181,9 +178,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
         assert ticked.side.in_balance_id == assertion.id, "the plant: ticked on that balance"
         return ticked
 
-    def test_a_line_on_the_bound_itself_raises_the_basis_to_observed(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_on_the_bound_itself_raises_the_basis_to_observed(self, app, seed_user):
         """The confirmation: same day, stronger evidence, recorded."""
         with app.app_context():
             made_on = seed_user["bootstrap_period"].start_date
@@ -207,9 +202,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             assert accepted.settled_count == 0
             assert accepted.corrected_count == 0
 
-    def test_the_confirmation_KEEPS_the_clearing_link(
-        self, app, db, seed_user,
-    ):
+    def test_the_confirmation_KEEPS_the_clearing_link(self, app, seed_user):
         """A statement that AGREES does not withdraw the one already seen.
 
         Every settle door releases ``reconciled_by_id`` when the day MOVES, and
@@ -235,9 +228,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
 
             assert event(purchase.ref).side.in_balance_id == linked_to
 
-    def test_a_row_already_OBSERVED_is_left_entirely_alone(
-        self, app, db, seed_user,
-    ):
+    def test_a_row_already_OBSERVED_is_left_entirely_alone(self, app, seed_user):
         """The early return survives: only a WEAKER basis is worth writing.
 
         Without this arm the confirmation runs a full settle door on every

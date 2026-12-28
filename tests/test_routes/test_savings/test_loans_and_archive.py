@@ -596,7 +596,7 @@ class TestDebtSummaryDisplay:
             assert "Payoff Strategies" in html
 
     def test_a_revolving_balance_is_captioned_beside_the_payoff_date(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The rendered footer names the debt the payoff date cannot cover.
 
@@ -626,7 +626,7 @@ class TestDebtSummaryDisplay:
             assert "with no payoff date" in html
 
     def test_a_borrower_whose_loans_are_all_retired_is_told_so(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The footer's THIRD state renders: "All loans paid off".
 
@@ -683,7 +683,7 @@ class TestDebtSummaryDisplay:
             assert "No loan payoff date at current payments" not in html
 
     def test_the_loan_cell_renders_its_rate_payment_and_payoff(
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The three loan-cell figures reach the page off the seam's bundle.
 

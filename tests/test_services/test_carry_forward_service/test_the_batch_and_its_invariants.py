@@ -10,6 +10,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, recurrence_engine
 from app.services import balance_at, status_seam
@@ -37,9 +38,7 @@ from ._helpers import (
 class TestCarryForwardEnvelopeMixedBatch:
     """Heterogeneous source period: each row takes the correct branch."""
 
-    def test_mixed_envelope_discrete_transfer_batch(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_mixed_envelope_discrete_transfer_batch(self, app, seed_user, seed_periods):
         """One envelope + one discrete + one transfer + one ad-hoc.
 
         Verifies that each row takes the correct branch and that a
@@ -131,9 +130,7 @@ class TestCarryForwardEnvelopeMixedBatch:
             assert transfer.pay_period_id == seed_periods[1].id
             assert transfer.is_override is False
 
-    def test_envelope_failure_rolls_back_other_branches(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_envelope_failure_rolls_back_other_branches(self, app, seed_user, seed_periods):
         """Ambiguous envelope target -- atomic rollback affects every branch.
 
         Setup: the prior test's envelope and discrete rows in period 0 (no
@@ -208,9 +205,7 @@ class TestCarryForwardEnvelopeBalanceInvariant:
     forward cash flow matches the period subtotal.
     """
 
-    def test_post_carry_balance_matches_subtotal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_post_carry_balance_matches_subtotal(self, app, seed_user, seed_periods):
         """The source's in-flight purchase holds in period 0; the bumped target reduces period 1.
 
         Setup: $100 envelope, $65 entries, target rule-generated.
@@ -316,9 +311,7 @@ class TestCarryForwardEnvelopeIncomeFalse:
     confirms the carry-forward branching honors that contract.
     """
 
-    def test_income_template_takes_discrete_path(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_income_template_takes_discrete_path(self, app, seed_user, seed_periods):
         """Income + is_envelope=False: row moved whole, is_override=True.
 
         Setup: an income TransactionTemplate with is_envelope=False
@@ -376,7 +369,7 @@ class TestCarryForwardEnvelopeRecurrenceSkip:
     """A canonical a carry landed in blocks future recurrence runs."""
 
     def test_recurrence_engine_does_not_double_generate_after_bump(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Re-running the engine on a bumped envelope target does not add a sibling.
 

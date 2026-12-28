@@ -16,7 +16,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
@@ -40,12 +40,12 @@ _BOTH_TABLES = pytest.mark.parametrize("model", [Transaction, Transfer])
 def _savings(seed_user):
     """A savings account for a transfer to go into, flushed."""
     return create_savings_account(
-        seed_user, _db.session, "Rainy Day", Decimal("0.00"),
+        seed_user, db.session, "Rainy Day", Decimal("0.00"),
     )
 
 
 @pytest.fixture(name="rows")
-def _rows(app, db, seed_user, seed_periods):
+def _rows(app, seed_user, seed_periods):
     """A bill and a transfer in the first paycheck, each due on a day typed on it."""
     with app.app_context():
         bill = one_off_row_of(
@@ -95,9 +95,9 @@ class TestNothingAssignsTheDayShown:
 
 def _shown(row):
     """The day *row* shows, once Python and PostgreSQL are seen to agree on it."""
-    _db.session.commit()
+    db.session.commit()
     model = type(row)
-    in_sql = _db.session.query(model.due_date).filter(model.id == row.id).scalar()
+    in_sql = db.session.query(model.due_date).filter(model.id == row.id).scalar()
     assert row.due_date == in_sql, (row.due_date, in_sql)
     return in_sql
 
@@ -139,9 +139,9 @@ class TestTheDayShown:
     ):
         """Asked beside every paycheck there is, the row still shows its own payday."""
         rows[model].stated_due_date = None
-        _db.session.commit()
+        db.session.commit()
 
-        shown = _db.session.query(model.due_date).join(
+        shown = db.session.query(model.due_date).join(
             PayPeriod, PayPeriod.user_id == model.user_id,
         ).filter(model.id == rows[model].id).all()
 
@@ -175,7 +175,7 @@ def test_the_payday_follows_a_move_before_it_is_saved(rows, seed_periods, model)
 
     assert row.payday == seed_periods[1].start_date
 
-    _db.session.flush()
+    db.session.flush()
 
     assert row.payday == seed_periods[1].start_date
 
@@ -196,10 +196,10 @@ def test_a_row_not_saved_yet_has_the_payday_of_the_paycheck_it_names(
 def test_the_day_shown_costs_no_statement_of_its_own(rows, seed_periods, model):
     """It comes with the row, so a page of undated rows asks for none of their paychecks."""
     rows[model].stated_due_date = None
-    _db.session.commit()
+    db.session.commit()
     row_id = rows[model].id
-    _db.session.expunge_all()
-    row = _db.session.get(model, row_id)
+    db.session.expunge_all()
+    row = db.session.get(model, row_id)
 
     shown, statements = capture_sql_statements(lambda: row.due_date)
 

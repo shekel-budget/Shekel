@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.enums import StatementBalanceEvidenceEnum
+from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.transaction import Transaction
 from app.services.statement_import import (
@@ -41,16 +42,14 @@ from ._helpers import (
 class TestItRecordsWhatTheBankSaid:
     """The ordinary import."""
 
-    def test_it_writes_one_line_per_statement_line(self, app, db, seed_user):
+    def test_it_writes_one_line_per_statement_line(self, app, seed_user):
         """Three lines in the file, three rows in the database."""
         outcome = _record(seed_user, _file())
 
         assert outcome.recorded_count == 3
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_it_records_the_merchant_the_bank_NAMED(
-        self, app, db, seed_user,
-    ):
+    def test_it_records_the_merchant_the_bank_NAMED(self, app, seed_user):
         """The column a destination policy is keyed by, written by the adapter.
 
         Plan step X-f6a-3d.  What makes this worth its own case at THIS tier is
@@ -66,7 +65,7 @@ class TestItRecordsWhatTheBankSaid:
         ).all()
         assert [row.merchant_name for row in rows] == _MERCHANTS
 
-    def test_it_records_the_banks_posted_day(self, app, db, seed_user):
+    def test_it_records_the_banks_posted_day(self, app, seed_user):
         """The whole point of the arc: the day the BANK says, not the app."""
         _record(seed_user, _file())
 
@@ -76,7 +75,7 @@ class TestItRecordsWhatTheBankSaid:
         )
         assert days == [date(2026, 3, 2), date(2026, 3, 3), date(2026, 3, 4)]
 
-    def test_it_records_the_signed_amounts(self, app, db, seed_user):
+    def test_it_records_the_signed_amounts(self, app, seed_user):
         """Positive INTO the account, the sign ``cash_ledger.movement_cash_leg`` uses."""
         _record(seed_user, _file())
 
@@ -88,9 +87,7 @@ class TestItRecordsWhatTheBankSaid:
             Decimal("-40.81"), Decimal("-25.00"), Decimal("1500.00"),
         ]
 
-    def test_it_records_the_import_act_with_its_counts(
-        self, app, db, seed_user,
-    ):
+    def test_it_records_the_import_act_with_its_counts(self, app, seed_user):
         """Provenance: who, when, which file, and how much was new."""
         _record(seed_user, _file(), file_name="march.csv")
 
@@ -98,14 +95,12 @@ class TestItRecordsWhatTheBankSaid:
         assert row.file_name == "march.csv"
         # The counts are DERIVED from the sightings (ruling **R-IY**): three
         # sighted, three of them first sighted by this import.
-        assert _counts(db, row.account_id) == {row.id: (3, 3)}
+        assert _counts(row.account_id) == {row.id: (3, 3)}
         assert row.declared_start == date(2026, 3, 2)
         assert row.declared_end == date(2026, 3, 4)
         assert row.user_id == seed_user["user"].id
 
-    def test_a_chained_file_is_PROVED_by_itself_and_the_ROW_says_so(
-        self, app, db, seed_user,
-    ):
+    def test_a_chained_file_is_PROVED_by_itself_and_the_ROW_says_so(self, app, seed_user):
         """The stored LEVEL, not just the value the door returned.
 
         **The row itself had no assertion for an ANCHORED import**, so forcing
@@ -137,9 +132,7 @@ class TestItRecordsWhatTheBankSaid:
         ).records
         assert shown.balance.evidence is outcome.balance.evidence
 
-    def test_the_stored_day_is_NOT_the_day_the_header_names(
-        self, app, db, seed_user,
-    ):
+    def test_the_stored_day_is_NOT_the_day_the_header_names(self, app, seed_user):
         """The 2026-08-16 LAG shape, end to end through the door.
 
         **Measured on the developer's own export**: its header reads
@@ -168,9 +161,7 @@ class TestItRecordsWhatTheBankSaid:
         assert level.statement_import_id == row.id
         assert level.observed_on == date(2026, 3, 3)
 
-    def test_a_header_the_files_lines_CANNOT_REACH_records_no_anchor(
-        self, app, db, seed_user,
-    ):
+    def test_a_header_the_files_lines_CANNOT_REACH_records_no_anchor(self, app, seed_user):
         """A date-range export states TODAY's balance, not the range's closing.
 
         **Measured on the developer's own file**: he exported
@@ -219,9 +210,7 @@ class TestItRecordsWhatTheBankSaid:
             .filter(StatementImport.file_name != "range.csv")
         ]
 
-    def test_a_chained_file_CONTRADICTING_itself_is_REFUSED(
-        self, app, db, seed_user,
-    ):
+    def test_a_chained_file_CONTRADICTING_itself_is_REFUSED(self, app, seed_user):
         """The only refusal: the file's own chain against its own header."""
         with pytest.raises(StatementBalanceUnexplained) as raised:
             _record(
@@ -235,9 +224,7 @@ class TestItRecordsWhatTheBankSaid:
         assert raised.value.implied == Decimal("1534.19")
         assert db.session.query(StatementImport).count() == 0
 
-    def test_recording_a_line_RELEASES_an_anchor_it_undercuts(
-        self, app, db, seed_user,
-    ):
+    def test_recording_a_line_RELEASES_an_anchor_it_undercuts(self, app, seed_user):
         """The door's half of the release, through the door.
 
         A second export inserting a line into a day the first anchor had
@@ -280,9 +267,7 @@ class TestItRecordsWhatTheBankSaid:
         assert release.lines_changed_from == date(2026, 3, 3)
         assert placements[later.import_id][1] is None
 
-    def test_the_outcome_COUNTS_the_placements_it_released(
-        self, app, db, seed_user,
-    ):
+    def test_the_outcome_COUNTS_the_placements_it_released(self, app, seed_user):
         """Plan step ``bank_import:X-gr``, finding **BI-488**.
 
         The door called the release and dropped its return, so
@@ -306,9 +291,7 @@ class TestItRecordsWhatTheBankSaid:
 
         assert outcome.anchors_released == 1
 
-    def test_an_import_that_undercuts_nothing_counts_ZERO(
-        self, app, db, seed_user,
-    ):
+    def test_an_import_that_undercuts_nothing_counts_ZERO(self, app, seed_user):
         """A first import has nothing to undercut; a re-import adds no line.
 
         Both zeros are graded, because the second is the branch that skips
@@ -323,9 +306,7 @@ class TestItRecordsWhatTheBankSaid:
         assert again.recorded_count == 0
         assert again.anchors_released == 0
 
-    def test_a_file_claiming_no_balance_records_NEITHER_column(
-        self, app, db, seed_user,
-    ):
+    def test_a_file_claiming_no_balance_records_NEITHER_column(self, app, seed_user):
         """Both-or-neither, which the database also refuses to break.
 
         ``ck_statement_imports_stated_balance_paired`` makes a half-written
@@ -343,9 +324,7 @@ class TestItRecordsWhatTheBankSaid:
         assert row.stated_balance is None
         assert row.stated_balance_on is None
 
-    def test_the_DATABASE_refuses_a_half_written_stated_balance(
-        self, app, db, seed_user,
-    ):
+    def test_the_DATABASE_refuses_a_half_written_stated_balance(self, app, seed_user):
         """One fact in two columns, enforced where a future adapter cannot miss.
 
         The door writes both or neither today.  A second source adapter is one
@@ -364,9 +343,7 @@ class TestItRecordsWhatTheBankSaid:
             db.session.flush()
         db.session.rollback()
 
-    def test_every_line_belongs_to_its_import_and_its_account(
-        self, app, db, seed_user,
-    ):
+    def test_every_line_belongs_to_its_import_and_its_account(self, app, seed_user):
         """The line's account, and ONE sighting per line naming the import."""
         _record(seed_user, _file())
 
@@ -377,9 +354,7 @@ class TestItRecordsWhatTheBankSaid:
             assert sighting.import_id == statement.id
             assert sighting.account_id == seed_user["account"].id
 
-    def test_a_files_digest_is_the_digest_OF_THE_BYTES(
-        self, app, db, seed_user,
-    ):
+    def test_a_files_digest_is_the_digest_OF_THE_BYTES(self, app, seed_user):
         """So "is this the same file" is answerable where the name is not.
 
         Asserting the LENGTH, which is what this did first, passes for the
@@ -393,9 +368,7 @@ class TestItRecordsWhatTheBankSaid:
             hashlib.sha256(payload).hexdigest()
         )
 
-    def test_two_different_files_get_different_digests(
-        self, app, db, seed_user,
-    ):
+    def test_two_different_files_get_different_digests(self, app, seed_user):
         """The other half: the digest has to DISCRIMINATE."""
         _record(seed_user, _file(), file_name="one.csv")
         _record(
@@ -425,7 +398,7 @@ class TestItMovesNoMoney:
     """
 
     @pytest.fixture()
-    def money_on_the_books(self, db, seed_user, seed_periods):
+    def money_on_the_books(self, seed_user, seed_periods):
         """Settle a real transaction so there is something to move."""
         txn = create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("125.00"),
@@ -434,7 +407,7 @@ class TestItMovesNoMoney:
         db.session.flush()
         return txn
 
-    def _rows(self, db):
+    def _rows(self):
         """Return every field an import could plausibly disturb.
 
         The budget rows, and every event whole: its days, its amount and the
@@ -458,42 +431,36 @@ class TestItMovesNoMoney:
         """Return the balance each side of each event is in."""
         return [side.in_balance_id for one in all_events() for side in one.sides]
 
-    def _ledger(self, db, seed_user):
+    def _ledger(self, seed_user):
         """Return the worked-out ledger's net per chart account and day."""
         return nets_by_key_and_day(db.session, seed_user["scenario"].id)
 
-    def test_no_transaction_row_is_touched(
-        self, app, db, seed_user, money_on_the_books,
-    ):
+    def test_no_transaction_row_is_touched(self, app, seed_user, money_on_the_books):
         """A statement import writes statement rows and nothing else."""
-        before = self._rows(db)
+        before = self._rows()
         assert before, "fixture must put a real transaction on the books"
 
         _record(seed_user, _file())
 
-        assert self._rows(db) == before
+        assert self._rows() == before
 
-    def test_no_LEDGER_line_moves(
-        self, app, db, seed_user, money_on_the_books,
-    ):
+    def test_no_LEDGER_line_moves(self, app, seed_user, money_on_the_books):
         """The stronger claim: the balance's own inputs do not move.
 
         Asserted on the worked-out ledger's net per chart account and day
         rather than on a balance figure, because a balance that happened not
         to move could still hide a line that did.
         """
-        before = self._ledger(db, seed_user)
+        before = self._ledger(seed_user)
         # Not empty: the $125.00 Groceries row settled 2026-03-03 books 0 - 125.00 =
         # -125.00 on Checking's own line (money out of an asset, debit-positive).
         assert before[(linked_key(seed_user["account"]), date(2026, 3, 3))] == Decimal("-125.00")
 
         _record(seed_user, _file())
 
-        assert self._ledger(db, seed_user) == before
+        assert self._ledger(seed_user) == before
 
-    def test_no_clearing_link_is_written(
-        self, app, db, seed_user, money_on_the_books,
-    ):
+    def test_no_clearing_link_is_written(self, app, seed_user, money_on_the_books):
         """Deciding which statement showed a line is the NEXT leaf's job."""
         before = self._in_balances()
 
@@ -501,9 +468,7 @@ class TestItMovesNoMoney:
 
         assert self._in_balances() == before
 
-    def test_no_settle_DAY_is_corrected(
-        self, app, db, seed_user, money_on_the_books,
-    ):
+    def test_no_settle_DAY_is_corrected(self, app, seed_user, money_on_the_books):
         """The single fact the NEXT leaf exists to change, pinned here.
 
         The bank file states 2026-03-02..2026-03-04 and the settled row carries
@@ -522,9 +487,7 @@ class TestItsDecisionIsReadable:
     door's decision is a public read the door itself performs.
     """
 
-    def test_it_names_exactly_the_lines_the_import_then_adds(
-        self, app, db, seed_user,
-    ):
+    def test_it_names_exactly_the_lines_the_import_then_adds(self, app, seed_user):
         """An overlapping export: the plan's fresh lines are the one new line.
 
         The first file's three lines are held; the later export adds one
@@ -555,7 +518,7 @@ class TestItsDecisionIsReadable:
             date(2026, 3, 5), Decimal("-12.79"),
         )
 
-    def test_it_stages_nothing_and_writes_nothing(self, app, db, seed_user):
+    def test_it_stages_nothing_and_writes_nothing(self, app, seed_user):
         """A plan of a first import leaves the database as it found it.
 
         Graded by ``system.audit_log``, whose trigger logs every INSERT,
@@ -570,7 +533,7 @@ class TestItsDecisionIsReadable:
         those writes -- the identity, the import act, its level, every line,
         its sighting and the merchant each names.
         """
-        watermark = _audit_watermark(db)
+        watermark = _audit_watermark()
         plan = plan_statement(
             seed_user["account"].id, seed_user["user"].id, _SOURCE, _file(),
         )
@@ -579,12 +542,12 @@ class TestItsDecisionIsReadable:
         assert not db.session.new
         db.session.commit()
 
-        assert not _audited_writes_since(db, watermark)
+        assert not _audited_writes_since(watermark)
 
         _record(seed_user, _file())
         db.session.commit()
 
-        assert _audited_writes_since(db, watermark) == {
+        assert _audited_writes_since(watermark) == {
             ("budget.account_external_identities", "INSERT"): 1,
             ("budget.statement_imports", "INSERT"): 1,
             ("budget.account_anchor_history", "INSERT"): 1,
@@ -593,7 +556,7 @@ class TestItsDecisionIsReadable:
             ("budget.merchants", "INSERT"): 3,
         }
 
-    def test_it_refuses_what_the_import_refuses(self, app, db, seed_user):
+    def test_it_refuses_what_the_import_refuses(self, app, seed_user):
         """The refusal is the decision's, so the plan raises it too.
 
         The same self-contradicting file the door refuses above: its chain

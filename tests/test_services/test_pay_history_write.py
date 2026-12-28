@@ -15,6 +15,7 @@ from datetime import date
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services import (
     pay_history_write,
@@ -113,9 +114,7 @@ class TestSetHistoryOpening:
                 user_id,
             ).history_opens_on is None
 
-    def test_a_day_after_the_first_recorded_payday_is_refused(
-        self, app, db, bare_user,
-    ):
+    def test_a_day_after_the_first_recorded_payday_is_refused(self, app, bare_user):
         """Paychecks cannot have begun after the first one the app holds.
 
         Measured against ``min(start_date)`` rather than the lowest
@@ -137,9 +136,7 @@ class TestSetHistoryOpening:
                     user_id, date(2026, 3, 2),
                 )
 
-    def test_a_day_on_the_first_recorded_payday_is_accepted(
-        self, app, db, bare_user,
-    ):
+    def test_a_day_on_the_first_recorded_payday_is_accepted(self, app, bare_user):
         """THE CONTROL, and it is an ordinary owner rather than an edge.
 
         A floor on the opening payday means "count nothing below the record",
@@ -249,9 +246,7 @@ class TestAStoredOpeningCanBeStrandedByAReset:
         db_session.flush()
         return user_id
 
-    def test_the_reset_moves_the_opening_below_the_stored_floor(
-        self, app, db, bare_user,
-    ):
+    def test_the_reset_moves_the_opening_below_the_stored_floor(self, app, bare_user):
         """THE PREMISE, asserted before anything is concluded from it.
 
         Without this the three cases below could pass on a reset that never
@@ -271,7 +266,7 @@ class TestAStoredOpeningCanBeStrandedByAReset:
                 user_id,
             ).history_opens_on == date(2026, 2, 1) > opening
 
-    def test_the_stated_value_survives_the_reset(self, app, db, bare_user):
+    def test_the_stated_value_survives_the_reset(self, app, bare_user):
         """Reset does not clear it, and must not: it is the owner's statement.
 
         A rebuild retires every era and mints its own (plan step
@@ -290,7 +285,7 @@ class TestAStoredOpeningCanBeStrandedByAReset:
                 user_id,
             ).history_opens_on == date(2026, 2, 1)
 
-    def test_the_rhythm_goes_inert_rather_than_wrong(self, app, db, bare_user):
+    def test_the_rhythm_goes_inert_rather_than_wrong(self, app, bare_user):
         """The backward half empties; the RECORD is untouched.
 
         This is what makes the stranded state safe rather than a money defect:
@@ -308,9 +303,7 @@ class TestAStoredOpeningCanBeStrandedByAReset:
             # And nothing is projected below it, because the floor is above.
             assert not paydays_in_month_through(calendar, date(2024, 12, 31))
 
-    def test_the_stranded_value_can_no_longer_be_re_saved(
-        self, app, db, bare_user,
-    ):
+    def test_the_stranded_value_can_no_longer_be_re_saved(self, app, bare_user):
         """The cost, stated rather than discovered by an owner.
 
         The settings card pre-fills the stored day, and submitting it back

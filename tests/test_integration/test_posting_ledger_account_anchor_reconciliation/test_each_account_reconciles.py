@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.ledger_lines import account_counter_key
 from tests._events import reopened
 from tests._ledger_reads import (
@@ -55,7 +55,7 @@ def _linked_ledger_sum_as_of(
     return sum(
         (
             net for day, net in linked_net_by_date(
-                _db.session, linked_key_of(_db.session, account_id), scenario_id,
+                db.session, linked_key_of(db.session, account_id), scenario_id,
             ).items()
             if day <= civil_date
         ),
@@ -72,9 +72,7 @@ class TestAbsoluteInvariantPerAccount:
     """A multi-anchor account reconciles to latest anchor + post-assertion sources."""
 
     @pytest.mark.server_clock
-    def test_critical1_absorb_and_ride_reconciles_three_ways(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_critical1_absorb_and_ride_reconciles_three_ways(self, app, seed_user, monkeypatch):
         """Anchor 500, spend 200 pre-true-up, true-up 350, spend 100 post: 250.00.
 
         The CRITICAL-1 fixture on a Savings anchored $500.00 (origination
@@ -124,7 +122,7 @@ class TestAbsoluteInvariantPerAccount:
 
             # (a) hand-computed literal == the worked-out read.
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("250.00")
             # (b) independent source query == the hand-computed post-assertion
             #     effect (only the T+3h spend rides on top).
@@ -149,9 +147,7 @@ class TestAbsoluteInvariantPerAccount:
             _assert_account_anchors_reconcile(scenario_id)
 
     @pytest.mark.server_clock
-    def test_source_at_exact_assertion_instant_is_absorbed(
-        self, app, db, seed_user,
-    ):
+    def test_source_at_exact_assertion_instant_is_absorbed(self, app, seed_user):
         """A source dated the assertion's OWN civil day is absorbed (<= tie).
 
         The exact boundary the walk's inclusive ``<=`` partition and the
@@ -187,7 +183,7 @@ class TestAbsoluteInvariantPerAccount:
             db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("425.00")
             # The tie source is NOT strictly after the assertion, so nothing
             # rides on top (a strict-< walk would report -75.00 here).
@@ -213,9 +209,7 @@ class TestTransferSourceRidesOnTop:
     """A settled transfer reconciles on both linked ledgers by its sides' effect."""
 
     @pytest.mark.server_clock
-    def test_transfer_into_savings_reconciles_both_accounts(
-        self, app, db, seed_user,
-    ):
+    def test_transfer_into_savings_reconciles_both_accounts(self, app, seed_user):
         """A $150 Checking -> Savings transfer rides on both post-assertion anchors.
 
         The seeded Checking ($1000.00 opening) transfers $150.00 into a Savings
@@ -250,10 +244,10 @@ class TestTransferSourceRidesOnTop:
             db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("350.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("850.00")
 
             # The independent transfer-branch effect signs each side correctly.
@@ -281,9 +275,7 @@ class TestLedgerThroughEachAssertionDay:
     """At every historical assertion instant the ledger equalled that anchor."""
 
     @pytest.mark.server_clock
-    def test_as_of_each_assertion_lands_on_the_asserted_balance(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_as_of_each_assertion_lands_on_the_asserted_balance(self, app, seed_user, monkeypatch):
         """Distinct-day fixture: the as-of ledger lands on each anchor exactly.
 
         Every event on its OWN increasing civil day (whole-day offsets from the
@@ -346,7 +338,7 @@ class TestLedgerThroughEachAssertionDay:
 
             # The final ABSOLUTE total matches, and the sweep ties.
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("250.00")
             _assert_account_anchors_reconcile(scenario_id)
 
@@ -360,9 +352,7 @@ class TestRevertAfterTrueupSelfHeals:
     """Reverting a pre-true-up settle re-bases the true-up and stays reconciled."""
 
     @pytest.mark.server_clock
-    def test_revert_pre_trueup_settle_reconciles(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_revert_pre_trueup_settle_reconciles(self, app, seed_user, monkeypatch):
         """The CRITICAL-1 fixture, then revert the pre-true-up spend; sweep ties.
 
         Continuing from anchor 500 / spend 200 (T+1h) / true-up 350 (T+2h) /
@@ -417,7 +407,7 @@ class TestRevertAfterTrueupSelfHeals:
             db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("250.00")
             # The true-up re-based: its walked ledger_before moved 300 -> 500
             # (the $200 no longer absorbed), so its line now nets

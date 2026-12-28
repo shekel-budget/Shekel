@@ -4,6 +4,7 @@ page renders instead of the pulse: no projectable account, and no pay period cov
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.utils.dates import add_months, display_today
 from tests._test_helpers import (
     create_loan_account,
@@ -19,9 +20,7 @@ from tests._test_helpers import (
 class TestDashboardTracks:
     """The page-load-only position tracks (savings goals + debt)."""
 
-    def test_savings_goal_track_renders(
-        self, app, auth_client, seed_full_user_data_today, db,
-    ):
+    def test_savings_goal_track_renders(self, app, auth_client, seed_full_user_data_today):
         """An active savings goal renders its name, target, and rail marker.
 
         seed_full_user_data_today seeds an 'Emergency Fund' goal ($10,000
@@ -44,7 +43,7 @@ class TestDashboardTracks:
             assert "data-rail-pct=" in html
 
     def test_goal_pace_pill_renders_when_target_date_set(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A goal with a target_date renders a pace verdict pill.
 
@@ -87,7 +86,7 @@ class TestDashboardTracks:
             assert "verdict-pill" in html
 
     def test_debt_track_renders_marker_and_debt_free(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A loan renders the D10 debt track: hero figure, caption, percent rail.
 
@@ -131,7 +130,7 @@ class TestDashboardTracks:
             assert "data-rail-pct=" in html
 
     def test_debt_rail_renders_the_percent_not_the_raw_fraction(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The rail renders 60%, not 0.6 -- the scaled value, not the field.
 
@@ -167,7 +166,7 @@ class TestDashboardTracks:
             assert 'data-rail-pct="0.6"' not in html
 
     def test_debt_track_renders_its_dti_badge_and_tooltip(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The debt track's DTI badge and tooltip reach the page.
 
@@ -237,7 +236,7 @@ class TestDashboardTracks:
 class TestDashboardDegraded:
     """The two degraded states the page renders instead of the pulse."""
 
-    def test_no_account_neutral_empty_state(self, app, auth_client, seed_user, db):
+    def test_no_account_neutral_empty_state(self, app, auth_client, seed_user):
         """No projectable account -> the setup copy, and no pulse region.
 
         Deactivate the only account; the page must render the empty state
@@ -262,7 +261,7 @@ class TestDashboardDegraded:
             assert "End of this period" not in html
 
     def test_a_loan_only_owner_still_sees_their_debt_position(
-        self, app, auth_client, seed_user, seed_periods_today, db,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """One mortgage, no spending account -> the setup card AND the tracks.
 

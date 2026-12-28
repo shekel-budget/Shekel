@@ -11,7 +11,7 @@ from functools import partial
 import pytest
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import transfer_service
 from tests._test_helpers import (
     create_account_of_type,
@@ -48,7 +48,7 @@ pytestmark = pytest.mark.usefixtures("below_the_transfer_column_drop")
 def _side_record(transfer_id, *, income):
     """Return the side's payment record's day, basis and link, or ``None``."""
     link = "income_transfer_id" if income else "expense_transfer_id"
-    row = _db.session.execute(text(
+    row = db.session.execute(text(
         "SELECT settled_on, settled_day_basis_id, reconciled_by_id "
         f"FROM budget.transaction_entries WHERE {link} = :t"
     ), {"t": transfer_id}).mappings().one_or_none()
@@ -118,7 +118,7 @@ class TestTheDowngrade:
     """The downgrade restores the kept copy exactly, and re-syncs what changed."""
 
     def test_a_round_trip_restores_every_twin_column_for_column(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Upgrade then downgrade: every twin's every column, id included.
 
@@ -174,9 +174,7 @@ class TestTheDowngrade:
             }
             _upgrade()
 
-    def test_what_changed_since_is_brought_in_line(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_what_changed_since_is_brought_in_line(self, app, seed_user, seed_periods):
         """A transfer WRITTEN since gets twins built from it, keeping their identity.
 
         Its version counter moved, so each twin takes the one build rule
@@ -221,7 +219,7 @@ class TestTheDowngrade:
             db.session.commit()
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
-                status_id=_db.session.execute(text(
+                status_id=db.session.execute(text(
                     "SELECT id FROM ref.statuses WHERE name = 'Paid'"
                 )).scalar_one(),
             )
@@ -287,7 +285,7 @@ class TestTheDowngrade:
             _upgrade()
 
     def test_a_transfer_not_written_since_keeps_its_stale_income_category(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A to-side twin keeps a kept category while its transfer is unwritten.
 
@@ -320,9 +318,7 @@ class TestTheDowngrade:
             assert _twin_of(xfer.id, income=True)["category_id"] == stale
             _upgrade()
 
-    def test_a_transfer_created_since_gets_two_new_twins(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_created_since_gets_two_new_twins(self, app, seed_user, seed_periods):
         """No kept twin: two are built as the create door below built them."""
         with app.app_context():
             savings, _van = _accounts(seed_user)
@@ -365,7 +361,7 @@ class TestTheDowngrade:
             _upgrade()
 
     def test_a_zero_close_keeps_its_day_and_a_later_one_has_none(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A ``$0.00`` close kept unchanged keeps its day; one made after has none.
 
@@ -389,10 +385,10 @@ class TestTheDowngrade:
                 seed_periods[0],
             )
             db.session.commit()
-            paid = _db.session.execute(text(
+            paid = db.session.execute(text(
                 "SELECT id FROM ref.statuses WHERE name = 'Paid'"
             )).scalar_one()
-            entered = _db.session.execute(text(
+            entered = db.session.execute(text(
                 "SELECT id FROM ref.settled_day_bases WHERE name = 'entered'"
             )).scalar_one()
             _downgrade()
@@ -420,7 +416,7 @@ class TestTheDowngrade:
             _upgrade()
 
     def test_a_twin_whose_transfer_was_deleted_since_is_not_restored(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A hard delete after the upgrade leaves nothing to restore."""
         with app.app_context():
@@ -463,7 +459,7 @@ class TestTheDowngrade:
                 seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
-            _db.session.commit()
+            db.session.commit()
             _downgrade()
             kept = {income: _twin_of(xfer.id, income=income)
                     for income in (False, True)}
@@ -502,7 +498,7 @@ class TestTheDowngrade:
             _upgrade()
 
     def test_a_database_with_no_copy_gets_two_twins_per_transfer(
-        self, app, db, seed_user, seed_periods, capsys,
+        self, app, seed_user, seed_periods, capsys,
     ):
         """A database built at head (``create_all``, then a stamp) has no copy.
 
@@ -547,7 +543,7 @@ class TestTheDowngrade:
         "settled_on", "settled_day_basis_id", "reconciled_by_id",
     ))
     def test_a_twin_off_its_sides_record_comes_back_saying_the_records(
-        self, app, db, seed_user, seed_periods, column,
+        self, app, seed_user, seed_periods, column,
     ):
         """A to-side twin whose *column* is not its record's: the record's comes back.
 
@@ -596,9 +592,7 @@ class TestTheDowngrade:
             }
             _upgrade()
 
-    def test_built_twins_take_ids_in_transfer_then_side_order(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_built_twins_take_ids_in_transfer_then_side_order(self, app, seed_user, seed_periods):
         """Three transfers, the first stored last: the built ids follow the transfers.
 
         ``_BUILD_NEW_SQL`` draws each id in transfer-then-side order, which
@@ -647,9 +641,7 @@ class TestTheCensusBelowStillRefuses:
     test below grades what it passes, these grade what it must still refuse.
     """
 
-    def test_a_basis_off_its_sides_record(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_basis_off_its_sides_record(self, app, seed_user, seed_periods):
         """A settled twin whose day basis is not its side's record's is refused."""
         with app.app_context():
             savings, _van = _accounts(seed_user)
@@ -686,9 +678,7 @@ class TestTheCensusBelowStillRefuses:
             db.session.commit()
             _upgrade()
 
-    def test_a_deleted_twin_whose_side_holds_a_record(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_deleted_twin_whose_side_holds_a_record(self, app, seed_user, seed_periods):
         """A deleted twin is read against its side's record, and refused.
 
         Keyed on the SIDE holding a record (L-3 of ``X-bi-6-4d-2``'s cp5
@@ -742,21 +732,21 @@ def test_the_revision_below_takes_what_this_downgrade_writes(
     """
     del app
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Chain Savings",
+        seed_user, db.session, "Savings", "Chain Savings",
     )
-    van = create_account_of_type(seed_user, _db.session, "Savings", "Chain Van")
-    _db.session.commit()
+    van = create_account_of_type(seed_user, db.session, "Savings", "Chain Van")
+    db.session.commit()
     user_id = seed_user["user"].id
     moved = create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], savings,
+        seed_user, db.session, seed_user["account"], savings,
         seed_periods[0], amount=Decimal("80.00"),
     )
     hidden = create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], savings,
+        seed_user, db.session, seed_user["account"], savings,
         seed_periods[1], amount=Decimal("30.00"),
     )
     reverted = create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], van,
+        seed_user, db.session, seed_user["account"], van,
         seed_periods[1], amount=Decimal("45.00"),
     )
     gone = create_transfer(
@@ -765,55 +755,55 @@ def test_the_revision_below_takes_what_this_downgrade_writes(
     zero = create_transfer(
         seed_user, seed_user["account"], van, seed_periods[2],
     )
-    _db.session.commit()
+    db.session.commit()
     ids = {"moved": moved.id, "hidden": hidden.id, "reverted": reverted.id,
            "gone": gone.id, "zero": zero.id}
     _downgrade()
     _upgrade()
-    _db.session.execute(
+    db.session.execute(
         text(_MOVE_SQL), {"a": van.id, "t": ids["moved"]},
     )
-    _db.session.commit()
+    db.session.commit()
     transfer_service.update_transfer(
         ids["hidden"], user_id, status_id=_status_id("Projected"),
     )
     transfer_service.hide_transfer(ids["hidden"], user_id)
-    _db.session.commit()
+    db.session.commit()
     transfer_service.update_transfer(
         ids["reverted"], user_id, status_id=_status_id("Projected"),
     )
-    _db.session.commit()
+    db.session.commit()
     transfer_service.delete_transfer(ids["gone"], user_id)
-    _db.session.commit()
-    _db.session.execute(
+    db.session.commit()
+    db.session.execute(
         text(_ZERO_CLOSE_SQL), {"p": _status_id("Paid"), "t": ids["zero"]},
     )
-    _db.session.commit()
+    db.session.commit()
     born = create_settled_transfer(
-        seed_user, _db.session, savings, van, seed_periods[3],
+        seed_user, db.session, savings, van, seed_periods[3],
         amount=Decimal("12.00"),
     )
-    _db.session.commit()
+    db.session.commit()
     ids["born"] = born.id
-    _db.session.expunge_all()
-    on_sides = dict(_db.session.execute(text(
+    db.session.expunge_all()
+    on_sides = dict(db.session.execute(text(
         "SELECT coalesce(expense_transfer_id, income_transfer_id), count(*) "
         "FROM budget.transaction_entries "
         "WHERE expense_transfer_id IS NOT NULL "
         "OR income_transfer_id IS NOT NULL GROUP BY 1"
     )).all())
 
-    run_migration_callable(_ABOVE.downgrade, _db.session)
+    run_migration_callable(_ABOVE.downgrade, db.session)
     _downgrade()
-    run_migration_callable(_BELOW.downgrade, _db.session)
-    records = dict(_db.session.execute(text(
+    run_migration_callable(_BELOW.downgrade, db.session)
+    records = dict(db.session.execute(text(
         "SELECT t.transfer_id, count(e.id) FROM budget.transaction_entries e "
         "JOIN budget.transactions t ON t.id = e.transaction_id "
         "WHERE t.transfer_id IS NOT NULL GROUP BY 1"
     )).all())
-    run_migration_callable(_BELOW.upgrade, _db.session)
+    run_migration_callable(_BELOW.upgrade, db.session)
     _upgrade()
-    run_migration_callable(_ABOVE.upgrade, _db.session)
+    run_migration_callable(_ABOVE.upgrade, db.session)
 
     # Every record a side held is back on its side's twin, the moved and the
     # born-since transfers' both sides among them.
@@ -855,23 +845,23 @@ def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
     """
     del app
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "Status Act Savings",
+        seed_user, db.session, "Savings", "Status Act Savings",
     )
-    _db.session.commit()
+    db.session.commit()
     make = (
-        partial(create_settled_transfer, seed_user, _db.session) if born_settled
+        partial(create_settled_transfer, seed_user, db.session) if born_settled
         else partial(create_transfer, seed_user)
     )
     xfer_id = make(
         seed_user["account"], savings, seed_periods[0], amount=Decimal("50.00"),
     ).id
-    _db.session.commit()
+    db.session.commit()
     _downgrade()
     born = {row["status_id"] for row in _twin_rows([xfer_id])}
     transfer_service.update_transfer(
         xfer_id, seed_user["user"].id, status_id=_status_id(status),
     )
-    _db.session.commit()
+    db.session.commit()
     # The premise: the act wrote the transfer and never a twin.
     assert _transfer(xfer_id)["status_id"] == _status_id(status)
     assert {row["status_id"] for row in _twin_rows([xfer_id])} == born
@@ -884,7 +874,7 @@ def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
     )
 
     _upgrade()
-    run_migration_callable(_ABOVE.downgrade, _db.session)
+    run_migration_callable(_ABOVE.downgrade, db.session)
     counts = _downgrade_counts()
 
     assert counts == {
@@ -895,10 +885,10 @@ def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
         assert twin["status_id"] == _status_id(status)
         for column, value in (records[income] or none).items():
             assert twin[column] == value, column
-    run_migration_callable(_BELOW.downgrade, _db.session)
-    run_migration_callable(_BELOW.upgrade, _db.session)
+    run_migration_callable(_BELOW.downgrade, db.session)
+    run_migration_callable(_BELOW.upgrade, db.session)
     _upgrade()
-    run_migration_callable(_ABOVE.upgrade, _db.session)
+    run_migration_callable(_ABOVE.upgrade, db.session)
 
     assert _twin_rows([xfer_id]) == []
     assert {

@@ -55,7 +55,7 @@ class TestTheAccountWalk:
     second-worst correction in the history.
     """
 
-    def test_opening_only_walk(self, app, db, seed_user):
+    def test_opening_only_walk(self, app, seed_user):
         """A fresh account walks to its OPENING EQUITY plus an agreeing assertion.
 
         Savings anchored $500.00 with no settled activity.  TWO corrections
@@ -84,9 +84,7 @@ class TestTheAccountWalk:
             assert corrections[1].target_balance == Decimal("500.00")
             assert corrections[1].ledger_before == Decimal("500.00")
 
-    def test_a_settle_on_an_earlier_day_is_inside_the_opening(
-        self, app, db, seed_user,
-    ):
+    def test_a_settle_on_an_earlier_day_is_inside_the_opening(self, app, seed_user):
         """A settle dated an EARLIER DAY than the opening is in ledger_before.
 
         Savings anchored $500.00; a $200.00 expense settled the day BEFORE the
@@ -121,9 +119,7 @@ class TestTheAccountWalk:
             assert corrections[0].target_balance == Decimal("500.00")
             assert corrections[1].ledger_before == Decimal("300.00")
 
-    def test_a_settle_on_the_openings_own_day_is_absorbed(
-        self, app, db, seed_user,
-    ):
+    def test_a_settle_on_the_openings_own_day_is_absorbed(self, app, seed_user):
         """A settle dated the opening's OWN day is ABSORBED.
 
         Savings anchored $500.00 with its opening pinned to 12:00 EDT; a $200.00
@@ -188,9 +184,7 @@ class TestTheAccountWalk:
             assert len(corrections) == 2
             assert corrections[1].ledger_before == Decimal("300.00")
 
-    def test_a_settle_dated_before_the_origination_is_absorbed(
-        self, app, db, seed_user,
-    ):
+    def test_a_settle_dated_before_the_origination_is_absorbed(self, app, seed_user):
         """A settle dated before the origination assertion is inside it.
 
         The $200.00 expense carries the 2024 bootstrap period's start day, which
@@ -265,9 +259,7 @@ class TestTheAccountWalk:
             dayless = records_corrections(account.id, scenario_id)
             assert dayless[1].ledger_before == Decimal("500.00")
 
-    def test_a_transfers_clearing_link_is_read_off_THIS_accounts_leg(
-        self, app, db, seed_user,
-    ):
+    def test_a_transfers_clearing_link_is_read_off_THIS_accounts_leg(self, app, seed_user):
         """Walking one account reads its OWN side's link, not the other's.
 
         **The defect this closes was not in ruling R-FL's own amendment**; it
@@ -340,9 +332,7 @@ class TestTheAccountWalk:
             )
             assert checking_corrections[-1].ledger_before == Decimal("800.00")
 
-    def test_a_purchases_clearing_link_is_read_off_the_PURCHASE(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchases_clearing_link_is_read_off_the_PURCHASE(self, app, seed_user):
         """The account walk reads a purchase's own link, not its parent's.
 
         Plan step X-f3b (ruling **R-FM**) gave the posted walk a FOURTH source
@@ -409,9 +399,7 @@ class TestTheAccountWalk:
                 "its still-Projected parent has no link to read instead"
             )
 
-    def test_transfer_attribution_uses_the_walked_sides_settle_day(
-        self, app, db, seed_user,
-    ):
+    def test_transfer_attribution_uses_the_walked_sides_settle_day(self, app, seed_user):
         """A transfer is attributed by its walked side's settled civil day.
 
         Two Checking -> Savings transfers into a $500.00-anchored Savings:
@@ -446,7 +434,7 @@ class TestTheAccountWalk:
             assert corrections[0].ledger_before == Decimal("0.00")
             assert corrections[1].ledger_before == Decimal("550.00")
 
-    def test_trueup_day_partition(self, app, db, seed_user, monkeypatch):
+    def test_trueup_day_partition(self, app, seed_user, monkeypatch):
         """The CRITICAL-1 case: a true-up absorbs only settles up to its own day.
 
         Savings anchored $500.00 (origination, day T).  A $200.00 expense on
@@ -498,9 +486,7 @@ class TestTheAccountWalk:
             assert corrections[2].opens_the_books is False
             assert corrections[2].ledger_before == Decimal("300.00")
 
-    def test_two_assertions_on_one_day_both_absorb_it_in_recording_order(
-        self, app, db, seed_user,
-    ):
+    def test_two_assertions_on_one_day_both_absorb_it_in_recording_order(self, app, seed_user):
         """One civil day, both assertion kinds, ONE rule -- and the tie-break.
 
         Savings anchored $500.00 with its opening pinned to 12:00 EDT; a $75.00
@@ -577,7 +563,7 @@ class TestTheAccountWalk:
             assert corrections[2].opens_the_books is False
             assert corrections[2].ledger_before == Decimal("500.00")
 
-    def test_reverted_source_drops_out(self, app, db, seed_user):
+    def test_reverted_source_drops_out(self, app, seed_user):
         """A reverted settle leaves the walk.
 
         The $200.00 expense (paid T+1d) is reverted through the status door; a

@@ -15,6 +15,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -31,7 +32,7 @@ class TestCreditPaybackBalance:
     """Credit → the card's payoff row pays it next paycheck → checking unaffected now."""
 
     def test_credit_is_paid_off_next_paycheck_and_zeroes_effective(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Credit puts the $75.00 on the card, and the card's payoff row pays it next paycheck.
 
@@ -108,7 +109,7 @@ class TestCreditPaybackBalance:
 class TestCreditWorkflowEdgeCases:
     """Edge-case scenarios for the mark-as-credit workflow."""
 
-    def test_mark_as_credit_on_done_transaction(self, app, db, seed_user, seed_periods):
+    def test_mark_as_credit_on_done_transaction(self, app, seed_user, seed_periods):
         """Cannot mark a 'done' transaction as credit -- raises ValidationError.
 
         Only projected transactions can be newly marked as credit. The
@@ -134,7 +135,7 @@ class TestCreditWorkflowEdgeCases:
             with pytest.raises(ShekelValidationError, match="Cannot mark a 'Paid' transaction"):
                 transaction_service.mark_as_credit(txn)
 
-    def test_mark_as_credit_on_cancelled_transaction(self, app, db, seed_user, seed_periods):
+    def test_mark_as_credit_on_cancelled_transaction(self, app, seed_user, seed_periods):
         """Cannot mark a 'Cancelled' transaction as credit -- raises ValidationError.
 
         A cancelled bill moved no money, so there is none to put on the card.
@@ -160,9 +161,7 @@ class TestCreditWorkflowEdgeCases:
             with pytest.raises(ShekelValidationError, match="Cannot mark a 'Cancelled' transaction"):
                 transaction_service.mark_as_credit(txn)
 
-    def test_mark_as_credit_income_raises_validation_error(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_mark_as_credit_income_raises_validation_error(self, app, seed_user, seed_periods):
         """Cannot mark income as credit -- raises ValidationError.
 
         Marking a paycheck as 'credit' makes no financial sense.

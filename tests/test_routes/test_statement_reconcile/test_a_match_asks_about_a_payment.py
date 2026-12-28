@@ -568,7 +568,7 @@ class TestUnderAYes:
         assert "1 applied" in said
         assert _holds(seed_user, card)[1] == Decimal("600.00")
 
-    def test_a_no_ignores_what_a_yes_had_said(  # pylint: disable=too-many-arguments
+    def test_a_no_ignores_what_a_yes_had_said(
         self, client, seed_user, seed_periods, card, balance,
     ):
         """With no script a Yes changed to No still posts what it had said of checking.
@@ -577,8 +577,6 @@ class TestUnderAYes:
         checking's $2,000.00 of Jan 20.  Recorded after it had matched, the payment is new
         spending (step#1226's Decision).  Recorded before it, it was out of it, and $200.00
         is unexplained, where the No about checking, had it been kept, would still say $0.00.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the payment stands on.
         """
         payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         checking = _balance_of_checking(seed_user, _JAN_20)
@@ -772,12 +770,10 @@ class TestOnThePage:
         page.picks(line, "-200.00")
         assert _ASKS in page.pane(line)
 
-    def test_an_answer_outlives_a_redraw(  # pylint: disable=too-many-arguments
+    def test_an_answer_outlives_a_redraw(
         self, client, seed_user, seed_periods, balance, payment,
     ):
         """Ticking another row redraws the pane, with what was answered still chosen.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the two rows stand on.
         """
         _water(seed_user, seed_periods)
         line = _line(seed_user, "-245.00")
@@ -925,10 +921,8 @@ class TestACraftedAnswer:
 
     def test_an_answer_about_a_row_not_in_the_match(
         self, client, seed_user, seed_periods, card, balance,
-    ):  # pylint: disable=too-many-arguments
+    ):
         """It answers for no payment of this match, so the one matched is still unanswered.
-
-        Pylint: ``too-many-arguments`` -- the fixtures the two payments stand on.
         """
         payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         other = _one_off(seed_user, card, seed_periods[1], "75.00", _JAN_17)

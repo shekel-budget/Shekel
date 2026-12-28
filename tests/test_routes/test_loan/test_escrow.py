@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from app.services import escrow_calculator, loan_loaders
 
@@ -21,7 +22,7 @@ from ._helpers import _create_mortgage, _create_other_loan
 class TestEscrow:
     """Tests for escrow component management."""
 
-    def test_escrow_add(self, auth_client, seed_user, db, seed_periods):
+    def test_escrow_add(self, auth_client, seed_user, seed_periods):
         """POST escrow creates a line + opening version, percent -> decimal."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -45,7 +46,7 @@ class TestEscrow:
         assert version.is_removed is False
 
     def test_dashboard_next_year_escrow_note_is_one_annual_step(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """The loan card projects next-year escrow one full annual step from today.
 
@@ -67,7 +68,7 @@ class TestEscrow:
         # Current escrow $400.00/mo is projected to $412.00/mo next year.
         assert b"$412.00" in resp.data
 
-    def _build_split_escrow(self, db, account_id, boundary):
+    def _build_split_escrow(self, account_id, boundary):
         """Seed the account-3 rename-split: removed "Old Tax" + active "New Tax".
 
         "Old Tax" is $6,000/yr ($500.00/mo) from the loan's origination, tombstoned
@@ -91,7 +92,7 @@ class TestEscrow:
         )
         return old, new
 
-    def test_merge_reunifies_split_line(self, auth_client, seed_user, db, seed_periods):
+    def test_merge_reunifies_split_line(self, auth_client, seed_user, seed_periods):
         """POST merge folds a removed line's history into the active line, escrow intact.
 
         Merging "Old Tax" into "New Tax" leaves only the new line, carrying BOTH
@@ -101,7 +102,7 @@ class TestEscrow:
         """
         acct = _create_mortgage(seed_user, db.session)
         boundary = date(2026, 3, 1)
-        old, new = self._build_split_escrow(db, acct.id, boundary)
+        old, new = self._build_split_escrow(acct.id, boundary)
 
         # The removed predecessor is hidden from the card but offered as a merge
         # source in the active line's drawer (labelled by its span + removed state).
@@ -146,7 +147,7 @@ class TestEscrow:
             lines_after, date(2026, 4, 1),
         ) == before_late
 
-    def test_merge_rejects_overlap(self, auth_client, seed_user, db, seed_periods):
+    def test_merge_rejects_overlap(self, auth_client, seed_user, seed_periods):
         """POST merge on two concurrent lines returns 400; both lines survive.
 
         "Tax" ($6,000/yr from origination) and "Insurance" ($7,200/yr from 2024)
@@ -170,9 +171,7 @@ class TestEscrow:
         assert db.session.get(EscrowLine, tax.id) is not None
         assert db.session.get(EscrowLine, ins.id) is not None
 
-    def test_merge_source_idor(
-        self, auth_client, seed_user, second_user, db, seed_periods,
-    ):
+    def test_merge_source_idor(self, auth_client, seed_user, second_user, seed_periods):
         """Merging in a source line owned by another user returns 404, merges nothing."""
         mine = _create_mortgage(seed_user, db.session)
         target = add_escrow_line(db.session, mine.id, "My Tax", Decimal("6000.00")).line
@@ -190,7 +189,7 @@ class TestEscrow:
         assert db.session.get(EscrowLine, target.id) is not None
         assert db.session.get(EscrowLine, foreign.id) is not None
 
-    def test_merge_into_self_rejected(self, auth_client, seed_user, db, seed_periods):
+    def test_merge_into_self_rejected(self, auth_client, seed_user, seed_periods):
         """Merging a line into itself returns 400 and changes nothing."""
         acct = _create_mortgage(seed_user, db.session)
         line = add_escrow_line(db.session, acct.id, "Tax", Decimal("6000.00")).line
@@ -206,9 +205,7 @@ class TestEscrow:
             line_id=line.id,
         ).count() == 1
 
-    def test_merge_preserves_settled_payment_split(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_merge_preserves_settled_payment_split(self, auth_client, seed_user, seed_periods):
         """A settled payment's split survives merging its escrow line.
 
         The proof that a merge moves no settled split: a payment settled in
@@ -224,7 +221,7 @@ class TestEscrow:
             confirmed_loan_payment_history,
         )
         acct = _create_mortgage(seed_user, db.session)
-        old, new = self._build_split_escrow(db, acct.id, date(2026, 3, 1))
+        old, new = self._build_split_escrow(acct.id, date(2026, 3, 1))
         create_settled_transfer(
             seed_user, db.session, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("2000.00"),
@@ -255,7 +252,7 @@ class TestEscrow:
         assert after[0].principal == before[0].principal
         assert after[0].interest == before[0].interest
 
-    def test_escrow_add_duplicate_name(self, auth_client, seed_user, db, seed_periods):
+    def test_escrow_add_duplicate_name(self, auth_client, seed_user, seed_periods):
         """Duplicate ACTIVE line name returns 400."""
         acct = _create_mortgage(seed_user, db.session)
         add_escrow_line(db.session, acct.id, "Insurance", Decimal("2400.00"))
@@ -268,7 +265,7 @@ class TestEscrow:
         assert resp.status_code == 400
         assert b"already exists" in resp.data
 
-    def test_escrow_delete(self, auth_client, seed_user, db, seed_periods):
+    def test_escrow_delete(self, auth_client, seed_user, seed_periods):
         """POST delete appends a removal tombstone; the line resolves inactive."""
         acct = _create_mortgage(seed_user, db.session)
         line_id = add_escrow_line(
@@ -285,7 +282,7 @@ class TestEscrow:
         latest = max(line.versions, key=lambda v: v.effective_date)
         assert latest.is_removed is True
 
-    def test_escrow_delete_idor(self, auth_client, second_user, db, seed_periods):
+    def test_escrow_delete_idor(self, auth_client, second_user, seed_periods):
         """DELETE another user's escrow returns 404 and leaves it active."""
         other = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
         line_id = add_escrow_line(
@@ -303,7 +300,7 @@ class TestEscrow:
         assert latest.is_removed is False
 
     def test_escrow_delete_same_day_add_converts_in_place(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Add then delete the SAME day converts the today-version in place.
 
@@ -335,9 +332,7 @@ class TestEscrow:
         assert line.versions[0].is_removed is True
         assert line.versions[0].annual_amount == Decimal("0.00")
 
-    def test_escrow_delete_twice_is_idempotent(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_escrow_delete_twice_is_idempotent(self, auth_client, seed_user, seed_periods):
         """A repeat delete is a no-op: still exactly one tombstone, no 500.
 
         After the first delete the line resolves inactive today, so the second
@@ -360,7 +355,7 @@ class TestEscrow:
         tombstones = [v for v in line.versions if v.is_removed]
         assert len(tombstones) == 1
 
-    def test_escrow_oob_payment_update(self, auth_client, seed_user, db, seed_periods):
+    def test_escrow_oob_payment_update(self, auth_client, seed_user, seed_periods):
         """Adding escrow returns OOB fragments for payment summary."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -375,9 +370,7 @@ class TestEscrow:
 
     # ── Effective-date field + forward-only guard ────────────────────
 
-    def test_escrow_add_with_effective_date(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_escrow_add_with_effective_date(self, auth_client, seed_user, seed_periods):
         """POST add with an explicit effective_date opens the version at that date."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -399,9 +392,7 @@ class TestEscrow:
         assert version.effective_date == date(2026, 2, 1)
         assert version.annual_amount == Decimal("7200.00")
 
-    def test_escrow_add_rejects_before_origination(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_escrow_add_rejects_before_origination(self, auth_client, seed_user, seed_periods):
         """An effective date before origination (2023-06-01) is rejected; no line."""
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
@@ -418,7 +409,7 @@ class TestEscrow:
         )
 
     def test_forward_guard_rejects_on_or_before_latest_settled(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Add-version on/before the latest settled payment's DUE date is rejected.
 
@@ -471,9 +462,7 @@ class TestEscrow:
             .filter_by(line_id=line_id, effective_date=date(2026, 2, 2)).count() == 1
         )
 
-    def test_forward_guard_boundary_is_latest_settled(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_forward_guard_boundary_is_latest_settled(self, auth_client, seed_user, seed_periods):
         """The guard boundary is the LATEST settled payment's due date, not the earliest.
 
         Two settled payments whose installments differ: seed_periods[0] (start
@@ -520,9 +509,7 @@ class TestEscrow:
 
     # ── Version drawer CRUD: schedule / edit / delete a version ───────
 
-    def test_add_version_schedules_change(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_add_version_schedules_change(self, auth_client, seed_user, seed_periods):
         """POST add-version appends a future-dated version under the existing line."""
         acct = _create_mortgage(seed_user, db.session)
         line_id = add_escrow_line(
@@ -543,9 +530,7 @@ class TestEscrow:
         assert versions[1].effective_date == date(2026, 8, 1)
         assert versions[1].annual_amount == Decimal("8003.88")
 
-    def test_add_version_duplicate_date_rejected(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_add_version_duplicate_date_rejected(self, auth_client, seed_user, seed_periods):
         """A second version on a date the line already carries is rejected."""
         acct = _create_mortgage(seed_user, db.session)
         # add_escrow_line opens the version at origination (2023-06-01).
@@ -564,7 +549,7 @@ class TestEscrow:
             .filter_by(line_id=line_id).count() == 1
         )
 
-    def _line_with_scheduled(self, db, account_id):
+    def _line_with_scheduled(self, account_id):
         """Build a line with an origination version + a scheduled 2026-08-01 version.
 
         Returns ``(line_id, scheduled_version)`` for the edit / delete tests.
@@ -581,12 +566,10 @@ class TestEscrow:
         )
         return v1.line_id, sched
 
-    def test_edit_version_updates_scheduled(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_edit_version_updates_scheduled(self, auth_client, seed_user, seed_periods):
         """Editing a scheduled (unfrozen) version updates amount + date in place."""
         acct = _create_mortgage(seed_user, db.session)
-        _line_id, sched = self._line_with_scheduled(db, acct.id)
+        _line_id, sched = self._line_with_scheduled(acct.id)
         resp = auth_client.post(
             f"/accounts/{acct.id}/loan/escrow/version/{sched.id}/edit",
             data={"annual_amount": "8500.00", "effective_date": "2026-09-01"},
@@ -596,9 +579,7 @@ class TestEscrow:
         assert sched.annual_amount == Decimal("8500.00")
         assert sched.effective_date == date(2026, 9, 1)
 
-    def test_edit_version_frozen_rejected(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_edit_version_frozen_rejected(self, auth_client, seed_user, seed_periods):
         """A version at/before the latest settled payment is frozen -- edit rejected."""
         acct = _create_mortgage(seed_user, db.session)
         version = add_escrow_line(db.session, acct.id, "Tax", Decimal("7200.00"))
@@ -619,12 +600,10 @@ class TestEscrow:
         db.session.refresh(version)
         assert version.annual_amount == Decimal("7200.00")
 
-    def test_delete_version_removes_scheduled(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_delete_version_removes_scheduled(self, auth_client, seed_user, seed_periods):
         """Deleting a scheduled (unfrozen, non-sole) version removes just that one."""
         acct = _create_mortgage(seed_user, db.session)
-        line_id, sched = self._line_with_scheduled(db, acct.id)
+        line_id, sched = self._line_with_scheduled(acct.id)
         resp = auth_client.post(
             f"/accounts/{acct.id}/loan/escrow/version/{sched.id}/delete",
         )
@@ -636,9 +615,7 @@ class TestEscrow:
             .filter_by(line_id=line_id).count() == 1
         )
 
-    def test_delete_version_current_rejected(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_delete_version_current_rejected(self, auth_client, seed_user, seed_periods):
         """A current (non-scheduled) version can't be per-version deleted.
 
         The origination version (2023-06-01) is on/before today, so it is not a
@@ -655,9 +632,7 @@ class TestEscrow:
         assert b"scheduled future change" in resp.data
         assert db.session.get(EscrowComponentVersion, version.id) is not None
 
-    def test_delete_upcoming_only_scheduled_drops_line(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_delete_upcoming_only_scheduled_drops_line(self, auth_client, seed_user, seed_periods):
         """Deleting an upcoming-only line's sole scheduled version removes the line.
 
         A line added with a FUTURE effective date (2026-12-01, after the frozen
@@ -680,9 +655,7 @@ class TestEscrow:
 
     # ── Rename in place ──────────────────────────────────────────────
 
-    def test_rename_line_updates_name(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_rename_line_updates_name(self, auth_client, seed_user, seed_periods):
         """Renaming a line updates its label; the version amount is untouched."""
         acct = _create_mortgage(seed_user, db.session)
         version = add_escrow_line(
@@ -700,9 +673,7 @@ class TestEscrow:
         db.session.refresh(version)
         assert version.annual_amount == Decimal("7200.00")
 
-    def test_rename_duplicate_active_name_rejected(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_rename_duplicate_active_name_rejected(self, auth_client, seed_user, seed_periods):
         """Renaming onto another ACTIVE line's name is rejected."""
         acct = _create_mortgage(seed_user, db.session)
         add_escrow_line(db.session, acct.id, "Insurance", Decimal("1200.00"))
@@ -718,9 +689,7 @@ class TestEscrow:
         assert b"already exists" in resp.data
         assert db.session.get(EscrowLine, line_id).name == "Tax"
 
-    def test_rename_to_same_name_allowed(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_rename_to_same_name_allowed(self, auth_client, seed_user, seed_periods):
         """Renaming a line to its own current name is a no-op, allowed."""
         acct = _create_mortgage(seed_user, db.session)
         line_id = add_escrow_line(
@@ -734,9 +703,7 @@ class TestEscrow:
         assert resp.status_code == 200
         assert db.session.get(EscrowLine, line_id).name == "Tax"
 
-    def test_dashboard_escrow_drawer_renders(
-        self, auth_client, seed_user, db, seed_periods,
-    ):
+    def test_dashboard_escrow_drawer_renders(self, auth_client, seed_user, seed_periods):
         """The dashboard GET renders the escrow card: summary, scheduled badge, drawer.
 
         A line with an origination version (current) + a 2026-08-01 version
@@ -768,9 +735,7 @@ class TestEscrow:
         # The rejected-change error surface is present (hidden until a 4xx).
         assert 'id="escrow-error"' in html
 
-    def test_version_routes_idor(
-        self, auth_client, second_user, db, seed_periods,
-    ):
+    def test_version_routes_idor(self, auth_client, second_user, seed_periods):
         """Another user's escrow version routes return 404 (no existence oracle)."""
         other = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
         version = add_escrow_line(db.session, other.id, "Tax", Decimal("7200.00"))
@@ -791,7 +756,7 @@ class TestEscrow:
         assert rename.status_code == 404
 
     def test_version_edit_cross_account_version_id_is_404(
-        self, auth_client, seed_user, second_user, db, seed_periods,
+        self, auth_client, seed_user, second_user, seed_periods,
     ):
         """Passing MY account_id with another user's version_id returns 404.
 
@@ -821,7 +786,7 @@ class TestEscrow:
     # ── Early-settle regime: boundary can be in the FUTURE ────────────
 
     def test_delete_version_blocked_by_early_settle_boundary(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """A version in (today, boundary] can't be deleted when a payment is paid ahead.
 
@@ -871,7 +836,7 @@ class TestEscrow:
         ) == Decimal("400.00")
 
     def test_delete_line_blocked_by_early_settle_boundary(
-        self, auth_client, seed_user, db, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Line remove (tombstone as of today) is blocked while a payment is paid ahead.
 

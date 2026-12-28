@@ -27,6 +27,7 @@ import sqlalchemy as sa
 from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account import Account
 from app.services.cash_ledger import (
     BooksStart,
@@ -63,11 +64,10 @@ _BETWEEN = date(2026, 3, 13)
 _PRINCIPAL = Decimal("5000.00")
 
 
-def _loan_with_a_late_record(db, seed_user):
+def _loan_with_a_late_record(seed_user):
     """Return a configured loan originated 2026-01-01, its record dated 2026-03-20.
 
     Args:
-        db: The ``db`` fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -95,12 +95,10 @@ def _record_day(loan):
 class TestTheStartFollowsTheBalancesDispatch:
     """``books_start`` asks both halves of a configured loan, as the balance does."""
 
-    def test_a_configured_loan_starts_on_its_origination_owing_its_principal(
-        self, app, db, seed_user,
-    ):
+    def test_a_configured_loan_starts_on_its_origination_owing_its_principal(self, app, seed_user):
         """The record says 2026-03-20; the loan's books start 2026-01-01 owing $5,000.00."""
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
 
             expected = BooksStart(
                 opened_on=_ORIGINATED, figure=_PRINCIPAL,
@@ -112,9 +110,7 @@ class TestTheStartFollowsTheBalancesDispatch:
             # is the dispatch's and not the record's.
             assert _record_day(loan) == _RECORDED
 
-    def test_terms_on_a_type_that_does_not_amortize_start_on_the_record(
-        self, app, db, seed_user,
-    ):
+    def test_terms_on_a_type_that_does_not_amortize_start_on_the_record(self, app, seed_user):
         """FIRING CONTROL for the KIND half.
 
         Loan terms on an account whose type does not amortize are not a loan to
@@ -123,7 +119,7 @@ class TestTheStartFollowsTheBalancesDispatch:
         read again, as a later request would read it.
         """
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
             db.session.execute(sa.text(
                 "UPDATE budget.accounts SET account_type_id = :t WHERE id = :a"
             ), {
@@ -140,9 +136,7 @@ class TestTheStartFollowsTheBalancesDispatch:
             )
             db.session.rollback()
 
-    def test_an_amortizing_account_without_terms_starts_on_its_record(
-        self, app, db, seed_user,
-    ):
+    def test_an_amortizing_account_without_terms_starts_on_its_record(self, app, seed_user):
         """FIRING CONTROL for the TERMS half: a loan type whose terms were never
         entered is cash to the balance, and starts on its record, one only the
         loan's setup replaces (task#4207)."""
@@ -159,9 +153,7 @@ class TestTheStartFollowsTheBalancesDispatch:
                 kind=BooksStartKind.LOAN_NOT_SET_UP,
             )
 
-    def test_an_account_with_no_record_and_no_terms_has_no_start(
-        self, app, db, seed_user,
-    ):
+    def test_an_account_with_no_record_and_no_terms_has_no_start(self, app, seed_user):
         """The two empty-state policies: ``None`` from the floor's producer, a
         refusal from the refusals', where the SQL tier answers NULL."""
         with app.app_context():
@@ -176,9 +168,7 @@ class TestTheStartFollowsTheBalancesDispatch:
 class TestManyAccountsStartsAreReadAtOnce:
     """``books_starts`` answers each account its own start, in a fixed number of reads."""
 
-    def test_each_account_in_a_batch_keeps_its_own_start(
-        self, app, db, seed_user,
-    ):
+    def test_each_account_in_a_batch_keeps_its_own_start(self, app, seed_user):
         """A loan, a loan not set up, checking and an account with no record, together.
 
         The loan starts on its origination, 2026-01-01 owing $5,000.00, though
@@ -188,7 +178,7 @@ class TestManyAccountsStartsAreReadAtOnce:
         it ``None``.
         """
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
             not_set_up = create_account_of_type(
                 seed_user, db.session, AcctTypeEnum.AUTO_LOAN.value,
                 "Not Set Up", anchor_balance=Decimal("250.00"),
@@ -218,9 +208,7 @@ class TestManyAccountsStartsAreReadAtOnce:
                 ),
             }
 
-    def test_a_batch_reads_accounts_terms_and_openings_once_each(
-        self, app, db, seed_user,
-    ):
+    def test_a_batch_reads_accounts_terms_and_openings_once_each(self, app, seed_user):
         """Three statements for accounts the session does not hold, two once it does.
 
         Five accounts, one of them a loan, read on an empty session: the
@@ -229,7 +217,7 @@ class TestManyAccountsStartsAreReadAtOnce:
         and with the accounts held, the opening records alone.
         """
         with app.app_context():
-            loan_id = _loan_with_a_late_record(db, seed_user).id
+            loan_id = _loan_with_a_late_record(seed_user).id
             cash_ids = [seed_user["account"].id] + [
                 create_account_of_type(
                     seed_user, db.session, AcctTypeEnum.SAVINGS.value,
@@ -263,9 +251,7 @@ class TestManyAccountsStartsAreReadAtOnce:
             assert len(without_the_loan) == 1, without_the_loan
             assert of_no_account == []
 
-    def test_accounts_the_session_holds_expired_are_read_in_one_statement(
-        self, app, db, seed_user,
-    ):
+    def test_accounts_the_session_holds_expired_are_read_in_one_statement(self, app, seed_user):
         """Four held accounts, expired as a commit may leave them, cost one read.
 
         Two statements: the accounts and their opening records.  Handing back
@@ -295,23 +281,19 @@ class TestManyAccountsStartsAreReadAtOnce:
 class TestTheMovementRefusalJudgesALoanByItsStart:
     """``reject_movement_before_books_open`` and the writer that reaches it."""
 
-    def test_a_day_after_the_origination_and_before_the_record_is_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_after_the_origination_and_before_the_record_is_accepted(self, app, seed_user):
         """The record would refuse 2026-03-13; the loan's start does not."""
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
 
             assert _BETWEEN <= _record_day(loan)
             reject_movement_before_books_open(loan.id, _BETWEEN)
 
-    def test_the_origination_day_is_refused_naming_the_loans_start(
-        self, app, db, seed_user,
-    ):
+    def test_the_origination_day_is_refused_naming_the_loans_start(self, app, seed_user):
         """FIRING CONTROL: the start day itself is inside the loan's full amount
         (ruling#4040), and the sentence names the loan, not an opening."""
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
 
             with pytest.raises(ValidationError) as refused:
                 reject_movement_before_books_open(loan.id, _ORIGINATED)
@@ -323,24 +305,20 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
                 "already inside it.  Date it after 2026-01-01."
             )
 
-    def test_the_day_after_the_origination_is_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_the_day_after_the_origination_is_accepted(self, app, seed_user):
         """The other side of the edge, so neither case passes off by one."""
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
 
             reject_movement_before_books_open(loan.id, _ORIGINATED + _ONE_DAY)
 
-    def test_a_payment_settled_inside_the_window_commits(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_settled_inside_the_window_commits(self, app, seed_user, seed_periods):
         """Through the transfer writer: a $50.00 payment settled 2026-03-13 into
         the loan lands and commits, the database agreeing at COMMIT.  Before
         task#3964 the leg's settle (``status_seam._side``) read the
         record and refused it."""
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
 
             create_settled_transfer(
                 seed_user, db.session, seed_user["account"], loan,
@@ -352,12 +330,12 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
             assert side_on(moved, loan).bank_day.day == _BETWEEN
 
     def test_a_payment_settled_on_the_origination_is_refused_before_commit(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """FIRING CONTROL through the same writer: the service refuses with the
         loan's sentence, so no write reaches the database's backstop."""
         with app.app_context():
-            loan = _loan_with_a_late_record(db, seed_user)
+            loan = _loan_with_a_late_record(seed_user)
 
             with pytest.raises(
                 ValidationError, match=r"Test Loan started on 2026-01-01",
@@ -383,7 +361,7 @@ class TestEachStartsRefusalNamesItsOwnDoor:
     """
 
     def test_a_payment_into_a_loan_not_set_up_is_sent_to_its_setup(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """$50.00 paid into an Auto Loan with no terms on its record's own day.
 
@@ -422,9 +400,7 @@ class TestEachStartsRefusalNamesItsOwnDoor:
             )
             assert not all_events()
 
-    def test_a_cash_account_keeps_the_restate_sentence(
-        self, app, db, seed_user,
-    ):
+    def test_a_cash_account_keeps_the_restate_sentence(self, app, seed_user):
         """A Checking account opened Mar 20 holding $1,000.00 is sent to the restatement.
 
         The control for the case above: the kind half of the dispatch is what
@@ -456,7 +432,7 @@ class TestEachStartsRefusalNamesItsOwnDoor:
         ("50.00", "$50.00 credit"),
     ])
     def test_a_card_is_told_what_it_owed_and_about_a_charge_left_out(
-        self, app, db, seed_user, held, opens_with,
+        self, app, seed_user, held, opens_with,
     ):
         """A Visa opened Mar 20: named, its balance as its own page states it.
 

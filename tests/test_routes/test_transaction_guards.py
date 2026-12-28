@@ -133,7 +133,7 @@ class TestASoftDeletedRowCannotBeSettled:
     """
 
     def test_mark_done_on_a_soft_deleted_row_is_not_found(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The route answers 404, and the row is left exactly as it was.
 
@@ -161,9 +161,7 @@ class TestASoftDeletedRowCannotBeSettled:
 class TestRegularTransactionUnaffected:
     """Verify guards do not interfere with regular transactions."""
 
-    def test_update_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
+    def test_update_regular_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """PATCH on regular transaction works normally."""
         with app.app_context():
             txn = _create_regular_txn(seed_user, seed_periods_today)
@@ -180,9 +178,7 @@ class TestRegularTransactionUnaffected:
             # and the app's resolver is the reader (ruling R-BAL60).
             assert resolved_amount(txn) == Decimal("75.00")
 
-    def test_mark_done_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
+    def test_mark_done_regular_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """Mark-done on regular transaction works normally."""
         with app.app_context():
             txn = _create_regular_txn(seed_user, seed_periods_today)
@@ -194,7 +190,7 @@ class TestRegularTransactionUnaffected:
             assert txn.status.name == "Paid"
 
     def test_mark_credit_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Mark-credit on regular expense transaction works normally.
 
@@ -213,9 +209,7 @@ class TestRegularTransactionUnaffected:
             assert txn.status.name == "Paid"
             assert payment_of(txn).side.account_id == card.id
 
-    def test_cancel_regular_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
-    ):
+    def test_cancel_regular_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """Cancel on regular transaction works normally."""
         with app.app_context():
             txn = _create_regular_txn(seed_user, seed_periods_today)
@@ -227,7 +221,7 @@ class TestRegularTransactionUnaffected:
             assert txn.status.name == "Cancelled"
 
     def test_delete_regular_one_off_transaction(
-        self, app, db, auth_client, seed_user, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Delete on a regular one-off works normally."""
         with app.app_context():
@@ -240,7 +234,7 @@ class TestRegularTransactionUnaffected:
             assert db.session.get(Transaction, txn_id) is None
 
     def test_full_edit_regular_returns_transaction_form(
-        self, app, db, auth_client, seed_user, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Full edit for regular transaction returns transaction form."""
         with app.app_context():
@@ -425,7 +419,7 @@ class TestLoanAccountTransactionGuard:
         }
 
     def test_ad_hoc_create_on_loan_is_refused(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """POST /transactions onto a loan returns 422 and writes nothing.
 
@@ -446,7 +440,7 @@ class TestLoanAccountTransactionGuard:
             )
 
     def test_inline_create_on_loan_is_refused(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """POST /transactions/inline onto a loan returns 422 and writes nothing."""
         with app.app_context():
@@ -462,7 +456,7 @@ class TestLoanAccountTransactionGuard:
             )
 
     def test_inline_create_on_plain_account_still_succeeds(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Negative control: the SAME request on a non-loan account is accepted.
 
@@ -489,7 +483,7 @@ class TestLoanAccountTransactionGuard:
             assert after == before + 1
 
     def test_direct_income_on_a_credit_card_is_accepted_at_both_doors(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Second negative control: direct income on a CARD passes this guard.
 

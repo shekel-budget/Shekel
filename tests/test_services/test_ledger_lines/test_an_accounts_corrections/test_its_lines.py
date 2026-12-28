@@ -108,7 +108,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             ) == Decimal("500.00")
             assert trueup_lines(_db.session, own, scenario_id) == []
 
-    def test_zero_anchor_books_nothing(self, app, db, seed_user):
+    def test_zero_anchor_books_nothing(self, app, seed_user):
         """A $0.00 opening books no line, on the account's own line or on its equity."""
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -286,9 +286,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
                 )
             ] == [Decimal("100.00"), Decimal("-50.00")]
 
-    def test_liability_anchor_keeps_ledger_native_sign(
-        self, app, db, seed_user,
-    ):
+    def test_liability_anchor_keeps_ledger_native_sign(self, app, seed_user):
         """An owed-as-negative liability anchor books with no sign branch.
 
         A Credit Card anchored -500.00 (the owed-as-negative convention):

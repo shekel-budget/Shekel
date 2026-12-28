@@ -59,7 +59,7 @@ _THE_CARD_SAYS = "This card's statement calls this cash back, and "
 
 
 @pytest.fixture(name="card")
-def _card(app, db, seed_user):  # pylint: disable=unused-argument
+def _card(app, seed_user):  # pylint: disable=unused-argument
     """The owner's one credit card, owing $800.00, with no rule at all."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
@@ -117,9 +117,7 @@ def _row_of(redeemed):
 class TestTheImportRecordsCashBackWithNoPress:
     """$25.00 of cash back on a card owing $800.00."""
 
-    def test_a_card_with_NO_RULE_files_its_cash_back(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_card_with_NO_RULE_files_its_cash_back(self, app, seed_user, card):
         """An entry under the item, matched to the line, by no press; the card owes less.
 
         The card holds no rule at all, so the pre-check's rule half is false:
@@ -161,7 +159,7 @@ class TestTheImportRecordsCashBackWithNoPress:
         )
         assert review_set(a_scope(seed_user, card)).unmatched == ()
 
-    def test_a_RE_IMPORT_files_nothing(self, app, db, seed_user, card):
+    def test_a_RE_IMPORT_files_nothing(self, app, seed_user, card):
         """The second file sights the same line: no fresh line, no second entry."""
         day = _day(seed_user)
         first = _card_import(seed_user, card)
@@ -179,9 +177,7 @@ class TestTheImportRecordsCashBackWithNoPress:
         assert filing.says_nothing is True
         assert [one.amount for one in all_events()] == [Decimal("-25.00")]
 
-    def test_a_stored_INCOME_ANSWER_files_a_redemption_not_a_one_off(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_stored_INCOME_ANSWER_files_a_redemption_not_a_one_off(self, app, seed_user, card):
         """An answer stored before ruling#5568 places nothing for cash back.
 
         Its category is not what the row is filed under: the item's own is,
@@ -201,7 +197,7 @@ class TestTheImportRecordsCashBackWithNoPress:
         assert _row_of(redeemed).category_id is None
 
     def test_the_same_words_on_CHECKING_file_nothing(
-        self, app, db, seed_user, card,  # pylint: disable=unused-argument
+        self, app, seed_user, card,  # pylint: disable=unused-argument
     ):
         """Only a card holds cash back: on checking it is a deposit nobody answered."""
         checking = seed_user["account"]
@@ -222,7 +218,7 @@ class TestTheGuardsHoldCashBackBack:
     """Each of the three guards a rule-filed deposit gets, on a redemption."""
 
     def test_a_hand_redemption_of_the_SAME_figure_is_offered_as_its_match(
-        self, app, db, seed_user, card,
+        self, app, seed_user, card,
     ):
         """Ruling#5675's own example: $25.00 already added by hand that day.
 
@@ -244,7 +240,7 @@ class TestTheGuardsHoldCashBackBack:
         assert [row.row_id for row in proposal.rows] == [hand.ref]
 
     def test_a_hand_redemption_the_books_ALREADY_HOLD_that_day_is_withheld(
-        self, app, db, seed_user, card,
+        self, app, seed_user, card,
     ):
         """$5.00 written by hand on the day $25.00 arrives: held back, said why.
 
@@ -272,7 +268,7 @@ class TestTheGuardsHoldCashBackBack:
         assert _balance(seed_user, card, day + timedelta(days=2)) == before
 
     def test_income_on_CHECKING_at_the_same_figure_is_withheld_and_said_so(
-        self, app, db, seed_user, card,
+        self, app, seed_user, card,
     ):
         """$25.00 the owner wrote down as received on Checking, and the card's line.
 
@@ -309,7 +305,7 @@ class TestTheGuardsHoldCashBackBack:
         assert _balance(seed_user, card, day + timedelta(days=2)) == _OWED
 
     def test_a_redemption_the_pass_did_not_FINISH_LOOKING_at_is_withheld(
-        self, app, db, seed_user, card,
+        self, app, seed_user, card,
     ):
         """Two of the card's money-in rows either side of the figure, a period back.
 
@@ -342,7 +338,7 @@ class TestTheGuardsHoldCashBackBack:
         assert held_cash_back_item(card.id) is None
 
     def test_a_day_that_has_NOT_HAPPENED_YET_is_withheld_in_the_doors_words(
-        self, app, db, seed_user, card,
+        self, app, seed_user, card,
     ):
         """The door's own refusal, as a sentence and not a refusal on the receipt."""
         statement = _card_import(seed_user, card)

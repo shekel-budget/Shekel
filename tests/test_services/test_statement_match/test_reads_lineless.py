@@ -26,19 +26,20 @@ bought is graded in
 ``test_reconcile.test_the_hero.TestACaptionCountsOnlyWhatItsTabCanDraw``.
 """
 
-from app.services.statement_match._accepted_view import (  # pylint: disable=protected-access
+from app.extensions import db
+from app.services.statement_match._accepted_view import (
     accepted_counts,
     accepted_groups,
 )
 
-from app.services.statement_match._release import (  # pylint: disable=protected-access
+from app.services.statement_match._release import (
     acts_of,
 )
 
 from ._builders import a_bank_line, a_transaction, an_import
 
 
-def _planted_lineless(db, seed_user):
+def _planted_lineless(seed_user):
     """Stage an accepted match and then take ITS bank-line member away.
 
     Through raw SQL, because the schema exists to make this unreachable and the
@@ -54,7 +55,6 @@ def _planted_lineless(db, seed_user):
     subject is the shape this package refuses in production code.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -88,9 +88,7 @@ def _planted_lineless(db, seed_user):
 class TestALinelessActDoesNotBreakTheScreen:
     """The reader degrades; it does not raise and it does not stay silent."""
 
-    def test_the_reader_answers_rather_than_raising(
-        self, app, db, seed_user,
-    ):
+    def test_the_reader_answers_rather_than_raising(self, app, seed_user):
         """FIRING CONTROL: a bare ``max()`` on the empty side used to raise.
 
         ``accepted_groups`` feeds ``review_set``, which renders the review GET
@@ -98,15 +96,13 @@ class TestALinelessActDoesNotBreakTheScreen:
         reconcile surface down for the account, with the release button that
         would repair it rendered by the function that raised.
         """
-        _planted_lineless(db, seed_user)
+        _planted_lineless(seed_user)
 
         assert accepted_groups(
             seed_user["user"].id, seed_user["account"].id,
         ) == []
 
-    def test_it_is_LOGGED_at_error_by_the_read_that_COUNTS_them(
-        self, app, db, seed_user, caplog,
-    ):
+    def test_it_is_LOGGED_at_error_by_the_read_that_COUNTS_them(self, app, seed_user, caplog):
         """Skipping silently was the original defect; this is what replaces it.
 
         The operator is told, because the act still holds its transactions out
@@ -122,7 +118,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         """
         import logging
 
-        match_id = _planted_lineless(db, seed_user)
+        match_id = _planted_lineless(seed_user)
 
         with caplog.at_level(logging.ERROR):
             accepted_counts(seed_user["user"].id, seed_user["account"].id)
@@ -140,9 +136,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         # alone, which tells an operator how many rows they cannot find.
         assert raised[0].__dict__.get("match_ids") == [match_id]
 
-    def test_the_FOLD_no_longer_needs_a_guard_of_its_own(
-        self, app, db, seed_user,
-    ):
+    def test_the_FOLD_no_longer_needs_a_guard_of_its_own(self, app, seed_user):
         """The loader's clause is what makes the fold's arm unnecessary.
 
         A bare ``max()`` over an act's empty bank side raised, and a Python
@@ -151,7 +145,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         which this asks of the loader directly rather than of the fold's
         output alone.
         """
-        _planted_lineless(db, seed_user)
+        _planted_lineless(seed_user)
 
         assert acts_of(
             seed_user["user"].id, seed_user["account"].id,

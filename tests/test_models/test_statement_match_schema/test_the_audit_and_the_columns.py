@@ -6,6 +6,7 @@ import pytest
 import sqlalchemy.exc
 
 from app.audit_infrastructure import AUDITED_TABLES
+from app.extensions import db
 from app.models.statement_match import StatementMatch
 
 from tests._test_helpers import a_match_of_one_purchase
@@ -16,7 +17,7 @@ from ._helpers import _MIGRATION, _a_transaction, _an_entry
 class TestTheMigrationAndTheAuditListAgree:
     """The migration's own list of new audited tables is not a second copy."""
 
-    def test_every_new_table_is_audited(self, app, db):
+    def test_every_new_table_is_audited(self, app):
         """A table the migration attaches a trigger to must be listed.
 
         The migration names its new tables in ``_AUDITED_NEW_TABLES`` and
@@ -27,7 +28,7 @@ class TestTheMigrationAndTheAuditListAgree:
         audited = {name for schema, name in AUDITED_TABLES if schema == "budget"}
         assert set(_MIGRATION._AUDITED_NEW_TABLES) <= audited
 
-    def test_every_new_table_carries_its_trigger(self, app, db):
+    def test_every_new_table_carries_its_trigger(self, app):
         """The trigger is attached, under the name the health check enumerates."""
         for table in _MIGRATION._AUDITED_NEW_TABLES:
             found = db.session.execute(
@@ -46,11 +47,11 @@ class TestTheMigrationAndTheAuditListAgree:
 class TestTheCreationsTableIsAudited:
     """Every new table in ``budget`` carries the audit trigger."""
 
-    def test_it_is_on_the_audited_list(self, app, db):
+    def test_it_is_on_the_audited_list(self, app):
         """``app.audit_infrastructure.AUDITED_TABLES`` names it."""
         assert ("budget", "statement_match_creations") in AUDITED_TABLES
 
-    def test_it_carries_its_trigger(self, app, db):
+    def test_it_carries_its_trigger(self, app):
         """Under the name the deploy's trigger check enumerates."""
         found = db.session.execute(
             db.text(
@@ -73,7 +74,7 @@ class TestTheOldMarkerIsGone:
     writer to put the fact and for a reader to miss it.
     """
 
-    def test_the_column_no_longer_exists(self, app, db):
+    def test_the_column_no_longer_exists(self, app):
         """Asked of the catalogue, which is the only tier that can see it."""
         found = db.session.execute(
             db.text(
@@ -102,9 +103,7 @@ class TestAnActRecordsWhoConsentedToIt:
     values and refuses neither, and the DOOR states it.
     """
 
-    def test_an_act_that_STATES_nothing_is_unwritable(
-        self, app, db, seed_user,
-    ):
+    def test_an_act_that_STATES_nothing_is_unwritable(self, app, seed_user):
         """NOT NULL with no default, and this is what that buys.
 
         A default of ``false`` would be correct for every row that exists today
@@ -112,7 +111,7 @@ class TestAnActRecordsWhoConsentedToIt:
         agreed to this*.  A door added later that simply did not think about
         consent would record that they had given it.
         """
-        purchase = _an_entry(db, seed_user, _a_transaction(db, seed_user))
+        purchase = _an_entry(seed_user, _a_transaction(seed_user))
         db.session.add(StatementMatch(
             account_id=seed_user["account"].id,
             user_id=seed_user["user"].id,
@@ -124,7 +123,7 @@ class TestAnActRecordsWhoConsentedToIt:
 
         assert "filed_at_import" in str(caught.value)
 
-    def test_it_holds_BOTH_answers(self, app, db, seed_user):
+    def test_it_holds_BOTH_answers(self, app, seed_user):
         """The firing control: the column records a fact, it does not forbid one.
 
         Without this the case above would be satisfied by a column that refused

@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.models.investment_params import InvestmentParams
 
 from ._helpers import (
@@ -54,7 +55,7 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         return acct
 
     def test_an_unset_funding_job_models_nothing_AND_says_why(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """No funding job: the notice renders and the figure is withheld.
 
@@ -87,7 +88,7 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         assert "Day Job" in html
 
     def test_naming_the_funding_job_models_the_money(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """The same account with the job named: a real figure, no notice.
 
@@ -113,7 +114,7 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         )
 
     def test_the_write_door_REFUSES_another_owners_profile(
-        self, auth_client, seed_user, second_user, db, seed_periods_today,
+        self, auth_client, seed_user, second_user, seed_periods_today,
     ):
         """A forged ``salary_profile_id`` is a 404, not a priced stranger's salary.
 
@@ -151,7 +152,7 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         assert params.salary_profile_id is None
 
     def test_the_CREATE_branch_refuses_it_too(
-        self, auth_client, seed_user, second_user, db, seed_periods_today,
+        self, auth_client, seed_user, second_user, seed_periods_today,
     ):
         """The other arm of the same door, which the case above cannot reach.
 
@@ -196,9 +197,7 @@ class TestContributionAwareDashboard:
     IDOR is already covered by TestInvestmentDashboard.test_dashboard_idor.
     """
 
-    def test_dashboard_with_deduction(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_dashboard_with_deduction(self, auth_client, seed_user, seed_periods_today):
         """Dashboard renders with deduction-based contributions.
 
         Creates a salary profile and a flat $500 deduction targeting the
@@ -220,9 +219,7 @@ class TestContributionAwareDashboard:
         # The deduction contributes $500/period.
         assert b"500.00" in resp.data
 
-    def test_growth_chart_with_deduction(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_growth_chart_with_deduction(self, auth_client, seed_user, seed_periods_today):
         """Growth chart HTMX fragment renders with deduction contributions."""
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(db.session, acct.id)

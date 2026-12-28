@@ -29,7 +29,7 @@ from sqlalchemy import inspect, text
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
@@ -48,7 +48,7 @@ from tests._test_helpers import (
 )
 
 
-def _strip_every_payday(db, user_id):
+def _strip_every_payday(user_id):
     """Leave *user_id* with no payday and no persisted cadence, committed.
 
     The ONLY state in which
@@ -69,7 +69,7 @@ def _strip_every_payday(db, user_id):
     db.session.commit()
 
 
-def _investment_account_with_an_active_deduction(db, seed_user, name):
+def _investment_account_with_an_active_deduction(seed_user, name):
     """Return an investment account the seam must ADAPT a deduction for.
 
     **Written once because the two seam cases below must reach the calendar by
@@ -92,7 +92,6 @@ def _investment_account_with_an_active_deduction(db, seed_user, name):
     exactly one fact -- the schedule row -- and in nothing else.
 
     Args:
-        db: The test database session holder.
         seed_user: The seeded owner fixture.
         name: A distinct account name, so two cases in one class do not
             collide.
@@ -134,7 +133,7 @@ def _investment_account_with_an_active_deduction(db, seed_user, name):
     return account
 
 
-def _strip_every_payday_keeping_the_schedule(db, user_id):
+def _strip_every_payday_keeping_the_schedule(user_id):
     """Leave *user_id* with no payday and their ``budget.pay_schedule`` row.
 
     Plan step ``pay_calendar:C4-d`` (ruling **R-PC45**) split what
@@ -213,9 +212,7 @@ class TestTheCountIsTheSchedule:
         assert PayCadence(FixedDays(cadence_days)).periods_per_year == expected
 
     @pytest.mark.parametrize("cadence_days,count", _CADENCES)
-    def test_a_years_paychecks_sum_to_a_years_salary(
-        self, app, db, seed_user, cadence_days, count,
-    ):
+    def test_a_years_paychecks_sum_to_a_years_salary(self, app, seed_user, cadence_days, count):
         """A year's grosses total the yearly figure the engine reports, at every rhythm.
 
         Input: a raise-free profile whose one pay entry is $78,500.00 a year's
@@ -287,9 +284,7 @@ class TestTheCountIsTheSchedule:
             assert len(breakdowns) == count
             assert total == breakdowns[0].earnings.annual_salary
 
-    def test_the_same_profile_prices_differently_at_two_rhythms(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_profile_prices_differently_at_two_rhythms(self, app, seed_user):
         """THE FIRING CONTROL: the cadence actually moves the answer.
 
         Input: ONE profile -- one pay entry of $3,019.23 a paycheck
@@ -385,9 +380,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
       rather than the service.
     """
 
-    def test_the_tax_report_still_degrades_to_zero_with_no_paydays(
-        self, app, db, seed_user,
-    ):
+    def test_the_tax_report_still_degrades_to_zero_with_no_paydays(self, app, seed_user):
         """`/analytics` Taxes renders for an owner with a cadence and no paydays.
 
         Input: an active salary profile, then every pay period deleted and the
@@ -411,16 +404,14 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             )
             db.session.add(profile)
             start_test_pay_list(profile, Decimal("1923.08"))  # $50,000.00 a year / 26
-            _strip_every_payday_keeping_the_schedule(db, user_id)
+            _strip_every_payday_keeping_the_schedule(user_id)
 
             report = compute_tax_report(user_id, 2026, date(2026, 3, 1))
 
             assert report is not None
             assert report.withholding.total.wages == Decimal("0")
 
-    def test_the_tax_report_refuses_an_owner_with_no_schedule_row(
-        self, app, db, seed_user,
-    ):
+    def test_the_tax_report_refuses_an_owner_with_no_schedule_row(self, app, seed_user):
         """The state the ruling moved, asserted as the refusal it now is.
 
         This case inverted at plan step C4-d and is kept rather than deleted,
@@ -443,15 +434,13 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             )
             db.session.add(profile)
             start_test_pay_list(profile, Decimal("1923.08"))  # $50,000.00 a year / 26
-            _strip_every_payday(db, user_id)
+            _strip_every_payday(user_id)
 
             with pytest.raises(PayCalendarError, match="no pay calendar"):
                 compute_tax_report(user_id, 2026, date(2026, 3, 1))
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_balance_seam_serves_an_owner_with_a_cadence_and_no_paydays(
-        self, app, db, seed_user,
-    ):
+    def test_the_balance_seam_serves_an_owner_with_a_cadence_and_no_paydays(self, app, seed_user):
         """The seam's contribution loader answers for an owner with no paydays.
 
         Input: an investment account with an ACTIVE deduction targeting it,
@@ -485,9 +474,9 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
         with app.app_context():
             user_id = seed_user["user"].id
             account = _investment_account_with_an_active_deduction(
-                db, seed_user, "401k",
+                seed_user, "401k",
             )
-            _strip_every_payday_keeping_the_schedule(db, user_id)
+            _strip_every_payday_keeping_the_schedule(user_id)
 
             inputs = _contribution_inputs_for_account(
                 account, BalanceContext.build(user_id),
@@ -521,9 +510,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             assert inputs.feed.is_payroll_linked is True
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_named_funding_profile_funds_the_employer_side_with_no_payday(
-        self, app, db, seed_user,
-    ):
+    def test_a_named_funding_profile_funds_the_employer_side_with_no_payday(self, app, seed_user):
         """``funds_employer`` is the funding profile's presence, not a payday's.
 
         **The one presence fact an empty calendar moved at plan step
@@ -543,7 +530,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
         with app.app_context():
             user_id = seed_user["user"].id
             account = _investment_account_with_an_active_deduction(
-                db, seed_user, "401k-employer",
+                seed_user, "401k-employer",
             )
             params = (
                 db.session.query(InvestmentParams)
@@ -561,7 +548,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
                 )
             )
             params.employer_flat_percentage = Decimal("0.05")
-            _strip_every_payday_keeping_the_schedule(db, user_id)
+            _strip_every_payday_keeping_the_schedule(user_id)
 
             ctx = BalanceContext.build(user_id)
             inputs = _contribution_inputs_for_account(account, ctx)
@@ -571,9 +558,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             assert inputs.feed.is_payroll_linked is True
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_balance_seam_refuses_an_owner_with_no_schedule_row(
-        self, app, db, seed_user,
-    ):
+    def test_the_balance_seam_refuses_an_owner_with_no_schedule_row(self, app, seed_user):
         """The state the ruling moved, asserted as the refusal it now is.
 
         This case inverted at plan step C4-d and is kept rather than deleted.
@@ -592,9 +577,9 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
         with app.app_context():
             user_id = seed_user["user"].id
             account = _investment_account_with_an_active_deduction(
-                db, seed_user, "401k refused",
+                seed_user, "401k refused",
             )
-            _strip_every_payday(db, user_id)
+            _strip_every_payday(user_id)
 
             with pytest.raises(PayCalendarError, match="no pay calendar"):
                 _contribution_inputs_for_account(
@@ -619,7 +604,7 @@ class TestTheSecondCountIsGone:
         with app.app_context():
             columns = {
                 c["name"] for c in
-                inspect(_db.engine).get_columns(
+                inspect(db.engine).get_columns(
                     "salary_profiles", schema="salary",
                 )
             }
@@ -639,7 +624,7 @@ class TestTheSecondCountIsGone:
         ``pg_constraint`` so it is the database answering.
         """
         with app.app_context():
-            found = _db.session.execute(text(
+            found = db.session.execute(text(
                 "SELECT conname FROM pg_constraint "
                 "WHERE conname = 'ck_salary_profiles_positive_periods'"
             )).fetchall()

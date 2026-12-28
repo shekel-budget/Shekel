@@ -68,7 +68,6 @@ balance surviving a schedule rebuild -- is graded by
 restore of the FK is graded by
 ``tests/test_models/test_anchor_cache_downgrade.py``.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest fixture
 # pattern; the test bodies receive fixtures via name binding.
 from __future__ import annotations
@@ -79,7 +78,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
@@ -164,7 +163,7 @@ class TestMigrationBackfill:
 class TestCreationPathsWriteAnchor:
     """C3-5: register_user and POST /accounts always set anchor + history."""
 
-    def test_register_user_creates_anchor_and_history(self, app, db):
+    def test_register_user_creates_anchor_and_history(self, app):
         """The registration_service.register_user signup path builds the owner's REAL
         pay calendar, anchors the default Checking account with a
         Decimal("0.00") balance, and writes an origination
@@ -250,7 +249,7 @@ class TestCreationPathsWriteAnchor:
             assert cash_ledger.resolve_anchor(account).balance == Decimal("0.00")
 
     def test_create_account_route_writes_anchor_and_history(
-        self, app, db, auth_client, seed_user, seed_periods_today
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """POST /accounts creates an account with the anchor period
         set to the current pay period and writes a matching
@@ -625,7 +624,7 @@ class TestAnAssertionCarriesNoProvenanceColumn:
 
         with app.app_context():
             columns = {
-                row[0] for row in _db.session.execute(text(
+                row[0] for row in db.session.execute(text(
                     "SELECT column_name FROM information_schema.columns "
                     "WHERE table_schema = 'budget' "
                     "AND table_name = 'account_anchor_history'"
@@ -655,7 +654,7 @@ class TestTheFactoryRefusesToLeaveAnAccountAnchorless:
     """
 
     def test_a_declining_write_door_raises_instead_of_returning(
-        self, app, db, monkeypatch, seed_user, seed_periods_today,
+        self, app, monkeypatch, seed_user, seed_periods_today,
     ):
         """A ``staged=False`` report from the stager is a refusal, not a silent success.
 
@@ -678,7 +677,7 @@ class TestTheFactoryRefusesToLeaveAnAccountAnchorless:
                     staged=False, latest=None,
                 ),
             )
-            checking_type_id = _db.session.query(AccountType).filter_by(
+            checking_type_id = db.session.query(AccountType).filter_by(
                 name="Checking",
             ).one().id
 
@@ -696,8 +695,8 @@ class TestTheFactoryRefusesToLeaveAnAccountAnchorless:
                 "the refusal must name the invariant it protects, or a reader "
                 f"cannot tell what broke: {exc.value}"
             )
-            _db.session.rollback()
-            assert _db.session.query(Account).filter_by(
+            db.session.rollback()
+            assert db.session.query(Account).filter_by(
                 user_id=seed_user["user"].id, name="Anchorless Probe",
             ).one_or_none() is None, (
                 "an account with no assertion survived the refusal"

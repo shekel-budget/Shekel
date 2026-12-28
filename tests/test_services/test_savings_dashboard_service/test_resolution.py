@@ -13,6 +13,7 @@ from app.exceptions import BaselineMissingError
 
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
+from app.extensions import db
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.services import balance_at, savings_dashboard_service
@@ -46,9 +47,7 @@ class TestCanonicalProducerRouting:
     through C6-3).
     """
 
-    def test_savings_equals_grid_symptom1(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_savings_equals_grid_symptom1(self, app, seed_user, seed_periods_today):
         """C6-1: /savings checking tile == grid current-period balance.
 
         Reproduction of symptom #1 (audit 05_symptoms.md):
@@ -130,9 +129,7 @@ class TestCanonicalProducerRouting:
             assert checking_ad.current_balance == Decimal("160.00")
             assert checking_ad.current_balance == grid_current_balance
 
-    def test_savings_hysa_entry_aware(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_savings_hysa_entry_aware(self, app, seed_user, seed_periods_today):
         """C6-2: HYSA accounts with cleared entries get the entry-aware reduction.
 
         HYSA still routes through ``calculate_balances_with_interest``
@@ -225,9 +222,7 @@ class TestCanonicalProducerRouting:
             assert hysa_ad.current_balance > Decimal("159.00")
             assert hysa_ad.current_balance < Decimal("161.00")
 
-    def test_savings_no_entries_unchanged(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_savings_no_entries_unchanged(self, app, seed_user, seed_periods_today):
         """C6-3: with no entries, the current balance equals effective_amount.
 
         Assert-unchanged: the regression-safety guarantee that
@@ -319,7 +314,7 @@ class TestOneResolutionPerLoanPerReadPass:
         return calls
 
     def test_dashboard_data_resolves_each_loan_once(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, seed_periods_today, monkeypatch,
     ):
         """/savings resolves each of two loans exactly once (was 11 runs for 2)."""
         with app.app_context():
@@ -341,7 +336,7 @@ class TestOneResolutionPerLoanPerReadPass:
                 )
 
     def test_tracks_section_resolves_each_loan_once(
-        self, app, db, seed_user, seed_periods_today, monkeypatch,
+        self, app, seed_user, seed_periods_today, monkeypatch,
     ):
         """The dashboard's tracks section shares ONE pass across its producers.
 
@@ -396,7 +391,7 @@ class TestTypeDriftedLoanParamsRow:
     """
 
     def test_drifted_account_is_a_plain_liability_everywhere(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A re-typed loan carries no loan fields and raises no payoff milestone."""
         with app.app_context():
@@ -469,9 +464,7 @@ class TestNoBaselineIsAnsweredOnceForEveryKind:
     sweeps every route in ``url_map``.
     """
 
-    def test_every_kind_raises_the_same_named_exception(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_every_kind_raises_the_same_named_exception(self, app, seed_user, seed_periods_today):
         """No baseline: the projection raises, whatever kinds the user holds.
 
         The discriminating fixture is a loan BESIDE the seeded cash account.
@@ -492,9 +485,7 @@ class TestNoBaselineIsAnsweredOnceForEveryKind:
                     BalanceContext.build(seed_user["user"].id),
                 )
 
-    def test_the_hero_cannot_report_a_fabricated_zero(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_hero_cannot_report_a_fabricated_zero(self, app, seed_user, seed_periods_today):
         """No baseline: no figure is produced at all, fabricated or otherwise.
 
         The regression this pins is finding N-113 as a POSITIVE claim rather
@@ -524,7 +515,7 @@ class TestNoBaselineIsAnsweredOnceForEveryKind:
             assert "create-baseline" in str(excinfo.value)
 
     def test_the_page_answers_with_the_repair(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """/savings renders the setup-recovery card for a baseline-less owner.
 

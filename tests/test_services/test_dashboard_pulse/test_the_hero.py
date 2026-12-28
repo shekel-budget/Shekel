@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.services import cash_ledger, dashboard_service
 from app.services.dashboard_service import _pulse
 from app.services import balance_at
@@ -38,7 +39,7 @@ from ._helpers import _CURRENT_IDX, _TODAY, _add_tracked_expense
 class TestPulseHero:
     """The pulse hero block (as-of-today balance + captions + flags)."""
 
-    def test_hero_carries_account_and_period(self, app, seed_user, seed_periods, db):
+    def test_hero_carries_account_and_period(self, app, seed_user, seed_periods):
         """Hero carries the account name/id and the current period date range.
 
         The current period is seed_periods[5] (contains the frozen
@@ -56,9 +57,7 @@ class TestPulseHero:
             assert hero["period_end_date"] == last_covered_day(seed_periods[_CURRENT_IDX])
             assert hero["period_end_date"] == date(2026, 3, 26)
 
-    def test_hero_balance_is_the_current_periods_end(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_hero_balance_is_the_current_periods_end(self, app, seed_user, seed_periods):
         """Hero balance is the current period's END, which is what it says.
 
         ``_pulse.html`` labels ``#balance-display`` "End of this period", so the
@@ -79,7 +78,7 @@ class TestPulseHero:
             )
             assert result["hero"]["balance"] == Decimal("1000.00")
 
-    def test_hero_next_paycheck_date_normal(self, app, seed_user, seed_periods, db):
+    def test_hero_next_paycheck_date_normal(self, app, seed_user, seed_periods):
         """next_paycheck_date is the first period starting after today.
 
         Today is 2026-03-20 (in period 5).  The first period whose
@@ -95,9 +94,7 @@ class TestPulseHero:
             )
             assert result["hero"]["next_paycheck_date"] == date(2026, 3, 27)
 
-    def test_next_paycheck_date_none_when_no_future_period(
-        self, app, seed_user, db,
-    ):
+    def test_next_paycheck_date_none_when_no_future_period(self, app, seed_user):
         """No period follows the current one -> next_paycheck_date is None.
 
         **Asked through the PRODUCER since plan step C2-f1**, where it used to
@@ -135,7 +132,7 @@ class TestPulseHero:
             assert result["still_due"]["next_period_start"] is None
             assert result["still_due"]["next_period_end"] is None
 
-    def test_hero_staleness_fresh(self, app, seed_user, seed_periods, db):
+    def test_hero_staleness_fresh(self, app, seed_user, seed_periods):
         """A recently-updated anchor is NOT stale.
 
         Default staleness threshold is 14 days; an anchor updated 5 days
@@ -154,7 +151,7 @@ class TestPulseHero:
             assert result["hero"]["is_stale"] is False
             assert result["hero"]["last_updated_date"] is not None
 
-    def test_hero_staleness_stale(self, app, seed_user, seed_periods, db):
+    def test_hero_staleness_stale(self, app, seed_user, seed_periods):
         """An anchor older than the threshold IS stale.
 
         The seeded account asserts on the owner's bootstrap day, years
@@ -177,7 +174,7 @@ class TestPulseHero:
             )
             assert result["hero"]["is_stale"] is True
 
-    def test_hero_staleness_never_set(self, app, seed_user, seed_periods, db):
+    def test_hero_staleness_never_set(self, app, seed_user, seed_periods):
         """A never-set anchor IS stale, with a None last_updated_date.
 
         The Commit-3 invariant guarantees every account has an origination
@@ -238,7 +235,7 @@ class TestHeroChartIdentity:
     """
 
     def test_hero_equals_first_chart_point_no_post_dated_entries(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Hero balance == chart points[0].balance, and == the revert fragment.
 
@@ -307,7 +304,7 @@ class TestPulseCashFlowViewForAnyKindGridAccount:
     """
 
     def test_hysa_grid_account_chart_and_trough_show_cash_not_interest(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """An HYSA grid account's chart + trough are cash, not accrued interest.
 
@@ -360,7 +357,7 @@ class TestPulseCashFlowViewForAnyKindGridAccount:
             assert section["trough"]["balance"] == Decimal("50000.00")
 
     def test_investment_grid_account_hero_shows_cash_not_modeled(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """An investment grid account's hero is the cash carry, not modeled growth.
 
@@ -416,9 +413,7 @@ class TestPulseSectionDegraded:
             )
             assert result is None
 
-    def test_has_all_region_keys_when_populated(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_has_all_region_keys_when_populated(self, app, seed_user, seed_periods):
         """A populated pulse section carries exactly the seven region keys."""
         with app.app_context():
             result = dashboard_service.compute_pulse_section(
@@ -480,9 +475,7 @@ class TestOneClockPerRender:
     ``5ab457b7`` it failed with the whole region ``None``.
     """
 
-    def test_the_street_marker_follows_the_pass_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_street_marker_follows_the_pass_day(self, app, seed_user, seed_periods):
         """The "Today" marker moves with the pass's ``as_of``, not the wall clock.
 
         Period 5 runs 2026-03-13 .. 2026-03-26.  A pass pinned to 2026-03-13
@@ -508,9 +501,7 @@ class TestOneClockPerRender:
                 box["day"] for box in later["street"]
             ]
 
-    def test_days_until_due_counts_from_the_pass_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_days_until_due_counts_from_the_pass_day(self, app, seed_user, seed_periods):
         """A bill's ``days_until_due`` counts from the pass's day.
 
         A $50.00 bill due 2026-03-24 in the current period: 11 days out from a
@@ -535,9 +526,7 @@ class TestOneClockPerRender:
             assert _water(date(2026, 3, 13))["days_until_due"] == 11
             assert _water(_TODAY)["days_until_due"] == 4
 
-    def test_anchor_staleness_counts_from_the_pass_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_anchor_staleness_counts_from_the_pass_day(self, app, seed_user, seed_periods):
         """The hero's ``is_stale`` flag measures from the pass's day.
 
         The account is asserted on 2026-01-02 here.  The seeded one carries

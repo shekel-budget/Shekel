@@ -161,9 +161,7 @@ def _settle(seed_user, transfer, days_in=3):
 class TestAStillPlannedTransferIsOfferedAsItsLeg:
     """A Projected transfer is the TRANSFER on each account, never its shadow row."""
 
-    def test_each_side_is_offered_on_its_own_account_keyed_by_the_transfer(
-        self, app, db, seed_user,
-    ):
+    def test_each_side_is_offered_on_its_own_account_keyed_by_the_transfer(self, app, seed_user):
         """One LEG per account, signed by its side, priced and dated as the transfer.
 
         And priced, it is counted nowhere among the legs that could not be
@@ -209,9 +207,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             a_scope(seed_user),
         ).bounds.unpriceable_count == 0
 
-    def test_several_legs_are_offered_in_transfer_id_order(
-        self, app, db, seed_user,
-    ):
+    def test_several_legs_are_offered_in_transfer_id_order(self, app, seed_user):
         """The leg run's order is a function of the data: the transfer's id.
 
         The LOWER id is moved to a later paycheck through its door, so its
@@ -239,9 +235,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             (first.id, Decimal("-400.00")), (second.id, -_AMOUNT),
         ]
 
-    def test_a_leg_is_not_claimed_by_an_entry_sharing_its_id(
-        self, app, db, seed_user,
-    ):
+    def test_a_leg_is_not_claimed_by_an_entry_sharing_its_id(self, app, seed_user):
         """A transfer's id and a movement's are separate sequences, so N names both.
 
         A match naming record N takes record N off the offers, and never transfer
@@ -266,7 +260,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
 
         assert unexplained([leg, record]) == [leg]
 
-    def test_a_deleted_transfer_is_not_offered(self, app, db, seed_user):
+    def test_a_deleted_transfer_is_not_offered(self, app, seed_user):
         """The parent's soft delete takes both sides off every screen."""
         transfer = _a_transfer(seed_user)
         transfer_service.hide_transfer(transfer.id, seed_user["user"].id)
@@ -276,7 +270,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
 
         assert _of_transfer(rows, transfer) == []
 
-    def test_a_renamed_account_relabels_the_leg(self, app, db, seed_user):
+    def test_a_renamed_account_relabels_the_leg(self, app, seed_user):
         """DECLARED: the label is composed from the endpoints' CURRENT names.
 
         The shadow's stored ``name`` was written when the transfer was made
@@ -301,9 +295,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
 class TestAPaidSideIsItsLegsRecord:
     """A settled transfer's side is offered as its covering movement, whose parent is the leg."""
 
-    def test_each_paid_side_is_its_own_movement_on_its_own_account(
-        self, app, db, seed_user,
-    ):
+    def test_each_paid_side_is_its_own_movement_on_its_own_account(self, app, seed_user):
         """A SETTLEMENT keyed by the side's movement, carrying the transfer and no row."""
         savings = _savings(seed_user)
         transfer = _a_transfer(seed_user, savings)
@@ -333,9 +325,7 @@ class TestAPaidSideIsItsLegsRecord:
             assert side.is_settled
             assert side.version_id == movement.version_id + transfer.version_id
 
-    def test_row_and_leg_payments_are_one_run_by_recorded_day(
-        self, app, db, seed_user,
-    ):
+    def test_row_and_leg_payments_are_one_run_by_recorded_day(self, app, seed_user):
         """A leg's payment takes its day's place among the rows' payments."""
         start = seed_user["bootstrap_period"].start_date
         savings = _savings(seed_user)
@@ -361,9 +351,7 @@ class TestAPaidSideIsItsLegsRecord:
             (late.id, start + timedelta(days=7)),
         ]
 
-    def test_an_undone_transfer_is_a_leg_again(
-        self, app, db, seed_user,
-    ):
+    def test_an_undone_transfer_is_a_leg_again(self, app, seed_user):
         """One subject per side per screen: the LEG, its payment removed by the undo.
 
         And the leg is counted nowhere among the legs that could not be
@@ -392,7 +380,7 @@ class TestAPaidSideIsItsLegsRecord:
 class TestASideNamesTheTransfersCategory:
     """Ruling#5150: a deposit's rule asks what an arriving row is filed under."""
 
-    def test_planned_or_paid_each_side_names_it(self, app, db, seed_user):
+    def test_planned_or_paid_each_side_names_it(self, app, seed_user):
         """The transfer's own category, off the leg and off its payment."""
         savings = _savings(seed_user)
         transfer = _a_transfer(seed_user, savings)
@@ -419,7 +407,7 @@ class TestAcceptingALeg:
     """The act settles the TRANSFER and records this side's covering movement."""
 
     def test_the_transfer_settles_on_the_banks_day_and_the_member_is_this_sides_movement(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """Both sides move through the transfer's door; the act names Checking's movement.
 
@@ -451,7 +439,7 @@ class TestAcceptingALeg:
         into = _side_records(transfer, savings.id)[0]
         assert explained({out.id, into.id}) == {out.id}
 
-    def test_one_of_several_legs_is_accepted_alone(self, app, db, seed_user):
+    def test_one_of_several_legs_is_accepted_alone(self, app, seed_user):
         """The re-price narrows to the named transfer: its sibling stays planned."""
         savings = _savings(seed_user)
         other = _a_transfer(seed_user, savings, amount=Decimal("400.00"))
@@ -471,9 +459,7 @@ class TestAcceptingALeg:
         assert named.status.is_settled
         assert not other.status.is_settled
 
-    def test_the_register_values_and_names_the_member_through_its_leg(
-        self, app, db, seed_user,
-    ):
+    def test_the_register_values_and_names_the_member_through_its_leg(self, app, seed_user):
         """The accepted act reads the leg's label and what its movement moves on this account."""
         savings = _savings(seed_user)
         transfer = _a_transfer(seed_user, savings)
@@ -495,7 +481,7 @@ class TestAcceptingALeg:
         assert group.labels == (f"Transfer to {savings.name}",)
         assert group.amount == -_AMOUNT
 
-    def test_the_act_names_the_transfer_by_its_LEG(self, app, db, seed_user):
+    def test_the_act_names_the_transfer_by_its_LEG(self, app, seed_user):
         """A side's payment member names its leg, ``(transfer id, account id)``.
 
         Plan step ``balance:X-bi-6-4d-2``: the record hangs off the transfer,
@@ -528,7 +514,7 @@ class TestAcceptingALeg:
         assert group.removes.rows == ()
 
     def test_the_leg_is_claimed_through_its_payment_and_the_other_side_is_not(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """Checking's act claims Checking's side alone; Savings' side stays on offer."""
         savings = _savings(seed_user)
@@ -562,9 +548,7 @@ class TestASettledTransferHoldingNoRecordOffersNothing:
     under a settled one at step#6229, whose CHECK refuses one anywhere.
     """
 
-    def test_a_transfer_closed_at_zero_offers_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_transfer_closed_at_zero_offers_nothing(self, app, seed_user):
         """No LEG and no movement to offer, on either of its accounts.
 
         The transfer is marked Paid at ``$0.00`` through its settle door,
@@ -600,7 +584,7 @@ class TestAStaleFormIsRefused:
     """A leg re-reads its offer scope at Apply."""
 
     def test_a_transfer_settled_since_the_screen_was_drawn_is_no_longer_available(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """The LEG arm of the re-price answers None, and the act is refused unwritten."""
         transfer = _a_transfer(seed_user)
@@ -622,7 +606,7 @@ class TestAStaleFormIsRefused:
             statement_match.accept_match(submission, scope)
 
     def test_a_paid_side_undone_since_the_screen_was_drawn_re_prices_to_nothing(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """The leg-payment arm re-reads the payment, and the undo removed it.
 
@@ -640,9 +624,7 @@ class TestAStaleFormIsRefused:
             paid, scope.calendar, scope.basis, seed_user["account"].id,
         ) is None
 
-    def test_a_token_naming_a_transfer_off_this_account_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_token_naming_a_transfer_off_this_account_is_refused(self, app, seed_user):
         """The screen's account IS the leg's (R-BAL159): another account's transfer is not found."""
         other = _savings(seed_user)
         elsewhere = create_transfer(

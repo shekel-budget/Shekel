@@ -403,8 +403,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
         return entry
 
     def test_re_submitting_the_stored_day_keeps_the_asserted_basis(
-        self, app, db, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_periods, seed_entry_template,
     ):
         """The defect itself, through the real PATCH the popover sends."""
         with app.app_context():
@@ -423,8 +422,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             ), "an untouched save laundered a BOUND into the owner's own day"
 
     def test_the_window_the_matcher_bounds_by_still_spans(
-        self, app, db, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_periods, seed_entry_template,
     ):
         """What the basis is FOR, asserted at the reader rather than the column.
 
@@ -448,8 +446,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
             )
 
     def test_a_day_the_owner_really_MOVED_is_their_own(
-        self, app, db, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_periods, seed_entry_template,
     ):
         """The firing half: a genuine correction still records ``entered``.
 

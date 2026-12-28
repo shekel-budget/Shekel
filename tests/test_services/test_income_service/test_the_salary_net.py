@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
@@ -36,9 +37,7 @@ class TestSalaryNetFor:
     by the row's declaration rather than by ``is_override``.
     """
 
-    def test_recomputes_live_ignoring_stored_amount(
-        self, app, db, seed_user, seed_periods, tax_law,
-    ):
+    def test_recomputes_live_ignoring_stored_amount(self, app, seed_user, seed_periods, tax_law):
         """A salary-linked income row maps to what its PROFILE pays.
 
         The row is the engine's, RE-PRICED by its owner to a deliberately
@@ -74,7 +73,7 @@ class TestSalaryNetFor:
             assert overrides[txn.id] != Decimal("1.00")
 
     def test_a_period_this_owners_calendar_does_NOT_hold_is_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """A ``pay_period_id`` off this owner's calendar answers ``None``.
 
@@ -115,7 +114,7 @@ class TestSalaryNetFor:
             ) is None
 
     def test_prices_by_the_DEFINITION_and_never_by_the_rows_status(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """What a paycheck is WORTH does not depend on whether it still counts.
 
@@ -195,9 +194,7 @@ class TestSalaryNetFor:
                 "re-added inside a pricing rule (finding N-262)"
             )
 
-    def test_empty_when_no_salary_definition_prices_the_row(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_empty_when_no_salary_definition_prices_the_row(self, app, seed_user, seed_periods):
         """A row no salary profile's template names has no answer here."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -242,7 +239,7 @@ class TestLiveIncomeThroughBalanceResolver:
     """
 
     def test_a_declared_salary_row_reaches_the_grid_and_the_BALANCE(
-        self, app, db, seed_user, seed_periods, tax_law,
+        self, app, seed_user, seed_periods, tax_law,
     ):
         """A declared salary income row contributes its profile's net to both.
 
@@ -312,9 +309,7 @@ class TestLiveIncomeThroughBalanceResolver:
                 f"{expected_net}, got {result[period.id] - prior}"
             )
 
-    def test_overridden_income_row_keeps_user_value(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_overridden_income_row_keeps_user_value(self, app, seed_user, seed_periods):
         """A salary income row that OWNS its figure is not recomputed.
 
         The non-vacuity partner for the case above, and the one whose REASON

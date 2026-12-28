@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services.statement_match import (
     DAY_WINDOW,
     BankLine,
@@ -15,7 +16,7 @@ from app.services.statement_match import (
     ReviewSet,
     TransferEnds,
 )
-from app.services.statement_match._already_held import (  # pylint: disable=protected-access
+from app.services.statement_match._already_held import (
     HeldRows,
 )
 
@@ -33,9 +34,7 @@ from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
 class TestAPassThatCouldNotFinishLookingWITHHOLDS:
     """Developer ruling 2026-08-26: fail closed, and say what was dropped."""
 
-    def test_a_line_the_NEAR_tier_could_not_decide_is_withheld_with_a_reason(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_the_NEAR_tier_could_not_decide_is_withheld_with_a_reason(self, app, seed_user):
         """The `$356.61` shape, refused before an automatic door reaches it.
 
         Two of the owner's own Food Lion purchases sit within half a percent of
@@ -101,9 +100,7 @@ class TestAPassThatCouldNotFinishLookingWITHHOLDS:
                 Decimal("47.61"),
             ]
 
-    def test_a_destination_this_statement_explains_WHOLE_is_withheld(
-        self, app, db, seed_user,
-    ):
+    def test_a_destination_this_statement_explains_WHOLE_is_withheld(self, app, seed_user):
         """Ruling **R-FZ(d)**, applied from the other side of the order.
 
         That ruling settles a collision between two TICKED items in the

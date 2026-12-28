@@ -119,7 +119,7 @@ class TestTheQuestion:
     """The month offered is the one the loan's record has not reached."""
 
     def test_after_januarys_payment_february_is_unpaid_and_extra_is_offered(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The record's latest fact is January 22, so February 22 is unpaid.
 
@@ -136,7 +136,7 @@ class TestTheQuestion:
 
     @pytest.mark.parametrize("bank_day", [FEBRUARY, date(2026, 2, 24)])
     def test_on_or_after_the_unpaid_due_day_extra_is_not_offered(
-        self, app, db, seed_user, seed_periods, bank_day,
+        self, app, seed_user, seed_periods, bank_day,
     ):
         """On February 22 or later the money pays February whatever it is called."""
         loan = _a_loan(seed_user, seed_periods)
@@ -145,9 +145,7 @@ class TestTheQuestion:
 
         assert (question.unpaid, question.extra_offered) == (FEBRUARY, False)
 
-    def test_an_account_that_is_no_loan_asks_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_account_that_is_no_loan_asks_nothing(self, app, seed_user, seed_periods):
         """Savings has no installments, so there is no month to ask about."""
         savings = a_savings(seed_user)
 
@@ -160,7 +158,7 @@ class TestTheMonthItPays:
     """February's payment: due February 22, it pays February's interest."""
 
     def test_it_is_due_on_the_installment_in_the_bank_days_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two dates: the paycheck holding February 19, and due February 22."""
         loan = _a_loan(seed_user, seed_periods)
@@ -174,7 +172,7 @@ class TestTheMonthItPays:
         assert made.posts_on == BANK_DAY
 
     def test_the_walk_pays_februarys_interest_and_the_loan_owes_19700(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """20,000.00 * 0.06 / 12 = 100.00 interest; 400.00 - 100.00 = 300.00 principal.
 
@@ -190,9 +188,7 @@ class TestTheMonthItPays:
         assert outcome.principal == Decimal("300.00")
         assert outcome.balance_after == Decimal("19700.00")
 
-    def test_the_forward_plan_no_longer_estimates_february(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_forward_plan_no_longer_estimates_february(self, app, seed_user, seed_periods):
         """February is paid, so the contract's estimate starts at March 22."""
         loan = _a_loan(seed_user, seed_periods)
         line = _line(seed_user)
@@ -203,7 +199,7 @@ class TestTheMonthItPays:
         assert _estimated_dues(seed_user, loan)[0] == MARCH
 
     def test_overdue_the_month_is_the_one_answer_and_it_pays_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """$400.00 on February 24, February unpaid: it pays February's 100.00.
 
@@ -225,7 +221,7 @@ class TestTheMonthItPays:
 class TestExtraTowardPrincipal:
     """Extra toward principal: due on the bank's day, all of it comes off."""
 
-    def test_it_is_due_on_the_banks_day(self, app, db, seed_user, seed_periods):
+    def test_it_is_due_on_the_banks_day(self, app, seed_user, seed_periods):
         """Due February 19, inside January's interval."""
         loan = _a_loan(seed_user, seed_periods)
         line = _line(seed_user)
@@ -237,7 +233,7 @@ class TestExtraTowardPrincipal:
         assert transfer.due_date == BANK_DAY
 
     def test_the_walk_takes_all_400_off_and_the_loan_owes_19600(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """January's payment cleared January's charge, so nothing stands on the 19th.
 
@@ -253,9 +249,7 @@ class TestExtraTowardPrincipal:
         assert outcome.principal == Decimal("400.00")
         assert outcome.balance_after == Decimal("19600.00")
 
-    def test_the_forward_plan_still_estimates_february(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_forward_plan_still_estimates_february(self, app, seed_user, seed_periods):
         """February is still owed: the contract's estimate starts there."""
         loan = _a_loan(seed_user, seed_periods)
         line = _line(seed_user)
@@ -277,7 +271,7 @@ class TestWhatItRefuses:
         assert len(transfers_of(seed_user)) == before
 
     def test_a_payment_into_a_loan_that_says_no_month_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The question names both choices: February's payment, or extra."""
         loan = _a_loan(seed_user, seed_periods)
@@ -290,9 +284,7 @@ class TestWhatItRefuses:
             "toward principal",
         )
 
-    def test_a_planned_payment_is_asked_about_before_the_month(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_planned_payment_is_asked_about_before_the_month(self, app, seed_user, seed_periods):
         """ADD's question first: February's $531.94 is planned in the same paycheck.
 
         The press answers no month either, and the refusal is about the
@@ -311,9 +303,7 @@ class TestWhatItRefuses:
             r"your records already hold \$531\.94",
         )
 
-    def test_extra_on_or_after_the_unpaid_due_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_extra_on_or_after_the_unpaid_due_day_is_refused(self, app, seed_user, seed_periods):
         """On February 24 with February unpaid, the money pays February first."""
         loan = _a_loan(seed_user, seed_periods)
         line = _line(seed_user, posted_on=date(2026, 2, 24))
@@ -325,7 +315,7 @@ class TestWhatItRefuses:
 
     @pytest.mark.parametrize("answered", [JANUARY, MARCH])
     def test_a_month_that_is_not_the_unpaid_one_is_refused(
-        self, app, db, seed_user, seed_periods, answered,
+        self, app, seed_user, seed_periods, answered,
     ):
         """The page answered for a month the loan does not call unpaid now."""
         loan = _a_loan(seed_user, seed_periods)
@@ -338,7 +328,7 @@ class TestWhatItRefuses:
         )
 
     def test_a_month_answered_for_an_account_that_is_no_loan_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Savings has no months; an answer naming one is a page out of step."""
         savings = a_savings(seed_user)
@@ -350,9 +340,7 @@ class TestWhatItRefuses:
         )
         assert nothing_written(seed_user)
 
-    def test_a_payment_on_the_loans_origination_stays_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_on_the_loans_origination_stays_refused(self, app, seed_user, seed_periods):
         """A loan from February 19 owes nothing before then: its books open that day.
 
         The month answered is its first installment, March 22, and the press

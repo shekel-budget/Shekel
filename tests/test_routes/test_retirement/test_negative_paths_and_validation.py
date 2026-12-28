@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.pension_profile import PensionProfile
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from app.models.user import UserSettings
@@ -13,9 +14,7 @@ from ._helpers import _create_salary_profile, _create_pension
 class TestRetirementNegativePaths:
     """Negative-path and boundary tests for retirement routes."""
 
-    def test_create_pension_missing_name(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_create_pension_missing_name(self, auth_client, seed_user, seed_periods_today):
         """Pension POST without name is rejected by schema (required field)."""
         resp = auth_client.post("/retirement/pension", data={
             "benefit_multiplier": "2.0",
@@ -30,9 +29,7 @@ class TestRetirementNegativePaths:
         ).count()
         assert count == 0
 
-    def test_create_pension_missing_hire_date(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_create_pension_missing_hire_date(self, auth_client, seed_user, seed_periods_today):
         """Pension POST without hire_date is rejected (required field)."""
         resp = auth_client.post("/retirement/pension", data={
             "name": "State Pension",
@@ -47,9 +44,7 @@ class TestRetirementNegativePaths:
         ).count()
         assert count == 0
 
-    def test_create_pension_negative_multiplier(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_create_pension_negative_multiplier(self, auth_client, seed_user, seed_periods_today):
         """Pension POST with negative benefit_multiplier is rejected by Range(min=0, min_inclusive=False)."""
         resp = auth_client.post("/retirement/pension", data={
             "name": "Bad Pension",
@@ -66,7 +61,7 @@ class TestRetirementNegativePaths:
         assert count == 0
 
     def test_create_pension_retirement_before_hire_rejected(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Planned retirement date before hire date is rejected."""
         resp = auth_client.post("/retirement/pension", data={
@@ -85,7 +80,7 @@ class TestRetirementNegativePaths:
         assert count == 0
 
     def test_create_pension_retirement_in_past_rejected(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Planned retirement date in the past is rejected."""
         resp = auth_client.post("/retirement/pension", data={
@@ -104,7 +99,7 @@ class TestRetirementNegativePaths:
         assert count == 0
 
     def test_create_pension_earliest_before_hire_rejected(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Earliest retirement date before hire date is rejected."""
         resp = auth_client.post("/retirement/pension", data={
@@ -123,7 +118,7 @@ class TestRetirementNegativePaths:
         assert count == 0
 
     def test_create_pension_planned_before_earliest_rejected(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Planned retirement date before earliest retirement date is rejected."""
         resp = auth_client.post("/retirement/pension", data={
@@ -142,9 +137,7 @@ class TestRetirementNegativePaths:
         ).count()
         assert count == 0
 
-    def test_create_pension_valid_dates_accepted(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_create_pension_valid_dates_accepted(self, auth_client, seed_user, seed_periods_today):
         """Valid date ordering is accepted and pension is created."""
         resp = auth_client.post("/retirement/pension", data={
             "name": "Good Dates",
@@ -165,7 +158,7 @@ class TestRetirementNegativePaths:
         assert pension.planned_retirement_date == date(2050, 1, 1)
 
     def test_update_pension_retirement_before_hire_rejected(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Updating planned_retirement_date to before existing hire_date is rejected."""
         pension = _create_pension(seed_user, db.session)
@@ -186,16 +179,12 @@ class TestRetirementNegativePaths:
         after = db.session.get(PensionProfile, pension.id)
         assert after.planned_retirement_date == date(2048, 7, 1)
 
-    def test_edit_nonexistent_pension(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_edit_nonexistent_pension(self, auth_client, seed_user, seed_periods_today):
         """GET edit for nonexistent pension returns 404 (security)."""
         resp = auth_client.get("/retirement/pension/999999/edit")
         assert resp.status_code == 404
 
-    def test_update_nonexistent_pension(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_nonexistent_pension(self, auth_client, seed_user, seed_periods_today):
         """POST update for nonexistent pension returns 404 (security)."""
         resp = auth_client.post("/retirement/pension/999999", data={
             "name": "Ghost",
@@ -204,16 +193,12 @@ class TestRetirementNegativePaths:
         })
         assert resp.status_code == 404
 
-    def test_delete_nonexistent_pension(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_delete_nonexistent_pension(self, auth_client, seed_user, seed_periods_today):
         """POST delete for nonexistent pension returns 404 (security)."""
         resp = auth_client.post("/retirement/pension/999999/delete")
         assert resp.status_code == 404
 
-    def test_edit_pension_idor_no_data_leaked(
-        self, auth_client, second_user, db, seed_periods_today,
-    ):
+    def test_edit_pension_idor_no_data_leaked(self, auth_client, second_user, seed_periods_today):
         """IDOR GET to edit pension does not leak victim's pension data."""
         pension = PensionProfile(
             user_id=second_user["user"].id,
@@ -230,9 +215,7 @@ class TestRetirementNegativePaths:
         assert b"Secret Pension" not in resp.data
         assert b"0.02500" not in resp.data
 
-    def test_update_settings_invalid_swr(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_settings_invalid_swr(self, auth_client, seed_user, seed_periods_today):
         """Non-numeric SWR is handled gracefully; original value preserved."""
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
@@ -256,9 +239,7 @@ class TestRetirementNegativePaths:
         ).one()
         assert after.safe_withdrawal_rate == orig_swr
 
-    def test_update_settings_negative_swr(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_settings_negative_swr(self, auth_client, seed_user, seed_periods_today):
         """Negative SWR as percentage: -5 converts to -0.05, rejected by Range(min=0)."""
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
@@ -276,9 +257,7 @@ class TestRetirementNegativePaths:
         ).one()
         assert after.safe_withdrawal_rate == orig_swr
 
-    def test_update_settings_zero_swr(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_settings_zero_swr(self, auth_client, seed_user, seed_periods_today):
         """SWR of 0% converts to 0.00, which is valid per Range(min=0)."""
         # 0 / 100 = 0.00, which passes Range(min=0, max=1).
         # The gap calculator would need to handle division by zero separately.
@@ -294,9 +273,7 @@ class TestRetirementNegativePaths:
         # 0 / 100 = 0.0000
         assert settings.safe_withdrawal_rate == Decimal("0.0000")
 
-    def test_update_settings_invalid_tax_rate(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_settings_invalid_tax_rate(self, auth_client, seed_user, seed_periods_today):
         """Non-numeric tax rate is handled; original value preserved."""
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
@@ -314,9 +291,7 @@ class TestRetirementNegativePaths:
         ).one()
         assert after.estimated_retirement_tax_rate == orig_tax
 
-    def test_update_settings_tax_rate_over_100(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_settings_tax_rate_over_100(self, auth_client, seed_user, seed_periods_today):
         """Tax rate 150% converts to 1.50, rejected by Range(max=1)."""
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
@@ -334,9 +309,7 @@ class TestRetirementNegativePaths:
         ).one()
         assert after.estimated_retirement_tax_rate == orig_tax
 
-    def test_update_settings_invalid_date(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_update_settings_invalid_date(self, auth_client, seed_user, seed_periods_today):
         """Non-date retirement date is rejected; original date preserved."""
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
@@ -354,7 +327,7 @@ class TestRetirementNegativePaths:
         ).one()
         assert after.planned_retirement_date == orig_date
 
-    def test_create_pension_login_required(self, client, db):
+    def test_create_pension_login_required(self, client):
         """Unauthenticated POST to create pension redirects to login."""
         resp = client.post("/retirement/pension", data={
             "name": "Sneaky",
@@ -364,7 +337,7 @@ class TestRetirementNegativePaths:
         assert resp.status_code == 302
         assert "/login" in resp.headers["Location"]
 
-    def test_update_settings_login_required(self, client, db):
+    def test_update_settings_login_required(self, client):
         """Unauthenticated POST to update settings redirects to login."""
         resp = client.post("/retirement/settings", data={
             "safe_withdrawal_rate": "4",
@@ -377,7 +350,7 @@ class TestRetirementValidationUX:
     """Tests for render-on-error validation UX with field highlights and data preservation."""
 
     def test_pension_validation_error_preserves_all_fields(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """All submitted field values are preserved in the re-rendered form on error."""
         profile = _create_salary_profile(seed_user, db.session)
@@ -402,7 +375,7 @@ class TestRetirementValidationUX:
         assert 'value="2017-01-01"' in html
 
     def test_pension_validation_error_highlights_invalid_field(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Invalid field gets is-invalid class and invalid-feedback message."""
         pension = _create_pension(seed_user, db.session)
@@ -420,7 +393,7 @@ class TestRetirementValidationUX:
         assert "Must be after hire date" in html
 
     def test_pension_validation_error_does_not_highlight_valid_fields(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Only the invalid field gets is-invalid; valid fields do not."""
         pension = _create_pension(seed_user, db.session)
@@ -437,9 +410,7 @@ class TestRetirementValidationUX:
         # Only planned_retirement_date should have is-invalid.
         assert html.count("is-invalid") == 1
 
-    def test_pension_validation_multiple_errors(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_pension_validation_multiple_errors(self, auth_client, seed_user, seed_periods_today):
         """Multiple date fields with errors are all highlighted."""
         pension = _create_pension(seed_user, db.session)
         # Both earliest and planned are before hire date (2018-07-01).
@@ -458,7 +429,7 @@ class TestRetirementValidationUX:
         assert html.count("invalid-feedback") >= 2
 
     def test_pension_valid_submission_still_works(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Valid pension update still redirects and persists changes (regression)."""
         profile = _create_salary_profile(seed_user, db.session)
@@ -477,7 +448,7 @@ class TestRetirementValidationUX:
         assert pension.benefit_multiplier == Decimal("0.02000")
 
     def test_pension_validation_returns_422_not_redirect(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Validation failure returns 422 HTML, not a 302 redirect."""
         pension = _create_pension(seed_user, db.session)
@@ -492,7 +463,7 @@ class TestRetirementValidationUX:
         assert "Location" not in resp.headers
 
     def test_pension_form_data_not_present_on_get(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """GET renders the form from the pension model with no error indicators."""
         pension = _create_pension(seed_user, db.session)
@@ -504,7 +475,7 @@ class TestRetirementValidationUX:
         assert "State Pension" in html
 
     def test_settings_validation_error_preserves_form_data(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Settings validation error re-renders with submitted values preserved."""
         resp = auth_client.post("/retirement/settings", data={
@@ -519,7 +490,7 @@ class TestRetirementValidationUX:
         assert "is-invalid" in html
 
     def test_settings_validation_error_highlights_field(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Settings error highlights the invalid field with error message."""
         resp = auth_client.post("/retirement/settings", data={
@@ -531,7 +502,7 @@ class TestRetirementValidationUX:
         assert "invalid-feedback" in html
 
     def test_settings_valid_submission_still_works(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Valid settings POST still redirects and persists (regression)."""
         resp = auth_client.post("/retirement/settings", data={
@@ -547,9 +518,7 @@ class TestRetirementValidationUX:
         assert settings.safe_withdrawal_rate == Decimal("0.0350")
         assert settings.planned_retirement_date == date(2055, 1, 1)
 
-    def test_pension_error_then_success(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_pension_error_then_success(self, auth_client, seed_user, seed_periods_today):
         """A failed submission does not poison subsequent successful submissions."""
         pension = _create_pension(seed_user, db.session)
         # First: invalid submission.
@@ -576,7 +545,7 @@ class TestRetirementValidationUX:
         assert pension.planned_retirement_date == date(2050, 1, 1)
 
     def test_pension_select_fields_preserve_selection(
-        self, auth_client, seed_user, db, seed_periods_today,
+        self, auth_client, seed_user, seed_periods_today,
     ):
         """Select dropdown preserves the selected salary profile on error re-render."""
         import re
@@ -599,9 +568,7 @@ class TestRetirementValidationUX:
             f"Salary profile {profile.id} option not selected in re-rendered form"
         )
 
-    def test_pension_empty_date_handled(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    def test_pension_empty_date_handled(self, auth_client, seed_user, seed_periods_today):
         """Empty planned_retirement_date does not crash -- treated as omitted."""
         pension = _create_pension(seed_user, db.session)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={

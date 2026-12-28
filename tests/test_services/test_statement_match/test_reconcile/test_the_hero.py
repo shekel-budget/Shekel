@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import Tab, reconcile_page
@@ -182,9 +183,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert agreement.headline is None
         assert agreement.standing_gap is None
 
-    def test_the_page_refuses_DONE_over_a_comparison_that_stopped_early(
-        self, app, db, seed_user,
-    ):
+    def test_the_page_refuses_DONE_over_a_comparison_that_stopped_early(self, app, seed_user):
         """A balanced comparison three weeks old is not *nothing left to do*.
 
         The headline walks BACK to the last priceable day, so an account whose
@@ -205,9 +204,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.unpriced_after == 1
         assert page.is_done is False
 
-    def test_a_current_and_balanced_account_IS_done(
-        self, app, db, seed_user,
-    ):
+    def test_a_current_and_balanced_account_IS_done(self, app, seed_user):
         """The mirror, so the refusal above is not refusing everything."""
         an_envelope(seed_user)
         db.session.commit()
@@ -221,9 +218,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.unpriced_after == 0
         assert page.is_done is True
 
-    def test_records_past_the_last_statement_REFUSE_done_and_are_named(
-        self, app, db, seed_user,
-    ):
+    def test_records_past_the_last_statement_REFUSE_done_and_are_named(self, app, seed_user):
         """Finding **BAL-651**, ruling#2346: not Done until a statement prices them.
 
         The statement prices Aug 19, where the books agree to the cent, and the
@@ -249,9 +244,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.records_through == date(2026, 8, 21)
         assert page.is_done is False
 
-    def test_records_ending_ON_the_priced_day_are_not_named(
-        self, app, db, seed_user,
-    ):
+    def test_records_ending_ON_the_priced_day_are_not_named(self, app, seed_user):
         """The mirror: a statement reaching the last record is Done, and names none.
 
         The books' last record is the priced day itself, so no record waits
@@ -270,9 +263,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.records_through is None
         assert page.is_done is True
 
-    def test_a_pass_and_an_agreement_for_two_accounts_are_REFUSED(
-        self, app, db, seed_user,
-    ):
+    def test_a_pass_and_an_agreement_for_two_accounts_are_REFUSED(self, app, seed_user):
         """Two arguments a caller pairs by hand are two chances to mispair.
 
         The consequence is one account's hero over another's lines, with no
@@ -296,7 +287,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         ("510.00", Decimal("10.00"), False),
     ])
     def test_the_statement_the_opening_was_TYPED_FROM_can_be_done(
-        self, app, db, seed_user, seed_periods, typed, off_by, done,
+        self, app, seed_user, seed_periods, typed, off_by, done,
     ):
         """Ruling **R-BAL286**: the opening day's balance IS compared.
 
@@ -311,7 +302,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2), typed)
         _seed_import(
-            db, account, stated="500.00", effective_on=date(2026, 2, 2),
+            account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
                    (date(2026, 2, 2), "-10.00")],
@@ -333,9 +324,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.to_explain == 0
         assert page.is_done is done
 
-    def test_a_GAP_day_after_the_hero_counts_as_UNPRICED(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_GAP_day_after_the_hero_counts_as_UNPRICED(self, app, seed_user, seed_periods):
         """A day between two imports is drawn, not compared, and unpriced.
 
         Books open Feb 2 at ``$500.00``.  The first statement's one line is
@@ -352,12 +341,12 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2))
         _seed_import(
-            db, account, stated="460.00", effective_on=date(2026, 2, 3),
+            account, stated="460.00", effective_on=date(2026, 2, 3),
             proved=True,
             lines=[(date(2026, 2, 3), "-40.00")], file_name="first.csv",
         )
         _seed_import(
-            db, account, stated=None,
+            account, stated=None,
             lines=[(date(2026, 2, 6), "-5.00"), (date(2026, 2, 7), "-5.00")],
             file_name="unpriced.csv",
         )
@@ -391,9 +380,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
 
         assert agreement.headline is None
 
-    def test_the_page_states_all_three_figures_or_none(
-        self, app, db, seed_user,
-    ):
+    def test_the_page_states_all_three_figures_or_none(self, app, seed_user):
         """A hero printing two of three invites a subtraction it cannot do."""
         an_envelope(seed_user)
         db.session.commit()
@@ -405,9 +392,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         )
         assert hero.to_explain == 0
 
-    def test_done_is_never_claimed_for_an_account_nothing_prices(
-        self, app, db, seed_user,
-    ):
+    def test_done_is_never_claimed_for_an_account_nothing_prices(self, app, seed_user):
         """An empty inbox is half of *done*, and the other half is unknown."""
         an_envelope(seed_user)
         db.session.commit()
@@ -441,12 +426,11 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
     REAL act, which is what makes the equality mean something.
     """
 
-    def _one_real_and_one_lineless(self, seed_user, db):
+    def _one_real_and_one_lineless(self, seed_user):
         """Stage one act a tab can draw, and one it cannot.
 
         Args:
             seed_user: The seeded user bundle.
-            db: The session fixture.
         """
         envelope = an_envelope(seed_user)
         line = an_unexplained_outflow(
@@ -455,13 +439,11 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         db.session.commit()
         filed_by(seed_user, line, envelope, by_rule=False)
         db.session.commit()
-        _planted_lineless(db, seed_user)
+        _planted_lineless(seed_user)
 
-    def test_the_caption_equals_what_the_tab_delivers(
-        self, app, db, seed_user,
-    ):
+    def test_the_caption_equals_what_the_tab_delivers(self, app, seed_user):
         """FIRING CONTROL: this read ``1`` against ``0 + 0`` before the fix."""
-        self._one_real_and_one_lineless(seed_user, db)
+        self._one_real_and_one_lineless(seed_user)
 
         page = _page(seed_user, Tab.EXPLAINED)
         rendered = sum(section.count for section in page.sections)
@@ -470,11 +452,9 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         assert rendered == 1, "the REAL act must be drawn, or nothing is graded"
         assert _counts(page)[Tab.EXPLAINED] == rendered + withheld
 
-    def test_the_counts_exclude_it_and_the_loader_never_yields_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_counts_exclude_it_and_the_loader_never_yields_it(self, app, seed_user):
         """One clause, asked of both readers, over a set holding both kinds."""
-        self._one_real_and_one_lineless(seed_user, db)
+        self._one_real_and_one_lineless(seed_user)
         owner, account = seed_user["user"].id, seed_user["account"].id
 
         counts = accepted_counts(owner, account)
@@ -483,9 +463,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         assert len(acts_of(owner, account)) == 1
         assert len(accepted_register(owner, account).shown) == 1
 
-    def test_reaching_one_is_an_ALARM_and_not_a_silence(
-        self, app, db, seed_user, caplog,
-    ):
+    def test_reaching_one_is_an_ALARM_and_not_a_silence(self, app, seed_user, caplog):
         """Skipping SILENTLY was the original defect (reviews, 2026-08-20).
 
         Such an act goes on explaining its records (``money_moved.explained``),
@@ -493,7 +471,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         to free them.  The alarm moved from the fold to the counts read with
         the clause; what may not happen is that it stops being raised.
         """
-        self._one_real_and_one_lineless(seed_user, db)
+        self._one_real_and_one_lineless(seed_user)
 
         with caplog.at_level(logging.ERROR):
             _page(seed_user, Tab.EXPLAINED)

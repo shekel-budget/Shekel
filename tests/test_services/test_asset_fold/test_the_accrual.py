@@ -8,6 +8,7 @@ import pytest
 from app.models.interest_params import InterestParams
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
+from app.extensions import db
 from app.services.balance_at._context import BalanceContext
 from tests._test_helpers import (
     account_never_asserted,
@@ -38,9 +39,7 @@ class TestTheAccrualWindow:
     ``anchor_idx`` is gone) and a Property's did too, so that period earned nothing.
     """
 
-    def test_an_hysa_accrues_from_its_assertions_own_day(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_an_hysa_accrues_from_its_assertions_own_day(self, seed_user, seed_periods):
         """$10,000 at 5% APY, asserted on period 0's first day, accrues 14 days.
 
         Hand-computed.  Daily compounding at 5% is a rate of ``0.05 / 365 =
@@ -71,9 +70,7 @@ class TestTheAccrualWindow:
         column = columns[seed_periods[0].id]
         assert column.balance - column.accrual == Decimal("10000.00")
 
-    def test_a_mid_period_assertion_accrues_only_its_remaining_days(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_mid_period_assertion_accrues_only_its_remaining_days(self, seed_user, seed_periods):
         """The same account asserted on 01-09 accrues 7 days, not 14.
 
         Hand-computed from the same daily table: seven credits of $1.37 sum to
@@ -126,9 +123,7 @@ class TestTheAccrualWindow:
         assert columns[seed_periods[0].id].balance == Decimal("20051.97")
         assert columns[seed_periods[0].id].accrual == Decimal("51.97")
 
-    def test_a_property_accrues_from_its_assertions_own_day(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_property_accrues_from_its_assertions_own_day(self, seed_user, seed_periods):
         """Ruling R-Y again, on the third modelled kind.
 
         Hand-computed.  A $100,000 market value at 3% appreciation is a daily
@@ -167,7 +162,7 @@ class TestTheAccrualWindow:
         ].accrual == Decimal("56.70")
 
     def test_a_period_wholly_before_the_latest_assertion_accrues_nothing(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """A later assertion closes the window on every period before it.
 
@@ -204,9 +199,7 @@ class TestTheAccrualWindow:
     # below (no assertion -> fail loud) and by every accrual test in this class,
     # each of which opens its window from an assertion it wrote.
 
-    def test_a_modelled_account_with_no_assertion_fails_loud(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_modelled_account_with_no_assertion_fails_loud(self, seed_user, seed_periods):
         """No assertion means no honest window, so the fold refuses.
 
         The deliberate asymmetry with the CASH fold, which answers such an
@@ -248,9 +241,7 @@ class TestAnAssertionAlwaysWins:
     FUTURE contribution rewriting a PAST balance (N-75).
     """
 
-    def test_every_assertion_is_replayed_not_just_the_latest(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_every_assertion_is_replayed_not_just_the_latest(self, seed_user, seed_periods):
         """Four assertions, four periods, four asserted balances.
 
         The real Roth IRA's shape, compressed: an opening plus three later
@@ -294,9 +285,7 @@ class TestAnAssertionAlwaysWins:
         assert columns[seed_periods[3].id].accrual == Decimal("67.46")
         assert columns[seed_periods[3].id].balance == Decimal("26026.93")
 
-    def test_before_the_first_assertion_it_is_the_cash_folds_answer(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_before_the_first_assertion_it_is_the_cash_folds_answer(self, seed_user, seed_periods):
         """Ruling R-I's back-projection, inherited unchanged -- no un-growing.
 
         A $50,000 401(k) asserted 2026-02-13 with a $5,000.00 contribution
@@ -358,9 +347,7 @@ class TestTheDailyGrain:
     resolve a date to its period and read a period-keyed map.
     """
 
-    def test_the_balance_moves_inside_a_period(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_balance_moves_inside_a_period(self, seed_user, seed_periods):
         """The $10,000 HYSA reads a different number on each day of period 0.
 
         Hand-computed from the same daily table as
@@ -384,9 +371,7 @@ class TestTheDailyGrain:
         assert folded[date(2026, 1, 8)] == Decimal("10009.59")
         assert folded[date(2026, 1, 15)] == Decimal("10019.20")
 
-    def test_a_dates_answer_does_not_depend_on_the_others_asked_for(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_dates_answer_does_not_depend_on_the_others_asked_for(self, seed_user, seed_periods):
         """One date alone answers what it answers inside a 140-date request.
 
         The property a coarser grain cannot have: a segment-per-compounding-
@@ -417,9 +402,7 @@ class TestTheCentCarry:
     the daily grain introduces no rounding bias of its own.
     """
 
-    def test_a_sub_half_cent_daily_accrual_accumulates_into_a_cent(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_sub_half_cent_daily_accrual_accumulates_into_a_cent(self, seed_user, seed_periods):
         """A $30.00 HYSA at 5% APY earns money; per-day rounding earns nothing.
 
         Hand-computed.  ``30.00 * 0.05 / 365 = 0.004110`` a day -- BELOW half a
@@ -452,9 +435,7 @@ class TestTheCentCarry:
         assert folded[date(2026, 1, 5)] == Decimal("30.02")
         assert folded[date(2026, 1, 15)] == Decimal("30.06")
 
-    def test_the_cumulative_accrual_is_the_rounded_exact_total(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_cumulative_accrual_is_the_rounded_exact_total(self, seed_user, seed_periods):
         """14 days on $10,000 accrue $19.20, not 14 rounded credits of $1.37.
 
         Hand-computed both ways so the difference is the assertion.  The exact
@@ -476,9 +457,7 @@ class TestTheCentCarry:
         assert accrued == Decimal("19.20")
         assert accrued != Decimal("1.37") * 14
 
-    def test_a_period_accrual_sums_to_the_balance_it_lifted(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_period_accrual_sums_to_the_balance_it_lifted(self, seed_user, seed_periods):
         """Across ten periods, accrual telescopes into the balance exactly.
 
         Every step being a whole cent is what makes this exact rather than
@@ -501,9 +480,7 @@ class TestTheCentCarry:
             (column.accrual for column in columns.values()), Decimal("0.00"),
         ) == last.balance - Decimal("10000.00")
 
-    def test_a_monthly_account_accrues_on_its_own_calendar_divisor(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_monthly_account_accrues_on_its_own_calendar_divisor(self, seed_user, seed_periods):
         """MONTHLY compounding, through the PRODUCER -- not just the engine.
 
         **Added at plan step X-g4b, closing a gap the deletion exposed rather
@@ -543,9 +520,7 @@ class TestTheCentCarry:
         assert columns[seed_periods[1].id].accrual == Decimal("12.40")
         assert columns[seed_periods[1].id].balance == Decimal("10024.79")
 
-    def test_it_does_not_drift_over_a_production_scale_horizon(
-        self, db, seed_user, seed_periods_52,
-    ):
+    def test_it_does_not_drift_over_a_production_scale_horizon(self, seed_user, seed_periods_52):
         """52 periods of compounding telescope EXACTLY and never lose a cent.
 
         The long-horizon no-drift oracle, ported at plan step **X-g4b** from

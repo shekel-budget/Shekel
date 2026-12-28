@@ -5,6 +5,7 @@
 import re
 from collections import namedtuple
 
+from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_merchant
@@ -48,7 +49,7 @@ def _the_groceries(seed_user):
     )
 
 
-def _opened(auth_client, db, seed_user, name="Walmart"):
+def _opened(auth_client, seed_user, name="Walmart"):
     """The merchant *name*, nothing said of it yet, its row opened for an answer.
 
     Returns:
@@ -238,7 +239,7 @@ def _rows(page):
     return found
 
 
-def _rule_of(db, merchant_id):
+def _rule_of(merchant_id):
     """Return the stored rule for *merchant_id*, or ``None``."""
     return (
         db.session.query(MerchantRule)

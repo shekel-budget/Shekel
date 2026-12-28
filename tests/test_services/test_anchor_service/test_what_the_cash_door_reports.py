@@ -136,7 +136,7 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
         return days
 
     def test_a_save_for_today_reports_the_old_figure_and_the_new_one(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """$1,000.00 asserted 10 days ago; $1,200.00 saved for today.
 
@@ -173,7 +173,7 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
             )
 
     def test_re_saving_what_governs_is_unchanged_and_reads_no_after(
-        self, app, db, monkeypatch, seed_user, seed_periods_today,
+        self, app, monkeypatch, seed_user, seed_periods_today,
     ):
         """Re-save the governing $1,000.00 for its own day: nothing is written.
 
@@ -246,7 +246,7 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
             ).count() == rows
 
     def test_a_back_dated_save_writes_but_leaves_today_as_it_was(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """$1,000.00 at O, $900.00 at O+20; then $250.00 back-dated to O+10.
 
@@ -283,7 +283,7 @@ class TestTheCashDoorReportsWhatGovernsEitherSide:
             ).one().anchor_balance == Decimal("250.00")
 
     def test_every_read_the_door_makes_holds_the_owners_lock(
-        self, app, auth_client, db, monkeypatch, seed_user, seed_periods_today,
+        self, app, auth_client, monkeypatch, seed_user, seed_periods_today,
     ):
         """The stager's read follows the lock; the after-read precedes the commit.
 
@@ -342,7 +342,7 @@ class TestTheStagerReadsTheDaysRecordOnlyBeforeTheLatest:
     """
 
     def test_a_day_before_the_latest_is_compared_against_its_own_record(
-        self, app, db, monkeypatch, seed_user, seed_periods_today,
+        self, app, monkeypatch, seed_user, seed_periods_today,
     ):
         """$1,000.00 at O and $900.00 at O+20; stage $1,000.00 for O+5, then O.
 

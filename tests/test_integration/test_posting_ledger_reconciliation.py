@@ -227,9 +227,7 @@ class TestPerAccountReconciliation:
     """Each account's ledger sum equals its settled transfer-shadow effect."""
 
     @pytest.mark.server_clock
-    def test_asset_and_liability_legs_reconcile_three_ways(
-        self, app, db, seed_user,
-    ):
+    def test_asset_and_liability_legs_reconcile_three_ways(self, app, seed_user):
         """Checking/Savings/Mortgage reconcile by hand, query, and helper.
 
         Arithmetic (baseline scenario): Checking sends $100 to Savings and $250
@@ -273,7 +271,7 @@ class TestPerAccountReconciliation:
             # Production-wide sweep: every linked ledger account reconciles.
             _assert_full_reconciliation(scenario_id)
 
-    def test_reverted_transfer_reconciles_at_zero(self, app, db, seed_user):
+    def test_reverted_transfer_reconciles_at_zero(self, app, seed_user):
         """A settled-then-reverted transfer reconciles to zero on both sides.
 
         Arithmetic: settle +100 (Savings), then revert.  The revert takes the
@@ -313,9 +311,7 @@ class TestPerAccountReconciliation:
             _assert_full_reconciliation(scenario_id)
 
     @pytest.mark.server_clock
-    def test_divergent_actual_amount_reconciles_on_effective(
-        self, app, db, seed_user,
-    ):
+    def test_divergent_actual_amount_reconciles_on_effective(self, app, seed_user):
         """A settled actual that differs from the estimate reconciles on actual.
 
         This exercises the ``effective = COALESCE(actual, estimated)`` property
@@ -380,9 +376,7 @@ class TestPerAccountReconciliation:
 class TestEverySettledTransferPosts:
     """Every settled, non-deleted transfer books at least one line."""
 
-    def test_no_settled_transfer_is_silently_unposted(
-        self, app, db, seed_user,
-    ):
+    def test_no_settled_transfer_is_silently_unposted(self, app, seed_user):
         """Each settled transfer books >= 1 line; none is silently skipped.
 
         The direct per-transfer backstop (the localized companion to the
@@ -429,9 +423,7 @@ class TestEverySettledTransferPosts:
 class TestTrialBalance:
     """The whole worked-out ledger sums to zero."""
 
-    def test_the_trial_balance_is_zero(
-        self, app, db, seed_user,
-    ):
+    def test_the_trial_balance_is_zero(self, app, seed_user):
         """Two settled transfers book balanced lines; trial balance 0.
 
         Arithmetic: the $100 and $250 settles each book their sides against
@@ -456,7 +448,7 @@ class TestMultiScenarioIsolation:
     """Postings in one scenario never reconcile against another scenario."""
 
     @pytest.mark.server_clock
-    def test_postings_are_isolated_per_scenario(self, app, db, seed_user):
+    def test_postings_are_isolated_per_scenario(self, app, seed_user):
         """A $100 baseline and a $70 what-if transfer never bleed together.
 
         Arithmetic: Savings receives $100 in the baseline scenario and $70 in a
@@ -522,9 +514,7 @@ class TestOwnerIsolation:
     """Owners never cross-contaminate."""
 
     @pytest.mark.server_clock
-    def test_two_owners_reconcile_independently(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_two_owners_reconcile_independently(self, app, seed_user, seed_second_user):
         """Two independent owners settle transfers; neither sees the other's.
 
         Arithmetic: owner 1 settles $100 (their Checking -> their Savings);
@@ -595,9 +585,7 @@ class TestOwnerIsolation:
 class TestOracleIsNotVacuous:
     """Prove the reconciliation and trial-balance checks catch real breakage."""
 
-    def test_the_linked_sweep_catches_a_wrong_read(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_linked_sweep_catches_a_wrong_read(self, app, seed_user, monkeypatch):
         """A read that loses every movement's lines fails the per-account comparison.
 
         A $100 Checking -> Savings settle on a $100.00 Savings reconciles: ledger
@@ -628,9 +616,7 @@ class TestOracleIsNotVacuous:
             with pytest.raises(AssertionError, match="settled-shadow effect"):
                 _assert_full_reconciliation(scenario_id)
 
-    def test_the_trial_balance_catches_a_wrong_read(
-        self, app, db, seed_user, monkeypatch,
-    ):
+    def test_the_trial_balance_catches_a_wrong_read(self, app, seed_user, monkeypatch):
         """A read that loses one side of a settle pushes the trial balance off zero.
 
         A $100 Checking -> Savings settle books Savings +100.00 against transit

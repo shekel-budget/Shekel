@@ -53,6 +53,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from tests._events import paid
@@ -183,9 +184,7 @@ def _refused_by(db_session, constraint: str) -> None:
 class TestTheLegalShapeIsAdmitted:
     """The controls: a carry the carry-forward will write is storable."""
 
-    def test_a_settled_envelope_rolls_into_the_next_paychecks_row(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_settled_envelope_rolls_into_the_next_paychecks_row(self, seed_user, seed_periods):
         """Same owner, definition and scenario, a settled source: admitted.
 
         Read back through a fresh load, so the link is what the database
@@ -203,9 +202,7 @@ class TestTheLegalShapeIsAdmitted:
         assert reloaded.rolled_into_id == target_id
         assert reloaded.rolled_into.id == target_id
 
-    def test_two_sources_may_roll_into_one_row(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_two_sources_may_roll_into_one_row(self, seed_user, seed_periods):
         """A row may receive several carries: the index is not unique.
 
         Two paychecks' envelopes carried into the third's, the shape a
@@ -224,9 +221,7 @@ class TestTheLegalShapeIsAdmitted:
         assert first.rolled_into_id == target.id
         assert second.rolled_into_id == target.id
 
-    def test_a_target_written_in_the_same_flush_is_inserted_first(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_target_written_in_the_same_flush_is_inserted_first(self, seed_user, seed_periods):
         """A new target and its source's link flush together.
 
         The carry-forward's CREATE arm writes the next paycheck's row and the
@@ -252,9 +247,7 @@ class TestTheLegalShapeIsAdmitted:
 class TestTheKeyHoldsTheTargetToTheSource:
     """``fk_transactions_rolled_into``: same owner, definition and scenario."""
 
-    def test_another_definitions_row_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_another_definitions_row_is_refused(self, seed_user, seed_periods):
         """Groceries may not carry into the next paycheck's Gas envelope."""
         source = _settled_source(db.session, seed_user, seed_periods)
         other = generate_row_of(
@@ -263,9 +256,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
         source.rolled_into_id = other.id
         _refused_by(db.session, _KEY)
 
-    def test_another_scenarios_row_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_another_scenarios_row_is_refused(self, seed_user, seed_periods):
         """A baseline envelope may not carry into a what-if scenario's row."""
         source = _settled_source(db.session, seed_user, seed_periods)
         what_if = Scenario(
@@ -284,7 +275,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
         _refused_by(db.session, _KEY)
 
     def test_another_owners_row_of_the_same_definition_is_refused(
-        self, db, seed_user, seed_periods, seed_second_user, seed_second_periods,
+        self, seed_user, seed_periods, seed_second_user, seed_second_periods,
     ):
         """The owner is named in the key because the definition does not imply it.
 
@@ -306,9 +297,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
         source.rolled_into_id = foreign.id
         _refused_by(db.session, _KEY)
 
-    def test_deleting_a_row_a_carry_names_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_deleting_a_row_a_carry_names_is_refused(self, seed_user, seed_periods):
         """``RESTRICT``: the target stays and so does the link.
 
         Through the ORM, the way a door deletes: the mapping carries no
@@ -329,7 +318,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
         assert db.session.get(Transaction, source_id).rolled_into_id == target_id
 
     def test_one_statement_deleting_a_source_with_its_target_is_admitted(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """``RESTRICT`` checks at the statement's end, not at each row.
 
@@ -357,9 +346,7 @@ class TestTheKeyHoldsTheTargetToTheSource:
 class TestWhatTheSourceMustBe:
     """Settled, another row than its target, and not hidden: each the one a case breaks."""
 
-    def test_a_link_on_a_row_that_is_not_settled_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_link_on_a_row_that_is_not_settled_is_refused(self, seed_user, seed_periods):
         """A Projected envelope carries nothing: only a settled one rolled its budget on."""
         template = _envelope(db.session, seed_user)
         source = generate_row_of(template, seed_periods[0])
@@ -368,9 +355,7 @@ class TestWhatTheSourceMustBe:
         source.rolled_into = target
         _refused_by(db.session, "fk_transactions_closed_is_settled")
 
-    def test_a_row_that_carries_cannot_leave_the_settled_statuses(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_row_that_carries_cannot_leave_the_settled_statuses(self, seed_user, seed_periods):
         """The other way in: a status set back by itself, the link left standing."""
         template = _envelope(db.session, seed_user)
         source = _closed_with_no_payment(template, seed_periods[0])
@@ -381,17 +366,13 @@ class TestWhatTheSourceMustBe:
         source.status_id = ref_cache.status_id(StatusEnum.PROJECTED)
         _refused_by(db.session, "fk_transactions_closed_is_settled")
 
-    def test_a_row_carried_into_itself_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_row_carried_into_itself_is_refused(self, seed_user, seed_periods):
         """The composite key admits a self-link; this CHECK is what refuses it."""
         source = _settled_source(db.session, seed_user, seed_periods)
         source.rolled_into_id = source.id
         _refused_by(db.session, "ck_transactions_carry_not_into_itself")
 
-    def test_a_link_on_a_deleted_row_is_refused(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_link_on_a_deleted_row_is_refused(self, seed_user, seed_periods):
         """Hiding a carried envelope and keeping its link is refused.
 
         The target is deletable with its link standing: the link is on the
@@ -418,9 +399,7 @@ class TestTheRevisionRoundTrips:
     down there would have no ``settled_on``, which head's code does not write.
     """
 
-    def test_downgrade_removes_exactly_what_upgrade_added(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_downgrade_removes_exactly_what_upgrade_added(self, seed_user, seed_periods):
         """The column, the six constraints and the index go, and come back.
 
         Over a database holding a settled envelope and the next paycheck's
@@ -444,9 +423,7 @@ class TestTheRevisionRoundTrips:
             text("SELECT count(*) FROM budget.transactions"),
         ).scalar() == before
 
-    def test_a_recorded_carry_refuses_the_downgrade_by_count(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_recorded_carry_refuses_the_downgrade_by_count(self, seed_user, seed_periods):
         """A link is reported, never dropped: it is the carry's only record.
 
         The count in the message is what makes this a test of the explicit
@@ -468,9 +445,7 @@ class TestTheRevisionRoundTrips:
         db.session.rollback()
         assert _installed(db.session) == _UPGRADED
 
-    def test_the_same_downgrade_succeeds_once_the_link_is_cleared(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_the_same_downgrade_succeeds_once_the_link_is_cleared(self, seed_user, seed_periods):
         """THE CONTROL for the refusal above: same rows, the link cleared.
 
         Without it the refusal would pass just as well against a downgrade that

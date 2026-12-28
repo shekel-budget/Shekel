@@ -24,7 +24,6 @@ This module exercises three layers of the model contract:
      ``AUDITED_TABLES`` and the new ref enum members resolve via
      ``ref_cache.loan_anchor_source_id``.
 """
-# pylint: disable=redefined-outer-name
 # Rationale: ``redefined-outer-name`` is the canonical pytest
 # fixture pattern; bodies bind fixtures by name.
 from __future__ import annotations
@@ -128,7 +127,7 @@ def _origination_source_id(db_session):
 class TestSchemaShape:
     """C12-1: NOT NULL columns, CHECK >= 0, unique-index dedup."""
 
-    def test_required_columns_are_not_nullable(self, app, db, seed_user):
+    def test_required_columns_are_not_nullable(self, app, seed_user):
         """Inserting a row with NULL account_id raises IntegrityError.
 
         Reaches the storage tier via raw SQL so the model's own
@@ -148,9 +147,7 @@ class TestSchemaShape:
                 _db.session.flush()
             _db.session.rollback()
 
-    def test_negative_balance_rejected_by_check_constraint(
-        self, app, db, seed_user,
-    ):
+    def test_negative_balance_rejected_by_check_constraint(self, app, seed_user):
         """A negative ``anchor_balance`` trips ``ck_loan_anchor_events_balance_nonneg``.
 
         The model column is Numeric(12,2) so the value coerces
@@ -172,7 +169,7 @@ class TestSchemaShape:
                 _db.session.flush()
             _db.session.rollback()
 
-    def test_zero_balance_is_accepted(self, app, db, seed_user):
+    def test_zero_balance_is_accepted(self, app, seed_user):
         """Zero is a value, not "missing" -- the CHECK permits it.
 
         Arithmetic: ``CHECK (anchor_balance >= 0)`` admits zero by
@@ -193,9 +190,7 @@ class TestSchemaShape:
             assert evt.id is not None
             assert evt.anchor_balance == Decimal("0.00")
 
-    def test_same_day_literal_duplicate_is_permitted_by_the_storage_tier(
-        self, app, db, seed_user,
-    ):
+    def test_same_day_literal_duplicate_is_permitted_by_the_storage_tier(self, app, seed_user):
         """The table DELIBERATELY admits a literal duplicate (ruling R-EQ).
 
         **This test asserted the opposite until plan step X-f1c4b**, when
@@ -245,7 +240,7 @@ class TestSchemaShape:
                 f"write door's rule now, not an index's.  Found {len(rows)}."
             )
 
-    def test_same_day_different_balance_permitted(self, app, db, seed_user):
+    def test_same_day_different_balance_permitted(self, app, seed_user):
         """Two trueups on the same day with different balances succeed.
 
         The operator's intended workflow (saw a typo, re-saved with the
@@ -280,7 +275,7 @@ class TestSchemaShape:
             assert rows[0].anchor_balance == Decimal("250000.00")
             assert rows[1].anchor_balance == Decimal("249000.00")
 
-    def test_account_cascade_delete_removes_events(self, app, db, seed_user):
+    def test_account_cascade_delete_removes_events(self, app, seed_user):
         """Deleting the parent Account cascades to its anchor events.
 
         The FK declares ``ondelete=CASCADE`` so a future account-
@@ -399,7 +394,7 @@ class TestAppendOnlyEnforcement:
     would silently destroy the forensic record.
     """
 
-    def test_orm_update_blocked(self, app, db, seed_user):
+    def test_orm_update_blocked(self, app, seed_user):
         """Mutating a flushed LoanAnchorEvent raises before the UPDATE fires.
 
         Arithmetic: the test loads one event, edits ``anchor_balance``,
@@ -432,7 +427,7 @@ class TestAppendOnlyEnforcement:
             )
             assert stored.anchor_balance == Decimal("250000.00")
 
-    def test_orm_delete_blocked(self, app, db, seed_user):
+    def test_orm_delete_blocked(self, app, seed_user):
         """Deleting a loaded LoanAnchorEvent via the ORM is rejected.
 
         The ``before_delete`` listener raises
@@ -486,7 +481,7 @@ class TestAuditTableRegistration:
         """Static check: ('budget', 'loan_anchor_events') in the list."""
         assert ("budget", "loan_anchor_events") in AUDITED_TABLES
 
-    def test_audit_trigger_attached_in_db(self, db):
+    def test_audit_trigger_attached_in_db(self):
         """Live check: the named trigger exists on the table.
 
         The migration attaches ``audit_loan_anchor_events`` via the
@@ -507,7 +502,7 @@ class TestAuditTableRegistration:
             "trigger-count check would refuse the deploy."
         )
 
-    def test_audit_log_captures_inserts(self, app, db, seed_user):
+    def test_audit_log_captures_inserts(self, app, seed_user):
         """Inserting an event materialises a row in ``system.audit_log``.
 
         Arithmetic: one INSERT through the trigger writes exactly

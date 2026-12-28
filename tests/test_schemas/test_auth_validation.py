@@ -158,7 +158,7 @@ class TestRegisterSchema:
         }
 
     @pytest.mark.parametrize("stated", ["9999-01-01", "1999-12-31"])
-    def test_a_payday_outside_the_APPS_CALENDAR_is_refused(self, stated):
+    def test_a_payday_outside_the_apps_calendar_is_refused(self, stated):
         """Plan step **pay_calendar:C14-e-3**: the stated payday carries a range.
 
         It was a bare ``fields.Date`` -- the only persisted date in this
@@ -178,7 +178,7 @@ class TestRegisterSchema:
 
         assert "last_payday" in RegisterSchema().validate(payload)
 
-    def test_an_untouched_history_date_loads_as_None(self):
+    def test_an_untouched_history_date_loads_as_none(self):
         """A browser posts ``""`` for the optional date, and it means NULL.
 
         Plan step **balance:X-bh-2**.  An HTML form submits every control it
@@ -191,7 +191,7 @@ class TestRegisterSchema:
 
         assert RegisterSchema().load(payload)["history_opens_on"] is None
 
-    def test_an_omitted_history_date_loads_as_None(self):
+    def test_an_omitted_history_date_loads_as_none(self):
         """The API-shaped payload, which has no control to leave blank."""
         assert RegisterSchema().load(
             self._valid_payload(),
@@ -216,7 +216,7 @@ class TestRegisterSchema:
 
         assert "history_opens_on" in caught.value.messages
 
-    def test_an_empty_display_name_still_gets_its_OWN_message(self):
+    def test_an_empty_display_name_still_gets_its_own_message(self):
         """The pre-load clears nullable empties and drops nothing else.
 
         Plan step balance:X-bh-2 routed this form through a normalizer to make

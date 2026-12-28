@@ -50,6 +50,6 @@ pins an 8:05pm-Eastern Dec-31 settle precisely to prove the two diverge as L9
 requires.
 
 Every fixture asserts the read's trial balance is zero
-(:func:`_assert_ledger_self_consistent`).  All money is ``Decimal`` from strings, with the arithmetic
-shown per the testing standard.
+(:func:`_assert_ledger_self_consistent`).  All money is ``Decimal`` from strings, with the
+arithmetic shown per the testing standard.
 """

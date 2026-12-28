@@ -283,7 +283,7 @@ class TestTotpReplayPreventionAtMfaVerify:
                 r for r in caplog.records
                 if getattr(r, "event", None) == "totp_replay_rejected"
             ]
-            assert replay_events == [], (
+            assert not replay_events, (
                 "A wrong-but-not-replay code must not emit "
                 f"totp_replay_rejected; got {len(replay_events)} events."
             )

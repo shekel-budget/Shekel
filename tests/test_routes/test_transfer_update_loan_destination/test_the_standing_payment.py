@@ -7,6 +7,7 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.routes._loan_destination import LOAN_PAYMENT_CANNOT_CHANGE_DESTINATION
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import cadence_payload, make_loan_payment_template
 
 from ._helpers import (
@@ -66,7 +67,7 @@ class TestTheStandingPaymentCannotChangeDestination:
         template = _reload(template)
         assert template.newest_to_account_id == loan.id
         assert template.recurrence_rule.newest.starts_on == stored_start
-        assert _generated_into(destination) == []
+        assert _generated_into(destination) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_settings_carrying_second_payment_may_not_move_either(self, auth_client, seed_user):

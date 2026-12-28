@@ -84,7 +84,7 @@ class TestThePostedLedgerFollows:
             ] == [Decimal("650.00"), *then]
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_opening_books_its_counter_to_ANCHOR_EQUITY(self, app, seed_user):
+    def test_the_opening_books_its_counter_to_anchor_equity(self, app, seed_user):
         """The counter leg names what the difference WAS (ruling **R-FO**).
 
         An opening is contributed capital, so its counter is ``anchor_equity``
@@ -132,7 +132,7 @@ class TestThePostedLedgerFollows:
             }
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_restatement_re_bases_the_LATER_assertions_correction(self, app, seed_user):
+    def test_a_restatement_re_bases_the_later_assertions_correction(self, app, seed_user):
         """Moving the level moves every correction stacked on it.
 
         This is what the door's own message warns the owner about, measured:
@@ -193,7 +193,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
     ordinary date box gets.
     """
 
-    def test_the_door_gives_a_SENTENCE_not_a_commit_abort(self, app, seed_user, seed_periods):
+    def test_the_door_gives_a_sentence_not_a_commit_abort(self, app, seed_user, seed_periods):
         """FIRING CONTROL for the door's own call.
 
         The account records NO movement, so the movement bound returns without
@@ -243,7 +243,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
             db.session.rollback()
             assert _opening_count(account) == before
 
-    def test_a_day_BELOW_the_matched_line_still_restates(self, app, seed_user, seed_periods):
+    def test_a_day_below_the_matched_line_still_restates(self, app, seed_user, seed_periods):
         """The bound is a bound: the door still accepts a legal day.
 
         Without this the case above passes against a door that refuses every

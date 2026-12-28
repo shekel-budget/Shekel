@@ -43,7 +43,7 @@ from app.services.transfer_service import SideDay
 from tests._events import entered_at, event_of, matched, matches, unmatched
 from tests._form_controls import press
 from tests._test_helpers import an_observed_day, left_unexplained, restate_opening_equity
-from tests.test_routes._statement_forms import with_the_banks_boxes_open
+from tests.test_routes._statement_forms import _card_markup, with_the_banks_boxes_open
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
@@ -63,7 +63,6 @@ from tests.test_routes.test_a_yes_asks_about_the_paying_account import (
 )
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _popup, _pressed
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_statement_reconcile._helpers import _card_markup
 from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
     _on_card,
     _on_checking,

@@ -13,6 +13,7 @@ from app.services.recurrence import EndsOnDate, occurrence_placements, occurrenc
 from app.services.recurrence import _resolution
 from app.services.recurrence import EndsAfterOccurrences
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import era_of
 from tests.oracles import recurrence_baseline
 from tests.test_services.test_recurrence_resolution import build_calendar
@@ -115,7 +116,7 @@ class TestTheClosingBounds:
             unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 15),
         )
 
-        assert dates_through(value, calendar, date(2026, 4, 14)) == []
+        assert dates_through(value, calendar, date(2026, 4, 14)) == EMPTY_LIST
 
 
 class TestTheFirstOccurrenceIsTheWalksFirstYield:

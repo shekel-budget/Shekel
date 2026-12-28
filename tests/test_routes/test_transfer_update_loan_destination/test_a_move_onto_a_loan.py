@@ -20,6 +20,7 @@ from app.services.recurrence import (
     recurrence_spec,
     stored_cadence,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_loan_account, LoanSpec, make_loan_payment_template
 
 from ._helpers import (
@@ -84,7 +85,7 @@ class TestARecurringTransferMovedOntoALoan:
         assert template.newest_to_account_id == savings.id
         assert template.recurrence_rule.newest.starts_on == stored_start
         assert template.recurrence_rule.end_date == _STORED_STOP
-        assert _generated_into(loan) == []
+        assert _generated_into(loan) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_never_moves_it_with_the_derived_start_and_no_stop(self, auth_client, seed_user):

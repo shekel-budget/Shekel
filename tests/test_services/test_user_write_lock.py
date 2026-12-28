@@ -1,5 +1,6 @@
 """
-Shekel Budget App -- The per-user write lock, graded where it is taken (plan steps X-f1c3c, balance:X-bn)
+Shekel Budget App -- The per-user write lock, graded where it is taken (plan steps X-f1c3c,
+balance:X-bn)
 
 Grades the lock that serialises every anchor and opening compare-then-append
 and every structural pay-period mutation for one owner
@@ -68,6 +69,7 @@ from app.models.account import Account, AccountAnchorHistory
 from app.models.ref import AccountType
 from app.services import account_service, cash_ledger
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     LoanSpec,
     HeldOwnerKey,
@@ -217,7 +219,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
             )
 
             assert response.status_code == 200, response.status_code
-            assert _reads_before_the_lock(statements) == []
+            assert _reads_before_the_lock(statements) == EMPTY_LIST
             assert set(advisory_lock_keys(statements)) == {
                 owner_lock_key(seed_user["user"].id),
             }
@@ -300,7 +302,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
             )
 
             assert response.status_code == 302, response.status_code
-            assert _reads_before_the_lock(statements) == []
+            assert _reads_before_the_lock(statements) == EMPTY_LIST
             assert set(advisory_lock_keys(statements)) == {
                 owner_lock_key(seed_user["user"].id),
             }
@@ -339,7 +341,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
             )
 
             assert response.status_code == 302, response.status_code
-            assert _reads_before_the_lock(statements) == []
+            assert _reads_before_the_lock(statements) == EMPTY_LIST
             assert set(advisory_lock_keys(statements)) == {
                 owner_lock_key(seed_user["user"].id),
             }
@@ -380,7 +382,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
             sql.strip().upper().startswith("UPDATE BUDGET.ACCOUNTS")
             for sql, _params in statements
         ), "the edit wrote no accounts row -- the test graded nothing"
-        assert _reads_before_the_lock(statements) == []
+        assert _reads_before_the_lock(statements) == EMPTY_LIST
         assert set(advisory_lock_keys(statements)) == {
             owner_lock_key(seed_user["user"].id),
         }
@@ -416,7 +418,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
         )
 
         assert response.status_code == 302, response.status_code
-        assert _reads_before_the_lock(statements) == []
+        assert _reads_before_the_lock(statements) == EMPTY_LIST
         assert set(advisory_lock_keys(statements)) == {owner_lock_key(owner_id)}
         lock_at = _lock_index(statements)
         for table in ("ACCOUNT_OPENINGS", "ACCOUNT_ANCHOR_HISTORY"):

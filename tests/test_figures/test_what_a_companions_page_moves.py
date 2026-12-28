@@ -25,7 +25,6 @@ from tests._test_helpers import (
     one_off_row_of,
 )
 from tests.test_figures._expecting import MODULES, amounts, expect
-from tools.ci.exit_status import NOTHING_MEASURED
 
 _LEFT = MODULES / "a_companions_page_says_what_is_left.py"
 _HERS, _COMING = "page/companion/as-7", "page/companion/coming-up/as-7"
@@ -228,6 +227,6 @@ def test_a_page_of_hers_that_says_anything_else_ends_the_run(
     """What the statement does not know of on her page is refused, never carried along."""
     done, written = ask({**before, _her_page(seed_periods_today[4]): page})
 
-    assert done.returncode == NOTHING_MEASURED, done.stderr
+    assert done.returncode == 1, done.stderr
     assert says in done.stderr
     assert not written.exists()

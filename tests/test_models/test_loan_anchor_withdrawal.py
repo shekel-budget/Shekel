@@ -84,7 +84,7 @@ def _refused_by(exc_info) -> str:
 class TestAWithdrawal:
     """One withdrawal per statement, keyed to the statement's own account."""
 
-    def test_a_statement_is_withdrawn_AT_MOST_ONCE(self, seed_user):
+    def test_a_statement_is_withdrawn_at_most_once(self, seed_user):
         """``uq_loan_anchor_withdrawals_event``."""
         statement = _statement(_loan(seed_user))
         _withdraw(statement)
@@ -94,7 +94,7 @@ class TestAWithdrawal:
 
         assert _refused_by(raised) == "uq_loan_anchor_withdrawals_event"
 
-    def test_a_withdrawal_naming_ANOTHER_accounts_statement_is_refused(
+    def test_a_withdrawal_naming_another_accounts_statement_is_refused(
         self, seed_user, seed_second_user,
     ):
         """``fk_loan_anchor_withdrawals_event_account``: the composite key.
@@ -133,7 +133,7 @@ class TestAWithdrawal:
 class TestTheAppendOnlyRefusal:
     """What the shared trigger refuses on the relation and what it PERMITS."""
 
-    def test_a_withdrawal_may_NOT_be_picked_off_while_its_statement_stands(self, seed_user):
+    def test_a_withdrawal_may_not_be_picked_off_while_its_statement_stands(self, seed_user):
         """The DELETE arm: an un-withdrawal would reinstate the statement."""
         withdrawal = _withdraw(_statement(_loan(seed_user)))
         db.session.commit()
@@ -146,7 +146,7 @@ class TestTheAppendOnlyRefusal:
         db.session.rollback()
         assert db.session.get(LoanAnchorWithdrawal, withdrawal.id) is not None
 
-    def test_a_raw_UPDATE_is_refused(self, seed_user):
+    def test_a_raw_update_is_refused(self, seed_user):
         """The UPDATE arm, with no admitted transition on this relation.
 
         Asserts the row EXISTS first: a row trigger fires per row, so an
@@ -166,13 +166,13 @@ class TestTheAppendOnlyRefusal:
         db.session.rollback()
 
     @pytest.mark.usefixtures("seed_user")
-    def test_TRUNCATE_is_refused(self):
+    def test_truncate_is_refused(self):
         """The statement arm, the one spelling no row trigger sees."""
         with refused_by_database_rule("TRUNCATE rejected"):
             db.session.execute(text("TRUNCATE budget.loan_anchor_withdrawals"))
         db.session.rollback()
 
-    def test_the_ORM_names_the_refusal(self, seed_user):
+    def test_the_orm_names_the_refusal(self, seed_user):
         """The listener pair: a named Shekel exception at the call site."""
         loan = _loan(seed_user)
         withdrawal = _withdraw(_statement(loan))
@@ -196,7 +196,7 @@ class TestTheAppendOnlyRefusal:
             db.session.flush()
         db.session.rollback()
 
-    def test_a_withdrawal_goes_WITH_its_statement(self, seed_user):
+    def test_a_withdrawal_goes_with_its_statement(self, seed_user):
         """Positive control for the relation's OWN owner arm.
 
         The account STANDS, so the account test that ends the delete arm would

@@ -13,6 +13,7 @@ from app.models.loan_features import RateHistory
 from app.models.scenario import Scenario
 from app.services import loan_ledger, loan_loaders
 from app.services.ledger_lines import loan_key
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import (
     account_net,
     ledger_net,
@@ -128,7 +129,7 @@ class TestLedgerAgainstHandWorkedFigures:
             assert account_net(
                 db.session, loan.id, scenario_id,
             ) == Decimal("-99001.12")
-            assert loan_correction_lines(db.session, xfer.id, loan.id) != []
+            assert loan_correction_lines(db.session, xfer.id, loan.id) != EMPTY_LIST
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_tracking_start_opening_books_from_the_tracking_balance(
@@ -294,7 +295,7 @@ class TestLedgerAgainstHandWorkedFigures:
             )
             assert len(splits) == 1
             assert splits[0].interest == Decimal("1250.00")
-            assert loan_correction_lines(db.session, xfer.id, loan.id) != []
+            assert loan_correction_lines(db.session, xfer.id, loan.id) != EMPTY_LIST
 
             # -(linked net) is the verified true-up, which subsumes P1.
             assert account_net(

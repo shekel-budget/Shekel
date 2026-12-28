@@ -53,7 +53,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
     time.  These grade that the door REACHES them and writes nothing.
     """
 
-    def test_a_row_whose_FIGURE_moved_is_refused(self, seed_user):
+    def test_a_row_whose_figure_moved_is_refused(self, seed_user):
         """The reproduced case, through the real door.
 
         **What moves is the covering MOVEMENT's figure**, because that is
@@ -91,7 +91,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
             "the refused act wrote the bank's figure over the edit"
         )
 
-    def test_a_row_whose_REVISION_moved_is_refused(self, seed_user):
+    def test_a_row_whose_revision_moved_is_refused(self, seed_user):
         """The coordinate the figure cannot see.
 
         The row is worth exactly what the screen showed and has still been
@@ -119,7 +119,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         assert not matches()
 
-    def test_a_PURCHASE_whose_revision_moved_is_refused(self, seed_user):
+    def test_a_purchase_whose_revision_moved_is_refused(self, seed_user):
         """The other candidate kind, and it was uncovered.
 
         The two rows a match can name are built by DIFFERENT constructors, so a
@@ -160,7 +160,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         assert not matches()
 
-    def test_ONE_row_named_TWICE_at_two_figures_is_refused(self, seed_user):
+    def test_one_row_named_twice_at_two_figures_is_refused(self, seed_user):
         """A crafted body may not choose which state the guard checks.
 
         The screen renders exactly one input per row, so this cannot arrive
@@ -194,7 +194,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
 
         assert not matches()
 
-    def test_an_UNMOVED_row_still_applies(self, seed_user):
+    def test_an_unmoved_row_still_applies(self, seed_user):
         """The control that keeps the two above from grading a broken door.
 
         Both cases would pass against a door that refused every match, and
@@ -260,7 +260,7 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         )
         return bank_day, purchase, line
 
-    def test_a_day_stated_AFTER_the_review_is_refused_and_writes_nothing(self, seed_user):
+    def test_a_day_stated_after_the_review_is_refused_and_writes_nothing(self, seed_user):
         """The reproduced case, through the real door."""
         bank_day, purchase, line = self._the_reproduced_shape(seed_user)
         submission = a_submission(
@@ -290,7 +290,7 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         )
         assert event(purchase.ref).side.bank_day is None
 
-    def test_the_same_match_reviewed_AGAINST_the_restated_day_goes_through(self, seed_user):
+    def test_the_same_match_reviewed_against_the_restated_day_goes_through(self, seed_user):
         """The control: a fresh render carries the day the bank now states.
 
         Same rows, same line, same restatement -- the sighting lands BEFORE
@@ -314,7 +314,7 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         assert len(matches()) == 1
         assert event(purchase.ref).happened_on == bank_day - timedelta(days=2)
 
-    def test_a_line_named_TWICE_is_refused_by_name(self, seed_user):
+    def test_a_line_named_twice_is_refused_by_name(self, seed_user):
         """Two reviewed states of one line, refused before either is read.
 
         ``line_ids`` collapses the pair, so without this the guard would
@@ -337,7 +337,7 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
 
         assert not matches()
 
-    def test_the_PREVIEW_refuses_the_same_way_without_the_lock(self, seed_user):
+    def test_the_preview_refuses_the_same_way_without_the_lock(self, seed_user):
         """The pane says what the press would, so a stale tab learns early."""
         bank_day, purchase, line = self._the_reproduced_shape(seed_user)
         submission = a_submission(
@@ -403,7 +403,7 @@ class TestEveryOtherRefusalFires:
         assert event(purchase.ref).side.bank_day is None
         assert not envelope.status.is_settled
 
-    def test_an_envelope_matched_SEPARATELY_from_its_purchase_is_refused(self, seed_user):
+    def test_an_envelope_matched_separately_from_its_purchase_is_refused(self, seed_user):
         """The cross-match half, and the one that actually moves money.
 
         **Within one match the two sides are priced together and refuse
@@ -460,7 +460,7 @@ class TestEveryOtherRefusalFires:
         assert event(purchase.ref).side.bank_day.day == bank_day
         assert not envelope.status.is_settled
 
-    def test_a_purchase_under_an_UNDONE_matched_envelope_matches(self, seed_user):
+    def test_a_purchase_under_an_undone_matched_envelope_matches(self, seed_user):
         """An envelope matched WHOLE, undone, then given a purchase: the purchase matches.
 
         An EMPTY envelope is worth its plan and is matched whole.  The undo
@@ -497,7 +497,7 @@ class TestEveryOtherRefusalFires:
         assert event(purchase.ref).side.bank_day.day == bank_day
         assert payment_of(envelope) is None
 
-    def test_a_purchase_matched_SEPARATELY_from_its_envelope_is_refused(self, seed_user):
+    def test_a_purchase_matched_separately_from_its_envelope_is_refused(self, seed_user):
         """The same clash approached from the other side.
 
         Asked in both orders because the guard read two relations -- a
@@ -593,7 +593,7 @@ class TestEveryOtherRefusalFires:
                 scope,
             )
 
-    def test_a_second_match_on_one_LINE_is_refused(self, seed_user):
+    def test_a_second_match_on_one_line_is_refused(self, seed_user):
         """The line twin of the row guard below, and it was missing.
 
         ``uq_statement_match_members_line`` refuses the second act either way,

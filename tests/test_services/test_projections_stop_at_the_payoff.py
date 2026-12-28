@@ -36,6 +36,7 @@ from app.services.loan_ledger import (
     LoanResetEvent,
     replay_loan_stream,
 )
+from tests._empty import EMPTY_LIST
 from tests.oracles.loan_monthly_composition import accrual_charge
 
 _ZERO = Decimal("0.00")
@@ -171,7 +172,7 @@ class TestARecordedPaymentIsNeverDropped:
             (outcome.due_date, outcome.excess, outcome.balance_after)
             for outcome in walk.payment_splits
         ] == [(_FEB, _ZERO, _ZERO), (_MAR, Decimal("1600.00"), _ZERO)]
-        assert walk.projected_splits == []
+        assert walk.projected_splits == EMPTY_LIST
         assert walk.payoff is None
         assert not any(
             outcome.is_projected_payoff for outcome in walk.payment_splits

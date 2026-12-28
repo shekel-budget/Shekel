@@ -129,7 +129,7 @@ def test_a_balance_typed_since_corrects_nothing(card):
     _true_up(card, "819.94", _FEB_10)
     lines = _lines(card)
 
-    assert [line for line in lines if line.entry_date == _FEB_10] == []
+    assert not [line for line in lines if line.entry_date == _FEB_10]
     assert sum(
         line.amount for line in lines
         if line.key.ledger_class is LedgerAccountClassEnum.EXPENSE

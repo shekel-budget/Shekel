@@ -10,6 +10,7 @@ from app.extensions import db
 from app.models.passkey import Passkey
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import ORIGIN, T0, Clock, SoftwareAuthenticator, add
 from tests.test_services.test_passkey_service._helpers import add_row
 
@@ -113,7 +114,7 @@ class TestRemovingEvery:
 
         assert passkey_service.remove_every_passkey(user.id) is True
 
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
         assert add_row(user) is None
         assert [each.id for each in passkey_service.list_passkeys(
             second_user["user"].id,
@@ -155,4 +156,4 @@ class TestRemovingEvery:
                 origin=ORIGIN, state=sign_in_state,
             )
         assert refused.value.refusal is PasskeyRefusal.EXPIRED
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST

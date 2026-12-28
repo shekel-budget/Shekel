@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 from app.extensions import db
+from tests._empty import EMPTY_DICT
 from tests._settle_days import display_instant
 
 from tests._test_helpers import (
@@ -149,7 +150,7 @@ class TestTotality:
         _opened_at(account, display_instant(2026, 1, 1))
         db.session.commit()
 
-        assert _fold(account, scenario, []) == {}
+        assert _fold(account, scenario, []) == EMPTY_DICT
 
     def test_a_far_future_date_holds_the_last_step_flat(self, seed_user, seed_periods):
         """Beyond every event the running total simply stops moving.

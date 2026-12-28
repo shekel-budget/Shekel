@@ -44,7 +44,7 @@ def _target_checks():
         "WHERE conrelid = 'budget.savings_goals'::regclass AND contype = 'c' "
         "AND conname LIKE 'ck_savings_goals_%_target'"
     )).fetchall()
-    return {name: definition for name, definition in rows}
+    return dict(rows)
 
 
 def _goal(seed_user, target, name="Goal"):

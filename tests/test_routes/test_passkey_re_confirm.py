@@ -41,6 +41,7 @@ from app.services import known_device_service
 from app.services.passkey_service import CHALLENGE_LIFETIME
 from app.utils.bearer_tokens import token_hash
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY, SESSION_TOKEN_KEY
+from tests._empty import EMPTY_LIST
 from tests._form_controls import rendered_form_controls
 from tests._guess_records import record_of, set_record
 from tests._limited_app import limited_app, signed_in_browser, stolen_session, through_nginx
@@ -431,7 +432,7 @@ class TestAReConfirm:
         assert record_of(SEED_USER_EMAIL).failed_login_count == 3
         assert db.session.execute(
             select(KnownDevice).where(KnownDevice.user_id == user.id)
-        ).scalars().all() == []
+        ).scalars().all() == EMPTY_LIST
 
     def test_an_account_the_lock_holds_re_confirms_by_passkey(self, auth_client, owner):
         """A stranger's browser: the lock refuses its right password, not its passkey.

@@ -164,8 +164,8 @@ class TestARefusedItemDoesNotCostTheOthers:
         match is rejected before any settle verb runs -- so it grades the
         loop's ``continue`` rather than the savepoint.  The savepoint's own
         property, an item that has ALREADY written when it is refused, is
-        :meth:`test_a_HALF_APPLIED_group_is_undone` and
-        :meth:`test_a_refused_CREATION_takes_its_new_envelope_with_it`.  Stated
+        :meth:`test_a_half_applied_group_is_undone` and
+        :meth:`test_a_refused_creation_takes_its_new_envelope_with_it`.  Stated
         because a test whose name promises the stronger thing is worse than no
         test: both survive removing the savepoint entirely, and only the two
         named here fail.
@@ -189,7 +189,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert payment_of(good_row) is not None
             assert len(matches()) == 1
 
-    def test_a_HALF_APPLIED_group_is_undone(self, app, seed_user):
+    def test_a_half_applied_group_is_undone(self, app, seed_user):
         """A match can refuse AFTER it has already moved one of its members.
 
         The accept door applies each member in turn, and a settle verb can
@@ -237,7 +237,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             assert event(second.ref).side.bank_day is None
             assert not matches()
 
-    def test_a_refused_CREATION_takes_its_new_envelope_with_it(self, app, seed_user):
+    def test_a_refused_creation_takes_its_new_envelope_with_it(self, app, seed_user):
         """The arm that stages a budget row BEFORE the refusal can fire.
 
         A creation stages an envelope, then a purchase, and only then records
@@ -334,7 +334,7 @@ class TestWhatIsNOTCaughtPerItem:
                     _match(seed_user, lines=[line], transactions=[row]),
                 ])
 
-    def test_a_ValidationError_is_the_ONLY_thing_reported_per_item(
+    def test_a_validationerror_is_the_only_thing_reported_per_item(
         self, app, seed_user, monkeypatch,
     ):
         """The control for the arm above: the designed refusal IS caught."""

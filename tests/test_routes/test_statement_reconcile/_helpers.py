@@ -328,40 +328,6 @@ def _row_tokens(pane, line_id):
     )
 
 
-def _consent_options(pane, line_id):
-    """Return every consent OPTION the pane rendered, live or disabled.
-
-    Plan step ``bank_import:X-gp``.  :func:`~tests.test_routes._statement_forms
-    .reconcile_offerable` keeps what a browser could SUBMIT, which leaves out
-    a disabled option -- and whether a refused landing is still SHOWN is one
-    of the things ``test_where_a_difference_goes.py`` and
-    ``test_the_scriptless_pane.py`` grade.  This reads the options' values in
-    document order, hidden fields excluded.
-
-    **The scriptless PLACEHOLDER is not an option and is not returned.**  The
-    pane renders it as a disabled box with ``value=""`` in lockstep, so an
-    empty value is that placeholder by the template's own contract -- and a
-    reader that returned it let the lone-row case pass against a pane that
-    offered NO act (adversarial review 2026-09-11).  A real option carries
-    the figure, so none can be empty.
-
-    Args:
-        pane: The rendered MATCH pane.
-        line_id: The bank line it is about.
-
-    Returns:
-        The consent values, in document order.
-    """
-    return [
-        value for kind, value in re.findall(
-            rf'type="(radio|checkbox)"[^>]*name="consent-{line_id}"'
-            rf'\s+value="([^"]*)"',
-            pane,
-        )
-        if value
-    ]
-
-
 class _TestThePaneOffersWHEREADifferenceGoesMembers:
     """The pane helpers ``TestARefusedApplyKeepsTheOwnersTicks`` reads as well."""
 
@@ -446,21 +412,6 @@ def _open(auth_client, seed_user, line_id, tab=None):
         f"the page did not render: {response.status_code}"
     )
     return response.get_data(as_text=True)
-
-
-def _card_markup(page, line_id):
-    """Return one card's own markup, from its element to the next card's.
-
-    Args:
-        page: The rendered Reconcile page.
-        line_id: The bank line whose card to cut out.
-
-    Returns:
-        That card's markup, as text.
-    """
-    opened = page.index(f'id="rec-card-{line_id}"')
-    nxt = page.find('id="rec-card-', opened + 1)
-    return page[opened:] if nxt == -1 else page[opened:nxt]
 
 
 class PaneSpan(HTMLParser):

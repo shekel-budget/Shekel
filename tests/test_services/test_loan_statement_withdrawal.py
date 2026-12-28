@@ -133,7 +133,7 @@ class TestTheWalkReadsOnlyStandingStatements:
 class TestTheDoorComparesOnlyAgainstStandingStatements:
     """Ruling R-EQ's duplicate rule, read through the same producer."""
 
-    def test_a_statement_identical_to_a_WITHDRAWN_one_is_recorded(
+    def test_a_statement_identical_to_a_withdrawn_one_is_recorded(
         self, seed_user, seed_periods_today,
     ):
         """The correction a withdrawal makes room for.
@@ -191,7 +191,7 @@ class TestTheDoorComparesOnlyAgainstStandingStatements:
             anchor_date=_LATER,
         ) is AnchorTrueUpOutcome.COMMITTED
 
-    def test_a_same_instant_tie_governs_by_the_HIGHER_id(self, seed_user, seed_periods_today):
+    def test_a_same_instant_tie_governs_by_the_higher_id(self, seed_user, seed_periods_today):
         """Two statements for one day written in ONE transaction.
 
         In production they share ``created_at`` (``now()`` is the

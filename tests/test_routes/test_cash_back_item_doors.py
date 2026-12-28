@@ -43,6 +43,7 @@ from app.services.card_item import NO_PRICE
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.utils.dates import display_today
 from tests._card_items import cash_back_item_for
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event, event_of, events_of, purchases_of
 from tests._test_helpers import (
     an_entered_day,
@@ -240,7 +241,7 @@ class TestTheDefinitionsDoors:
             row = _one_off(seed_user, seed_periods_today[0])
             response = auth_client.get(f"/templates/{row.template_id}/edit")
             assert response.status_code == 200
-            assert _flashes(auth_client) == []
+            assert _flashes(auth_client) == EMPTY_LIST
 
 
 class TestTheFullEditCard:

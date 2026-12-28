@@ -174,12 +174,16 @@ class TestWeightedReturnZeroIsAValue:
             db.session.add(InvestmentParams(
                 account_id=acct_zero.id,
                 assumed_annual_return=Decimal("0.00000"),
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             ))
             db.session.add(InvestmentParams(
                 account_id=acct_seven.id,
                 assumed_annual_return=Decimal("0.07000"),
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             ))
             db.session.commit()
 
@@ -241,12 +245,16 @@ class TestWeightedReturnZeroIsAValue:
             db.session.add(InvestmentParams(
                 account_id=acct_zero.id,
                 assumed_annual_return=Decimal("0.07000"),
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             ))
             db.session.add(InvestmentParams(
                 account_id=acct_funded.id,
                 assumed_annual_return=Decimal("0.05000"),
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             ))
             db.session.commit()
 
@@ -283,7 +291,9 @@ class TestWeightedReturnZeroIsAValue:
             db.session.add(InvestmentParams(
                 account_id=acct_zero.id,
                 assumed_annual_return=Decimal("0.07000"),
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             ))
             db.session.commit()
 
@@ -334,7 +344,9 @@ class TestWeightedReturnZeroIsAValue:
             db.session.add(InvestmentParams(
                 account_id=acct_b.id,
                 assumed_annual_return=Decimal("0.00000"),
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             ))
             db.session.commit()
 

@@ -20,6 +20,7 @@ from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
@@ -55,7 +56,7 @@ def _a_file_quiet_at_both_ends(seed_user, seed_periods):
     return account
 
 
-def test_the_banks_lines_are_summed_ONCE(app, seed_user, seed_periods):
+def test_the_banks_lines_are_summed_once(app, seed_user, seed_periods):
     """What the lines moved and what the walk adds up are one read.
 
     Two reads could straddle an import committed between them, and price a day
@@ -95,12 +96,12 @@ class TestAQuietDeclaredDayIsCompared:
                 agreement.span.recorded_from, agreement.span.recorded_through,
             ) == (_FIRST, _LAST)
             assert len(agreement.compared) == 12
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
             assert _day(agreement, _FIRST).bank_lines == _ZERO
             assert _day(agreement, _LAST).bank_lines == _ZERO
 
     @pytest.mark.parametrize("day", [date(2026, 3, 3), date(2026, 3, 12)])
-    def test_a_row_on_a_quiet_day_at_either_end_DISAGREES(self, app, seed_user, seed_periods, day):
+    def test_a_row_on_a_quiet_day_at_either_end_disagrees(self, app, seed_user, seed_periods, day):
         """``$10.00`` recorded on a day the file says nothing moved on.
 
         Mar 3 lies before the first line and Mar 12 after the last.  *Mar 3 was
@@ -117,7 +118,7 @@ class TestAQuietDeclaredDayIsCompared:
             assert [row.day for row in agreement.disagreeing] == [day]
             assert _day(agreement, day).residue == Decimal("-10.00")
 
-    def test_a_span_holding_quiet_ends_RECONCILES(self, app, seed_user, seed_periods):
+    def test_a_span_holding_quiet_ends_reconciles(self, app, seed_user, seed_periods):
         """The finding's own cost: such a span could never reconcile.
 
         ``$425.00`` declared for Mar 13 is what the books produce, so the span
@@ -137,7 +138,7 @@ class TestAQuietDeclaredDayIsCompared:
             assert (over.day_count, over.imported, over.compared) == (12, 12, 12)
             assert over.reconciles is True
 
-    def test_a_file_holding_NO_line_is_a_record_and_is_compared(
+    def test_a_file_holding_no_line_is_a_record_and_is_compared(
         self, app, seed_user, seed_periods,
     ):
         """A quiet month: its days are answered for, and a row on one disagrees.
@@ -196,7 +197,7 @@ class TestWhereTheDrawnDaysStop:
     """The two bounds hold over declared days as they did over lines."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_declared_days_after_NOW_are_not_drawn(self, app, seed_user):
+    def test_declared_days_after_now_are_not_drawn(self, app, seed_user):
         """The file runs five days past today, its one line on Mar 5."""
         with app.app_context():
             today = BalanceContext.build(seed_user["user"].id).as_of
@@ -215,7 +216,7 @@ class TestWhereTheDrawnDaysStop:
             assert span.ends_early is True
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_TWO_YEAR_draw_counts_back_from_the_declared_end(self, app, seed_user):
+    def test_the_two_year_draw_counts_back_from_the_declared_end(self, app, seed_user):
         """2026-03-20 less 730 days is 2024-03-20 (no Feb 29 falls between).
 
         The one line sits on 2026-03-01; counted back from it, the draw would
@@ -265,7 +266,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
             assert (hero.unpriced_after, hero.records_through) == (0, None)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_offset_over_days_on_which_NOTHING_moved_is_not_called_constant(
+    def test_an_offset_over_days_on_which_nothing_moved_is_not_called_constant(
         self, app, seed_user,
     ):
         """A FIRING control: the books open Mar 9, the file's last line day.
@@ -290,7 +291,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
             ] == [Decimal("100.00")] * 5
             assert agreement.constant_offset is None
 
-    def test_a_quiet_end_does_not_hide_an_offset_that_IS_constant(
+    def test_a_quiet_end_does_not_hide_an_offset_that_is_constant(
         self, app, seed_user, seed_periods,
     ):
         """The other side: both lines have their rows, and the level is out.

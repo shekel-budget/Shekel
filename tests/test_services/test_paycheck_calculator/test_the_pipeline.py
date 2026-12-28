@@ -131,16 +131,13 @@ class TestPaycheckBreakdownProperties:
         kind id passed by POSITION (after the account and line ids) is refused
         too, so none can be slipped in as the wrong figure.
         """
-        with pytest.raises(TypeError, match="paycheck_line_kind_id"):
-            # Pylint: ``missing-kwoa`` -- the omitted keyword IS the case under test.
-            PricedLine("401k", Decimal("200.00"))  # pylint: disable=missing-kwoa
-        with pytest.raises(TypeError):
-            # Pylint: ``missing-kwoa``, ``too-many-function-args`` -- the kind passed by
-            # position IS the case under test.
-            PricedLine(  # pylint: disable=missing-kwoa,too-many-function-args
-                "401k", Decimal("200.00"), None, None,
-                _timing_id("pre_tax_deduction"),
-            )
+        pytest.raises(
+            TypeError, PricedLine, "401k", Decimal("200.00"),
+        ).match("paycheck_line_kind_id")
+        pytest.raises(
+            TypeError, PricedLine, "401k", Decimal("200.00"), None, None,
+            _timing_id("pre_tax_deduction"),
+        ).match("positional arguments but 6 were given")
 
     def test_tax_lines_without_their_rules_are_refused_at_construction(self):
         """Tax lines must name the law that priced them, by keyword (plan step salary:X-at-6).
@@ -151,15 +148,10 @@ class TestPaycheckBreakdownProperties:
         N-235).  Refused where they are built, and a basis passed by POSITION
         (after the stub's payday) is refused too.
         """
-        with pytest.raises(TypeError, match="rules"):
-            # Pylint: ``missing-kwoa`` -- the omitted keyword IS the case under test.
-            TaxLines(Decimal("200.00"))  # pylint: disable=missing-kwoa
-        with pytest.raises(TypeError):
-            # Pylint: ``missing-kwoa`` / ``too-many-function-args`` -- the basis
-            # passed by position IS the case under test.
-            TaxLines(  # pylint: disable=missing-kwoa,too-many-function-args
-                ZERO, ZERO, ZERO, ZERO, None, own_year_rules(2026),
-            )
+        pytest.raises(TypeError, TaxLines, Decimal("200.00")).match("rules")
+        pytest.raises(
+            TypeError, TaxLines, ZERO, ZERO, ZERO, ZERO, None, own_year_rules(2026),
+        ).match("positional arguments but 7 were given")
 
 
 class TestCalculatePaycheckPipeline:
@@ -471,7 +463,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
             for i in range(6)
         ]
 
-    def test_a_payday_OFF_the_rhythm_is_refused_not_priced(
+    def test_a_payday_off_the_rhythm_is_refused_not_priced(
         self, simple_tax_configs,
     ):
         """A period built by hand, one day out of phase, raises.
@@ -495,7 +487,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         with pytest.raises(PayCalendarError, match="is not paid on"):
             calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), unheld)
 
-    def test_a_payday_below_a_STATED_opening_is_refused_not_priced(
+    def test_a_payday_below_a_stated_opening_is_refused_not_priced(
         self, simple_tax_configs,
     ):
         """On the rhythm, below the floor: the owner says they were not paid then.
@@ -542,7 +534,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         assert "2026-03-13" in message
         assert "user 1" in message
 
-    def test_a_payday_the_calendar_DOES_hold_is_priced(
+    def test_a_payday_the_calendar_does_hold_is_priced(
         self, simple_tax_configs,
     ):
         """THE CONTROL: the refusal fires on the mismatch, not on every call.
@@ -562,7 +554,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         # $78,500 / 26 = $3,019.23 (made up), the rate ruling balance:R-HW fixed.
         assert result.earnings.gross_biweekly == Decimal("3019.23")
 
-    def test_the_owners_real_unrecorded_payday_is_PRICED_once_he_STATES_it(
+    def test_the_owners_real_unrecorded_payday_is_priced_once_he_states_it(
         self, simple_tax_configs,
     ):
         """THE SECOND CONTROL, and it is what plan step balance:X-bh-2 bought.
@@ -594,7 +586,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         assert result.earnings.gross_biweekly == Decimal("3019.23")
         assert _month_ordinal(basis.calendar, unrecorded.start_date) == 1
 
-    def test_the_same_day_still_RAISES_for_an_owner_who_stated_nothing(
+    def test_the_same_day_still_raises_for_an_owner_who_stated_nothing(
         self, simple_tax_configs,
     ):
         """The amendment, graded at the door a caller meets.

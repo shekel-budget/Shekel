@@ -352,7 +352,7 @@ class TestTheOneAnchorChronology:
 
         Two ``user_trueup`` events for ONE date carrying DIFFERENT balances and
         sharing a ``created_at``.  **Half of that state is production's today
-        and the other half is one backfill away**: ``CreatedAtMixin.created_at``
+        and the other half is one backfill away**: ``columns.CreatedAt``
         is ``server_default=func.now()``, which PostgreSQL evaluates at
         TRANSACTION START, so every row written in one transaction shares an
         instant -- ``shekel-prod-db`` carries four such rows (ids 1-4, all
@@ -521,9 +521,10 @@ class TestTheChronologyKeyItself:
 
     :func:`app.utils.dates.anchor_chronology_key` is the ONE definition the
     loader sorts by and the walk resets in (the resolver read it too until
-    task#4165), so the property that matters is a property of the KEY: it totally orders a loan's assertions, and every one of its three
-    terms is load-bearing.  Testing that through the database can only reach the
-    orderings PostgreSQL happens to return; testing it here reaches all of them.
+    task#4165), so the property that matters is a property of the KEY: it totally orders a loan's
+    assertions, and every one of its three terms is load-bearing.  Testing that through the
+    database can only reach the orderings PostgreSQL happens to return; testing it here reaches all
+    of them.
     """
 
     @staticmethod

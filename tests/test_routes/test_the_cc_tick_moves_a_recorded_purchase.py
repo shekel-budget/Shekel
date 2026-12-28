@@ -37,9 +37,11 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event, match_on, matched, unmatched
 from tests._explained import lines_explained_on
 from tests._test_helpers import an_entered_day, create_account_of_type, derived_span, typed
+from tests._two_sizes import says_on_a_computer
 from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
@@ -209,7 +211,7 @@ class TestTheTickMovesThePurchase:
             ] == [(kroger.ref, Decimal("-12.34"), _day(seed_user))]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
             assert _held(seed_user, checking, visa) == (
                 Decimal("712.34"), Decimal("-12.34"),
             )
@@ -221,7 +223,7 @@ class TestTheTickMovesThePurchase:
 
         The form draws "Which card" with the purchase's card selected, so an
         un-tick posts it back (``_details.tick_edit``'s echo rule); refusing it
-        as "a card is picked but CC is not ticked" would refuse every un-tick.
+        as "a card is picked but the box is not ticked" would refuse every un-tick.
         """
         with app.app_context():
             add_card(seed_user, "Visa")
@@ -267,7 +269,7 @@ class TestTheTickMovesThePurchase:
             )
 
             assert response.status_code == 400
-            assert "A card is picked for Kroger but CC is not ticked" in (
+            assert "A card is picked for Kroger but the credit card box is not ticked" in (
                 html_lib.unescape(response.get_data(as_text=True))
             )
             assert _stored(swipe.ref) == (visa.id, None)
@@ -380,7 +382,7 @@ class TestTheTickMovesThePurchase:
             ] == [(kroger.ref, Decimal("-12.34"))]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
 class TestThePostingDayGoesWithTheOldAccount:
     """``_details.settle_day_after_move``: a day the save did not move is the old account's.
@@ -553,7 +555,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
                 "Ticking CC puts this on Visa, unmatches it from that line, and clears the "
                 "day it posted, because that day was Checking's. You can type Visa's day "
                 "after you save."
-            ) in said(page)
+            ) in says_on_a_computer(page)
             fields, url = _edit_form(page)
             assert ("shown_lines", str(line.id)) in fields
 
@@ -651,7 +653,7 @@ class TestAMatchedPurchaseNamesItsLineFirst:
                 "Moving this off Visa, by un-ticking CC, unmatches it from that line, and "
                 "clears the day it posted, because that day was Visa's. You can type "
                 "Checking's day after you save."
-            ) in said(page)
+            ) in says_on_a_computer(page)
             fields, url = _edit_form(page)
             assert ("shown_lines", str(line.id)) in fields
 
@@ -683,4 +685,4 @@ class TestTheMoveIsOneWrite:
                 for target in node.targets
                 if isinstance(target, ast.Attribute) and target.attr == "account_id"
             ]
-            assert assigned == [], door
+            assert not assigned, door

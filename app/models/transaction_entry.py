@@ -12,23 +12,14 @@ from decimal import Decimal
 
 from sqlalchemy import ScalarSelect
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import InstrumentedAttribute, column_property, validates
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, column_property, validates
 
 from app.extensions import db
-from app.models.mixins import (
-    OptimisticLockMixin,
-    TimestampMixin,
-    UserScopedMixin,
-    reject_settle_instant,
-)
+from app.models.columns import CreatedAt, OwnerId, UpdatedAt
+from app.models.mixins import OptimisticLockMixin, reject_settle_instant
 
 
-class TransactionEntry(
-    UserScopedMixin,
-    OptimisticLockMixin,
-    TimestampMixin,
-    db.Model,
-):
+class TransactionEntry(OptimisticLockMixin, db.Model):
     """An individual purchase recorded against a parent transaction.
 
     Entries accumulate against the parent transaction's estimated amount.
@@ -216,6 +207,10 @@ class TransactionEntry(
     cannot disagree with the balance walk, which answers the same question
     about settled transactions with the same predicate.
     """
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "transaction_entries"
     __table_args__ = (

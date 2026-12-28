@@ -13,9 +13,9 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.exceptions import ValidationError
+from app.models.amount_ownership import AmountOwnership
 from tests._events import WhoSaid, event_of, share_for
 from tests._test_helpers import typed
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _reread
 
@@ -110,7 +110,7 @@ class TestTheFigureCorrectionDoorOnAPair:
                 "the correction moved the pair's status"
             )
 
-    def test_a_figure_on_an_UNSETTLED_transfer_is_refused_untouched(self, app, transfer_data):
+    def test_a_figure_on_an_unsettled_transfer_is_refused_untouched(self, app, transfer_data):
         """An amount states what MOVED, and a Projected pair's money has not.
 
         Refused BEFORE any field is written, which is why the gate sits at the

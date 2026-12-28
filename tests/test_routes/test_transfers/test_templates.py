@@ -19,6 +19,7 @@ from app.services import transfer_recurrence, transfer_service
 from app.services import account_service
 from app.utils.dates import display_today
 from app.services.generation_schedule import GenerationSchedule
+from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import (
     all_periods,
     cadence_payload,
@@ -29,8 +30,9 @@ from tests._test_helpers import (
     make_transfer_template,
     open_books_before_the_first_assertion,
 )
-from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import transfer_amount
+from tests._definition_price import newest_price
+from tests.test_routes._notices import LEFT_IN_PLACE
 
 from ._helpers import (
     _create_savings_account,
@@ -38,8 +40,6 @@ from ._helpers import (
     _create_transfer,
     _create_other_user_with_template,
 )
-from tests._definition_price import newest_price
-from tests.test_routes._notices import LEFT_IN_PLACE
 
 
 # ── Template Management ───────────────────────────────────────────

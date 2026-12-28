@@ -25,7 +25,7 @@ case here now drives the LIVE readers,
 :func:`~app.schemas.validation.statement_reconcile.reconcile_payload` and
 :func:`~app.schemas.validation.statement_reconcile.reconcile_match_payload`
 -- with ONE declared exception, ``TestAMatchMayNameAsManyRowsAsThePassOFFERS
-.test_a_match_naming_more_than_a_hundred_LINES_loads_too``, which hand-builds
+.test_a_match_naming_more_than_a_hundred_lines_loads_too``, which hand-builds
 its payload because no reader can produce it: ``reconcile_match_payload``
 emits exactly one ``line_ids`` member on every path there is.  It grades the
 shape ``bank_import:X-gn`` will make submittable, and it is named here rather
@@ -86,6 +86,7 @@ from app.schemas.validation.statement_reconcile import (
     reconcile_match_payload,
     reconcile_payload,
 )
+from tests._empty import EMPTY_LIST
 
 
 def _item(kind):
@@ -173,7 +174,7 @@ class TestTheDifferenceTheOwnerAccepted:
     review found on 2026-08-28.
     """
 
-    def test_an_unticked_group_carries_NONE(self):
+    def test_an_unticked_group_carries_none(self):
         """Absence is a state the SCHEMA names, not one the reader invents.
 
         The reader omits the key rather than sending ``None``, so the
@@ -199,7 +200,7 @@ class TestTheDifferenceTheOwnerAccepted:
 
         assert loaded["consent"] == ReviewedDifference(figure=Decimal("0.05"))
 
-    def test_a_consent_naming_a_MEMBER_carries_both_halves(self):
+    def test_a_consent_naming_a_member_carries_both_halves(self):
         """Plan step ``bank_import:X-gp``: the figure AND the member, as one.
 
         The member is read through the SAME reader a ``rows`` entry is, so
@@ -230,7 +231,7 @@ class TestTheDifferenceTheOwnerAccepted:
         ("@transaction:42:2473.38:1", "a member with no figure"),
         ("0.05@", "a separator with nothing after it"),
     ])
-    def test_a_hostile_MEMBER_is_refused(self, spelling, why):
+    def test_a_hostile_member_is_refused(self, spelling, why):
         """The row half is exactly as strict as a ``rows`` entry.
 
         Each of these would be refused inside ``rows``; a laxer reading here
@@ -250,7 +251,7 @@ class TestTheDifferenceTheOwnerAccepted:
 
         assert "consent" in caught.value.messages, why
 
-    def test_a_NEGATIVE_difference_is_read_as_one(self):
+    def test_a_negative_difference_is_read_as_one(self):
         """The bank took more than the rows say, which is the expense arm."""
         loaded = _load_one_card(_form([
             ("rows-11", "transaction:42:-180.00:1"),
@@ -269,7 +270,7 @@ class TestTheDifferenceTheOwnerAccepted:
         (" 0.05 ", "surrounding whitespace the row token refuses"),
         ("0.05\n", "a trailing newline, which a `$` anchor matched before"),
     ])
-    def test_a_hostile_spelling_is_REFUSED(self, spelling, why):
+    def test_a_hostile_spelling_is_refused(self, spelling, why):
         """Each of these reaches the field from a crafted POST.
 
         A ``NaN`` is the one that matters most and it is why this class exists:
@@ -292,7 +293,7 @@ class TestTheDifferenceTheOwnerAccepted:
 
         assert "consent" in caught.value.messages, why
 
-    def test_a_SUB_CENT_figure_is_read_verbatim_and_left_to_the_door(self):
+    def test_a_sub_cent_figure_is_read_verbatim_and_left_to_the_door(self):
         """The reader is about the FORMAT; the VALUE is the door's question.
 
         This is where a quantizer went wrong.  ``fields.Decimal(places=2)``
@@ -310,7 +311,7 @@ class TestTheDifferenceTheOwnerAccepted:
 
         assert loaded["consent"] == ReviewedDifference(figure=Decimal("0.054"))
 
-    def test_an_EMPTY_consent_box_is_UNTOUCHED_rather_than_malformed(self):
+    def test_an_empty_consent_box_is_untouched_rather_than_malformed(self):
         """This module's founding principle, on the newest control.
 
         A browser submits every control it renders, so an untouched one has to
@@ -325,7 +326,7 @@ class TestTheDifferenceTheOwnerAccepted:
 
         assert loaded["consent"] is None
 
-    def test_a_REPEATED_consent_cannot_desynchronise_the_item(self):
+    def test_a_repeated_consent_cannot_desynchronise_the_item(self):
         """One consent per item, so a repeated key keeps the first.
 
         Whichever it keeps still has to EQUAL the difference the door derives
@@ -341,7 +342,7 @@ class TestTheDifferenceTheOwnerAccepted:
 
         assert loaded["consent"] == ReviewedDifference(figure=Decimal("0.05"))
 
-    def test_the_OLD_two_field_shape_states_NO_consent(self):
+    def test_the_old_two_field_shape_states_no_consent(self):
         """A page drawn before plan step ``bank_import:X-gp`` fails CLOSED.
 
         A stale tab still posts ``residual-<line>`` and ``difference_on-<line>``.
@@ -409,7 +410,7 @@ class TestWhatTheDestinationSelectNAMES:
             (f"category_id-{line_id}", category),
         ]
 
-    def test_an_ENVELOPE_id_names_the_existing_arm(self):
+    def test_an_envelope_id_names_the_existing_arm(self):
         """The arm that was dead in a browser for one leaf."""
         loaded = _load(_form(self._line_fields(88, "2225")))
 
@@ -420,13 +421,13 @@ class TestWhatTheDestinationSelectNAMES:
             "category_id": 3,
         }]
 
-    def test_the_NEW_arm_is_NAMED_rather_than_inferred(self):
+    def test_the_new_arm_is_named_rather_than_inferred(self):
         """``"new"`` is a value; "no id" was a guess."""
         loaded = _load(_form(self._line_fields(88, NEW_ENVELOPE)))
 
         assert loaded["creations"][0]["destination"] == NEW_ENVELOPE
 
-    def test_a_new_envelope_with_no_category_still_LOADS(self):
+    def test_a_new_envelope_with_no_category_still_loads(self):
         """Completeness is the DOOR's question, and that is the ruled shape.
 
         It was a ``@validates_schema`` rule here, and a nested schema error
@@ -446,7 +447,7 @@ class TestWhatTheDestinationSelectNAMES:
             "category_id": None,
         }]
 
-    def test_each_line_carries_its_OWN_fields_by_id(self):
+    def test_each_line_carries_its_own_fields_by_id(self):
         """Two cards' fields may not cross, which is what keying by id buys.
 
         **No counterpart anywhere in the suite**, measured by adversarial
@@ -472,7 +473,7 @@ class TestWhatTheDestinationSelectNAMES:
             "envelope_name": "Lowe's", "category_id": 4,
         }
 
-    def test_an_EXISTING_envelope_needs_no_category_at_all(self):
+    def test_an_existing_envelope_needs_no_category_at_all(self):
         """The control for the rule above, and the defect it replaced.
 
         Asking for a category unconditionally told an owner who picked an
@@ -549,7 +550,7 @@ class TestThePassIsBounded:
             ]
         return pairs
 
-    def test_a_pass_over_the_ceiling_is_REFUSED_and_says_so(self):
+    def test_a_pass_over_the_ceiling_is_refused_and_says_so(self):
         """Never silently truncated.
 
         Half a pass applied without a word is worse than a refusal the owner
@@ -566,7 +567,7 @@ class TestThePassIsBounded:
 
         assert len(loaded["matches"]) == 500
 
-    def test_the_two_KINDS_are_bounded_together(self):
+    def test_the_two_kinds_are_bounded_together(self):
         """What a request's time budget cares about is the SUM.
 
         Two lists with their own ceilings would admit twice the work either
@@ -625,7 +626,7 @@ class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
     #: **R-FS**'s largest measured shape is a payroll deposit against three.
     _PAST_THE_OLD_CAP = 150
 
-    def test_a_match_naming_more_than_a_hundred_rows_LOADS(self):
+    def test_a_match_naming_more_than_a_hundred_rows_loads(self):
         """The ceiling is gone, asserted where it used to fire."""
         form = _form([
             (f"rows-{_LINE}", f"transaction:{index}:-1.00:1")
@@ -636,7 +637,7 @@ class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
 
         assert len(loaded["rows"]) == self._PAST_THE_OLD_CAP
 
-    def test_a_match_naming_more_than_a_hundred_LINES_loads_too(self):
+    def test_a_match_naming_more_than_a_hundred_lines_loads_too(self):
         """Both lists carried the cap, so both are asserted.
 
         ``lines`` is one member per card today (each a reviewed-line token
@@ -670,7 +671,7 @@ class TestTheBatchSchemaRefusesWhatItDoesNotDeclare:
     *Its second case went at plan step ``bank_import:X-gi-3``: it asserted that
     the regrouper's own output loads, which
     ``test_statement_reconcile.TestTheSKIPVerbReachesTheSchema
-    .test_the_batch_schema_LOADS_what_this_reader_produced`` already says of
+    .test_the_batch_schema_loads_what_this_reader_produced`` already says of
     the LIVE regrouper.*
     """
 
@@ -725,7 +726,7 @@ class TestTheRuleSectionOnTheWire:
             "11", "12", "13",
         ]
 
-    def test_NOT_SAID_is_carried_rather_than_dropped(self):
+    def test_not_said_is_carried_rather_than_dropped(self):
         """An arm is STATED, never inferred from an absence.
 
         The destination select one card down drops its do-nothing value,
@@ -750,7 +751,7 @@ class TestTheRuleSectionOnTheWire:
             "envelope_name": "", "category_id": "",
         }]
 
-    def test_a_TEMPLATE_answer_carries_its_arm_with_its_id(self):
+    def test_a_template_answer_carries_its_arm_with_its_id(self):
         """The arm is STATED, never inferred from the value's shape.
 
         A bare number would have to be read as "a template" by convention,
@@ -765,7 +766,7 @@ class TestTheRuleSectionOnTheWire:
             kind=RuleAnswer.TEMPLATE, row_id=38,
         )
 
-    def test_the_SEVEN_wire_values_all_load(self):
+    def test_the_seven_wire_values_all_load(self):
         """The closed set, so none of them is refused by the grader.
 
         **Four, then five at ruling R-GS, then six at R-HT(a)** (plan step
@@ -806,7 +807,7 @@ class TestTheRuleSectionOnTheWire:
         assert loaded["rules"][3]["envelope_name"] == "Lowe's"
         assert loaded["rules"][3]["category_id"] == 4
 
-    def test_every_RuleAnswer_member_has_a_wire_value(self):
+    def test_every_ruleanswer_member_has_a_wire_value(self):
         """The totality this package's own tables CLAIM and nothing graded.
 
         ``_NAMES_NOTHING`` and ``_PREFIXED_ANSWERS`` assert in their docstring
@@ -833,7 +834,7 @@ class TestTheRuleSectionOnTheWire:
         # No such kind, a respelled id, and no id at all.
         lambda: "item:999", lambda: "item:01", lambda: "item:",
     ))
-    def test_an_ITEM_value_no_control_renders_is_refused(self, value):
+    def test_an_item_value_no_control_renders_is_refused(self, value):
         """The rule door and the ADD door read the one token, so neither takes these."""
         with pytest.raises(ValidationError):
             MerchantRuleBatchSchema().load(
@@ -842,7 +843,7 @@ class TestTheRuleSectionOnTheWire:
         with pytest.raises(ValidationError):
             PurchaseDestination().deserialize(value())
 
-    def test_an_ITEM_destination_is_read_as_the_KIND(self):
+    def test_an_item_destination_is_read_as_the_kind(self):
         """ADD's "Where does it go?" hands on which of the card's items it is."""
         for kind in (CardItemKindEnum.INTEREST, CardItemKindEnum.FEE):
             assert PurchaseDestination().deserialize(_item(kind)) is kind
@@ -856,9 +857,9 @@ class TestTheRuleSectionOnTheWire:
         """
         payload = rule_payload(_form([("rule-9", NEVER)]))
 
-        assert payload["rules"] == []
+        assert payload["rules"] == EMPTY_LIST
 
-    def test_a_merchant_key_that_str_isdigit_ACCEPTS_does_not_raise(self):
+    def test_a_merchant_key_that_str_isdigit_accepts_does_not_raise(self):
         """The same trap the tick keys carry, on this section's keys.
 
         ``apply=%C2%B2`` was a 500 on the money door until plan step
@@ -891,7 +892,7 @@ class TestTheRuleSectionOnTheWire:
                 {"rules": [], "sneaky": 1},
             )
 
-    def test_a_submission_over_the_CEILING_is_refused_and_says_so(self):
+    def test_a_submission_over_the_ceiling_is_refused_and_says_so(self):
         """The rule ceiling had no test at either tier.
 
         Its sibling :data:`~app.schemas.validation.statements.MAX_BATCH_ITEMS`
@@ -912,7 +913,7 @@ class TestTheRuleSectionOnTheWire:
 
         assert "at most" in str(caught.value)
 
-    def test_a_submission_AT_the_ceiling_still_loads(self):
+    def test_a_submission_at_the_ceiling_still_loads(self):
         """The bound pinned from the other side, so it is not off by one."""
         rows = []
         for index in range(_MAX_RULE_ITEMS):
@@ -922,7 +923,7 @@ class TestTheRuleSectionOnTheWire:
 
         assert len(loaded["rules"]) == _MAX_RULE_ITEMS
 
-    def test_a_merchant_that_is_NOT_A_ROW_ID_is_refused(self):
+    def test_a_merchant_that_is_not_a_row_id_is_refused(self):
         """The key is an id now, and it is exactly as strict as every other.
 
         It was free text from a BANK, so this schema could refuse only a string

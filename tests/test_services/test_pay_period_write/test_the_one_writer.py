@@ -42,7 +42,7 @@ class TestAWriteTouchesNoRowItDidNotName:
     Graded as a statement census rather than argued.
     """
 
-    def test_recording_a_payday_issues_no_UPDATE(self, app, bare_user):
+    def test_recording_a_payday_issues_no_update(self, app, bare_user):
         """An append writes INSERTs, and touches no existing row.
 
         The whole-calendar rewrite this replaced emitted an ``UPDATE`` per row
@@ -87,9 +87,9 @@ class TestAWriteTouchesNoRowItDidNotName:
                 text for text, _params in statements
                 if text.lstrip().upper().startswith("UPDATE BUDGET.PAY_PERIODS")
             ]
-            assert updates == []
+            assert not updates
 
-    def test_retiring_a_payday_issues_no_UPDATE(self, app, bare_user):
+    def test_retiring_a_payday_issues_no_update(self, app, bare_user):
         """A truncate deletes rows, and touches no survivor.
 
         The other direction, and it is the one the deleted machinery worked
@@ -127,7 +127,7 @@ class TestAWriteTouchesNoRowItDidNotName:
                 text for text, _params in statements
                 if text.lstrip().upper().startswith("UPDATE BUDGET.PAY_PERIODS")
             ]
-            assert updates == []
+            assert not updates
 
     def test_an_existing_period_keeps_its_id_and_its_transactions(
         self, app, seed_user, seed_periods,

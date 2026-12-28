@@ -32,7 +32,7 @@ _REMOVE_ONE_OPENING = "DELETE FROM budget.account_openings WHERE id = :i"
 
 #: Counts an account's opening rows, for the cascade case
 #: (``test_the_governing_row.py``'s
-#: ``test_disposing_of_the_ACCOUNT_cascades_its_books_away``): the point
+#: ``test_disposing_of_the_account_cascades_its_books_away``): the point
 #: there is that SEVERAL are disposed of together, so the number is read
 #: rather than assumed.
 _COUNT_OPENINGS = (

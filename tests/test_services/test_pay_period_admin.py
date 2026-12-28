@@ -48,6 +48,7 @@ from app.services.pay_calendar import PayCalendarError, calendar_for
 from app.services.pay_period_locks import PeriodLockReason
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT
 from tests._events import event_of
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
@@ -564,7 +565,7 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
     * no schedule row at all -- the companion, whom ``calendar_for`` refuses
       outright, so a door that builds a calendar raises ``PayCalendarError``
       before it reaches its own empty branch.  That is
-      :meth:`test_a_row_less_owner_is_REFUSED_before_any_empty_branch` below
+      :meth:`test_a_row_less_owner_is_refused_before_any_empty_branch` below
       rather than a silent change of what these four grade.
 
     *The class docstring also said the state was ordinary "since plan step
@@ -627,10 +628,10 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
                 ),
             )
 
-            assert locks == {}
+            assert locks == EMPTY_DICT
             assert not statements
 
-    def test_a_row_less_owner_is_REFUSED_before_any_empty_branch(
+    def test_a_row_less_owner_is_refused_before_any_empty_branch(
         self, app, bare_user,
     ):
         """The OTHER half of "no paydays", and it is a refusal (plan step C4-d).

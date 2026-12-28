@@ -17,6 +17,7 @@ from decimal import Decimal
 from app.routes._authored_figure import as_rendered_field, figure_was_authored
 from app.schemas.validation.transactions import TransactionUpdateSchema
 from app.schemas.validation.transfers import TransferUpdateSchema
+from tests._empty import EMPTY_DICT
 
 
 class TestTheCompanionFieldsName:
@@ -77,7 +78,7 @@ class TestWhetherAHumanAuthoredTheFigure:
         data = {"amount": Decimal("400.00"), "amount_as_rendered": Decimal("250.00")}
         assert figure_was_authored(data, "amount") is True
 
-    def test_a_figure_with_NO_companion_claims_no_authorship(self):
+    def test_a_figure_with_no_companion_claims_no_authorship(self):
         """The residual, and it is unreachable through any door.
 
         **This case pinned the opposite answer until an adversarial review.**
@@ -99,7 +100,7 @@ class TestWhetherAHumanAuthoredTheFigure:
         """
         assert figure_was_authored({"amount": Decimal("400.00")}, "amount") is False
 
-    def test_the_two_doors_ask_about_their_OWN_field(self):
+    def test_the_two_doors_ask_about_their_own_field(self):
         """One producer, two field names, no shared mutable state.
 
         The transaction door asks about ``estimated_amount`` and the transfer
@@ -135,7 +136,7 @@ class TestTheSchemasRefuseAFigureWithNoCompanion:
         errors = TransferUpdateSchema().validate({"amount": "400.00"})
         assert "amount_as_rendered" in errors, errors
 
-    def test_a_payload_with_NO_figure_is_not_refused(self):
+    def test_a_payload_with_no_figure_is_not_refused(self):
         """The refusal is about the PAIR, not about demanding a companion.
 
         A notes-only save on a row whose amount box is disabled posts neither,
@@ -143,16 +144,16 @@ class TestTheSchemasRefuseAFigureWithNoCompanion:
         unlock path on every finalised row, which is the trap ruling R-EG
         removed for the settle day.
         """
-        assert TransactionUpdateSchema().validate({"notes": "hello"}) == {}
-        assert TransferUpdateSchema().validate({"notes": "hello"}) == {}
+        assert TransactionUpdateSchema().validate({"notes": "hello"}) == EMPTY_DICT
+        assert TransferUpdateSchema().validate({"notes": "hello"}) == EMPTY_DICT
 
     def test_the_pair_together_is_accepted(self):
         """The ordinary case: both present, so the door can judge."""
         assert TransactionUpdateSchema().validate({
             "estimated_amount": "400.00",
             "estimated_amount_as_rendered": "250.00",
-        }) == {}
+        }) == EMPTY_DICT
         assert TransferUpdateSchema().validate({
             "amount": "400.00",
             "amount_as_rendered": "250.00",
-        }) == {}
+        }) == EMPTY_DICT

@@ -14,6 +14,7 @@ import subprocess
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_deploy._repository import image_address
 
 from ._helpers import (
@@ -120,7 +121,7 @@ class TestTheDatabasesAndValkeysImagesAreFetchedFirst:
         calls = stack.invocations
         _says_it_stopped(result, _DATABASE, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not [call for call in calls if call.startswith("compose")], _said(result, calls)
 
     def test_a_restore_is_stopped_before_the_app_is(self, stack):
@@ -140,7 +141,7 @@ class TestTheDatabasesAndValkeysImagesAreFetchedFirst:
                           answers={"FAKE_STALLED_REF": _NEW})
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
-        assert _pulls(calls) == [], _said(result, calls)
+        assert _pulls(calls) == EMPTY_LIST, _said(result, calls)
 
 
 class TestASignatureCheckThatNeverEndsStopsTheRun:

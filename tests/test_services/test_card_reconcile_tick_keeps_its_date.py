@@ -35,6 +35,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.settle_day import recorded_settle_day
 from app.services.status_seam import day_on_record
 from app.services.transfer_legs import transfer_sides
+from tests._empty import EMPTY_DICT
 from tests._events import (
     BankDay,
     HowKnown,
@@ -254,7 +255,7 @@ class TestABillOnTheCard:
         statement = _statement(seed_user, card)
         row = _the_row(card)
 
-        assert _offered_rows(statement) == {}
+        assert _offered_rows(statement) == EMPTY_DICT
         assert _tick(statement, rows={row.id}) == 0
         assert not _the_row(card).status.is_settled
 
@@ -481,7 +482,7 @@ class TestAPaymentIntoTheCard:
         _true_up(card, "0.00", _JAN_18)
         statement = _statement(seed_user, card)
 
-        assert _offered_rows(statement) == {}
+        assert _offered_rows(statement) == EMPTY_DICT
         assert _tick(statement, transfers={transfer.id}) == 0
         db.session.expire_all()
         assert db.session.get(Transfer, transfer.id).status_id == (
@@ -711,7 +712,7 @@ class TestAPaycheckThatHasNotStarted:
         _true_up(card, "0.00", _JAN_15)
         statement = _statement(seed_user, card)
 
-        assert _offered_rows(statement) == {}
+        assert _offered_rows(statement) == EMPTY_DICT
         assert _tick(statement, rows={_the_row(card).id}) == 0
 
     def test_an_envelope_there_is_not_offered(self, seed_user, seed_periods):
@@ -720,7 +721,7 @@ class TestAPaycheckThatHasNotStarted:
         _envelope(seed_user, seed_periods[1], "800.00", on_card=card)
         _true_up(card, "0.00", _JAN_15)
 
-        assert _offered_rows(_statement(seed_user, card)) == {}
+        assert _offered_rows(_statement(seed_user, card)) == EMPTY_DICT
 
     def test_the_list_of_checking_still_waits_for_the_paycheck(self, seed_user, seed_periods):
         """The same $800 on checking: the plan holds it to Jan 16, and so does the list."""
@@ -731,7 +732,7 @@ class TestAPaycheckThatHasNotStarted:
         db.session.commit()
         checking = seed_user["account"]
         _checking_true_up(seed_user, "1000.00", _JAN_15)
-        assert _offered_rows(_statement(seed_user, checking)) == {}
+        assert _offered_rows(_statement(seed_user, checking)) == EMPTY_DICT
 
         _checking_true_up(seed_user, "200.00", _JAN_16)
         assert list(_offered_rows(_statement(seed_user, checking)).values()) == [_JAN_16]

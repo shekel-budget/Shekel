@@ -49,7 +49,7 @@ class TestItRecordsWhatTheBankSaid:
         assert outcome.recorded_count == 3
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_it_records_the_merchant_the_bank_NAMED(self, seed_user):
+    def test_it_records_the_merchant_the_bank_named(self, seed_user):
         """The column a destination policy is keyed by, written by the adapter.
 
         Plan step X-f6a-3d.  What makes this worth its own case at THIS tier is
@@ -100,7 +100,7 @@ class TestItRecordsWhatTheBankSaid:
         assert row.declared_end == date(2026, 3, 4)
         assert row.user_id == seed_user["user"].id
 
-    def test_a_chained_file_is_PROVED_by_itself_and_the_ROW_says_so(self, seed_user):
+    def test_a_chained_file_is_proved_by_itself_and_the_row_says_so(self, seed_user):
         """The stored LEVEL, not just the value the door returned.
 
         **The row itself had no assertion for an ANCHORED import**, so forcing
@@ -132,7 +132,7 @@ class TestItRecordsWhatTheBankSaid:
         ).records
         assert shown.balance.evidence is outcome.balance.evidence
 
-    def test_the_stored_day_is_NOT_the_day_the_header_names(self, seed_user):
+    def test_the_stored_day_is_not_the_day_the_header_names(self, seed_user):
         """The 2026-08-16 LAG shape, end to end through the door.
 
         **Measured on the developer's own export**: its header reads
@@ -161,7 +161,7 @@ class TestItRecordsWhatTheBankSaid:
         assert level.statement_import_id == row.id
         assert level.observed_on == date(2026, 3, 3)
 
-    def test_a_header_the_files_lines_CANNOT_REACH_records_no_anchor(self, seed_user):
+    def test_a_header_the_files_lines_cannot_reach_records_no_anchor(self, seed_user):
         """A date-range export states TODAY's balance, not the range's closing.
 
         **Measured on the developer's own file**: he exported
@@ -210,7 +210,7 @@ class TestItRecordsWhatTheBankSaid:
             .filter(StatementImport.file_name != "range.csv")
         ]
 
-    def test_a_chained_file_CONTRADICTING_itself_is_REFUSED(self, seed_user):
+    def test_a_chained_file_contradicting_itself_is_refused(self, seed_user):
         """The only refusal: the file's own chain against its own header."""
         with pytest.raises(StatementBalanceUnexplained) as raised:
             _record(
@@ -224,7 +224,7 @@ class TestItRecordsWhatTheBankSaid:
         assert raised.value.implied == Decimal("1534.19")
         assert db.session.query(StatementImport).count() == 0
 
-    def test_recording_a_line_RELEASES_an_anchor_it_undercuts(self, seed_user):
+    def test_recording_a_line_releases_an_anchor_it_undercuts(self, seed_user):
         """The door's half of the release, through the door.
 
         A second export inserting a line into a day the first anchor had
@@ -267,7 +267,7 @@ class TestItRecordsWhatTheBankSaid:
         assert release.lines_changed_from == date(2026, 3, 3)
         assert placements[later.import_id][1] is None
 
-    def test_the_outcome_COUNTS_the_placements_it_released(self, seed_user):
+    def test_the_outcome_counts_the_placements_it_released(self, seed_user):
         """Plan step ``bank_import:X-gr``, finding **BI-488**.
 
         The door called the release and dropped its return, so
@@ -291,7 +291,7 @@ class TestItRecordsWhatTheBankSaid:
 
         assert outcome.anchors_released == 1
 
-    def test_an_import_that_undercuts_nothing_counts_ZERO(self, seed_user):
+    def test_an_import_that_undercuts_nothing_counts_zero(self, seed_user):
         """A first import has nothing to undercut; a re-import adds no line.
 
         Both zeros are graded, because the second is the branch that skips
@@ -306,7 +306,7 @@ class TestItRecordsWhatTheBankSaid:
         assert again.recorded_count == 0
         assert again.anchors_released == 0
 
-    def test_a_file_claiming_no_balance_records_NEITHER_column(self, seed_user):
+    def test_a_file_claiming_no_balance_records_neither_column(self, seed_user):
         """Both-or-neither, which the database also refuses to break.
 
         ``ck_statement_imports_stated_balance_paired`` makes a half-written
@@ -324,7 +324,7 @@ class TestItRecordsWhatTheBankSaid:
         assert row.stated_balance is None
         assert row.stated_balance_on is None
 
-    def test_the_DATABASE_refuses_a_half_written_stated_balance(self, seed_user):
+    def test_the_database_refuses_a_half_written_stated_balance(self, seed_user):
         """One fact in two columns, enforced where a future adapter cannot miss.
 
         The door writes both or neither today.  A second source adapter is one
@@ -354,7 +354,7 @@ class TestItRecordsWhatTheBankSaid:
             assert sighting.import_id == statement.id
             assert sighting.account_id == seed_user["account"].id
 
-    def test_a_files_digest_is_the_digest_OF_THE_BYTES(self, seed_user):
+    def test_a_files_digest_is_the_digest_of_the_bytes(self, seed_user):
         """So "is this the same file" is answerable where the name is not.
 
         Asserting the LENGTH, which is what this did first, passes for the
@@ -446,7 +446,7 @@ class TestItMovesNoMoney:
         assert self._rows() == before
 
     @pytest.mark.usefixtures("money_on_the_books")
-    def test_no_LEDGER_line_moves(self, seed_user):
+    def test_no_ledger_line_moves(self, seed_user):
         """The stronger claim: the balance's own inputs do not move.
 
         Asserted on the worked-out ledger's net per chart account and day
@@ -471,7 +471,7 @@ class TestItMovesNoMoney:
 
         assert self._in_balances() == before
 
-    def test_no_settle_DAY_is_corrected(self, seed_user, money_on_the_books):
+    def test_no_settle_day_is_corrected(self, seed_user, money_on_the_books):
         """The single fact the NEXT leaf exists to change, pinned here.
 
         The bank file states 2026-03-02..2026-03-04 and the settled row carries

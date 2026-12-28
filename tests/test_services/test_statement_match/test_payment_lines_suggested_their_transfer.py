@@ -21,7 +21,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.services import account_service, statement_match, transfer_service
+from app.services import statement_match, transfer_service
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count
 from app.services.statement_match._subjects import RowKind
@@ -33,17 +33,18 @@ from app.services.statement_match._bars import CreationBars
 from app.services.statement_match._rules import rules_for
 from app.services.cash_ledger import required_books_start
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
     create_transfer,
     LoanSpec,
     on_both_sides,
-    open_books_before_the_first_assertion,
 )
 
 from ._builders import (
     a_bank_line,
+    a_savings_account,
     a_scope,
     a_submission,
     a_transaction,
@@ -51,22 +52,6 @@ from ._builders import (
 )
 
 _PAID = "-250.00"
-
-
-def _savings(seed_user):
-    """Return a second account the owner holds, its books open before the bootstrap period."""
-    savings = account_service.create_account(
-        account_service.AccountSpec(
-            user_id=seed_user["user"].id,
-            account_type_id=seed_user["account"].account_type_id,
-            name="Savings",
-            anchor_balance=Decimal("100.00"),
-            observed_on=seed_user["bootstrap_period"].start_date,
-        )
-    )
-    db.session.flush()
-    open_books_before_the_first_assertion(db.session, savings)
-    return savings
 
 
 def _a_transfer(seed_user, destination=None):
@@ -209,7 +194,7 @@ class TestItIsSuggestedATransferOnly:
         scope = a_scope(seed_user)
         review = statement_match.review_set(scope)
 
-        assert _proposed_for(review, line) == []
+        assert _proposed_for(review, line) == EMPTY_LIST
         assert [one.line.line_id for one in review.parked] == [line.id]
         assert _badge(seed_user) == _to_explain(scope) == 0
 
@@ -239,7 +224,7 @@ class TestItIsSuggestedATransferOnly:
         ]
         assert named == [(RowKind.LEG, transfer.id)]
         assert _proposed_for(review, payment) == [(RowKind.LEG, transfer.id)]
-        assert _proposed_for(review, ordinary) == []
+        assert _proposed_for(review, ordinary) == EMPTY_LIST
         # The payment line's card and the ordinary line's, both work.
         assert _badge(seed_user) == _to_explain(scope) == 2
 
@@ -262,7 +247,7 @@ class TestOnlyATransferIntoACardOrALoan:
         is suggested it, and the payment line, with no transfer into a card
         or a loan, waits on the Transfers tab: 1 card in the inbox, 1 parked.
         """
-        transfer = _a_transfer(seed_user, _savings(seed_user))
+        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
         statement = an_import(seed_user)
         to_savings = a_bank_line(
             seed_user, statement, amount=_PAID, sequence_in_group=0,
@@ -279,7 +264,7 @@ class TestOnlyATransferIntoACardOrALoan:
         assert _proposed_for(review, to_savings) == [
             (RowKind.LEG, transfer.id),
         ]
-        assert _proposed_for(review, payment) == []
+        assert _proposed_for(review, payment) == EMPTY_LIST
         assert [one.line.line_id for one in review.parked] == [payment.id]
         assert _badge(seed_user) == _to_explain(scope) == 1
 
@@ -291,7 +276,7 @@ class TestOnlyATransferIntoACardOrALoan:
         card's is still planned.  Offered both, the line is suggested the
         Savings side; only the card's is the payment line's to be suggested.
         """
-        to_savings = _a_transfer(seed_user, _savings(seed_user))
+        to_savings = _a_transfer(seed_user, a_savings_account(seed_user))
         transfer_service.settle_transfer(
             to_savings.id, seed_user["user"].id,
             side_days=on_both_sides(
@@ -345,9 +330,9 @@ class TestTheBadgeEqualsThePage:
     def test_with_a_suggested_and_a_parked_payment_line(self, seed_user):
         """An ordinary line, one proposed a bill, one payment line suggested, one parked.
 
-        The suggested payment line is suggested its transfer.  The page's inbox renders three cards and the Transfers tab one; the
-        badge reads the inbox's three.  A badge that left the payment lines
-        out reads 2, and one that counted both reads 4.
+        The suggested payment line is suggested its transfer.  The page's inbox renders three cards
+        and the Transfers tab one; the badge reads the inbox's three.  A badge that left the
+        payment lines out reads 2, and one that counted both reads 4.
         """
         _a_transfer(seed_user)
         statement = an_import(seed_user)
@@ -411,7 +396,7 @@ class TestTheSidesAreReadOnlyForAHeldLine:
             seed_user, lambda: calls.append("read") or [],
         )
 
-        assert calls == []
+        assert not calls
         assert len(partition.inbox) == 1
 
     def test_a_held_line_reads_them_once(self, seed_user):
@@ -425,5 +410,5 @@ class TestTheSidesAreReadOnlyForAHeldLine:
         )
 
         assert calls == ["read"]
-        assert partition.inbox == []
+        assert partition.inbox == EMPTY_LIST
         assert [one.id for one in partition.parked] == [line.id]

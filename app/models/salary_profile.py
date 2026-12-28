@@ -5,14 +5,11 @@ A salary profile defines an income source with its pay list, filing status,
 state, and links to raises and deductions for paycheck calculation.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import (
-    IsActiveMixin,
-    OptimisticLockMixin,
-    SortOrderMixin,
-    TimestampMixin,
-    UserScopedMixin,
-)
+from app.models.columns import ActiveFlag, CreatedAt, OwnerId, ScenarioId, SortOrder, UpdatedAt
+from app.models.mixins import OptimisticLockMixin
 
 
 #: How many days a pay period may end before the payday payroll scheduled for
@@ -31,10 +28,7 @@ PERIOD_END_DAYS_BEFORE_PAYDAY_MIN = 0
 PERIOD_END_DAYS_BEFORE_PAYDAY_MAX = 365
 
 
-class SalaryProfile(
-    UserScopedMixin, IsActiveMixin, SortOrderMixin, OptimisticLockMixin,
-    TimestampMixin, db.Model,
-):
+class SalaryProfile(OptimisticLockMixin, db.Model):
     """A salary income profile used for net paycheck calculation.
 
     **It does NOT record how often the owner is paid, and that is plan step
@@ -68,6 +62,12 @@ class SalaryProfile(
     surfaces a flash + redirect.  See commit C-18 of the 2026-04-15
     security remediation plan.
     """
+
+    user_id: Mapped[OwnerId]
+    is_active: Mapped[ActiveFlag]
+    sort_order: Mapped[SortOrder]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "salary_profiles"
     __table_args__ = (
@@ -138,10 +138,7 @@ class SalaryProfile(
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    scenario_id = db.Column(
-        db.Integer, db.ForeignKey("budget.scenarios.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    scenario_id: Mapped[ScenarioId]
     template_id = db.Column(
         db.Integer,
         db.ForeignKey("budget.transaction_templates.id", ondelete="SET NULL"),
@@ -227,7 +224,6 @@ class SalaryProfile(
     # is a fact about the owner's employer, so every job states it.
     period_end_days_before_payday = db.Column(db.Integer, nullable=False)
 
-    # is_active + sort_order: from IsActiveMixin / SortOrderMixin.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

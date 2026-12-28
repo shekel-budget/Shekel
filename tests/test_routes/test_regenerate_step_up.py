@@ -19,6 +19,7 @@ from app.extensions import db
 from app.models.user import MfaConfig, User
 from app.services import mfa_service
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import store_backup_codes
 from tests._two_factor_sign_in import code_now, two_factor_secret_of
 
@@ -237,7 +238,7 @@ class TestABackupCodeSignInSaysHowLongToReplaceThem:
             landed = _sign_in_with(client, "backup_code", _ORIGINAL_CODE)
 
             assert landed.status_code == 200
-            assert _stored_codes(user_id) == []
+            assert _stored_codes(user_id) == EMPTY_LIST
             assert (
                 f"{_BACKUP_CODE_LINE} and have 0 left."
             ) in landed.get_data(as_text=True)

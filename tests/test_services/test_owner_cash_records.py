@@ -38,6 +38,7 @@ from app.services.cash_ledger import (
     owner_cash_records,
     walk_cash_ledger,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import Kind, all_events
 from tests._test_helpers import (
     account_never_asserted,
@@ -189,7 +190,7 @@ class TestEachWalkIsItsAccountsOwn:
             walk = records.walks[account.id]
             assert walk == walk_cash_ledger(account, scenario_id)
             assert walk.opening.opening_equity == Decimal("500.00")
-            assert walk.anchor_facts == []
+            assert walk.anchor_facts == EMPTY_LIST
             assert [share.amount for share in walk.moved] == [Decimal("-40.00")]
 
     def test_the_movements_are_the_owners_each_once(
@@ -241,7 +242,7 @@ class TestEachWalkIsItsAccountsOwn:
                 one.kind for one in all_events()
                 if one.record.owner_id == seed_second_user["user"].id
             ] == [Kind.PAYMENT]
-            assert elsewhere.moved == []
+            assert elsewhere.moved == EMPTY_LIST
 
 
 class TestTheLoadRefusesWhatItCannotWalk:

@@ -1,10 +1,10 @@
 """Money carried into a paycheck where its item is a bill waits beside it (step#6530).
 
 And money carried into an envelope keeps it one: made a bill it would add the money to
-what the bill cost.  Two of the step's Decisions on the first, which are step#1101's Decision 14: what a paycheck does with an
-expense is dated, so an envelope can carry into a paycheck where its item is a bill.  The
-money left over waits there on a line of its own and is never added to the bill, or
-pressing Paid would record more than the bill cost.  A one-time item holds one row a
+what the bill cost.  Two of the step's Decisions on the first, which are step#1101's Decision 14:
+what a paycheck does with an expense is dated, so an envelope can carry into a paycheck where its
+item is a bill.  The money left over waits there on a line of its own and is never added to the
+bill, or pressing Paid would record more than the bill cost.  A one-time item holds one row a
 paycheck, so there the window refuses before the press and names the way out.
 """
 
@@ -32,6 +32,7 @@ from app.services.one_off import place_row_of
 from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
 from tests import _events
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     bare_expense_template,
     clear_the_schedule,
@@ -184,7 +185,7 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             assert settled_figure(source) == Decimal("52.10")
             assert _live_rows(template, there) == [bill, source.rolled_into]
             assert _plan_of(bill) == Decimal("80.00")
-            assert bill.carried_from == []
+            assert bill.carried_from == EMPTY_LIST
             _assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
             assert source.rolled_into.occurs_on is None
             assert source.rolled_into.tracks_purchases is False
@@ -258,7 +259,7 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
 
             assert _live_rows(template, there) == [bill, source.rolled_into]
             assert _plan_of(bill) == Decimal("0.00")
-            assert bill.carried_from == []
+            assert bill.carried_from == EMPTY_LIST
             _assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
 
     def test_one_fully_spent_is_followed_by_an_empty_line(

@@ -15,6 +15,7 @@ import pytest
 
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import ADDED_AT, ORIGIN, Clock, SoftwareAuthenticator, add
 
 
@@ -48,7 +49,9 @@ def _add_sign_in(user, authenticator):
 
 @pytest.mark.usefixtures("user", "clock")
 def test_the_keeping_refuses_a_registrations_state(user):
-    """Two tabs: the session key holds the second add's registration when the first's sign-in posts."""
+    """Two tabs: the session key holds the second add's registration when the first's sign-in
+    posts.
+    """
     authenticator = SoftwareAuthenticator()
     sign_in_options, _ = _add_sign_in(user, authenticator)
     _, registration_state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -56,7 +59,7 @@ def test_the_keeping_refuses_a_registrations_state(user):
         user, json.dumps(authenticator.get(sign_in_options)),
         origin=ORIGIN, state=registration_state,
     ))
-    assert passkey_service.list_passkeys(user.id) == []
+    assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
 
 @pytest.mark.usefixtures("user", "clock")
@@ -68,7 +71,7 @@ def test_the_keeping_refuses_a_sign_ins_state(user):
     _expired(lambda: passkey_service.add_passkey(
         user, json.dumps(authenticator.get(options)), origin=ORIGIN, state=state,
     ))
-    assert passkey_service.list_passkeys(user.id) == []
+    assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
 
 @pytest.mark.usefixtures("user", "clock")

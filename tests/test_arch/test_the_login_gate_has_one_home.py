@@ -91,7 +91,7 @@ class TestNoViewGatesItself:
         assert any(
             "routes" in path.parts for path in scanned
         ), f"no route module under {APP_DIR}"
-        assert (APP_DIR / "login_gate.py") in scanned
+        assert APP_DIR / "login_gate.py" in scanned
 
     def test_no_module_under_app_binds_login_required(self) -> None:
         """The gate has one home.  Censused 2026-09-11: 53 modules had two."""

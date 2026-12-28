@@ -12,6 +12,7 @@ from app.models.ref import TransactionType, Status
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._events import paid
 from tests._test_helpers import (
@@ -202,7 +203,7 @@ class TestNegativePaths:
                 ), seed_user["scenario"].id,
             )
 
-            assert created == []
+            assert created == EMPTY_LIST
 
     def test_received_status_in_existing_transaction_is_immutable(
         self, app, seed_user, seed_periods,
@@ -269,7 +270,7 @@ class TestNegativePaths:
                 effective_from=date(2026, 1, 1),
             )
 
-            assert created == []
+            assert created == EMPTY_LIST
 
     def test_cancelled_status_in_existing_is_immutable(self, app, seed_user, seed_periods):
         """Cancelled transactions must be preserved on regeneration.

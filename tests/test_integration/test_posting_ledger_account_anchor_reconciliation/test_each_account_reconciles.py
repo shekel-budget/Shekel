@@ -12,6 +12,7 @@ import pytest
 from app.enums import LedgerAccountKindEnum
 from app.extensions import db
 from app.services.ledger_lines import account_counter_key
+from tests._empty import EMPTY_LIST
 from tests._events import reopened
 from tests._ledger_reads import (
     account_net,
@@ -196,7 +197,7 @@ class TestAbsoluteInvariantPerAccount:
             # -- a strict-< walk would have booked one.
             assert trueup_lines(
                 db.session, linked_key_of(db.session, savings.id), scenario_id,
-            ) == []
+            ) == EMPTY_LIST
             _assert_account_anchors_reconcile(scenario_id)
 
 

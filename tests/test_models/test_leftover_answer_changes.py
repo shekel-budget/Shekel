@@ -18,6 +18,7 @@ from app import ref_cache
 from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.leftover_answer_change import LeftoverAnswerChange
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     constraint_name_from,
     load_migration_module,
@@ -156,7 +157,7 @@ class TestTheMigration:
             assert _names_there() == (True, True, True)
             db.session.expire_all()
             assert template.leftover_answer_id == first
-            assert template.leftover_changes == []
+            assert template.leftover_changes == EMPTY_LIST
 
     def test_down_refuses_while_a_change_is_held_and_names_it(self, app, seed_user):
         """Dropping one would move what the paychecks after it say."""

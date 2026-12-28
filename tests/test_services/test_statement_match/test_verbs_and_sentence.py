@@ -239,7 +239,7 @@ class TestTheSentenceOpensOnTheVerb:
         ))
         assert spans[0].text == Verb.ADD.word
 
-    def test_the_period_span_is_BRACKETED_and_carries_the_paycheck(self):
+    def test_the_period_span_is_bracketed_and_carries_the_paycheck(self):
         """The whole span, asserted rather than left to the hugging-mark rule.
 
         This module composes the period text ITSELF rather than emitting
@@ -269,7 +269,7 @@ class TestTheSentenceOpensOnTheVerb:
         assert spans[0].ink is Ink.CHOOSE
         assert not any(span.text == Verb.ADD.word for span in spans)
 
-    def test_a_recorded_skip_opens_on_the_PAST_tense_verb(self):
+    def test_a_recorded_skip_opens_on_the_past_tense_verb(self):
         """Plan step ``bank_import:X-gj-4c-2``, ruling **R-JG**.
 
         The Skipped tab is the same card one tense over, so its first word is
@@ -282,7 +282,7 @@ class TestTheSentenceOpensOnTheVerb:
         site; a case that graded the first word alone would leave the rest
         ungraded forever -- which is what
         :meth:`TestTheSentenceOpensOnTheVerb
-        .test_the_period_span_is_BRACKETED_and_carries_the_paycheck` was added
+        .test_the_period_span_is_bracketed_and_carries_the_paycheck` was added
         to correct one composer over.
         """
         spans = for_skip()
@@ -383,7 +383,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
         assert "2 rows" in said
         assert "Data Manager + Health Insurance Allowance" in said
 
-    def test_the_rows_it_could_not_name_are_COUNTED_and_not_dropped(self):
+    def test_the_rows_it_could_not_name_are_counted_and_not_dropped(self):
         """Past the limit the sentence says how many it did not name."""
         rows = tuple(
             _a_row(name=f"Row {index}", row_id=index)
@@ -421,7 +421,7 @@ class TestTheDifferenceIsNamedOnlyWhereMoneyMoves:
 class TestARuleThatNamesNoHomeGetsNoSentence:
     """Substituting a destination is how a suggestion becomes a guess."""
 
-    def test_an_unresolved_placement_is_REFUSED_rather_than_guessed_at(self):
+    def test_an_unresolved_placement_is_refused_rather_than_guessed_at(self):
         """:mod:`._placement` reports every way a rule fails to reach a line."""
         with pytest.raises(ValueError) as refused:
             for_placement(Placement(
@@ -430,7 +430,7 @@ class TestARuleThatNamesNoHomeGetsNoSentence:
             ))
         assert "no row in this period" in str(refused.value)
 
-    def test_a_new_envelope_says_it_is_new_and_says_when_it_JOINS_one(self):
+    def test_a_new_envelope_says_it_is_new_and_says_when_it_joins_one(self):
         """Finding **N-327**: the card says so BEFORE the press, not after."""
         placement = Placement(
             merchant="Lowe's", kind=PlacementKind.CREATE_NEW,
@@ -465,7 +465,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
             ),
         )
 
-    def test_a_card_suggesting_TRANSFER_offers_no_OK(self):
+    def test_a_card_suggesting_transfer_offers_no_ok(self):
         """Its door is open, and it names an account nobody has picked.
 
         task#5274: one click consents only to what is pre-filled (ruling
@@ -486,7 +486,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         assert card.takes_ok
         assert card.opens_on is Verb.TRANSFER
 
-    def test_a_card_whose_verb_HAS_a_door_offers_it(self):
+    def test_a_card_whose_verb_has_a_door_offers_it(self):
         """The ordinary case still works."""
         card = self._card(
             Verb.ADD, offers_for(
@@ -508,7 +508,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         )
         assert not card.offers_ok
 
-    def test_a_card_the_books_may_ALREADY_hold_offers_none(self):
+    def test_a_card_the_books_may_already_hold_offers_none(self):
         """Ruling#5151: one click would add what could be counted twice.
 
         It still TAKES an OK, from the panel, where the rows are listed, and it
@@ -578,17 +578,17 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
         """Ruling **R-FZ(c)**: one control per class, never a tick-all."""
         assert self._card().sweep_class == "into_open"
 
-    def test_a_card_carrying_a_WITHHELD_sentence_is_not_swept(self):
+    def test_a_card_carrying_a_withheld_sentence_is_not_swept(self):
         """A bulk click may not reach a line the pass would not file."""
         card = self._card(notes=("A rule named a row this statement explains.",))
         assert card.sweep_class is None
 
-    def test_a_card_whose_books_ALREADY_hold_income_is_not_swept(self):
+    def test_a_card_whose_books_already_hold_income_is_not_swept(self):
         """The one money-at-risk signal this build has."""
         held = object()
         assert self._card(already_held=held).sweep_class is None
 
-    def test_a_card_suggesting_TRANSFER_is_not_swept(self):
+    def test_a_card_suggesting_transfer_is_not_swept(self):
         """A sweep cannot pick the account a transfer names (task#5274).
 
         *It graded a door that did not exist*; the door exists now, and the

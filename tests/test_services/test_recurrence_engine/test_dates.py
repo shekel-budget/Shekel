@@ -13,6 +13,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import compute_due_date
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests.oracles.recurrence_baseline import (
     ShapeCadence,
     EVERY_PERIOD,
@@ -100,7 +101,7 @@ class TestEndDate:
         matched = _matched_periods(rule, _calendar(biweekly_periods),
                                  effective_from)
 
-        assert matched == []
+        assert matched == EMPTY_LIST
 
     def test_end_date_with_effective_from_both_filter(self, biweekly_periods):
         """Both effective_from and end_date narrow the window."""
@@ -514,7 +515,7 @@ class TestDueDateGeneration:
                 ), seed_user["scenario"].id,
             )
 
-            assert created == []
+            assert created == EMPTY_LIST
 
     # -- Quarterly and annual patterns -----------------------------------------
 

@@ -80,7 +80,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         db.session.commit()
         return filed_by(seed_user, line, envelope, by_rule=by_rule)
 
-    def test_each_tab_renders_its_OWN_half_with_an_undo_on_every_card(
+    def test_each_tab_renders_its_own_half_with_an_undo_on_every_card(
         self, auth_client, seed_user,
     ):
         """The partition is real on both sides, through HTTP.
@@ -154,7 +154,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             seed_user["account"].id, "filed_at_import",
         )
 
-    def test_an_undo_the_door_would_REFUSE_says_so_and_offers_no_dialog(
+    def test_an_undo_the_door_would_refuse_says_so_and_offers_no_dialog(
         self, auth_client, seed_user,
     ):
         """The macro's whole argument, on the surface that replaces the register.
@@ -211,7 +211,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             "scoped fold from an unscoped one"
         )
 
-    def test_a_settled_tab_offers_NO_apply_and_no_OK(self, auth_client, seed_user):
+    def test_a_settled_tab_offers_no_apply_and_no_ok(self, auth_client, seed_user):
         """Ruling **R-HW**: no control that cannot succeed.
 
         There is nothing on a settled tab to Apply -- no OK checkbox, no

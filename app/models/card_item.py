@@ -58,11 +58,13 @@ item rule, which reads the card's type through its account, so the type is
 never copied here.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin, UserScopedMixin
+from app.models.columns import CreatedAt, OwnerId, UpdatedAt
 
 
-class CardItem(UserScopedMixin, TimestampMixin, db.Model):
+class CardItem(db.Model):
     """One of a card's own items: the definition its money of one kind is recorded under.
 
     Columns:
@@ -76,7 +78,7 @@ class CardItem(UserScopedMixin, TimestampMixin, db.Model):
           on the card is under, held on the card by
           ``fk_card_items_definition``, and the row dies with it (CASCADE);
           one item at most (``uq_card_items_transaction_template_id``).
-      ``user_id``                -- :class:`~app.models.mixins.UserScopedMixin`'s,
+      ``user_id``                -- :data:`~app.models.columns.OwnerId`'s,
           held equal to the card's owner by ``fk_card_items_owner``.
 
     No ORM relationship is declared to any side, for the reason
@@ -88,6 +90,10 @@ class CardItem(UserScopedMixin, TimestampMixin, db.Model):
     the database's cascade, which an ORM relationship would otherwise try to
     null out first.
     """
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "card_items"
     __table_args__ = (

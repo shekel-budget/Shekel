@@ -296,7 +296,7 @@ class TestSeedUserProductionGuard:
         assert exc.value.code == 1
         assert "ChangeMe!2026" in capsys.readouterr().err
 
-    def test_a_short_production_password_WARNS_and_does_not_exit(
+    def test_a_short_production_password_warns_and_does_not_exit(
         self, monkeypatch, capsys,
     ):
         """A short production password is a warning, not a refusal.

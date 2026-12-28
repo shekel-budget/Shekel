@@ -13,6 +13,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import WhoSaid, event, paid, planted, purchases_of, share_for
 from tests._test_helpers import (
     typed,
@@ -90,8 +91,8 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
         """No assertion at all means there is nothing to be inside of.
 
         ``ReconciledThrough.covers`` is total in both the argument and the
-        boundary and answers False for a missing assertion, so a fixture that skipped this check would
-        build a purchase the projection reads as outstanding while the test
+        boundary and answers False for a missing assertion, so a fixture that skipped this check
+        would build a purchase the projection reads as outstanding while the test
         asserted the settled figure -- failing later, in the balance, with no
         indication that the ACCOUNT was the problem.
         """
@@ -189,7 +190,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert corrected.amount == Decimal("500.00")
             assert share_for(corrected, txn).said_by is WhoSaid.OWNER
             assert settled_figure(txn) == Decimal("500.00")
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
 
     @pytest.mark.parametrize("change", [
         {"figure": typed(Decimal("60.00"))},
@@ -285,7 +286,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             # No purchase landed; the covering movement is not one (X-bi-3a).
             assert not purchases_of(txn)
 
-    def test_the_BANK_POSTING_DAY_is_still_recordable(self, app, seed_user, seed_entry_template):
+    def test_the_bank_posting_day_is_still_recordable(self, app, seed_user, seed_entry_template):
         """The day the BANK took a purchase changes nothing about what the row COST.
 
         Recording it changes no total: a purchase is a movement of its own
@@ -334,7 +335,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert event(entry.ref).side.bank_day is None
             assert settled_figure(txn) == recorded_before
 
-    def test_a_posting_day_edit_that_also_RE_PRICES_lands_whole(
+    def test_a_posting_day_edit_that_also_re_prices_lands_whole(
         self, app, seed_user, seed_entry_template,
     ):
         """The edit form sends the day and the amount together, and both land.
@@ -362,7 +363,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert corrected.side.bank_day.day == posted_on
             assert settled_figure(txn) == Decimal("55.00")
 
-    def test_the_PURCHASE_DAY_is_recordable_on_a_closed_row(
+    def test_the_purchase_day_is_recordable_on_a_closed_row(
         self, app, seed_user, seed_entry_template,
     ):
         """The day a purchase was MADE is the BUDGET clock, and prices nothing.
@@ -392,7 +393,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             # What the row COST is untouched.
             assert settled_figure(txn) == recorded_before
 
-    def test_the_DESCRIPTION_is_editable_on_a_closed_row(
+    def test_the_description_is_editable_on_a_closed_row(
         self, app, seed_user, seed_entry_template,
     ):
         """Renaming a purchase changes no figure and no derivation."""

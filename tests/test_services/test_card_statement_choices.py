@@ -29,6 +29,7 @@ from app.services.balance_at import (
     statement_choices,
     statements_to_fall_due,
 )
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _cancel,
     _payoff,
@@ -150,7 +151,7 @@ class TestTheRulingsExample:
         assert _price(template, _JAN_27, as_of=_JAN_8) == _ZERO
         assert _left(jan_27) == (_ZERO, _ZERO, _ZERO)
         assert jan_27.shortfall is None
-        assert _offered(card).offered == ()
+        assert _offered(card).offered == EMPTY_TUPLE
 
     def test_a_cent_less_leaves_a_cent(self, seed_user, seed_periods):
         """$799.99 planned Jan 27 leaves $0.01, so $800.00 is the least that pays it.

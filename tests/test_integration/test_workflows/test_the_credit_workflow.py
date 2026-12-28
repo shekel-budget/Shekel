@@ -158,7 +158,9 @@ class TestCreditWorkflowEdgeCases:
             db.session.commit()
 
             from app.exceptions import ValidationError as ShekelValidationError
-            with pytest.raises(ShekelValidationError, match="Cannot mark a 'Cancelled' transaction"):
+            with pytest.raises(
+                ShekelValidationError, match="Cannot mark a 'Cancelled' transaction",
+            ):
                 transaction_service.mark_as_credit(txn)
 
     def test_mark_as_credit_income_raises_validation_error(self, app, seed_user, seed_periods):

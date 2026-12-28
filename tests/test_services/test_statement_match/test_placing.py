@@ -140,7 +140,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             assert stored.template_id == definition.id
             assert stored.envelope_name is None and stored.category_id is None
 
-    def test_the_next_statement_PLACES_a_row_where_the_paycheck_holds_none(self, app, seed_user):
+    def test_the_next_statement_places_a_row_where_the_paycheck_holds_none(self, app, seed_user):
         """The rewritten answer reaches a later paycheck with no row of its own.
 
         Statement one mints the definition; statement two's line falls in a
@@ -483,7 +483,7 @@ class TestThePlaceArmAtTheCreateDoor:
 class TestTheTemplatePlacement:
     """``_template_placement``: PLACE for a rule-less definition, UNRESOLVED if it repeats."""
 
-    def test_a_rule_less_definition_with_no_row_here_is_PLACED(self, app, seed_user):
+    def test_a_rule_less_definition_with_no_row_here_is_placed(self, app, seed_user):
         """And the placement's value, creation and sentence all name the definition."""
         with app.app_context():
             existing = a_one_off_envelope(seed_user, name="Amazon")
@@ -511,7 +511,7 @@ class TestTheTemplatePlacement:
             )
             assert "Amazon" in words and "placed in this paycheck" in words
 
-    def test_a_recurring_definition_with_no_row_here_stays_UNRESOLVED(self, app, seed_user):
+    def test_a_recurring_definition_with_no_row_here_stays_unresolved(self, app, seed_user):
         """THE CONTROL: the engine's rows are the engine's to place."""
         from tests._test_helpers import make_expense_template  # pylint: disable=import-outside-toplevel
 
@@ -535,7 +535,7 @@ class TestTheTemplatePlacement:
             assert "may not have been generated here" in placement.unresolved_reason
 
 
-    def test_a_paycheck_holding_a_cancelled_row_of_it_is_not_PLACED_again(self, app, seed_user):
+    def test_a_paycheck_holding_a_cancelled_row_of_it_is_not_placed_again(self, app, seed_user):
         """No row AT ALL, not no offerable row (found by 7b-3's adversarial reviews).
 
         A cancelled row takes no purchase, so it is not offered -- but it is
@@ -564,7 +564,7 @@ class TestTheTemplatePlacement:
             assert placement.kind is PlacementKind.UNRESOLVED
             assert "closed at a fixed figure" in placement.unresolved_reason
 
-    def test_a_paycheck_where_its_item_is_a_bill_is_not_PLACED_in(self, app, seed_user):
+    def test_a_paycheck_where_its_item_is_a_bill_is_not_placed_in(self, app, seed_user):
         """Unpaid until paid in the later paycheck alone (step#6530): no purchase there.
 
         The item is still offered, since it takes purchases now, so the line's own
@@ -702,4 +702,3 @@ class TestTheRegistry:
         )
         assert minted.row_for(55, 8) == 11
         assert minted.definition_for(NewEnvelope(name="Amazon", category_id=5)) is None
-

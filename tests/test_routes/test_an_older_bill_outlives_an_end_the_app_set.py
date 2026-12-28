@@ -19,6 +19,7 @@ from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_transfer, months_deleted
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_bill_left_off_its_schedule import _note
@@ -390,7 +391,7 @@ class TestALoansPayoff:
         )
         db.session.commit()
 
-        assert _ended(auth_client, own, _MAR_20, name="House") == []
+        assert _ended(auth_client, own, _MAR_20, name="House") == EMPTY_LIST
         assert balance_at(
             loan, BalanceContext.build(seed_user["user"].id, as_of=_MAR_20), _APR_10,
         ) == Decimal("0.00")

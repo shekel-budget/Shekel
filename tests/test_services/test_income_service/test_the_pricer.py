@@ -47,7 +47,7 @@ class TestThePricerAnswersPastTheSavedHORIZON:
         return next(p for p in beyond if p.start_date > wanted)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_projected_payday_prices_and_says_it_has_no_ROW(self, app, seed_user):
+    def test_a_projected_payday_prices_and_says_it_has_no_row(self, app, seed_user):
         """It answers a paycheck, and its ``period_id`` is ``None``.
 
         Both halves matter.  The figure proves the engine ran rather than
@@ -74,7 +74,7 @@ class TestThePricerAnswersPastTheSavedHORIZON:
             assert breakdown.earnings.gross_biweekly == Decimal("4000.00")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_wage_base_CUMULATIVE_runs_past_the_horizon(self, app, seed_user):
+    def test_the_wage_base_cumulative_runs_past_the_horizon(self, app, seed_user):
         """A projected payday's year-to-date is counted, not reset to zero.
 
         **This is the case that could not fail on a docstring.**  The FICA
@@ -126,7 +126,7 @@ class TestThePricerAnswersPastTheSavedHORIZON:
             ).at(deep).earnings.gross_biweekly == Decimal("4000.00")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_projected_payday_and_a_saved_one_agree_on_the_RATE(self, app, seed_user):
+    def test_a_projected_payday_and_a_saved_one_agree_on_the_rate(self, app, seed_user):
         """Same salary, same cadence, no raise between -> the same gross.
 
         The invariance control for the widening: nothing about crossing the
@@ -201,7 +201,7 @@ class TestAPaydayIsPricedONCEPerPricer:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_overlapping_ask_prices_only_the_DIFFERENCE(self, app, seed_user):
+    def test_an_overlapping_ask_prices_only_the_difference(self, app, seed_user):
         """Two overlapping spans cost the union, never the overlap twice."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -226,7 +226,7 @@ class TestAPaydayIsPricedONCEPerPricer:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_payday_named_twice_in_ONE_ask_prices_once(self, app, seed_user):
+    def test_a_payday_named_twice_in_one_ask_prices_once(self, app, seed_user):
         """A duplicate inside one call misses the memo and must still price once.
 
         The memo makes a REPEAT ask free; two periods naming one payday inside

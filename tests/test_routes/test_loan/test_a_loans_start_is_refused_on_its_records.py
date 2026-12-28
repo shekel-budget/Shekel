@@ -231,8 +231,9 @@ class TestALoansStartIsRefusedOnItsRecords:
         was recorded, and the account's books now start on the loan's
         origination owing its original amount
         (``cash_ledger.books_start``), not on its Jan 2 record.
-        ``test_setup.py``'s origination-day sentence case submits the same
-        setup for what the tracking start records; this one grades the start.
+        The origination-day sentence case of
+        ``test_setup_states_the_balance.py`` submits the same setup for what
+        the tracking start records; this one grades the start.
         """
         paid_on = date(2026, 2, 28)
         account = _paid_before_setup(

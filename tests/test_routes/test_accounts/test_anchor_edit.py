@@ -7,14 +7,14 @@ import pytest
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.utils.dates import display_today
+from app.models.ref import AccountType
+from app.services import account_service, cash_ledger
 from tests._test_helpers import (
     create_loan_account,
     LoanSpec,
     record_paydays_across_a_hole,
     rhythm_of,
 )
-from app.models.ref import AccountType
-from app.services import account_service, cash_ledger
 
 from ._helpers import _create_other_user_account
 

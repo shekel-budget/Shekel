@@ -31,12 +31,14 @@ out.
 Related service: app/services/sign_in_service.py
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import BrowserTokenMixin
+from app.models.columns import TokenHash, owner_key
 from app.utils.bearer_tokens import TOKEN_HASH_CHECK
 
 
-class SignIn(BrowserTokenMixin, db.Model):
+class SignIn(db.Model):
     """One finished sign-in, live until it is deleted or ages out.
 
     A sign-in writes it and a sign-out deletes it.  The one update is of its
@@ -45,6 +47,8 @@ class SignIn(BrowserTokenMixin, db.Model):
     is refused; :attr:`signed_in_at` is never updated, so it is also when the
     row was made.
     """
+
+    token_hash: Mapped[TokenHash]
 
     __tablename__ = "sign_ins"
     __table_args__ = (
@@ -58,6 +62,7 @@ class SignIn(BrowserTokenMixin, db.Model):
     )
 
     id = db.Column(db.Integer)
+    user_id: Mapped[int] = owner_key(__tablename__)
     # The sign-in's instant, the same one its browser's record was renewed at
     # (ruling#3069), so the session ends when the browser stops being
     # known.

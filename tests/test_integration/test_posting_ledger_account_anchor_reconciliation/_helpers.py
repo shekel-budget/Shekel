@@ -15,11 +15,11 @@ from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.utils.balance_predicates import settled_status_ids
+from app.services.row_valuation import settled_contribution
 from tests._events import payment_of
 from tests._ledger_reads import account_net, trial_balance
 from tests._records_oracle import paid_transfer_sides
 from tests._test_helpers import create_settled_cash_transaction, observed_day_of
-from app.services.row_valuation import settled_contribution
 
 
 # ---------------------------------------------------------------------------

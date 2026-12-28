@@ -33,7 +33,7 @@ repos:
         args:
           - app/
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison
       - id: pylint-scripts
         name: pylint scripts/ (10.00/10 floor)
         entry: pylint
@@ -48,7 +48,7 @@ repos:
         args:
           - scripts/
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison
       - id: pylint-manual-harnesses
         name: pylint tests/manual/ and conftest.py (10.00/10 floor)
         entry: pylint
@@ -63,7 +63,7 @@ repos:
           - tests/manual/
           - conftest.py
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison
       - id: pylint-checkers
         name: pylint the checkers and the files in no package (10.00/10 floor)
         entry: pylint
@@ -82,7 +82,7 @@ repos:
           - tools/playwright/
           - run.py
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison
       - id: pylint-gunicorn
         name: pylint gunicorn's settings (10.00/10 floor)
         entry: pylint
@@ -93,7 +93,7 @@ repos:
           - gunicorn.conf.py
           - --good-names=accesslog,errorlog,proc_name,limit_request_line,limit_request_fields,limit_request_field_size
           - --fail-under=10
-          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import
+          - --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison
       - id: pylint-migrations
         name: pylint each migration by itself (any message fails)
         entry: python -m tools.pylint.lint_migrations

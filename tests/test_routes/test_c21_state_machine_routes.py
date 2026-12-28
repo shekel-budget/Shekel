@@ -315,7 +315,10 @@ class TestPatchRejectsFinalisedFieldEdit:
 
             response = auth_client.patch(
                 f"/transactions/{txn.id}",
-                data={"status_id": str(done_id), "estimated_amount": "5.00", "estimated_amount_as_rendered": "123.45"},
+                data={
+                    "status_id": str(done_id), "estimated_amount": "5.00",
+                    "estimated_amount_as_rendered": "123.45",
+                },
             )
             assert response.status_code == 400
             db.session.refresh(txn)

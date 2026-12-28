@@ -37,6 +37,7 @@ from app.services.pay_rhythm import Era, FixedDays, Rhythm
 from app.services.payroll_basis import PayrollBasis
 from app.services.raise_in_pay import HeldYears, RaiseInPay
 from app.services.salary_raises import RaiseTerms
+from tests._empty import EMPTY_TUPLE
 
 #: The calendar's first payday, a Thursday.
 _OPENS = date(2027, 1, 14)
@@ -130,7 +131,7 @@ class TestAOneTimeRaise:
 
         assert in_pay == RaiseInPay(False, (), reaches_pay=True)
         assert in_pay.refusal is None
-        assert in_pay.labels == ()
+        assert in_pay.labels == EMPTY_TUPLE
 
     def test_a_raise_before_the_first_entry_is_held_by_it(self):
         """A raise from 2027-01-01, before 03-25's entry opens: the paychecks before it use it.

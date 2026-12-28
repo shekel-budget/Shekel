@@ -49,7 +49,7 @@ class TestDeductionFrequencyDisplay:
     def _cell(html, deduction_id):
         """The rendered Frequency cell for one line."""
         match = re.search(
-            r'<td data-line-cadence="%d">(.*?)</td>' % deduction_id, html, re.S,
+            rf'<td data-line-cadence="{deduction_id}">(.*?)</td>', html, re.S,
         )
         assert match, f"no Frequency cell for deduction {deduction_id}"
         return match.group(1).strip()
@@ -387,7 +387,9 @@ class TestBreakdown:
             assert b"Generate pay periods" in response.data
 
     def test_breakdown_other_users_profile_redirects(self, app, auth_client, seed_periods):
-        """GET /salary/<id>/breakdown/<period_id> for another user's profile returns 404 (security)."""
+        """GET /salary/<id>/breakdown/<period_id> for another user's profile returns 404
+        (security).
+        """
         with app.app_context():
             other = _create_other_user_profile()
 

@@ -13,6 +13,7 @@ import pytest
 
 from app.extensions import db
 from app.models.ref import TransactionType
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     one_off_row_of,
     pay_periods_hydrated,
@@ -187,7 +188,7 @@ class TestCellFragmentsResolveOwnershipStructurally:
             with pay_periods_hydrated() as hydrated:
                 resp = auth_client.get(endpoint, query_string=args)
             assert resp.status_code == 200
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"{endpoint} hydrated {len(hydrated)} PayPeriod row(s); it "
                 f"resolves the submitted id against the owner's derived "
                 f"calendar, which is loaded as a column tuple"
@@ -257,7 +258,7 @@ class TestWriteDoorsResolveOwnershipStructurally:
             with pay_periods_hydrated() as hydrated:
                 resp = auth_client.post("/transactions/inline", data=payload)
             assert resp.status_code == 404
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
                 f"the submitted id against the owner's derived calendar"
             )
@@ -281,7 +282,7 @@ class TestWriteDoorsResolveOwnershipStructurally:
             with pay_periods_hydrated() as hydrated:
                 resp = auth_client.post("/transactions", data=payload)
             assert resp.status_code == 404
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
                 f"the submitted id against the owner's derived calendar"
             )
@@ -317,7 +318,7 @@ class TestWriteDoorsResolveOwnershipStructurally:
                     data={"pay_period_id": str(foreign_period_id)},
                 )
             assert resp.status_code == 404
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
                 f"the submitted id against the owner's derived calendar"
             )
@@ -366,7 +367,7 @@ class TestTheOwnerIsReadOffTheRow:
             with pay_periods_hydrated() as hydrated:
                 resp = auth_client.get(f"/transactions/{txn_id}/entries")
             assert resp.status_code == 200
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"hydrated {len(hydrated)} PayPeriod row(s); the ownership "
                 f"door reads txn.user_id and the spans come from the derived "
                 f"calendar"

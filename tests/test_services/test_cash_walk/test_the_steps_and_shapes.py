@@ -8,6 +8,7 @@ import pytest
 from app.extensions import db
 from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
 from app.services.balance_at._assertions import assertion_corrections
+from tests._empty import EMPTY_LIST
 from tests._settle_days import display_instant
 from tests._test_helpers import (
     account_never_asserted,
@@ -72,12 +73,12 @@ class TestDegenerateShapes:
         db.session.commit()
 
         walk = walk_cash_ledger(account, scenario.id)
-        assert walk.moved == []
-        assert walk.anchor_facts == []
-        assert dated_deltas(walk) == []
+        assert walk.moved == EMPTY_LIST
+        assert walk.anchor_facts == EMPTY_LIST
+        assert dated_deltas(walk) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_opening_that_agrees_with_the_books_corrects_NOTHING(self, seed_user):
+    def test_an_opening_that_agrees_with_the_books_corrects_nothing(self, seed_user):
         """The first assertion's ``balance_before`` is the account's OPENING EQUITY.
 
         With no activity at all, the books read exactly what they opened with,

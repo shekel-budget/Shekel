@@ -346,7 +346,7 @@ def update_raise(raise_id):
 
     # Stale-form check (commit C-18 / F-010).
     submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != salary_raise.version_id:
+    if salary_raise.changed_since(submitted_version):
         logger.info(
             "Stale-form conflict on update_raise id=%d "
             "(submitted=%d, current=%d)",
@@ -814,7 +814,7 @@ def update_line(line_id):
     # it is one family and one remedy, reported to the developer at this
     # leaf's cut for a ledger row rather than patched on one owner.
     submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != deduction.version_id:
+    if deduction.changed_since(submitted_version):
         logger.info(
             "Stale-form conflict on update_line id=%d "
             "(submitted=%d, current=%d)",

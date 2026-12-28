@@ -29,6 +29,7 @@ from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.known_device import KnownDevice
 from app.services import known_device_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import capture_sql_statements, freeze_today
 
 #: The moment the first trust in each case is made.  Fixed, so no case
@@ -241,7 +242,7 @@ class TestTheThirtyDays:
         moment = _T0 + _THIRTY_DAYS
 
         assert acts.find(moment, user_id, token) is None
-        assert acts.listed(moment, user_id) == []
+        assert acts.listed(moment, user_id) == EMPTY_LIST
 
     def test_thirty_days_is_exact_whatever_the_database_timezone(self, acts, seed_user):
         """Under ``America/New_York``, across its March clock change: still exact.
@@ -302,7 +303,7 @@ class TestTheEndOfTrusts:
             assert listed == [found.id]
         else:
             assert found is None
-            assert listed == []
+            assert listed == EMPTY_LIST
 
     def test_no_bump_ever_leaves_the_device_live(self, acts, seed_user):
         """A NULL ``trusts_ended_at`` forgets nothing."""
@@ -408,7 +409,7 @@ class TestWhoTheBrowserIsKnownTo:
         answer, statements = capture_sql_statements(lambda: acts.known(_T0, {}))
 
         assert answer == frozenset()
-        assert statements == []
+        assert statements == EMPTY_LIST
 
     def test_a_new_number_of_cookies_compiles_nothing_new(self, acts):
         """Asked once, the question is compiled; asked of 3, 5 and 8 cookies, it is reused.
@@ -481,7 +482,7 @@ class TestWhichRecordTheBrowserNames:
         )
 
         assert answer is None
-        assert statements == []
+        assert statements == EMPTY_LIST
 
     def test_it_loads_no_record(self, acts, seed_user):
         """Answering a live record's id loads no record into the session.
@@ -508,7 +509,7 @@ class TestWhichRecordTheBrowserNames:
             sqlalchemy.event.remove(Session, "loaded_as_persistent", on_load)
 
         assert answer == device_id
-        assert loaded == []
+        assert not loaded
 
 
 class TestTheList:

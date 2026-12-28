@@ -363,7 +363,7 @@ class TestTheArms:
 
             assert _arms(xfer) == ("observed_relabel", "observed_relabel")
 
-    def test_a_movement_a_statement_ONCE_named_keeps_its_observation(
+    def test_a_movement_a_statement_once_named_keeps_its_observation(
         self, app, seed_user, seed_periods_today,
     ):
         """A member since removed still counts: the predicate reads the member audit INSERTs."""

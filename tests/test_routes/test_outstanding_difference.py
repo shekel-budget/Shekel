@@ -109,7 +109,7 @@ def _reconciled_account(seed_user, seed_periods):
 class TestTheCardRendersOnThePage:
     """The cash detail page's mount, and the region that refreshes it."""
 
-    def test_the_page_and_the_FRAGMENT_render_the_same_card(
+    def test_the_page_and_the_fragment_render_the_same_card(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The page's card is byte-identical to the fragment's.
@@ -145,7 +145,7 @@ class TestTheCardRendersOnThePage:
             assert fragment.strip() in page
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_region_refreshes_on_balanceChanged(self, app, auth_client, seed_user):
+    def test_the_region_refreshes_on_balancechanged(self, app, auth_client, seed_user):
         """Both sides of the figure move on that event, so the card listens.
 
         A true-up appends the assertion the difference is measured against, and
@@ -226,7 +226,7 @@ class TestTheFragmentSaysTheSameThing:
 class TestTheCardIsWithheldWhereTheQuestionDoesNotApply:
     """Two absences, each a statement rather than a gap."""
 
-    def test_a_MODELLED_account_gets_NO_card_at_all(
+    def test_a_modelled_account_gets_no_card_at_all(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """An HYSA's assertion is mark-to-market, not a check against cash.
@@ -261,7 +261,7 @@ class TestTheCardIsWithheldWhereTheQuestionDoesNotApply:
             assert fragment.get_data(as_text=True).strip() == ""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_AMORTIZING_account_404s_on_the_fragment(self, app, auth_client, seed_user):
+    def test_an_amortizing_account_404s_on_the_fragment(self, app, auth_client, seed_user):
         """The kind gate, on the fragment and not only on the page.
 
         A loan's balance is not a cash anchor (ruling D4 / plan step A1,
@@ -313,7 +313,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
     sees, and both links out of them, were unguarded end to end.
     """
 
-    def test_a_RECONCILING_span_says_so_and_links_to_the_comparison(
+    def test_a_reconciling_span_says_so_and_links_to_the_comparison(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Every day imported, compared and agreeing, and the difference ZERO.
@@ -336,7 +336,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             assert "come to the same total" in body
             assert f"/accounts/{account.id}/statements/agreement" in body
 
-    def test_a_DISAGREEING_span_counts_the_days_rather_than_claiming_none(
+    def test_a_disagreeing_span_counts_the_days_rather_than_claiming_none(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The one span day carries a row the bank never posted.
@@ -362,7 +362,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             assert "do not come to the same" in body
             assert "that were compared" in body
 
-    def test_a_GAP_between_two_imports_is_said_ONCE(
+    def test_a_gap_between_two_imports_is_said_once(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The two uncompared counts share no day, so the card says each once.
@@ -419,7 +419,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             )
             assert "fall inside an imported statement" not in said
 
-    def test_BOTH_uncompared_counts_are_said_and_ADD_UP(
+    def test_both_uncompared_counts_are_said_and_add_up(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Days no statement covers, AND imported days the comparison never drew.
@@ -475,7 +475,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             assert (over.compared, over.unchecked) == (2, 787)
             assert 781 + 6 == over.unchecked
 
-    def test_an_EMPTY_span_says_the_books_open_after_the_declaration(
+    def test_an_empty_span_says_the_books_open_after_the_declaration(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """A brand-new account: the books open on the day it declares.

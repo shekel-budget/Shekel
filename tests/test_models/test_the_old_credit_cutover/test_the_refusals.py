@@ -23,6 +23,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from app.services.statement_match import accept_match
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import event
 from tests._legacy_credit import flag_old_purchase, plant_old_credit
 from tests._test_helpers import (
@@ -235,7 +236,7 @@ class TestThePayback:
             "UPDATE budget.transactions SET estimated_amount = 0 WHERE id = :id"
         ), {"id": planned_payback.id})
         db.session.commit()
-        assert movements_of(paid_payback.id) == []
+        assert movements_of(paid_payback.id) == EMPTY_LIST
 
         refused(
             r"^2 budget\.transactions row\(s\) in status Credit have a CC "

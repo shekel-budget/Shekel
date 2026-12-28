@@ -39,6 +39,7 @@ from app.services.card_apr import (
     remove_apr,
     set_apr,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type
 
 JAN_1 = date(2026, 1, 1)
@@ -90,7 +91,7 @@ class TestTheLoader:
         card = create_account_of_type(seed_user, db.session, "Credit Card", "Visa")
         db.session.commit()
 
-        assert load_card_aprs(card.id) == []
+        assert load_card_aprs(card.id) == EMPTY_LIST
 
     def test_rows_load_newest_first_with_their_ids(self, seed_user):
         """Three rows inserted oldest-first come back newest-first, each with
@@ -237,7 +238,7 @@ class TestSetApr:
             set_apr(card.id, MAR_1, Decimal("24.99"))
         db.session.rollback()
 
-        assert load_card_aprs(card.id) == []
+        assert load_card_aprs(card.id) == EMPTY_LIST
 
 
 class TestRemoveApr:

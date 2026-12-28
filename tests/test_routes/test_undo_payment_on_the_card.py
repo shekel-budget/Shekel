@@ -34,6 +34,7 @@ from app.services.statement_match import release_match
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
+from tests._empty import EMPTY_LIST
 from tests._events import events_of, matched as matched_to, payment_of
 from tests._explained import lines_explained_on
 from tests._test_helpers import add_txn, an_entered_day, derived_span, LogCapture, on_both_sides
@@ -279,7 +280,7 @@ class TestARowOnTheCardCannotRecordNothing:
         card, row = _on_the_card(seed_user, seed_periods_today, account="card")
 
         assert self._saved_at(auth_client, row.id, "0.00").status_code == 200
-        assert self._payments(row.id) == []
+        assert self._payments(row.id) == EMPTY_LIST
 
         save = _the_save(_popover(auth_client, row.id))
         save["settled_amount"] = "80.00"

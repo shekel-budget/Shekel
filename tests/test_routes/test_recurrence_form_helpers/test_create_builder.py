@@ -94,7 +94,7 @@ class TestBuildRecurrenceRuleFromForm:
             assert result.interval_n == 4
             assert result.unit is RecurrenceUnitEnum.PERIOD
             # Every recurrence key should have been popped from data.
-            assert data == {}
+            assert not data
             # Roll back so the test does not pollute the session.
             db.session.rollback()
 
@@ -134,7 +134,7 @@ class TestBuildRecurrenceRuleFromForm:
             assert isinstance(result, RecurrenceSpec)
             assert not isinstance(result, Response)
             assert result.starts_on == new_definition_starts_on(display_today())
-            assert data == {}
+            assert not data
             db.session.rollback()
 
     def test_a_stated_start_date_is_persisted_as_stated_for_a_month_rule(

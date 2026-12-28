@@ -8,9 +8,9 @@ from decimal import Decimal
 
 from app.services import balance_at
 from app.services.balance_at._plan import PlannedPayment
-from tests.oracles.loan_forward_fold import plan_payoff_date, plan_required_extra
 from app.services.balance_at import BalanceContext
 from app.utils.dates import add_months
+from tests.oracles.loan_forward_fold import plan_payoff_date, plan_required_extra
 from tests.oracles.loan_monthly_composition import charge_then_allocate
 
 from ._helpers import _payment, _plan, _create_loan, _attach_derive_extra, _current_period
@@ -129,7 +129,7 @@ class TestPlanRequiredExtraEdges:
     worst failure mode for a number a user acts on.
     """
 
-    def test_the_answer_rounds_UP_so_it_cannot_miss_by_a_fraction(self):
+    def test_the_answer_rounds_up_so_it_cannot_miss_by_a_fraction(self):
         """A threshold between cents must round UP, never to nearest.
 
         $1,000 against four $300 payments at 0%: the plan pays $900 by the third

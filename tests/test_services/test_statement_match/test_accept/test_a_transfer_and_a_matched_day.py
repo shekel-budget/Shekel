@@ -118,7 +118,7 @@ class TestATransferIsMatchedThroughItsService:
         assert transfer.status.is_settled
         assert side_on(moved, transfer.to_account_id).bank_day is not None
 
-    def test_a_settled_transfer_sides_day_is_CORRECTED(self, seed_user):
+    def test_a_settled_transfer_sides_day_is_corrected(self, seed_user):
         """The majority case on real data, and the one a settle verb cannot do.
 
         ``transfer_service.settle_transfer`` is an idempotent no-op on a
@@ -145,7 +145,7 @@ class TestATransferIsMatchedThroughItsService:
             event_of(transfer), transfer.from_account_id,
         ).bank_day.day == bank_day
 
-    def test_a_match_states_ITS_side_and_the_far_side_borrows(self, seed_user):
+    def test_a_match_states_its_side_and_the_far_side_borrows(self, seed_user):
         """The bank showed Checking; Savings' side borrows that day (ruling R-BAL89).
 
         Plan step ``balance:X-bi-6-4c-3`` (design D5): the matcher states
@@ -228,7 +228,7 @@ class TestATransferIsMatchedThroughItsService:
         )
         assert side_on(moved, transfer.to_account_id).bank_day == typed_day
 
-    def test_a_hidden_TRANSFER_is_not_matchable(self, seed_user):
+    def test_a_hidden_transfer_is_not_matchable(self, seed_user):
         """Not money this account owes, and pricing one asks about a gone row.
 
         The flag is set on the transfer directly rather than through

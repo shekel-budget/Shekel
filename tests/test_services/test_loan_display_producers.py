@@ -34,6 +34,7 @@ from app.models.ref import AccountType
 from app.models.scenario import Scenario
 from app.services import account_service, loan_walk_reads, transfer_service
 from app.services.loan_walk_reads import LoanAnchorDrift, LoanPaymentHistoryRow
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     LoanSpec,
     StatedBalance,
@@ -230,7 +231,7 @@ class TestConfirmedLoanPaymentHistory:
             before = settled - timedelta(days=1)
             assert loan_walk_reads.confirmed_loan_payment_history(
                 loan, read_pass(loan, scenario, before),
-            ) == []
+            ) == EMPTY_LIST
             assert len(loan_walk_reads.confirmed_loan_payment_history(
                 loan, read_pass(loan, scenario, settled),
             )) == 1
@@ -253,7 +254,7 @@ class TestConfirmedLoanPaymentHistory:
 
             assert loan_walk_reads.confirmed_loan_payment_history(
                 loan, read_pass(loan, seed_user["scenario"], _AS_OF),
-            ) == []
+            ) == EMPTY_LIST
 
     def test_unconfigured_loan_reads_an_empty_list(self, app, seed_user):
         """A loan account with no terms reads ``[]``, and so does its scorecard.
@@ -278,10 +279,10 @@ class TestConfirmedLoanPaymentHistory:
             balance_ctx = read_pass(account, seed_user["scenario"], _AS_OF)
             assert loan_walk_reads.confirmed_loan_payment_history(
                 account, balance_ctx,
-            ) == []
+            ) == EMPTY_LIST
             assert loan_walk_reads.loan_balance_anchor_history(
                 account, balance_ctx,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_configured_loan_with_no_payment_reads_an_empty_table(self, app, seed_user):
         """A configured loan's walk opened, so no payment yet is ``[]``."""
@@ -290,7 +291,7 @@ class TestConfirmedLoanPaymentHistory:
             db.session.commit()
             assert loan_walk_reads.confirmed_loan_payment_history(
                 loan, read_pass(loan, seed_user["scenario"], _AS_OF),
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_scenario_shows_only_its_own_payments(self, app, seed_user, seed_periods):
         """Each scenario's table holds its own payments; one with none reads ``[]``.
@@ -323,8 +324,8 @@ class TestConfirmedLoanPaymentHistory:
                 )
 
             assert history(whatif) == [_P1_ROW]
-            assert history(seed_user["scenario"]) == []
-            assert history(unopened) == []
+            assert history(seed_user["scenario"]) == EMPTY_LIST
+            assert history(unopened) == EMPTY_LIST
 
     def test_both_surfaces_read_the_walk(self, app, seed_user, seed_periods):
         """The table lists the walk's payment, read off the loan's terms.
@@ -629,4 +630,4 @@ class TestLoanBalanceAnchorHistory:
             account = seed_user["account"]
             assert loan_walk_reads.loan_balance_anchor_history(
                 account, read_pass(account, seed_user["scenario"], _AS_OF),
-            ) == []
+            ) == EMPTY_LIST

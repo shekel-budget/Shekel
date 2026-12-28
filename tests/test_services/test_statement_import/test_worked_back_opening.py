@@ -96,7 +96,7 @@ def _file(entries):
 class TestTheClaimIsPlacedFromABalanceInsideTheFile:
     """The two rulings' own examples, through the upload door."""
 
-    def test_a_LONGER_export_places_its_balance_on_the_day_it_is_for(self, seed_user):
+    def test_a_longer_export_places_its_balance_on_the_day_it_is_for(self, seed_user):
         """**ruling#4859**.  The record holds 965.00 at 03-10, so
         965.00 + 35.00 of the file's charges through that day = 1,000.00
         before 03-01; 962.00 + 38.00 through 03-12 is that 1,000.00."""
@@ -114,7 +114,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
         # (**ruling#5087**; it read uncorroborated under ruling#150).
         assert longer.balance.evidence is _CORROBORATED
 
-    def test_a_figure_LAGGING_the_longer_export_lands_on_the_earlier_day(self, seed_user):
+    def test_a_figure_lagging_the_longer_export_lands_on_the_earlier_day(self, seed_user):
         """The same file still stating 965.00 as of 03-12: 965.00 + 35.00 =
         1,000.00 holds at 03-10 and not at 03-12 (1,003.00)."""
         _upload(seed_user, [_MARCH_5, _MARCH_10], "965.00", "03/10/2026")
@@ -127,7 +127,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
         assert longer.balance.effective_on == date(2026, 3, 10)
         assert longer.balance.finding is DayFinding.WORKED_OUT
 
-    def test_an_OLDER_overlapping_export_is_placed_though_the_balance_is_later(self, seed_user):
+    def test_an_older_overlapping_export_is_placed_though_the_balance_is_later(self, seed_user):
         """**ruling#4870**.  The record holds 955.00 at 03-20, after the
         file's last day; its own lines put 955.00 + 7.00 = 962.00 at 03-12."""
         _upload(
@@ -145,7 +145,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
         # The -7.00 on 03-20 lies between the two (**ruling#5087**).
         assert older.balance.evidence is _CORROBORATED
 
-    def test_a_figure_no_day_reconciles_is_unplaced_but_WAS_checked(self, seed_user):
+    def test_a_figure_no_day_reconciles_is_unplaced_but_was_checked(self, seed_user):
         """961.00 is no day's closing.  The claim places nothing, and names the
         965.00 it was checked against, which the file's lines carry to 962.00
         on 03-12: the receipt must not send the owner looking for a missing
@@ -188,7 +188,7 @@ class TestTheOpeningItWorksBackTo:
             import_id=proved.import_id,
         ))
 
-    def test_a_record_that_begins_the_day_AFTER_the_file_still_prices_it(self, seed_user):
+    def test_a_record_that_begins_the_day_after_the_file_still_prices_it(self, seed_user):
         """No day is shared, and none is missing: the record opens on 03-13,
         so it prices the file's last day, 03-12, at 954.00 + 8.00 = 962.00,
         and 962.00 + 38.00 = 1,000.00 opens the file."""
@@ -206,7 +206,7 @@ class TestTheOpeningItWorksBackTo:
         assert opening.amount == Decimal("1000.00")
         assert opening.worked_from.balance == Decimal("954.00")
 
-    def test_a_record_one_day_FURTHER_off_is_a_gap(self, seed_user):
+    def test_a_record_one_day_further_off_is_a_gap(self, seed_user):
         """The control for the case above: the record opens on 03-20 and the
         file ends 03-12, so 03-13..03-19 were imported by nobody."""
         _upload(seed_user, [_MARCH_20], "955.00", "03/20/2026")
@@ -218,7 +218,7 @@ class TestTheOpeningItWorksBackTo:
 
         assert isinstance(opening, CoverageGap)
 
-    def test_a_line_the_file_ADDS_inside_the_recorded_days_moves_nothing(self, seed_user):
+    def test_a_line_the_file_adds_inside_the_recorded_days_moves_nothing(self, seed_user):
         """The 965.00 was worked out over the recorded lines, so the recorded
         days are walked over those: 965.00 + 15.00 = 980.00 at 03-04, less
         the file's -20.00 = 1,000.00, whatever -6.00 the bank listed on 03-08
@@ -238,7 +238,7 @@ class TestTheOpeningItWorksBackTo:
 class TestWhichBalanceDecidesWhenTwoLieInside:
     """Two recorded stretches begin inside one window, and they disagree."""
 
-    def test_the_STRONGER_decides_over_the_later(self, seed_user):
+    def test_the_stronger_decides_over_the_later(self, seed_user):
         """03-20 states 900.00, a first import's and so confirmed by nothing;
         it would open the month on 907.00 + 38.00 = 945.00.  03-05..03-10
         PROVES its 965.00, which opens it on 1,000.00.  The weaker figure
@@ -257,7 +257,7 @@ class TestWhichBalanceDecidesWhenTwoLieInside:
         assert opening.amount == Decimal("1000.00")
         assert opening.worked_from.balance == Decimal("965.00")
 
-    def test_the_LATER_decides_between_two_equally_strong(self, seed_user):
+    def test_the_later_decides_between_two_equally_strong(self, seed_user):
         """Both files prove themselves.  03-05..03-10 proves 965.00, which
         would open the month on 1,000.00; 03-20 proves 900.00 from 907.00, so
         the month opens on 907.00 + 38.00 = 945.00.  The same rule picks the

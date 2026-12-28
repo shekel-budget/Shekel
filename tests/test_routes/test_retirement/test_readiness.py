@@ -321,7 +321,7 @@ class TestReadinessFragment:
                 assert "is-invalid" not in html, query
                 continue
             control = re.search(
-                r'<input[^>]*name="%s"[^>]*>' % refused_control, html,
+                rf'<input[^>]*name="{refused_control}"[^>]*>', html,
             ).group(0)
             assert "is-invalid" in control, query
 

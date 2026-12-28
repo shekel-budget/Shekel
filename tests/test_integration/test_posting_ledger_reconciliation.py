@@ -74,6 +74,8 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key
 from app.utils.balance_predicates import settled_status_ids
+from app.services import cash_ledger
+from app.models.amount_ownership import AmountOwnership
 from tests import _ledger_reads
 from tests._events import event_of
 from tests._ledger_reads import (
@@ -87,8 +89,6 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
 )
-from app.services import cash_ledger
-from app.models.amount_ownership import AmountOwnership
 
 
 # ---------------------------------------------------------------------------

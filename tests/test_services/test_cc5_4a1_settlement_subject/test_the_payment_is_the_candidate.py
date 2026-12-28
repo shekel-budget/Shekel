@@ -24,6 +24,7 @@ from app.services.statement_match import (
 from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
 from app.services.ledger_lines import linked_key
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import BankDay, HowKnown, Side, match_on, matches, payment_of
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_reads import ledger_net
@@ -71,7 +72,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             _on_the_card(txn, card, _first_day(seed_user))
             payment = _payment(txn)
 
-            assert _offered_for(seed_user, checking, txn) == []
+            assert _offered_for(seed_user, checking, txn) == EMPTY_LIST
             (offered,) = _offered_for(seed_user, card, txn)
             assert offered.kind is RowKind.SETTLEMENT
             assert offered.row_id == payment.ref
@@ -132,7 +133,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert paid_on(txn, checking.id) == Decimal("0")
             assert _per_day(card.id, scenario_id).get(bank_day) == -_HOTEL
             assert settled_day not in _per_day(card.id, scenario_id)
-            assert _per_day(checking.id, scenario_id) == {}
+            assert _per_day(checking.id, scenario_id) == EMPTY_DICT
             # The posted ledger: the card carries the payment ONCE, checking
             # nothing -- the accept re-dated the one posting, it added none.
             assert ledger_net(
@@ -201,7 +202,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert sharing.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert payment_of(sharing) is None
             assert not any(decoy.status.is_settled for decoy in decoys)
-            assert _offered_for(seed_user, checking, txn) == []
+            assert _offered_for(seed_user, checking, txn) == EMPTY_LIST
 
     def test_the_member_names_the_movement_on_the_cards_account(
         self, app, seed_user,
@@ -232,10 +233,10 @@ class TestThePaymentIsTheCardScreensCandidate:
             assert match.line_ids == {line.id}
             assert payment_is_explained(txn)
             assert lines_explained_on(card.id) == {line.id}
-            assert [
+            assert not [
                 row for row in unexplained(a_scope(seed_user, card).candidates.rows)
                 if row.transaction_id == txn.id
-            ] == [], "a bill's one payment is matched, so the bill is offered no more"
+            ], "a bill's one payment is matched, so the bill is offered no more"
 
     def test_the_register_reads_it_as_the_bill(
         self, app, seed_user,
@@ -291,7 +292,7 @@ class TestARowIsOfferedOnce:
             state_template_price(txn.template, Decimal("160.00"))
             db.session.commit()
 
-            assert _offered_for(seed_user, checking, txn) == []
+            assert _offered_for(seed_user, checking, txn) == EMPTY_LIST
             (offered,) = _offered_for(seed_user, savings, txn)
             assert (offered.kind, offered.row_id) == (RowKind.TRANSACTION, txn.id)
             assert offered.cash_amount == Decimal("-160.00")

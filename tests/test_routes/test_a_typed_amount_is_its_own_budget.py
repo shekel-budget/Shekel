@@ -22,6 +22,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.amount_ownership import owns_its_amount
+from tests._empty import EMPTY_LIST
 from tests._events import events_of
 from tests._test_helpers import (
     generate_row_of,
@@ -230,7 +231,7 @@ class TestTheBoxStatesTheOwnBudget:
             html = _form(auth_client, target, form)
 
             assert _submitted(html)["estimated_amount"] == "100.00"
-            assert _carried_lines(html, target) == []
+            assert _carried_lines(html, target) == EMPTY_LIST
 
     @pytest.mark.parametrize("form", _FORMS)
     def test_an_envelope_nothing_rolled_into_has_no_line(
@@ -244,7 +245,7 @@ class TestTheBoxStatesTheOwnBudget:
             html = _form(auth_client, row, form)
 
             assert _submitted(html)["estimated_amount"] == "100.00"
-            assert _carried_lines(html, row) == []
+            assert _carried_lines(html, row) == EMPTY_LIST
 
 
 class TestWhatIsTypedStaysWhatWasTyped:

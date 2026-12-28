@@ -41,6 +41,7 @@ from app.utils.period_projections import (
     horizon_offsets,
     project_balance_horizons,
 )
+from tests._empty import EMPTY_DICT
 
 #: The biweekly offsets, named once so a reader can see they are the constants
 #: plan step R-F17 replaced rather than three numbers picked to make a test
@@ -278,16 +279,16 @@ class TestProjectBalanceHorizons:
 
         assert project_balance_horizons(
             None, all_periods, balance_map, BIWEEKLY,
-        ) == {}
+        ) == EMPTY_DICT
         assert project_balance_horizons(
             None, all_periods, balance_map, (),
-        ) == {}
+        ) == EMPTY_DICT
 
     def test_empty_periods_returns_empty(self):
         """No periods to search yields an empty result."""
         current = _period(0, 1)
 
-        assert project_balance_horizons(current, [], {}, BIWEEKLY) == {}
+        assert project_balance_horizons(current, [], {}, BIWEEKLY) == EMPTY_DICT
 
     def test_no_offsets_yields_no_rows_rather_than_a_default_set(self):
         """An empty offer set renders NOTHING, not the biweekly table.
@@ -309,4 +310,4 @@ class TestProjectBalanceHorizons:
 
         assert project_balance_horizons(
             current, all_periods, balance_map, (),
-        ) == {}
+        ) == EMPTY_DICT

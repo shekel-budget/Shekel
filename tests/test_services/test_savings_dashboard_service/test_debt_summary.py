@@ -18,7 +18,7 @@ from app.services import balance_at, savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
-
+from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -28,7 +28,6 @@ from tests._test_helpers import (
     start_test_pay_list,
     StatedBalance,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_small_loan
 

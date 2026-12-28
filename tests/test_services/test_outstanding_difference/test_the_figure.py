@@ -23,7 +23,7 @@ class TestAnAccountWhoseDeclarationMatchesItsBooks:
     """The healthy steady state, and the one every account is created in."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_seeded_account_starts_at_ZERO(self, app, seed_user):
+    def test_the_seeded_account_starts_at_zero(self, app, seed_user):
         """Opening $1,000.00, one assertion of $1,000.00, no postings between.
 
         The books produce ``1000.00 + 0.00 = 1000.00`` for 2024-01-05 and the
@@ -41,7 +41,7 @@ class TestAnAccountWhoseDeclarationMatchesItsBooks:
             assert difference.books == _SEED_OPENING
             assert difference.amount == _ZERO
 
-    def test_a_BRAND_NEW_account_has_an_EMPTY_span(self, app, seed_user, seed_periods):
+    def test_a_brand_new_account_has_an_empty_span(self, app, seed_user, seed_periods):
         """``create_account`` opens the books and asserts on ONE day.
 
         The owner types one balance and it is both the opening equity and the
@@ -122,7 +122,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
             assert span.last_day == date(2026, 3, 3)
             assert span.is_empty is False
 
-    def test_a_posting_AFTER_the_declaration_does_not_move_it(self, app, seed_user, seed_periods):
+    def test_a_posting_after_the_declaration_does_not_move_it(self, app, seed_user, seed_periods):
         """``SUM(postings <= that day)``, and the bound is load-bearing.
 
         The same $150.00 expense and the same $1,000.00 declaration for
@@ -157,7 +157,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
 class TestItIsOneFigureAndNotThePerAssertionPlug:
     """Ruling R-FN's telescoping argument, graded rather than described."""
 
-    def test_two_corrections_that_CANCEL_leave_nothing_outstanding(
+    def test_two_corrections_that_cancel_leave_nothing_outstanding(
         self, app, seed_user, seed_periods,
     ):
         """+$1,000.00 then -$1,000.00 on a card, and the books explain everything.
@@ -240,7 +240,7 @@ class TestTheBooksSideIsNotTheShippingFOLD:
             assert difference.books == Decimal("-1150.00")
             assert folded - difference.books == difference.amount == Decimal("150.00")
 
-    def test_checking_HOLDS_its_books_on_an_asserted_day(self, app, seed_user, seed_periods):
+    def test_checking_holds_its_books_on_an_asserted_day(self, app, seed_user, seed_periods):
         """$1,000.00 opened and $150.00 spent: Checking holds $850.00, whatever was typed.
 
         The $1,000.00 typed for that day is a check (step#1226, ruling#5020), so the
@@ -268,7 +268,7 @@ class TestTheQuestionDoesNotApplyToEveryAccount:
     """Two ``None`` answers, each a statement rather than a gap."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_MODELLED_account_answers_NOTHING(self, app, seed_user):
+    def test_a_modelled_account_answers_nothing(self, app, seed_user):
         """An HYSA's assertion is mark-to-market, not a check against cash.
 
         Ruling **R-FO**: an account whose balance carries a modelled tier has
@@ -288,7 +288,7 @@ class TestTheQuestionDoesNotApplyToEveryAccount:
             assert _difference(seed_user, hysa) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_account_that_has_ASSERTED_NOTHING_answers_NOTHING(self, app, seed_user):
+    def test_an_account_that_has_asserted_nothing_answers_nothing(self, app, seed_user):
         """No declaration exists for the books to disagree with.
 
         Production-unreachable -- ``create_account`` writes an origination
@@ -316,7 +316,7 @@ class TestTheQuestionDoesNotApplyToEveryAccount:
 class TestTheFigureIsScopedToItsOwnAccount:
     """One account's declaration is never measured against another's books."""
 
-    def test_a_SECOND_account_answers_for_itself(self, app, seed_user, seed_periods):
+    def test_a_second_account_answers_for_itself(self, app, seed_user, seed_periods):
         """Two Checking accounts, two different differences.
 
         The seeded account carries a ``$150.00`` difference; a second one built
@@ -346,7 +346,7 @@ class TestTheFigureIsScopedToItsOwnAccount:
             assert second.amount == _ZERO
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_it_refuses_an_account_of_ANOTHER_owner(self, app, seed_user, seed_second_user):
+    def test_it_refuses_an_account_of_another_owner(self, app, seed_user, seed_second_user):
         """The read pass owns the ownership refusal, and it fires here too."""
         with app.app_context():
             intruder = BalanceContext.build(seed_second_user["user"].id)

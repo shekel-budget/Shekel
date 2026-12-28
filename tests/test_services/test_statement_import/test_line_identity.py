@@ -39,6 +39,7 @@ from app.services.statement_import import (
     group_key,
     pair_by_statement,
 )
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 
 
 def _line(day, amount, description="X", running=None):
@@ -102,7 +103,7 @@ class TestTheGroupIsWhatTheBankStated:
 
     def test_an_empty_file_groups_to_nothing(self):
         """Total over the empty input rather than raising on it."""
-        assert group_indexes([]) == {}
+        assert group_indexes([]) == EMPTY_DICT
 
     def test_two_equal_decimals_bucket_together_without_normalising(self):
         """Both sides of a reconciliation land in the same bucket already.
@@ -158,12 +159,12 @@ class TestAReImportPairsOnWhatTheBankWrote:
             recorded=["STARBUCKS", "DUNKIN"],
         )
 
-        assert pairing.fresh == ()
-        assert pairing.unclaimed == ()
+        assert pairing.fresh == EMPTY_TUPLE
+        assert pairing.unclaimed == EMPTY_TUPLE
         assert pairing.restates is False
         assert sorted(pairing.held) == [(0, 1), (1, 0)]
 
-    def test_a_new_line_inserted_FIRST_is_the_only_fresh_one(self):
+    def test_a_new_line_inserted_first_is_the_only_fresh_one(self):
         """FIRING CONTROL: a swipe finalizes onto an already-recorded day.
 
         The bank INSERTS it into that day's block rather than appending, so the
@@ -177,7 +178,7 @@ class TestAReImportPairsOnWhatTheBankWrote:
 
         assert pairing.fresh == (0,)
         assert pairing.held == ((1, 0),)
-        assert pairing.unclaimed == ()
+        assert pairing.unclaimed == EMPTY_TUPLE
         assert pairing.restates is False
 
     def test_a_genuine_restatement_still_refuses(self):
@@ -221,7 +222,7 @@ class TestNeitherHalfAloneIsAContradiction:
         )
 
         assert pairing.unclaimed == (1,)
-        assert pairing.fresh == ()
+        assert pairing.fresh == EMPTY_TUPLE
         assert pairing.restates is False
 
     def test_a_file_with_only_new_lines_is_not_a_restatement(self):
@@ -229,7 +230,7 @@ class TestNeitherHalfAloneIsAContradiction:
         pairing = pair_by_statement(incoming=["A", "B"], recorded=[])
 
         assert pairing.fresh == (0, 1)
-        assert pairing.unclaimed == ()
+        assert pairing.unclaimed == EMPTY_TUPLE
         assert pairing.restates is False
 
     def test_an_empty_incoming_group_claims_nothing(self):
@@ -250,8 +251,8 @@ class TestIdenticalWordingsArePairedByCOUNT:
         )
 
         assert sorted(pairing.held) == [(0, 0), (1, 1)]
-        assert pairing.fresh == ()
-        assert pairing.unclaimed == ()
+        assert pairing.fresh == EMPTY_TUPLE
+        assert pairing.unclaimed == EMPTY_TUPLE
 
     def test_a_second_identical_charge_is_recorded_rather_than_dropped(self):
         """MONEY: the second $4.75 coffee is real money the bank took.
@@ -274,7 +275,7 @@ class TestIdenticalWordingsArePairedByCOUNT:
             incoming=["COFFEE"], recorded=["COFFEE", "COFFEE"],
         )
 
-        assert pairing.fresh == ()
+        assert pairing.fresh == EMPTY_TUPLE
         assert len(pairing.unclaimed) == 1
         assert pairing.restates is False
 
@@ -294,7 +295,7 @@ class TestTheOrdinalIsMintedAndNeverReused:
         """A new line the bank listed FIRST is still the group's NEXT member."""
         assert fresh_ordinals([0, 1], 1) == [2]
 
-    def test_it_does_NOT_fill_an_INTERIOR_gap_a_deleted_line_left(self):
+    def test_it_does_not_fill_an_interior_gap_a_deleted_line_left(self):
         """Counting above the maximum leaves a hole in the middle alone.
 
         Plan step X-f6a-4 gives an import a delete door, so a group can hold
@@ -302,7 +303,7 @@ class TestTheOrdinalIsMintedAndNeverReused:
         """
         assert fresh_ordinals([0, 2], 2) == [3, 4]
 
-    def test_it_DOES_reuse_a_gap_at_the_TOP_of_the_range(self):
+    def test_it_does_reuse_a_gap_at_the_top_of_the_range(self):
         """The honest bound: an ordinal free of every SURVIVING member.
 
         **This pins what the code does, and a first version claimed the
@@ -322,8 +323,8 @@ class TestTheOrdinalIsMintedAndNeverReused:
 
     def test_it_mints_nothing_when_nothing_is_fresh(self):
         """A whole group already held mints no ordinal at all."""
-        assert fresh_ordinals([0, 1], 0) == []
+        assert fresh_ordinals([0, 1], 0) == EMPTY_LIST
 
-    def test_it_reads_an_ITERATOR_rather_than_requiring_a_sequence(self):
+    def test_it_reads_an_iterator_rather_than_requiring_a_sequence(self):
         """The caller passes a generator over the recorded rows."""
         assert fresh_ordinals((n for n in [4, 2]), 1) == [5]

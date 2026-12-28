@@ -15,6 +15,7 @@ target's own and every other part of this package deploys as before.
 from __future__ import annotations
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     Command, Machine, _HEALTHY, _NEW, _NO_MIGRATIONS, _OLD, _UNHEALTHY, _as_read, _commit, _said,
@@ -63,7 +64,7 @@ def _refused_with_nothing_changed(stack, result, why: str) -> None:
     assert why in said, _said(result, calls)
     assert "Nothing has been changed." in said, _said(result, calls)
     assert stack.pin == _OLD, _said(result, calls)
-    assert stack.dumps == [], _said(result, calls)
+    assert stack.dumps == EMPTY_LIST, _said(result, calls)
     assert not [call for call in calls if call.startswith(("run ", "compose"))], (
         _said(result, calls))
 
@@ -125,7 +126,7 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         result = stack.run(_NO_MIGRATIONS, command=Command(script=stack.unchecked),
                            answers={**_HEALTHY, "FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         _refused_with_nothing_changed(stack, result, f"they are commit {_ELSEWHERE}'s")
-        assert _verifies(stack.cosign_log) == [], _said(result, stack.invocations)
+        assert _verifies(stack.cosign_log) == EMPTY_LIST, _said(result, stack.invocations)
 
     def test_no_installed_package_is_refused(self, stack):
         """No ``homelab-shekel`` at all: pacman's own error, then the refusal naming the
@@ -169,14 +170,14 @@ class TestADeployRunsUnderItsTargetsOwnFiles:
         _refused_with_nothing_changed(
             stack, result, f"{_NEW} names no commit in its {_LABEL} label (it holds '{label}')")
         assert "shekel-install" not in result.stderr, _said(result, stack.invocations)
-        assert stack.pacman_calls == [], _said(result, stack.invocations)
+        assert stack.pacman_calls == EMPTY_LIST, _said(result, stack.invocations)
 
     def test_a_label_that_cannot_be_read_is_refused(self, stack):
         """docker cannot answer: what cannot be read cannot be said to match."""
         result = stack.run(_NO_MIGRATIONS, answers={**_HEALTHY, "FAKE_LABEL_RC": "1"})
         _refused_with_nothing_changed(
             stack, result, f"the commit {_NEW} was built from could not be read.")
-        assert stack.pacman_calls == [], _said(result, stack.invocations)
+        assert stack.pacman_calls == EMPTY_LIST, _said(result, stack.invocations)
 
 
 def _warned(result, reference: str) -> None:
@@ -241,8 +242,8 @@ class TestARunWithNothingToDo:
         assert f"they are commit {_ELSEWHERE}'s" in _as_read(result.stderr), (
             _said(result, calls))
         assert "nothing to do" not in result.stdout, _said(result, calls)
-        assert stack.record == [], _said(result, calls)
-        assert _verifies(stack.cosign_log) == [], _said(result, calls)
+        assert stack.record == EMPTY_LIST, _said(result, calls)
+        assert _verifies(stack.cosign_log) == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
 
     def test_a_rollback_with_nothing_to_do_warns(self, stack):
@@ -265,5 +266,5 @@ class TestADumpAsksNothingOfThem:
                            answers={"FAKE_INSTALLED_VERSION": _version(_ELSEWHERE)})
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
-        assert stack.pacman_calls == [], _said(result, calls)
+        assert stack.pacman_calls == EMPTY_LIST, _said(result, calls)
         assert not [call for call in calls if _LABEL in call], _said(result, calls)

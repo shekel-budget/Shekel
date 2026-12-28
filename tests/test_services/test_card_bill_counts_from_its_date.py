@@ -36,6 +36,7 @@ from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import walk_cash_ledger
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     add_txn,
@@ -299,7 +300,7 @@ class TestWhatKeepsTheStandingRule:
         assert _checking_at(seed_user, _JAN_20, _JAN_20) == Decimal("1000.00")
         assert _checking_at(seed_user, _JAN_20, date(2026, 1, 21)) == Decimal("900.00")
         fold = assembled_fold(seed_user["account"], _pass(seed_user, _JAN_20))
-        assert fold.plan.on_their_dates == {}
+        assert fold.plan.on_their_dates == EMPTY_DICT
 
     def _undated_transfer_into_the_card(self, seed_user, card, period):
         """$500 from checking into *card*, filed in *period*: an ad-hoc transfer with no date.
@@ -936,7 +937,7 @@ class TestBooksVersusBank:
         extra = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         _true_up(card, "600.00", _JAN_10)
 
-        assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == []
+        assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == EMPTY_LIST
 
         _settle(extra, _JAN_5)
         assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == [
@@ -948,7 +949,7 @@ class TestBooksVersusBank:
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "0.00", _JAN_3)
 
-        assert _named_lines(card, _pass(seed_user, _JAN_10), _JAN_3) == []
+        assert _named_lines(card, _pass(seed_user, _JAN_10), _JAN_3) == EMPTY_LIST
 
     def test_checking_lists_no_plan(self, seed_user, seed_periods):
         """$100 on checking dated Jan 3: nothing counted from Jan 3, however overdue."""
@@ -960,4 +961,4 @@ class TestBooksVersusBank:
 
         assert _named_lines(
             seed_user["account"], _pass(seed_user, _JAN_10), _JAN_3,
-        ) == []
+        ) == EMPTY_LIST

@@ -178,7 +178,8 @@ class TestTheSchemaEachWay:
     """Head holds none of the column's objects; the downgrade restores each."""
 
     def test_above_it_holds_no_transfer_column(self, app):
-        """The template, built at head and stepped down to ``078c307c3932``: no column, no key, two terms, one source.
+        """The template, built at head and stepped down to ``078c307c3932``: no column, no key, two
+        terms, one source.
         """
         with app.app_context():
             assert _schema() == _ABOVE
@@ -239,7 +240,9 @@ class TestTheUpgradeRefuses:
         assert _schema() == _BELOW
 
     def test_a_transaction_declaring_it(self, app, seed_user, seed_periods):
-        """A definition's row declaring ``parent_transfer`` passes every CHECK: named by table and id."""
+        """A definition's row declaring ``parent_transfer`` passes every CHECK: named by table and
+        id.
+        """
         with app.app_context():
             txn = add_txn(
                 db.session, seed_user, seed_periods[0], "Haircut", "35.00",

@@ -14,6 +14,8 @@ from app.services import account_service, dashboard_service
 from app.services.dashboard_service import _bills
 from app.services import transfer_service
 from app.services.transfer_legs import cell_key
+from app.models.amount_ownership import AmountOwnership
+from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     add_txn,
@@ -26,7 +28,6 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _CURRENT_IDX, _TODAY, _add_tracked_expense
 
@@ -99,7 +100,7 @@ class TestPulseStillDue:
             )
             assert result["still_due"]["current_period"] == Decimal("0.00")
 
-    def test_a_REFUNDED_envelope_contributes_MORE_than_its_budget(
+    def test_a_refunded_envelope_contributes_more_than_its_budget(
         self, app, seed_user, seed_periods,
     ):
         """The floor is BELOW, and there is deliberately none above.
@@ -539,10 +540,10 @@ class TestTheBillsAreLegsReadOffTheParent:
             unpaid = _bills._query_unpaid_expense_rows(  # pylint: disable=protected-access
                 section.cash_flow, seed_user["scenario"].id, [period.id],
             )
-            assert unpaid == []
+            assert unpaid == EMPTY_LIST
             result = dashboard_service.compute_pulse_section(section)
             assert result["still_due"]["current_period"] == Decimal("0.00")
-            assert result["due_soon"] == []
+            assert result["due_soon"] == EMPTY_LIST
 
     def test_a_transfer_into_the_set_is_no_bill(self, app, seed_user, seed_periods):
         """The set shows a savings -> checking transfer from checking's side,
@@ -565,7 +566,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             unpaid = _bills._query_unpaid_expense_rows(  # pylint: disable=protected-access
                 section.cash_flow, seed_user["scenario"].id, [period.id],
             )
-            assert unpaid == []
+            assert unpaid == EMPTY_LIST
             result = dashboard_service.compute_pulse_section(section)
             assert result["still_due"]["current_period"] == Decimal("0.00")
-            assert result["due_soon"] == []
+            assert result["due_soon"] == EMPTY_LIST

@@ -47,7 +47,7 @@ class TestCurrentAndFuture:
             11, 12, 13,
         ]
 
-    def test_it_reads_the_DERIVED_end_and_not_the_cadence_projection(self):
+    def test_it_reads_the_derived_end_and_not_the_cadence_projection(self):
         """Graded on ``OFF_CADENCE``, where the two rules disagree.
 
         On ``BIWEEKLY`` ``lead(start) - 1`` and ``start + cadence - 1`` give
@@ -71,7 +71,7 @@ class TestCurrentAndFuture:
             11, 12,
         ]
 
-    def test_past_the_horizon_it_ANSWERS_empty_where_overlapping_REFUSES(self):
+    def test_past_the_horizon_it_answers_empty_where_overlapping_refuses(self):
         """The one behaviour that makes this its own producer.
 
         ``overlapping(day, horizon())`` is the same question with its bounds
@@ -101,7 +101,7 @@ class TestCurrentAndFuture:
     @pytest.mark.parametrize(
         "name,paydays,eras", SHAPES, ids=[s[0][:40] for s in SHAPES],
     )
-    def test_the_result_is_a_SUFFIX_of_the_calendar_on_every_shape(
+    def test_the_result_is_a_suffix_of_the_calendar_on_every_shape(
         self, name, paydays, eras,
     ):
         """A slice of a tiling tiles, so no shape can produce a gapped window.

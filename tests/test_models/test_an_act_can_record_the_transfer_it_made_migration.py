@@ -228,9 +228,9 @@ class TestBothDirections:
         _run(_MIGRATION.downgrade, db.session)
 
         before = (_constraints(), _indexes())
-        assert {
+        assert not {
             key: before[0][key] for key in before[0].keys() - after[0].keys()
-        } == {}
+        }
         assert {
             key: after[0][key] for key in after[0].keys() - before[0].keys()
         } == {

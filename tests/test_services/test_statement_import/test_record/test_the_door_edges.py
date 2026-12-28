@@ -24,7 +24,7 @@ class TestTheMerchantWordsBecomeRows:
     re-import of the same file adds none.
     """
 
-    def test_one_row_per_MERCHANT_not_per_line(self, seed_user):
+    def test_one_row_per_merchant_not_per_line(self, seed_user):
         """Three lines naming two merchants are two rows.
 
         A rule is keyed on the merchant, so a second row for one name would
@@ -51,7 +51,7 @@ class TestTheMerchantWordsBecomeRows:
         assert named[0].merchant_id == named[1].merchant_id
         assert named[2].merchant_id != named[0].merchant_id
 
-    def test_RE_IMPORTING_the_same_file_adds_no_merchant(self, seed_user):
+    def test_re_importing_the_same_file_adds_no_merchant(self, seed_user):
         """The idempotence the identity key gives, at the door.
 
         Re-importing an overlapping span records no line
@@ -69,7 +69,7 @@ class TestTheMerchantWordsBecomeRows:
         assert second.recorded_count == 0
         assert db.session.query(Merchant).count() == before == 3
 
-    def test_a_line_the_source_names_NO_merchant_for_creates_none(self, seed_user):
+    def test_a_line_the_source_names_no_merchant_for_creates_none(self, seed_user):
         """The NULL that keys nothing, through the door that decides it.
 
         The parse-level ``None`` is graded in ``test_secu_csv`` and the
@@ -91,7 +91,7 @@ class TestTheMerchantWordsBecomeRows:
         assert line.merchant_id is None
         assert line.merchant_name is None
 
-    def test_a_merchant_is_scoped_to_the_ACCOUNT_that_imported_it(self, seed_user):
+    def test_a_merchant_is_scoped_to_the_account_that_imported_it(self, seed_user):
         """Two accounts importing one payee hold two merchants.
 
         A statement is one bank's record of ONE account and a rule is stated
@@ -218,7 +218,7 @@ class TestARefusedImportLeavesTheSessionUNTOUCHED:
             balance_as_of="03/09/2026", stated_balance="9999.99",
         )
 
-    def test_it_absorbs_NOTHING_from_a_group_it_had_already_walked(self, seed_user):
+    def test_it_absorbs_nothing_from_a_group_it_had_already_walked(self, seed_user):
         """THE firing control for every write sitting after the last refusal.
 
         ONE write remains for a held line (plan step ``bank_import:X-f6b-1b``,
@@ -253,7 +253,7 @@ class TestARefusedImportLeavesTheSessionUNTOUCHED:
             sightings_before
         )
 
-    def test_it_creates_NO_merchant_row(self, seed_user):
+    def test_it_creates_no_merchant_row(self, seed_user):
         """A refused file may not leave a merchant behind, and nothing sweeps one.
 
         ``budget.merchants`` is reclaimed only when an IMPORT is deleted

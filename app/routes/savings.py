@@ -628,7 +628,7 @@ def update_goal(goal_id):
         flash_message=STALE_EDITING_MESSAGE.format(noun="savings goal"),
         redirect=RedirectTarget("savings.edit_goal", {"goal_id": goal_id}),
     )
-    if submitted_version is not None and submitted_version != goal.version_id:
+    if goal.changed_since(submitted_version):
         return handle_stale_form_conflict(
             stale_ctx,
             submitted=submitted_version,

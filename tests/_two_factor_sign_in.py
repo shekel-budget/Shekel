@@ -1,4 +1,5 @@
-"""The shared test sign-in, the seed companion's credentials, and what two-factor tests type and read.
+"""The shared test sign-in, the seed companion's credentials, and what two-factor tests type and
+read.
 
 **Every shared test sign-in is** :func:`sign_in_from_a_trusted_browser`
 (ruling#3621, ruling#3623): the account has two-factor, its browser is one

@@ -58,28 +58,28 @@ DEV_COMPOSE = REPO_ROOT / "docker-compose.dev.yml"
 RENDER_TIMEOUT_S = 60
 
 
-class _ComposeLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors
-    """PyYAML's safe loader, taught the merge tag compose reads and YAML does not:
-    ``!override``, on a list an override puts in place of the base file's rather than merge
-    with it (``deploy/docker-compose.prod.yml``'s app volumes).  The tagged list is read as the
-    list it is, as compose reads it within the one file.  A file that comes to tag a mapping,
-    or to use ``!reset``, fails its parse here by name until this is taught that too.
-
-    Pylint: too-many-ancestors (9/7): PyYAML builds its loaders from six mixins, which a
-    subclass inherits, and a subclass is how PyYAML gives one loader a constructor without
-    giving it to every ``yaml.safe_load``.
-    """
-
-
-_ComposeLoader.add_constructor(
-    "!override", lambda loader, node: loader.construct_sequence(node, deep=True))
+def _as_the_list_it_is(loader: yaml.SafeLoader, node: yaml.SequenceNode) -> list[object]:
+    """Read a tagged list as an untagged one is read."""
+    return loader.construct_sequence(node, deep=True)
 
 
 def load_compose(path: Path) -> dict[str, object]:
-    """Return the compose file at ``path`` as parsed, its anchors resolved, compose's
-    ``!override`` read as the list it tags (:class:`_ComposeLoader`) and nothing
-    interpolated: the one parse of a compose file that may carry the tag."""
-    return yaml.load(path.read_text(encoding="utf-8"), Loader=_ComposeLoader)
+    """Return the compose file at ``path`` as parsed, its anchors resolved and nothing
+    interpolated: the one parse of a compose file that may carry the merge tag compose reads
+    and YAML does not, ``!override``, on a list an override puts in place of the base file's
+    rather than merge with it (``deploy/docker-compose.prod.yml``'s app volumes).  The tagged
+    list is read as the list it is, as compose reads it within the one file.  A file that comes
+    to tag a mapping, or to use ``!reset``, fails its parse here by name until this is taught
+    that too.
+
+    The tag is taught to this one loader, so no other ``yaml.safe_load`` learns it.
+    """
+    loader = yaml.SafeLoader(path.read_text(encoding="utf-8"))
+    loader.yaml_constructors = {**loader.yaml_constructors, "!override": _as_the_list_it_is}
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
 
 
 def service(name: str) -> dict[str, object]:

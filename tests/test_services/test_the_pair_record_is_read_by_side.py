@@ -20,8 +20,8 @@ Which side each read takes is graded directly too
 (:class:`TestEachSideReadsItsOwnRecord`): on every door-written state both
 sides share one figure and one source (the transfer's, since plan step
 ``balance:X-bi-6-4d-2``'s 4d-4 half; each side's record carried a copy until
-then), so the settle and the update cannot tell the sides apart, and the leaf's delta review measured a mutant reading
-the INCOME side for both passing the full suite.
+then), so the settle and the update cannot tell the sides apart, and the leaf's delta review
+measured a mutant reading the INCOME side for both passing the full suite.
 """
 
 from decimal import Decimal
@@ -32,6 +32,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.transfer_legs import transfer_side_leg
+from tests._empty import EMPTY_LIST
 from tests._events import event_of
 from tests._test_helpers import (
     create_account_of_type,
@@ -117,7 +118,7 @@ class TestAnUndoneTransferMovedAndSettledBooksThePlan:
             for side_records in (
                 transfer.expense_movements, transfer.income_movements,
             ):
-                assert list(side_records) == []
+                assert list(side_records) == EMPTY_LIST
 
             transfer_service.update_transfer(
                 transfer.id, user_id,

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -36,17 +37,18 @@ def _runtime(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     shutil.rmtree(runtime, ignore_errors=True)
 
 
-def _builder(tmp_path: Path, behaviour: Behaviour) -> tuple[Stub, subprocess.Popen[str]]:
-    """Start the builder on a stub daemon that holds its image and behaves as asked."""
+@contextmanager
+def _builder(
+        tmp_path: Path, behaviour: Behaviour) -> Iterator[tuple[Stub, subprocess.Popen[str]]]:
+    """The builder, running on a stub daemon that holds its image and behaves as asked."""
     stub = Stub(tmp_path)
     stub.write(behaviour)
-    # Pylint: ``consider-using-with`` -- each case signals it or reads it to its end.
-    running = subprocess.Popen(  # pylint: disable=consider-using-with
+    with subprocess.Popen(
         [sys.executable, "-m", "scripts.build_test_db_image"], text=True, cwd=REPO_ROOT,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env={**os.environ, "PATH": f"{stub.binaries}:/usr/bin:/bin"},
-    )
-    return stub, running
+    ) as running:
+        yield stub, running
 
 
 def _discarded(stub: Stub) -> bool:
@@ -60,8 +62,7 @@ def test_an_image_whose_cluster_ends_by_itself_is_discarded_to_be_rebuilt(
     connection: a VERDICT.  Kept, the image failed every later run on its key the same way
     until someone forced a rebuild.  The rebuild itself then fails here, as the stub's
     daemon starts no bake."""
-    stub, running = _builder(tmp_path, Behaviour(ready=False, ends=True))
-    with running:
+    with _builder(tmp_path, Behaviour(ready=False, ends=True)) as (stub, running):
         _, said = running.communicate(timeout=90)
     assert "cached image rejected" in said, said
     assert "ended before it accepted connections" in said
@@ -73,8 +74,7 @@ def test_an_image_whose_cluster_is_still_starting_at_the_cap_is_kept(
         tmp_path: Path, runtime: Path) -> None:
     """A slow host is a FAULT: the container is still there, so nothing is known about the
     image, which is kept, and the run stops saying so."""
-    stub, running = _builder(tmp_path, Behaviour(ready=False))
-    with running:
+    with _builder(tmp_path, Behaviour(ready=False)) as (stub, running):
         _, said = running.communicate(timeout=30)
     assert running.returncode == 1
     assert "could not be started" in said and "did not accept connections" in said, said
@@ -87,8 +87,7 @@ def test_a_daemon_that_is_not_rootless_is_refused_before_anything_is_asked_of_it
         tmp_path: Path) -> None:
     """The system daemon runs production: the builder exits 2 having asked it only what it
     is, where it once baked there and then refused to verify the image it had left."""
-    stub, running = _builder(tmp_path, Behaviour(rootless=False))
-    with running:
+    with _builder(tmp_path, Behaviour(rootless=False)) as (stub, running):
         _, said = running.communicate(timeout=30)
     assert running.returncode == 2
     assert "refuses this daemon" in said, said
@@ -101,8 +100,7 @@ def test_a_signal_in_the_verification_leaves_no_container_and_no_socket_director
     """A closed terminal or a ``timeout`` ends the builder while it asks the started cluster
     a question: it removes that cluster first, whose container holds its data in memory,
     then ends with the status a shell gives the signal."""
-    stub, running = _builder(tmp_path, Behaviour(slow="exec"))
-    with running:
+    with _builder(tmp_path, Behaviour(slow="exec")) as (stub, running):
         deadline = time.monotonic() + 30
         while not any(" psql " in call for call in stub.calls()):
             assert time.monotonic() < deadline, stub.calls()

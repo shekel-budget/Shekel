@@ -324,7 +324,7 @@ class TestRaiseTermination:
         result = self._pay_on(within, date(2036, 12, 5))
         assert result == Decimal("4230.77")
 
-    def test_a_raise_applies_through_the_END_of_its_terminal_year(self):
+    def test_a_raise_applies_through_the_end_of_its_terminal_year(self):
         """A July raise terminating in 2026 still gets its 2026 application.
 
         Termination is a whole-year fact, so a raise effective later in

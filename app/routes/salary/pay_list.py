@@ -255,7 +255,7 @@ def fix_pay_entry(entry_id):
         "This pay entry was changed by another action while you were "
         "editing.  Please reload and try again."
     )
-    if data["version_id"] != entry.version_id:
+    if entry.changed_since(data["version_id"]):
         logger.info(
             "Stale-form conflict on fix_pay_entry id=%d "
             "(submitted=%d, current=%d)",
@@ -326,7 +326,7 @@ def remove_pay_entry(entry_id):
         "This pay entry was changed by another action.  Please reload and "
         "try again."
     )
-    if data["version_id"] != entry.version_id:
+    if entry.changed_since(data["version_id"]):
         logger.info(
             "Stale-form conflict on remove_pay_entry id=%d "
             "(submitted=%d, current=%d)",
@@ -415,7 +415,7 @@ def use_stub_as_pay(stub_id):
     data = load_form_or_redirect(_stub_use_as_pay_schema, stub_page)
     if isinstance(data, Response):
         return data
-    if data["version_id"] != stub.version_id:
+    if stub.changed_since(data["version_id"]):
         return handle_stale_form_conflict(
             StaleConflictContext(
                 logger=logger, log_label="use_stub_as_pay", log_id=stub_id,
@@ -524,7 +524,7 @@ def _refuse_the_press(
         )
         flash(_PAY_CHANGED_MESSAGE, "warning")
         return stub_page.to_response()
-    if offer.entry is not None and posted_entry_version != offer.entry.version_id:
+    if offer.entry is not None and offer.entry.changed_since(posted_entry_version):
         return handle_stale_form_conflict(
             StaleConflictContext(
                 logger=logger, log_label="use_stub_as_pay", log_id=stub.id,

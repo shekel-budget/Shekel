@@ -49,6 +49,7 @@ from scripts.integrity_check import (
     check_balance_anomalies,
     check_referential_integrity,
 )
+from tests._empty import EMPTY_LIST
 from tests._seed_owner_fixtures import SEED_USER_CADENCE_DAYS
 from tests._test_helpers import (
     record_paydays_across_a_hole,
@@ -186,7 +187,7 @@ class TestTopUpFastPaths:
                     seed_user["user"].id,
                 )
             )
-            assert result == []
+            assert result == EMPTY_LIST
             assert not took_advisory_lock(statements)
             assert _count_periods(db.session, seed_user["user"].id) == before
 
@@ -202,7 +203,7 @@ class TestTopUpFastPaths:
             result, statements = capture_sql_statements(
                 lambda: pay_period_rolling.top_up_rolling_window(user_id)
             )
-            assert result == []
+            assert result == EMPTY_LIST
             assert not took_advisory_lock(statements)
             assert _count_periods(db.session, user_id) == before
 
@@ -216,7 +217,7 @@ class TestTopUpFastPaths:
             result, statements = capture_sql_statements(
                 lambda: pay_period_rolling.top_up_rolling_window(user_id)
             )
-            assert result == []
+            assert result == EMPTY_LIST
             assert not took_advisory_lock(statements)
             assert _count_periods(db.session, user_id) == before
 
@@ -238,7 +239,7 @@ class TestTopUpFastPaths:
             db.session.commit()
             _enable_rolling(db.session, user_id, target=1)
             before = _count_periods(db.session, user_id)
-            assert pay_period_rolling.top_up_rolling_window(user_id) == []
+            assert pay_period_rolling.top_up_rolling_window(user_id) == EMPTY_LIST
             assert _count_periods(db.session, user_id) == before
 
 
@@ -340,7 +341,7 @@ class TestTopUpDeficitPath:
             second = pay_period_rolling.top_up_rolling_window(user_id)
             db.session.commit()
             assert len(first) == 5 - (3 + _BOOTSTRAP_IN_WINDOW)
-            assert second == []
+            assert second == EMPTY_LIST
             assert _future_count(user_id) == 5
             assert_pay_period_invariants(db.session, user_id)
 
@@ -376,7 +377,7 @@ class TestTopUpDeficitPath:
                 f"stored cadence is {SEED_USER_CADENCE_DAYS}"
             )
 
-    def test_the_top_up_leaves_the_new_periods_EMPTY(self, app, seed_user):
+    def test_the_top_up_leaves_the_new_periods_empty(self, app, seed_user):
         """The top-up appends and generates nothing into what it appended.
 
         The door's half of ruling **R-R38**.  The case below runs both halves
@@ -535,7 +536,7 @@ class TestTheTopUpCountsOnTheOwnersDay:
 
             # The window is FULL on the owner's clock and one short on the
             # process clock, so a door reading the process clock appends one.
-            assert pay_period_rolling.top_up_rolling_window(user_id) == []
+            assert pay_period_rolling.top_up_rolling_window(user_id) == EMPTY_LIST
 
 
 class TestTheCadenceThreadedIsTheOWNERSStoredOne:
@@ -617,7 +618,7 @@ class TestTheCadenceThreadedIsTheOWNERSStoredOne:
                 self._PROBE_DAY,
             ) == 1
 
-    def test_the_door_threads_the_STORED_cadence(self, app, seed_user, monkeypatch):
+    def test_the_door_threads_the_stored_cadence(self, app, seed_user, monkeypatch):
         """Target 1: the stored cadence 3 is one short, so exactly one is added.
 
         With the owner's own cadence the window holds ZERO current-and-future

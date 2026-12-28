@@ -4,6 +4,7 @@ of edit, on a generated and an ad-hoc transfer.
 
 import re
 from decimal import Decimal
+from datetime import date
 
 import pytest
 import sqlalchemy.exc
@@ -15,6 +16,9 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import account_service, transfer_service
 from app.services.amount_ownership import owns_its_amount
+from app.models.amount_ownership import AmountOwnership
+from app.services.amount_ownership import declare_derived, derived_ownership
+from app.services import template_amount_service
 from tests._test_helpers import (
     constraint_name_from,
     generate_transfer_of,
@@ -23,11 +27,7 @@ from tests._test_helpers import (
     transfer_amount,
 )
 from tests.test_integration.test_transfer_settle_freeze._helpers import _derived_loan_transfer
-from app.models.amount_ownership import AmountOwnership
-from app.services.amount_ownership import declare_derived, derived_ownership
 from tests._test_helpers import rendered_transfer_amount
-from datetime import date
-from app.services import template_amount_service
 
 from ._helpers import _CONTRACT, _TYPED, _plain_transfer, _reread
 
@@ -105,7 +105,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
     ran only when an ownership was stated, so a bare period move or a
     notes-only save left it too) -- it owns its figure from birth while its
     legs were born derived -- and the case that read that difference,
-    ``test_an_AD_HOC_retype_lands_on_the_transfer_and_raises_no_flag``, says
+    ``test_an_ad_hoc_retype_lands_on_the_transfer_and_raises_no_flag``, says
     so.
     """
 
@@ -253,7 +253,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert owns_its_amount(edited) is False
             assert transfer_amount(edited) == Decimal("500.00")
 
-    def test_a_bare_period_move_does_NOT_freeze_a_legs_derivation(
+    def test_a_bare_period_move_does_not_freeze_a_legs_derivation(
         self, app, seed_user, seed_periods,
     ):
         """``is_override=True`` with no amount leaves both legs deriving.
@@ -299,7 +299,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             # survived.
             assert transfer_amount(_reread(xfer_id)) == Decimal("1599.10")
 
-    def test_a_bare_period_move_does_not_TAKE_a_leg_back_either(
+    def test_a_bare_period_move_does_not_take_a_leg_back_either(
         self, app, seed_user, seed_periods,
     ):
         """A move states no figure, so it changes no ownership in EITHER direction.
@@ -341,7 +341,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert moved.amount == _TYPED
             assert transfer_amount(moved) == _TYPED
 
-    def test_the_FORM_s_period_move_echoes_the_amount_and_takes_nothing(
+    def test_the_form_s_period_move_echoes_the_amount_and_takes_nothing(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The BROWSER's payload, not a hand-picked one -- and it is the arm that bites.
@@ -397,14 +397,14 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             assert moved.amount is None
             assert transfer_amount(moved) == _CONTRACT
 
-    def test_the_FORMs_period_move_does_not_HAND_BACK_a_taken_leg(
+    def test_the_forms_period_move_does_not_hand_back_a_taken_leg(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """PROBE: the intersection neither period-move case above covers.
 
-        ``test_a_bare_period_move_does_not_TAKE_a_leg_back_either`` starts from
+        ``test_a_bare_period_move_does_not_take_a_leg_back_either`` starts from
         a TAKEN leg but sends the CARRY-FORWARD payload (no ``amount``).
-        ``test_the_FORM_s_period_move_echoes_the_amount_and_takes_nothing``
+        ``test_the_form_s_period_move_echoes_the_amount_and_takes_nothing``
         sends the BROWSER's payload but starts from a DERIVED leg.  Neither
         grades a taken leg moved by the form.
         """
@@ -457,7 +457,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             )
             assert owns_its_amount(moved) is True
 
-    def test_an_UNRELATED_field_save_does_not_HAND_BACK_a_taken_leg(
+    def test_an_unrelated_field_save_does_not_hand_back_a_taken_leg(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """PROBE: the echo WITHOUT the flag -- the door the period move does not use.
@@ -503,7 +503,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
                 "a notes-only save must not revert the owner's figure"
             )
 
-    def test_the_LEG_door_echo_leaves_the_parent_alone(
+    def test_the_leg_door_echo_leaves_the_parent_alone(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The grid's door onto a transfer's amount, echoing what it rendered.
@@ -567,7 +567,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
             )
             assert owns_its_amount(echoed) is False, "still the contract's"
 
-    def test_an_AD_HOC_retype_lands_on_the_transfer_and_raises_no_flag(
+    def test_an_ad_hoc_retype_lands_on_the_transfer_and_raises_no_flag(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """An ad-hoc retype lands on the transfer as typed and raises no flag.

@@ -94,7 +94,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         assert row.template.category_id is None
         assert row.account_id == seed_user["account"].id
 
-    def test_a_shortfall_the_bank_TOOK_is_an_expense(self, seed_user):
+    def test_a_shortfall_the_bank_took_is_an_expense(self, seed_user):
         """The other direction, which no payroll case can reach.
 
         The sign of the difference decides the transaction TYPE, and a test
@@ -154,7 +154,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
             "Statement difference: TOWN OF CLAYTON PAYROLL"
         )
 
-    def test_a_MULTI_LINE_group_is_named_for_the_line_it_posts_on(self, seed_user):
+    def test_a_multi_line_group_is_named_for_the_line_it_posts_on(self, seed_user):
         """One rule for the day and the name, so they describe one movement.
 
         A match's day is ``max(posted_on)`` over its lines, and the row is
@@ -235,7 +235,7 @@ class TestTheTwoSidesAreRoundedBeforeTheyAreCompared:
     the door, because that is the only way to hand it a sub-cent figure at all.
     """
 
-    def test_each_side_is_rounded_HALF_UP_away_from_zero(self):
+    def test_each_side_is_rounded_half_up_away_from_zero(self):
         """Half a cent up on the magnitude, which is ``round_money``'s rule."""
         sides = MatchSides.of(
             [_ALine(Decimal("100.005"))],
@@ -261,7 +261,7 @@ class TestTheTwoSidesAreRoundedBeforeTheyAreCompared:
 class TestTheLedgerBooksItToUncategorized:
     """Ruling **R-FN**'s mechanism, graded where it actually happens."""
 
-    def test_an_income_difference_reaches_Uncategorized_Income(self, seed_user):
+    def test_an_income_difference_reaches_uncategorized_income(self, seed_user):
         """The fallback account is created and holds the five cents.
 
         Income is credit-normal, so a `+$0.05` receipt is `-0.05` on the
@@ -281,7 +281,7 @@ class TestTheLedgerBooksItToUncategorized:
             seed_user, LedgerAccountClassEnum.INCOME,
         ) == Decimal("-0.05")
 
-    def test_an_expense_difference_reaches_Uncategorized_Expense(self, seed_user):
+    def test_an_expense_difference_reaches_uncategorized_expense(self, seed_user):
         """The other class, which is a SECOND row keyed by class."""
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -300,7 +300,7 @@ class TestTheLedgerBooksItToUncategorized:
             seed_user, LedgerAccountClassEnum.EXPENSE,
         ) == Decimal("0.06")
 
-    def test_the_entry_it_posts_BALANCES(self, seed_user):
+    def test_the_entry_it_posts_balances(self, seed_user):
         """Both legs, so the row moves cash as well as filling a bucket.
 
         The counter leg alone would satisfy the two cases above while booking
@@ -376,7 +376,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             for one in (salary, allowance, _minted(seed_user)[0])
         ) == line.amount
 
-    def test_the_next_pass_does_NOT_re_offer_it(self, seed_user):
+    def test_the_next_pass_does_not_re_offer_it(self, seed_user):
         """A member is claimed, so nothing may match it to something else."""
         line, salary, allowance = _payroll(seed_user)
 
@@ -395,7 +395,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             r for r in review.held_rows.unexplained if r.transaction_id == row.id
         ]
 
-    def test_releasing_the_match_REMOVES_the_row_it_created(self, seed_user):
+    def test_releasing_the_match_removes_the_row_it_created(self, seed_user):
         """Developer ruling 2026-08-23, and the postings go with it.
 
         A settle day survives an undo because it is a fact about money that
@@ -429,7 +429,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             seed_user, LedgerAccountClassEnum.INCOME,
         ) == Decimal("0.00")
 
-    def test_UNDO_then_RE_ACCEPT_does_not_double_book(self, seed_user):
+    def test_undo_then_re_accept_does_not_double_book(self, seed_user):
         """The defect the ruling exists to close, as its own control.
 
         Reproduced by adversarial security review 2026-08-23 in two ordinary
@@ -457,7 +457,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             seed_user, LedgerAccountClassEnum.INCOME,
         ) == Decimal("-0.05")
 
-    def test_a_created_row_the_owner_has_EDITED_refuses_the_undo(self, seed_user):
+    def test_a_created_row_the_owner_has_edited_refuses_the_undo(self, seed_user):
         """Their record now, so this act may not take it.
 
         Deleting it would throw away their work in order to tidy a relation,
@@ -485,7 +485,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         assert db.session.get(Transaction, row.id) is not None
         assert accepted_acts(seed_user)
 
-    def test_a_member_the_act_did_NOT_create_survives_the_undo(self, seed_user):
+    def test_a_member_the_act_did_not_create_survives_the_undo(self, seed_user):
         """The rule is what this act CREATED, never what it named.
 
         Without that distinction an undo would delete the owner's own rows,

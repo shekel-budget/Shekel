@@ -1,7 +1,7 @@
 """The app, the per-test database, and the fixtures every test runs under.
 
-``tests/conftest.py`` registers each fixture here by importing it by name, so each keeps
-the conftest's directory as its base, and its name, scope and autouse.
+``tests/conftest.py`` loads this module as a plugin once the environment is set, so pytest
+finds every fixture here by its own name, scope and autouse.
 """
 
 import os
@@ -97,7 +97,7 @@ def _calendar_sweep():
     failure.**  It moves the PYTHON clock -- ``date.today()``,
     ``datetime.now()`` and therefore :func:`app.utils.dates.display_today`.  It
     does NOT move POSTGRES: ``created_at`` / ``updated_at`` are
-    ``server_default=db.func.now()`` (``app/models/mixins.py:237-263``),
+    ``server_default=func.now()`` (``app/models/columns.py``),
     evaluated in the database.  (The settle day was a fourth such reach until
     plan step X-f1; the seam stamps ``display_today()`` into a ``DATE`` column
     now, which this instrument DOES move.)  So under a fake date every
@@ -214,7 +214,7 @@ def _seeded_snapshots(request, app):
     build needs (:func:`tests._seeded_start_states.built_worlds`).  A run whose
     tests declare no world never builds one.
 
-    Returns:
+    Yields:
         ``{name: (snapshot_database_name, ids)}``, every snapshot dropped at
         this worker's session end.
     """

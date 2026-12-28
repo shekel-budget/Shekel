@@ -1,6 +1,6 @@
 """The cross-page balance lock's fixtures: one monthly calendar, one account of each kind.
 
-``tests/conftest.py`` registers each fixture here by importing it by name.
+``tests/conftest.py`` loads this module as a plugin, so pytest finds every fixture here.
 """
 
 from datetime import date, timedelta

@@ -457,7 +457,7 @@ class TestTheRemoval:
     (task#5699: its mutation to ``True`` failed no test).
     """
 
-    def test_its_LAST_transfer_takes_the_definition_and_its_price(
+    def test_its_last_transfer_takes_the_definition_and_its_price(
         self, app, seed_user, seed_periods_today,
     ):
         """Placed alone: transfer, definition and price version all go."""
@@ -477,7 +477,7 @@ class TestTheRemoval:
                 TemplateAmountVersion.transfer_template_id.isnot(None),
             ).count() == 0
 
-    def test_a_definition_holding_ANOTHER_transfer_stays(
+    def test_a_definition_holding_another_transfer_stays(
         self, app, seed_user, seed_periods_today,
     ):
         """A second transfer of the same rule-less definition, a paycheck later, keeps it."""
@@ -517,7 +517,7 @@ class TestTheRemoval:
                 )
             ] == [(other.id, definition_id)]
 
-    def test_a_definition_with_a_RULE_stays(
+    def test_a_definition_with_a_rule_stays(
         self, app, seed_user, seed_periods_today,
     ):
         """Given a cadence, the transfer is one occurrence of its rule, which outlives it."""

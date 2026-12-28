@@ -26,6 +26,7 @@ from app.services.entry_service import (
     build_entry_sums_dict,
 )
 from app.services.pay_calendar import FiledRow, calendar_for
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import event_of, events_of, payment_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
@@ -136,7 +137,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             budgets = {envelope.id: Decimal("100.00")}
             assert build_entry_sums_dict(
                 [envelope], budgets, owner_accounts(envelope.user_id),
-            ) == {}
+            ) == EMPTY_DICT
             periods = {
                 envelope.pay_period_id: calendar_for(
                     seed_user["user"].id,
@@ -147,10 +148,10 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 owner_accounts(envelope.user_id),
                 envelope.user_id,
             )
-            assert listed[envelope.id].lines == []
+            assert listed[envelope.id].lines == EMPTY_LIST
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_the_dashboards_progress_reads_no_purchases(
         self, app, seed_user, seed_periods,
@@ -191,7 +192,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             # The purchase carries the `$30.00`; the row, closed from its
             # purchases, has no covering movement and is worth nothing of its
             # own (ruling R-BAL81).
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
             assert paid_on(envelope, envelope.account_id) == Decimal("0")
             assert [
                 cash_ledger.movement_cash_leg(envelope, entry)
@@ -201,7 +202,9 @@ class TestAnUndoneCloseReadsAsNeverPaid:
     def test_a_settled_manual_close_envelope_lists_no_purchase(
         self, app, seed_user, seed_periods,
     ):
-        """The live class: 8 production envelopes (`$794.79`) read their own close as a purchase."""
+        """The live class: 8 production envelopes (`$794.79`) read their own close as a
+        purchase.
+        """
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             _settle(envelope)
@@ -210,11 +213,11 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             budgets = {envelope.id: Decimal("100.00")}
             assert build_entry_sums_dict(
                 [envelope], budgets, owner_accounts(envelope.user_id),
-            ) == {}
+            ) == EMPTY_DICT
             assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_total"] is None
             assert entry_service.get_entries_for_transaction(
                 envelope.id, seed_user["user"].id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_an_undone_transfer_moved_to_another_account_is_paid_there(
         self, app, seed_user, seed_periods,

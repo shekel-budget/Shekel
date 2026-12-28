@@ -208,7 +208,7 @@ class TestTheAmountFenceIsGone:
                     or not ("{{" in line or "{%" in line)
                 ), f"{name} still reads the amount column: {line!r}"
 
-    def test_a_render_without_the_map_FAILS_rather_than_falling_back(self, app):
+    def test_a_render_without_the_map_fails_rather_than_falling_back(self, app):
         """The replacement for the fence: a missing map is an error, not a shrug.
 
         ``budgets[t.id]`` on an absent map raises ``UndefinedError`` where
@@ -235,7 +235,7 @@ class TestTheAmountFenceIsGone:
             ):
                 template.render(txn=txn)
 
-    def test_an_EDIT_form_without_the_map_fails_too(
+    def test_an_edit_form_without_the_map_fails_too(
         self, app, seed_user, seed_periods_today,
     ):
         """The door a figure is POSTED BACK from raises like the display ones.

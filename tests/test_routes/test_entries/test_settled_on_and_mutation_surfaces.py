@@ -34,7 +34,7 @@ class TestTheSettledOnEditPath:
     forecast in a fact column.
     """
 
-    def test_flipping_a_TICKED_purchase_to_card_releases_its_link(
+    def test_flipping_a_ticked_purchase_to_card_releases_its_link(
         self, app, auth_client, seed_user, seed_entry_template,
     ):
         """A reproducible unhandled 500, found by X-f3b's trace 2026-08-15.
@@ -103,7 +103,7 @@ class TestTheSettledOnEditPath:
             db.session.expire_all()
             assert event(entry.ref).side.bank_day.day == date(2026, 1, 7)
 
-    def test_an_empty_value_CLEARS_the_posting_day(self, app, auth_client, seed_entry_template):
+    def test_an_empty_value_clears_the_posting_day(self, app, auth_client, seed_entry_template):
         """An emptied date input puts the purchase back among the outstanding.
 
         This is a real user action -- "I marked this posted and my statement
@@ -156,7 +156,7 @@ class TestTheSettledOnEditPath:
             db.session.expire_all()
             assert event(entry.ref).side.bank_day is None
 
-    def test_a_posting_day_after_today_is_REFUSED(self, app, auth_client, seed_entry_template):
+    def test_a_posting_day_after_today_is_refused(self, app, auth_client, seed_entry_template):
         """The upper bound plan step X-f3b added, and why it inverted.
 
         **This test asserted the OPPOSITE until X-f3b** (ruling **R-FM**), on a

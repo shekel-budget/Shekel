@@ -20,7 +20,8 @@ rows -- is graded where the doors are: ``tests/test_routes/test_salary/`` for
 the salary page and
 ``tests/test_routes/test_retirement/test_the_rail_saves.py::TestTheRailSavesARaisesEndYear`` for
 the rail.  Both observed the template's amount move until plan step X-bp,
-which deleted the re-statement (:meth:`TestTheServiceTakesThePassAndReturnsWhatItKept.test_it_prices_no_paycheck_and_states_no_amount`);
+which deleted the re-statement (:class:`TestTheServiceTakesThePassAndReturnsWhatItKept`'s
+``test_it_prices_no_paycheck_and_states_no_amount``);
 they read the paycheck a fresh pass prices instead.
 """
 
@@ -35,6 +36,7 @@ from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.services import salary_regeneration, template_amount_service
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import make_salary_profile, leftover_answer_for
 
 
@@ -115,7 +117,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
 
             retained = salary_regeneration.regenerate_salary_transactions(ctx, profile)
 
-            assert retained == []
+            assert retained == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_it_prices_no_paycheck_and_states_no_amount(self, app, seed_user, monkeypatch):
@@ -138,9 +140,9 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             monkeypatch.setattr(BalanceContext, "paychecks", _never)
             ctx = BalanceContext.build(seed_user["user"].id)
 
-            assert salary_regeneration.regenerate_salary_transactions(ctx, profile) == []
+            assert salary_regeneration.regenerate_salary_transactions(ctx, profile) == EMPTY_LIST
             db.session.flush()
-            assert template_amount_service.amount_versions(profile.template) == []
+            assert template_amount_service.amount_versions(profile.template) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_profile_with_no_template_is_left_alone(self, app, seed_user, monkeypatch):
@@ -162,7 +164,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             monkeypatch.setattr(BalanceContext, "paychecks", _never)
             ctx = BalanceContext.build(seed_user["user"].id)
 
-            assert salary_regeneration.regenerate_salary_transactions(ctx, profile) == []
+            assert salary_regeneration.regenerate_salary_transactions(ctx, profile) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_database_error_is_logged_with_the_profile_and_re_raised(

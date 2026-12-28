@@ -39,6 +39,7 @@ from app.services.statement_match._pairing import (
 from app.services.statement_match._reconcile import (
     _unexamined,
 )
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of, payment_of
 from tests._cards import add_card, add_savings
 from tests._test_helpers import typed
@@ -121,7 +122,7 @@ class TestOneShopOnTwoAccounts:
         ("checking", "card"),
         ("checking", "savings"),
     ])
-    def test_ADD_is_refused_until_the_owner_says_it_is_separate(
+    def test_add_is_refused_until_the_owner_says_it_is_separate(
         self, seed_user, groceries, statement_on, written_on,
     ):
         """Refused, Groceries holds $50.00; said to be separate, $104.12."""
@@ -139,7 +140,7 @@ class TestOneShopOnTwoAccounts:
         reason = refusal_of(press(seed_user, own, into(groceries, line)))
 
         assert _found(held) == [(logged.ref, Decimal("-50.00"), other.name)]
-        assert held.named_for_merchant == held.inside_destination == ()
+        assert held.named_for_merchant == held.inside_destination == EMPTY_TUPLE
         assert (len(held.rows), held.total) == (1, Decimal("-50.00"))
         assert "your records already hold $50.00 leaving" in reason
         assert _spent_in(groceries) == written
@@ -194,7 +195,7 @@ class TestOneShopOnTwoAccounts:
             f"could count the same money twice"
         ) in withheld.reason
 
-    def test_one_answer_covers_the_rows_on_BOTH_accounts(self, seed_user, card, groceries):
+    def test_one_answer_covers_the_rows_on_both_accounts(self, seed_user, card, groceries):
         """$12.00 on the card and $50.00 on Checking: $62.00, and both are answered for."""
         here = a_purchase(
             seed_user, groceries, amount="12.00", description=MERCHANT,
@@ -255,7 +256,7 @@ class TestASharedEnvelopeIsNoEvidence:
         ("50.00", "-15.00"), ("-18.06", "20.00"),
     ])
     @pytest.mark.parametrize("written_on", ["checking", "card"])
-    def test_in_the_envelope_the_RULE_names(
+    def test_in_the_envelope_the_rule_names(
         self, seed_user, card, groceries, written_on, amount, charged,
     ):
         """A Walmart shop, or its refund, in Groceries, for Food Lion's line on the card."""
@@ -273,12 +274,12 @@ class TestASharedEnvelopeIsNoEvidence:
 
         if on_the_card:
             assert [row.row_id for row in held.inside_destination] == [shop.ref]
-            assert held.on_other_accounts == ()
+            assert held.on_other_accounts == EMPTY_TUPLE
         else:
             assert held is None
 
     @pytest.mark.parametrize("written_on", ["checking", "card"])
-    def test_in_the_envelope_the_owner_PICKS(self, seed_user, card, groceries, written_on):
+    def test_in_the_envelope_the_owner_picks(self, seed_user, card, groceries, written_on):
         """No rule and no name: picking Groceries asks about the card's own shop alone."""
         on_the_card = written_on == "card"
         shop = a_purchase(
@@ -298,7 +299,7 @@ class TestASharedEnvelopeIsNoEvidence:
             assert held is None
 
     @pytest.mark.parametrize("written_on", ["card", "checking"])
-    def test_a_RULE_files_beside_another_accounts_shop(
+    def test_a_rule_files_beside_another_accounts_shop(
         self, seed_user, card, groceries, written_on,
     ):
         """$15.00 at Food Lion on Checking files itself beside the card's $50.00 Walmart.
@@ -322,7 +323,7 @@ class TestASharedEnvelopeIsNoEvidence:
 
         filing = file_new_swipes(a_scope(seed_user, checking), statement.id)
 
-        assert filing.outcome.refused == ()
+        assert filing.outcome.refused == EMPTY_TUPLE
         if written_on == "card":
             assert (filing.filed_count, filing.withheld) == (1, ())
             assert _spent_in(groceries) == [
@@ -340,7 +341,7 @@ class TestWhatCountsForACharge:
         ("54.12", True), ("54.11", False), ("54.13", False),
     ])
     @pytest.mark.parametrize("kind", ["purchase", "paid bill", "planned bill"])
-    def test_the_banks_EXACT_amount_counts_with_no_name_in_common(
+    def test_the_banks_exact_amount_counts_with_no_name_in_common(
         self, seed_user, card, kind, written, asked,
     ):
         """To the cent, and a cent either way is not it: recorded or only planned."""
@@ -362,7 +363,7 @@ class TestWhatCountsForACharge:
             (found, -Decimal(written), seed_user["account"].name),
         ] if asked else [])
 
-    def test_a_planned_BILL_named_for_the_merchant_counts_at_any_figure(self, seed_user, card):
+    def test_a_planned_bill_named_for_the_merchant_counts_at_any_figure(self, seed_user, card):
         """A $30.00 club bill planned on Checking, for the card's $54.12."""
         bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
         line = a_line(seed_user, card)
@@ -371,7 +372,7 @@ class TestWhatCountsForACharge:
             (bill.id, Decimal("-30.00"), seed_user["account"].name),
         ]
 
-    def test_a_REFUND_is_asked_about_as_a_charge_is(self, seed_user, card, groceries):
+    def test_a_refund_is_asked_about_as_a_charge_is(self, seed_user, card, groceries):
         """$18.06 back from Food Lion, logged on Checking; $20.00 on the card: one refund."""
         refund = a_purchase(
             seed_user, groceries, amount="-18.06",
@@ -426,7 +427,7 @@ class TestWhatCountsForADeposit:
     """The payer's name or the bank's exact amount, and never any arriving row."""
 
     @pytest.mark.parametrize("written_on", ["checking", "savings"])
-    def test_another_accounts_INTEREST_is_its_own(self, seed_user, written_on):
+    def test_another_accounts_interest_is_its_own(self, seed_user, written_on):
         """A $15.00 dividend on Checking beside $0.23 of interest received.
 
         On Checking itself the $0.23 is asked about, because no rule says what
@@ -446,7 +447,7 @@ class TestWhatCountsForADeposit:
 
         if written_on == "checking":
             assert held.total == Decimal("0.23")
-            assert held.on_other_accounts == ()
+            assert held.on_other_accounts == EMPTY_TUPLE
         else:
             assert held is None
 
@@ -472,7 +473,7 @@ class TestWhatCountsForADeposit:
         ] if asked else [])
 
     @pytest.mark.parametrize("paid", [True, False])
-    def test_CASH_BACK_on_a_card_is_not_a_paycheck_on_checking(self, seed_user, card, paid):
+    def test_cash_back_on_a_card_is_not_a_paycheck_on_checking(self, seed_user, card, paid):
         """$25.00 back on the card, and a $2,000.00 paycheck received or planned.
 
         No rule says what the cash back is, which is when any row arriving on
@@ -546,7 +547,7 @@ class TestWhatCountsForADeposit:
 class TestWhatCountsForATransfer:
     """The merchant's name and nothing else (ruling#5461)."""
 
-    def test_a_row_NAMED_for_it_is_asked_about_and_answered_for(self, seed_user, card):
+    def test_a_row_named_for_it_is_asked_about_and_answered_for(self, seed_user, card):
         """$480.00 "Capital One payment" on Rainy Day, $500.00 leaving Checking."""
         savings = _ACCOUNTS["savings"](seed_user)
         paid = payment_of(a_transaction(
@@ -567,7 +568,7 @@ class TestWhatCountsForATransfer:
         with pytest.raises(ValidationError, match=r"already hold \$480\.00 leaving"):
             make(seed_user, line, card)
         db.session.rollback()
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
 
         make(
             seed_user, line, card,
@@ -575,7 +576,7 @@ class TestWhatCountsForATransfer:
         )
         assert len(transfers_of(seed_user)) == 1
 
-    def test_the_exact_AMOUNT_alone_is_not(self, seed_user, card):
+    def test_the_exact_amount_alone_is_not(self, seed_user, card):
         """$500.00 of rent from Rainy Day, the day $500.00 went to the card."""
         a_transaction(
             seed_user, name="Rent", amount="500.00", status=StatusEnum.DONE,
@@ -628,7 +629,7 @@ class TestARowElsewhereThatNothingCanPrice:
 
         if not unpriced:
             assert (filing.filed_count, filing.withheld) == (2, ())
-            assert panel == ()
+            assert panel == EMPTY_TUPLE
             return
         assert filing.filed_count == 0
         assert [said in one.reason for one in filing.withheld] == [True, True]

@@ -44,6 +44,7 @@ from app.services.statement_import import (
 )
 from app.services.statement_import._reads import orphan_merchants_by_import
 
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import event, matches
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._test_helpers import capture_sql_statements
@@ -228,7 +229,7 @@ class TestTheMatchIsReleasedWhole:
         assert not matches()
         assert not payment_is_explained(txn)
 
-    def test_a_match_naming_TWO_lines_frees_the_other_and_says_so(self, seed_user):
+    def test_a_match_naming_two_lines_frees_the_other_and_says_so(self, seed_user):
         """The other line goes back to unexplained and stays recorded.
 
         A match is one movement; releasing half of it is not a smaller match,
@@ -260,7 +261,7 @@ class TestTheMatchIsReleasedWhole:
         assert _rows("budget.bank_statement_lines", "id", kept.id) == 1
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
-    def test_a_row_the_review_CREATED_goes_with_it_and_is_previewed(self, seed_user):
+    def test_a_row_the_review_created_goes_with_it_and_is_previewed(self, seed_user):
         """MONEY: the purchase the line became goes, and the figure says so.
 
         The create door filed the -25.00 line as a purchase in an envelope it
@@ -281,7 +282,7 @@ class TestTheMatchIsReleasedWhole:
         )
         assert event(created.entry_id) is None
 
-    def test_a_refusing_release_BLOCKS_the_whole_act(self, seed_user):
+    def test_a_refusing_release_blocks_the_whole_act(self, seed_user):
         """The owner edited the created purchase, so nothing may go.
 
         The preview says the refusal instead of a figure, and the press
@@ -313,7 +314,7 @@ class TestTheMatchIsReleasedWhole:
 class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:
     """``LineChange(days=(day,), import_id=None)``: no import's own is spared."""
 
-    def test_the_imports_OWN_balance_goes_and_the_release_names_no_import(self, seed_user):
+    def test_the_imports_own_balance_goes_and_the_release_names_no_import(self, seed_user):
         """The import that showed the line had its balance worked out over it.
 
         The statement places its balance on 03-04, worked out over 03-02 and
@@ -341,7 +342,7 @@ class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:
         )
         assert page.records[0].balance.release.by_file_name is None
 
-    def test_a_balance_that_does_not_rest_on_its_day_STANDS(self, seed_user):
+    def test_a_balance_that_does_not_rest_on_its_day_stands(self, seed_user):
         """Only the placements worked out over the line's day go.
 
         The first file places 03-04 over 03-02..03-04; the later one places
@@ -382,7 +383,7 @@ class TestTheMerchantsOnlyItNamed:
             "Food Lion",
         ]
 
-    def test_an_ANSWERED_merchant_stays(self, seed_user):
+    def test_an_answered_merchant_stays(self, seed_user):
         """A stated rule keeps its merchant, as it does for an import."""
         _import(seed_user)
         answered = db.session.query(Merchant).filter(
@@ -402,7 +403,7 @@ class TestTheMerchantsOnlyItNamed:
         assert db.session.query(Merchant).count() == 2
         assert db.session.query(MerchantRule).count() == 1
 
-    def test_a_merchant_ANOTHER_line_names_stays(self, seed_user):
+    def test_a_merchant_another_line_names_stays(self, seed_user):
         """Two lines of one merchant: removing one leaves the merchant."""
         _import(seed_user, _file([
             _ENTRIES[0],
@@ -417,7 +418,7 @@ class TestTheMerchantsOnlyItNamed:
             "Big Cheese Clayton",
         ]
 
-    def test_keyed_by_the_LINE_two_imports_sightings_of_it_go_together(self, seed_user):
+    def test_keyed_by_the_line_two_imports_sightings_of_it_go_together(self, seed_user):
         """FIRING CONTROL for keying the question by line and not by import.
 
         Two imports show the 03-02 line, so its merchant is named by two
@@ -426,7 +427,7 @@ class TestTheMerchantsOnlyItNamed:
         """
         _import(seed_user)
         _import(seed_user, file_name="again.csv")
-        assert orphan_merchants_by_import(seed_user["account"].id) == {}
+        assert orphan_merchants_by_import(seed_user["account"].id) == EMPTY_DICT
 
         removal = _remove(seed_user, _line_on(date(2026, 3, 2)).id)
 
@@ -537,7 +538,7 @@ class TestTheDaysPageReadsEveryLineOfItsDay:
 
         assert lines_posted_on(
             seed_user["user"].id, seed_user["account"].id, date(2026, 3, 3),
-        ) == ()
+        ) == EMPTY_TUPLE
 
 
 class TestItRefusesWhatIsNotThisOwnersLine:
@@ -550,7 +551,7 @@ class TestItRefusesWhatIsNotThisOwnersLine:
 
         assert "no longer there" in str(caught.value)
 
-    def test_ANOTHER_accounts_line_is_refused(self, seed_user):
+    def test_another_accounts_line_is_refused(self, seed_user):
         """The route proves the ACCOUNT; this door holds the line to it."""
         _import(seed_user)
         line = _line_on(date(2026, 3, 2))
@@ -561,10 +562,10 @@ class TestItRefusesWhatIsNotThisOwnersLine:
 
         assert lines_posted_on(
             seed_user["user"].id, other.id, line.posted_on,
-        ) == ()
+        ) == EMPTY_TUPLE
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_ANOTHER_OWNERS_line_is_refused(self, seed_user, seed_second_user):
+    def test_another_owners_line_is_refused(self, seed_user, seed_second_user):
         """FIRING CONTROL for the OWNER half of the scope."""
         _import(seed_user)
         line = _line_on(date(2026, 3, 2))
@@ -577,7 +578,7 @@ class TestItRefusesWhatIsNotThisOwnersLine:
         assert lines_posted_on(
             seed_second_user["user"].id, seed_user["account"].id,
             line.posted_on,
-        ) == ()
+        ) == EMPTY_TUPLE
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(AnchorRelease).count() == 0
 

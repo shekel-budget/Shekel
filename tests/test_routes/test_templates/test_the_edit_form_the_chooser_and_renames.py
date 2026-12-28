@@ -226,7 +226,7 @@ class TestTemplateUpdate:
             )) == Decimal("1400.00")
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_chooser_PAGE_offers_no_figure_for_a_transaction(
+    def test_the_chooser_page_offers_no_figure_for_a_transaction(
         self, app, auth_client, seed_user,
     ):
         """"Use" reads as *Follow the template*, never as *Use $1,400.00*.

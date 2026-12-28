@@ -60,7 +60,7 @@ class TestRecordingALineAddsTheMovement:
             assert after == before - Decimal("57.96")
 
     @pytest.mark.parametrize("filed_at_import", [False, True])
-    def test_the_act_records_WHICH_consent_it_had(self, app, seed_user, filed_at_import):
+    def test_the_act_records_which_consent_it_had(self, app, seed_user, filed_at_import):
         """Ruling **R-GT**, at this package's SECOND writer of a match act.
 
         Both doors reach ``record_match``, and ``filed_at_import`` is
@@ -120,7 +120,7 @@ class TestRecordingALineAddsTheMovement:
                 (one.amount for one in events_of(envelope)), Decimal("0"),
             ) == Decimal("177.96")
 
-    def test_the_purchase_carries_BOTH_of_the_banks_days(self, app, seed_user):
+    def test_the_purchase_carries_both_of_the_banks_days(self, app, seed_user):
         """Ruling **R-FW**: a purchase has a budget clock and a cash clock.
 
         The day it was MADE is what the bank states inside a card line's
@@ -146,7 +146,7 @@ class TestRecordingALineAddsTheMovement:
             assert bought.happened_on == posted - timedelta(days=3)
             assert recorded.made_on == posted - timedelta(days=3)
 
-    def test_the_purchase_says_the_BANK_wrote_its_figure(self, app, seed_user):
+    def test_the_purchase_says_the_bank_wrote_its_figure(self, app, seed_user):
         """Ruling **R-BAL61**, at the one site that states ``observed``.
 
         The born-purchase builder (``_create._born_purchase``) is one of the

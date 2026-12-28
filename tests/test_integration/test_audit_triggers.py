@@ -7,11 +7,12 @@ old/new data capture, and changed-field detection.
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+
 from app.audit_infrastructure import AUDITED_TABLES, EXPECTED_TRIGGER_COUNT
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.ref import Status, TransactionType
-import pytest
 from tests._test_helpers import one_off_row_of, start_test_pay_list, leftover_answer_for
 
 

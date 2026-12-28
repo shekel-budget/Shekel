@@ -66,6 +66,7 @@ from app.services.settle_day import SettleDay, recorded_settle_day, submitted_se
 from app.services.status_seam import (
     Settlement, apply_status_change, day_on_record, recorded_settlement,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
     an_asserted_day,
@@ -407,7 +408,7 @@ class TestAReSubmittedDayDoesNotRestateItsBasis:
 
         assert answer == an_asserted_day(day)
 
-    def test_an_echo_of_an_OBSERVED_day_keeps_observed_too(self):
+    def test_an_echo_of_an_observed_day_keeps_observed_too(self):
         """The other stored basis, so the rule is not asserted-only."""
         day = date(2026, 8, 18)
 
@@ -415,7 +416,7 @@ class TestAReSubmittedDayDoesNotRestateItsBasis:
 
         assert answer == an_observed_day(day)
 
-    def test_a_day_that_MOVED_is_the_owners_own(self):
+    def test_a_day_that_moved_is_the_owners_own(self):
         """The firing half: a real correction is ``entered`` and must be.
 
         Without this the rule is satisfied by one that keeps the old basis
@@ -517,7 +518,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         ), {"day": day, "balance": reconciled_by_id, "id": txn.id})
         return txn
 
-    def test_a_row_carrying_its_anchors_own_day_is_ASSERTED(self, app, seed_user, seed_periods):
+    def test_a_row_carrying_its_anchors_own_day_is_asserted(self, app, seed_user, seed_periods):
         """The reconcile panel's shape: the link AND the assertion's own day."""
         with app.app_context():
             self._unpair()
@@ -535,7 +536,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             assert self._basis_names()[txn.id] == "asserted"
             db.session.rollback()
 
-    def test_a_LINKED_row_whose_day_has_MOVED_is_ENTERED(self, app, seed_user, seed_periods):
+    def test_a_linked_row_whose_day_has_moved_is_entered(self, app, seed_user, seed_periods):
         """The firing control the arm's predicate exists for.
 
         Delete the arm's `settled_on = <the anchor's own observed_on>` test --
@@ -561,7 +562,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             assert self._basis_names()[txn.id] == "entered"
             db.session.rollback()
 
-    def test_a_row_with_no_evidence_at_all_is_ENTERED(self, app, seed_user, seed_periods):
+    def test_a_row_with_no_evidence_at_all_is_entered(self, app, seed_user, seed_periods):
         """Every dated row lands somewhere: the arm that admits the rest."""
         with app.app_context():
             self._unpair()
@@ -706,6 +707,6 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
             db.session.flush()
 
             assert day_on_record(txn) is None
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert recorded_settlement(txn) is None
             db.session.rollback()

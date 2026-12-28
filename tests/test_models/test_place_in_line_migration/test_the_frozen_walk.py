@@ -11,6 +11,7 @@ reads no clock.
 from datetime import date
 
 import pytest
+from tests._empty import EMPTY_DICT
 
 from ._helpers import PLACES, RULE_ID, rule_of
 
@@ -316,7 +317,7 @@ class TestTheOtherTwoRefusals:
         """Started Jan 20 past the last payday, its row on Jan 2: before the start, no place."""
         rule = rule_of("period", date(2026, 1, 20))
 
-        assert _places(rule, {date(2026, 1, 2)}, paydays=_PAYDAYS[:2]) == {}
+        assert _places(rule, {date(2026, 1, 2)}, paydays=_PAYDAYS[:2]) == EMPTY_DICT
 
     def test_a_due_date_repeat_on_a_card_with_no_terms_is_refused(self):
         """A dated row of a due-date repeat whose card holds no terms: refused, naming both."""
@@ -330,4 +331,4 @@ class TestTheOtherTwoRefusals:
         """The same repeat holding no dated row: nothing to number, so nothing refused."""
         rule = rule_of("due_date", date(2026, 1, 10), card_id=5)
 
-        assert _places(rule, set()) == {}
+        assert _places(rule, set()) == EMPTY_DICT

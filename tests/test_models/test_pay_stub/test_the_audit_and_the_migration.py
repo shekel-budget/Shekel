@@ -8,6 +8,7 @@ from app.audit_infrastructure import AUDITED_TABLES
 from app.enums import WithholdingKindEnum
 from app.extensions import db
 from app.models.ref import WithholdingKind
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     _MIGRATION,
@@ -158,6 +159,6 @@ class TestTheMigrationRoundTrips:
             ):
                 _run(_MIGRATION.downgrade)
             db.session.rollback()
-            assert _writes(sent) == []
+            assert _writes(sent) == EMPTY_LIST
             assert all(_schema_objects().values()), _schema_objects()
             assert _scalar("SELECT COUNT(*) FROM salary.pay_stubs") == 1

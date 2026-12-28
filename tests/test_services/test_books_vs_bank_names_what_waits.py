@@ -43,6 +43,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.outstanding_difference import outstanding_difference
 from app.services.statement_match import Tab, reconcile_page
+from tests._empty import EMPTY_LIST
 from tests._events import matched
 from tests._test_helpers import create_account_via_service
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
@@ -146,7 +147,7 @@ class TestTheDayItWasBought:
             _ZERO, _WAITING, _ZERO,
         )
         assert jan_18.agrees is True
-        assert agreement.disagreeing == []
+        assert agreement.disagreeing == EMPTY_LIST
         assert [day.day for day in agreement.waiting_days] == [_JAN_18]
         assert agreement.waiting_total == _WAITING
 

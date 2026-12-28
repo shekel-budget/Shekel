@@ -434,7 +434,7 @@ def run_statement_fragment_door(
         # handler with a page htmx will not swap (no marker header), so the
         # owner presses the button and sees nothing at all.  This arm is the
         # only thing that can answer with the screen, and it has a firing
-        # control -- ``test_a_refusal_raised_OUTSIDE_an_item_still_answers
+        # control -- ``test_a_refusal_raised_outside_an_item_still_answers
         # _with_the_screen``.
         db.session.rollback()
         log_refusal(ctx.logger, exc)

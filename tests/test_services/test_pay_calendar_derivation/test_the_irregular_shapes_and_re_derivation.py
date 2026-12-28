@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.services.pay_calendar import DerivedPeriod, derive_periods
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import era_of, eras_of
 from tests.oracles.pay_calendar_derivation import IRREGULAR_SHAPES, shape
 
@@ -51,7 +52,9 @@ class TestIrregularShapeSweep:
         anomalies and the four ``_pp_assert_structure`` invariants that
         policed those states: none of them is expressible.
         """
-        derived = derive_periods(irregular.paydays, eras_of(irregular.paydays, irregular.cadence_days))
+        derived = derive_periods(
+            irregular.paydays, eras_of(irregular.paydays, irregular.cadence_days),
+        )
         for earlier, later in zip(derived, derived[1:]):
             assert earlier.end_date + timedelta(days=1) == later.start_date
             assert earlier.period_index + 1 == later.period_index
@@ -67,7 +70,9 @@ class TestIrregularShapeSweep:
         period of a non-empty calendar and for no other -- and for none at all
         when the calendar is empty.
         """
-        derived = derive_periods(irregular.paydays, eras_of(irregular.paydays, irregular.cadence_days))
+        derived = derive_periods(
+            irregular.paydays, eras_of(irregular.paydays, irregular.cadence_days),
+        )
         projected = [
             period for period in derived if period.end_is_projected
         ]
@@ -114,7 +119,7 @@ class TestIrregularShapeSweep:
         Measured on production 2026-08-08: user 2 is a companion with zero
         paydays, so no step may assume every user row has a schedule.
         """
-        assert derive_periods([], (era_of(_OPENING, 14),)) == ()
+        assert derive_periods([], (era_of(_OPENING, 14),)) == EMPTY_TUPLE
 
 
 # ---------------------------------------------------------------------------
@@ -170,7 +175,9 @@ class TestReDerivationStability:
         assert before[-1].end_date == date(2026, 1, 29)
         assert before[-1].end_is_projected is True
 
-        after = derive_periods([*self._PAYDAYS, (3, date(2026, 1, 30))], eras_of([*self._PAYDAYS, (3, date(2026, 1, 30))], 14))
+        after = derive_periods([*self._PAYDAYS, (3, date(2026, 1, 30))], eras_of(
+            [*self._PAYDAYS, (3, date(2026, 1, 30))], 14,
+        ))
         assert after[1].start_date == date(2026, 1, 16)
         # lead - 1 = 2026-01-30 - 1 = 2026-01-29, the day the projection gave.
         assert after[1].end_date == date(2026, 1, 29)

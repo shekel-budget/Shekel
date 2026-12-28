@@ -29,7 +29,9 @@ def _line(seed_user, name="Health"):
     db.session.flush()
     line = PaycheckLine(
         salary_profile_id=profile.id,
-        paycheck_line_kind_id=db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one().id,
+        paycheck_line_kind_id=db.session.query(PaycheckLineKind).filter_by(
+            name="pre_tax_deduction",
+        ).one().id,
         calc_method_id=db.session.query(CalcMethod).filter_by(name="flat").one().id,
         name=name, amount=Decimal("100.00"),
     )
@@ -62,7 +64,9 @@ class TestThePhrase:
             assert payroll_line_cadence.cadence_phrase(twenty_four, calendar) == (
                 "Every paycheck (at most 2 a month)"
             )
-            assert payroll_line_cadence.cadence_phrase(twelve, calendar) == "Monthly (first paycheck)"
+            assert payroll_line_cadence.cadence_phrase(twelve, calendar) == (
+                "Monthly (first paycheck)"
+            )
             assert payroll_line_cadence.cadence_phrases([twenty_four, twelve], calendar) == {
                 twenty_four.id: "Every paycheck (at most 2 a month)",
                 twelve.id: "Monthly (first paycheck)",
@@ -101,7 +105,9 @@ class TestThePhrase:
                 payroll_line_cadence.cadence_phrase(line, None)
 
     def test_a_rule_against_an_empty_schedule_is_refused_not_misstated(self, app, seed_user):
-        """An owner whose schedule holds no payday cannot have the line worded as every paycheck."""
+        """An owner whose schedule holds no payday cannot have the line worded as every
+        paycheck.
+        """
         with app.app_context():
             line = _line(seed_user)
             make_line_cadence_rule(line, 24)

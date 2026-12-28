@@ -96,7 +96,7 @@ class TestATransactionDefinitionsHiddenRows:
             assert _opening_count(account) == before
             assert _hidden_rows(template_id), "the rows are still hidden"
 
-    def test_the_day_BEFORE_it_is_accepted_and_the_unarchive_restores_above_it(
+    def test_the_day_before_it_is_accepted_and_the_unarchive_restores_above_it(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The other side of the boundary, and the harm it prevents stays prevented.
@@ -647,7 +647,7 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
                 forecast + Decimal("50.00") * (len(hidden) - 1)
             )
 
-    def test_an_undated_hidden_row_ABOVE_the_books_is_restored(
+    def test_an_undated_hidden_row_above_the_books_is_restored(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The round-4 review's M2: the undated arm was untested, and a mutation survived.

@@ -13,6 +13,7 @@ from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_lists_dict
 
 from tests._cards import add_card
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import generate_row_of, make_expense_template
 
@@ -125,7 +126,7 @@ class TestBuildEntrySumsDict:
         """Empty transaction list returns empty dict."""
         with app.app_context():
             result = _sums([])
-            assert result == {}
+            assert result == EMPTY_DICT
 
     def test_c31_4_remaining_server_computed(
         self, app, seed_user, seed_periods_today,
@@ -216,7 +217,7 @@ class TestBuildEntryListsDict:
             # out of period and a shape check read as coverage.
             assert _out_of_period(data) == set()
 
-    def test_out_of_period_purchases_are_named_EXACTLY(
+    def test_out_of_period_purchases_are_named_exactly(
         self, app, seed_user, seed_periods_today,
     ):
         """One purchase inside the paycheck, one outside; only the outside one.
@@ -260,7 +261,7 @@ class TestBuildEntryListsDict:
             assert _out_of_period(data) == {outside.ref}
             assert inside.ref not in _out_of_period(data)
 
-    def test_a_row_whose_paycheck_the_map_omits_RAISES(
+    def test_a_row_whose_paycheck_the_map_omits_raises(
         self, app, seed_user, seed_periods_today,
     ):
         """An uncovered paycheck is a KeyError, never a silently absent warning.
@@ -308,7 +309,7 @@ class TestBuildEntryListsDict:
 
             assert txn.id in result
             data = result[txn.id]
-            assert data.lines == []
+            assert data.lines == EMPTY_LIST
             assert data.remaining == Decimal("500.00")
             assert _out_of_period(data) == set()
 
@@ -347,7 +348,7 @@ class TestBuildEntryListsDict:
             db.session.commit()
 
             data = _lists([txn])[txn.id]
-            assert data.lines == []
+            assert data.lines == EMPTY_LIST
             assert data.remaining == Decimal(remaining)
 
     def test_non_envelope_excluded(
@@ -422,4 +423,4 @@ class TestBuildEntryListsDict:
         """Empty transaction list returns empty dict, no errors."""
         with app.app_context():
             result = _lists([])
-            assert result == {}
+            assert result == EMPTY_DICT

@@ -12,6 +12,7 @@ from app.extensions import db
 from app.services.cash_ledger import amounts_by_key
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_loan_account, LoanSpec, priced_alone
 
 from ._helpers import (
@@ -71,8 +72,8 @@ class TestOnePassIsAFixedPoint:
 
             assert len(first) == len(INSTALLMENTS)
             assert after == before
-            assert maintained == []
-            assert again == []
+            assert maintained == EMPTY_LIST
+            assert again == EMPTY_LIST
             assert _occurrences_stored(template) == list(INSTALLMENTS)
 
     @pytest.mark.usefixtures("seed_periods")
@@ -119,8 +120,8 @@ class TestOnePassIsAFixedPoint:
             assert sorted(row.occurs_on for row in first) == list(INSTALLMENTS[:2])
             assert sorted(row.occurs_on for row in first_second) == list(INSTALLMENTS[:2])
             assert after == before
-            assert maintained == []
-            assert maintained_second == []
+            assert maintained == EMPTY_LIST
+            assert maintained_second == EMPTY_LIST
             assert _occurrences_stored(standing) == list(INSTALLMENTS[:2])
             assert _occurrences_stored(second) == list(INSTALLMENTS[:2])
 
@@ -178,4 +179,4 @@ class TestOnePassIsAFixedPoint:
                 (INSTALLMENTS[2], Decimal("1008.35")),
             ]
             assert after == before
-            assert again == []
+            assert again == EMPTY_LIST

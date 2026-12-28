@@ -24,6 +24,7 @@ from app.services import passkey_service
 from app.utils.security_events import SecurityEventKind
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
 from tests._companions import text_of
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._form_controls import rendered_form_controls
 from tests._passkeys import ORIGIN, Clock, add, add_committed
 
@@ -143,7 +144,7 @@ class TestTheList:
         page, removes = _security_page(auth_client)
 
         assert "No passkeys yet." in page
-        assert removes == {}
+        assert removes == EMPTY_DICT
         assert 'href="/security/passkeys/add"' in page
 
     def test_the_page_asks_nothing_of_the_device(self, auth_client, seed_user):
@@ -220,7 +221,7 @@ class TestRemoving:
         response = _remove(companion_client, page, passkey_id)
 
         assert response.headers["Location"] == "/security"
-        assert _ids_of(companion_id) == []
+        assert _ids_of(companion_id) == EMPTY_LIST
         assert _banner_of(companion_id) == SecurityEventKind.PASSKEY_REMOVED.value
 
     def test_remove_asks_no_re_confirm(self, auth_client, seed_user):
@@ -233,7 +234,7 @@ class TestRemoving:
         response = _remove(auth_client, page, passkey_id)
 
         assert response.headers["Location"] == "/security"
-        assert _ids_of(seed_user["user"].id) == []
+        assert _ids_of(seed_user["user"].id) == EMPTY_LIST
 
     def test_another_users_passkey_is_404_and_kept(
         self, auth_client, seed_user, seed_companion,
@@ -255,7 +256,7 @@ class TestRemoving:
         assert (_banner_of(owner_id), _banner_of(companion_id)) == banners_before
         page, _ = _security_page(auth_client)
         assert _remove(auth_client, page, his_id).status_code == 302
-        assert _ids_of(seed_user["user"].id) == []
+        assert _ids_of(seed_user["user"].id) == EMPTY_LIST
 
     def test_an_id_no_passkey_holds_is_404(self, auth_client, seed_user):
         """An id past every passkey's is the same 404, and nothing is written."""

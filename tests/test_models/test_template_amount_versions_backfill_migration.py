@@ -51,6 +51,7 @@ from app.models.ref import TransactionType
 from app.models.scenario import Scenario
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
@@ -364,7 +365,7 @@ class TestEligibility:
 
             _run_backfill()
 
-            assert _versions(template) == []
+            assert _versions(template) == EMPTY_LIST
 
     def test_a_derive_mode_loan_payment_gets_no_series(self, app, seed_user):
         """Its ``default_amount`` is a P&I + escrow snapshot, not a stated price."""
@@ -387,7 +388,7 @@ class TestEligibility:
 
             _run_backfill()
 
-            assert _versions(template, "transfer_template_id") == []
+            assert _versions(template, "transfer_template_id") == EMPTY_LIST
 
     def test_a_manual_loan_payment_gets_one(self, app, seed_user):
         """The operator owns the base cash in manual mode, so it IS stated.
@@ -466,7 +467,7 @@ class TestScalarTail:
                 (date(2026, 6, 15), Decimal("180.00")),
             ]
 
-    def test_the_scalar_lands_after_the_LAST_row_of_the_final_run(
+    def test_the_scalar_lands_after_the_last_row_of_the_final_run(
         self, app, seed_user, seed_periods,
     ):
         """The ordering guard reads the run's END, not its start.
@@ -536,7 +537,7 @@ class TestContradictoryEvidence:
                 _run_backfill()
             db.session.rollback()
 
-    def test_two_rows_on_one_date_at_ONE_amount_are_fine(self, app, seed_user, seed_periods):
+    def test_two_rows_on_one_date_at_one_amount_are_fine(self, app, seed_user, seed_periods):
         """The guard is about contradiction, not about a repeated date.
 
         A paycheck cadence of 30 days or more legitimately lands one definition

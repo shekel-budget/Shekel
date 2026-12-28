@@ -40,8 +40,8 @@ discarded by an edit that never touched the amount box.
 in the same class.
 
 **Why the two existing cases could not see it, and it is the same hole in both directions.**
-`test_a_bare_period_move_does_not_TAKE_a_leg_back_either` starts from a TAKEN leg but sends the
-CARRY-FORWARD payload, which states no amount. `test_the_FORM_s_period_move_echoes_the_amount_and_takes_nothing`
+`test_a_bare_period_move_does_not_take_a_leg_back_either` starts from a TAKEN leg but sends the
+CARRY-FORWARD payload, which states no amount. `test_the_form_s_period_move_echoes_the_amount_and_takes_nothing`
 sends the BROWSER's payload but starts from a DERIVED leg -- and re-declaring a leg that is
 already derived is a no-op, so its assertion held on the one row the defect could not move. The
 intersection, a TAKEN leg moved by the FORM, was covered by neither.

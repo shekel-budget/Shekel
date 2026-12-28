@@ -30,6 +30,7 @@ import sqlalchemy
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     generate_row_of,
     load_migration_module,
@@ -90,7 +91,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         db.session.flush()
         return entry
 
-    def test_a_purchase_with_a_bank_observed_day_is_OBSERVED(self, app, seed_user, seed_periods):
+    def test_a_purchase_with_a_bank_observed_day_is_observed(self, app, seed_user, seed_periods):
         """A purchase whose day the bank observed was written by the bank: ``observed``."""
         with app.app_context():
             self._unrequire()
@@ -103,7 +104,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             assert self._source_names()[entry.id] == "observed"
             db.session.rollback()
 
-    def test_an_asserted_day_is_TYPED(self, app, seed_user, seed_periods):
+    def test_an_asserted_day_is_typed(self, app, seed_user, seed_periods):
         """The reconcile panel's bound is not the bank stating a figure."""
         with app.app_context():
             self._unrequire()
@@ -117,7 +118,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             assert self._source_names()[entry.id] == "typed"
             db.session.rollback()
 
-    def test_an_entered_day_is_TYPED(self, app, seed_user, seed_periods):
+    def test_an_entered_day_is_typed(self, app, seed_user, seed_periods):
         """A purchase whose day a person entered was typed: ``typed``."""
         with app.app_context():
             self._unrequire()
@@ -130,7 +131,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             assert self._source_names()[entry.id] == "typed"
             db.session.rollback()
 
-    def test_an_undated_purchase_is_TYPED(self, app, seed_user, seed_periods):
+    def test_an_undated_purchase_is_typed(self, app, seed_user, seed_periods):
         """A purchase with no day at all was typed too: ``typed``."""
         with app.app_context():
             self._unrequire()
@@ -157,7 +158,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
             # The parent records its purchases and nothing of its own, as a
             # real envelope with posted purchases does: no covering movement.
             db.session.flush()
-            assert envelope.covering_movements == []
+            assert envelope.covering_movements == EMPTY_LIST
             _MIGRATION.classify_figure_sources(db.session.connection())
             assert self._source_names()[entry.id] == "observed"
             db.session.rollback()

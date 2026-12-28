@@ -35,6 +35,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_savings_account,
     make_salary_profile,
@@ -377,7 +378,7 @@ class TestSetAmount:
                 )
             db.session.flush()
 
-            assert tas.amount_versions(template) == []
+            assert tas.amount_versions(template) == EMPTY_LIST
 
     def test_a_derive_mode_loan_payment_is_refused(self, app, seed_user):
         """A payment that tracks its loan states no price either (plan step X-bp).
@@ -403,7 +404,7 @@ class TestSetAmount:
                 )
             db.session.flush()
 
-            assert tas.amount_versions(template) == []
+            assert tas.amount_versions(template) == EMPTY_LIST
 
 
 class TestRestateInEffect:
@@ -412,7 +413,9 @@ class TestRestateInEffect:
     def test_the_version_in_effect_on_the_date_is_corrected_in_place(
         self, app, seed_user,
     ):
-        """Geico's three versions, ``on`` inside the June window: June corrected, three stay three."""
+        """Geico's three versions, ``on`` inside the June window: June corrected, three stay
+        three.
+        """
         with app.app_context():
             template = _txn_template(seed_user)
             _seed_geico_history(template)
@@ -614,7 +617,7 @@ class TestOpenNextSeries:
             db.session.flush()
 
             assert tas.open_next_series(template) == tas.FIRST_SERIES
-            assert list(template.amount_versions) == []
+            assert list(template.amount_versions) == EMPTY_LIST
 
 
 class TestBuildAmountHistory:
@@ -652,7 +655,7 @@ class TestBuildAmountHistory:
             profile.is_active = True
             db.session.flush()
 
-            assert tas.build_amount_history(template, date(2026, 7, 1)) == []
+            assert tas.build_amount_history(template, date(2026, 7, 1)) == EMPTY_LIST
 
     def test_a_dormant_series_is_not_rendered_after_a_flip_to_derive(self, app, seed_user):
         """A manual loan payment switched to DERIVE keeps its history, hidden.
@@ -682,7 +685,7 @@ class TestBuildAmountHistory:
             template.settings.derive_from_loan = True
             db.session.flush()
 
-            assert tas.build_amount_history(template, date(2026, 7, 1)) == []
+            assert tas.build_amount_history(template, date(2026, 7, 1)) == EMPTY_LIST
             assert len(tas.amount_versions(template)) == 1
 
 

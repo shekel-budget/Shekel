@@ -52,6 +52,7 @@ from app.services.cash_ledger._input_graph import (
     _inputs_missing,
     _load_options,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import planted
 from tests._test_helpers import (
     add_txn,
@@ -303,7 +304,7 @@ class TestALoadedSetCostsNothing:
 
         priced, statements = capture_sql_statements(lambda: price(items, basis))
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         # Each definition's ten rows or transfers fall on the paychecks of
         # 2026-01-02 to 2026-05-08: the five before the price fell on
         # 2026-03-01 at $178.00, the five after at $165.30, signed by the door.
@@ -385,7 +386,7 @@ class TestAfterTheLoadNoRuleArmFetches:
         with _lazy_loads() as fetched:
             priced = price(items, basis)
 
-        assert fetched == []
+        assert fetched == EMPTY_LIST
         assert priced == expected
 
 
@@ -501,7 +502,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             lambda: amounts_by_key(rows, basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert len(priced) == 40
         assert len(held) == 4
 
@@ -530,7 +531,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             lambda: amounts_by_key([row], basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert priced == {row_id: Decimal(_NOT_AN_ANSWER)}
 
     def test_a_projected_rows_entries_are_no_valuation_input(self, seed_user, seed_periods):
@@ -554,7 +555,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             lambda: contributions_by_key(rows, basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert len(valued) == 40
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
@@ -588,7 +589,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
         priced, statements = capture_sql_statements(lambda: price(legs, basis))
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert xfer in db.session.dirty
         assert "pay_period" in inspect(xfer).unloaded
         # Each leg moves the definition's first stated price, $178.00,
@@ -632,7 +633,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
         priced, statements = capture_sql_statements(lambda: price([row], basis))
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert "amount_versions" in inspect(row.template).unloaded
         # An income row: what it is, is worth, would book and moves the plan
         # by are each the paycheck's net.
@@ -676,7 +677,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
         priced, statements = capture_sql_statements(lambda: price(legs, basis))
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert "amount_versions" in inspect(payment.template).unloaded
         # Each leg moves the payment's $1,499.10, signed by its side in the
         # doors that sign it.
@@ -715,7 +716,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             lambda: _inputs_missing(rows, PRICING),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert [
             (miss.obj, [node.key for node in miss.inputs]) for miss in missing
         ] == [(
@@ -800,7 +801,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
             lambda: planned_deltas([row], basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert deltas == {row: Decimal("2000.00")}
 
 
@@ -955,7 +956,7 @@ class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
         assert sorted(_tables(one)[1:]) == [
             "budget.template_amount_versions", "salary.salary_profiles",
         ]
-        assert fetched == []
+        assert fetched == EMPTY_LIST
         # Each is a projected expense on the paycheck of 2026-01-02, under
         # its definition's first stated price: it moves the account by
         # -$178.00.

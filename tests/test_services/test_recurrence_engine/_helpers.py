@@ -174,9 +174,9 @@ def build_rule(cadence=EVERY_PERIOD,
 class FakePeriod:
     """A pay period's stand-in: its id, its two days and its place."""
 
-    def __init__(self, id, start_date, end_date, period_index):
+    def __init__(self, period_id, start_date, end_date, period_index):
         """Hold the period's id, days and place."""
-        self.id = id
+        self.id = period_id
         self.start_date = start_date
         self.end_date = end_date
         self.period_index = period_index

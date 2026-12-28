@@ -11,6 +11,7 @@ from app.extensions import db
 from app.services import dashboard_service
 from app.services.dashboard_service import _pulse
 from app.services.pay_calendar import PayCadence
+from app.services.pay_rhythm import FixedDays
 from tests._test_helpers import (
     one_off_row_of,
     record_paydays_across_a_hole,
@@ -19,7 +20,6 @@ from tests._test_helpers import (
     dashboard_section,
     period_window,
 )
-from app.services.pay_rhythm import FixedDays
 
 from ._helpers import _CURRENT_IDX
 

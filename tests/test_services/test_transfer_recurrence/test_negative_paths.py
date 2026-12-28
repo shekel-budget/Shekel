@@ -13,6 +13,7 @@ from app.enums import StatusEnum
 from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests._events import transferred
 from tests._test_helpers import (
     constraint_name_from,
@@ -134,7 +135,7 @@ class TestNegativePaths:
                 effective_from=date(2026, 1, 1),
             )
 
-            assert created == []
+            assert created == EMPTY_LIST
 
     def test_immutable_status_preserved_on_regeneration(self, app, seed_user, seed_periods):
         """Done transfers must be preserved on regeneration.

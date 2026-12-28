@@ -24,6 +24,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._events import transferred
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -130,8 +131,8 @@ class TestOneDueAfterTheEnd:
         "Ends Feb 5" and "after 1 time" stop both of its days.
         """
         with _later(auth_client, today):
-            assert _ended(auth_client, bill, today, **end) == []
-            assert _ended(auth_client, bill, today, name="Renamed") == []
+            assert _ended(auth_client, bill, today, **end) == EMPTY_LIST
+            assert _ended(auth_client, bill, today, name="Renamed") == EMPTY_LIST
 
             _saved(auth_client, bill, **_NEVER)
             assert _to_pay(bill, today) == [(_FEB_25, _HUNDRED), *_TENTHS]
@@ -159,7 +160,7 @@ class TestOneDueAfterTheEnd:
         """Feb 25's deleted, then ended Feb 20: "Never" plans nothing in February."""
         with _later(auth_client, today):
             _delete(auth_client, _row_of(bill, _FEB_25))
-            assert _ended(auth_client, bill, today, **_ends(_FEB_20)) == []
+            assert _ended(auth_client, bill, today, **_ends(_FEB_20)) == EMPTY_LIST
 
             _saved(auth_client, bill, **_NEVER)
             assert _to_pay(bill, today) == _TENTHS
@@ -200,7 +201,7 @@ class TestOneDueBeforeTheEnd:
             bill = kept_after(_JAN_14, _FEB_18)
             february = _row_of(bill, _FEB_14)
             _pay(auth_client, february)
-            assert _ended(auth_client, bill, _FEB_18, **_ends(_FEB_15)) == []
+            assert _ended(auth_client, bill, _FEB_18, **_ends(_FEB_15)) == EMPTY_LIST
             door = "transfers/instance" if kind == "transfer" else "transactions"
             assert auth_client.patch(f"/{door}/{february.id}", data={
                 "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
@@ -250,7 +251,7 @@ def test_a_date_after_a_short_month_keeps_the_day_it_means(auth_client, seed_use
         due = _each([_FEB_28, date(2026, 3, 31), date(2026, 4, 30)], _HUNDRED)
         assert _to_pay(bill, today) == due
 
-        assert _ended(auth_client, bill, today, **_ends(date(2026, 1, 28))) == []
+        assert _ended(auth_client, bill, today, **_ends(date(2026, 1, 28))) == EMPTY_LIST
         assert _starts(bill) == (_FEB_28, 2)
 
         _saved(auth_client, bill, **_NEVER)
@@ -266,7 +267,7 @@ class TestTheStartIsLeftAlone:
         with _later(auth_client, _FEB_18):
             _pay(auth_client, _row_of(bill, _JAN_14))
 
-            assert _ended(auth_client, bill, _FEB_18, **_ends(_FEB_10)) == []
+            assert _ended(auth_client, bill, _FEB_18, **_ends(_FEB_10)) == EMPTY_LIST
             assert _starts(bill) == (_JAN_14, 1)
 
             _saved(auth_client, bill, **_NEVER)

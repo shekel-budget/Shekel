@@ -120,6 +120,10 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   records present, financial amounts correct, right template / HTMX fragment.
 - **Service tests assert exact computed values** -- include a comment showing the
   arithmetic that produces the expected number, not `result > 0`.
+- **An empty answer is compared with a named empty** of `tests/_empty.py`, `== EMPTY_LIST`,
+  `EMPTY_TUPLE` or `EMPTY_DICT`. A bare `[]`, `()` or `{}` is refused (gate:
+  `shekel-bare-empty-comparison`); no gate sees `not rows`, which passes a `None` too, so it is
+  for a list, tuple or dict the test made itself.
 - **Edge-case tests assert the specific edge behavior**, not just "did not crash."
   A test that does not verify behavior is worse than no test, and one that
   duplicates existing coverage is a finding.

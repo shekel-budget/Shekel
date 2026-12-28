@@ -44,6 +44,7 @@ from app.services import (
 )
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.ledger_lines import loan_key
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import (
     account_net,
     budgeted_lines,
@@ -450,7 +451,7 @@ class TestNonLoanTransferIgnored:
 
             assert loan_correction_lines(
                 db.session, xfer.id, savings.id,
-            ) == []
+            ) == EMPTY_LIST
             # The owner's interest lines are all the loan's own.
             assert {
                 line.key
@@ -601,7 +602,7 @@ class TestRouteChokepoints:
             xfer = _settle(seed_user, loan, seed_periods[_P1])
             db.session.commit()
             # Not resolvable yet -> no correction at settle.
-            assert loan_correction_lines(db.session, xfer.id, loan.id) == []
+            assert loan_correction_lines(db.session, xfer.id, loan.id) == EMPTY_LIST
 
             resp = auth_client.post(
                 f"/accounts/{loan.id}/loan/setup",

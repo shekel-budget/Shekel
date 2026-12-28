@@ -7,12 +7,12 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
-from tests._events import event_of
-from tests._test_helpers import typed, amount_basis_for
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
 from app.models.amount_ownership import AmountOwnership
+from tests._events import event_of
+from tests._test_helpers import typed, amount_basis_for
+from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 
 from ._helpers import _LIVE_PITI, _derived_loan_transfer, _plain_transfer, _sides, _side_settlement
 
@@ -64,7 +64,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             # nothing left to violate it.
             assert db.session.get(Transfer, xfer.id).amount is None
 
-    def test_a_typed_figure_BEATS_the_freeze(self, app, seed_user, seed_periods):
+    def test_a_typed_figure_beats_the_freeze(self, app, seed_user, seed_periods):
         """A human read `$1,512.44` off the statement; the derivation yields.
 
         The precedence half of the rule.  A figure somebody typed is a FACT
@@ -90,7 +90,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == Decimal("1512.44")
 
-    def test_an_ECHOED_prefill_is_not_written(self, app, seed_user, seed_periods):
+    def test_an_echoed_prefill_is_not_written(self, app, seed_user, seed_periods):
         """Submitting exactly what the row would book is not recorded as typed.
 
         The reconcile panel PREFILLS its amount box, so every correctable row
@@ -145,9 +145,9 @@ class TestTheSettleFreezeIsTheSERVICEs:
     # document the same removal on the app side.  The act that DOES release a
     # record is leaving the settled band, graded by
     # ``test_transfer_service.test_the_edit_door.TestUpdateTransfer.
-    # test_a_REVERT_is_what_clears_a_settled_transfers_figure``.
+    # test_an_undo_is_what_clears_a_settled_transfers_figure``.
 
-    def test_is_override_in_the_SAME_call_suppresses_the_freeze(
+    def test_is_override_in_the_same_call_suppresses_the_freeze(
         self, app, seed_user, seed_periods,
     ):
         """Retyping the amount and marking Paid keeps the typed figure.
@@ -232,7 +232,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
                     parent_of(_side_leg(xfer.id, account_id)),
                 ) == _LIVE_PITI
 
-    def test_settle_amount_publishes_what_a_tick_WILL_book(self, app, seed_user, seed_periods):
+    def test_settle_amount_publishes_what_a_tick_will_book(self, app, seed_user, seed_periods):
         """The panel's figure and the booked figure come from one expression.
 
         The settle composition's answer for the leg's transfer

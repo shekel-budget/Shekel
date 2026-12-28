@@ -67,7 +67,7 @@ from app.schemas.validation import (
 # ── C24-2 rate field domain matches CHECK ────────────────────────
 
 
-class TestC24_2RateFieldDomainMatchesCheck:
+class TestC24RateFieldDomainMatchesCheck:
     """C24-2: every reconciled rate schema accepts / rejects the same
     boundary set as its DB CHECK ``[0, 1]``.
 
@@ -183,7 +183,7 @@ class TestC24_2RateFieldDomainMatchesCheck:
 # ── C24-3 apy first-save explicit; no silent default ─────────────
 
 
-class TestC24_3ApyFirstSaveExplicit:
+class TestC24ApyFirstSaveExplicit:
     """C24-3: ``InterestParams.apy`` no longer carries a silent
     ``server_default``; an INSERT that omits ``apy`` fails the
     storage-tier NOT NULL constraint rather than materialising a
@@ -222,7 +222,7 @@ class TestC24_3ApyFirstSaveExplicit:
 # ── C24-4 annual_contribution_limit one meaning ──────────────────
 
 
-class TestC24_4ContributionLimitZeroOneMeaning:
+class TestC24ContributionLimitZeroOneMeaning:
     """C24-4: a stored ``annual_contribution_limit == Decimal("0")``
     has ONE consistent meaning across all consumers: "hard cap of
     $0; no contributions allowed."  Pre-fix three dashboard read
@@ -249,7 +249,7 @@ class TestC24_4ContributionLimitZeroOneMeaning:
 # ── C24-5 assumed_return default is Decimal string, not float ───
 
 
-class TestC24_5AssumedReturnDefault:
+class TestC24AssumedReturnDefault:
     """C24-5: ``InvestmentParams.assumed_annual_return`` Python-side
     ``default`` is a ``Decimal`` constructed from a string, not a
     ``float`` literal.  E-11 / E-28 coding-standards facet: a
@@ -277,7 +277,7 @@ class TestC24_5AssumedReturnDefault:
 # ── C24-6 migration upgrade/downgrade round-trips ────────────────
 
 
-class TestC24_6MigrationRoundTrip:
+class TestC24MigrationRoundTrip:
     """C24-6: the Commit-24 migration is reversible.
 
     The migration's only DDL is dropping the

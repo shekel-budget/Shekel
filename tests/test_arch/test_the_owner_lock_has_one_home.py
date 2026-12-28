@@ -1,4 +1,5 @@
-"""Architecture test: the owner's write lock is taken where a writing transaction BEGINS, and nowhere else.
+"""Architecture test: the owner's write lock is taken where a writing transaction BEGINS, and
+nowhere else.
 
 Plan step ``balance:X-bn``, rulings **credit_card:R-CC106** ("one writer per
 owner: every save takes your write lock before it reads anything, in the one
@@ -67,8 +68,8 @@ the repository root's own (``gunicorn.conf.py``, ``run.py``):
 **What it does not see, stated rather than implied**: a lock reached through
 ``getattr``, or a statement assembled from pieces at run time, which nothing
 catches and no honest module writes; and a reference in a decorator or a
-default argument is attributed to the function it decorates.  It also cannot prove the lock is taken,
-or taken FIRST, on a real request; that is :mod:`app.db_transaction`'s
+default argument is attributed to the function it decorates.  It also cannot prove the lock is
+taken, or taken FIRST, on a real request; that is :mod:`app.db_transaction`'s
 construction, measured on real requests by
 ``tests/test_services/test_user_write_lock.py`` (the command arm takes it, a
 render takes none, a ``write_transaction`` block does, a companion takes its
@@ -88,6 +89,7 @@ import ast
 import re
 from pathlib import Path
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 _DB_TRANSACTION = "app/db_transaction.py"
@@ -358,7 +360,9 @@ def _home_sources() -> dict[str, str]:
 
 
 def _scanned_modules() -> list[Path]:
-    """Every Python module under ``app/``, ``scripts/``, ``migrations/`` and at the root, ``__pycache__`` excluded."""
+    """Every Python module under ``app/``, ``scripts/``, ``migrations/`` and at the root,
+    ``__pycache__`` excluded.
+    """
     return sorted(
         [
             path
@@ -434,7 +438,8 @@ class TestTheOwnerLockHasOneHome:
             "user_write_lock.lock_every_user_writes()\n"
             "select(func.pg_advisory_xact_lock(1, 2))\n"
             "lock_user_writes(3)\n"
-            "select(func.pg_try_advisory_xact_lock(user_write_lock._USER_WRITE_LOCK_NAMESPACE, 4))\n"
+            "select(func.pg_try_advisory_xact_lock("
+            "user_write_lock._USER_WRITE_LOCK_NAMESPACE, 4))\n"
             "text('SELECT pg_advisory_lock(5)')\n"
             "from app.db_transaction import bind_request_actor, bind_sign_in_owner\n"
             "from app.db_transaction import _lock_the_open_transaction\n"
@@ -490,7 +495,7 @@ class TestTheOwnerLockHasOneHome:
         taking every owner's lock.
         """
         real = _home_sources()
-        assert _surface_violations(real) == []
+        assert _surface_violations(real) == EMPTY_LIST
 
         def mutated(relative: str, tail: str) -> list[str]:
             sources = dict(real)

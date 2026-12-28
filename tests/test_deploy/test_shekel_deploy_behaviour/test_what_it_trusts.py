@@ -14,6 +14,7 @@ import pathlib
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
@@ -36,7 +37,7 @@ def _refused(stack, result, entry: pathlib.Path, why: str) -> None:
     assert why in _flat(result.stderr), _said(result, calls)
     assert "Refusing to run; nothing has been changed." in _flat(result.stderr), (
         _said(result, calls))
-    assert calls == [], f"docker was called before the refusal.  {_said(result, calls)}"
+    assert calls == EMPTY_LIST, f"docker was called before the refusal.  {_said(result, calls)}"
     assert stack.pin == _OLD, _said(result, calls)
 
 
@@ -131,6 +132,51 @@ class TestAPathOthersCanWriteStopsTheRun:
         settings = {"SHEKEL_NTFY_TOKEN_FILE": str(tokens / "token")}
         result = stack.run(_NO_MIGRATIONS, machine=Machine(settings=settings), answers=_HEALTHY)
         _refused(stack, result, tokens, "is writable by another account")
+
+
+def _stand_in(stack, function: str) -> None:
+    """Have *function* stand in for a builtin or a program the run uses, from before it checks
+    the stack's folder.
+
+    The script starts itself again with an environment of its own, so nothing put in the
+    caller's reaches it.  The stack's own copy of ``scripts/_container_lib.sh`` does: the
+    script loads it first, and bash finds a function before a builtin or a program.
+
+    Args:
+        stack: The stack whose copy of the file gains the function.
+        function: Its definition, as bash.
+    """
+    loaded = stack.tree / "scripts" / "_container_lib.sh"
+    loaded.write_text(f"{loaded.read_text(encoding='utf-8')}\n{function}\n", encoding="utf-8")
+
+
+class TestTheStacksFolderIsJudgedOnAWholeList:
+    """The entries of the stack's folder come from a list ``find`` makes, which says itself that
+    it is whole (step#6712).  Bash can lose how a program it read from ended, once in a while and
+    more often on a busy machine, so what it answers of one decides nothing."""
+
+    def test_a_shell_that_lost_how_find_ended_still_deploys(self, stack):
+        """``wait`` answers 127 of every child, as bash does of one whose end it lost: the list
+        is whole and nothing in the folder is another account's, so the deploy goes through."""
+        _stand_in(stack, 'wait() { builtin wait "$@"; return 127; }')
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
+        calls = stack.invocations
+        assert result.returncode == 0, _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+
+    @pytest.mark.parametrize("function", [
+        "find() { return 127; }",
+        'find() { /usr/bin/find "$@"; return 1; }',
+        'find() { /usr/bin/find "$@"; kill -9 "$BASHPID"; }',
+    ], ids=["missing", "failed-at-its-end", "its-shell-killed"])
+    def test_a_list_find_did_not_finish_is_refused(self, stack, function):
+        """No list, or one that names the folder's link, which is safe, and whose ``find`` then
+        failed or whose shell was killed: a name in it does not say it is whole, so the run
+        refuses, naming the stack's folder."""
+        (stack.shekel_dir / "link").symlink_to(stack.env_file)
+        _stand_in(stack, function)
+        result = stack.run(_NO_MIGRATIONS, answers=_HEALTHY)
+        _refused(stack, result, stack.shekel_dir, "holds an entry this account cannot list")
 
 
 class TestTheAlertsTokenIsTheStacksOwn:
@@ -243,7 +289,7 @@ class TestTheSettingsFileTakesOneShape:
         number = len(stack.settings()) + len(lines)
         assert f"{settings}, line {number}, {why}" in _flat(result.stderr), (
             _said(result, calls))
-        assert calls == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
 
     def test_a_key_given_twice_is_refused(self, stack):
@@ -257,7 +303,7 @@ class TestTheSettingsFileTakesOneShape:
         number = len(stack.settings()) + 3
         assert f"{settings}, line {number}, sets SHEKEL_DIR a second time." in _flat(
             result.stderr), _said(result, calls)
-        assert calls == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
 
     def test_a_value_is_taken_as_written(self, stack):
         """No expansion and nothing run: a value holding ``$(...)`` is a path that holds it,
@@ -276,4 +322,4 @@ class TestTheSettingsFileTakesOneShape:
         each of production's values has one home: its line in the script."""
         lines = (REPO_ROOT / "deploy" / "shekel-deploy.conf").read_text(
             encoding="utf-8").splitlines()
-        assert [line for line in lines if line and not line.startswith("#")] == [], lines
+        assert not [line for line in lines if line and not line.startswith("#")], lines

@@ -47,6 +47,7 @@ from app.services.installment_calendar import (
     installment_of,
     installment_paid_by,
 )
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests.oracles.loan_monthly_composition import accrual_charge, rate_period
 
 _ZERO = Decimal("0.00")
@@ -101,7 +102,7 @@ class TestInstallmentDates:
 
     def test_a_through_before_the_first_installment_yields_nothing(self):
         """Nothing is due in the origination's own month."""
-        assert installment_dates(date(2026, 1, 1), 1, date(2026, 1, 31)) == []
+        assert installment_dates(date(2026, 1, 1), 1, date(2026, 1, 31)) == EMPTY_LIST
 
     def test_a_due_day_of_31_returns_to_the_31st_after_february(self):
         """Clamped to Feb 28 in 2027, then back to the 31st -- never stuck on the 28th."""
@@ -194,7 +195,7 @@ class TestContractCharges:
 
     def test_a_through_before_the_first_installment_charges_nothing(self):
         """No installment has fallen, so nothing is owed yet."""
-        assert contract_charges(_calendar(), date(2026, 1, 31)) == []
+        assert contract_charges(_calendar(), date(2026, 1, 31)) == EMPTY_LIST
 
 
 class TestWithContractCharges:
@@ -235,7 +236,7 @@ class TestWithContractCharges:
         """No event, no reach: the composer charges nothing."""
         assert with_contract_charges(
             LoanEventStream(charges=(), payments=()), _calendar(),
-        ).charges == ()
+        ).charges == EMPTY_TUPLE
 
     def test_the_stream_carries_the_calendar_it_was_charged_on(self):
         """The stream keeps the calendar object, so a reader takes its terms from it."""

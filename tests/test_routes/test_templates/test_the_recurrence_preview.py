@@ -209,7 +209,7 @@ class TestPreviewRecurrence:
             ),
         ],
     )
-    def test_a_huge_interval_previews_ONE_date_and_not_a_stack_trace(
+    def test_a_huge_interval_previews_one_date_and_not_a_stack_trace(
         self, auth_client, seed_periods_today, label, unit, interval_n,
     ):
         """A cadence whose second occurrence leaves the calendar fires once.
@@ -320,7 +320,7 @@ class TestPreviewRecurrence:
         assert resp.status_code == 200
         assert re.findall(r"<li>(.*?)</li>", resp.data.decode()) == expected
 
-    def test_the_cadence_that_case_refused_is_now_SAVABLE(self, auth_client, seed_periods_today):
+    def test_the_cadence_that_case_refused_is_now_savable(self, auth_client, seed_periods_today):
         """``(2, MONTH)`` previews real dates, because it can now be stored.
 
         The first cadence the case above pinned as unsavable, and the one that

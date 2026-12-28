@@ -27,6 +27,7 @@ points at the exact policy that drifted.
 import re
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 
 # Routes accessible to an authenticated user with no extra setup.
@@ -199,7 +200,7 @@ def test_no_inline_style_attribute_in_rendered_html(auth_client):
     body = resp.get_data(as_text=True)
     inline_style_re = re.compile(r'\sstyle\s*=\s*["\']', re.IGNORECASE)
     matches = inline_style_re.findall(body)
-    assert matches == [], (
+    assert matches == EMPTY_LIST, (
         f"Inline style= attribute present in HTML: {matches[:3]}"
     )
 

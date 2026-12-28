@@ -18,21 +18,15 @@ and six since step#2638 added "Taxed, not paid to you", an amount the
 employer taxes and never pays (ruling#5261).
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
-from app.models.mixins import (
-    IsActiveMixin,
-    OptimisticLockMixin,
-    SalaryProfileScopedMixin,
-    SortOrderMixin,
-    TimestampMixin,
-)
+from app.models.columns import ActiveFlag, CreatedAt, SalaryProfileId, SortOrder, UpdatedAt
+from app.models.mixins import OptimisticLockMixin
 
 
-class PaycheckLine(
-    SalaryProfileScopedMixin, SortOrderMixin, IsActiveMixin, OptimisticLockMixin,
-    TimestampMixin, db.Model,
-):
+class PaycheckLine(OptimisticLockMixin, db.Model):
     """A payroll line (e.g., 401k, health insurance, Roth IRA).
 
     Optimistic locking: see :class:`Transaction` for the
@@ -68,6 +62,12 @@ class PaycheckLine(
     an admitted paycheck
     (:meth:`~app.services.payroll_basis.PayrollBasis.line_applies_on`).
     """
+
+    salary_profile_id: Mapped[SalaryProfileId]
+    sort_order: Mapped[SortOrder]
+    is_active: Mapped[ActiveFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "paycheck_lines"
     __table_args__ = (
@@ -160,7 +160,6 @@ class PaycheckLine(
         db.ForeignKey("budget.accounts.id", ondelete="SET NULL"),
         nullable=True,
     )
-    # sort_order + is_active: from SortOrderMixin / IsActiveMixin.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

@@ -324,7 +324,7 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         flat = {"a": 1, "b": "x", "c": None, "d": Decimal("1.00")}
         assert seeded_states._plain_data_or_raise("w", flat) is flat
 
-    def test_the_refusal_is_WIRED_into_the_build(self, app):
+    def test_the_refusal_is_wired_into_the_build(self, app):
         """A real build of a bad world is refused, not just the checker.
 
         The arm above grades the predicate; this grades that the predicate is

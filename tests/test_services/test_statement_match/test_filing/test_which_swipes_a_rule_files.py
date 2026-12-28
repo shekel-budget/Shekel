@@ -12,6 +12,7 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import transaction_service
 
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, matches
 from tests.test_services.test_statement_match._builders import (
     a_later_period,
@@ -59,7 +60,7 @@ class TestARuleFilesANewSwipeByItself:
                 before - Decimal("10.89")
             )
 
-    def test_the_act_records_that_a_RULE_performed_it(self, app, seed_user):
+    def test_the_act_records_that_a_rule_performed_it(self, app, seed_user):
         """Ruling **R-GT**: which consent this act had is stored, not derived.
 
         It is the whole reason the column exists -- the receipt and the review
@@ -79,7 +80,7 @@ class TestARuleFilesANewSwipeByItself:
             (match,) = matches()
             assert match.filed_at_import is True
 
-    def test_a_new_envelope_answer_MINTS_the_container_and_files_into_it(self, app, seed_user):
+    def test_a_new_envelope_answer_mints_the_container_and_files_into_it(self, app, seed_user):
         """The second of the two container answers (ruling **R-GI**).
 
         Developer ruling 2026-08-26: it files too, rather than waiting for
@@ -125,7 +126,7 @@ class TestARuleFilesANewSwipeByItself:
             assert stored.envelope_name is None
             assert stored.category_id is None
 
-    def test_three_swipes_on_one_answer_share_ONE_minted_envelope(self, app, seed_user):
+    def test_three_swipes_on_one_answer_share_one_minted_envelope(self, app, seed_user):
         """Finding **N-327**, on the door that has no press to bound it.
 
         The within-request registry is what stops a rule fragmenting its own
@@ -166,7 +167,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("77.41")
             )
 
-    def test_it_files_into_an_envelope_that_has_ALREADY_CLOSED(self, app, seed_user):
+    def test_it_files_into_an_envelope_that_has_already_closed(self, app, seed_user):
         """Developer ruling 2026-08-26, on measurement.
 
         Of the 80 lines a rule would file on the developer's own year, 33 go
@@ -215,7 +216,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("10.89"), Decimal("130.11"),
             ]
 
-    def test_an_envelope_holding_a_purchase_NO_LINE_EXPLAINS_withholds(self, app, seed_user):
+    def test_an_envelope_holding_a_purchase_no_line_explains_withholds(self, app, seed_user):
         """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.
 
         The case above with the bank's `$130.11` line absent: the envelope's
@@ -256,7 +257,7 @@ class TestARuleFilesANewSwipeByItself:
             ]
 
 
-    def test_a_purchase_dated_AFTER_the_newest_line_withholds(self, app, seed_user):
+    def test_a_purchase_dated_after_the_newest_line_withholds(self, app, seed_user):
         """**ruling#4889**'s example: `$50.00` logged two days after the
         bank's only line, `$54.12`.  Filed, Groceries would hold `$104.12` for
         one purchase; withheld, it holds the `$50.00` the owner wrote."""
@@ -289,7 +290,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("50.00"),
             ]
 
-    def test_a_bill_PLANNED_for_the_next_paycheck_withholds_nothing(self, app, seed_user):
+    def test_a_bill_planned_for_the_next_paycheck_withholds_nothing(self, app, seed_user):
         """The other half of the ruling: a plan is not a record."""
         with app.app_context():
             envelope = _groceries(seed_user)
@@ -315,7 +316,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("54.12"),
             ]
 
-    def test_an_EMPTY_envelope_named_for_the_merchant_takes_BOTH_swipes(self, app, seed_user):
+    def test_an_empty_envelope_named_for_the_merchant_takes_both_swipes(self, app, seed_user):
         """An envelope with nothing bought from it yet is a plan, not money.
 
         `$500.00` set aside for Food Lion and two Food Lion swipes: both are
@@ -348,7 +349,7 @@ class TestARuleFilesANewSwipeByItself:
 class TestOnlyANewSwipeIsFiled:
     """Ruling **R-GI**: a rule applies to NEW swipe lines and nothing else."""
 
-    def test_a_line_an_EARLIER_import_recorded_is_left_alone(self, app, seed_user):
+    def test_a_line_an_earlier_import_recorded_is_left_alone(self, app, seed_user):
         """The freshness rule, with its positive control beside it.
 
         Two swipes, one recorded by the import being filed and one by an
@@ -379,7 +380,7 @@ class TestOnlyANewSwipeIsFiled:
                 Decimal("10.89"),
             ]
 
-    def test_running_the_door_TWICE_files_nothing_the_second_time(self, app, seed_user):
+    def test_running_the_door_twice_files_nothing_the_second_time(self, app, seed_user):
         """Idempotency, which is what makes a re-import safe.
 
         The second pass sees the same import id and the same lines -- but the
@@ -452,7 +453,7 @@ class TestAnAnswerlessMerchantIsLeftForTheOwner:
                 Decimal("10.89"),
             ]
 
-    def test_a_template_answer_that_reaches_no_row_HERE_files_nothing(self, app, seed_user):
+    def test_a_template_answer_that_reaches_no_row_here_files_nothing(self, app, seed_user):
         """An UNRESOLVED placement is not an act (``_placement``'s rule).
 
         The rule names a template whose row is in the BOOTSTRAP period, and the
@@ -478,7 +479,7 @@ class TestAnAnswerlessMerchantIsLeftForTheOwner:
             assert _story(filing) == {
                 "filed": 0, "withheld": [], "refused": [],
             }
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
 
 
 class TestALineOutsideTheCalendarIsLeftAlone:

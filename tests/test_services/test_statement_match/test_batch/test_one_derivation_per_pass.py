@@ -119,7 +119,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             # step X-bi-3a).
             assert not purchases_of(envelope)
 
-    def test_a_matched_purchase_blocks_a_later_match_on_its_PARENT(self, app, seed_user):
+    def test_a_matched_purchase_blocks_a_later_match_on_its_parent(self, app, seed_user):
         """The interaction that makes a shared PRICE safe at all.
 
         Through plan step ``balance:X-bi-4a``'s first cut a candidate's
@@ -147,7 +147,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
         since leaf 5c-2b (finding **CC-385**, ruling **R-CC143**;
         ``test_accept/test_what_the_door_refuses.py
         ::TestEveryOtherRefusalFires::
-        test_a_purchase_under_a_REVERTED_matched_envelope_matches``).
+        test_a_purchase_under_an_undone_matched_envelope_matches``).
         """
         with app.app_context():
             statement = an_import(seed_user)
@@ -386,7 +386,7 @@ class TestThePassHoldsONEAmountBasis:
                 (seed_user["user"].id, seed_user["scenario"].id),
             ]
 
-    def test_the_accept_door_prices_against_the_PASS_basis(self, app, seed_user, monkeypatch):
+    def test_the_accept_door_prices_against_the_pass_basis(self, app, seed_user, monkeypatch):
         """And the accept door builds none of its own either.
 
         ``repriced`` re-derives every row an act names -- that is finding

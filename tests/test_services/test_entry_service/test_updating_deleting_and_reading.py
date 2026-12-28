@@ -11,6 +11,7 @@ from app.services import entry_service
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import event, events_of
 from tests._test_helpers import typed
 
@@ -365,7 +366,7 @@ class TestGetEntries:
             entries = entry_service.get_entries_for_transaction(
                 txn.id, seed_user["user"].id,
             )
-            assert entries == []
+            assert entries == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_user")
     def test_get_entries_rejects_other_user(self, app, seed_second_user, seed_entry_template):

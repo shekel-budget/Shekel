@@ -40,15 +40,15 @@ class TestTheContainmentRuleOnOnePeriod:
         assert period.end_date == date(2026, 1, 15)
         assert period.covers(date(2026, 1, 5)) is True
 
-    def test_a_day_BEFORE_the_payday_is_not_covered(self):
+    def test_a_day_before_the_payday_is_not_covered(self):
         """The lower bound excludes, so the previous paycheck keeps its days."""
         assert calendar().periods[0].covers(date(2025, 12, 31)) is False
 
-    def test_a_day_AFTER_the_last_covered_day_is_not_covered(self):
+    def test_a_day_after_the_last_covered_day_is_not_covered(self):
         """The upper bound excludes, so the next paycheck keeps its days."""
         assert calendar().periods[0].covers(date(2026, 1, 20)) is False
 
-    def test_BOTH_boundary_days_are_covered(self):
+    def test_both_boundary_days_are_covered(self):
         """Inclusive at both ends -- the payday and the day before the next.
 
         Writing the rule out twice is how a chained comparison comes to carry
@@ -59,7 +59,7 @@ class TestTheContainmentRuleOnOnePeriod:
         assert period.covers(date(2026, 1, 2)) is True
         assert period.covers(date(2026, 1, 15)) is True
 
-    def test_the_PROJECTED_last_period_answers_on_its_projected_end(self):
+    def test_the_projected_last_period_answers_on_its_projected_end(self):
         """The last period's end comes from the cadence, and it still bounds.
 
         A consumer holding one period cannot tell a fact-derived end from a
@@ -73,7 +73,7 @@ class TestTheContainmentRuleOnOnePeriod:
         assert last.covers(last.end_date) is True
         assert last.covers(last.end_date + timedelta(days=1)) is False
 
-    def test_it_does_NOT_ask_whether_the_period_is_SAVED(self):
+    def test_it_does_not_ask_whether_the_period_is_saved(self):
         """An unsaved candidate covers its span; the SEARCH still skips it.
 
         The two questions are different and this pins the difference rather
@@ -159,13 +159,13 @@ class TestTheAttributionClamp:
         assert period.end_date == date(2026, 1, 15)
         assert period.attribution_day(date(2026, 1, 6)) == date(2026, 1, 6)
 
-    def test_no_due_date_falls_back_to_the_PAYDAY(self):
+    def test_no_due_date_falls_back_to_the_payday(self):
         """A row with no ``due_date`` is budgeted on the day money arrived."""
         period = calendar().periods[0]
 
         assert period.attribution_day(None) == date(2026, 1, 2)
 
-    def test_a_due_date_BEFORE_the_period_clamps_up_to_the_payday(self):
+    def test_a_due_date_before_the_period_clamps_up_to_the_payday(self):
         """A stray early date does not escape onto the previous paycheck.
 
         The recurrence engine can date a row just outside its own period's
@@ -177,7 +177,7 @@ class TestTheAttributionClamp:
         assert period.start_date == date(2026, 1, 16)
         assert period.attribution_day(date(2026, 1, 9)) == date(2026, 1, 16)
 
-    def test_a_due_date_AFTER_the_period_clamps_down_to_its_last_day(self):
+    def test_a_due_date_after_the_period_clamps_down_to_its_last_day(self):
         """The same rule at the other boundary, which is the load-bearing one.
 
         Every contributing item must fall on or before ``end_date`` or the
@@ -188,14 +188,14 @@ class TestTheAttributionClamp:
         assert period.end_date == date(2026, 1, 29)
         assert period.attribution_day(date(2026, 2, 4)) == date(2026, 1, 29)
 
-    def test_both_boundary_days_are_THEMSELVES_valid_landing_days(self):
+    def test_both_boundary_days_are_themselves_valid_landing_days(self):
         """The clamp is inclusive at both ends, so neither boundary moves."""
         period = calendar().periods[1]
 
         assert period.attribution_day(date(2026, 1, 16)) == date(2026, 1, 16)
         assert period.attribution_day(date(2026, 1, 29)) == date(2026, 1, 29)
 
-    def test_the_PROJECTED_last_period_clamps_to_its_projected_end(self):
+    def test_the_projected_last_period_clamps_to_its_projected_end(self):
         """A cadence-derived end bounds the clamp as a fact-derived one does.
 
         The one span whose end no payday dictates, and the one a caller reading
@@ -208,7 +208,7 @@ class TestTheAttributionClamp:
         assert period.end_date == date(2026, 2, 26)
         assert period.attribution_day(date(2026, 3, 20)) == date(2026, 2, 26)
 
-    def test_the_SPAN_it_clamps_against_is_THIS_periods_and_no_other(self):
+    def test_the_span_it_clamps_against_is_this_periods_and_no_other(self):
         """The mis-pairing the deleted three-argument signature allowed.
 
         One date, asked of three adjacent periods of one calendar, answers
@@ -252,7 +252,7 @@ class TestTheLabelIsTheDERIVEDSpan:
         assert cal.periods[1].label == "01/16 - 01/19"
         assert cal.periods[1].label != "01/16 - 01/29"
 
-    def test_the_LAST_periods_label_follows_its_projection(self):
+    def test_the_last_periods_label_follows_its_projection(self):
         """The one end that IS a projection, so the label moves with it.
 
         The last period has no RECORDED next payday, so its end is the day

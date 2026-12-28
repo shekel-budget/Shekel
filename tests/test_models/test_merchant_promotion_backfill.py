@@ -168,7 +168,7 @@ class TestTheUpgradeBackfill:
     """Every row that named a merchant comes out naming its own account's."""
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_every_named_line_is_pointed_and_a_NAMELESS_one_is_not(self, seed_user):
+    def test_every_named_line_is_pointed_and_a_nameless_one_is_not(self, seed_user):
         """The arm that can lose data silently, and the NULL beside it.
 
         ``merchant_id`` stays nullable through the whole revision and the
@@ -201,7 +201,7 @@ class TestTheUpgradeBackfill:
         assert db.session.query(Merchant).count() == 1
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "pre_migration_shape")
-    def test_two_accounts_naming_one_merchant_get_a_row_EACH(self, seed_user, seed_second_user):
+    def test_two_accounts_naming_one_merchant_get_a_row_each(self, seed_user, seed_second_user):
         """THE firing control for the join's ``account_id`` term.
 
         Drop it from :data:`POINT_LINES_SQL` and the join is ambiguous: one
@@ -230,7 +230,7 @@ class TestTheUpgradeBackfill:
         )).scalar() == 2
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_a_destination_whose_merchant_has_NO_LINE_is_pointed(self, seed_user):
+    def test_a_destination_whose_merchant_has_no_line_is_pointed(self, seed_user):
         """THE firing control for the UNION's second arm.
 
         Measured 0 rows on the developer's own database, so nothing anywhere
@@ -272,7 +272,7 @@ class TestTheUpgradeBackfill:
         )
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_two_SPELLINGS_of_one_payee_stay_two_merchants(self, seed_user):
+    def test_two_spellings_of_one_payee_stay_two_merchants(self, seed_user):
         """The revision merges nothing, which is the model's stated rule.
 
         Deciding that ``Amazon`` and ``AMAZON`` are one merchant is a guess,
@@ -346,7 +346,7 @@ class TestTheDowngradeRestoresTheStrings:
         )).scalar() == "Food Lion"
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_a_merchant_NOTHING_references_writes_back_nowhere(self, seed_user):
+    def test_a_merchant_nothing_references_writes_back_nowhere(self, seed_user):
         """The one fact the round trip cannot keep, stated rather than found.
 
         A merchant row that no line and no destination names has nothing to

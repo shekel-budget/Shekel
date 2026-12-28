@@ -337,7 +337,8 @@ class TestTheRulesAttachments:
         assert "refuse_a_side_record_off_its_band_for" in texts[0]
 
     def test_the_bands_revision_installs_its_own_text(self):
-        """A replay of ``e616adf7fe22``'s ``(BAND_ARM,)`` installs the band's function byte for byte.
+        """A replay of ``e616adf7fe22``'s ``(BAND_ARM,)`` installs the band's function byte for
+        byte.
 
         The sha256 is of the check function's text as ``b361dd9e8`` shipped
         it with that revision, and as it stood at ``ba1551508`` -- measured on

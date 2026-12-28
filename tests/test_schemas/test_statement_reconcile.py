@@ -31,6 +31,7 @@ from app.services.statement_match import (
     ReviewedRow,
     RowKind,
 )
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 
 
 def _form(pairs):
@@ -61,9 +62,9 @@ class TestNothingIsAnActWithoutItsOwnOK:
             "matches": [], "creations": [], "incomes": [], "skips": [],
             "transfers": [],
         }
-        assert silent == ()
+        assert silent == EMPTY_TUPLE
 
-    def test_an_OK_D_add_card_becomes_a_creation(self):
+    def test_an_ok_d_add_card_becomes_a_creation(self):
         """The same body with the box ticked."""
         payload, silent = reconcile_payload(_form([
             ("ok", "7"),
@@ -77,9 +78,9 @@ class TestNothingIsAnActWithoutItsOwnOK:
             "line_id": "7", "destination": "42",
             "envelope_name": "Lowe's", "category_id": "3",
         }]
-        assert silent == ()
+        assert silent == EMPTY_TUPLE
 
-    def test_an_OK_D_match_card_becomes_a_match_with_its_rows(self):
+    def test_an_ok_d_match_card_becomes_a_match_with_its_rows(self):
         """One card, its line AS THE SCREEN SHOWED IT, and the rows ticked.
 
         The line travels as the card's own ``line-<line>`` token (plan step
@@ -102,7 +103,7 @@ class TestNothingIsAnActWithoutItsOwnOK:
             "consent": "0.04@transaction:2:2473.38:2",
         }]
 
-    def test_a_match_card_carrying_NO_line_token_names_no_line(self):
+    def test_a_match_card_carrying_no_line_token_names_no_line(self):
         """Fail closed: a page drawn before the token posts none.
 
         The reader does not fall back to the key -- that would submit a
@@ -120,14 +121,14 @@ class TestNothingIsAnActWithoutItsOwnOK:
             "rows": ["transaction:1:100.00:2"],
         }]
 
-    def test_an_OK_D_income_card_becomes_an_income(self):
+    def test_an_ok_d_income_card_becomes_an_income(self):
         """Ruling **bank_import:R-GW**: one id and nothing to unpack."""
         payload, _ = reconcile_payload(_form([
             ("ok", "7"), ("verb-7", "add"), ("destination-7", "income"),
         ]))
 
         assert payload["incomes"] == [{"line_id": "7"}]
-        assert payload["creations"] == []
+        assert payload["creations"] == EMPTY_LIST
 
 
 class TestAnAddCardCarriesWhatItShowed:
@@ -138,7 +139,7 @@ class TestAnAddCardCarriesWhatItShowed:
     @pytest.mark.parametrize(("destination", "kind"), [
         ("42", "creations"), ("income", "incomes"),
     ])
-    def test_both_ADD_arms_carry_the_line_and_the_rows(self, destination, kind):
+    def test_both_add_arms_carry_the_line_and_the_rows(self, destination, kind):
         """The box's one value comes apart into one row each."""
         payload, _ = reconcile_payload(_form([
             ("ok", "7"), ("verb-7", "add"), ("line-7", "7:2026-06-10"),
@@ -164,7 +165,7 @@ class TestAnAddCardCarriesWhatItShowed:
     @pytest.mark.parametrize(("destination", "kind"), [
         ("42", "creations"), ("income", "incomes"),
     ])
-    def test_an_UNTICKED_box_costs_no_other_act_its_place_in_the_pass(
+    def test_an_unticked_box_costs_no_other_act_its_place_in_the_pass(
         self, destination, kind,
     ):
         """What one card did not answer is the door's to refuse, for that card.
@@ -206,7 +207,7 @@ class TestAPressIsNeverLeftUnanswered:
     be silent.
     """
 
-    def test_an_OK_with_no_destination_chosen_is_named(self):
+    def test_an_ok_with_no_destination_chosen_is_named(self):
         """The ADD tab's own button, pressed before the select was moved."""
         payload, silent = reconcile_payload(_form([
             ("ok", "7"), ("verb-7", "add"), ("destination-7", ""),
@@ -218,7 +219,7 @@ class TestAPressIsNeverLeftUnanswered:
         }
         assert silent == ("7",)
 
-    def test_an_OK_on_TRANSFER_with_no_account_picked_is_named(self):
+    def test_an_ok_on_transfer_with_no_account_picked_is_named(self):
         """The Transfer pane's picker opens on no account (**R-HS**).
 
         An OK pressed before it was moved names no act, and it gets an answer
@@ -239,7 +240,7 @@ class TestAPressIsNeverLeftUnanswered:
         }
         assert silent == ("7",)
 
-    def test_an_OK_naming_no_verb_at_all_is_named(self):
+    def test_an_ok_naming_no_verb_at_all_is_named(self):
         """A radio group always submits one, so this is a crafted body."""
         _, silent = reconcile_payload(_form([("ok", "7")]))
 
@@ -261,7 +262,7 @@ class TestTheOrderIsTheBankLinesAndNotTheFieldNames:
             "2", "10", "100",
         ]
 
-    def test_a_repeated_OK_names_its_line_once(self):
+    def test_a_repeated_ok_names_its_line_once(self):
         """A crafted body cannot make one card into two acts."""
         payload, _ = reconcile_payload(_form([
             ("ok", "7"), ("ok", "7"),
@@ -276,7 +277,7 @@ class TestTheOrderIsTheBankLinesAndNotTheFieldNames:
          "a non-ASCII digit script int() DOES convert, to another id"),
         ("9" * 4301, "past CPython's 4,300-digit conversion limit"),
     ])
-    def test_an_OK_that_str_isdigit_ACCEPTS_does_not_raise(self, token, why):
+    def test_an_ok_that_str_isdigit_accepts_does_not_raise(self, token, why):
         """The same tolerance ``order_token_key`` gives every other reader.
 
         **All three arms, because only one of them reaches the length
@@ -354,7 +355,7 @@ class TestTheMatchReaderIsSharedByThePassAndThePanel:
 
         assert "consent" not in item
 
-    def test_it_reads_the_SAME_fields_the_pass_does(self):
+    def test_it_reads_the_same_fields_the_pass_does(self):
         """One reader, so the two cannot disagree about a card's rows."""
         body = _form([
             ("ok", "7"), ("verb-7", "match"),
@@ -376,7 +377,7 @@ class TestTheSKIPVerbReachesTheSchema:
     that into an ITEM rather than into a silent drop.
     """
 
-    def test_an_OK_D_card_on_SKIP_becomes_a_skip_item(self):
+    def test_an_ok_d_card_on_skip_becomes_a_skip_item(self):
         """The tab a card is left on IS the verb it is OK'd with."""
         payload, silent = reconcile_payload(_form([
             ("ok", "7"),
@@ -384,12 +385,12 @@ class TestTheSKIPVerbReachesTheSchema:
         ]))
 
         assert payload["skips"] == [{"line_id": "7"}]
-        assert payload["matches"] == []
-        assert payload["creations"] == []
-        assert payload["incomes"] == []
-        assert silent == ()
+        assert payload["matches"] == EMPTY_LIST
+        assert payload["creations"] == EMPTY_LIST
+        assert payload["incomes"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
-    def test_an_UNTICKED_card_on_SKIP_submits_nothing(self):
+    def test_an_unticked_card_on_skip_submits_nothing(self):
         """Ruling **R-HS**: OK is the consent, and the verb radio is not.
 
         Every card renders all four tabs, so a body carrying ``verb-7=skip``
@@ -398,10 +399,10 @@ class TestTheSKIPVerbReachesTheSchema:
         """
         payload, silent = reconcile_payload(_form([("verb-7", "skip")]))
 
-        assert payload["skips"] == []
-        assert silent == ()
+        assert payload["skips"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
-    def test_a_skip_is_NOT_reported_as_a_press_with_no_act(self):
+    def test_a_skip_is_not_reported_as_a_press_with_no_act(self):
         """FIRING CONTROL against the arm this verb used to fall through to.
 
         Before the verb was lit, a card OK'd on SKIP produced no item and was
@@ -413,12 +414,12 @@ class TestTheSKIPVerbReachesTheSchema:
             ("verb-7", "skip"),
         ]))
 
-        assert silent == (), (
+        assert silent == EMPTY_TUPLE, (
             "a card OK'd on SKIP was reported as naming no act, which is the "
             "sentence that is false of an owner who chose the verb"
         )
 
-    def test_the_batch_schema_LOADS_what_this_reader_produced(self):
+    def test_the_batch_schema_loads_what_this_reader_produced(self):
         """The loop neither half closes alone: a Jinja field name, this
         reader's key and a Marshmallow field name have no compile-time
         relationship."""
@@ -431,7 +432,7 @@ class TestTheSKIPVerbReachesTheSchema:
 
         assert loaded["skips"] == [{"line_id": 7}]
 
-    def test_a_forged_line_id_is_REFUSED_by_the_schema(self):
+    def test_a_forged_line_id_is_refused_by_the_schema(self):
         """The one thing :class:`StatementSkipSchema` exists for: the door
         never sees an id ``RowId`` would not take."""
         payload, _ = reconcile_payload(_form([
@@ -467,7 +468,7 @@ class TestTheBOUNDCountsSkipsToo:
 
         assert "501 things to apply" in str(errors)
 
-    def test_skips_and_deposits_are_bounded_TOGETHER(self):
+    def test_skips_and_deposits_are_bounded_together(self):
         """The sum, across two act classes that reach different doors."""
         pairs = []
         for line_id in range(1, 301):
@@ -486,7 +487,7 @@ class TestTheBOUNDCountsSkipsToo:
         assert len(payload["incomes"]) == 300
         assert "600 things to apply" in str(errors)
 
-    def test_a_pass_AT_the_ceiling_still_loads(self):
+    def test_a_pass_at_the_ceiling_still_loads(self):
         """The bound is a ceiling, not an off-by-one."""
         pairs = []
         for line_id in range(1, 501):
@@ -507,7 +508,7 @@ class TestTheTRANSFERVerbReachesTheSchema:
     names, which no compile-time relationship ties together.
     """
 
-    def test_an_OK_D_card_with_an_account_becomes_a_transfer_item(self):
+    def test_an_ok_d_card_with_an_account_becomes_a_transfer_item(self):
         """The account is the one value the pane asks for."""
         payload, silent = reconcile_payload(_form([
             ("ok", "7"), ("verb-7", "transfer"), ("other_account-7", "42"),
@@ -516,22 +517,22 @@ class TestTheTRANSFERVerbReachesTheSchema:
         assert payload["transfers"] == [
             {"line_id": "7", "other_account_id": "42"},
         ]
-        assert payload["creations"] == [] and payload["skips"] == []
-        assert silent == ()
+        assert payload["creations"] == EMPTY_LIST and payload["skips"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
-    def test_an_UNTICKED_card_on_TRANSFER_submits_nothing(self):
+    def test_an_unticked_card_on_transfer_submits_nothing(self):
         """Ruling **R-HS**: OK is the consent, and the picker is not."""
         payload, silent = reconcile_payload(_form([
             ("verb-7", "transfer"), ("other_account-7", "42"),
         ]))
 
-        assert payload["transfers"] == []
-        assert silent == ()
+        assert payload["transfers"] == EMPTY_LIST
+        assert silent == EMPTY_TUPLE
 
     @pytest.mark.parametrize("token,installment", (
         ("2026-02-22", date(2026, 2, 22)), ("principal", None),
     ))
-    def test_the_batch_schema_LOADS_the_loan_month_the_pane_wrote(
+    def test_the_batch_schema_loads_the_loan_month_the_pane_wrote(
         self, token, installment,
     ):
         """Both answers the pane's radio can send read back as what it showed."""
@@ -548,7 +549,7 @@ class TestTheTRANSFERVerbReachesTheSchema:
         assert loaded["loan_month"].token == token
 
     @pytest.mark.parametrize("token", ("2026-2-22", "Principal", "", "22"))
-    def test_a_loan_month_no_page_wrote_is_REFUSED(self, token):
+    def test_a_loan_month_no_page_wrote_is_refused(self, token):
         """Only what :attr:`LoanMonthAnswer.token` spells is read."""
         with pytest.raises(ValidationError):
             StatementBatchSchema().load({
@@ -559,7 +560,7 @@ class TestTheTRANSFERVerbReachesTheSchema:
                 }],
             })
 
-    def test_a_forged_account_id_is_REFUSED_by_the_schema(self):
+    def test_a_forged_account_id_is_refused_by_the_schema(self):
         """The door never sees an id ``RowId`` would not take."""
         payload, _ = reconcile_payload(_form([
             ("ok", "7"), ("verb-7", "transfer"), ("other_account-7", "-3"),

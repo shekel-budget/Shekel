@@ -229,8 +229,8 @@ class TestLoanNotYetOriginated:
 
         The CONTRACT must survive: it is what the loan is billed once it
         closes, and filtering the anchor out of the old anchor replay
-        (``_replay_from_anchor``, deleted with walk 3 at plan step recurrence:R16-e; rather than the
-        balance following the events) would have collapsed it to nothing.
+        (``_replay_from_anchor``, deleted with walk 3 at plan step recurrence:R16-e; rather than
+        the balance following the events) would have collapsed it to nothing.
         It was the resolver's schedule until plan step recurrence:R16-f
         deleted it; it is the contract line the loan page reads since.
         """
@@ -628,7 +628,7 @@ class TestBrokenLoanFailsLoud:
             assert figures.payoff_date is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_amortizing_account_with_no_loan_params_does_NOT_raise(self, app, seed_user):
+    def test_an_amortizing_account_with_no_loan_params_does_not_raise(self, app, seed_user):
         """A Mortgage account whose loan terms were never filled in routes to CASH.
 
         Two clicks in the UI produce it, and it has no OPENING line either, so the

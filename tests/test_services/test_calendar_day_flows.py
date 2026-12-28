@@ -69,7 +69,7 @@ class TestTheFoldReadsTheAMOUNTSSIGN:
             _entry("400.00", name="Groceries"),
         ]) == (Decimal("3000.00"), Decimal("400.00"))
 
-    def test_a_REFUNDED_expense_row_LOWERS_the_expense_leg(self):
+    def test_a_refunded_expense_row_lowers_the_expense_leg(self):
         """The case ``abs()`` inverted.
 
         A settled envelope whose refunds exceeded its purchases is worth a
@@ -80,7 +80,7 @@ class TestTheFoldReadsTheAMOUNTSSIGN:
             _entry("-86.67", name="Amazon"),
         ]) == (Decimal("0"), Decimal("-86.67"))
 
-    def test_a_MIXED_day_nets_rather_than_grossing_up(self):
+    def test_a_mixed_day_nets_rather_than_grossing_up(self):
         """The shape that hides the defect if it is the only case staged.
 
         `$100.00` spent and `$86.67` refunded is `$13.33` of cost.  Under the
@@ -98,7 +98,7 @@ class TestTheFoldReadsTheAMOUNTSSIGN:
         # reads and it is where the $173.34 landed.
         assert income - expense == Decimal("-13.33")
 
-    def test_a_refund_never_lands_on_the_INCOME_leg(self):
+    def test_a_refund_never_lands_on_the_income_leg(self):
         """An expense that came back is not revenue.
 
         Booking it as income would gross up both sides of the month, which is
@@ -110,7 +110,7 @@ class TestTheFoldReadsTheAMOUNTSSIGN:
         assert income == Decimal("0")
         assert expense == Decimal("-49.00")
 
-    def test_both_legs_are_Decimal_on_an_empty_day(self):
+    def test_both_legs_are_decimal_on_an_empty_day(self):
         """Money is always Decimal, never an int zero from ``sum``."""
         income, expense = fold_income_expense([])
 
@@ -134,7 +134,7 @@ class TestTheResidualAgreesWithTheFold:
         order_for_display(entries)
         return entries
 
-    def test_a_hidden_REFUND_RAISES_the_residual(self):
+    def test_a_hidden_refund_raises_the_residual(self):
         """The case ``-abs()`` inverted.
 
         The refund is the largest movement, so ``order_for_display`` puts it
@@ -152,7 +152,7 @@ class TestTheResidualAgreesWithTheFold:
             "lowered it by the same amount, a $173.34 swing"
         )
 
-    def test_a_hidden_ordinary_expense_still_LOWERS_it(self):
+    def test_a_hidden_ordinary_expense_still_lowers_it(self):
         """The control, so the sign is derived and not flipped wholesale."""
         entries = [_entry("1.00", name=f"Row {i}") for i in range(3)]
         entries.append(_entry("42.00", name="Groceries"))
@@ -206,7 +206,7 @@ class TestTheDISPLAYORDERKeepsItsMagnitude:
 
         assert [e.name for e in entries] == ["Interest", "Rent"]
 
-    def test_a_large_REFUND_outranks_a_smaller_charge(self):
+    def test_a_large_refund_outranks_a_smaller_charge(self):
         """The case that would break if the sort followed the folds.
 
         Sorted by the SIGNED amount, ``-500.00`` would sort last and the day's

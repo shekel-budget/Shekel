@@ -48,7 +48,7 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             assert b'name="settled_amount"' not in resp.data
             assert b"Actual comes from the purchases below" in resp.data
 
-    def test_the_box_appears_ONLY_once_there_is_a_figure_to_correct(
+    def test_the_box_appears_only_once_there_is_a_figure_to_correct(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Before the settle there is nothing to state; after it, there is.
@@ -101,7 +101,7 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
                 "got the box deleted the first time"
             )
 
-    def test_the_settle_DAY_box_appears_only_once_the_money_has_moved(
+    def test_the_settle_day_box_appears_only_once_the_money_has_moved(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """"Money moved on" renders exactly when there is a day to state.

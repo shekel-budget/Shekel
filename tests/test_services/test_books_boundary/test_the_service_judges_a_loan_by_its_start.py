@@ -38,6 +38,7 @@ from app.services.cash_ledger import (
     reject_movement_before_books_open,
     required_books_start,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import all_events, side_on
 from tests._test_helpers import (
     account_never_asserted,
@@ -249,7 +250,7 @@ class TestManyAccountsStartsAreReadAtOnce:
             assert len(unheld) == 3, unheld
             assert len(with_accounts_held) == 2, with_accounts_held
             assert len(without_the_loan) == 1, without_the_loan
-            assert of_no_account == []
+            assert of_no_account == EMPTY_LIST
 
     def test_accounts_the_session_holds_expired_are_read_in_one_statement(self, app, seed_user):
         """Four held accounts, expired as a commit may leave them, cost one read.

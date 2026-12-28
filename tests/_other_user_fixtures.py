@@ -1,6 +1,6 @@
 """The users beside the seeded owner: a second owner of each kind, and the companion.
 
-``tests/conftest.py`` registers each fixture here by importing it by name.
+``tests/conftest.py`` loads this module as a plugin, so pytest finds every fixture here.
 
 **Each owner here is made with two-factor** (task#3600), as every account past
 setup has it, and signs in through the one shared sign-in,

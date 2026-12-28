@@ -63,6 +63,11 @@ def _eras(
     return (era_of(anchor, cadence_days, shift),)
 
 
+def _displaced(anchor: date, cadence_days: int, shift, steps: int) -> date:
+    """The payday *steps* after *anchor* on its grid, moved off a closed day by *shift*."""
+    return shift_to_business_day(anchor + timedelta(days=steps * cadence_days), shift)
+
+
 def _saved(
     anchor: date, cadence_days: int, shift=BusinessDayShiftEnum.NONE,
 ) -> "tuple[DerivedPeriod, ...]":
@@ -132,7 +137,7 @@ class TestTheProjectedPaydayHasOneProducer:
         """
         assert projected_payday(_HORIZON, rhythm_of(14), -1) == date(2028, 7, 27)
 
-    def test_it_does_not_COMPOUND(self):
+    def test_it_does_not_compound(self):
         """Every step is measured from ONE anchor, never from the last answer.
 
         The hazard :func:`shift_to_business_day`'s own docstring hands to the
@@ -151,7 +156,7 @@ class TestTheProjectedPaydayHasOneProducer:
         "shift", [BusinessDayShiftEnum.PRIOR, BusinessDayShiftEnum.NEXT],
         ids=lambda s: s.name.lower(),
     )
-    def test_the_last_derived_end_FOLLOWS_the_producer(self, shift):
+    def test_the_last_derived_end_follows_the_producer(self, shift):
         """The ONE end rule, over every shape in the catalogue, DISPLACED.
 
         *The first form of this test compared ``derive_periods``' last end
@@ -262,7 +267,7 @@ class TestTheCoveringProbeToleratesAMovedBoundary:
         assert found.period_id is None
         assert found.end_is_projected is True
 
-    def test_a_payday_paid_EARLY_is_found_at_the_LATER_neighbour(self):
+    def test_a_payday_paid_early_is_found_at_the_later_neighbour(self):
         """``prior`` pulls Thanksgiving 2030 back, and the division misses low.
 
         Hand-computed.  2028-08-10 + 60 * 14 = 2030-11-28, the fourth Thursday
@@ -285,7 +290,7 @@ class TestTheCoveringProbeToleratesAMovedBoundary:
         assert found.start_date == day
         assert found.end_date == date(2030, 12, 11)
 
-    def test_a_payday_paid_LATE_is_found_at_the_EARLIER_neighbour(self):
+    def test_a_payday_paid_late_is_found_at_the_earlier_neighbour(self):
         """``next`` pushes the same payday forward, and the division misses high.
 
         The mirror of the case above, off the same anchor and the same nominal
@@ -307,7 +312,7 @@ class TestTheCoveringProbeToleratesAMovedBoundary:
         assert found.start_date == date(2030, 11, 14)
         assert found.end_date == day
 
-    def test_the_displaced_projection_TILES_the_calendar(self):
+    def test_the_displaced_projection_tiles_the_calendar(self):
         """No day falls in two paychecks and none falls in none.
 
         The property the deleted ``start + cadence - 1`` end breaks and this
@@ -348,7 +353,7 @@ class TestTheCoveringProbeToleratesAMovedBoundary:
         ],
         ids=["prior_double_covers", "next_leaves_a_hole"],
     )
-    def test_the_OLD_end_rule_would_NOT_have_tiled(
+    def test_the_old_end_rule_would_not_have_tiled(
         self, shift, real_end, damage,
     ):
         """The control, forced to fire in BOTH directions.
@@ -393,7 +398,7 @@ class TestTheCoveringProbeToleratesAMovedBoundary:
                 following,
             ))
 
-    def test_the_last_SAVED_end_follows_the_displaced_next_payday(self):
+    def test_the_last_saved_end_follows_the_displaced_next_payday(self):
         """``derive_periods`` reads the same producer, so its last end moves too.
 
         The other half of the end rule, and the half a projection test cannot
@@ -478,17 +483,12 @@ class TestOneNeighbourEitherSideIsEnough:
         seen_low = seen_high = 0
 
         for shift in (BusinessDayShiftEnum.PRIOR, BusinessDayShiftEnum.NEXT):
-            payday = (
-                lambda anchor, cadence, steps: shift_to_business_day(
-                    anchor + timedelta(days=steps * cadence), shift,
-                )
-            )
             for anchor in self._ANCHORS:
                 for cadence in cadences:
                     saved = _saved(anchor, cadence, shift)
                     for steps in range(-3, 8):
-                        opens = payday(anchor, cadence, steps)
-                        closes = payday(anchor, cadence, steps + 1)
+                        opens = _displaced(anchor, cadence, shift, steps)
+                        closes = _displaced(anchor, cadence, shift, steps + 1)
                         for day in (opens, opens + (closes - opens) // 2,
                                     closes - timedelta(days=1)):
                             found = _projection.project_period_after(

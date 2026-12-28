@@ -9,6 +9,7 @@ import pytest
 from app.extensions import db
 from app.routes._recurrence_form_refusals import LOAN_PAYMENT_BOUND_IS_DERIVED
 from app.services.recurrence import end_bound_before_start_message
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import make_loan_payment_template
 
 from ._helpers import (
@@ -74,7 +75,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         template = _reload(template)
         assert template.recurrence_rule is None, "a refused edit authored a rule"
         assert template.newest_to_account_id == loan.id
-        assert _generated_into(loan) == []
+        assert _generated_into(loan) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_never_writes_the_unbounded_rule_from_the_loans_first_installment(

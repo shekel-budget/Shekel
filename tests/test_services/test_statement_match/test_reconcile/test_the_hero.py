@@ -147,7 +147,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
             bank_balance=None if bank is None else Decimal(bank),
         )
 
-    def test_it_walks_BACK_past_a_day_the_bank_cannot_price(self):
+    def test_it_walks_back_past_a_day_the_bank_cannot_price(self):
         """The whole reason it is not ``span.last_day``."""
         agreement = self._agreement([
             self._day(date(2026, 8, 20), "2459.60", "2501.31"),
@@ -161,7 +161,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert headline.bank_balance == Decimal("2459.60")
         assert headline.gap == Decimal("41.71")
 
-    def test_a_day_the_books_state_NO_balance_for_is_not_a_comparison(self):
+    def test_a_day_the_books_state_no_balance_for_is_not_a_comparison(self):
         """Finding **N-314**, ruling **R-BAL286**: a bank figure alone is no hero.
 
         Built in the order every real comparison has, the books' figures
@@ -183,7 +183,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert agreement.headline is None
         assert agreement.standing_gap is None
 
-    def test_the_page_refuses_DONE_over_a_comparison_that_stopped_early(self, seed_user):
+    def test_the_page_refuses_done_over_a_comparison_that_stopped_early(self, seed_user):
         """A balanced comparison three weeks old is not *nothing left to do*.
 
         The headline walks BACK to the last priceable day, so an account whose
@@ -204,7 +204,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.unpriced_after == 1
         assert page.is_done is False
 
-    def test_a_current_and_balanced_account_IS_done(self, seed_user):
+    def test_a_current_and_balanced_account_is_done(self, seed_user):
         """The mirror, so the refusal above is not refusing everything."""
         an_envelope(seed_user)
         db.session.commit()
@@ -218,7 +218,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.unpriced_after == 0
         assert page.is_done is True
 
-    def test_records_past_the_last_statement_REFUSE_done_and_are_named(self, seed_user):
+    def test_records_past_the_last_statement_refuse_done_and_are_named(self, seed_user):
         """Finding **BAL-651**, ruling#2346: not Done until a statement prices them.
 
         The statement prices Aug 19, where the books agree to the cent, and the
@@ -244,7 +244,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.records_through == date(2026, 8, 21)
         assert page.is_done is False
 
-    def test_records_ending_ON_the_priced_day_are_not_named(self, seed_user):
+    def test_records_ending_on_the_priced_day_are_not_named(self, seed_user):
         """The mirror: a statement reaching the last record is Done, and names none.
 
         The books' last record is the priced day itself, so no record waits
@@ -263,7 +263,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.records_through is None
         assert page.is_done is True
 
-    def test_a_pass_and_an_agreement_for_two_accounts_are_REFUSED(self, seed_user):
+    def test_a_pass_and_an_agreement_for_two_accounts_are_refused(self, seed_user):
         """Two arguments a caller pairs by hand are two chances to mispair.
 
         The consequence is one account's hero over another's lines, with no
@@ -287,7 +287,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         ("510.00", Decimal("10.00"), False),
     ])
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_statement_the_opening_was_TYPED_FROM_can_be_done(
+    def test_the_statement_the_opening_was_typed_from_can_be_done(
         self, seed_user, typed, off_by, done,
     ):
         """Ruling **R-BAL286**: the opening day's balance IS compared.
@@ -325,7 +325,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assert page.hero.to_explain == 0
         assert page.is_done is done
 
-    def test_a_GAP_day_after_the_hero_counts_as_UNPRICED(self, seed_user, seed_periods):
+    def test_a_gap_day_after_the_hero_counts_as_unpriced(self, seed_user, seed_periods):
         """A day between two imports is drawn, not compared, and unpriced.
 
         Books open Feb 2 at ``$500.00``.  The first statement's one line is
@@ -464,7 +464,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         assert len(acts_of(owner, account)) == 1
         assert len(accepted_register(owner, account).shown) == 1
 
-    def test_reaching_one_is_an_ALARM_and_not_a_silence(self, seed_user, caplog):
+    def test_reaching_one_is_an_alarm_and_not_a_silence(self, seed_user, caplog):
         """Skipping SILENTLY was the original defect (reviews, 2026-08-20).
 
         Such an act goes on explaining its records (``money_moved.explained``),

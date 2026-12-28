@@ -103,7 +103,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _CORROBORATED, "two.csv": _CORROBORATED,
         }
 
-    def test_the_SAME_file_twice_confirms_nothing(self, seed_user):
+    def test_the_same_file_twice_confirms_nothing(self, seed_user):
         """An assumption checking itself, which an adversarial review
         reproduced in two clicks on 2026-08-23."""
         _upload(seed_user, "one.csv", [_MARCH_5, _MARCH_10], "965.00")
@@ -116,7 +116,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "again.csv": _UNCORROBORATED,
         }
 
-    def test_two_DAYS_with_no_line_between_confirm_nothing(self, seed_user):
+    def test_two_days_with_no_line_between_confirm_nothing(self, seed_user):
         """A card's file declares its own days, so the second can end later
         and still hold no new line: 965.00 on 03-10 and on 03-12 is one
         figure said twice."""
@@ -135,7 +135,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "quiet.csv": _UNCORROBORATED,
         }
 
-    def test_one_CENT_apart_confirms_nothing(self, seed_user):
+    def test_one_cent_apart_confirms_nothing(self, seed_user):
         """962.01 is a cent more than 965.00 less 3.00."""
         _seed_import(
             seed_user["account"], stated="965.00",
@@ -152,7 +152,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "two.csv": _UNCORROBORATED,
         }
 
-    def test_agreement_ACROSS_A_GAP_confirms_nothing(self, seed_user):
+    def test_agreement_across_a_gap_confirms_nothing(self, seed_user):
         """965.00 on 03-10 less 7.00 on 03-20 is 958.00, and 03-11..03-19 were
         imported by nobody: whatever moved on them is in neither sum."""
         _seed_import(
@@ -170,7 +170,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "two.csv": _UNCORROBORATED,
         }
 
-    def test_a_balance_its_file_PROVES_confirms_one_on_the_same_day(self, seed_user):
+    def test_a_balance_its_file_proves_confirms_one_on_the_same_day(self, seed_user):
         """No line lies between the two, and none is needed: the 965.00 stands
         on its own file's lines, not on an assumption."""
         _upload(
@@ -210,7 +210,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
 class TestItNeverOutlivesTheBalanceItRestedOn:
     """**finding#4894**: each case read *corroborated* with nothing left agreeing."""
 
-    def test_the_LATER_proved_file_is_deleted(self, seed_user):
+    def test_the_later_proved_file_is_deleted(self, seed_user):
         """The older file's 962.00 was checked against 955.00 on 03-20."""
         later = _upload(
             seed_user, "later.csv",
@@ -227,7 +227,7 @@ class TestItNeverOutlivesTheBalanceItRestedOn:
 
         assert _held(seed_user) == {"older.csv": _UNCORROBORATED}
 
-    def test_an_EARLIER_file_is_deleted_whose_lines_another_holds(self, seed_user):
+    def test_an_earlier_file_is_deleted_whose_lines_another_holds(self, seed_user):
         """No line goes with it, so nothing is withdrawn; only the balance the
         longer file agreed with is gone."""
         earlier = _upload(

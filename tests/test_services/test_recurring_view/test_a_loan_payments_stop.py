@@ -11,6 +11,11 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services import balance_at, recurring_view
+from app.services.balance_at import is_standing_loan_payment
+from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
+from app.services.recurrence import _reading
+from app.utils.dates import display_today
 from tests._test_helpers import (
     LoanSpec,
     create_loan_account,
@@ -18,11 +23,6 @@ from tests._test_helpers import (
     make_loan_payment_template,
     make_retired_loan_payment,
 )
-from app.services import balance_at, recurring_view
-from app.services.balance_at import is_standing_loan_payment
-from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
-from app.services.recurrence import _reading
-from app.utils.dates import display_today
 
 from ._helpers import _ctx
 
@@ -162,7 +162,7 @@ class TestTheDestinationsStopReachesTheRow:
         assert row.next_date <= authored
 
     @pytest.mark.usefixtures("seed_periods_52")
-    def test_an_ARCHIVED_loan_payments_stored_stop_is_read_as_its_owners(self, seed_user):
+    def test_an_archived_loan_payments_stored_stop_is_read_as_its_owners(self, seed_user):
         """The Archived drawer reads a stored stop as the owner's word, like every reader.
 
         Until plan step R7d-g the drawer showed the cache the chokepoints
@@ -198,7 +198,7 @@ class TestTheDestinationsStopReachesTheRow:
         assert rows[0].recurrence.stops == "until Jan 01, 2027"
 
     @pytest.mark.usefixtures("seed_periods_52")
-    def test_a_RETIRED_loan_payments_row_stops_on_the_day_the_loan_closed(self, seed_user):
+    def test_a_retired_loan_payments_row_stops_on_the_day_the_loan_closed(self, seed_user):
         """The past-and-future closing date, on the surface.
 
         A loan cleared 2026-06-15 has no forward crossing; its closing date is
@@ -241,7 +241,7 @@ class TestTheDestinationsStopReachesTheRow:
         assert view.transfers.subtotal.monthly == Decimal("0.00")
 
     @pytest.mark.usefixtures("seed_periods_52")
-    def test_an_owners_stop_that_has_passed_BLANKS_the_monthly_figure(self, seed_user):
+    def test_an_owners_stop_that_has_passed_blanks_the_monthly_figure(self, seed_user):
         """One row agreeing with itself, read after an owner's stop on the standing payment.
 
         Until plan step R7d-g this case pinned plan ledger row **D35**'s shape
@@ -313,7 +313,7 @@ class TestTheDestinationsStopReachesTheRow:
         assert rows[0].recurrence.stops == "until Jun 15, 2026"
 
     @pytest.mark.usefixtures("seed_periods_52")
-    def test_a_loan_payment_is_RESOLVED_exactly_once_per_build(self, seed_user, monkeypatch):
+    def test_a_loan_payment_is_resolved_exactly_once_per_build(self, seed_user, monkeypatch):
         """The rule-14 guard on the door: one rule, one resolution per pass.
 
         The resolver's EMPTY test needs the definition's first occurrence, and
@@ -322,7 +322,7 @@ class TestTheDestinationsStopReachesTheRow:
         row cost one.  The door now hands the resolver the value it already
         built.  Patched at the DEFINITION site (``_reading.resolve_line``) like
         ``test_how_a_row_repeats.py``'s
-        :meth:`TestTheRecurrenceDescription.test_each_rule_is_RESOLVED_exactly_once_per_build`,
+        :meth:`TestTheRecurrenceDescription.test_each_rule_is_resolved_exactly_once_per_build`,
         and the control is shown to fire before the count is read.
 
         **It covers a SYNCED column too, since plan step R7d-e.**  A loan

@@ -97,7 +97,7 @@ def _refused_by(exc_info) -> str:
 class TestABankLevelIsKeyedToItsFile:
     """The two composite keys, and what each makes unrepresentable."""
 
-    def test_a_level_naming_ANOTHER_accounts_import_is_refused(self, seed_user, seed_second_user):
+    def test_a_level_naming_another_accounts_import_is_refused(self, seed_user, seed_second_user):
         """``fk_anchor_history_statement_import_account``."""
         theirs = _import(seed_second_user["account"])
 
@@ -108,7 +108,7 @@ class TestABankLevelIsKeyedToItsFile:
             "fk_anchor_history_statement_import_account"
         )
 
-    def test_a_level_whose_amount_is_NOT_its_files_claim_is_refused(self, seed_user):
+    def test_a_level_whose_amount_is_not_its_files_claim_is_refused(self, seed_user):
         """``fk_anchor_history_statement_import_claim``: the claim is the source.
 
         Written ``1085.01`` against a file stating ``1085.00``: a cent off,
@@ -123,7 +123,7 @@ class TestABankLevelIsKeyedToItsFile:
             "fk_anchor_history_statement_import_claim"
         )
 
-    def test_an_import_stating_NO_balance_can_own_no_level(self, seed_user):
+    def test_an_import_stating_no_balance_can_own_no_level(self, seed_user):
         """The rule ``ck_statement_imports_anchor_needs_a_claim`` stated in words.
 
         A NULL ``stated_balance`` on the referenced side matches no
@@ -139,7 +139,7 @@ class TestABankLevelIsKeyedToItsFile:
             "fk_anchor_history_statement_import_claim"
         )
 
-    def test_an_import_places_its_figure_on_AT_MOST_ONE_day(self, seed_user):
+    def test_an_import_places_its_figure_on_at_most_one_day(self, seed_user):
         """``uq_anchor_history_statement_import``; the owner's NULLs are distinct."""
         mine = _import(seed_user["account"])
         _level(seed_user["account"], mine, day=date(2026, 3, 3))
@@ -175,7 +175,7 @@ class TestABankLevelLiesInsideItsFile:
         # Inside the lines but after the header's own day (stated 03-09).
         ((date(2026, 3, 1), date(2026, 3, 12)), date(2026, 3, 10)),
     ])
-    def test_a_level_OUTSIDE_the_file_is_refused_on_insert(self, seed_user, period, day):
+    def test_a_level_outside_the_file_is_refused_on_insert(self, seed_user, period, day):
         """The INSERT arm, at each of the three bounds."""
         mine = _import(seed_user["account"], period=period)
 
@@ -183,7 +183,7 @@ class TestABankLevelLiesInsideItsFile:
             _level(seed_user["account"], mine, day=day)
         db.session.rollback()
 
-    def test_the_day_BEFORE_the_first_line_is_inside(self, seed_user):
+    def test_the_day_before_the_first_line_is_inside(self, seed_user):
         """A file whose figure IS its opening places it one day before its lines."""
         mine = _import(seed_user["account"])
 
@@ -191,7 +191,7 @@ class TestABankLevelLiesInsideItsFile:
 
         assert level.id is not None
 
-    def test_an_OWNERS_level_is_bounded_by_no_file(self, seed_user):
+    def test_an_owners_level_is_bounded_by_no_file(self, seed_user):
         """The arm asks nothing of a row naming no import."""
         db.session.add(AccountAnchorHistory(
             account_id=seed_user["account"].id,
@@ -244,7 +244,7 @@ class TestABankLevelLiesInsideItsFile:
 class TestARelease:
     """``budget.anchor_releases``: one withdrawal per level, keyed to it."""
 
-    def test_a_level_is_withdrawn_AT_MOST_ONCE(self, seed_user):
+    def test_a_level_is_withdrawn_at_most_once(self, seed_user):
         """``uq_anchor_releases_anchor``."""
         mine = _import(seed_user["account"])
         level = _level(seed_user["account"], mine)
@@ -255,7 +255,7 @@ class TestARelease:
 
         assert _refused_by(raised) == "uq_anchor_releases_anchor"
 
-    def test_a_release_naming_ANOTHER_accounts_level_is_refused(self, seed_user, seed_second_user):
+    def test_a_release_naming_another_accounts_level_is_refused(self, seed_user, seed_second_user):
         """``fk_anchor_releases_anchor_account``."""
         theirs = _import(seed_second_user["account"])
         level = _level(seed_second_user["account"], theirs)
@@ -271,7 +271,7 @@ class TestARelease:
 
         assert _refused_by(raised) == "fk_anchor_releases_anchor_account"
 
-    def test_a_release_naming_ANOTHER_accounts_import_as_cause_is_refused(
+    def test_a_release_naming_another_accounts_import_as_cause_is_refused(
         self, seed_user, seed_second_user,
     ):
         """``fk_anchor_releases_import_account``."""
@@ -288,7 +288,7 @@ class TestARelease:
 class TestTheAppendOnlyRefusalOnTheTwoTables:
     """What the shared trigger refuses and what it PERMITS, table by table."""
 
-    def test_a_bank_level_goes_WITH_its_import(self, seed_user):
+    def test_a_bank_level_goes_with_its_import(self, seed_user):
         """Positive control: deleting an import with a placed level SUCCEEDS.
 
         The disposal the DELETE arm must admit; committed, because the arm is
@@ -307,7 +307,7 @@ class TestTheAppendOnlyRefusalOnTheTwoTables:
         assert db.session.get(AccountAnchorHistory, level_id) is None
         assert db.session.get(AnchorRelease, release_id) is None
 
-    def test_a_bank_level_may_NOT_be_picked_off_while_its_import_stands(self, seed_user):
+    def test_a_bank_level_may_not_be_picked_off_while_its_import_stands(self, seed_user):
         """The DELETE arm on the level, at COMMIT."""
         mine = _import(seed_user["account"])
         level = _level(seed_user["account"], mine)
@@ -320,7 +320,7 @@ class TestTheAppendOnlyRefusalOnTheTwoTables:
             db.session.commit()
         db.session.rollback()
 
-    def test_a_release_may_NOT_be_picked_off_while_its_level_stands(self, seed_user):
+    def test_a_release_may_not_be_picked_off_while_its_level_stands(self, seed_user):
         """The DELETE arm on the release: an un-release would reinstate a level."""
         mine = _import(seed_user["account"])
         level = _level(seed_user["account"], mine)
@@ -334,7 +334,7 @@ class TestTheAppendOnlyRefusalOnTheTwoTables:
             db.session.commit()
         db.session.rollback()
 
-    def test_a_release_admits_ONE_update_and_refuses_every_other(self, seed_user):
+    def test_a_release_admits_one_update_and_refuses_every_other(self, seed_user):
         """The UPDATE arm: the key's own SET NULL passes; nothing else does.
 
         Four refusals -- the day, the level, nulling the cause while ALSO
@@ -372,7 +372,7 @@ class TestTheAppendOnlyRefusalOnTheTwoTables:
         db.session.expire_all()
         assert db.session.get(AnchorRelease, release_id).released_by_import_id is None
 
-    def test_nulling_an_ALREADY_null_cause_is_not_the_admitted_transition(self, seed_user):
+    def test_nulling_an_already_null_cause_is_not_the_admitted_transition(self, seed_user):
         """The transition needs an OLD cause: a no-op UPDATE is still an UPDATE."""
         mine = _import(seed_user["account"])
         level = _level(seed_user["account"], mine)
@@ -387,13 +387,13 @@ class TestTheAppendOnlyRefusalOnTheTwoTables:
         db.session.rollback()
 
     @pytest.mark.usefixtures("seed_user")
-    def test_TRUNCATE_of_the_releases_is_refused(self):
+    def test_truncate_of_the_releases_is_refused(self):
         """The statement arm, the one spelling no row trigger sees."""
         with refused_by_database_rule("TRUNCATE rejected"):
             db.session.execute(text("TRUNCATE budget.anchor_releases"))
         db.session.rollback()
 
-    def test_the_ORM_names_the_refusal(self, seed_user):
+    def test_the_orm_names_the_refusal(self, seed_user):
         """The listener pair: a named Shekel exception at the call site."""
         mine = _import(seed_user["account"])
         level = _level(seed_user["account"], mine)

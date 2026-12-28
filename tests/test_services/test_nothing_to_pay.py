@@ -33,6 +33,7 @@ from app.services.balance_at import BalanceContext
 from app.services.grid_view_service import draws_blank
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.transfer_legs import cell_key, leg_of
+from tests._empty import EMPTY_LIST
 from tests._events import bought, purchases_of
 from tests._test_helpers import (
     add_txn,
@@ -211,7 +212,7 @@ class TestAnEnvelopeWithPurchasesIsNotEmpty:
         """
         freeze_today(monkeypatch, _JAN_20)
         _, row = _carried(seed_user, seed_periods, "60.00", "40.00")
-        assert _due(seed_user, _JAN_20) == []
+        assert _due(seed_user, _JAN_20) == EMPTY_LIST
 
         bought(row, Decimal("20.00"), date(2026, 1, 17))
         db.session.commit()

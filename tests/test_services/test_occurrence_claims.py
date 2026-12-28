@@ -51,6 +51,7 @@ from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -180,7 +181,7 @@ class TestEachDefinitionIsAnsweredExactly:
         ])
 
         assert _ids(rent_rows) == [rent_3.id]
-        assert phone_rows == []
+        assert phone_rows == EMPTY_LIST
 
     def test_an_undated_row_that_plans_nothing_holds_no_paycheck(
         self, seed_user, seed_periods,
@@ -293,7 +294,7 @@ class TestEachDefinitionIsAnsweredExactly:
             ClaimAsk(row_selector_for(rent, what_if.id), (placement,)),
         ])
 
-        assert in_the_baseline == []
+        assert in_the_baseline == EMPTY_LIST
         assert _ids(in_the_what_if) == [row.id]
 
 
@@ -322,7 +323,7 @@ class TestEachRowAnswersByTheKeyItHolds:
         )
 
         assert row.place_in_line is not None
-        assert rows_claiming(selector, [its_date_next_place]) == []
+        assert rows_claiming(selector, [its_date_next_place]) == EMPTY_LIST
         assert _ids(rows_claiming(selector, [its_place_next_date])) == [row.id]
         assert occurrences_to_write(
             selector, [its_date_next_place, its_place_next_date],
@@ -351,7 +352,7 @@ class TestEachRowAnswersByTheKeyItHolds:
         )
 
         asked = [its_date_another_place, its_old_place_another_date]
-        assert rows_claiming(selector, asked) == []
+        assert rows_claiming(selector, asked) == EMPTY_LIST
         assert occurrences_to_write(selector, asked) == asked
 
 
@@ -418,7 +419,7 @@ class TestTheStatementCount:
         )
 
         assert answers == [[]]
-        assert statements == []
+        assert statements == EMPTY_LIST
 
     def test_a_batch_past_the_two_parameter_ceiling_runs(
         self, seed_user, seed_periods,
@@ -540,13 +541,13 @@ class TestTheDecision:
         ])
 
         assert rent_writes == [second]
-        assert phone_writes == []
+        assert phone_writes == EMPTY_LIST
         assert occurrences_to_write(
             row_selector_for(rent, seed_user["scenario"].id), [first, second],
         ) == [second]
         assert occurrences_to_write(
             row_selector_for(phone, seed_user["scenario"].id), [first, second],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_the_one_definition_read_is_the_batch_of_one(
         self, seed_user, seed_periods,
@@ -558,4 +559,4 @@ class TestTheDecision:
         selector = row_selector_for(rent, seed_user["scenario"].id)
 
         assert _ids(rows_claiming(selector, [placement])) == [rent_0.id]
-        assert rows_claiming(selector, []) == []
+        assert rows_claiming(selector, []) == EMPTY_LIST

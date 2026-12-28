@@ -7,6 +7,7 @@ import pytest
 
 from app.extensions import db
 from scripts.integrity_check import CheckResult, run_all_checks
+from tests._empty import EMPTY_LIST
 
 
 # ── CheckResult dataclass ────────────────────────────────────────
@@ -27,7 +28,7 @@ class TestCheckResult:
         )
         assert result.passed is True
         assert result.detail_count == 0
-        assert result.details == []
+        assert result.details == EMPTY_LIST
 
     def test_failing_check(self):
         """A failing CheckResult has passed=False and detail_count > 0."""

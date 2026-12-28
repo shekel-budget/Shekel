@@ -15,6 +15,7 @@ from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.models.ref import AccountType
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     _RAISE_ROW_MARKUP,
@@ -267,7 +268,7 @@ class TestReturnRateClarity:
                 BalanceContext.build(seed_user["user"].id),
             )
             picture = picture_at(inputs, inputs.stored_plan)
-            assert picture.projections == []
+            assert picture.projections == EMPTY_LIST
 
 
 class TestTheRailStatesEachRecurringRaisesEndYear:

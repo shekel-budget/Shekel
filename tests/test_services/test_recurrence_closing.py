@@ -31,7 +31,6 @@ rewrite the cached column it read.
 Pure: no database, no app context.  The reading is stated directly, the way
 ``test_recurrence_bounds`` states it for the authored shapes.
 """
-from dataclasses import dataclass
 from datetime import date, timedelta
 
 import pytest
@@ -125,17 +124,10 @@ class TestTheDerivedShapesAnswerHasClosed:
         the omission a ``TypeError`` at construction rather than a wrong figure
         at first use.
         """
-        @dataclass(frozen=True)
-        class HalfWritten(DerivedStop):
-            """Answers ``admits`` and forgets ``has_closed``."""
-
-            def admits(self, occurrence: date) -> bool:
-                return True
-
-        with pytest.raises(TypeError, match="has_closed"):
-            # Pylint: ``abstract-class-instantiated`` -- instantiating the
-            # half-written shape IS the assertion; the refusal is the subject.
-            HalfWritten()  # pylint: disable=abstract-class-instantiated
+        half_written = type(
+            "HalfWritten", (DerivedStop,), {"admits": ClosesOn.admits},
+        )
+        pytest.raises(TypeError, half_written).match("abstract method 'has_closed'$")
 
     def test_indefinite_never_closes_and_never_reads_the_walk(self):
         """A stop that names no date ends nothing, on any day."""
@@ -177,7 +169,7 @@ class TestTheDerivedShapesAnswerHasClosed:
             on=_CLOSES, reading=_reading(*_INSTALLMENTS),
         ) is False
 
-    def test_closes_on_ends_the_day_after_the_LAST_owed_occurrence(self):
+    def test_closes_on_ends_the_day_after_the_last_owed_occurrence(self):
         """**Ruling R-R57**: R-R45's reading, where the two readings part.
 
         A loan whose payment falls on the 22nd is trued to zero on
@@ -208,7 +200,7 @@ class TestTheDerivedShapesAnswerHasClosed:
             on=cleared + timedelta(days=1), reading=walk,
         ) is True
 
-    def test_a_schedule_short_of_the_closing_date_leaves_it_LIVE(self):
+    def test_a_schedule_short_of_the_closing_date_leaves_it_live(self):
         """The guard against dropping a live commitment on an unextended schedule.
 
         A walk that stopped at the horizon proves nothing about what the
@@ -420,7 +412,7 @@ class TestTheHorizonBetweenTheTwoStops:
         assert closing.derived.has_closed(on=date(2028, 6, 25), reading=walk) is False
         assert closing.has_closed(on=date(2028, 6, 25), reading=walk) is True
 
-    def test_a_schedule_short_of_BOTH_stops_leaves_it_live(self):
+    def test_a_schedule_short_of_both_stops_leaves_it_live(self):
         """Neither stop can say the definition is finished: it is not.
 
         Walk ``(2028-06-22,)``, horizon 2028-08-01, both stops later than that

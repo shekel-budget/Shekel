@@ -7,13 +7,13 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.balance_at._plan import PlannedPayment
+from app.utils.dates import add_months
 from tests.oracles.loan_forward_fold import (
     fold_forward,
     plan_interest_in_year,
     plan_payoff_date,
     plan_required_extra,
 )
-from app.utils.dates import add_months
 from tests.oracles.loan_monthly_composition import charge_then_allocate
 
 from ._helpers import _payment, _plan
@@ -152,7 +152,7 @@ class TestChargePerPeriodNotPerPayment:
         assert balances[date(2026, 1, 31)] == Decimal("9100.00")
         assert plan_interest_in_year(self._SEED, plan, 2026) == self._JANUARY
 
-    def test_the_charge_is_applied_BEFORE_a_payment_sharing_its_date(self):
+    def test_the_charge_is_applied_before_a_payment_sharing_its_date(self):
         """January's interest accrues on the balance the 1st has not yet reduced.
 
         The charge and the first payment fall on the same day.  Charged first,
@@ -177,7 +177,7 @@ class TestChargePerPeriodNotPerPayment:
         )
         assert balances[date(2026, 1, 31)] == Decimal("9200.00")
 
-    def test_the_hypothetical_extra_is_per_MONTH_not_per_payment(self):
+    def test_the_hypothetical_extra_is_per_month_not_per_payment(self):
         """``plan_required_extra`` answers what its own name promises.
 
         $1,000.00 at 0% against three $300.00 payments -- two in January (the 1st
@@ -228,7 +228,7 @@ class TestChargePerPeriodNotPerPayment:
         assert balances[date(2026, 3, 1)] == Decimal("0.00")
         assert plan_interest_in_year(seed, plan, 2026) == Decimal("4.45")
 
-    def test_a_generated_sweep_of_MONTHLY_plans_folds_exactly_as_it_did(self):
+    def test_a_generated_sweep_of_monthly_plans_folds_exactly_as_it_did(self):
         """The equality claim over the input SPACE, not over two live loans.
 
         The production baseline (``verify_r7d_estimate_equality.py``) is

@@ -36,6 +36,7 @@ from app.services.balance_at._card_credits import _Credit
 from app.services.balance_at._card_payment_rule import _PricedPayment
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import leg_of
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import capture_sql_statements, priced_alone
 from tests.test_services.test_card_payment_price import (
     _one_off,
@@ -373,7 +374,7 @@ class TestTheSecondPricing:
         asked = self._repricings(monkeypatch)
 
         for account in (card, seed_user["account"]):
-            assert payments_lowered_on(account, _pass(card)) == {}
+            assert payments_lowered_on(account, _pass(card)) == EMPTY_DICT
         assert not asked
 
     def test_never_on_a_card_redeemed_by_hand(
@@ -385,7 +386,7 @@ class TestTheSecondPricing:
         _bill(seed_user, seed_periods, card, "2000.00", _FEB_10)
         asked = self._repricings(monkeypatch)
 
-        assert payments_lowered_on(card, _pass(card)) == {}
+        assert payments_lowered_on(card, _pass(card)) == EMPTY_DICT
         assert not asked
 
 

@@ -4,12 +4,15 @@ the badge read from the owner's stored cadence.
 
 from dataclasses import replace
 from datetime import date
-
 from unittest.mock import patch
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services import calendar_infrequency, calendar_service
+from app.services.calendar_infrequency import is_infrequent as _is_infrequent
+from app.services.pay_rhythm import FixedDays
+from app.services.pay_calendar import PayCadence, calendar_for
+from app.services.recurrence import reauthor_rule, recurrence_spec
 from tests._test_helpers import (
     add_txn,
     clear_the_schedule,
@@ -24,10 +27,6 @@ from tests.oracles.recurrence_baseline import (
     SEMI_ANNUAL,
     ANNUAL,
 )
-from app.services.calendar_infrequency import is_infrequent as _is_infrequent
-from app.services.pay_rhythm import FixedDays
-from app.services.pay_calendar import PayCadence, calendar_for
-from app.services.recurrence import reauthor_rule, recurrence_spec
 
 from ._helpers import _BIWEEKLY, _MONTHLY_PAID, _make_template_with_cadence
 

@@ -37,6 +37,7 @@ from app.models.loan_features import RateHistory
 from app.services import loan_loaders
 from app.services.ledger_lines import linked_key, loan_correction_lines, worked_out_lines
 from app.services.loan_ledger import walk_loan_ledger, walk_loan_ledgers
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._ledger_reads import scenario_pass
 from tests._test_helpers import (
     add_escrow_line,
@@ -218,7 +219,7 @@ class TestEachWalkIsItsLoansOwn:
                 for change in records[first.id].rate_changes
             ] == [Decimal("0.07000"), Decimal("0.06000")]
             assert len(records[first.id].escrow_lines) == 2
-            assert records[second.id].escrow_lines == []
+            assert records[second.id].escrow_lines == EMPTY_LIST
             assert len(records[first.id].settled) == 3
             assert len(records[second.id].settled) == 1
 
@@ -301,5 +302,5 @@ class TestNoLoanNoStatement:
                 lambda: loan_loaders.load_loan_records([], scenario_id),
             )
 
-            assert records == {}
-            assert statements == []
+            assert records == EMPTY_DICT
+            assert statements == EMPTY_LIST

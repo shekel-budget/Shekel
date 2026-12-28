@@ -20,6 +20,7 @@ from app.services.recurrence import (
     rule_occurrences,
 )
 from app.services.recurring_definition import resolved_definition
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_loan_account, insert_trueup_event, loan_params_for, LoanSpec
 
 from ._helpers import (
@@ -93,7 +94,7 @@ class TestGenerationStopsWhenTheLoanDoes:
             assert _plan(template, _ctx(seed_user)) == list(INSTALLMENTS)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_ENGINE_writes_exactly_those_rows(self, app, seed_user):
+    def test_the_engine_writes_exactly_those_rows(self, app, seed_user):
         """The transfer engine, not just the plan: three rows, none in May."""
         with app.app_context():
             loan = _short_loan(seed_user, db.session)
@@ -111,7 +112,7 @@ class TestAStoredStopOnTheStandingPaymentIsTheOwnersWord:
     """Ruling R-R82 at the one reader that MOVES MONEY, in both directions."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_EARLIER_stop_is_honoured_and_the_last_installment_is_NOT_written(
+    def test_an_earlier_stop_is_honoured_and_the_last_installment_is_not_written(
         self, app, seed_user,
     ):
         """An owner's stop in March on the loan's own payment stops the rows in March.
@@ -155,7 +156,7 @@ class TestAStoredStopOnTheStandingPaymentIsTheOwnersWord:
             assert _occurrences_stored(template) == list(INSTALLMENTS[:2])
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_LATER_stop_is_narrowed_to_the_loans_life(self, app, seed_user):
+    def test_a_later_stop_is_narrowed_to_the_loans_life(self, app, seed_user):
         """An owner's stop in December on the loan's own payment writes no row past the payoff.
 
         The same composition, the other way: both halves bind and the
@@ -201,7 +202,7 @@ class TestTheRulesOwnBoundStillBinds:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_EARLIER_authored_bound_is_not_widened_by_the_loan(self, app, seed_user):
+    def test_an_earlier_authored_bound_is_not_widened_by_the_loan(self, app, seed_user):
         """An owner who says "stop in March" is not overruled by a loan open to April."""
         with app.app_context():
             loan = _short_loan(seed_user, db.session)
@@ -227,7 +228,7 @@ class TestTheRulesOwnBoundStillBinds:
             assert _plan(second, _ctx(seed_user)) == list(INSTALLMENTS[:2])
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_LATER_authored_bound_is_narrowed_to_the_loans_life(self, app, seed_user):
+    def test_a_later_authored_bound_is_narrowed_to_the_loans_life(self, app, seed_user):
         """An owner who says "run to December" gets rows only while the loan owes.
 
         The harness's fourth door: on the base tree a second definition bound
@@ -257,7 +258,7 @@ class TestTheOtherTwoDerivedShapes:
     """``Indefinite`` narrows nothing; ``Empty`` names nothing."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_that_never_pays_off_narrows_NOTHING(self, app, seed_user):
+    def test_a_loan_that_never_pays_off_narrows_nothing(self, app, seed_user):
         """Negative amortization: the rule's own bound is the whole answer.
 
         The shape ``test_loan_recurrence_sync/test_the_payment_window.py``
@@ -338,7 +339,7 @@ class TestTheOtherTwoDerivedShapes:
             ]
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_EMPTY_window_names_no_occurrence_at_all(self, app, seed_user):
+    def test_an_empty_window_names_no_occurrence_at_all(self, app, seed_user):
         """A loan cleared before its first installment generates nothing.
 
         Trued to zero on 2026-01-16, the day after origination and a month
@@ -360,5 +361,5 @@ class TestTheOtherTwoDerivedShapes:
             assert resolved.closing.derived == EMPTY, (
                 "precondition: the loan closed before its first firing"
             )
-            assert _plan(template, _ctx(seed_user)) == []
-            assert _generate(template, _ctx(seed_user)) == []
+            assert _plan(template, _ctx(seed_user)) == EMPTY_LIST
+            assert _generate(template, _ctx(seed_user)) == EMPTY_LIST

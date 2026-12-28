@@ -191,7 +191,7 @@ class TestThePageReportsForItsOwner:
 
         assert b"This compares. It changes nothing." in response.data
 
-    def test_a_disagreement_the_BALANCES_hide_is_still_reported(
+    def test_a_disagreement_the_balances_hide_is_still_reported(
         self, auth_client, seed_user, a_disagreement,
     ):
         """The measurement the design turns on, rendered.
@@ -248,7 +248,7 @@ class TestThePageReportsForItsOwner:
         # figures: its -77.00 line and the 1,000.00 it states that day.
         assert _money_cells(row) == ["-$77.00", "$1,000.00"]
 
-    def test_each_row_says_WHICH_side_does_not_know_the_day(
+    def test_each_row_says_which_side_does_not_know_the_day(
         self, auth_client, seed_user, seed_periods,
     ):
         """Three labels, one per absence (rulings R-BAL286, R-BAL291, finding BAL-650).
@@ -363,7 +363,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_it_says_when_the_bank_side_rests_on_an_ASSUMPTION(self, auth_client, seed_user):
+    def test_it_says_when_the_bank_side_rests_on_an_assumption(self, auth_client, seed_user):
         """The step's explicit "which side rests on an assumption".
 
         A first import seats its anchor by assumption (**N-342**), which is the
@@ -382,7 +382,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"uncorroborated" in response.data
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_NEITHER_paragraph_prescribes_the_export_option_SECU_dropped(
+    def test_neither_paragraph_prescribes_the_export_option_secu_dropped(
         self, auth_client, seed_user,
     ):
         """Plan step X-gc: this page told the owner to tick an option twice.
@@ -421,7 +421,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             assert "option ticked" not in body
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_PROVED_anchor_is_not_captioned_as_an_assumption(self, auth_client, seed_user):
+    def test_a_proved_anchor_is_not_captioned_as_an_assumption(self, auth_client, seed_user):
         """The other side of the same control, so it discriminates."""
         _seed_import(
             seed_user["account"], stated="1000.00",
@@ -435,7 +435,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"Nothing has confirmed that figure" not in response.data
         assert b"proved by the file" in response.data
 
-    def test_a_CONSTANT_offset_is_named_on_the_page(self, auth_client, seed_user, seed_periods):
+    def test_a_constant_offset_is_named_on_the_page(self, auth_client, seed_user, seed_periods):
         """R-GF / N-342's stated signature, rendered.
 
         Two compared days whose movements agree and whose balances stand apart
@@ -463,7 +463,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"the offset is constant" in response.data
 
     @pytest.mark.usefixtures("auth_client", "seed_periods")
-    def test_a_TRUNCATED_span_says_so(self, auth_client, seed_user):
+    def test_a_truncated_span_says_so(self, auth_client, seed_user):
         """A report of part of the record must not read as the whole record."""
         from app.services.balance_at import BalanceContext
 
@@ -482,7 +482,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"statements run to" in response.data
         assert str(beyond).encode() in response.data
 
-    def test_the_TRUE_UP_is_its_own_column(self, auth_client, seed_user, a_disagreement):
+    def test_the_true_up_is_its_own_column(self, auth_client, seed_user, a_disagreement):
         """One of the THREE numbers the whole design pivot rests on.
 
         Without it the page shows a residue and two balances that agree, and
@@ -508,7 +508,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         ]
 
     @pytest.mark.usefixtures("auth_client", "a_disagreement")
-    def test_the_two_balances_DIFFERENCE_is_given_not_left_to_the_eye(
+    def test_the_two_balances_difference_is_given_not_left_to_the_eye(
         self, auth_client, seed_user,
     ):
         """The spec's own "difference ... REPORTED per day".
@@ -565,7 +565,7 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         assert "31 day(s) not priced" in body
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_unconfirmed_caption_is_PER_RUN(self, auth_client, seed_user):
+    def test_the_unconfirmed_caption_is_per_run(self, auth_client, seed_user):
         """A proved run and an assumed run: the caption appears once, under the second."""
         _seed_import(
             seed_user["account"], stated="1000.00",

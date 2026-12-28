@@ -1,8 +1,3 @@
-app/models/deleted_occurrence.py
-app/models/recurrence_rule.py
-app/models/transaction_template.py
-app/models/transfer.py
-app/models/transfer_template.py
 app/routes/accounts/outstanding.py
 app/routes/investment.py
 app/routes/templates/_edit.py

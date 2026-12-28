@@ -39,6 +39,7 @@ from app.services.paycheck_calculator import (
 )
 from app.services.salary_raises import RaiseTerms
 from app.services.tax_config_service import TaxLawBasis
+from tests._empty import EMPTY_LIST
 from tests._tax_configs import own_year_rules
 
 TODAY = date(2026, 6, 5)
@@ -410,7 +411,7 @@ class TestSubstitutedTaxRules:
 
     def test_every_paycheck_on_its_own_years_rules_is_no_entry(self):
         """The shared scenario, all 2026 on 2026's own rules: nothing to say."""
-        assert svc.substituted_tax_rules(_scenario()) == []
+        assert svc.substituted_tax_rules(_scenario()) == EMPTY_LIST
 
 
 class TestBuildChips:
@@ -564,7 +565,7 @@ class TestBuildLineRows:
 
     def test_empty_when_no_lines(self):
         """A period with no lines returns an empty list."""
-        assert svc.build_line_rows(_scenario()[0][1]) == []
+        assert svc.build_line_rows(_scenario()[0][1]) == EMPTY_LIST
 
     def test_earning_groups_bracket_the_deductions_in_waterfall_order(self):
         """Taxable earnings first, after-tax earnings last; bars scale across every group."""

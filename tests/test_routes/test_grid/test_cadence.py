@@ -485,7 +485,7 @@ class TestTheGridRefusesBeforeItReadsACadence:
     fixture carries a bootstrap pay period.
     """
 
-    def test_an_owner_with_no_SCHEDULE_ROW_gets_the_repair_page(self, app, auth_client, seed_user):
+    def test_an_owner_with_no_schedule_row_gets_the_repair_page(self, app, auth_client, seed_user):
         """Zero pay periods, zero schedule rows: 200 and the repair page.
 
         **This case changed its ANSWER at plan step ``pay_calendar:C4-d``**
@@ -584,7 +584,7 @@ class TestThePlanWindowIsDerivedFromTheOwnersCadence:
 
             assert len(self._plan_periods(app, auth_client)) == 13
 
-    def test_a_weekly_owner_sees_the_same_HALF_YEAR_in_more_columns(
+    def test_a_weekly_owner_sees_the_same_half_year_in_more_columns(
         self, app, auth_client, seed_schedule_at_cadence,
     ):
         """26 columns weekly, where the fixed 13 covered three months.

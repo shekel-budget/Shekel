@@ -372,4 +372,3 @@ def test_pension_profiles_name_default_fires_on_raw_insert(seed_user):
     assert row.name == "Pension"
     assert row.consecutive_high_years == 4
     assert row.is_active is True
-

@@ -16,9 +16,10 @@ Additional tests beyond the plan baseline cover period isolation,
 entry eager-loading, misconfigured companions, and edge cases.
 """
 
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from app import ref_cache
 from app.enums import RoleEnum, TxnTypeEnum
@@ -29,6 +30,7 @@ from app.services import companion_service
 from app.services.auth_service import hash_password
 from app.services.pay_calendar import PayCalendarError, calendar_for
 from app.services.planned_and_spent import planned_and_spent
+from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     capture_sql_statements,
@@ -147,7 +149,7 @@ class TestVisibilityFiltering:
             companion.id, period_id=seed_periods_today[0].id,
         )
         txns, period = view.transactions, view.period
-        assert txns == []
+        assert txns == EMPTY_LIST
         assert period is not None
 
     def test_mix_tracked_and_untracked_visible(
@@ -190,7 +192,7 @@ class TestVisibilityFiltering:
         txns = companion_service.get_visible_transactions(
             companion.id, period_id=seed_periods_today[0].id,
         ).transactions
-        assert txns == []
+        assert txns == EMPTY_LIST
 
     def test_soft_deleted_transactions_excluded(
         self, seed_user, seed_periods_today, seed_companion,
@@ -706,7 +708,7 @@ class TestPeriodNavigationMovedToTheCalendar:
             assert view.previous is not None
             assert view.previous.period_id == seed_periods_today[-2].id
 
-    def test_it_reads_the_LINKED_OWNERS_calendar(
+    def test_it_reads_the_linked_owners_calendar(
         self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """The schedule the page navigates is the linked OWNER's, not the requester's.

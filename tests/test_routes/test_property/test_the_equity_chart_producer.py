@@ -19,6 +19,7 @@ from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
 from app.utils.dates import add_months
 from app.utils.money import round_money
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -100,9 +101,9 @@ class TestPropertyEquityChartProducer:
                 [], _FOUR_HUNDRED_K, Decimal("0.03000"), today,
             )
             assert chart.chart_state == "no_loans"
-            assert chart.debt == []
-            assert chart.equity == []
-            assert chart.debt_tier == []
+            assert chart.debt == EMPTY_LIST
+            assert chart.equity == EMPTY_LIST
+            assert chart.debt_tier == EMPTY_LIST
             assert chart.today_index == 0
             assert len(chart.value) == 120
             assert len(chart.labels) == 120
@@ -180,8 +181,8 @@ class TestPropertyEquityChartProducer:
             )
             # Dropped: the appreciation-only arc, no debt line at all.
             assert chart.chart_state == property_equity_chart.CHART_STATE_NO_LOANS
-            assert chart.debt == []
-            assert chart.equity == []
+            assert chart.debt == EMPTY_LIST
+            assert chart.equity == EMPTY_LIST
             # And the hero agrees, to the cent -- which is the whole point.
             equity = home_equity_service.resolve_home_equity(prop, ctx)
             assert equity.total_debt == Decimal("0.00")
@@ -217,7 +218,7 @@ class TestPropertyEquityChartProducer:
                 [retired], _FOUR_HUNDRED_K, Decimal("0.03000"), today,
             )
             assert chart.chart_state == "no_loans"
-            assert chart.debt == []
+            assert chart.debt == EMPTY_LIST
             assert len(chart.value) == 120
 
     @pytest.mark.usefixtures("seed_periods_today")
@@ -703,7 +704,7 @@ class TestPropertyEquityChartProducer:
 
             ctx = BalanceContext.build(prop.user_id, as_of=today)
             empty = memoized_plan(loan, ctx)
-            assert empty.payments == [], (
+            assert empty.payments == EMPTY_LIST, (
                 "precondition: the whole term must precede the record's last "
                 "event, or this does not exercise the empty-plan fallback"
             )

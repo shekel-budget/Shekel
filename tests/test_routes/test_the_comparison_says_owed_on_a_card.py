@@ -67,7 +67,7 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
          " refund Shekel has not recorded, or a charge it recorded that has"
          " not posted."),
     ])
-    def test_a_CARD_reads_in_what_is_owed(
+    def test_a_card_reads_in_what_is_owed(
         self, auth_client, seed_user, seed_periods, declared, outstanding, sentence,
     ):
         """Both directions, each with its own two causes."""
@@ -87,14 +87,14 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
         assert outstanding in said
         assert "the account holds" not in said
 
-    def test_a_CHECKING_account_short_of_its_books_names_missing_SPEND(
+    def test_a_checking_account_short_of_its_books_names_missing_spend(
         self, auth_client, seed_user, seed_periods,
     ):
         """Books $450.00, declared $400.00: ``400.00 - 450.00 = -50.00``.
 
         Money left that nothing recorded, or income that never came, in
-        ruling#7032's words.  *The card named the two causes of the OPPOSITE sign until task#5053, spend
-        recorded twice or income not recorded, each of which leaves the books
+        ruling#7032's words.  *The card named the two causes of the OPPOSITE sign until task#5053,
+        spend recorded twice or income not recorded, each of which leaves the books
         LOWER than the declaration.*
         """
         account = _account(seed_user, "Checking", "500.00")

@@ -61,6 +61,13 @@ The owner's phone page took the add form and what goes with it: "Bought so far" 
 room round them, and the form behind "Add a purchase to it" once an envelope is closed. Its figures,
 its "Mark Paid" and its "Remaining" row are as they were.
 
+Since step#6659 (ruling#7416, picked from mockups on 2026-12-28) a tap anywhere on a purchase opens
+it, on both phones, and Delete is a full-width button under what opens, in place of a pencil and an
+X 14 pixels wide and 8 apart. The form that opens is a thumb's size: 44 pixel boxes, "Credit card"
+in place of "CC", and Save and Cancel in words. A tap on another purchase opens that one, unless the
+open one was changed: then it stays, and says "Save or Cancel this one first." (ruling#7433). A
+computer keeps the pencil and the X. So does a phone held sideways, which hers is not (ruling#7432).
+
 ## Surface 1: What is coming
 
 - **Should show:** each envelope still to come, its amount and when.

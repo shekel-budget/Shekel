@@ -520,14 +520,14 @@ class TestTheEarliestNominalPaidAfterADay:
     fixed-days grid, until plan step ``pay_calendar:C17-d-2``).
     """
 
-    def test_under_NONE_it_is_always_the_next_day(self):
+    def test_under_none_it_is_always_the_next_day(self):
         """No displacement, so the first day paid after *day* is *day* + 1."""
         for day in (date(2026, 1, 1), date(2026, 5, 16), date(2026, 11, 26)):
             assert earliest_nominal_paid_after(
                 day, BusinessDayShiftEnum.NONE,
             ) == day + timedelta(days=1)
 
-    def test_under_PRIOR_it_can_be_LATER_than_the_next_day(self):
+    def test_under_prior_it_can_be_later_than_the_next_day(self):
         """Hand-computed: a Friday's next paid grid day is the Monday.
 
         2026-05-15 is a Friday.  Under ``prior`` the grid days 05-16 and 05-17
@@ -538,7 +538,7 @@ class TestTheEarliestNominalPaidAfterADay:
             date(2026, 5, 15), BusinessDayShiftEnum.PRIOR,
         ) == date(2026, 5, 18)
 
-    def test_under_NEXT_it_can_be_EARLIER_than_the_next_day(self):
+    def test_under_next_it_can_be_earlier_than_the_next_day(self):
         """Hand-computed: on a Sunday the answer is the preceding Saturday.
 
         2026-05-17 is a Sunday.  Under ``next`` the grid day 2026-05-16 (the
@@ -550,7 +550,7 @@ class TestTheEarliestNominalPaidAfterADay:
             date(2026, 5, 17), BusinessDayShiftEnum.NEXT,
         ) == date(2026, 5, 16)
 
-    def test_it_is_the_LEAST_such_day_over_a_full_year(self):
+    def test_it_is_the_least_such_day_over_a_full_year(self):
         """The defining property, swept: it qualifies and its predecessor does not.
 
         Asserted against :func:`shift_to_business_day` rather than against a

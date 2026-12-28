@@ -41,7 +41,10 @@ which never leaves the person's device.  The table is audited, so
 Related service: app/services/passkey_service/
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
+from app.models.columns import owner_key
 from app.models.passkey import CREDENTIAL_ID_MAX_BYTES, NAME_MAX_LENGTH, SIGN_COUNT_MAX
 
 
@@ -59,10 +62,6 @@ class PasskeyAdd(db.Model):
         db.PrimaryKeyConstraint("id", name="pk_passkey_adds"),
         # One add in flight per account: a newer one replaces it.
         db.UniqueConstraint("user_id", name="uq_passkey_adds_user_id"),
-        db.ForeignKeyConstraint(
-            ["user_id"], ["auth.users.id"],
-            name="fk_passkey_adds_user_id", ondelete="CASCADE",
-        ),
         db.CheckConstraint(
             f"octet_length(challenge) >= {CHALLENGE_MIN_BYTES}",
             name="ck_passkey_adds_challenge_length",
@@ -93,7 +92,7 @@ class PasskeyAdd(db.Model):
     # Renewed when a newer add replaces the account's row, so the session's
     # state of the older add names no row.
     id = db.Column(db.Integer)
-    user_id = db.Column(db.Integer, nullable=False)
+    user_id: Mapped[int] = owner_key(__tablename__)
     # The challenge the act in flight must be answered to, and when it was
     # issued: the registration's, then the sign-in's.
     challenge = db.Column(db.LargeBinary, nullable=False)

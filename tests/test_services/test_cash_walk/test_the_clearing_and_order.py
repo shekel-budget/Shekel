@@ -93,7 +93,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             "R-S, which honouring the link would have broken by $100.00."
         )
 
-    def test_an_assertion_BACK_DATED_under_a_link_moves_no_balance(self, seed_user, seed_periods):
+    def test_an_assertion_back_dated_under_a_link_moves_no_balance(self, seed_user, seed_periods):
         """The act that strands a link is ordinary, and it costs nothing.
 
         A user ticks a line on the 02-28 statement -- consistent when written,
@@ -136,7 +136,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             "3000.00",
         )
 
-    def test_a_link_WITHIN_a_statement_day_is_admitted_and_moves_nothing(
+    def test_a_link_within_a_statement_day_is_admitted_and_moves_nothing(
         self, seed_user, seed_periods,
     ):
         """Two assertions on ONE day: the link picks between them, freely.
@@ -201,7 +201,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             "not -- ruling R-S, which is what the refusal above protects."
         )
 
-    def test_a_PURCHASE_carries_its_OWN_link_not_its_parents(self, seed_user, seed_periods):
+    def test_a_purchase_carries_its_own_link_not_its_parents(self, seed_user, seed_periods):
         """The per-purchase clearing path, which nothing else in the suite reads.
 
         Plan step X-f3b (ruling **R-FM**) made a purchase a cash movement of its

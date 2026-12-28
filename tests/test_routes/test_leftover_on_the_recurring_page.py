@@ -22,6 +22,7 @@ from app.utils.dates import day_with_year_if_not_this
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from app.utils.leftover import CHOOSE_WHAT_HAPPENS
 from tests import _events
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -176,7 +177,7 @@ class TestAPress:
 
             assert resp.status_code == 200
             assert _words(resp.data.decode()) == {template.id: "Unpaid until paid"}
-            assert _said(resp) == []
+            assert _said(resp) == EMPTY_LIST
             assert _changes(template.id) == (_OVER, [(paydays[_NOW], _UNPAID)])
             rows = db.session.query(Transaction).filter_by(
                 template_id=template.id, is_deleted=False,

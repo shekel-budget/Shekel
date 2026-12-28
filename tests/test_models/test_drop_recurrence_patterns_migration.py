@@ -56,6 +56,7 @@ from alembic.operations import Operations
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
@@ -154,7 +155,7 @@ class TestTheTableIsGoneAtHead:
                 "       ('ref', 'auth', 'budget', 'salary', 'system')"
             )).scalars().all()
 
-        assert columns == [], (
+        assert columns == EMPTY_LIST, (
             f"a column still names a recurrence pattern: {columns}.  The "
             f"table those ids pointed at is dropped, so each is now a "
             f"dangling reference"
@@ -260,7 +261,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
             "SELECT name FROM ref.recurrence_patterns"
         )).scalars().all())
 
-    def test_it_restores_every_pattern_the_previous_revision_LOOKS_UP(self, app):
+    def test_it_restores_every_pattern_the_previous_revision_looks_up(self, app):
         """``d9f5c1a48b73``'s downgrade cannot find a name this omits.
 
         That revision re-seats every rule on ``pattern_id`` by NAME, so a name

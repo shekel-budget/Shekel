@@ -15,6 +15,6 @@ It has two halves, each with its own import rule, both held by :mod:`.test_impor
   that side's worktree as its directory.  It imports the standard library, ``sqlalchemy`` and
   ``time_machine``, and never ``tools``: the side's tree holds a ``tools/`` of its own, which
   would shadow the kit's.  Nor does it import ``app``: it runs on both base and cut, and what
-  it needs of either is a file of that version's own tree, run by path (its deploy step, its
-  ``run.py``, a script of its own by ``side/script.py``).
+  it needs of either is a file of that version's own tree: its deploy step and its ``run.py``,
+  run by path, and a script of its own, run as a module by ``side/script.py``.
 """

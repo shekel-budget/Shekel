@@ -32,6 +32,7 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
 from app.services.loan_ledger import _periods
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -235,6 +236,6 @@ class TestEveryReaderHoldsTheSameContract:
 
         assert contract.params is None
         assert contract.calendar is None
-        assert contract.anchor_facts == []
-        assert contract.rate_history == []
-        assert contract.escrow_lines == []
+        assert contract.anchor_facts == EMPTY_LIST
+        assert contract.rate_history == EMPTY_LIST
+        assert contract.escrow_lines == EMPTY_LIST

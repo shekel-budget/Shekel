@@ -20,8 +20,8 @@ import pytest
 
 from app.extensions import db
 from app.models.ref import FilingStatus
-from tests._tax_configs import tax_configs_for
 from app.services.tax_law_alarm import Gap, Stage, alarm, due_year, gaps, speaks_from
+from tests._tax_configs import tax_configs_for
 from tests._test_helpers import EMPTY_TAX_LAW, made_up_law
 
 

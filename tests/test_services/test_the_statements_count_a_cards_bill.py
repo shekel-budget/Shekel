@@ -33,6 +33,7 @@ from app.services.ledger_report_service import (
     compute_balance_sheet,
     compute_income_statement,
 )
+from tests._empty import EMPTY_DICT
 from tests._ledger_reads import route_pass
 from tests._test_helpers import add_txn
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
@@ -182,7 +183,7 @@ class TestEachStatementStopsAtItsReadersDay:
 
     def test_the_balance_sheet(self, seed_user):
         """A sheet as of Jan 25 read Jan 19 owes nothing on the Visa; read Jan 25, $60.00."""
-        assert _sheet(seed_user, _JAN_25, read_on=_JAN_19)["liabilities"] == {}
+        assert _sheet(seed_user, _JAN_25, read_on=_JAN_19)["liabilities"] == EMPTY_DICT
         assert _sheet(seed_user, _JAN_25)["liabilities"] == {"Visa": Decimal("60.00")}
 
     def test_the_ledger_holds_it_whatever_the_day(self, seed_user):
@@ -211,7 +212,7 @@ class TestWhereEachItemsOtherHalfGoes:
         _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         _true_up(card, "600.00", _JAN_10)
 
-        assert [line for line in _lines(seed_user) if line.entry_date == _JAN_5] == []
+        assert not [line for line in _lines(seed_user) if line.entry_date == _JAN_5]
         assert _sheet(seed_user, _JAN_9) == {
             "assets": {"Checking": Decimal("1000.00")},
             "liabilities": {"Visa": Decimal("800.00")},

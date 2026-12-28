@@ -39,6 +39,7 @@ from app.audit_infrastructure import AUDITED_TABLES
 from app.extensions import db
 from app.models.account import Account
 from app.models.credit_card_params import CreditCardParams
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type, load_migration_module
 
 _MIGRATION = load_migration_module("97f92340fffc_the_cards_terms.py")
@@ -268,7 +269,7 @@ class TestTheDomainIsTheDatabases:
                     ),
                 },
             )
-            assert compare_metadata(ctx, db.metadata) == []
+            assert compare_metadata(ctx, db.metadata) == EMPTY_LIST
 
     def test_the_model_and_the_migration_state_the_same_checks(self, app):
         """Every CHECK's SQL on the model equals the migrations', by name.

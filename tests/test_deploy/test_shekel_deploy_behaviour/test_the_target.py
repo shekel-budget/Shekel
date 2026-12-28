@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_deploy._repository import image_address, signing_identity
 
 from ._helpers import (
@@ -80,7 +81,7 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
             in result.stdout + result.stderr
         ), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_a_failed_inspect_is_refused_in_the_script_s_own_words(self, stack):
         """Before the dump, the pin and any container."""
@@ -93,7 +94,7 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
             in result.stdout + result.stderr
         ), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_an_answer_with_no_digest_is_refused_in_the_script_s_own_words(
         self, stack,
@@ -108,7 +109,7 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
             in result.stdout + result.stderr
         ), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
 
 class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
@@ -180,8 +181,8 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         assert result.returncode == 1, _said(result, calls)
         assert f"sets {key}, which {stack.script} reads no default for" in _flat(
             result.stderr), _said(result, calls)
-        assert _verifies(log) == [], _said(result, calls)
-        assert calls == [], _said(result, calls)
+        assert _verifies(log) == EMPTY_LIST, _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
 
     def test_a_refused_signature_ends_the_run_saying_why(self, stack):

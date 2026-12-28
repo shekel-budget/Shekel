@@ -87,7 +87,7 @@ def _lint(markup: str) -> subprocess.CompletedProcess:
 class TestTheInlineStyleGateExistsAndFires:
     """``SHK01`` is present, refuses the CSP-dead shape, and passes the remedy."""
 
-    def test_the_rules_file_is_present_and_declares_SHK01(self):
+    def test_the_rules_file_is_present_and_declares_shk01(self):
         """The gate is DATA, so its absence is the failure mode to assert.
 
         A missing file makes every other assertion in this module vacuous:
@@ -102,7 +102,7 @@ class TestTheInlineStyleGateExistsAndFires:
         )
         assert "SHK01" in rules.read_text(encoding="utf-8")
 
-    def test_it_REFUSES_the_shape_H021_is_blind_to(self):
+    def test_it_refuses_the_shape_h021_is_blind_to(self):
         """The N-405 shape must fail the gate, exit code and all.
 
         Asserted on the exit STATUS as well as the output, because CI's step
@@ -120,7 +120,7 @@ class TestTheInlineStyleGateExistsAndFires:
             f"grading some other rule:\n{result.stdout}"
         )
 
-    def test_a_style_in_a_CLASS_passes(self):
+    def test_a_style_in_a_class_passes(self):
         """The remedy must pass, or the gate refuses its own fix.
 
         The other direction of the same control: a test that only ever asserts
@@ -189,7 +189,7 @@ class TestTheInlineStyleGateExistsAndFires:
              '<!-- <div style="color: red;">x</div> -->\n<p>y</p>\n'),
         ],
     )
-    def test_it_refuses_NOTHING_that_is_not_an_inline_style(
+    def test_it_refuses_nothing_that_is_not_an_inline_style(
         self, label, markup,
     ):
         """A gate that fires on documentation gets disabled, which is worse.

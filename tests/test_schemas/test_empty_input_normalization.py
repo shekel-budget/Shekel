@@ -29,6 +29,7 @@ from app.schemas.validation import (
     TransactionUpdateSchema,
     TransferUpdateSchema,
 )
+from tests._empty import EMPTY_DICT
 
 
 class TestEmptyInputNormalization:
@@ -72,7 +73,7 @@ class TestEmptyInputNormalization:
         ``BaseSchema``'s ``unknown = EXCLUDE`` policy as before.
         """
         data = PensionProfileUpdateSchema().load({"csrf_token": ""})
-        assert data == {}
+        assert data == EMPTY_DICT
 
     def test_empty_settle_day_is_dropped_not_cleared(self):
         """An empty settle-day input means "leave the day alone", not "clear it".

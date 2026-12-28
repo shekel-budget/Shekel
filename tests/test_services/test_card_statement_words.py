@@ -31,6 +31,7 @@ from app.services.balance_at import (
     statement_choices,
     statements_to_fall_due,
 )
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import add_txn
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _cancel,
@@ -537,4 +538,4 @@ class TestAnOfferAboveWhatIsLeft:
             (_MINIMUM, Decimal("25.00")), (_STATEMENT, Decimal("800.00")),
             (_CARD, Decimal("800.00")),
         )
-        assert choices.above_what_is_left == {}
+        assert choices.above_what_is_left == EMPTY_DICT

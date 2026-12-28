@@ -14,6 +14,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, payment_of
 from tests._ledger_reads import budgeted_nets_by_day
 from tests._settle_days import display_instant
@@ -91,7 +92,7 @@ class TestSourceFactValuation:
         )
         db.session.commit()
 
-        assert moved_on(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == EMPTY_LIST
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
     def test_a_credit_card_entry_never_leaves_checking(self, seed_user, seed_periods):
@@ -199,7 +200,7 @@ class TestSourceFactValuation:
 class TestAttributionIsOneKey:
     """One STORED day per fact; nothing here derives it (ruling R-EC)."""
 
-    def test_a_settled_row_with_no_day_is_INVISIBLE_to_the_walk_and_named_by_DC11(
+    def test_a_settled_row_with_no_day_is_invisible_to_the_walk_and_named_by_dc11(
         self, seed_user, seed_periods,
     ):
         """The walk reads nothing for a broken row; the integrity check names it.
@@ -237,7 +238,7 @@ class TestAttributionIsOneKey:
         db.session.commit()
 
         facts = moved_on(account.id, scenario.id)
-        assert [share for share in facts if share.plan is txn] == []
+        assert not [share for share in facts if share.plan is txn]
         dc11 = next(
             r for r in check_data_consistency(db.session) if r.check_id == "DC-11"
         )
@@ -405,7 +406,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         )
         db.session.commit()
 
-        assert moved_on(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == EMPTY_LIST
         assert _running_balance(account, scenario) == Decimal("1000.00")
         # ...and the SAME assertions replay in the other scenario, against its
         # own row.
@@ -425,7 +426,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         )
         db.session.commit()
 
-        assert moved_on(account.id, scenario.id) == []
+        assert moved_on(account.id, scenario.id) == EMPTY_LIST
         assert _running_balance(account, scenario) == Decimal("1000.00")
 
     def test_a_liability_accounts_negative_anchor_walks_ledger_native(
@@ -483,7 +484,7 @@ class TestASourceCannotPredateTheBooks:
     cause 1.
     """
 
-    def test_the_fixture_the_old_contract_rested_on_is_REFUSED(self, seed_user, seed_periods):
+    def test_the_fixture_the_old_contract_rested_on_is_refused(self, seed_user, seed_periods):
         """Books opened 2026-02-01; a $500.00 expense settling 2026-01-15 raises.
 
         The exact shape ``TestPreOpeningSources`` built, refused at the one
@@ -505,7 +506,7 @@ class TestASourceCannotPredateTheBooks:
         assert "2026-01-15" in str(exc.value)
         db.session.rollback()
 
-    def test_the_walk_yields_each_source_at_its_OWN_day_and_adds_none(
+    def test_the_walk_yields_each_source_at_its_own_day_and_adds_none(
         self, seed_user, seed_periods,
     ):
         """The whole source list, by day and amount, hand-computed.

@@ -22,6 +22,7 @@ from app.services.transaction_service import (
     settle_amounts_by_key, settle_from_entries, settle_transaction,
 )
 from app.utils.hidden_row import HiddenRow
+from tests._empty import EMPTY_LIST
 from tests._events import events_of, payment_of, planted, purchases_of
 from tests._test_helpers import amount_basis_for
 from tests.test_services.test_statement_match._builders import a_transaction
@@ -132,7 +133,7 @@ class TestTheHiddenRowsWordsFlushNothing:
                 )):
                     _settle_by(verb, hotel, basis)
 
-            assert recorder.flushed == []
+            assert recorder.flushed == EMPTY_LIST
             assert phone in db.session.dirty
             db.session.rollback()
 
@@ -155,7 +156,7 @@ class TestTheHiddenRowsWordsFlushNothing:
                 answer = HiddenRow.of(hotel)
 
             assert answer == HiddenRow("Hotel", archived=True)
-            assert recorder.flushed == []
+            assert recorder.flushed == EMPTY_LIST
             assert phone in db.session.dirty
             db.session.rollback()
 

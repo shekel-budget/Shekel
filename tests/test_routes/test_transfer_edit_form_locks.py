@@ -188,10 +188,10 @@ def _post_what_a_pinned_form_emits(auth_client, template, **fields):
     """POST the edit form of a PINNED loan payment exactly as the browser would.
 
     Every enabled control and nothing else: the name, the Amount box where
-    the form shows one (:func:`amount_box_payload`), the source account, the version pin, and the three cadence controls -- the MONTHLY
-    cadence the loan door authors (``make_loan_payment_template``).  NOT
-    ``to_account_id`` (the destination select is disabled since plan step
-    R7d-f-5), NOT ``starts_on`` and NOT the three "Ends" keys (both rows are
+    the form shows one (:func:`amount_box_payload`), the source account, the version pin, and the
+    three cadence controls -- the MONTHLY cadence the loan door authors
+    (``make_loan_payment_template``).  NOT ``to_account_id`` (the destination select is disabled
+    since plan step R7d-f-5), NOT ``starts_on`` and NOT the three "Ends" keys (both rows are
     server-locked for the standing payment).  *fields* overrides what this
     case changes.  Redirect unfollowed so the flash stays readable.
     """
@@ -540,13 +540,16 @@ class TestWhatThePinnedFormPosts:
 
     @pytest.mark.parametrize("repeats", [
         pytest.param(True, id="the pinned standing payment (no destination key at all)"),
-        pytest.param(False, id="a partial update of a one-time transfer (destination key omitted)"),
+        pytest.param(
+            False, id="a partial update of a one-time transfer (destination key omitted)",
+        ),
     ])
     @pytest.mark.usefixtures("seed_periods")
     def test_the_stored_destination_chosen_as_the_source_is_refused(
         self, app, auth_client, seed_user, repeats,
     ):
-        """Source set to the stored destination, no destination key: refused with the schema's sentence.
+        """Source set to the stored destination, no destination key: refused with the schema's
+        sentence.
 
         The schema's ``_reject_same_account_transfer`` grades only a submission
         carrying BOTH keys, so this pair reached the write and the CHECK
@@ -597,7 +600,9 @@ class TestWhatThePinnedFormPosts:
 
 
 class TestWhatTheArchivedFormPosts:
-    """Ruling **R-R86** at the door: the archived form posts nothing, and a crafted bound is refused."""
+    """Ruling **R-R86** at the door: the archived form posts nothing, and a crafted bound is
+    refused.
+    """
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_rename_saves_and_touches_neither_bound(self, app, auth_client, seed_user):

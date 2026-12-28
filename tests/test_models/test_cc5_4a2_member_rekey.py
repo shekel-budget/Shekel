@@ -48,6 +48,7 @@ from tests._card_items import (
     down_past_the_card_items,
     up_past_the_card_items,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     an_entered_day,
@@ -369,7 +370,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         _downgrade(db.session)
         assert _is_downgraded(db.session)
         assert _members(act) == members
-        assert _row_members() == []
+        assert _row_members() == EMPTY_LIST
 
         _run(_M.upgrade, db.session)
         assert _is_upgraded(db.session)

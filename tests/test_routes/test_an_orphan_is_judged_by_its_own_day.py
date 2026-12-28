@@ -90,7 +90,7 @@ class TestTheOpeningDoor:
                 f"{first.due_date.isoformat()}"
             ) in str(refused.value)
 
-    def test_the_day_BEFORE_the_first_orphan_is_accepted(self, app, seed_user, seed_periods):
+    def test_the_day_before_the_first_orphan_is_accepted(self, app, seed_user, seed_periods):
         """The other side, so a strict comparison for the inclusive one fails a test."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -347,7 +347,7 @@ class TestTheRevert:
                 "on or before "
             ) in resp.data
 
-    def test_an_occurrence_placed_into_a_LATER_paycheck_is_held(
+    def test_an_occurrence_placed_into_a_later_paycheck_is_held(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Review H1: production row 788's shape, which the lane once said was not held.
@@ -381,7 +381,9 @@ class TestARuleLessEnvelopeAtTheUnarchive:
     """Review M2: R-PC96's own day for a rule-less ENVELOPE is its paycheck's last day."""
 
     def test_books_opening_on_its_payday_restore_it(self, app, seed_user, seed_periods):
-        """Its money is spent across the paycheck, so books opening on the payday hold none of it."""
+        """Its money is spent across the paycheck, so books opening on the payday hold none of
+        it.
+        """
         with app.app_context():
             account, template, first = _rule_less_hidden_envelope(
                 seed_user, seed_periods,

@@ -35,6 +35,7 @@ from app.models.passkey import (
     Passkey,
 )
 from app.utils.security_events import SecurityEventKind
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     constraint_name_from,
     load_migration_module,
@@ -151,7 +152,7 @@ class TestTheColumns:
             "AND is_nullable = 'YES'"
         )).scalars().all()
 
-        assert nullable == []
+        assert nullable == EMPTY_LIST
 
     def test_the_user_id_is_indexed(self):
         """The Security page, the closed-road question and re-confirm ask by user."""

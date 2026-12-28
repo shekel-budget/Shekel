@@ -236,7 +236,7 @@ class TestNoNginxFileSetsTheSecurityHeaders:
             )
             if args[0].strip("\"'").lower() in owned
         ]
-        assert set_by_nginx == [], (
+        assert not set_by_nginx, (
             f"no nginx file may set {SECURITY_HEADERS}, whose one home is "
             f"the app; these do: {set_by_nginx}"
         )

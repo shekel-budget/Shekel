@@ -13,9 +13,9 @@ left grades the writers that took the payback's place.
    committed write, the row's money put on the card.
 2. **The route's IntegrityError arm** -- the Credit route answers one with the designed 400.
 
-Concurrent-thread tests use ``threading.Barrier`` -- the same pattern as
-``tests/test_concurrent/test_race_conditions.py`` -- so the two requests start together and
-race for the owner's lock.  Each thread runs in its own Flask app context with its own
+Concurrent-thread tests run both requests by :func:`tests._request_race.run_at_once`, as
+``tests/test_concurrent/test_race_conditions.py`` does, so the two start together and race
+for the owner's lock.  Each thread runs in its own Flask app context with its own
 SQLAlchemy session so the session-scoped identity map does not mask the race we are trying
 to verify.
 """

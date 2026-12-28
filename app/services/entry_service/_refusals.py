@@ -447,9 +447,10 @@ def _reject_tick_beside_another_account(
     if account_id != row_account_id:
         rows_own = db.session.get(Account, row_account_id).name
         raise ValidationError(
-            "Tick CC or pick another account under \"Paid from\", not both: CC "
-            "says a purchase went on a card. If this one did, keep CC and set "
-            f"\"Paid from\" back to {rows_own}; if it did not, untick CC."
+            "Tick the credit card box or pick another account under \"Paid from\", "
+            "not both: the box says a purchase went on a card. If this one did, keep "
+            f"the box ticked and set \"Paid from\" back to {rows_own}; if it did not, "
+            "untick it."
         )
 
 

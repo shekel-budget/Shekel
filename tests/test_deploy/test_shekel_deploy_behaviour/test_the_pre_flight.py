@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests.test_deploy._repository import DEPLOY_LIB
 
 from ._helpers import (
@@ -43,7 +44,7 @@ class TestThePreflightIsHonest:
             "--dry-run does not report whether the release can be rolled back"
         )
         assert stack.pin == _OLD, "--dry-run moved the pin"
-        assert stack.dumps == [], "--dry-run took a dump"
+        assert stack.dumps == EMPTY_LIST, "--dry-run took a dump"
         assert not any(
             i.startswith("compose") for i in stack.invocations
         ), "--dry-run started a container"
@@ -132,7 +133,7 @@ class TestTheDowngradeCaseTheOldDesignCalledSAFE:
             in _flat(output)
         )
         assert stack.pin == _OLD, "the pin moved for an unbootable target"
-        assert stack.dumps == [], "a dump was taken for a refused deploy"
+        assert stack.dumps == EMPTY_LIST, "a dump was taken for a refused deploy"
         assert not any(i.startswith("compose") for i in stack.invocations), (
             "a container was started with an image that cannot migrate"
         )
@@ -162,7 +163,7 @@ class TestABrokenProbeIsNeverReadAsSafe:
         assert result.returncode == 1
         assert "ZERO migrations" in output
         assert stack.pin == _OLD
-        assert stack.dumps == []
+        assert stack.dumps == EMPTY_LIST
 
 
 class TestThePreflightAsksWhetherThePreviousImageRunsHere:
@@ -198,7 +199,7 @@ class TestThePreflightAsksWhetherThePreviousImageRunsHere:
         assert "A failure is NOT rolled back by re-pinning it" in output, output
         assert "rollback applies" not in output, output
         assert stack.pin == _OLD
-        assert stack.dumps == []
+        assert stack.dumps == EMPTY_LIST
 
     def test_a_probe_docker_cannot_answer_stops_before_the_dump(self, stack):
         """docker fails the probe itself: no guess, no dump, no pin written."""
@@ -209,7 +210,7 @@ class TestThePreflightAsksWhetherThePreviousImageRunsHere:
         assert "could not ask the CURRENT image" in output, _said(result, calls)
         assert "docker run exited 125" in output, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not any(c.startswith("compose") for c in calls), _said(result, calls)
 
 
@@ -248,7 +249,7 @@ class TestComposeFilesWithNoMigrateServiceAreRefused:
         assert "run under the compose files in place" not in _as_read(
             result.stdout + result.stderr), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not any(c.startswith("compose") for c in calls), _said(result, calls)
 
     def test_a_rollback_by_hand_is_refused_too(self, stack):
@@ -259,7 +260,7 @@ class TestComposeFilesWithNoMigrateServiceAreRefused:
         assert result.returncode == 1, _said(result, calls)
         assert "hold no migrate service" in _flat(result.stderr), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_files_compose_cannot_read_are_refused_in_its_own_words(self, stack):
         """Compose refuses the files, as for a setting ``.env`` lacks: no guess, its error
@@ -273,7 +274,7 @@ class TestComposeFilesWithNoMigrateServiceAreRefused:
         assert f"could not read the compose files in {stack.shekel_dir}" in said, (
             _said(result, calls))
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_the_files_read_are_the_stacks(self, stack):
         """The question is asked in the stack's folder, whose files ``up`` would run."""
@@ -313,7 +314,7 @@ class TestATargetThatCannotRunHereIsRefused:
         assert "takes the compose files it ran under as well as its reference" in said, (
             _said(result, calls))
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not any(c.startswith("compose") for c in calls), _said(result, calls)
 
     def test_a_probe_docker_cannot_answer_stops_before_the_dump(self, stack):
@@ -325,7 +326,7 @@ class TestATargetThatCannotRunHereIsRefused:
         assert "could not ask the TARGET image" in said, _said(result, calls)
         assert "docker run exited 125" in said, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
 
 class TestInitDatabaseStillRaises:

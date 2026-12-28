@@ -33,7 +33,7 @@ from ._helpers import (
 class TestWhichMerchantsAreBarred:
     """The partition, read from the database the screen and the door share."""
 
-    def test_a_NEVER_answer_bars_the_merchant(self, seed_user):
+    def test_a_never_answer_bars_the_merchant(self, seed_user):
         """The owner's own decision, which until X-ga was a caption.
 
         A row with all three columns NULL is the *never a purchase* answer
@@ -51,7 +51,7 @@ class TestWhichMerchantsAreBarred:
             bars, the_merchant_id(seed_user, CARD_MERCHANT),
         ) is CreationBar.NEVER_A_PURCHASE
 
-    def test_a_line_that_PAYS_AN_ACCOUNT_is_barred_with_no_answer_at_all(self, seed_user):
+    def test_a_line_that_pays_an_account_is_barred_with_no_answer_at_all(self, seed_user):
         """The bar that asks nothing, because there is nothing to ask.
 
         This is the half that reaches a card the owner has never seen before --
@@ -69,7 +69,7 @@ class TestWhichMerchantsAreBarred:
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 
-    def test_NO_answer_lifts_it_not_even_the_one_that_double_booked(self, seed_user):
+    def test_no_answer_lifts_it_not_even_the_one_that_double_booked(self, seed_user):
         """THE FIRING CONTROL for the hole two adversarial reviews measured.
 
         A first version made this bar an *unanswered* state that any answer
@@ -94,7 +94,7 @@ class TestWhichMerchantsAreBarred:
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 
-    def test_a_NEVER_answer_still_bars_a_merchant_the_bank_never_flagged(self, seed_user):
+    def test_a_never_answer_still_bars_a_merchant_the_bank_never_flagged(self, seed_user):
         """The two bars are independent, and the first is the owner's alone.
 
         An insurance premium the owner records as a bill is not a card payment
@@ -110,7 +110,7 @@ class TestWhichMerchantsAreBarred:
             CreationBar.NEVER_A_PURCHASE
         )
 
-    def test_an_ordinary_unanswered_merchant_is_NOT_barred(self, seed_user):
+    def test_an_ordinary_unanswered_merchant_is_not_barred(self, seed_user):
         """The control that keeps the whole step from being a blanket refusal.
 
         74 of the developer's 91 unexplained outflows are ordinary card swipes
@@ -123,7 +123,7 @@ class TestWhichMerchantsAreBarred:
 
         assert the_bar(a_bars(seed_user), the_merchant_id(seed_user, "Food Lion")) is None
 
-    def test_a_line_naming_NO_merchant_puts_NOTHING_in_the_bars(self, seed_user):
+    def test_a_line_naming_no_merchant_puts_nothing_in_the_bars(self, seed_user):
         """THE FIRING CONTROL for the ``merchant.isnot(None)`` filter.
 
         A source naming no merchant keys no rule, so there is nothing the
@@ -166,10 +166,10 @@ class TestTheSourcesLabelOnlyASKS:
     had no firing control while the app read one bank (measured by mutation
     2026-08-24: the ``source_id`` clause deleted, this whole package stayed
     green); the credit card's OFX is the second adapter, and
-    :meth:`test_ANOTHER_sources_identical_words_mean_nothing` is the control.
+    :meth:`test_another_sources_identical_words_mean_nothing` is the control.
     """
 
-    def test_EVERY_source_declares_its_own_card_payment_vocabulary(self):
+    def test_every_source_declares_its_own_card_payment_vocabulary(self):
         """THE FIRING CONTROL for the registry's fail-OPEN.
 
         A source absent from ``SOURCE_WORDS`` contributes no clause
@@ -186,7 +186,7 @@ class TestTheSourcesLabelOnlyASKS:
         """
         assert set(SOURCE_WORDS) == set(StatementSourceEnum)
 
-    def test_the_category_is_read_from_the_SOURCE_that_recorded_it(self, seed_user):
+    def test_the_category_is_read_from_the_source_that_recorded_it(self, seed_user):
         """``source_category`` is one source's private vocabulary.
 
         The model rules it "kept as provenance and never read as logic", and
@@ -204,7 +204,7 @@ class TestTheSourcesLabelOnlyASKS:
             {a_merchant(seed_user, CARD_MERCHANT).id},
         )
 
-    def test_ANOTHER_sources_identical_words_mean_nothing(self, seed_user):
+    def test_another_sources_identical_words_mean_nothing(self, seed_user):
         """THE FIRING CONTROL for the ``source_id`` clause, both ways round.
 
         SECU's category on a line the credit card's OFX brought says nothing
@@ -281,7 +281,7 @@ class TestTheSourcesLabelOnlyASKS:
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 
-    def test_ANOTHER_accounts_lines_do_not_reach_this_accounts_bars(
+    def test_another_accounts_lines_do_not_reach_this_accounts_bars(
         self, seed_user, seed_second_user,
     ):
         """The scope, which the composite join is what makes structural.
@@ -305,7 +305,7 @@ class TestTheSourcesLabelOnlyASKS:
             ).id,
         })
 
-    def test_the_set_holds_the_LINES_merchant_not_the_filing_sightings(self, seed_user):
+    def test_the_set_holds_the_lines_merchant_not_the_filing_sightings(self, seed_user):
         """A line filed as a card payment by one sighting, named by another.
 
         The set feeds :meth:`~app.services.statement_match.CreationBars

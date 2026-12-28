@@ -349,7 +349,7 @@ class TestMfaVerifySchemaWiring:
             }, follow_redirects=False)
             assert response.status_code == 200
             assert b"Invalid verification code" in response.data
-            assert calls == [], (
+            assert not calls, (
                 "verify_totp_code was invoked despite the schema's "
                 "6-char totp_code cap.  F-163 regression."
             )

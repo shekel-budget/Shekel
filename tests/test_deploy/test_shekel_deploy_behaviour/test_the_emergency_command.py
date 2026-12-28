@@ -14,6 +14,7 @@ import pathlib
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
@@ -79,8 +80,8 @@ class TestTheDeployTakesNoArgumentThatSkipsTheCheck:
         calls = stack.invocations
         assert result.returncode == 2, _said(result, calls)
         assert "ERROR: unknown argument: --no-verify" in result.stderr, _said(result, calls)
-        assert calls == [], _said(result, calls)
-        assert _verifies(cosign) == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
+        assert _verifies(cosign) == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
 
     def test_a_link_of_another_name_checks(self, stack, tmp_path):
@@ -95,7 +96,7 @@ class TestTheDeployTakesNoArgumentThatSkipsTheCheck:
         assert result.returncode == 1, _said(result, calls)
         assert f"cosign verify FAILED for {_NEW}" in result.stderr, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
 
 class TestTheEmergencyCommandChecksNoSignatureAndSaysSo:
@@ -110,7 +111,7 @@ class TestTheEmergencyCommandChecksNoSignatureAndSaysSo:
                            machine=Machine(settings=settings), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
-        assert _verifies(cosign) == [], _said(result, calls)
+        assert _verifies(cosign) == EMPTY_LIST, _said(result, calls)
         assert result.stdout.startswith(
             "[shekel-deploy] UNCHECKED: shekel-deploy-unchecked.sh, the emergency command, "
             "checks no signature.\n"), _said(result, calls)
@@ -139,9 +140,9 @@ class TestTheEmergencyCommandChecksNoSignatureAndSaysSo:
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert "UNCHECKED: no signature check of" in _flat(result.stdout), _said(result, calls)
-        assert _verifies(cosign) == [], _said(result, calls)
+        assert _verifies(cosign) == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_it_takes_no_verify_no_more_than_the_deploy(self, stack):
         """Its grammar is the deploy's: ``--no-verify`` is unknown to it too."""

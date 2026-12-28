@@ -14,7 +14,6 @@ from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.recurrence_stretch import RecurrenceStretch
 from app.services.pay_calendar import calendar_for
-from tests.oracles.recurrence_baseline import BASELINE_CADENCES, EVERY_PERIOD
 from app.services.recurrence import (
     AuthoredLine,
     RecurrenceSpec,
@@ -23,6 +22,7 @@ from app.services.recurrence import (
     resolve,
 )
 from app.services.recurrence import _authoring, _stored
+from tests.oracles.recurrence_baseline import BASELINE_CADENCES, EVERY_PERIOD
 from tests._test_helpers import (
     bare_expense_template,
     create_savings_account,

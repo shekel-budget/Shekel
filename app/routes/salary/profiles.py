@@ -542,7 +542,7 @@ def update_profile(profile_id):
 
     # Stale-form check (commit C-18 / F-010).
     submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != profile.version_id:
+    if profile.changed_since(submitted_version):
         logger.info(
             "Stale-form conflict on update_profile id=%d "
             "(submitted=%d, current=%d)",

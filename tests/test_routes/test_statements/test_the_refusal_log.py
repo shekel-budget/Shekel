@@ -17,6 +17,7 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.routes.accounts import statement_reconcile
 from app.services.statement_match import NEW_ENVELOPE, Verb
 from app.utils.log_events import EVT_STATEMENT_DOOR_REFUSED
+from tests._empty import EMPTY_LIST
 
 from ._helpers import _payload, _upload
 
@@ -62,14 +63,14 @@ class TestARefusedImportIsLogged:
             _upload(auth_client, seed_user["account"].id, _payload())
 
         assert db.session.query(StatementImport).count() == 1
-        assert _refusals(caplog) == []
+        assert _refusals(caplog) == EMPTY_LIST
 
 
 class TestARefusedReconcilePressIsLogged:
     """The door that answers with the re-rendered screen."""
 
     @pytest.mark.usefixtures("auth_client", "seed_periods")
-    def test_a_refusal_raised_OUTSIDE_an_item_still_answers_with_the_screen(
+    def test_a_refusal_raised_outside_an_item_still_answers_with_the_screen(
         self, auth_client, seed_user, monkeypatch, caplog,
     ):
         """The whole pass refused: the sentence is on the screen, its class in the log.

@@ -8,8 +8,9 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
-from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_DICT
+from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
     NO_TAX_LAW,
     all_periods,
@@ -76,7 +77,7 @@ class TestSalaryNetFor:
             assert overrides[txn.id] != Decimal("1.00")
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_a_period_this_owners_calendar_does_NOT_hold_is_refused(
+    def test_a_period_this_owners_calendar_does_not_hold_is_refused(
         self, app, seed_user, seed_second_user,
     ):
         """A ``pay_period_id`` off this owner's calendar answers ``None``.
@@ -118,7 +119,7 @@ class TestSalaryNetFor:
             ) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_prices_by_the_DEFINITION_and_never_by_the_rows_status(self, app, seed_user):
+    def test_prices_by_the_definition_and_never_by_the_rows_status(self, app, seed_user):
         """What a paycheck is WORTH does not depend on whether it still counts.
 
         **This case asserted the opposite until plan step X-au-d**, and the
@@ -204,7 +205,7 @@ class TestSalaryNetFor:
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
             # Empty transaction list.
-            assert _net_map(user_id, scenario_id, []) == {}
+            assert _net_map(user_id, scenario_id, []) == EMPTY_DICT
 
             # An income row whose template has no SalaryProfile -> omitted.
             income_type = (
@@ -228,7 +229,7 @@ class TestSalaryNetFor:
                 template=unlinked,
             )
             db.session.commit()
-            assert _net_map(user_id, scenario_id, [txn]) == {}
+            assert _net_map(user_id, scenario_id, [txn]) == EMPTY_DICT
 
 
 class TestLiveIncomeThroughBalanceResolver:
@@ -243,7 +244,7 @@ class TestLiveIncomeThroughBalanceResolver:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_declared_salary_row_reaches_the_grid_and_the_BALANCE(self, app, seed_user, tax_law):
+    def test_a_declared_salary_row_reaches_the_grid_and_the_balance(self, app, seed_user, tax_law):
         """A declared salary income row contributes its profile's net to both.
 
         $104,000 profile, no deductions, no tax configs seeded -> net = gross =

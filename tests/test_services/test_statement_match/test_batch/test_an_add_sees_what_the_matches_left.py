@@ -19,6 +19,7 @@ from app.services.statement_match import (
     ReviewedBatch,
     apply_reviewed,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import generate_row_of
 
 from .._builders import (
@@ -80,7 +81,7 @@ class TestTheBillAMatchPaidIsNoLongerAPlan:
 
         outcome = _press(seed_user, add, match)
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         assert [item.line_ids for item in outcome.applied] == [
             (paid_by.id,), (add.line_id,),
         ]
@@ -91,7 +92,7 @@ class TestTheBillAMatchPaidIsNoLongerAPlan:
 
         outcome = _press(seed_user, add)
 
-        assert outcome.applied == ()
+        assert outcome.applied == EMPTY_TUPLE
         [refused] = outcome.refused
         assert "already hold $50.00 leaving" in refused.reason
 

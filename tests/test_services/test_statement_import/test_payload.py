@@ -31,7 +31,7 @@ def _parse_debit(cell):
     )
 
 
-def test_a_checking_figure_drops_its_DOLLAR_SIGN_and_THOUSANDS_comma():
+def test_a_checking_figure_drops_its_dollar_sign_and_thousands_comma():
     """The marks this bank writes; the card's reader refuses both, because the
     OFX standard lets a comma be the decimal point."""
     assert _parse_debit("-$1,234.56").lines[0].amount == Decimal("-1234.56")
@@ -48,7 +48,7 @@ def test_a_checking_figure_drops_its_DOLLAR_SIGN_and_THOUSANDS_comma():
     ("1E+9999999", r"too large to record: '1E\+9999999'"),
     ("-1E+9999999", r"too large to record: '-1E\+9999999'"),
 ])
-def test_an_amount_the_database_would_refuse_is_refused_FIRST(cell, said):
+def test_an_amount_the_database_would_refuse_is_refused_first(cell, said):
     """In a sentence that names the figure, with nothing staged."""
     with pytest.raises(StatementParseError, match=said):
         _parse_debit(cell)

@@ -9,6 +9,7 @@ from app.extensions import db
 from app.services.cash_ledger import books_hold
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, reconcile_page, review_set, Tab
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import create_account_via_service
 
 from tests.test_services.test_statement_match._builders import (
@@ -29,11 +30,11 @@ from ._helpers import (
 class TestTheComparisonItself:
     """``books_hold`` -- the one test every refusal in the boundary asks."""
 
-    def test_a_day_AFTER_the_books_open_is_held(self):
+    def test_a_day_after_the_books_open_is_held(self):
         """Money that moved after the opening is outside it, so recordable."""
         assert books_hold(date(2026, 3, 26), date(2026, 3, 27)) is True
 
-    def test_the_day_the_books_OPEN_is_not(self):
+    def test_the_day_the_books_open_is_not(self):
         """FIRING CONTROL for ruling R-HG's ruled half.
 
         The opening equity is the CLOSING balance for its own day, so a
@@ -45,7 +46,7 @@ class TestTheComparisonItself:
         """
         assert books_hold(date(2026, 3, 26), date(2026, 3, 26)) is False
 
-    def test_a_day_BEFORE_the_books_open_is_not(self):
+    def test_a_day_before_the_books_open_is_not(self):
         """The unambiguous side, kept so the boundary case has a neighbour."""
         assert books_hold(date(2026, 3, 26), date(2026, 3, 25)) is False
 
@@ -53,7 +54,7 @@ class TestTheComparisonItself:
 class TestTheReviewPassStopsOfferingIt:
     """The OFFER half: such a line reaches no list the screen draws from."""
 
-    def test_an_outflow_ON_the_books_day_is_not_creatable(self, seed_user):
+    def test_an_outflow_on_the_books_day_is_not_creatable(self, seed_user):
         """FIRING CONTROL: this is the `-$108.87` Amazon line's shape.
 
         Before this step it sat in ``creatable`` with ``withheld=None``, so
@@ -65,10 +66,10 @@ class TestTheReviewPassStopsOfferingIt:
 
         review = review_set(a_scope(seed_user))
 
-        assert [item.line.line_id for item in review.creatable] == []
-        assert [line.line_id for line in review.unmatched] == []
+        assert not [item.line.line_id for item in review.creatable]
+        assert not [line.line_id for line in review.unmatched]
 
-    def test_an_inflow_ON_the_books_day_is_not_recordable(self, seed_user):
+    def test_an_inflow_on_the_books_day_is_not_recordable(self, seed_user):
         """FIRING CONTROL: the `$2,573.42` payroll deposit's shape.
 
         The inflow arm is a separate list with a separate door, so a fix that
@@ -81,9 +82,9 @@ class TestTheReviewPassStopsOfferingIt:
 
         review = review_set(a_scope(seed_user))
 
-        assert [item.line.line_id for item in review.recordable_inflows] == []
+        assert not [item.line.line_id for item in review.recordable_inflows]
 
-    def test_no_PROPOSAL_is_made_for_it(self, seed_user):
+    def test_no_proposal_is_made_for_it(self, seed_user):
         """FIRING CONTROL, and the worst of the three exposures.
 
         Two of the four lines Checking's books cannot hold were proposals the
@@ -107,10 +108,10 @@ class TestTheReviewPassStopsOfferingIt:
 
         review = review_set(a_scope(seed_user))
 
-        assert review.proposals == ()
+        assert review.proposals == EMPTY_TUPLE
         assert line.id not in {other.line_id for other in review.unmatched}
 
-    def test_the_same_line_past_EARLIER_books_IS_proposed_against_that_row(self, seed_user):
+    def test_the_same_line_past_earlier_books_is_proposed_against_that_row(self, seed_user):
         """POSITIVE CONTROL for the case above (C18-a adversarial review, L3).
 
         That case's row is filed a paycheck on, so its line sits at the very
@@ -138,7 +139,7 @@ class TestTheReviewPassStopsOfferingIt:
             for proposal in review.proposals
         ] == [[line.id]]
 
-    def test_a_line_the_day_AFTER_is_offered(self, seed_user):
+    def test_a_line_the_day_after_is_offered(self, seed_user):
         """The other side of the boundary, so the split is not simply "all".
 
         Separated from the case above deliberately: a ``>=`` written for a
@@ -155,7 +156,7 @@ class TestTheReviewPassStopsOfferingIt:
         assert [item.line.line_id for item in review.creatable] == [line.id]
         assert review.bounds.books is None
 
-    def test_the_bound_grades_the_POSTING_day_and_not_the_swipe_day(self, seed_user):
+    def test_the_bound_grades_the_posting_day_and_not_the_swipe_day(self, seed_user):
         """FIRING CONTROL for a RULED behaviour nothing else exercises.
 
         ``cash_ledger.reject_line_before_books_open`` rules it explicitly --
@@ -167,7 +168,7 @@ class TestTheReviewPassStopsOfferingIt:
 
         This case grades the OFFER SPLIT
         (``_gaps._split_at_books_open``); the DOOR is graded by
-        ``test_the_CREATE_door_ACCEPTS_a_swipe_made_before_the_books`` in
+        ``test_the_create_door_accepts_a_swipe_made_before_the_books`` in
         ``test_the_doors.py``.
         Both are needed: an earlier draft of this case claimed to guard the
         door while asserting only on ``review_set``, so the door mutation it
@@ -261,7 +262,7 @@ class TestWhatTheScreenSaysInstead:
 
         assert "opening balance of -$250.00.  Its books open" in bound.said
 
-    def test_the_last_day_is_the_LATEST_HELD_LINE_and_not_the_books_day(self, seed_user):
+    def test_the_last_day_is_the_latest_held_line_and_not_the_books_day(self, seed_user):
         """FIRING CONTROL: ``last_day`` is ``max(held)``, not ``opened_on``.
 
         Every other case in this file puts a held line ON the books day, so
@@ -317,7 +318,7 @@ class TestWhatTheScreenSaysInstead:
     # Reconcile page decides for itself which bounds it states
     # (``_reconcile._unexamined``).
 
-    def test_the_two_day_bounds_are_DISJOINT(self, seed_user):
+    def test_the_two_day_bounds_are_disjoint(self, seed_user):
         """A line before BOTH bounds is counted ONCE, under the calendar.
 
         FIRING CONTROL for the ORDER in ``bounded_lines``.  On the developer's

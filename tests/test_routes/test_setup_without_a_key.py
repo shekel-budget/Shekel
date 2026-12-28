@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from app.services import mfa_service
+from tests._empty import EMPTY_LIST
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests.test_routes.test_auth_required import spy_on_the_hold
 from tests._two_factor_sign_in import (
@@ -110,7 +111,7 @@ class TestWithTheKeyUnset:
         response = browser.get(_SETUP)
 
         assert _WHY_HELD in _assert_says_the_key_is_missing(response)
-        assert holds == []
+        assert holds == EMPTY_LIST
         assert two_factor_row_of(seed_companion["user"].id) is None
         _assert_no_flashes(browser)
 
@@ -181,7 +182,7 @@ class TestWithTheKeyUnset:
         assert config.is_enabled is False
         assert config.totp_secret_encrypted is None
         _assert_says_the_key_is_missing(browser.get(_SETUP))
-        assert holds == []
+        assert holds == EMPTY_LIST
         _assert_no_flashes(browser)
 
     def test_confirm_whose_promotion_cannot_encrypt_lands_on_setup(
@@ -220,7 +221,7 @@ class TestWithTheKeyUnset:
         assert config.is_enabled is False
         assert config.totp_secret_encrypted is None
         _assert_says_the_key_is_missing(browser.get(_SETUP))
-        assert holds == []
+        assert holds == EMPTY_LIST
         _assert_no_flashes(browser)
 
 
@@ -241,7 +242,7 @@ class TestWithTheKeySet:
         assert _QR_CODE in page
         assert _CONFIRM_FORM in page
         assert _KEY_MISSING not in page
-        assert holds == []
+        assert holds == EMPTY_LIST
 
     def test_an_owners_setup_can_set_it_up(self, no_two_factor_client):
         """An owner's setup, two-factor reset, says why and carries every way in."""

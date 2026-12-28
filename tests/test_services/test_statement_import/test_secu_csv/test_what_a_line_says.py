@@ -98,7 +98,7 @@ class TestItReadsAWellFormedExport:
 
         assert lines[0].source_category is None
 
-    def test_a_line_stating_no_transaction_day_records_NONE(self):
+    def test_a_line_stating_no_transaction_day_records_none(self):
         """The NULL is the source saying so, not the adapter not knowing.
 
         It held a COPY of ``posted_on`` until plan step X-f6a-3a, which is what
@@ -165,7 +165,7 @@ class TestItReadsAWellFormedExport:
 class TestItBindsColumnsByName:
     """SECU's two balance options share an index and mean different things."""
 
-    def test_a_DAILY_balance_export_is_refused_by_name(self):
+    def test_a_daily_balance_export_is_refused_by_name(self):
         """Measured: index 10 is ``Running Balance`` in one real export and
         ``Daily Balance`` in another, where the latter is written only on each
         day's last line.  Read positionally, one is silently taken for the
@@ -187,7 +187,7 @@ class TestItBindsColumnsByName:
         with pytest.raises(StatementParseError, match="Category"):
             parse_statement(_SOURCE, build.build(rows, header=header))
 
-    def test_columns_in_a_DIFFERENT_ORDER_still_read_correctly(self):
+    def test_columns_in_a_different_order_still_read_correctly(self):
         """Binding by name is what makes this true rather than lucky."""
         order = [1, 0] + list(range(2, 11))
         header = [build.HEADER[i] for i in order]
@@ -272,7 +272,7 @@ class TestItRecordsTheDayTheBankSTATED:
 
         assert line.transaction_on == date(2025, 12, 31)
 
-    def test_a_line_stating_nothing_records_NONE(self):
+    def test_a_line_stating_nothing_records_none(self):
         """Most non-card lines state no transaction day at all."""
         line = self._one(
             date(2026, 8, 14),
@@ -281,7 +281,7 @@ class TestItRecordsTheDayTheBankSTATED:
 
         assert line.transaction_on is None
 
-    def test_TWO_stated_days_record_NONE(self):
+    def test_two_stated_days_record_none(self):
         """Which one is "the" transaction day would be a guess, so neither is.
 
         The stored description is a ``Description | Memo`` join, so a memo can
@@ -296,7 +296,7 @@ class TestItRecordsTheDayTheBankSTATED:
 
         assert line.transaction_on is None
 
-    def test_a_day_too_far_back_to_be_unambiguous_records_NONE(self):
+    def test_a_day_too_far_back_to_be_unambiguous_records_none(self):
         """The token carries no year, so its day is only readable near the post.
 
         A stated day that lands neither in the posted month nor the one before
@@ -326,7 +326,7 @@ class TestItRecordsTheDayTheBankSTATED:
 
         assert line.transaction_on is None
 
-    def test_a_date_in_the_MEMO_is_not_read_as_the_bank_stating_one(self):
+    def test_a_date_in_the_memo_is_not_read_as_the_bank_stating_one(self):
         """A memo is the USER's free text; only the bank's cell states a day.
 
         The description column is where SECU puts its transaction-day field.
@@ -363,7 +363,7 @@ class TestItRecordsTheDayTheBankSTATED:
         assert len(lines[0].description) == 200
         assert lines[0].transaction_on is None
 
-    def test_a_token_TWO_months_back_is_refused(self):
+    def test_a_token_two_months_back_is_refused(self):
         """The month window's first REFUSED value, not a comfortable margin.
 
         A refusal test six months out passes whatever the bound is; this one
@@ -377,7 +377,7 @@ class TestItRecordsTheDayTheBankSTATED:
 
         assert line.transaction_on is None
 
-    def test_a_token_ONE_month_back_is_accepted(self):
+    def test_a_token_one_month_back_is_accepted(self):
         """The last ACCEPTED value, so the bound is pinned from both sides."""
         line = self._one(
             date(2026, 8, 14),
@@ -400,7 +400,7 @@ class TestItRecordsTheDayTheBankSTATED:
 
         assert line.transaction_on is None
 
-    def test_february_29_in_a_year_that_HAS_one_is_read(self):
+    def test_february_29_in_a_year_that_has_one_is_read(self):
         """The control: the arm skips an impossible year, not a real day."""
         line = self._one(
             date(2028, 3, 1),
@@ -409,7 +409,7 @@ class TestItRecordsTheDayTheBankSTATED:
 
         assert line.transaction_on == date(2028, 2, 29)
 
-    def test_each_line_anchors_its_year_on_ITS_OWN_posting_day(self):
+    def test_each_line_anchors_its_year_on_its_own_posting_day(self):
         """One file, two lines, two different years -- read per row.
 
         Every other test here parses a one-row file, so nothing graded that the
@@ -469,7 +469,7 @@ class TestItRecordsTheMerchantTheBankNAMES:
 
         assert line.merchant == "BJ's Fuel"
 
-    def test_a_line_naming_no_merchant_records_NONE(self):
+    def test_a_line_naming_no_merchant_records_none(self):
         """The NULL is the source saying so, and it keys no policy.
 
         Not a fallback to the description: that fallback is what made the old
@@ -480,7 +480,7 @@ class TestItRecordsTheMerchantTheBankNAMES:
 
         assert line.merchant is None
 
-    def test_the_merchant_is_read_from_the_CELL_not_the_stored_text(self):
+    def test_the_merchant_is_read_from_the_cell_not_the_stored_text(self):
         """A memo's own parentheses are the USER's, not the bank's.
 
         The stored description is a ``Description | Memo`` join, so a memo
@@ -511,7 +511,7 @@ class TestItRecordsTheMerchantTheBankNAMES:
 
         assert line.merchant == "Kobo Us Inc"
 
-    def test_a_trailing_parenthesis_that_is_the_WHOLE_description_is_read(self):
+    def test_a_trailing_parenthesis_that_is_the_whole_description_is_read(self):
         """``SECU FOUNDATION (Secu Foundation)`` is 8 of the developer's lines.
 
         A non-card line whose entire description is the bank's own words plus
@@ -521,7 +521,7 @@ class TestItRecordsTheMerchantTheBankNAMES:
 
         assert line.merchant == "Secu Foundation"
 
-    def test_a_BLANK_token_records_NONE_rather_than_a_blank_key(self):
+    def test_a_blank_token_records_none_rather_than_a_blank_key(self):
         """An all-whitespace token is not a name, and here that is a KEY.
 
         A blank merchant would be a policy the owner could neither read on the
@@ -533,7 +533,7 @@ class TestItRecordsTheMerchantTheBankNAMES:
 
         assert line.merchant is None
 
-    def test_a_token_longer_than_the_column_records_NONE(self):
+    def test_a_token_longer_than_the_column_records_none(self):
         """The pattern's own bound is the column's, so no write can truncate.
 
         A truncated merchant would be a DIFFERENT key from the one the bank
@@ -546,7 +546,7 @@ class TestItRecordsTheMerchantTheBankNAMES:
 
         assert line.merchant is None
 
-    def test_the_merchant_is_read_from_the_UNTRUNCATED_cell(self):
+    def test_the_merchant_is_read_from_the_untruncated_cell(self):
         """The stored description is cut to 200 characters; the cell is not.
 
         A merchant read after the cut would be missing on exactly the longest

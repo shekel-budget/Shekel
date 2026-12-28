@@ -15,6 +15,7 @@ from app.models.scenario import Scenario
 from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -62,7 +63,7 @@ class TestComputeDashboardData:
             )
             assert result["total_savings"] == Decimal("1000.00")
             assert result["avg_monthly_expenses"] == Decimal("0.00")
-            assert result["goal_data"] == []
+            assert result["goal_data"] == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_checking_account_appears_in_account_data(self, app, seed_user):

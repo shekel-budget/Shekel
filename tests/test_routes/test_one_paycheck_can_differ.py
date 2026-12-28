@@ -19,6 +19,7 @@ from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction import Transaction
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests import _events
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._test_helpers import generate_row_of, make_expense_template
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_one_off_row_doors._helpers import _card, _placed, _submit
@@ -190,7 +191,7 @@ class TestWhatASaveStores:
             assert resp.status_code == 200
             assert _choices() == {seed_periods_today[_NOW].id: _BACK}
             assert template.leftover_answer_id == int(_id(_OVER))
-            assert template.leftover_changes == []
+            assert template.leftover_changes == EMPTY_LIST
             assert [
                 ref_cache.leftover_answer_member(row.leftover_outcome_id) for row in rows
             ] == [_BACK, _OVER]
@@ -208,7 +209,7 @@ class TestWhatASaveStores:
             resp = _submit(auth_client, rows[0], **{_PICKED: _id(_OVER)})
 
             assert resp.status_code == 200
-            assert _choices() == {}
+            assert _choices() == EMPTY_DICT
 
     def test_a_save_of_something_else_chooses_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -233,7 +234,7 @@ class TestWhatASaveStores:
 
             assert resp.status_code == 200
             assert drawn[_PICKED] == _id(_OVER)
-            assert _choices() == {}
+            assert _choices() == EMPTY_DICT
             row = db.session.get(Transaction, row_id)
             assert row.notes == "Shell"
             assert row.leftover_outcome_id == int(_id(_BACK))
@@ -310,7 +311,7 @@ class TestWhatIsRefused:
 
             assert resp.status_code == 422
             assert says in resp.data.decode()
-            assert _choices() == {}
+            assert _choices() == EMPTY_DICT
 
     def test_one_for_an_item_become_a_bill_there(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -331,7 +332,7 @@ class TestWhatIsRefused:
 
             assert resp.status_code == 400
             assert "has no money left over to choose for" in resp.data.decode()
-            assert _choices() == {}
+            assert _choices() == EMPTY_DICT
             assert db.session.get(Transaction, row_id).notes != "Shell"
 
 

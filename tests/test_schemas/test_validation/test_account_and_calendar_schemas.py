@@ -93,7 +93,7 @@ class TestPayPeriodGenerateSchema:
             })
         assert "cadence_days" in exc.value.messages
 
-    def test_a_one_day_cadence_is_ACCEPTED(self):
+    def test_a_one_day_cadence_is_accepted(self):
         """The floor is the COLUMN's, and 0 alone could not tell them apart.
 
         This field's floor was ``max(CADENCE_DAYS_MIN, 2)`` between plan steps
@@ -128,7 +128,7 @@ class TestPayHistorySchema:
     route indexes the loaded payload directly.
     """
 
-    def test_an_omitted_key_loads_as_None(self):
+    def test_an_omitted_key_loads_as_none(self):
         """``load_default=None`` is what keeps an absent key from 500ing.
 
         An adversarial review of this step deleted that default and the whole
@@ -141,7 +141,7 @@ class TestPayHistorySchema:
         """
         assert PayHistorySchema().load({})["history_opens_on"] is None
 
-    def test_an_empty_string_loads_as_None(self):
+    def test_an_empty_string_loads_as_none(self):
         """What a browser submits for the control nobody touched."""
         assert PayHistorySchema().load(
             {"history_opens_on": ""},

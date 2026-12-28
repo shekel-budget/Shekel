@@ -13,6 +13,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
+from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, side_on
 from tests._ledger_reads import (
     account_net,
@@ -26,7 +27,6 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _scenario_id
 
@@ -152,7 +152,7 @@ class TestASettledTransfersDay:
     asked :class:`~app.services.transfer_service.SideDay` to refuse ``None``
     and wrote nothing, the refusal
     ``test_the_due_date_and_settle_day.py``'s
-    ``test_a_settled_transfer_refuses_to_have_its_day_CLEARED`` asks.
+    ``test_a_settled_transfer_refuses_to_have_its_day_cleared`` asks.
     """
 
     def test_entry_date_is_the_rows_recorded_settle_day(self, app, seed_user, savings):

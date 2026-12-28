@@ -17,6 +17,7 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -137,7 +138,7 @@ def test_a_month_deleted_by_hand_is_recorded_by_its_place(item):
 
     assert item.records() == [(3, None)]
     assert item.stored(_MAR_10) is None
-    assert item.hidden() == []
+    assert item.hidden() == EMPTY_LIST
 
     _down()
 
@@ -196,7 +197,7 @@ def test_a_month_another_row_holds_is_not_deleted(item):
 
     _up()
 
-    assert item.records() == []
+    assert item.records() == EMPTY_LIST
     assert item.stored(_MAR_10) is None
 
 
@@ -206,7 +207,7 @@ def test_a_row_that_says_no_month_is_left(item):
 
     _up()
 
-    assert item.records() == []
+    assert item.records() == EMPTY_LIST
     assert item.hidden() == [(item.ids[_MAR_10], None, None)]
 
 
@@ -225,7 +226,7 @@ def test_a_month_whose_paycheck_is_gone_is_not_put_back(item):
 
     _down()
 
-    assert item.hidden() == []
+    assert item.hidden() == EMPTY_LIST
 
 
 def test_an_envelope_carried_into_a_deleted_month_is_let_go(seed_user):

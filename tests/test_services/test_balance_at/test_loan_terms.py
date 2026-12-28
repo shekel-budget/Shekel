@@ -17,6 +17,8 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
 from app.services.balance_at._secured_debt import _back_projection_by_month
 from app.services.installment_calendar import final_installment_date
+from tests._empty import EMPTY_DICT, EMPTY_LIST
+from tests._the_only import the_only
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -309,7 +311,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             assert resolved.recorded_start == date(2026, 1, 22)
             assert _back_projection_by_month(
                 ctx.loan_walk(loan).stream, resolved.recorded_start,
-            ) == {}
+            ) == EMPTY_DICT
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_start_on_a_due_day_is_not_estimated(self, app, seed_user):
@@ -355,7 +357,8 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
     def test_a_statement_past_the_term_with_no_payment_estimates_the_contract(
         self, app, seed_user, tracked_from, tracked_at, trued_up_on, estimated_months,
     ):
-        """No payment and a latest statement past the term: the months before tracking are estimated.
+        """No payment and a latest statement past the term: the months before tracking are
+        estimated.
 
         Made-up figures: ``$3,000.00`` at 5% over three months from
         2025-10-15, due the 15th, level payment ``$1,008.34``.  From
@@ -394,13 +397,13 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             ctx = BalanceContext.build(seed_user["user"].id)
             # The state this pins (non-vacuity): no payment is recorded, and
             # the latest statement is past the term's last installment.
-            assert ctx.loan_walk(loan).settled_splits == []
+            assert ctx.loan_walk(loan).settled_splits == EMPTY_LIST
             latest = trued_up_on or tracked_from
             assert latest > final_installment_date(
                 date(2025, 10, 15), 15, 3,
             ) == date(2026, 1, 15)
 
-            (series,) = balance_at.secured_loan_series(house, ctx)
+            series = the_only(balance_at.secured_loan_series(house, ctx))
             contract = {
                 (2025, 11): Decimal("2004.16"),
                 (2025, 12): Decimal("1004.17"),
@@ -457,9 +460,9 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             )
             db.session.commit()
 
-            (series,) = balance_at.secured_loan_series(
+            series = the_only(balance_at.secured_loan_series(
                 house, BalanceContext.build(seed_user["user"].id),
-            )
+            ))
 
             estimated = property_equity_chart.TIER_ESTIMATED
             assert {
@@ -605,7 +608,7 @@ class TestNoPaymentMovesTheRecordedStart:
             assert recorded_start == date(2025, 12, 22)
             assert _back_projection_by_month(
                 bctx.loan_walk(loan).stream, recorded_start,
-            ) == {}
+            ) == EMPTY_DICT
             assert [
                 liability_sign.owed(balance_at.balance_at(loan, bctx, day))
                 for day in (
@@ -637,9 +640,9 @@ class TestNoPaymentMovesTheRecordedStart:
             loan.collateral_account_id = house.id
             db.session.commit()
 
-            (series,) = balance_at.secured_loan_series(
+            series = the_only(balance_at.secured_loan_series(
                 house, BalanceContext.build(seed_user["user"].id),
-            )
+            ))
 
             confirmed = property_equity_chart.TIER_CONFIRMED
             assert [

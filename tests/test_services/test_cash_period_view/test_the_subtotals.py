@@ -131,8 +131,8 @@ class TestTheSubtotalsCountEveryAttributedRow:
         Hand-computed: the dated debit movement is the ``$120.00`` of expense;
         the card purchase is a movement on the card, and the row books nothing
         of its own (ruling **R-BAL80**, plan step ``balance:X-bi-4a``).  So the
-        column's expense row reads ``$120.00``, not the envelope's ``$200.00`` record, and the balance reads
-        ``1000 - 120 = $880.00`` -- the subtotal and the balance priced the
+        column's expense row reads ``$120.00``, not the envelope's ``$200.00`` record, and the
+        balance reads ``1000 - 120 = $880.00`` -- the subtotal and the balance priced the
         family through ONE rule.  Through ``X-bi-3e`` this case laid a stored
         ``$200.00`` figure beside the purchases, a shape ruling **R-BAL78**
         refuses at the door.
@@ -157,7 +157,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         assert figures.book_vs_bank == Decimal("0.00")
         assert figures.balance == Decimal("880.00")
 
-    def test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts(
+    def test_a_row_counts_on_its_type_row_even_when_its_cash_leg_inverts(
         self, seed_user, seed_periods,
     ):
         """The one shape where the leg's SIGN and the row's TYPE disagree.
@@ -362,7 +362,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         assert figures.book_vs_bank == Decimal("500.00")
         assert figures.balance == Decimal("1500.00")
 
-    def test_the_OPENING_EQUITY_books_nothing_but_a_correction_to_it_does(
+    def test_the_opening_equity_books_nothing_but_a_correction_to_it_does(
         self, seed_user, seed_periods,
     ):
         """Plan step X-f3c-2a: the SEED is level; the assertion is movement.

@@ -275,7 +275,9 @@ class TestCreateOwnership:
             })
             assert resp.status_code == 404
 
-    def test_inline_create_with_other_users_category(self, app, auth_client, seed_user, seed_periods_today):
+    def test_inline_create_with_other_users_category(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /transactions/inline rejects another user's category_id."""
         with app.app_context():
             other = _create_other_user_with_txn()

@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._propose import MAX_GROUP_DAY_ROWS, _day_buckets, propose
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 
 from ._helpers import _offers, _DAY, _line, _row, _bill
 
@@ -29,7 +30,7 @@ class TestAGroupSumsToTheLine:
         assert proposals[0].difference == Decimal("0.00")
         assert proposals[0].posts_on == date(2026, 8, 13)
 
-    def test_a_group_may_contain_a_row_NOBODY_HAS_SETTLED(self):
+    def test_a_group_may_contain_a_row_nobody_has_settled(self):
         """Ruling R-FV's third arm has to reach the group path too.
 
         **A first implementation excluded undated rows from grouping outright**
@@ -74,7 +75,7 @@ class TestAGroupSumsToTheLine:
                 _row(10, "2473.38", date(2026, 5, 21)),
                 _row(11, "100.00", date(2026, 5, 21)),
             ],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_two_possible_groups_are_not_proposed(self):
         """An ambiguous proposal is a question dressed as an answer."""
@@ -86,7 +87,7 @@ class TestAGroupSumsToTheLine:
                 _row(12, "-30.00", _DAY),
                 _row(13, "-70.00", _DAY),
             ],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_rows_on_different_days_are_not_grouped(self):
         """A group is what the bank took as ONE movement, on one day.
@@ -101,7 +102,7 @@ class TestAGroupSumsToTheLine:
                 _row(10, "-40.00", _DAY),
                 _row(11, "-60.00", _DAY + timedelta(days=1)),
             ],
-        ) == []
+        ) == EMPTY_LIST
 
     def test_a_one_to_one_match_wins_over_a_group(self):
         """The simpler explanation of the same money is the one to show."""
@@ -127,7 +128,7 @@ class TestAGroupOfROWSNOBODYSETTLEDSaysSo:
     adversarial financial review 2026-08-19.
     """
 
-    def test_it_does_not_CONFIRM_a_day_it_never_had(self):
+    def test_it_does_not_confirm_a_day_it_never_had(self):
         """The bucket's key belongs to the rows that SETTLED on it.
 
         Reading it as the group's own day captioned a group of rows nobody has
@@ -149,7 +150,7 @@ class TestAGroupOfROWSNOBODYSETTLEDSaysSo:
         assert proposals[0].day_gap is None
         assert not proposals[0].confirms
 
-    def test_a_group_WITH_a_settled_member_still_states_its_gap(self):
+    def test_a_group_with_a_settled_member_still_states_its_gap(self):
         """The control: a settled member gives the group a day to be out by.
 
         A settled row joins only its OWN day's bucket, so where any member
@@ -164,7 +165,7 @@ class TestAGroupOfROWSNOBODYSETTLEDSaysSo:
         assert len(proposals) == 1
         assert proposals[0].day_gap == 2
 
-    def test_the_SAME_set_reachable_from_two_days_is_not_ambiguous(self):
+    def test_the_same_set_reachable_from_two_days_is_not_ambiguous(self):
         """One set counted twice is not two answers.
 
         A combo of rows nobody has settled appears in EVERY bucket its
@@ -221,9 +222,9 @@ class TestTheGroupSearchSaysWhatItSkipped:
         target = rows[-1].cash_amount + rows[-2].cash_amount
         assert all(row.cash_amount != target for row in rows)
 
-        assert _offers([_line(1, str(target), _DAY)], rows) == []
+        assert _offers([_line(1, str(target), _DAY)], rows) == EMPTY_LIST
 
-    def test_an_unsettled_row_joins_a_day_INSIDE_its_own_window(self):
+    def test_an_unsettled_row_joins_a_day_inside_its_own_window(self):
         """Ruling **R-FV**'s third arm, which the undated pool switched off.
 
         A split payroll deposit with one member the app has not marked as
@@ -247,7 +248,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
             dated[0].row_id, bill.row_id,
         }
 
-    def test_a_group_may_not_hold_a_row_the_ACCEPT_DOOR_would_refuse(self):
+    def test_a_group_may_not_hold_a_row_the_accept_door_would_refuse(self):
         """The per-MEMBER half, and what is left of it.
 
         ``_groups`` re-asks :func:`~._pairing.within_window` of every member.
@@ -282,9 +283,9 @@ class TestTheGroupSearchSaysWhatItSkipped:
             "the member must be IN the bucket, or this controls the "
             "bucketing rather than the per-member refusal"
         )
-        assert _offers([line], dated + [unreachable]) == []
+        assert _offers([line], dated + [unreachable]) == EMPTY_LIST
 
-    def test_a_bill_paid_just_OUTSIDE_its_paycheck_can_still_be_grouped(self):
+    def test_a_bill_paid_just_outside_its_paycheck_can_still_be_grouped(self):
         """The bucket and the pair test apply the SAME slack, or they disagree.
 
         A bill budgeted 2026-08-13..08-26 and paid on 08-30 beside a settled
@@ -307,7 +308,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
         assert len(proposals) == 1
         assert {r.row_id for r in proposals[0].rows} == {10, 11}
 
-    def test_a_row_whose_window_misses_the_day_does_not_CROWD_it(self):
+    def test_a_row_whose_window_misses_the_day_does_not_crowd_it(self):
         """The firing control for the BUCKETING itself, and it needed one.
 
         The per-member refusal above cannot see this: it grades whether a
@@ -330,12 +331,12 @@ class TestTheGroupSearchSaysWhatItSkipped:
         ]
         target = dated[0].cash_amount + dated[1].cash_amount
 
-        assert propose([], dated + elsewhere).crowded_days == ()
+        assert propose([], dated + elsewhere).crowded_days == EMPTY_TUPLE
         assert len(_offers(
             [_line(1, str(target), _DAY)], dated + elsewhere,
         )) == 1
 
-    def test_an_unsettled_PURCHASE_joins_the_day_it_was_MADE(self):
+    def test_an_unsettled_purchase_joins_the_day_it_was_made(self):
         """The other kind's window is one day, not a span.
 
         ``transaction_entries.purchased_on`` is NOT NULL, so a purchase is
@@ -364,9 +365,9 @@ class TestTheGroupSearchSaysWhatItSkipped:
         )
         assert _offers(
             [_line(1, str(target), _DAY)], dated + [elsewhere],
-        ) == []
+        ) == EMPTY_LIST
 
-    def test_a_day_crowded_BY_THE_ROWS_THAT_JOINED_IT_is_reported(self):
+    def test_a_day_crowded_by_the_rows_that_joined_it_is_reported(self):
         """The search and the report read ONE bucketing.
 
         They were two implementations of "what does this day hold", each
@@ -385,14 +386,14 @@ class TestTheGroupSearchSaysWhatItSkipped:
         target = joiners[0].cash_amount + joiners[1].cash_amount
 
         assert propose([], dated + joiners).crowded_days == (_DAY,)
-        assert _offers([_line(1, str(target), _DAY)], dated + joiners) == []
+        assert _offers([_line(1, str(target), _DAY)], dated + joiners) == EMPTY_LIST
 
     def test_an_ordinary_day_is_searched_and_not_reported(self):
         """The control for the control: inside the bound, the group is found."""
         rows = self._binary_rows(MAX_GROUP_DAY_ROWS)
         target = rows[-1].cash_amount + rows[-2].cash_amount
 
-        assert propose([], rows).crowded_days == ()
+        assert propose([], rows).crowded_days == EMPTY_TUPLE
         proposals = _offers([_line(1, str(target), _DAY)], rows)
 
         assert len(proposals) == 1
@@ -425,7 +426,7 @@ class TestTheSearchReportsTheDaysITSkipped:
             _row(200 + i, f"-{2 ** i}.00", day) for i in range(count)
         ]
 
-    def test_a_day_the_one_to_one_pass_THINS_is_not_reported(self):
+    def test_a_day_the_one_to_one_pass_thins_is_not_reported(self):
         """The firing control, and the whole of N-322 in one case.
 
         The day holds exactly one row too many, so bucketing every candidate
@@ -448,9 +449,9 @@ class TestTheSearchReportsTheDaysITSkipped:
         )
         assert len(pass_over.proposals) == 1
         assert pass_over.proposals[0].rows[0].row_id == claimed.row_id
-        assert pass_over.crowded_days == ()
+        assert pass_over.crowded_days == EMPTY_TUPLE
 
-    def test_a_day_that_is_still_over_the_cap_is_STILL_reported(self):
+    def test_a_day_that_is_still_over_the_cap_is_still_reported(self):
         """The other side, so the case above is not just "reports nothing".
 
         Two rows too many rather than one, so removing the row a one-to-one

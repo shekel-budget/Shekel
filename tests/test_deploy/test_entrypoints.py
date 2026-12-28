@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 # ── Files under assertion ──────────────────────────────────────────
@@ -553,7 +554,7 @@ class TestWebEntrypointRefusesADatabaseCredential:
             "SECRET_KEY": secrets.token_hex(32), "APP_ROLE_PASSWORD": _password(), **env})
 
         assert result.returncode == 1, result.stdout + result.stderr
-        assert image.calls() == []
+        assert image.calls() == EMPTY_LIST
         assert re.findall(r"^ {9}(\S+)$", result.stderr, re.MULTILINE) == handed, result.stderr
         assert self.VALUE not in result.stdout + result.stderr
         assert "Loaded " not in result.stdout, result.stdout
@@ -682,7 +683,7 @@ class TestOwnerEntrypointRun:
 
         assert result.returncode == 1
         assert "the database owner's password is not set" in result.stderr
-        assert image.calls() == []
+        assert image.calls() == EMPTY_LIST
 
     def test_refuses_without_a_command(self, image: _Image) -> None:
         """Run with nothing to run, it says so rather than exiting 0 having done nothing."""
@@ -690,7 +691,7 @@ class TestOwnerEntrypointRun:
 
         assert result.returncode == 1
         assert "no command to run as the database owner" in result.stderr
-        assert image.calls() == []
+        assert image.calls() == EMPTY_LIST
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -808,7 +809,7 @@ class TestDeployRun:
 
         assert result.returncode == 1
         assert "scripts/deploy.sh runs under scripts/owner_entrypoint.sh" in result.stderr
-        assert image.calls() == []
+        assert image.calls() == EMPTY_LIST
 
 
 class TestRoleGrantsMakeNoLogin:

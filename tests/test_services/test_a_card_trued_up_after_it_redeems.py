@@ -50,6 +50,7 @@ from app.services.card_payment_notes import PaymentNote, payment_notes_by_key
 from app.services.ledger_lines import category_key, linked_key, worked_out_lines
 from app.services.transfer_legs import leg_of
 from tests._card_items import cash_back_item_for
+from tests._empty import EMPTY_DICT
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _price, _row, _works_out
 from tests.test_services.test_card_rewards import (
@@ -401,7 +402,7 @@ class TestTheMarker:
         _works_out(seed_user, card, _CARD)
         _happened(seed_user, seed_periods, card, _CASES["typed after it"])
 
-        assert self._lowered(card) == {}
+        assert self._lowered(card) == EMPTY_DICT
 
     def test_one_after_the_balance_typed_is_marked_alone(
         self, seed_user, seed_periods,

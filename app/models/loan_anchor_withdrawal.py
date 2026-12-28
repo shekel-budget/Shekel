@@ -48,12 +48,14 @@ outright; the ORM listener pair
 named half of the same refusal.  ``system.audit_log`` records every row.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
     install_append_only_guards,
 )
-from app.models.mixins import AccountScopedMixin, CreatedAtMixin
+from app.models.columns import AccountId, CreatedAt
 
 
 class LoanAnchorWithdrawalImmutableError(AppendOnlyViolation):
@@ -67,7 +69,7 @@ class LoanAnchorWithdrawalImmutableError(AppendOnlyViolation):
     """
 
 
-class LoanAnchorWithdrawal(AccountScopedMixin, CreatedAtMixin, db.Model):
+class LoanAnchorWithdrawal(db.Model):
     """One withdrawal of one loan statement.
 
     See the module docstring for what a withdrawal is and why it is its own
@@ -80,6 +82,9 @@ class LoanAnchorWithdrawal(AccountScopedMixin, CreatedAtMixin, db.Model):
             name another account's statement.  CASCADE: a withdrawal goes with
             its statement.
     """
+
+    account_id: Mapped[AccountId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "loan_anchor_withdrawals"
     __table_args__ = (

@@ -30,6 +30,7 @@ from app.services.statement_import import (
     remove_line,
 )
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -302,5 +303,5 @@ class TestDeletingAnImport:
 
         delete_import(second.import_id, seed_user["user"].id, account_id)
 
-        assert _withdrawals() == []
+        assert _withdrawals() == EMPTY_LIST
         assert covered_runs(account_id) == [(_march(2), _march(4))]

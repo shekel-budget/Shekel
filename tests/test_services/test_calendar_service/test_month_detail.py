@@ -13,6 +13,7 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 
 from app.services import calendar_service
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     add_txn,
     create_savings_account,
@@ -40,7 +41,7 @@ class TestMonthDetailEmpty:
             assert result.total_income == Decimal("0")
             assert result.total_expenses == Decimal("0")
             assert result.net == Decimal("0")
-            assert result.day_entries == {}
+            assert result.day_entries == EMPTY_DICT
 
 
 class TestMonthDetailIncomeAndExpenses:

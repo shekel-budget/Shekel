@@ -30,6 +30,7 @@ from app.services.tax_config_service import (
     resolve_tax_year,
 )
 from app.tax_law import ChildDeductionTier, StateWithholding, TaxLaw, ladder
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._made_up_federal import made_up_credits, made_up_federal
 from tests._tax_configs import tax_configs_for
 from tests._test_helpers import (
@@ -423,7 +424,7 @@ class TestOneYearsLaw:
             with pytest.raises(UnsupportedStateError) as refused:
                 tax_configs_for(profile, date.today().year)
 
-            assert refused.value.supported == ()
+            assert refused.value.supported == EMPTY_TUPLE
             assert refused.value.state_code == "NC"
 
     def test_the_resolution_does_not_move_with_the_calendar(
@@ -514,7 +515,7 @@ class TestConfigsByYear:
         """No years -> empty mapping, and no resolution attempted."""
         with app.app_context():
             profile = _make_profile(seed_user)
-            assert configs_by_year(profile_tax_series(profile), set()) == {}
+            assert configs_by_year(profile_tax_series(profile), set()) == EMPTY_DICT
 
     def test_each_slot_carries_its_own_years_basis(self, app, seed_user, tax_law):
         """A slot's basis is the slot's own year's resolution, not a sibling's.

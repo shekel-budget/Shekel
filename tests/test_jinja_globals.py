@@ -234,7 +234,7 @@ class TestThePaydayShiftGlobals:
             assert all(isinstance(value, int) for value, _label in options)
             assert len(options) == len(BusinessDayShiftEnum) == 3
 
-    def test_none_is_offered_FIRST_and_is_what_SHIFT_NONE_names(self, app):
+    def test_none_is_offered_first_and_is_what_shift_none_names(self, app):
         """The OFF answer leads, and the fallback global agrees with it.
 
         Order is asserted rather than left to a dict: ``none`` is what every

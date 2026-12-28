@@ -3,8 +3,8 @@
 Revision ID: b41f7e29d6c8
 Revises: c5e08d3f6a41
 Create Date: 2026-12-28
-Review: NOT YET APPROVED -- asked of Josh with task#7386's question (two columns stop being
-NOT NULL, a constraint removal)
+Review: Josh, 2026-12-28 -- APPROVED (ruling#7412): ``opened_on`` and ``opening_equity`` stop
+being NOT NULL, a constraint removal
 
 Step#7251, task#7384 (its first Decision, and the one on which openings are linked)::
 

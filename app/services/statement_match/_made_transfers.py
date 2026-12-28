@@ -47,6 +47,7 @@ frozen dataclass out, no Flask import, no clock read, no write.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.extensions import db
@@ -91,7 +92,7 @@ class MadeTransfers:
 
     @classmethod
     def among(
-        cls, scope: ReviewScope, rows: "list[CandidateRow]",
+        cls, scope: ReviewScope, rows: "Iterable[CandidateRow]",
     ) -> "MadeTransfers":
         """Return the records of the transfers among *rows* that an act of the button made.
 

@@ -16,7 +16,10 @@
  * (``data-shown-by`` names its radio): the day a payment was sent is a box of the Yes,
  * so a No posts none.  So is whether the payment was already out of the balance typed for
  * the paying account (ruling#6763), drawn while the day in the box ``data-shown-while-day``
- * names is on or before ``data-is-by``, that balance's day.
+ * names is on or before ``data-is-by``, that balance's day.  Where that account was opened
+ * around then it comes after the question of what it was opened with, under the No
+ * ``data-asks-after`` names (step#7251).  Shut, that question is answered No or not asked.
+ * One drawn beside it and not in the Yes about the card names that Yes in ``data-asks-under``.
  *
  * Most pages swap these in after load, so the listeners are the document's.  An account's
  * own page draws the reconcile list with it, so the questions are set at `pageshow` too:
@@ -46,8 +49,19 @@
 
   // Two ISO days, which sort as they are spelled.  A blank box is no day.
   function isBy(part) {
+    if (!part.dataset.shownWhileDay) return true;
     var day = document.getElementById(part.dataset.shownWhileDay).value;
     return day !== '' && day <= part.dataset.isBy;
+  }
+
+  function followsItsOpening(part) {
+    var no = part.dataset.asksAfter && document.getElementById(part.dataset.asksAfter);
+    return !no || no.matches(':disabled, :checked');
+  }
+
+  function isUnderTheYes(part) {
+    var yes = part.dataset.asksUnder;
+    return !yes || document.getElementById(yes).matches(':enabled:checked');
   }
 
   function show(part, shown) {
@@ -64,8 +78,9 @@
     document.querySelectorAll('[data-shown-by]').forEach(function(part) {
       show(part, document.getElementById(part.dataset.shownBy).checked);
     });
-    document.querySelectorAll('[data-shown-while-day]').forEach(function(part) {
-      show(part, isBy(part));
+    // In the order they are drawn: whether one is shown decides about the next.
+    document.querySelectorAll('[data-asks-payer]').forEach(function(part) {
+      show(part, isUnderTheYes(part) && isBy(part) && followsItsOpening(part));
     });
   }
 

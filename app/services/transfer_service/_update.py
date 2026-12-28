@@ -33,12 +33,11 @@ from app.services.transfer_service._amount import (
     apply_amount_ownership,
     grade_amount_ownership,
 )
-from app.services.transfer_service._balance_answer import (
-    mark_as_sent,
-    record_answer,
-    said_of_the_card,
-    save_asks,
+from app.services.transfer_service._answers import (
+    hear_the_answers,
+    record_the_answers,
 )
+from app.services.transfer_service._balance_answer import mark_as_sent, save_asks
 from app.services.transfer_service._card_dates import (
     planned_day,
     say_it_is_not_in,
@@ -47,6 +46,7 @@ from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
     _resolve_endpoints,
 )
+from app.services.transfer_service._opening_question import mark_as_moved
 from app.services.transfer_service._placed import (
     re_place_the_date,
     refile_definition,
@@ -55,10 +55,6 @@ from app.services.transfer_service._placed import (
 from app.services.transfer_service._ownership import (
     _get_owned_category,
     _get_owned_period,
-)
-from app.services.transfer_service._paying_balance import (
-    paying_answer,
-    record_paying_answer,
 )
 from app.services.transfer_service._payoff_move import put_a_payoff_off
 from app.services.match_press import Press
@@ -100,7 +96,10 @@ logger = logging.getLogger(__name__)
 #: tick stamped the settle day with the derived one and then rewrote it with the
 #: statement's through ruling **R-ED**'s CORRECTION door.  ``side_days``
 #: replaced the pair's one ``settle_day`` at plan step ``balance:X-bi-6-4c-3``.
-_SETTLE_OWNED_FIELDS = frozenset({"status_id", "figure", "side_days"})
+#: ``balance_answer`` was heard before the settle, which dated both sides by it.
+_SETTLE_OWNED_FIELDS = frozenset({
+    "status_id", "figure", "side_days", "balance_answer",
+})
 
 
 def _fields_the_settle_left(
@@ -497,6 +496,7 @@ def _apply_transfer_updates(
     # is read before the days and the status are.
     updates["save_asks"] = save_asks(transfer, updates)
     mark_as_sent(transfer, updates, updates["save_asks"])
+    mark_as_moved(transfer, updates)
     # The days a door STATED, by side, against the endpoints this update leaves
     # (the transfer's own account columns name the OLD accounts until the
     # flush after the move below).  Before any write, like every refusal here.
@@ -569,19 +569,12 @@ def _apply_transfer_updates(
         updates.get("status_id", transfer.status_id), stated,
     )
 
-    # What this save says of its card's typed balances, the ones the payment is not in and
-    # the one that had it: an unanswered question is refused here, before the first write.
-    # A Paid nobody answered is judged on the day this save leaves the payment planned for.
-    updates["said_of_the_card"] = said_of_the_card(
-        transfer, updates, updates.pop("save_asks"), stated, dated=planned_day(
-            day_left.shown,
-            transfer.payday if period_after is None else period_after.start_date,
-        ),
-    )
-    # And whether the paying account's bank had taken it, which a Yes goes on to say.
-    updates["paying_answer"] = paying_answer(
-        transfer, updates.get("balance_answer"),
-    )
+    # What it says of the balances that could hold the money, an unanswered question
+    # refused.  A Paid is judged on the day this save leaves the payment planned for.
+    stated = hear_the_answers(transfer, updates, stated, dated=planned_day(
+        day_left.shown,
+        transfer.payday if period_after is None else period_after.start_date,
+    ))
 
     # A PLACED transfer's typed figure RESTATES its definition (ruling
     # **R-BAL92**; **R-BAL96** as amended): the first write of this update,
@@ -670,8 +663,7 @@ def _apply_transfer_updates(
     _apply_remaining_fields(
         transfer, remaining, stated=stated, press=press,
     )
-    record_answer(transfer, updates.pop("said_of_the_card").told)
-    record_paying_answer(transfer, updates.pop("paying_answer"))
+    record_the_answers(transfer, updates)
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)
 
@@ -719,7 +711,7 @@ def settle_transfer(
     *,
     submitted: StatedFigure | None = None,
     side_days: "tuple[SideDay, ...]" = (),
-    asks: bool = False,
+    opening_answers: "tuple[BalanceAnswer, ...]" = (),
 ) -> bool:
     """Settle a transfer: both legs and the parent, on the day the money moved.
 
@@ -760,9 +752,7 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
-        asks: Whether a person pressed Paid with no page to answer on, so a payment
-            into a card that nobody has been asked about is refused
-            (:class:`~._balance_question.AskedBeforePaid`, **ruling#6698**).
+        opening_answers: As :func:`update_transfer`'s.
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -780,13 +770,13 @@ def settle_transfer(
         ValidationError: On an illegal transition, an unresolvable
             derivation, or the seam's settle-day refusals.
     """
-    updates = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
+    updates = {
+        "status_id": ref_cache.status_id(StatusEnum.DONE), "opening_answers": opening_answers,
+    }
     if submitted is not None:
         updates["figure"] = submitted
     if side_days:
         updates["side_days"] = side_days
-    if asks:
-        updates["balance_answer"] = None
     _, corrected = _apply_transfer_updates(
         transfer_id, user_id, updates, settle_only=True,
     )
@@ -909,6 +899,13 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           (step#7183).  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid
                           (**ruling#5128**).
+        opening_answers -- What a person said of whether the balance each account
+                          was opened with had this money already, a tuple of
+                          :class:`~._balance_question.BalanceAnswer` (step#7251):
+                          a Yes marks an unpaid transfer Paid, and a No is kept on
+                          one.  OMITTED where nothing was said, and a Paid, or a
+                          day for a side of a paid one, that needs an answer is
+                          then refused whoever asks for it.
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

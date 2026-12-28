@@ -565,7 +565,7 @@ class PopupAct(Enum):
 _PAYMENT_FIELDS = frozenset({
     "settled_amount", "tender_account_id", "settled_on",
     "settled_on_from", "settled_on_to", "balance_answer", "balance_sent_on",
-    "balance_sent_amount", "status_id",
+    "balance_sent_amount", "opening_answer_from", "opening_answer_to", "status_id",
 })
 
 

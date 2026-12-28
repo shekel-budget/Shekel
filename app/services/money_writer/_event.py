@@ -21,7 +21,7 @@ from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label
 
-from ._bank_day import owner_denies
+from ._bank_day import owner_denies, was_out_by_then
 from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
@@ -143,10 +143,14 @@ def _sides_of_a_transfer(
     """Return a transfer's two unsaved records, each on its side's list."""
     paying, receiving = sides
     paid_to, came_from = leg_label(transfer.from_account, transfer.to_account)
+    # What he said while it was unpaid is the record's from here on.
+    not_out_of, transfer.paying_after_balance_id = transfer.paying_after_balance_id, None
+    if was_out_by_then(not_out_of, paying.bank_day):
+        not_out_of = None
     return (
         TransactionEntry(
             expense_transfer=transfer, expense_transfer_id=transfer.id,
-            description=paid_to,
+            description=paid_to, after_balance_id=not_out_of,
             **_common(transfer, paying, said),
         ),
         TransactionEntry(

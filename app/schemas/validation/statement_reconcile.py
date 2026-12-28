@@ -183,6 +183,34 @@ def _balance_answers(form, key: str) -> "list[dict]":
     return answers
 
 
+#: What a card's MATCH tab says of the balance one of a ticked transfer's accounts was opened
+#: with, keyed as ``_ANSWER_PREFIX`` is and by that balance, and what its TRANSFER tab says of
+#: the account picked, keyed by its bank line (step#7251).
+_OPENING_ANSWER_PREFIX = "opening_answer-"
+_TRANSFER_OPENING_ANSWER_PREFIX = "transfer_opening_answer-"
+
+
+def _opening_answers(form, key: str) -> "list[dict]":
+    """Return what one card's MATCH tab says of each account's opening balance.
+
+    Args:
+        form: The request's ``MultiDict``.
+        key: The bank line's id, as submitted.
+
+    Returns:
+        One item per question answered, a transfer having up to two, as
+        :class:`~app.schemas.validation.transfers.MatchedOpeningAnswerSchema` loads it.
+    """
+    prefix = f"{_OPENING_ANSWER_PREFIX}{key}-"
+    return [
+        {
+            "transfer_id": name.removeprefix(prefix).partition("-")[0],
+            "opening_answer": form[name],
+        }
+        for name in form if name.startswith(prefix)
+    ]
+
+
 def other_account_field(key: str) -> str:
     """Return the name a card's TRANSFER tab submits its account under.
 
@@ -220,6 +248,9 @@ def reconcile_transfer_payload(form, key: str) -> "dict | None":
     month = form.get(f"{_LOAN_MONTH_PREFIX}{key}")
     if month:
         item["loan_month"] = month
+    opening = form.get(f"{_TRANSFER_OPENING_ANSWER_PREFIX}{key}")
+    if opening:
+        item["opening_answer"] = opening
     return item
 
 
@@ -289,7 +320,8 @@ def reconcile_match_payload(form, key: str) -> dict:
         key: The bank line's id, as submitted.
 
     Returns:
-        The item, carrying ``"answers"`` only where a payment was answered, and
+        The item, carrying ``"answers"`` only where a payment was answered,
+        ``"openings"`` only where an account's opening balance was, and
         ``"consent"`` only where the consent control submitted a value.
         **Omitted rather than sent as ``None``**, so the schema's own
         ``load_default`` is the one statement of what absence means -- and an
@@ -304,6 +336,9 @@ def reconcile_match_payload(form, key: str) -> dict:
     answers = _balance_answers(form, key)
     if answers:
         item["answers"] = answers
+    openings = _opening_answers(form, key)
+    if openings:
+        item["openings"] = openings
     consent = form.get(f"{_CONSENT_PREFIX}{key}")
     if consent:
         item["consent"] = consent

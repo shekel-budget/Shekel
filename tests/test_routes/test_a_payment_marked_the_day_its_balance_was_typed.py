@@ -519,7 +519,7 @@ class TestTheNextBalanceHoldsIt:
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_17)
         read = cash_outstanding_difference(card, ctx)
 
-        assert (read.books, read.on_top, read.paid_since, read.amount) == (
+        assert (read.books, read.left_out.on_top, read.left_out.paid_since, read.amount) == (
             Decimal("-800.00"), _ZERO, Decimal("800.00"), _ZERO,
         )
         assert read.leaves_payments_out and not read.leaves_purchases_out

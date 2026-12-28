@@ -16,7 +16,8 @@ decide it again.
 * :func:`close_at_nothing`: a transfer was marked Paid and nothing moved;
 * :func:`move_account`: the money was on another account, its bank lines freed likewise;
 * :func:`state_bank_day`: the day the bank took it;
-* :func:`in_balance` and :func:`not_in_balance`: which typed balance had it, or had not.
+* :func:`in_balance` and :func:`not_in_balance`: which typed balance had it, or had not;
+* :func:`forget_unread`: what was said of balances its account no longer reads.
 
 :func:`which_payment` is no act: it is the sentence a refused day ends on, which
 ``transfer_service`` refuses a worked-out day with too.
@@ -37,7 +38,7 @@ caller owns the session boundary; an act that flushes says so.
 """
 
 from ._account import move_account
-from ._balance_link import in_balance, not_in_balance
+from ._balance_link import forget_unread, in_balance, not_in_balance
 from ._bank_day import owner_denies, state_bank_day
 from ._bank_line import Joined, Made, attach, release
 from ._event import Figure, NewEvent, NewSide, close_at_nothing, edit, record
@@ -57,6 +58,7 @@ __all__ = [
     "attach",
     "close_at_nothing",
     "edit",
+    "forget_unread",
     "in_balance",
     "move_account",
     "not_in_balance",

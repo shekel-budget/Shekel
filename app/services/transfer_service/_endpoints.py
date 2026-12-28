@@ -248,6 +248,9 @@ def _apply_endpoint_move(transfer: Transfer, endpoints: _Endpoints) -> None:
     """
     if not endpoints.moves:
         return
+    if transfer.from_account_id != endpoints.from_account.id:
+        # The balance the money had yet to leave was the old account's.
+        transfer.paying_after_balance_id = None
     transfer.from_account = endpoints.from_account
     if transfer.to_account_id != endpoints.to_account.id:
         # The balance the payment came after was the old account's.

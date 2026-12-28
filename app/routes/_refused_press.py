@@ -52,11 +52,11 @@ from app.utils.error_fragments import designed_error
 POPUP_OVER_CARD_HEADER = "Shekel-Popup-Over-Card"
 
 # Where both popups say a refusal: the top of each, empty until one comes.
-_POPUP_REFUSAL_PLACE = "#popup-refusal"
+POPUP_REFUSAL_PLACE = "#popup-refusal"
 
 # Brings the popup's top into view, its name and its X above the reason: the button
 # pressed can stand a screen below them.
-_POPUP_REFUSAL_SWAP = "innerHTML show:.txn-full-edit-content:top"
+POPUP_REFUSAL_SWAP = "innerHTML show:.txn-full-edit-content:top"
 
 # What a press is told when its item was changed after the popup was drawn.  The popup
 # keeps the version it was drawn with, so pressing again is refused again.
@@ -91,7 +91,7 @@ def said_in_the_popup(message: str, status: int) -> ResponseReturnValue | None:
         return None
     return designed_error(
         render_template("grid/_popup_refusal.html", message=message), status,
-        retarget=_POPUP_REFUSAL_PLACE, reswap=_POPUP_REFUSAL_SWAP,
+        retarget=POPUP_REFUSAL_PLACE, reswap=POPUP_REFUSAL_SWAP,
     )
 
 

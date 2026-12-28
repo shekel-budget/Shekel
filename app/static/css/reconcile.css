@@ -390,7 +390,9 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 .rec-row-pick:hover { background: var(--shekel-row-hover); }
 .rec-row-label { margin: 0; cursor: pointer; }
 /* What a ticked payment asks (ruling#6760): the row's own size, under its name or under
-   the act that writes the bank's amount to it.  `.small` in a row is under 10px. */
+   the act that writes the bank's amount to it.  `.small` in a row is under 10px.  The
+   question about an account's opening balance is this size on the bank's list and under a
+   Transfer too (step#7251). */
 .rec-row-asks,
 .rec-row-asks legend { font-size: 0.8125rem; }
 .rec-row-pick > .rec-row-asks { grid-column: 2 / -1; }

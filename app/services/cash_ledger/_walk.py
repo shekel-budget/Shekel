@@ -90,6 +90,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 
 from app.models.account import Account
 from app.services.account_projection import typed_balance_sets_it
@@ -131,21 +132,21 @@ class CashLedgerWalk:
         moved: The money the bank took through the account
             (:func:`app.services.money_moved.moved_on`), a payment AND a posted
             purchase alike (ruling **R-FM**), whatever became of its plan
-            (step#6230), ascending by the bank's day.  **None is dated at or
-            before :attr:`opening`'s day** -- an opening equity is that day's
-            CLOSING balance (ruling **R-HG**, plan step X-f3c-2b), so such money
-            is already inside the level this walk's fold seeds at, and a
-            deferrable constraint trigger makes it unstorable rather than
-            leaving the fold to screen for it.
+            (step#6230), ascending by the bank's day.  **None holds a stated day at or
+            before :attr:`opening`'s** -- an opening equity is that day's
+            CLOSING balance (ruling **R-HG**, plan step X-f3c-2b), and a
+            deferrable constraint trigger makes one unstorable.  A transfer's side
+            with no day of its own may be in that balance, and then
+            :attr:`opening_level` leaves it out (step#7251).
         anchor_facts: One :class:`~app.services.typed_balances.CashAnchorFact` per assertion the
             account carries, ascending by ``(observed_on, created_at, id)`` --
             BUSINESS date first, so the FIRST is the account's OPENING and the
             LAST is the balance in force.  Both properties below rest on that
             order and neither re-derives it (finding N-133 / R1).
         opening: The account's governing
-            :class:`~app.services.typed_balances.CashOpeningFact` -- what its books opened with,
-            and the level the fold's running total starts from (plan step
-            **X-f3c-2a**, ruling **R-GX**).  A FACT like the other two, loaded
+            :class:`~app.services.typed_balances.CashOpeningFact` -- what its books opened with
+            (plan step **X-f3c-2a**, ruling **R-GX**), which the fold's running total
+            starts from (:attr:`opening_level`).  A FACT like the other two, loaded
             in the same pass, which is what stops a consumer resolving it
             separately from the movements it is the level for.  It is not
             optional: :func:`~app.services.typed_balances.account_opening_fact` raises for an
@@ -211,9 +212,11 @@ class CashLedgerWalk:
             return ReconciledThrough(None)
         return ReconciledThrough(self.anchor_facts[-1].observed_on.civil)
 
-    @property
+    @cached_property
     def coverage(self) -> StatementCoverage:
         """Return the clearing rule for the account this walk loaded.
+
+        Built once a walk, since it is asked of each line.
 
         The CASH question -- *which statement showed this line* (ruling
         **R-FL**) -- read off the walk a caller is already holding, so the entry
@@ -237,10 +240,15 @@ class CashLedgerWalk:
         The bank's day, and on an account whose typed balance sets it, the day of an
         earlier typed balance that already held the money
         (:meth:`~app.services.typed_balances.StatementCoverage.counted_from`, step#6768).  On one a
-        typed balance only checks, the bank's day whatever was typed (step#1226):
+        typed balance only checks, the bank's day whatever was typed since (step#1226):
         $200.00 sent to a card, already out of the $2,000.00 typed for checking on Jan
         17 and taken by its bank on Jan 18, leaves checking on Jan 18, as the bank's own
         balance has it.
+
+        **What the account opened with sets every account's balance**, so money in it
+        counts from the opening's day on them all (step#7251): $200.00 already in the
+        $1,000.00 savings opened with on Oct 20, taken from checking on Oct 21, is in the
+        $1,000.00 savings reads on both days.
 
         Args:
             side: A side of the account the bank was seen to take.
@@ -248,9 +256,48 @@ class CashLedgerWalk:
         Returns:
             The civil day.
         """
-        if not self.typed_balance_sets_it:
-            return side.bank_day.civil
-        return self.coverage.counted_from(side)
+        if self.typed_balance_sets_it or self._opened_holding(side):
+            return self.coverage.counted_from(side)
+        return side.bank_day.civil
+
+    @cached_property
+    def in_the_opening(self) -> tuple[Share, ...]:
+        """Return the recorded money the balance the account was opened with already had.
+
+        A transfer's side alone, on what its owner said (step#7251).
+        """
+        return tuple(share for share in self.moved if self._opened_holding(share.side))
+
+    @cached_property
+    def opening_level(self) -> Decimal:
+        """Return what the account held before any money its records hold (step#7251).
+
+        What its owner typed to open it, less the recorded money that was already in that
+        balance (:attr:`in_the_opening`), so each amount is counted once: opened with
+        $1,000.00 on Oct 20 with a
+        $200.00 transfer already in it, the account starts at $800.00 and the transfer
+        makes it $1,000.00 that day (:meth:`counted_from`).  Every running total starts
+        here.  What the account OPENED with is :attr:`opening`'s own figure, which every
+        page names.
+
+        Returns:
+            The level, signed into the account and exact.
+        """
+        return self.opening.opening_equity - sum(
+            (share.amount for share in self.in_the_opening), Decimal("0.00"),
+        )
+
+    def _opened_holding(self, side: Side) -> bool:
+        """Return whether the balance the account was opened with has *side*'s money.
+
+        ``False`` on an account whose opening names no balance: the app worked it out, or
+        it is older than step#7251, and no transfer can be said to be in it.
+        """
+        opened_with = self.opening.balance_id
+        return (
+            opened_with is not None
+            and self.coverage.anchor_holding(side) == opened_with
+        )
 
 
 def walk_cash_ledger(account: Account, scenario_id: int) -> CashLedgerWalk:

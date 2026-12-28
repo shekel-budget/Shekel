@@ -114,18 +114,29 @@ class TestABankLevelResetsNothingUntilTheFlip:
         """``earliest_assertion_day``: a bank level EARLIER than every owner row.
 
         The one reader whose leak would move in the other direction, so its
-        bank row is placed BEFORE the origination rather than after it.
+        bank row is placed BEFORE the origination rather than after it.  The
+        balance the account was added with is its opening's own and bounds
+        nothing (step#7251), so the owner types another.
         """
         account = seed_user["account"]
-        owner = cash_ledger.resolve_anchor(account)
-        earlier = owner.observed_on - timedelta(days=365)
+        opened_with = cash_ledger.resolve_anchor(account)
+        earlier = opened_with.observed_on - timedelta(days=365)
         _bank_level(
             account, amount="1.00", day=earlier,
             period=(earlier, earlier),
         )
+        assert cash_ledger.earliest_assertion_day(account.id) is None
+
+        typed = AccountAnchorHistory(
+            account_id=account.id,
+            anchor_balance=Decimal("4242.00"),
+            observed_on=opened_with.observed_on + timedelta(days=23),
+        )
+        db.session.add(typed)
+        db.session.flush()
 
         assert cash_ledger.earliest_assertion_day(account.id) == (
-            owner.observed_on
+            typed.observed_on
         )
 
     def test_an_owners_true_up_still_governs_as_before(self, seed_user):

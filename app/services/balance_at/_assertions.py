@@ -694,7 +694,8 @@ class Held(NamedTuple):
     """What a balance typed for a day holds of an account's books.
 
     Attributes:
-        total: The account's opening and every line held, signed into the account.
+        total: What the account held before its records and every line held, signed into
+            the account.
         movement_ids: The recorded movements among those lines.
     """
 
@@ -732,7 +733,7 @@ def held_by_then(
         line for line in _lines(walk, card_lines) if line.held_by in typed_by_then
     ]
     return Held(
-        total=walk.opening.opening_equity + sum(
+        total=walk.opening_level + sum(
             (line.amount for line in held), _ZERO_MONEY,
         ),
         movement_ids=frozenset(
@@ -755,8 +756,8 @@ def assertion_corrections(
 ) -> list[CashAnchorCorrection]:
     """Replay *walk*'s facts under the RESET, returning one correction each.
 
-    Seeds the running balance at the account's stored OPENING EQUITY
-    (:attr:`~app.services.cash_ledger.CashLedgerWalk.opening`) and, per
+    Seeds the running balance at what the account held before its records
+    (:attr:`~app.services.cash_ledger.CashLedgerWalk.opening_level`) and, per
     assertion in business-date order, advances it by every settled source that
     assertion CLEARED
     (:meth:`app.services.cash_ledger.StatementCoverage.anchor_holding`),
@@ -890,7 +891,7 @@ def assertion_corrections(
     # opening's correction the whole opening equity and forced the fold to
     # back-project it (ruling R-I); from the real level every assertion is one
     # kind of thing, and the FIRST is no longer special.
-    running = walk.opening.opening_equity
+    running = walk.opening_level
     for anchor in walk.anchor_facts:
         running += cleared.get(anchor.anchor_id, _ZERO_MONEY)
         if anchor.anchor_id in walk.unread:

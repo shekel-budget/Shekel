@@ -904,8 +904,6 @@ thead .sticky-col {
     justify-content: center;
   }
 
-  /* (.btn-touch-44 moved to utilities.css as a global utility -- CSS-12.) */
-
   /* Bottom sheet: full-edit popover becomes a bottom-anchored panel on mobile.
      transform: translateY(0) gives the drag-to-dismiss handler (grid_edit.js)
      an explicit baseline to interpolate from; the transition animates the
@@ -952,14 +950,10 @@ thead .sticky-col {
     z-index: 99;
   }
 
-  /* Sticky action footer for the full-edit popover (commit 12 of
-     mobile-first v3).  Pins the form's Save / Cancel buttons to the
-     bottom of the bottom-sheet's scroll area so they remain reachable
-     above the iOS on-screen keyboard.  No default rule outside this
-     media query: desktop popover is short enough that sticky has no
-     benefit, and the form's natural button position is preserved.
-     padding-bottom adds safe-area-inset-bottom on iPhones with no
-     physical home button so the buttons clear the home indicator. */
+  /* A bottom sheet's Save and Close: at its foot as it scrolls, above the
+     iOS keyboard and, by the safe-area inset, the home indicator; a thumb's
+     size, 12px apart with the row's own gap (ruling#7431).  A computer's
+     popover is short, so it has no rule. */
   .popover-action-footer {
     position: sticky;
     bottom: 0;
@@ -967,6 +961,11 @@ thead .sticky-col {
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
     background: var(--bs-body-bg);
     border-top: 1px solid var(--bs-border-color);
+  }
+
+  .popover-action-footer .btn {
+    min-height: 44px;
+    margin: 0 4px;
   }
 }
 

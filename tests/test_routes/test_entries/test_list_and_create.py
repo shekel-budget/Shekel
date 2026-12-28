@@ -692,6 +692,6 @@ class TestTheAddFormNamesAnAccount:
             # The way out it names is one the form has: "Paid from" lists no
             # card (ruling#3227; task#5095).
             assert (
-                'set "Paid from" back to Checking; if it did not, untick CC.'
+                'set "Paid from" back to Checking; if it did not, untick it.'
             ) in html.unescape(resp.get_data(as_text=True))
             assert not events_of(txn)

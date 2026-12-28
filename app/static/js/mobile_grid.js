@@ -187,6 +187,42 @@
             .classList.remove('collapsed');
     });
 
+    // A purchase opened near the foot of a phone's screen has its form,
+    // and the Save and Delete under it, below the edge: it is brought to
+    // the middle (ruling#7416).  Only the press that opens one does it, a
+    // read that names it: a refused save draws the form again where it was.
+    document.body.addEventListener('htmx:afterSettle', function(e) {
+        if (!narrow.matches || e.detail.requestConfig.verb !== 'get') return;
+        var opened = e.target.querySelector('.purchase-edit');
+        if (opened) opened.scrollIntoView({ block: 'center' });
+    });
+
+    // What a Save of *form* would send now.
+    function _asSent(form) {
+        return new URLSearchParams(new FormData(form)).toString();
+    }
+
+    // Whether *form* holds a change: what it would send is not what it would
+    // have sent as it was drawn.
+    function _isChanged(form) {
+        var asDrawn = form.cloneNode(true);
+        asDrawn.reset();
+        return _asSent(form) !== _asSent(asDrawn);
+    }
+
+    // A tap on another purchase opens it in the open one's place, so while
+    // that one holds a change it stays, and says why (ruling#7433).  On a
+    // phone alone: a computer's pencil opens the other, as it always has.
+    document.body.addEventListener('htmx:beforeRequest', function(e) {
+        if (!narrow.matches || !e.target.matches('.purchase-opens')) return;
+        var open = e.detail.target.querySelector('.purchase-edit form');
+        if (!open || !_isChanged(open)) return;
+        e.preventDefault();
+        var why = open.querySelector('[data-changed-says]');
+        why.hidden = false;
+        why.scrollIntoView({ block: 'center' });
+    });
+
     // Jump-to-period <select> submit (Commit 10 of the mobile-first
     // v3 implementation).  The select sits inside the "This Period"
     // tab-pane (`#mobile-this-period`) and lists every visible

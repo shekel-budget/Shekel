@@ -1,6 +1,7 @@
 """The app in one real browser window, whose answers a check can hold back.
 
-Shared by ``verify_a_phone_follows_a_change.py`` and ``verify_two_quick_ticks.py``;
+Shared by ``verify_a_phone_follows_a_change.py``, ``verify_two_quick_ticks.py`` and
+``verify_a_purchase_opens_at_a_tap.py``;
 ``verify_popup_over_a_card.py`` holds a press before the app sees it, so it keeps a window of
 its own and asks and answers through :func:`ask` and :func:`answer`.
 
@@ -11,10 +12,12 @@ was sent and delivered when the test says, so "while the first is being read" is
 a race.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from flask.testing import FlaskClient
-from playwright.sync_api import Page, Request, Route
+from playwright.sync_api import Browser, Page, Request, Route, sync_playwright
 from werkzeug.test import TestResponse
 
 #: The origin the page is served from; every request to it is intercepted.
@@ -25,6 +28,17 @@ COMPUTER = {"width": 1280, "height": 900}
 
 #: Longer than an answer's swap, the reads it sets off and a page read take here.
 SETTLED_MS = 1200
+
+
+@contextmanager
+def chromium() -> Iterator[Browser]:
+    """A Chromium with no window on the screen, closed on the way out."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            yield browser
+        finally:
+            browser.close()
 
 
 def ask(client: FlaskClient, request: Request) -> TestResponse:

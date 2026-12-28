@@ -195,7 +195,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
 
             assert response.status_code == 400
             assert (
-                "A card is picked for Kroger but CC is not ticked"
+                "A card is picked for Kroger but the credit card box is not ticked"
                 in response.get_data(as_text=True)
             )
             assert not _purchases(row.id)

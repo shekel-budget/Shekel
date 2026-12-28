@@ -97,9 +97,10 @@ class PurchaseList:
         lines: The purchases, by the day each was made and then the order recorded.
         remaining: What was planned less everything recorded under it, a payment as well
             as a purchase (**ruling#6878**), below zero where more was spent than planned.
-        accounts: The accounts a NEW purchase may be paid from, the row's own first
-            (:func:`~app.services.movement_account.purchase_choices`): exactly the ones
-            the purchase door admits.  The form draws its picker for two or more.
+        accounts: The accounts "Paid from" offers a NEW purchase, the row's own first
+            (:func:`~app.services.movement_account.purchase_choices`).  The
+            popup's form draws its picker for two or more; a phone's offers the first
+            beside the cards, and the owner the rest behind a link (ruling#7345).
         tick_cards: The cards the CC tick offers: none draws no tick, and two or more draw
             a "Which card" pick beside it (ruling#2888).  A row of a card's own item
             (*card_item*) offers none whatever cards the owner has: its entries are money
@@ -120,6 +121,14 @@ class PurchaseList:
     owner_viewing: bool
     closed: str | None
     card_item: CardItemWords | None
+
+    @property
+    def own_is_card(self) -> bool:
+        """Whether the row's own account is itself a credit card.
+
+        A phone's form names each card there, where it otherwise says "Credit card".
+        """
+        return is_revolving(self.accounts[0])
 
 
 def build_entry_lists_dict(

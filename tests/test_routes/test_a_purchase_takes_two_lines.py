@@ -172,31 +172,48 @@ class TestOneMarkNamesTheAccount:
         } == {"Kroger": ["Credit card"], "Publix": [], "Aldi": []}
 
 
-class TestTheCompanionsNoteIsItsPurchases:
-    """The note that only the owner can delete a purchase is inside that purchase's own lines."""
+class TestTheCompanionsLockIsItsPurchases:
+    """A purchase only the owner can delete holds a lock, and what a lock means is said once.
 
-    def test_the_note_is_inside_the_matched_purchase(
+    It was said under each such purchase until step#7082 (ruling#7345, answer 6A).
+    """
+
+    def test_a_lock_on_each_matched_purchase_and_one_note_for_the_list(
         self, companion_client, seed_user, payday, groceries,
     ):
-        """Kroger, matched to the bank, says why it has no X; Publix, under it, says nothing."""
+        """Kroger and Aldi, matched to the bank, each hold a lock; Publix, between, its X."""
         kroger = bought(
             groceries, Decimal("12.34"), payday, description="Kroger",
         )
         bought(groceries, Decimal("8.00"), payday, description="Publix")
-        matched(
-            a_bank_line(
-                seed_user, an_import(seed_user), amount="-12.34",
-                posted_on=payday, description="KROGER #4471",
-            ),
-            kroger,
-        )
+        aldi = bought(groceries, Decimal("5.00"), payday, description="Aldi")
+        statement = an_import(seed_user)
+        for purchase, amount in ((kroger, "-12.34"), (aldi, "-5.00")):
+            matched(
+                a_bank_line(
+                    seed_user, statement, amount=amount, posted_on=payday,
+                    description=f"POS {amount}",
+                ),
+                purchase,
+            )
 
-        purchases = _purchases(_list(companion_client, groceries))
+        page = _list(companion_client, groceries)
 
-        note = "Matched to the bank statement: only the account owner can delete it."
-        assert {store: note in row.text() for store, row in purchases.items()} == {
-            "Kroger": True, "Publix": False,
-        }
+        assert {
+            store: (len(list(row.inside("bi-lock"))), len(list(row.inside("bi-x-circle"))))
+            for store, row in _purchases(page).items()
+        } == {"Kroger": (1, 0), "Publix": (0, 1), "Aldi": (1, 0)}
+        assert page.text().count(
+            "A lock means the bank has it, so only the account owner can delete it.",
+        ) == 1
+
+    def test_a_list_with_no_lock_says_nothing_about_one(
+        self, companion_client, payday, groceries,
+    ):
+        """Publix alone, matched to nothing: there is no lock to explain."""
+        bought(groceries, Decimal("8.00"), payday, description="Publix")
+
+        assert "A lock means" not in _list(companion_client, groceries).text()
 
 
 class TestTheEditFormsStoreHasItsOwnLine:

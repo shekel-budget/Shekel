@@ -20,9 +20,9 @@ Single source of truth shared by:
     consumes the dict from the desktop ``render_row_cells`` and the
     mobile ``render_row_card`` macros in
     ``app/templates/grid/_grid_row_macros.html``;
-  * the companion view (``app/routes/companion.py::index``), which
-    renders the shared ``grid/_mobile_this_period.html`` partial via
-    the same macros (mobile-first v3 plan Commit 13 / D-B).
+  * the companion view (``app/routes/companion.py::index``), whose
+    ``companion/_paycheck.html`` draws its cards with the same
+    ``render_row_card``.
 
 Architecture (per CLAUDE.md "Architecture" and
 ``docs/coding-standards.md``):
@@ -43,7 +43,7 @@ Architecture (per CLAUDE.md "Architecture" and
     phone, is where its owner opens it to undo the cancel.  A surface that opens no card
     leaves cancelled items out of what it hands here
     (``routes/grid/_rows._build_plan_view``,
-    ``companion_service.get_visible_transactions``).
+    ``companion_service._visible_rows``).
 """
 
 from collections import namedtuple

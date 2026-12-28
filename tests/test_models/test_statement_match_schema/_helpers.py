@@ -9,10 +9,12 @@ from app import ref_cache
 from app.enums import StatementSourceEnum
 from app.models.ref import AccountType
 from app.models.statement_import import BankStatementLine, StatementImport, StatementLineSighting
-from app.models.statement_match import StatementMatch, StatementMatchCreation, StatementMatchMember
+from app.models.statement_match import StatementMatchCreation, StatementMatchMember
 from app.models.transaction_entry import TransactionEntry
 from app.services import account_service
 from tests._test_helpers import (
+    a_match_of,
+    a_match_of_one_purchase,
     figure_source_columns,
     generate_row_of,
     load_migration_module,
@@ -98,28 +100,27 @@ def _a_line(db, seed_user, account=None, **overrides):
     return line
 
 
-def _a_match(db, seed_user, account=None):
+def _a_match(db, seed_user, account=None, *, holding=None):
     """Stage and return one match act.
 
     Args:
         db: The session fixture.
         seed_user: The seeded user bundle.
         account: The account it is for; the seeded checking one by default.
+        holding: The record it holds, on its own account; a new purchase by default.
 
     Returns:
         The staged :class:`~app.models.statement_match.StatementMatch`.  A
         TICK: ``filed_at_import`` is NOT NULL with no default (ruling
         **R-GT**), so every construction states who consented, and a fixture
-        that did not would be staging an act nobody agreed to.
+        that did not would be staging an act nobody agreed to.  It holds one
+        record from the start, since a match must name one of its own as the
+        one that takes the rest of its line (step#7250).
     """
-    match = StatementMatch(
-        account_id=(account or seed_user["account"]).id,
-        user_id=seed_user["user"].id,
-        filed_at_import=False,
-    )
-    db.session.add(match)
-    db.session.flush()
-    return match
+    del db
+    if holding is not None:
+        return a_match_of(holding.id)
+    return a_match_of_one_purchase(seed_user, account)
 
 
 def _rows(db, table, row_id, column="id", value=None):

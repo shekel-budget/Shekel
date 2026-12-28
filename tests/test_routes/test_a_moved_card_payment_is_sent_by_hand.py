@@ -27,9 +27,8 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
-from app.services.settle_day import recorded_settle_day
-from app.services.transfer_legs import transfer_sides
 from app.utils.balance_predicates import is_projected
+from tests._events import event_of
 from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
@@ -118,9 +117,9 @@ def _ends_at(seed_user, card, due, today=_JAN_14):
 
 
 def _days(row):
-    """``(checking's recorded day, the card's)`` of *row*."""
+    """``(checking's day, the card's)`` of *row*."""
     db.session.expire_all()
-    return tuple(recorded_settle_day(leg.record).day for leg in transfer_sides(row))
+    return tuple(side.bank_day.day for side in event_of(row).sides)
 
 
 class TestPaidMakesThePlanComeTrue:

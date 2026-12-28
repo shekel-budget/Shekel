@@ -9,9 +9,9 @@ two later acts read that record.
 the card) writes the transfer: it dates that side on the bank's day, and
 where that line is the paying account's it moves the transfer to the
 line's paycheck (ruling#5260, :mod:`._paying_day`).  Both are the code's
-own writes, and the first moves the transfer's ``version_id`` whenever the
-day differs from the one that side borrowed (``status_seam._side``: a
-side's record moving forces the transfer into the flush).  So the match
+own writes, and the first moves the transfer's ``version_id``, since that side had
+no day until then (``money_writer.state_bank_day``: a side's record
+changing raises the transfer's version).  So the match
 RESTAMPS the transfer's revision the record holds
 (``money_writer.attach``, told :attr:`MadeTransfers.current`; no match writes
 the definition, whose revision it holds too), or the undo would read the match as an edit of the

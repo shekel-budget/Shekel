@@ -35,6 +35,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     require_a_due_date_again,
     resolved_amount,
+    run_migration_callable,
     is_an_envelope,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -52,6 +53,7 @@ from ._helpers import (
     _MIGRATION,
     _OWED,
     _STORE,
+    _THE_REST,
     _add_to_its_match,
     _as_before_the_ruling,
     _balance,
@@ -477,6 +479,7 @@ class TestTheUpgradeRefuses:
                 seed_user, card, _line(seed_user, card, _STORE, "40.00", 6),
                 _STORE,
             )
+            run_migration_callable(_THE_REST.downgrade, db.session)
             db.session.execute(sqlalchemy.text(
                 "UPDATE budget.statement_match_members SET match_id = :match "
                 "WHERE transaction_entry_id = ANY(:entries)"

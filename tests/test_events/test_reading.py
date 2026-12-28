@@ -431,8 +431,8 @@ class TestATransfer:
         assert event_of(transfer) == after
 
     def test_each_side_reads_its_own_day(self, app, seed_user):
-        """One side the bank showed on day 6: that side alone changes, and the day it
-        happened is no longer held."""
+        """One side the bank showed on day 6: the other, which nobody gave a day, moved then
+        too, and the day it happened is no longer held."""
         del app
         transfer = _transfer(seed_user)
         _change(
@@ -447,7 +447,7 @@ class TestATransfer:
             day_of(seed_user, 6), HowKnown.BANK,
         )
         assert side_on(moved, seed_user["account"]).bank_day == BankDay(
-            day_of(seed_user, 2), HowKnown.WORKED_OUT,
+            day_of(seed_user, 6), HowKnown.WORKED_OUT,
         )
         with pytest.raises(WrongDay, match="ask the side's bank_day"):
             _ = moved.happened_on

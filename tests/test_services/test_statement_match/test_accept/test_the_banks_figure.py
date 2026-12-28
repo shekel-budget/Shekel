@@ -10,7 +10,7 @@ import pytest
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import entry_service, status_seam, transaction_service
+from app.services import entry_service, statement_match, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
 from tests._events import WhoSaid, event, payment_of, shown
@@ -21,6 +21,7 @@ from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
     a_transaction,
+    accepted_acts,
     an_import,
 )
 
@@ -342,8 +343,9 @@ class TestASettledPurchaseTakesTheBanksFigure:
         BANK's day is still a person's, so the figure's source is read off the
         figure and never off the day (ruling **R-BAL69**).  Each was refused
         until **ruling#4901**.  That case's purchase was matched to the bank's
-        own `-$121.12` first, and the save hands its day back as the edit form
-        does.
+        own `-$121.12` and the match undone, which leaves the bank's day on it,
+        and the save hands its day back as the edit form does.  While the match
+        stands its amount is the bank's and the save is refused (ruling#563).
         """
         day = seed_user["bootstrap_period"].start_date
         envelope, purchase = self._settled_envelope_with_a_purchase(
@@ -352,6 +354,10 @@ class TestASettledPurchaseTakesTheBanksFigure:
         stated_day = {} if stated_as is None else {"settle_day": stated_as(day)}
         if stated_as is an_observed_day:
             shown(event(purchase.ref), Decimal("-121.12"), day)
+            (act,) = accepted_acts(seed_user)
+            statement_match.release_match(
+                act.match_id, seed_user["user"].id, seed_user["account"].id,
+            )
 
         entry_service.update_entry(
             purchase.ref, seed_user["user"].id,

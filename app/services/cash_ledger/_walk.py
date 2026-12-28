@@ -3,7 +3,7 @@
 The single chronological event stream a cash account's balance derives from, and
 the exact counterpart of :mod:`app.services.loan_ledger._walk`.  It yields two
 lists -- one :class:`~app.services.money_moved.Share` per movement the bank took
-and one :class:`~._events.CashAnchorFact` per balance assertion, each in its own
+and one :class:`~app.services.typed_balances.CashAnchorFact` per balance assertion, each in its own
 walk order -- and NOTHING else.
 
 **The walk yields FACTS, and since plan step X-f3c-1 that is literally rather
@@ -100,15 +100,18 @@ from app.services.money_moved import (
     moved_for_owner,
     moved_on,
 )
+from app.services.typed_balances import (
+    CashAnchorFact,
+    CashOpeningFact,
+    StatementCoverage,
+    account_opening_fact,
+    anchor_facts_by_account,
+    cash_anchor_facts,
+    required_openings,
+    statement_coverage,
+)
 
 from ._amounts import ReconciledThrough
-from ._clearing import StatementCoverage, statement_coverage
-from ._events import (
-    CashAnchorFact,
-    _anchor_facts_by_account,
-    cash_anchor_facts,
-)
-from ._openings import CashOpeningFact, _required_openings, account_opening_fact
 
 
 @dataclass(frozen=True)
@@ -134,18 +137,18 @@ class CashLedgerWalk:
             is already inside the level this walk's fold seeds at, and a
             deferrable constraint trigger makes it unstorable rather than
             leaving the fold to screen for it.
-        anchor_facts: One :class:`~._events.CashAnchorFact` per assertion the
+        anchor_facts: One :class:`~app.services.typed_balances.CashAnchorFact` per assertion the
             account carries, ascending by ``(observed_on, created_at, id)`` --
             BUSINESS date first, so the FIRST is the account's OPENING and the
             LAST is the balance in force.  Both properties below rest on that
             order and neither re-derives it (finding N-133 / R1).
         opening: The account's governing
-            :class:`~._openings.CashOpeningFact` -- what its books opened with,
+            :class:`~app.services.typed_balances.CashOpeningFact` -- what its books opened with,
             and the level the fold's running total starts from (plan step
             **X-f3c-2a**, ruling **R-GX**).  A FACT like the other two, loaded
             in the same pass, which is what stops a consumer resolving it
             separately from the movements it is the level for.  It is not
-            optional: :func:`~._openings.account_opening_fact` raises for an
+            optional: :func:`~app.services.typed_balances.account_opening_fact` raises for an
             account carrying no record, because a balance folded from a
             fabricated level is worse than no balance at all.
         typed_balance_sets_it: Whether an assertion RESETS the account's balance to
@@ -154,10 +157,10 @@ class CashLedgerWalk:
             step#1226).
         unread: The ids of the assertions whose figures are not read, none on an account's
             own walk.  A balance nobody has saved is one
-            (:meth:`~._events.CashAnchorFact.unsaved`), and so is each a reader leaves
-            out to say what the records come to without it (step#7183).  It holds what it
-            holds, but sets the running total to nothing and is no word of what had gone
-            from the account by its day.
+            (:meth:`~app.services.typed_balances.CashAnchorFact.unsaved`), and so is
+            each a reader leaves out to say what the records come to without it
+            (step#7183).  It holds what it holds, but sets the running total to nothing
+            and is no word of what had gone from the account by its day.
     """
 
     moved: list[Share]
@@ -206,7 +209,7 @@ class CashLedgerWalk:
         """
         if not self.anchor_facts:
             return ReconciledThrough(None)
-        return self.anchor_facts[-1].reconciled_through
+        return ReconciledThrough(self.anchor_facts[-1].observed_on.civil)
 
     @property
     def coverage(self) -> StatementCoverage:
@@ -233,7 +236,7 @@ class CashLedgerWalk:
 
         The bank's day, and on an account whose typed balance sets it, the day of an
         earlier typed balance that already held the money
-        (:meth:`~._clearing.StatementCoverage.counted_from`, step#6768).  On one a
+        (:meth:`~app.services.typed_balances.StatementCoverage.counted_from`, step#6768).  On one a
         typed balance only checks, the bank's day whatever was typed (step#1226):
         $200.00 sent to a card, already out of the $2,000.00 typed for checking on Jan
         17 and taken by its bank on Jan 18, leaves checking on Jan 18, as the bank's own
@@ -296,7 +299,7 @@ def walk_cash_ledger(account: Account, scenario_id: int) -> CashLedgerWalk:
     # It is the level the fold starts from, so an account missing it has no
     # balance to report -- and unlike the assertion list, an empty answer is
     # not honest here: it would silently re-level every figure on the account
-    # to zero.  :func:`~._openings.account_opening_fact` raises instead.
+    # to zero.  :func:`~app.services.typed_balances.account_opening_fact` raises instead.
     return _walk_of(
         account,
         account_opening_fact(account.id),
@@ -372,8 +375,8 @@ def owner_cash_records(
     four per account and read every movement a second time.
 
     **Each slice is the account's own read.**  The loaders are one body
-    over a set of account ids (:func:`~._openings._governing_openings`,
-    :func:`~._events._anchor_facts_by_account`), and the owner's money is
+    over a set of account ids (:func:`~app.services.typed_balances.governing_openings`,
+    :func:`~app.services.typed_balances.anchor_facts_by_account`), and the owner's money is
     exactly the union of each account's
     (:func:`app.services.money_moved.by_account`).
 
@@ -396,7 +399,7 @@ def owner_cash_records(
     Raises:
         ValueError: An account in *accounts* is not *owner_id*'s.
         RuntimeError: An account in *accounts* carries no ``AccountOpening``
-            row (:func:`~._openings.account_opening_fact`'s refusal).
+            row (:func:`~app.services.typed_balances.account_opening_fact`'s refusal).
     """
     for account in accounts:
         if account.user_id != owner_id:
@@ -408,8 +411,8 @@ def owner_cash_records(
             )
     account_ids = [account.id for account in accounts]
     moved = moved_for_owner(owner_id, scenario_id)
-    openings = _required_openings(account_ids)
-    anchors = _anchor_facts_by_account(account_ids)
+    openings = required_openings(account_ids)
+    anchors = anchor_facts_by_account(account_ids)
     slices = by_account(moved)
     return OwnerCashRecords(
         moved=moved,

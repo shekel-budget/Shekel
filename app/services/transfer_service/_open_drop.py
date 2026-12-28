@@ -151,8 +151,8 @@ def open_drops(
 
     Args:
         card: The card.
-        transfers: Unpaid payments into it that its last balance could hold, and that he has
-            not said are not in it (:func:`~._could_hold.unanswered_payments`).
+        transfers: Payments into it that its last balance could hold, and that he has not
+            said are not in it (:func:`~._could_hold.unanswered_payments`).
         ctx: The read pass.
 
     Returns:

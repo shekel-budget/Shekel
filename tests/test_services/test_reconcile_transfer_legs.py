@@ -349,7 +349,7 @@ class TestTheOfferableLegLoader:
             db.session.flush()
 
             with refused_by_database_rule(
-                r"is not settled but 1 of its payment records are dated",
+                r"is not settled but holds 1 payment record",
             ) as caught:
                 db.session.commit()
             db.session.rollback()

@@ -492,10 +492,8 @@ class TestAcceptingALeg:
         )
 
         (group,) = register.shown
-        (row,) = group.rows
-        assert row.label == f"Transfer to {savings.name}"
-        assert row.cash_amount == -_AMOUNT
-        assert group.agrees
+        assert group.labels == (f"Transfer to {savings.name}",)
+        assert group.amount == -_AMOUNT
 
     def test_the_act_names_the_transfer_by_its_LEG(self, app, db, seed_user):
         """A side's payment member names its leg, ``(transfer id, account id)``.

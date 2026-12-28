@@ -506,12 +506,12 @@ def mark_done(xfer_id):
         # door that can be written without them.
         #
         # NO explicit settle day, and its absence is finding N-178's fix.
-        # The day is still recorded -- with none stated, both sides borrow the
-        # service's fallback day, the user's today or a payment repeating on a
-        # card's due dates its due date, and a card's side keeps the payment's
-        # own date (rulings **R-BAL142**, ruling#2889 and ruling#4906; F-048 /
-        # C-22's requirement, met by ``transfer_service`` rather than by this
-        # call site).
+        # The day it was paid is still recorded, the user's today or, for a payment
+        # repeating on a card's due dates, its due date; and each side's own day is
+        # worked out from it as the money is read, a card's from the payment's own
+        # date (rulings **R-BAL142**, ruling#2889 and ruling#4906; F-048 / C-22's
+        # requirement, met by ``transfer_service`` and ``money_moved`` rather than by
+        # this call site).
         # Passing one HERE defeated that: the explicit-day branch wrote both
         # shadows verbatim AFTER the seam had preserved, and ``done -> done``
         # is a legal transition this route does not gate -- so a replayed or
@@ -637,8 +637,8 @@ def _grade_submitted_side_days(xfer, data):
     (:func:`~app.routes._render_helpers.transfer_side_boxes`, the producer the
     popover rendered it from): an untouched box is an ECHO and states nothing,
     so an untouched Save re-dates no side and relabels no basis.  A box for a
-    side BORROWING the other's day was rendered EMPTY and is graded against
-    nothing (ruling **R-BAL164**), so any day typed there -- the borrowed one
+    side whose day is WORKED OUT was rendered EMPTY and is graded against
+    nothing (ruling **R-BAL164**), so any day typed there -- the worked-out one
     included -- is that side's own, ``entered``.
 
     **Why a drop rather than a refusal on a revert** (ruling **R-EG**): both

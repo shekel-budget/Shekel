@@ -20,7 +20,16 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.utils.dates import display_today
-from tests._events import BankDay, HowKnown, event_of, events_of, in_balance, reopened, shown
+from tests._events import (
+    BankDay,
+    HowKnown,
+    event_of,
+    events_of,
+    in_balance,
+    reopened,
+    shown,
+    unmatched,
+)
 from tests._ledger_reads import (
     net_booked_by_day,
 )
@@ -208,6 +217,9 @@ class TestAFigureCorrection:
     ):
         """Two sides on two days, Checking cleared by a statement; the Actual box re-typed.
 
+        The bank's line gives the amount while it is matched (ruling#563), so its match is
+        undone first, which leaves the day and the tick.
+
         Until plan step ``balance:X-bi-6-4c-3`` a figure correction ran the
         pair-day repair, re-dating a leg whose day differed from its sibling's
         and releasing its clearing link (finding **N-304**).  The tick links
@@ -223,7 +235,7 @@ class TestAFigureCorrection:
             # Ticked on a balance typed that day, and then the bank showed it.
             anchor = an_assertion(seed_user, observed_on=left, balance="700.00")
             in_balance(anchor, xfer)
-            shown(xfer, Decimal("-300.00"), left, account=seed_user["account"])
+            line = shown(xfer, Decimal("-300.00"), left, account=seed_user["account"])
             transfer_service.update_transfer(
                 xfer.id, owner,
                 side_days=(transfer_service.SideDay(
@@ -232,6 +244,7 @@ class TestAFigureCorrection:
             )
             db.session.commit()
             assert event_of(xfer).sides[0].in_balance_id == anchor.id
+            unmatched(line)
 
             transfer_service.update_transfer(
                 xfer.id, owner, figure=typed(Decimal("310.00")),

@@ -373,6 +373,36 @@ def _named_records(members: "list[CandidateRow]") -> tuple[int, ...]:
     return tuple(row.row_id for row in members)
 
 
+def _takes_the_rest(
+    rows: "list[CandidateRow]",
+    members: "list[CandidateRow]",
+    landing: DifferenceLanding,
+) -> CandidateRow:
+    """Return the member that takes what the others leave of the bank's figure.
+
+    The one the difference landed on, since its amount is the bank's less the others
+    already.  Where nothing differed and several rows were ticked, no act says which: they
+    come to what the bank says as they stand, so the newest record does as well as any.
+
+    Args:
+        rows: The rows the match was reviewed with.
+        members: Those rows as their records, in the same order, then the row made for a
+            difference that landed on none of them.
+        landing: Where the difference landed.
+
+    Returns:
+        One of *members*.
+    """
+    if len(members) > len(rows):
+        return members[-1]
+    if landing.on_row is not None:
+        landed = (landing.on_row.kind, landing.on_row.row_id)
+        for row, member in zip(rows, members, strict=True):
+            if (row.kind, row.row_id) == landed:
+                return member
+    return max(members, key=lambda member: member.row_id)
+
+
 def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
     """Return *row* as the act will RECORD it: a ticked plan as the payment it now holds.
 
@@ -699,7 +729,7 @@ def record_match(
             else (*content.created, minted.created)
         ),
         still_unedited=made.current,
-    ))
+    ), rest_side_id=_takes_the_rest(rows, members, landing).row_id)
 
     accepted = AcceptedMatch(
         match_id=match_id,

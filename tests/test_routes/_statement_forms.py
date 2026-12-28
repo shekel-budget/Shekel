@@ -26,8 +26,26 @@ action and, where several post to one door, by the element around it, and
 refuses a page where those name none or several.
 """
 
+import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
+
+
+def with_the_banks_boxes_open(page):
+    """Return *page* with the boxes a bank line fills turned on again.
+
+    A matched item's amount and day are drawn turned off, so a browser posts neither
+    (**ruling#7314**), and a page left open since before the match is mostly refused for its
+    age.  The save refuses a changed one whatever sent it (**ruling#563**), and that is what a
+    test posting this grades.
+
+    Args:
+        page: A paid item's page, or a purchase's edit form.
+
+    Returns:
+        The page; as it was where no line fills a box.
+    """
+    return re.sub(r'bank-locked"\s+disabled\b', 'bank-locked"', page)
 
 
 class RuleFormReader(HTMLParser):

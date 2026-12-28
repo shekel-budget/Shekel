@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "_withdrawal_macros.html" import frees_lines, page_refusal_banner, shown_line_ids, unexplained_again %}
+{% from "_withdrawal_macros.html" import line_figures, other_items, padlock, page_refusal_banner, shown_line_ids, undo_the_match, unexplained_again %}
 {% from "grid/_refusal_banner.html" import refusal_banner %}
 {# Entry list with inline add/edit forms for entry-capable transactions.
 
@@ -126,17 +126,25 @@
           back** (rulings R-CC80 / R-CC127): a move takes the purchase out of
           every match naming it (`line.removal`).  The owner's form always posts
           the field, empty when it names nothing; a companion's names no bank
-          line (R-CC132), and its door refuses a save that would free one,
-          naming the purchase. -#}
+          line (R-CC132).
+
+          **Matched to a bank line, its amount and the day it posted are the
+          line's** (ruling#7314): their boxes stay where they are, turned off
+          behind a padlock, and post nothing, which the door reads as "leave it
+          alone".  The tick is not drawn where its move would be refused: a
+          purchase that shares its line, which nothing takes out of it
+          (ruling#563), or a companion's, who may not free the owner's line. -#}
       {% set removal = line.removal %}
-      {% set draws_tick = tick_cards or line.on_a_card %}
+      {% set match = removal.named[0] if removal.named else none %}
+      {% set could_move = tick_cards or line.on_a_card %}
+      {% set draws_tick = could_move and (not match or (owner_viewing and not match.others)) %}
       {% set draws_pick = draws_tick and tick_cards | length > 1 %}
-      {% set move_caption = owner_viewing and draws_tick
-         and removal.frees_a_line %}
+      {% set line_note = 'from-the-bank-' ~ entry_list_host_id ~ '-' ~ line.id %}
+      {% set move_caption = draws_tick and match %}
       {#- **A move clears the Posted day** (`settle_day_after_move`), so the form says
           so before the Save (ruling#7061), naming the account it can go to where
           there is one alone. -#}
-      {% set day_caption = draws_tick and line.posted_on is not none %}
+      {% set day_caption = draws_tick and not match and line.posted_on is not none %}
       {% if draws_pick %}
       {% set moves_to = 'the new account' %}
       {% elif line.on_a_card %}
@@ -156,6 +164,7 @@
              value="{{ line.name }}"
              class="form-control form-control-sm mb-1">
       <div class="d-flex gap-1 align-items-end mb-1">
+        {% if match %}{{ padlock() }}{% endif %}
         {# **THE BOUND IS BACK, because the box now holds a MAGNITUDE**
            (developer ruling **bank_import:R-IK**, 2026-09-01, plan step bank_import:X-gj-2b-3).
            It carried no `min` from ruling R-II until that ruling: a refund is
@@ -172,7 +181,8 @@
            which way it went is the control's to say. #}
         <input type="number" step="0.01" inputmode="decimal" name="amount"
                min="0.01" value="{{ line.amount|abs }}"
-               class="form-control form-control-sm mw-px-80">
+               class="form-control form-control-sm mw-px-80{{ ' bank-locked' if match }}"
+               {%- if match %} disabled aria-describedby="{{ line_note }}"{% endif %}>
         {# THE DIRECTION, as a control rather than a sign the owner types
            (developer ruling **bank_import:R-IK**, 2026-09-01, plan step bank_import:X-gj-2b-3).
            `entry_service.purchase_amount` composes the stored figure from this
@@ -180,7 +190,8 @@
            written.  Defaults to Charge, which is what a purchase form is for;
            an omitted control must never silently mean the money-moving answer. #}
         <select name="direction" aria-label="Charge or refund"
-                class="form-select form-select-sm mw-px-110">
+                class="form-select form-select-sm mw-px-110{{ ' bank-locked' if match }}"
+                {%- if match %} disabled aria-describedby="{{ line_note }}"{% endif %}>
           <option value="charge"{% if line.amount >= 0 %} selected{% endif %}>Charge</option>
           <option value="refund"{% if line.amount < 0 %} selected{% endif %}>Refund</option>
         </select>
@@ -218,14 +229,17 @@
            for an anchor's ``observed_on``.  The unposted state is still
            expressible: leave it EMPTY, which is what it has always meant. #}
         <label class="form-label small text-muted mb-0 me-1"
-               for="settled-{{ entry_list_host_id }}-{{ line.id }}">Posted</label>
+               for="settled-{{ entry_list_host_id }}-{{ line.id }}">{% if match %}{{ padlock() }} {% endif %}Posted</label>
         <input type="date" name="settled_on"
                id="settled-{{ entry_list_host_id }}-{{ line.id }}"
                value="{{ line.posted_on.isoformat() if line.posted_on else '' }}"
                min="{{ line.bought_on.isoformat() }}"
                max="{{ today }}"
-               class="form-control form-control-sm mw-px-130"
+               class="form-control form-control-sm mw-px-130{{ ' bank-locked' if match }}"
+               {%- if match %} disabled aria-describedby="{{ line_note }}">
+               {%- else %}
                title="The day your bank took the money.  Leave blank until you see it on a statement.">
+               {%- endif %}
         {% if draws_tick %}
         <div class="form-check form-check-inline mb-0">
           <input type="checkbox" name="is_credit" value="true"
@@ -263,6 +277,15 @@
           <i class="bi bi-x"></i>
         </button>
       </div>
+      {%- if match %}
+      <div class="form-text" id="{{ line_note }}">
+        {%- if owner_viewing %}
+        The amount and the day it posted come from the bank's {{ line_figures(match) }}{% if match.others %}, which this shares with {{ other_items(match) }}{% endif %}. To change them{% if could_move and not draws_tick %}, or to move this {{ 'off ' ~ line.account_name if line.on_a_card else 'to a card' }}{% endif %}, {{ undo_the_match(match) }} first.
+        {%- else %}
+        Matched to the bank statement: only the account owner can change its amount or the day it posted.
+        {%- endif %}
+      </div>
+      {%- endif %}
       {%- if day_caption %}
       <div class="form-text" id="cc-clears-{{ entry_list_host_id }}-{{ line.id }}">
         Moving this to another account clears its Posted day ({{ line.posted_on.strftime('%b %-d') }}), because that day was {{ line.account_name }}'s. If you know when {{ moves_to }} took it, type that day.
@@ -270,11 +293,11 @@
       {%- endif %}
       {%- if move_caption and line.on_a_card %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Moving this off {{ line.account_name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal) }}.
+        Moving this off {{ line.account_name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
       </div>
       {%- elif move_caption %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }} and {{ frees_lines(removal) }}.
+        Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
       </div>
       {%- endif %}
     </form>
@@ -285,7 +308,8 @@
       room: the store is what tells one purchase from another, and it wraps
       rather than being cut.  Everything else is on the second. -#}
   {% set removal = line.removal %}
-  {% set withheld = not owner_viewing and removal.frees_a_line %}
+  {% set match = removal.named[0] if removal.named else none %}
+  {% set withheld = match and (match.others or not owner_viewing) %}
   <div class="py-1 border-bottom small">
     <div class="d-flex justify-content-between align-items-baseline">
       <div class="text-break me-2">
@@ -364,13 +388,20 @@
             credit_card:CC-5-4a-5).  The owner's confirmation names the bank
             lines deleting this purchase leaves unexplained -- its own -- in
             ruling R-CC80's words, and the X posts
-            them back for the removal act to compare (R-CC127).  A COMPANION
-            is never shown the owner's lines: over a purchase whose own line
-            the X would free there is no X, and the sentence of ruling R-CC132
-            ("Refuse, shown first") is said once below the list (ruling#7345). -#}
+            them back for the removal act to compare (R-CC127).  **There is no X
+            where it would be refused.**  For the owner that is over a purchase that
+            shares its line with others, which nothing takes out of it (ruling#563,
+            ruling#7314), and the row's last line says so.  For a COMPANION there is none over any
+            matched one, since she is never shown the owner's lines, and the
+            sentence of ruling R-CC132 ("Refuse, shown first") is said once below
+            the list, where a lock stands for it on each (ruling#7345). -#}
         {% if withheld %}
+        {% if owner_viewing %}
+        <i class="bi bi-lock text-muted" aria-hidden="true"></i>
+        {% else %}
         {% set locks.drawn = true %}
         <i class="bi bi-lock text-muted" role="img" aria-label="Only the account owner can delete {{ line.name }}"></i>
+        {% endif %}
         {% else %}
         <button type="button" class="btn btn-link btn-sm border-0 p-0 text-danger"
                 hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
@@ -386,6 +417,11 @@
         {% endif %}
       </div>
     </div>
+    {% if withheld and owner_viewing %}
+    <div class="txn-card-meta" id="matched-{{ entry_list_host_id }}-{{ line.id }}">
+      Shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}. To delete it, {{ undo_the_match(match) }} first.
+    </div>
+    {% endif %}
   </div>
   {% endif %}
   {% endfor %}

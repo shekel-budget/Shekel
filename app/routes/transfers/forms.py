@@ -15,7 +15,6 @@ from app.extensions import db
 from app.models.ref import Status
 from app.services import (
     category_service,
-    match_withdrawal,
     pay_period_service,
     planned_rows_books,
     transfer_legs,
@@ -192,7 +191,7 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
     if paid_waits and (question is None or not question.holds_paid):
         paid_waits, refusal = False, None
     # The sides' records, loaded ONCE for their readers below -- the two day
-    # boxes, what an undo takes away and the withdrawal caption (ledger row
+    # boxes, what an undo takes away and the lines it is matched to (ledger row
     # **BAL-530**: the figures and the caption each loaded them) -- into the
     # transfer's own
     # lists, which each side's record is read off (**ruling#1984**).
@@ -213,8 +212,10 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         refusal=refusal,
         answer_refused=isinstance(refusal, transfer_service.AnswerRefused),
         paid_waits=paid_waits,
-        # What a paid transfer's popover says of undoing it (step#6229), and
-        # ``None`` for one that is not paid, whose body is the planned one.
+        # What a paid transfer's popover says of undoing it (step#6229), with the bank
+        # line each side is matched to, which locks the amount and that side's day
+        # (ruling#7314), and ``None`` for one that is not paid, whose body is the
+        # planned one.
         undo=transfer_undo(xfer),
         # Why a cancelled one may not be planned again, or ``None``: the
         # transaction card's rule (ruling#6686).
@@ -258,11 +259,6 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         # Pre-hint (grid audit D2): the status dropdown disables
         # transitions the state machine would reject.
         allowed_status_ids=allowed_transitions(xfer),
-        # **What a $0.00 amount, or an undo, would WITHDRAW** (plan step
-        # ``credit_card:CC-5-4a-3``, ruling **R-CC59**; step#6229): the caption
-        # under a paid transfer's boxes and its Undo's question, read through
-        # the same twin the seam's write uses.
-        payment_withdraws=_payment_withdrawal(xfer),
     )
 
 
@@ -303,36 +299,4 @@ def redraw_full_edit(xfer_id, refusal):
         return None
     return RedrawnCard(
         full_edit_dom_id(xfer_id), render_full_edit(*card, refusal=refusal),
-    )
-
-
-def _payment_withdrawal(xfer):
-    """Return what taking BOTH sides' payments out of their matches would withdraw.
-
-    The read twin of the seam's write on a transfer's ``$0.00`` figure: a
-    close of nothing keeps no record on either side, so the seam takes every
-    record the two sides hold off the books in ONE call of
-    ``money_writer.remove`` (``status_seam._side``, ruling
-    **R-CC54**).  An act names ONE side's record -- a member is held to its
-    movement's account, and the sides are on two -- so the two sides' acts
-    are disjoint and one read over both records is what that call
-    withdraws.  The records are the pair's as the seam's write reads them
-    (``transfer_legs.held_records`` over the pair, which
-    ``status_seam._side._withdraw_sides`` asks too), from the popover's ONE
-    load of them (``transfer_legs.preload_side_records``), which its day
-    boxes read too (ledger row **BAL-530**, closed at plan step
-    ``balance:X-bi-6-4c-3``: this read made a second call of that join).
-
-    Args:
-        xfer: The transfer, its sides' records pre-loaded.
-
-    Returns:
-        A :class:`~app.services.match_withdrawal.MatchWithdrawal`, or
-        ``None`` when neither side holds a payment.
-    """
-    movements = transfer_legs.held_records(transfer_legs.side_legs(xfer))
-    if not movements:
-        return None
-    return match_withdrawal.pending_for_movements(
-        [movement.id for movement in movements],
     )

@@ -252,11 +252,9 @@ _REF_TABLE_SEEDS = (
     # settled row's ``settled_on`` is known: ``observed`` is a day a bank
     # statement showed the money posting on, ``asserted`` is the day the owner
     # asserted a BALANCE for -- an UPPER BOUND on the true posting day, not a
-    # point -- ``entered`` is the owner's own word with no bank document behind
-    # it, and ``borrowed`` (plan step X-bi-6-4c-3) is a transfer side's day with
-    # no evidence of its own: its other side's, or the writer's fallback day
-    # (``transfer_service._status._fallback_day``).
-    # Migration ``d3b8f5a1c7e2`` inline-seeds that fourth row the same way.
+    # point -- and ``entered`` is the owner's own word with no bank document behind
+    # it.  A transfer's side nobody gave a day stores none and is worked out as it is read
+    # (step#7250), whose migration deletes the fourth row ``d3b8f5a1c7e2`` seeded for it.
     # A row that carries no settle day carries no basis, so there is
     # deliberately no ``not_settled`` row here; each table's pairing CHECK is a
     # BICONDITIONAL over the two NULL-nesses -- see
@@ -265,7 +263,7 @@ _REF_TABLE_SEEDS = (
     # before this idempotent reseed runs -- the same dual-seed pattern the
     # settlement-record, amount-model, posting and recurrence refs use.  Names
     # match the enum ``.value`` strings in ``app/enums/`` exactly.
-    ("SettledDayBasis", ["observed", "asserted", "entered", "borrowed"]),
+    ("SettledDayBasis", ["observed", "asserted", "entered"]),
     # WHO WROTE a movement's FIGURE (balance arc, plan step X-bi-3a, ruling
     # R-BAL39): ``resolved`` is the settle pricing it from the plan, ``typed``
     # a person stating it, ``observed`` the bank's own line stating it.  The

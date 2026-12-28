@@ -10,12 +10,16 @@ import pytest
 
 from app.extensions import db
 from app.enums import StatusEnum
+from app.services import transfer_service
 from app.services.pay_calendar import calendar_for
+from tests._cards import add_card
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
+    an_entered_day,
     create_account_of_type,
     create_settled_transfer,
+    freeze_today,
 )
 from scripts.integrity_check import check_balance_anomalies
 
@@ -262,14 +266,15 @@ class TestBalanceAnomalies:
     def test_ba06_grades_a_settled_transfer_by_its_legs(
         self, db, seed_user, seed_periods,
     ):
-        """One row per leg, naming the transfer, dated by the leg's MOVEMENT.
+        """One row per leg, naming the transfer, dated by the day its side moved.
 
         Plan step ``balance:X-bi-6-4c-4`` (ruling **R-BAL160**): the shape
         DC-11's leg arm had until plan step ``balance:X-bi-6-4d-2`` deleted
         it.  A transfer settled one day past the horizon is
         two legs outside every paycheck -- reported once each under the
-        transfer and that leg's account, on the day that side's movement
-        carries, because the money is the movement (ruling **R-BAL80**).  A
+        transfer and that leg's account, on the day that side moved, because
+        the money is the movement (ruling **R-BAL80**).  Nobody gave either a
+        day here, so it is the day the transfer was paid (step#7250).  A
         transfer hidden around the service is not reported.
 
         It also moved its two shadow rows' own day inside the schedule, and
@@ -318,3 +323,37 @@ class TestBalanceAnomalies:
             "UPDATE budget.transfers SET is_deleted = :gone WHERE id = :id"
         ), {"gone": False, "id": transfer.id})
         assert reported() == expected
+
+    @pytest.mark.parametrize("typed_for", ["checking", "card"])
+    def test_ba06_lists_a_payment_into_a_card_by_the_days_somebody_gave(
+        self, seed_user, seed_periods, typed_for, monkeypatch,
+    ):
+        """Paid past the horizon, and due inside it: the card counts it from its due date.
+
+        A day typed for checking moves the card's side too (ruling#2889), but the check
+        lists checking's line alone, which names the transfer.  One typed for the card is
+        the card's own, and checking moved with it: both.
+        """
+        _first, horizon = self._schedule_bounds(seed_user["user"].id)
+        beyond = horizon + timedelta(days=1)
+        checking, card = seed_user["account"], add_card(seed_user)
+        transfer = create_settled_transfer(
+            seed_user, db.session, checking, card, seed_periods[-1],
+            settled_on=beyond, due_date=horizon,
+        )
+        db.session.commit()
+        assert [
+            (row["account_id"], row["settled_on"]) for row in self._ba06(db.session).details
+        ] == [(checking.id, beyond)]
+
+        given = {"checking": checking, "card": card}[typed_for]
+        freeze_today(monkeypatch, beyond)
+        transfer_service.update_transfer(
+            transfer.id, seed_user["user"].id,
+            side_days=(transfer_service.SideDay(given.id, an_entered_day(beyond)),),
+        )
+        db.session.commit()
+        listed = [checking.id] if typed_for == "checking" else [checking.id, card.id]
+        assert [
+            (row["account_id"], row["settled_on"]) for row in self._ba06(db.session).details
+        ] == [(account_id, beyond) for account_id in sorted(listed)]

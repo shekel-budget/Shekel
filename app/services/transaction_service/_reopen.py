@@ -104,9 +104,9 @@ def _payment_refusal(txn: Transaction) -> str | None:
       Credit takes no envelope (:func:`._credit.mark_as_credit`);
     * **a figure somebody stated**, where the press books the plan's;
     * **a tick in a balance the owner typed**, which the undo drops without a word;
-    * **a bank line**, one shared with another item too, which frees no line and
-      so passes an :class:`~app.services.match_press.OwnerOnly` press
-      (``MatchWithdrawal.names_a_line``).
+    * **a bank line**, one shared with another item too
+      (``MatchWithdrawal.names_a_line``): the undo refuses that one itself
+      (``money_writer._bank_line.release``), in words for the owner.
 
     Args:
         txn: The settled row.

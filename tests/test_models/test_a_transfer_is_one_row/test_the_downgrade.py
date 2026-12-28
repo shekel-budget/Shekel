@@ -33,6 +33,8 @@ from ._helpers import (
     _parent_transfer_id,
     _stale_income_twin,
     _accounts,
+    _into_savings,
+    _by_side,
     _COPIED,
     _what_if_scenario,
     _second_owner,
@@ -191,12 +193,9 @@ class TestTheDowngrade:
         ``ck_transactions_carry_names_a_definition`` holds it NULL.
         """
         with app.app_context():
-            savings, van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0], amount=Decimal("120.00"),
+            xfer, savings, van = _into_savings(
+                seed_user, seed_periods[0], amount=Decimal("120.00"),
             )
-            db.session.commit()
             _downgrade()
             db.session.execute(text(
                 "UPDATE budget.transactions SET category_id = :c WHERE id = :t"
@@ -321,12 +320,7 @@ class TestTheDowngrade:
     def test_a_transfer_created_since_gets_two_new_twins(self, app, seed_user, seed_periods):
         """No kept twin: two are built as the create door below built them."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0], amount=Decimal("75.00"),
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0], amount=Decimal("75.00"))[0]
             parent = _transfer(xfer.id)
 
             _downgrade()
@@ -454,15 +448,9 @@ class TestTheDowngrade:
         print counts each twin that differs from its kept row.
         """
         with app.app_context():
-            savings, van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer, _savings, van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
-            kept = {income: _twin_of(xfer.id, income=income)
-                    for income in (False, True)}
+            kept = _by_side(xfer)
             _upgrade()
             version = _transfer(xfer.id)["version_id"]
             _set("transfers", xfer.id, _transfer_drift(
@@ -511,12 +499,9 @@ class TestTheDowngrade:
         is asserted rather than built.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0], amount=Decimal("35.00"),
+            xfer, savings, _van = _into_savings(
+                seed_user, seed_periods[0], amount=Decimal("35.00"),
             )
-            db.session.commit()
             assert db.session.execute(text(
                 "SELECT to_regclass('system.transfer_twin_purge') IS NULL"
             )).scalar_one() is True

@@ -6,7 +6,6 @@ from datetime import timedelta
 
 import pytest
 
-from app import create_app
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
@@ -18,6 +17,7 @@ from app.models.pay_era import CADENCE_DAYS_MAX, CADENCE_DAYS_MIN
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.schemas.validation.pay_periods import PERIOD_BATCH_MAX
 from app.utils.dates import display_today
+from tests._limited_app import limited_app
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._test_helpers import enable_mfa, register_form_data
 from tests._two_factor_sign_in import (
@@ -620,63 +620,16 @@ class TestRegistration:
             assert response.status_code == 200
             assert b"Create an account" in response.data
 
-    def test_register_post_rate_limited(self, app):
-        """POST /register is rate-limited to 3 per hour (H5).
-
-        Uses the same pattern as test_rate_limiting_after_5_attempts:
-        create a fresh app with RATELIMIT_ENABLED=True, then verify
-        the 4th POST triggers a 429.
-
-        ``try``/``finally`` cleanup: the limiter is reset and disabled
-        even when the assertion below fails.  Without this guard a
-        failed assertion would leave ``limiter.enabled = True`` and a
-        populated rate-limit bucket on the Limiter singleton, which
-        every subsequent test on the same xdist worker would
-        inherit -- see ``phase1-flake-investigation.md`` failure
-        shape #1 for the full failure mode.
-        """
-        with app.app_context():
-            rate_app = create_app("testing")
-            rate_app.config["RATELIMIT_ENABLED"] = True
-
-            from app.rate_limits import limiter
-            limiter.enabled = True
-            limiter.init_app(rate_app)
-
-            try:
-                rate_client = rate_app.test_client()
-
-                with rate_app.app_context():
-                    # Make 3 registration attempts (within the limit).
-                    for i in range(3):
-                        rate_client.post("/register", data=register_form_data(
-                            email=f"bot{i}@example.com",
-                            display_name=f"Bot {i}",
-                            password="securepass123",
-                            confirm_password="securepass123",
-                        ))
-
-                    # 4th attempt should be rate-limited.
-                    response = rate_client.post("/register", data=register_form_data(
-                        email="bot3@example.com",
-                        display_name="Bot 3",
-                        password="securepass123",
-                        confirm_password="securepass123",
-                    ))
-                    assert response.status_code == 429
-            finally:
-                # Clean up: dispose the secondary app's engine to
-                # release connections, clear the rate-limit storage's
-                # counters (so a future test that flips
-                # ``limiter.enabled = True`` without calling
-                # ``init_app`` cannot inherit non-zero counts from
-                # this test -- see Issue 2a of
-                # shekel-audits/security-2026-04-15/c-38-followups.md),
-                # and reset limiter for other tests.  The ``finally``
-                # guarantees this runs even if an assertion above
-                # raised.
-                with rate_app.app_context():
-                    db.engine.dispose()
-                if limiter._storage is not None:  # pylint: disable=protected-access
-                    limiter.reset()
-                limiter.enabled = False
+    def test_register_post_rate_limited(self):
+        """POST /register is rate-limited to 3 per hour (H5): the 4th is refused."""
+        with limited_app() as limited, limited.app_context():
+            browser = limited.test_client()
+            # 3 registration attempts are within the limit; the 4th is past it.
+            for i in range(4):
+                response = browser.post("/register", data=register_form_data(
+                    email=f"bot{i}@example.com",
+                    display_name=f"Bot {i}",
+                    password="securepass123",
+                    confirm_password="securepass123",
+                ))
+            assert response.status_code == 429

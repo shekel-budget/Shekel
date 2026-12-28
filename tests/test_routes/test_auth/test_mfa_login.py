@@ -4,11 +4,11 @@ No account can turn two-factor off (ruling#3604), so the tests of
 ``/mfa/disable`` went with it.
 """
 
-from app import create_app
 from app.extensions import db
 from app.models.user import MfaConfig
 from app.services import mfa_service
 from app.services.mfa_service import TotpVerificationResult
+from tests._limited_app import limited_app
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._test_helpers import store_backup_codes
 from tests._two_factor_sign_in import reset_two_factor_of, two_factor_secret_of
@@ -439,78 +439,37 @@ class TestMfaVerifySecurity:
         store_backup_codes(db.session, user_id, ["aaaaaaaa"])
         return two_factor_secret_of(user_id)
 
-    def test_mfa_verify_rate_limiting(self, app, seed_user):
+    def test_mfa_verify_rate_limiting(self, seed_user):
         """POST /mfa/verify is rate-limited to 5 attempts per 15 minutes.
 
         Without rate limiting, a 6-digit TOTP code (1,000,000 possibilities)
         could be brute-forced in hours. This test verifies the limiter blocks
         the 6th failed attempt with a 429 status.
-
-        ``try``/``finally`` cleanup: the limiter is reset and disabled
-        even when any of the per-step assertions below fail.  Without
-        this guard a failed assertion would leave ``limiter.enabled =
-        True`` and a populated rate-limit bucket on the Limiter
-        singleton, which every subsequent test on the same xdist
-        worker would inherit -- see
-        ``phase1-flake-investigation.md`` failure shape #1 for the
-        full failure mode.
         """
-        with app.app_context():
-            # Create a fresh app with rate limiting enabled (the suite's has it off).
-            rate_app = create_app("testing")
-            rate_app.config["RATELIMIT_ENABLED"] = True
+        with limited_app() as limited, limited.app_context():
+            browser = limited.test_client()
+            # Enable MFA for the seed user.
+            self._its_two_factor(seed_user["user"].id)
 
-            # Re-initialize limiter with rate limiting enabled.
-            from app.rate_limits import limiter  # pylint: disable=import-outside-toplevel
-            limiter.enabled = True
-            limiter.init_app(rate_app)
+            # Login to reach MFA pending state.
+            login_resp = browser.post("/login", data={
+                "email": "test@shekel.local",
+                "password": "testpass",
+            }, follow_redirects=False)
+            assert login_resp.status_code == 302
+            assert "mfa/verify" in login_resp.headers.get("Location", "")
 
-            try:
-                rate_client = rate_app.test_client()
+            # Submit 5 wrong TOTP codes (within the limit).
+            for i in range(5):
+                resp = browser.post("/mfa/verify", data={"totp_code": "000000"})
+                # Each attempt should succeed at the HTTP level (invalid code, not rate-limited).
+                assert resp.status_code == 200, \
+                    f"Attempt {i + 1} should return 200, got {resp.status_code}"
+                assert b"Invalid verification code." in resp.data
 
-                with rate_app.app_context():
-                    # Enable MFA for the seed user.
-                    self._its_two_factor(seed_user["user"].id)
-
-                    # Login to reach MFA pending state.
-                    login_resp = rate_client.post("/login", data={
-                        "email": "test@shekel.local",
-                        "password": "testpass",
-                    }, follow_redirects=False)
-                    assert login_resp.status_code == 302
-                    assert "mfa/verify" in login_resp.headers.get("Location", "")
-
-                    # Submit 5 wrong TOTP codes (within the limit).
-                    for i in range(5):
-                        resp = rate_client.post("/mfa/verify", data={
-                            "totp_code": "000000",
-                        })
-                        # Each attempt should succeed at the HTTP level (invalid code, not rate-limited).
-                        assert resp.status_code == 200, \
-                            f"Attempt {i + 1} should return 200, got {resp.status_code}"
-                        assert b"Invalid verification code." in resp.data
-
-                    # 6th attempt should be rate-limited.
-                    response = rate_client.post("/mfa/verify", data={
-                        "totp_code": "000000",
-                    })
-                    assert response.status_code == 429
-            finally:
-                # Clean up: dispose the secondary app's engine to
-                # release connections, clear the rate-limit storage's
-                # counters (so a future test that flips
-                # ``limiter.enabled = True`` without calling
-                # ``init_app`` cannot inherit non-zero counts from
-                # this test -- see Issue 2a of
-                # shekel-audits/security-2026-04-15/c-38-followups.md),
-                # and reset limiter for other tests.  The ``finally``
-                # guarantees this runs even if an assertion above
-                # raised.
-                with rate_app.app_context():
-                    db.engine.dispose()
-                if limiter._storage is not None:  # pylint: disable=protected-access
-                    limiter.reset()
-                limiter.enabled = False
+            # 6th attempt should be rate-limited.
+            response = browser.post("/mfa/verify", data={"totp_code": "000000"})
+            assert response.status_code == 429
 
     def test_mfa_verify_idor_other_users_pending_session(self, app, client, seed_user):
         """Session isolation: a second client cannot access another session's MFA state.

@@ -19,10 +19,11 @@ from tests._test_helpers import enable_mfa, rebuild_calendar
 from tests.figures.families import FAMILIES
 from tools.ci.exit_status import NOTHING_MEASURED
 
-#: Every family but the pages, by the run that reads it: the long ones apart, so that none nears
-#: the suite's time limit.
-_LONG = (("past",), ("balance", "spending"))
-_RUNS = (*_LONG, tuple(word for word in FAMILIES if word not in ("page", *sum(_LONG, ()))))
+#: Every family but two, by the run that reads it: the long ones apart, so that none nears the
+#: suite's time limit.  The past days and the pages have a test each, of an owner with two
+#: paychecks: both read everything there is for every day or page they hold.
+_LONG = ("balance", "spending")
+_RUNS = (_LONG, tuple(word for word in FAMILIES if word not in ("page", "past", *_LONG)))
 
 #: Freeze the clock, refuse ``pytest``, then run the script as ``python read.py OUT`` has it.
 _CHILD = """
@@ -53,15 +54,34 @@ def _read(db, written, *words):
 @pytest.mark.usefixtures("records")
 @pytest.mark.parametrize("words", _RUNS, ids=" ".join)
 def test_it_writes_the_families_it_is_asked_for(db, tmp_path, words):
-    """Exit 0, and the file holds each: over the runs, every family but the pages.
+    """Exit 0, and the file holds each: over the runs, every family but two.
 
-    ``test_a_companions_page_is_asked_for_as_the_companion`` reads those.
+    ``test_it_writes_what_each_past_day_said`` and
+    ``test_a_companions_page_is_asked_for_as_the_companion`` read those.
     """
     written = tmp_path / "figures.json"
     done = _read(db, written, *words)
     assert done.returncode == 0, done.stderr
     figures = json.loads(written.read_text(encoding="utf-8"))
     assert {name.partition("/")[0] for name in figures} == {"owner", *words}
+
+
+def test_it_writes_what_each_past_day_said(db, seed_user, tmp_path):
+    """The one paycheck that is over: its 14 days, the first and the last among them.
+
+    ``TestPastDays`` holds what each day says, and that every account is asked on every one.
+    """
+    today = display_today()
+    rebuild_calendar(seed_user["user"].id, today - timedelta(days=14), 2, 14)
+    db.session.commit()
+    written = tmp_path / "figures.json"
+    done = _read(db, written, "past")
+    assert done.returncode == 0, done.stderr
+    figures = json.loads(written.read_text(encoding="utf-8"))
+    account = seed_user["account"].id
+    assert {name.rpartition("/")[0] for name in figures if name.startswith("past/")} == {
+        f"past/{account}/{today - timedelta(days=ago)}" for ago in range(1, 15)}
+    assert {name.partition("/")[0] for name in figures} == {"owner", "past"}
 
 
 def test_it_writes_what_was_read(db, world, tmp_path):
@@ -76,9 +96,12 @@ def test_it_writes_what_was_read(db, world, tmp_path):
 
 @pytest.mark.usefixtures("world")
 def test_asked_for_all_but_some_it_reads_every_other_family(db, tmp_path):
-    """Every family but those named: what one run leaves, another reads."""
+    """Every family but those named: what one run leaves, another reads.
+
+    The long ones are among those left, so that this is not the longest run of all.
+    """
     written = tmp_path / "figures.json"
-    left_out = ["page", "past", "card", "loan", "bank", "outstanding"]
+    left_out = ["page", "past", *_LONG, "card", "loan", "bank", "outstanding"]
     done = _read(db, written, "--but", *left_out)
     assert done.returncode == 0, done.stderr
     figures = json.loads(written.read_text(encoding="utf-8"))

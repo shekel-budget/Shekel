@@ -18,10 +18,8 @@ pass's :class:`~app.services.income_service.PaycheckPricing`), and this one
 reads a ROW's figure off it.  Nothing there imports this module, so the
 dependency runs one way.
 
-**The amount model imports it at call time** (finding **N-267**):
-importing it loads the paycheck and tax code through
-:mod:`app.services.income_service`, and :mod:`app.services.cash_ledger`
-keeps that off its own load path.
+**The amount model imports it** (:mod:`app.services.cash_ledger`), and nothing
+here names that package, so the dependency runs one way there too.
 
 Boundary discipline (``CLAUDE.md``: "services are isolated from Flask"):
 this module imports no Flask symbol.  Its inputs are plain data (a scenario

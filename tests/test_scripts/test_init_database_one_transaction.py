@@ -39,7 +39,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import event, text
 from sqlalchemy.exc import InvalidRequestError
 
-from app import migration_runner, ref_cache
+from app import migration_runner, ref_cache, ref_loader
 from app.audit_infrastructure import (
     EXPECTED_TRIGGER_COUNT,
     require_audit_triggers,
@@ -161,7 +161,7 @@ def _unseeded_ref_row(app, db) -> None:
     ``ref.statement_sources`` 'secu_checking_csv' backs an enum member
     ``ref_cache`` requires, and no statement import or external identity exists
     here to hold it, so the deploy's reference seed must put it back -- and
-    must do so BEFORE the cache is read, or the strict ``ref_cache.init``
+    must do so BEFORE the cache is read, or the strict ``ref_loader.load``
     refuses the table.
     """
     db.session.execute(text(
@@ -246,7 +246,7 @@ class TestACleanRunCommitsOnce:
         autoflush saves it either.
         """
         user_id = seed_user["user"].id
-        real_init = ref_cache.init
+        real_init = ref_loader.load
 
         def _load_then_add_without_flushing(session):
             """Load the cache, then stage one category row, leaving it unflushed."""
@@ -255,7 +255,7 @@ class TestACleanRunCommitsOnce:
                 user_id=user_id, group_name="X-cv", item_name="Unflushed",
             ))
 
-        monkeypatch.setattr(ref_cache, "init", _load_then_add_without_flushing)
+        monkeypatch.setattr(ref_loader, "load", _load_then_add_without_flushing)
 
         _INIT_DB.initialise_database()
 
@@ -448,7 +448,7 @@ def _with_stray_calls(monkeypatch, db, step, *, before=None, after=None):
 
 
 _THE_SEED = (_INIT_DB, "seed_reference_data")
-_LAST_SESSION_STEP = (ref_cache, "init")
+_LAST_SESSION_STEP = (ref_loader, "load")
 
 
 class TestNothingInsideTheSequenceCanCommit:
@@ -748,7 +748,7 @@ class TestAFreshBuildIsOneTransaction:
 
         Finding BAL-536: before ruling R-BAL122 this build committed EMPTY ref
         tables, and entrypoint step 4's cache read refused them, so no new
-        production install could boot.  The strict ``ref_cache.init`` now runs
+        production install could boot.  The strict ``ref_loader.load`` now runs
         inside the build, after the seed, and the build returning at all means
         it passed.
         """

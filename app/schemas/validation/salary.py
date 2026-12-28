@@ -151,7 +151,7 @@ class SalaryProfileCreateSchema(BaseSchema):
     """Validates POST data for creating a salary profile."""
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -219,7 +219,7 @@ class SalaryProfileCreateSchema(BaseSchema):
     stub_period_end = fields.Date(required=True, validate=_PAYDAY_RANGE)
 
     @validates_schema
-    def validate_additional_amount_has_a_certificate(self, data, **kwargs):
+    def validate_additional_amount_has_a_certificate(self, data, **_kwargs):
         """Refuse an NC-4 line 2 amount beside a blank line 1 (task#5325).
 
         The rule and its words are :func:`state_certificate_refusal`'s.  The
@@ -252,7 +252,7 @@ class SalaryProfileUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -322,7 +322,7 @@ class SalaryPayEntryRecordSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -365,7 +365,7 @@ class RaiseCreateSchema(BaseSchema):
     """Validates POST data for adding a salary raise."""
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -420,7 +420,7 @@ class RaiseCreateSchema(BaseSchema):
     notes = fields.String(allow_none=True, validate=validate.Length(max=500))
 
     @validates_schema
-    def validate_end_year(self, data, **kwargs):
+    def validate_end_year(self, data, **_kwargs):
         """Require a recurring raise to STATE how long it is believed.
 
         The one-time half is this schema's own:
@@ -489,7 +489,7 @@ class RaiseCreateSchema(BaseSchema):
             ) from exc
 
     @post_load
-    def drop_end_year_mode(self, data, **kwargs):
+    def drop_end_year_mode(self, data, **_kwargs):
         """Resolve the form-only mode away, leaving the column's own value.
 
         The route builds a ``SalaryRaise`` with ``**data`` and the update
@@ -520,7 +520,7 @@ class RaiseCreateSchema(BaseSchema):
 
         Args:
             data: The deserialized payload.
-            **kwargs: Marshmallow's contract, unused.
+            **_kwargs: Marshmallow's contract, unused.
 
         Returns:
             The payload with ``raise_end_mode`` removed and ``terminal_year``
@@ -536,7 +536,7 @@ class RaiseCreateSchema(BaseSchema):
         return data
 
     @validates_schema
-    def validate_recurring_start_day(self, data, **kwargs):
+    def validate_recurring_start_day(self, data, **_kwargs):
         """Refuse a RECURRING raise that starts on February 29.
 
         A recurring raise repeats on its start's month and day every year it
@@ -563,7 +563,7 @@ class RaiseCreateSchema(BaseSchema):
             )
 
     @validates_schema
-    def validate_one_method(self, data, **kwargs):
+    def validate_one_method(self, data, **_kwargs):
         """Require exactly one of ``percentage`` or ``flat_amount``.
 
         A raise is either a percentage bump or a flat dollar amount a year,
@@ -655,7 +655,7 @@ class PaycheckLineCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     recurrence_start_is_required = False
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -706,7 +706,7 @@ class PaycheckLineCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     target_account_id = RowId(allow_none=True)
 
     @validates_schema
-    def validate_amount_against_calc_method(self, data, **kwargs):
+    def validate_amount_against_calc_method(self, data, **_kwargs):
         """Cap ``amount`` to a sane percent range when the calc method is PERCENTAGE.
 
         The field-level Range is wide enough to admit any plausible
@@ -744,7 +744,7 @@ class PaycheckLineCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
             )
 
     @validates_schema
-    def validate_target_account_is_a_deduction(self, data, **kwargs):
+    def validate_target_account_is_a_deduction(self, data, **_kwargs):
         """Refuse a target account on an EARNING kind.
 
         A deduction may name the account it funds -- the contribution feed
@@ -772,7 +772,7 @@ class PaycheckLineCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
             )
 
     @validates_schema
-    def validate_cadence_picks_paychecks(self, data, **kwargs):
+    def validate_cadence_picks_paychecks(self, data, **_kwargs):
         """Refuse a cadence a payroll line may not repeat by (ruling#2591).
 
         A line's rule picks WHICH paychecks take it, and the salary page offers

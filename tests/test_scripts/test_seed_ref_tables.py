@@ -1,7 +1,7 @@
 """``scripts/seed_ref_tables.py`` repairs a database missing a ref row (ruling R-BAL123).
 
 Finding **BAL-536**: the script built the app with a plain ``create_app()``,
-whose eager ``ref_cache.init`` refuses a ref table that lacks a row for one of
+whose eager ``ref_loader.load`` refuses a ref table that lacks a row for one of
 its enum members -- so the operator's repair tool died on exactly the database
 it exists to repair, before its seed ran.  It now builds the app without that
 read (``init_ref_cache=False``), seeds, and commits.

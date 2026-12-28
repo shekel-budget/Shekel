@@ -82,7 +82,7 @@ class EntryCreateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -113,7 +113,7 @@ class EntryUpdateSchema(BaseSchema):
     """
 
     @pre_load
-    def strip_empty_strings(self, data, **kwargs):
+    def strip_empty_strings(self, data, **_kwargs):
         """Drop empty inputs; map empties on nullable fields to None."""
         return _normalize_empty_inputs(self, data)
 
@@ -189,7 +189,7 @@ class EntryUpdateSchema(BaseSchema):
     version_id = RowId(validate=validate.Range(min=1))
 
     @validates_schema
-    def refuse_a_tick_drawn_the_old_way(self, data, **kwargs):
+    def refuse_a_tick_drawn_the_old_way(self, data, **_kwargs):
         """Refuse a CC tick posted by an edit form drawn before task#3142.
 
         Raises:
@@ -204,7 +204,7 @@ class EntryUpdateSchema(BaseSchema):
             )
 
     @post_load
-    def drop_the_declaration(self, data, **kwargs):
+    def drop_the_declaration(self, data, **_kwargs):
         """Drop ``tick_drawn``: it says which form posted, and is no field of the purchase."""
         data.pop("tick_drawn", None)
         return data

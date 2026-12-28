@@ -34,27 +34,30 @@ def health_check():
     """Return application and database health status.
 
     Returns:
-        200 JSON: {"status": "healthy", "database": "connected"}
-        500 JSON: {"status": "unhealthy", "database": "error"}
-
-    The error response intentionally omits exception details to prevent
-    information disclosure (connection strings, hostnames, credentials).
-    Full details are logged server-side for operator diagnostics.
+        200 JSON: {"status": "healthy", "database": "connected"}.  Any failure
+        is answered by :func:`unhealthy`.
     """
-    try:
-        # Verify database connectivity with a lightweight query.
-        db.session.execute(db.text("SELECT 1"))
-        return jsonify({"status": "healthy", "database": "connected"}), 200
-    # Pylint: ``broad-except`` -- A health endpoint must convert ANY failure
-    # (DB connectivity, driver, connection-pool exhaustion) into a controlled
-    # "unhealthy" response rather than propagate a 500.  The broad catch is
-    # deliberate and is locked by tests/test_routes/test_health.py (which inject
-    # a bare Exception); do not narrow it to SQLAlchemyError.
-    except Exception as exc:  # pylint: disable=broad-except
-        logger.error("Health check failed: %s", exc)
-        # Do NOT include str(exc) in the response -- it may contain
-        # database hostnames, ports, or credentials.  See audit M5.
-        return jsonify({
-            "status": "unhealthy",
-            "database": "error",
-        }), 500
+    # Verify database connectivity with a lightweight query.
+    db.session.execute(db.text("SELECT 1"))
+    return jsonify({"status": "healthy", "database": "connected"}), 200
+
+
+@health_bp.errorhandler(Exception)
+def unhealthy(exc: Exception):
+    """Answer a health check that failed, whatever failed.
+
+    Registered for every exception on purpose: a database that cannot be
+    reached, a driver's fault and an exhausted connection pool are all
+    "unhealthy", and so is a fault raised before the check runs.  Flask gives
+    an HTTP exception of a status the app answers itself (a 429) to the app's
+    own handler first; the check raises none.
+
+    Args:
+        exc: What failed.  Logged for the operator and kept out of the answer,
+            since it may name database hosts, ports or credentials (audit M5).
+
+    Returns:
+        500 JSON: {"status": "unhealthy", "database": "error"}.
+    """
+    logger.error("Health check failed: %s", exc)
+    return jsonify({"status": "unhealthy", "database": "error"}), 500

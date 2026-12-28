@@ -585,9 +585,6 @@ def _never_stops(_bound: NeverEnds) -> None:
     dispatched over one table and must share a signature -- and because a
     shape that answers "nothing to say" IS an answer, not an absence the
     dispatcher special-cases.
-
-    Returns:
-        Always ``None``.
     """
     return None
 

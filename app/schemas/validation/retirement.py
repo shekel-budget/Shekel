@@ -51,7 +51,7 @@ class PensionProfileCreateSchema(BaseSchema):
     _PERCENT_FIELDS = ("benefit_multiplier",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -72,7 +72,7 @@ class PensionProfileCreateSchema(BaseSchema):
     planned_retirement_date = fields.Date(allow_none=True)
 
     @validates_schema
-    def validate_pension_dates(self, data, **kwargs):
+    def validate_pension_dates(self, data, **_kwargs):
         """Cross-field date validation for pension profiles."""
         hire = data.get("hire_date")
         earliest = data.get("earliest_retirement_date")
@@ -111,7 +111,7 @@ class PensionProfileUpdateSchema(BaseSchema):
     _PERCENT_FIELDS = ("benefit_multiplier",)
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Normalize empty inputs, then convert percent fields to fractions."""
         data = _normalize_empty_inputs(self, data)
         return _normalize_percent_fields(data, self._PERCENT_FIELDS)
@@ -146,7 +146,7 @@ class RaiseProbeSchema(BaseSchema):
     """
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Map an empty year box to ``None``; drop an empty mode."""
         return _normalize_empty_inputs(self, data)
 
@@ -156,12 +156,12 @@ class RaiseProbeSchema(BaseSchema):
     year = fields.Integer(allow_none=True, validate=_RAISE_YEAR_RANGE)
 
     @post_load
-    def as_pair(self, data, **kwargs):
+    def as_pair(self, data, **_kwargs):
         """Hand the service the ``(mode, year)`` pair ``end_year_of`` takes.
 
         Args:
             data: The deserialized ``{"mode": ..., "year": ...}``.
-            **kwargs: Marshmallow's contract, unused.
+            **_kwargs: Marshmallow's contract, unused.
 
         Returns:
             ``(mode, year_or_None)``.
@@ -313,7 +313,7 @@ class RetirementSettingsSchema(BaseSchema):
     )
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Gather the per-raise pairs, normalize empties, convert percents."""
         return _normalize_with_raise_probes(self, data, self._PERCENT_FIELDS)
 
@@ -334,7 +334,7 @@ class RetirementSettingsSchema(BaseSchema):
     )
 
     @validates_schema
-    def validate_future_retirement_date(self, data, **kwargs):
+    def validate_future_retirement_date(self, data, **_kwargs):
         """Reject a planned retirement date that is not in the future.
 
         Mirrors the pension schemas' rule (M1): a past or today date
@@ -387,7 +387,7 @@ class RetirementReadinessQuerySchema(BaseSchema):
     _PERCENT_FIELDS = ("swr", "return_rate")
 
     @pre_load
-    def normalize_inputs(self, data, **kwargs):
+    def normalize_inputs(self, data, **_kwargs):
         """Gather the per-raise pairs, normalize empties, convert percents."""
         return _normalize_with_raise_probes(self, data, self._PERCENT_FIELDS)
 

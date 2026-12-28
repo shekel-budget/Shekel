@@ -12,7 +12,6 @@ envelope branch must roll the whole batch back.
 import logging
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, StatusEnum
@@ -21,11 +20,12 @@ from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.services import transfer_service
+from app.services import recurrence_engine, transaction_service, transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key
 from app.services.one_off import place_row_of, state_dates
 from app.services.recurrence import compute_due_date, price_series_at
+from app.services.recurrence_engine import PlannedOccurrence
 from app.services.template_amount_service import current_series
 from app.utils.due_days import day_on_a_card
 from app.utils.log_events import BUSINESS, EVT_CARRY_FORWARD, log_event
@@ -44,9 +44,6 @@ from ._context import (
     _TargetResolution,
 )
 from ._discrete import _move_discrete_rows
-
-if TYPE_CHECKING:  # pragma: no cover -- typing only; the engine is imported late
-    from app.services.recurrence_engine import PlannedOccurrence
 
 logger = logging.getLogger(__name__)
 
@@ -301,11 +298,6 @@ def _settle_and_link_envelopes(ctx) -> int:
             answers the occurrence, ruling **R-BAL44**).  Each names the source
             row.
     """
-    # Pylint: ``import-outside-toplevel`` -- transaction_service is reached
-    # only from inside this function, so the local import keeps the module's
-    # top-level dependency graph free of the service-to-service cycle.
-    from app.services import transaction_service  # pylint: disable=import-outside-toplevel
-
     # Only a row that states nothing and records nothing is priced: what is
     # left to ask of it is whether money carried into it is still there.
     empty = _empty_rows(ctx.envelope_txns, amounts_by_key(
@@ -342,10 +334,6 @@ def _close_what_goes_back(ctx: _CarryForwardContext) -> int:
     Returns:
         The number of envelopes closed.
     """
-    # Pylint: ``import-outside-toplevel`` -- as in
-    # :func:`_settle_and_link_envelopes`.
-    from app.services import transaction_service  # pylint: disable=import-outside-toplevel
-
     for source in ctx.returning_txns:
         transaction_service.settle_from_entries(source)
     return len(ctx.returning_txns)
@@ -411,10 +399,6 @@ def _occurrences_in_target(
     Returns:
         The occurrences, ascending by date; empty where the rule names none.
     """
-    # Pylint: ``import-outside-toplevel`` -- the one-way dependency
-    # ``_resolve_or_create_target_row``'s deferred import documents.
-    from app.services import recurrence_engine  # pylint: disable=import-outside-toplevel
-
     return recurrence_engine.occurrences_in_period(
         template, ctx.target_period.period_id, ctx.scenario_id,
         schedule=ctx.schedule,
@@ -544,11 +528,6 @@ def _resolve_or_create_target_row(
         ValidationError: On the ``AMBIGUOUS`` corrupt-state guard, and on
             ``CLOSED``.
     """
-    # Pylint: ``import-outside-toplevel`` -- the deferred form documents the
-    # one-way dependency, as ``_context._classify_leftover_target``'s does:
-    # carry-forward depends on recurrence-engine, never the reverse.
-    from app.services import recurrence_engine  # pylint: disable=import-outside-toplevel
-
     target_period = ctx.target_period
     resolution = _classify_leftover_target(source_txn, ctx, empty)
 

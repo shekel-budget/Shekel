@@ -492,7 +492,7 @@ def _drop_seeded_snapshots(worlds):
 
 
 def _refresh_ref_cache_and_jinja_globals(app):
-    """Re-init ``ref_cache`` and rewrite all ID-derived Jinja globals.
+    """Load ``ref_cache`` again and rewrite all ID-derived Jinja globals.
 
     Called from three places, each against a database just cloned from the
     template or from a snapshot of it:
@@ -517,11 +517,11 @@ def _refresh_ref_cache_and_jinja_globals(app):
     ``UndefinedError`` at test time.
     """
     # pylint: disable=import-outside-toplevel
-    from app import ref_cache
+    from app import ref_loader
     from app.jinja_globals import register_ref_id_globals
 
-    ref_cache.init(_db.session)
-    # ``init`` SELECTs every ``ref`` table and writes nothing, and the session
+    ref_loader.load(_db.session)
+    # ``load`` SELECTs every ``ref`` table and writes nothing, and the session
     # it ran on is the fixture's OUTER one, which a test body's nested
     # ``app.app_context()`` cannot reach.  Left as it is, that session sits
     # idle in a transaction holding a share lock on each ``ref`` table until

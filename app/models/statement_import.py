@@ -34,7 +34,7 @@ convention natively (OFX ``TRNAMT``, and the CSV's Credit / Debit pair), so no
 adapter has to invert anything.
 """
 
-from sqlalchemy import and_, select
+from sqlalchemy import ScalarSelect, and_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import column_property
@@ -497,6 +497,27 @@ class BankStatementLine(AccountScopedMixin, db.Model):
         "_BankStatementLine__named_merchant_name",
     )
 
+    @classmethod
+    def map_its_merchant(
+        cls, merchant_id: ScalarSelect, merchant_name: ScalarSelect,
+    ) -> None:
+        """Map what the naming sighting says of the merchant, read with the line.
+
+        Called once, at the foot of this module, when the classes the SQL reads exist.
+
+        **Private to this class, and that is the seal** (the pattern
+        ``Transaction.__estimated_amount`` set): a ``column_property`` accepts
+        an assignment silently, so a name another module could guess would take
+        one that the next read exposes, while the public :attr:`merchant_id`
+        and :attr:`merchant_name`, their only readers, refuse a write outright.
+
+        Args:
+            merchant_id: The SQL of the merchant's row id.
+            merchant_name: The SQL of the merchant's name.
+        """
+        cls.__named_merchant_id = column_property(merchant_id)
+        cls.__named_merchant_name = column_property(merchant_name)
+
     @hybrid_property
     def merchant_id(self):
         """Return the merchant a rule on this line fires on, as its row id, or ``None``.
@@ -926,25 +947,9 @@ def _stated_by_the_naming_sighting(column):
     )
 
 
-# **The two projections, mapped after both classes exist**, because the
-# producer names the sighting relation and the merchant row and a class body
-# cannot name a class declared below it (SQLAlchemy's documented "append a
-# column_property to a mapped class" form).  The names are DOUBLE-underscored
-# and spelled here in their mangled form, and that is the seal rather than a
-# style (the pattern ``Transaction.__estimated_amount`` set): a
-# ``column_property`` accepts an assignment silently, so the guessable
-# spellings -- ``row._named_merchant_id``, ``row.named_merchant_id`` -- bind
-# plain instance attributes that reach no mapped state and the next read
-# exposes, while the public :attr:`BankStatementLine.merchant_id` refuses a
-# write outright.
-# Pylint: ``protected-access`` -- the mangled attribute is this class's own,
-# assigned at module scope only because the producer must be built after
-# ``StatementLineSighting`` and ``Merchant`` are declared; no other module
-# reaches it, and the hybrids above are its only readers.
-BankStatementLine._BankStatementLine__named_merchant_id = column_property(  # pylint: disable=protected-access
+# Here and not in the class body, which cannot name a class declared below it: the
+# producer names the sighting relation and the merchant row.
+BankStatementLine.map_its_merchant(
     _stated_by_the_naming_sighting(StatementLineSighting.merchant_id),
-)
-# Pylint: ``protected-access`` -- as above, for the label projection.
-BankStatementLine._BankStatementLine__named_merchant_name = column_property(  # pylint: disable=protected-access
     _stated_by_the_naming_sighting(Merchant.name),
 )

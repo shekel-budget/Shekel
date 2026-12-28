@@ -293,16 +293,18 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
 def test_the_report_asks_no_more_for_eight_plans_than_for_two(seed_user, seed_periods, plan):
     """What was recorded for each plan is read for the whole page at once, never plan by plan."""
     period = seed_periods[0]
-    asked = []
-    for names in (("Groceries", "Dining"), ("Fuel", "Gifts", "Books", "Pets", "Garden", "Toys")):
+
+    def listed_and_asked(*names):
+        """How many plans the report lists once *names* join them, and in how many statements."""
         for name in names:
             bought(plan(period, name, "100.00"), Decimal("10.00"), period.start_date)
         db.session.commit()
         report, statements = capture_sql_statements(
             lambda: _report(seed_user, _pp_window(period)),
         )
-        asked.append((len(_listed(report)), len(statements)))
+        return len(_listed(report)), len(statements)
 
-    (two, for_two), (eight, for_eight) = asked
+    two, for_two = listed_and_asked("Groceries", "Dining")
+    eight, for_eight = listed_and_asked("Fuel", "Gifts", "Books", "Pets", "Garden", "Toys")
     assert (two, eight) == (2, 8)
     assert for_eight == for_two

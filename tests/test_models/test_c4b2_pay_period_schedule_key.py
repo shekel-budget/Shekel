@@ -213,7 +213,7 @@ class TestTheKeyIsShapedTheWayTheRulingSays:
                 " ORDER BY c.conname"
             )).fetchall()
 
-            by_name = {name: action for name, action in rows}
+            by_name = dict(rows)
 
             assert by_name["pay_periods_user_id_fkey"] == "c"
             assert by_name[_KEY] == "r"

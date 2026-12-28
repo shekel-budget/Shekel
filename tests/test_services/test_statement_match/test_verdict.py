@@ -46,6 +46,7 @@ from app.services.statement_match._already_held import (
 from app.services.statement_match._filing import _rule_filings
 from app.services.statement_match._homes import EnvelopeHome
 from app.services.statement_match._verdict import ruled
+from tests._the_only import the_only
 from tests.test_services.test_statement_match._builders import (
     no_cash_back,
     nothing_said,
@@ -705,10 +706,10 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
 
     def test_a_refund_whose_period_holds_unexplained_income_is_withheld(self):
         """The money property: a rule does not file it by itself."""
-        [line] = _lines(
+        line = the_only(_lines(
             (_creatable(_records_in()),),
             already_held={7: _held("2473.38")},
-        )
+        ))
 
         assert line.verdict is not None
         assert line.verdict.withheld is not None
@@ -729,7 +730,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
     def test_a_refund_whose_period_holds_nothing_still_files(self):
         """The control, without which the case above grades a door that
         withheld everything."""
-        [line] = _lines((_creatable(_records_in()),), already_held={})
+        line = the_only(_lines((_creatable(_records_in()),), already_held={}))
 
         assert line.verdict is not None
         assert line.verdict.withheld is None
@@ -743,11 +744,11 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         pass did not reach -- the same ordering the two existing withholdings
         already keep.
         """
-        [line] = _lines(
+        line = the_only(_lines(
             (_creatable(_records_in()),),
             declined_lines={7: "a day too crowded to search"},
             already_held={7: _held("2473.38")},
-        )
+        ))
 
         # **BOTH halves** (plan step ``bank_import:X-gj-2b-3``).  This
         # asserted only the ABSENCE of the losing sentence, which a producer
@@ -779,11 +780,11 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         one-sided case while printing two reasons for one line -- the
         two-sentences-per-line shape ruling **bank_import:R-HR** removed.
         """
-        [line] = _lines(
+        line = the_only(_lines(
             (_creatable(_records_in()),),
             proposals=(_proposal(_row(row_id=ENVELOPE_ID)),),
             already_held={7: _held("2473.38")},
-        )
+        ))
 
         assert "makes that match impossible to accept" in line.verdict.withheld
         assert "count the same money twice" not in line.verdict.withheld
@@ -799,10 +800,10 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         the case above passes on a producer that never reports the double count
         at all -- which is the state this whole class was written to end.
         """
-        [line] = _lines(
+        line = the_only(_lines(
             (_creatable(_records_in()),),
             already_held={7: _held("2473.38")},
-        )
+        ))
 
         assert "count the same money twice" in line.verdict.withheld
         assert "makes that match impossible to accept" not in (
@@ -828,9 +829,9 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
         row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
         held = _spending_held(named=(row,))
 
-        [line] = _lines(
+        line = the_only(_lines(
             (_creatable(_records_in()),), already_held={7: held},
-        )
+        ))
 
         assert line.verdict.withheld == (
             "your records already hold $10.89 leaving that no bank line "
@@ -851,9 +852,9 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
         row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
         held = _spending_held(inside=(row,))
 
-        [line] = _lines(
+        line = the_only(_lines(
             (_creatable(_records_in()),), already_held={7: held},
-        )
+        ))
 
         assert line.verdict.withheld == (
             "your records already hold $10.89 leaving that no bank line "
@@ -885,7 +886,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
         row = _row(row_id=ENVELOPE_ID)
         held = _spending_held(named=(row,), destination=None)
 
-        [line] = _lines((_creatable(None),), already_held={7: held})
+        line = the_only(_lines((_creatable(None),), already_held={7: held}))
 
         assert line.verdict is None
         assert line.warning is None
@@ -895,11 +896,11 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
         """A pass that never finished looking says so before the double count."""
         row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
 
-        [line] = _lines(
+        line = the_only(_lines(
             (_creatable(_records_in()),),
             declined_lines={7: "one of your own rows is close enough"},
             already_held={7: _spending_held(named=(row,))},
-        )
+        ))
 
         assert line.verdict.withheld == "one of your own rows is close enough"
         assert line.already_held is not None, (
@@ -909,7 +910,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
 
     def test_a_line_with_nothing_held_still_files(self):
         """The control: an empty map withholds no outflow."""
-        [line] = _lines((_creatable(_records_in()),), already_held={})
+        line = the_only(_lines((_creatable(_records_in()),), already_held={}))
 
         assert line.verdict.withheld is None
         assert line.already_held is None

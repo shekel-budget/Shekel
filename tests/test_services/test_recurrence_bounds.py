@@ -162,8 +162,7 @@ class TestTheShapesAreAClosedSet:
         indefinite commitment, which on a financial surface is a bill the app
         goes on charging.
         """
-        with pytest.raises(TypeError, match="abstract"):
-            EndBound()  # pylint: disable=abstract-class-instantiated
+        pytest.raises(TypeError, EndBound).match("abstract class EndBound")
 
 
 class TestTheUnboundedShape:

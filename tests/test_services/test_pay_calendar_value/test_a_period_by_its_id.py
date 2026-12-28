@@ -397,14 +397,10 @@ class TestTheFiledRowCannotBeMispaired:
         package and the property under test is that it reads rather than
         imports.
         """
-        class _Row:  # pylint: disable=too-few-public-methods  # a stand-in row
-            """A mapped row's three attributes: a transfer, its id and its period's."""
-
-            __table__ = SimpleNamespace(fullname="budget.transfers")
-            id = 501
-            pay_period_id = 88
-
-        filed = FiledRow.for_row(_Row())
+        filed = FiledRow.for_row(SimpleNamespace(
+            __table__=SimpleNamespace(fullname="budget.transfers"),
+            id=501, pay_period_id=88,
+        ))
 
         assert filed == FiledRow(
             table="budget.transfers", row_id=501, period_id=88,

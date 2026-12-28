@@ -47,6 +47,7 @@ from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for
+from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, is_an_envelope
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -136,9 +137,8 @@ def _undo(seed_user, card, recorded):
 
 def _one_card(seed_user, account):
     """Return the inbox's only card, as the Reconcile page builds it."""
-    (section,) = to_explain_sections(review_set(a_scope(seed_user, account)))
-    (only,) = section.cards
-    return only
+    section = the_only(to_explain_sections(review_set(a_scope(seed_user, account))))
+    return the_only(section.cards)
 
 
 class TestTheImportRecordsARedemption:

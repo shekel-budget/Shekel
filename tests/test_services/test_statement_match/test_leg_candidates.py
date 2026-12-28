@@ -63,7 +63,6 @@ from tests._test_helpers import (
     an_entered_day,
     create_transfer,
     on_both_sides,
-    open_books_before_the_first_assertion,
     typed,
     undo_payment,
 )
@@ -72,6 +71,7 @@ from ._builders import (
     a_bank_line,
     a_basis,
     a_later_period,
+    a_savings_account,
     a_scope,
     a_submission,
     a_transaction,
@@ -81,29 +81,11 @@ from ._builders import (
 _AMOUNT = Decimal("250.00")
 
 
-def _savings(seed_user):
-    """Return a second account the transfers land on, its books open before the bootstrap
-    period.
-    """
-    savings = account_service.create_account(
-        account_service.AccountSpec(
-            user_id=seed_user["user"].id,
-            account_type_id=seed_user["account"].account_type_id,
-            name="Savings",
-            anchor_balance=Decimal("100.00"),
-            observed_on=seed_user["bootstrap_period"].start_date,
-        )
-    )
-    db.session.flush()
-    open_books_before_the_first_assertion(db.session, savings)
-    return savings
-
-
 def _a_transfer(seed_user, savings=None, amount=_AMOUNT):
     """Return a Projected transfer (``$250.00`` by default) from the seeded checking account to
     *savings*.
     """
-    savings = savings or _savings(seed_user)
+    savings = savings or a_savings_account(seed_user)
     transfer = create_transfer(
         seed_user, seed_user["account"], savings,
         seed_user["bootstrap_period"], amount=amount,
@@ -171,7 +153,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         And priced, it is counted nowhere among the legs that could not be
         priced: not in checking's offer set, nor in its review's bound.
         """
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         checking = seed_user["account"]
 
@@ -220,7 +202,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         loader returning physical or index order returns it SECOND, and only
         the arm's own sort by transfer id puts it first.
         """
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         first = _a_transfer(seed_user, savings, amount=Decimal("400.00"))
         second = _a_transfer(seed_user, savings)
         assert first.id < second.id
@@ -284,7 +266,7 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         on today's data.  The shadow's stale copy was this case's contrast
         until plan step ``balance:X-bi-6-4d-2`` deleted the shadows.
         """
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         savings.name = "Emergency Fund"
         db.session.flush()
@@ -301,7 +283,7 @@ class TestAPaidSideIsItsLegsRecord:
 
     def test_each_paid_side_is_its_own_movement_on_its_own_account(self, seed_user):
         """A SETTLEMENT keyed by the side's movement, carrying the transfer and no row."""
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         _settle(seed_user, transfer)
         checking = seed_user["account"]
@@ -332,7 +314,7 @@ class TestAPaidSideIsItsLegsRecord:
     def test_row_and_leg_payments_are_one_run_by_recorded_day(self, seed_user):
         """A leg's payment takes its day's place among the rows' payments."""
         start = seed_user["bootstrap_period"].start_date
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         early = _a_transfer(seed_user, savings)
         _settle(seed_user, early, days_in=2)
         bill = a_transaction(
@@ -386,7 +368,7 @@ class TestASideNamesTheTransfersCategory:
 
     def test_planned_or_paid_each_side_names_it(self, seed_user):
         """The transfer's own category, off the leg and off its payment."""
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         category = seed_user["categories"]["Rent"]
         transfer.category_id = category.id
@@ -419,7 +401,7 @@ class TestAcceptingALeg:
         one home since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half; each
         record carried it until then and states none now.
         """
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         bank_day = seed_user["bootstrap_period"].start_date
         line = a_bank_line(
@@ -445,7 +427,7 @@ class TestAcceptingALeg:
 
     def test_one_of_several_legs_is_accepted_alone(self, seed_user):
         """The re-price narrows to the named transfer: its sibling stays planned."""
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         other = _a_transfer(seed_user, savings, amount=Decimal("400.00"))
         named = _a_transfer(seed_user, savings)
         line = a_bank_line(
@@ -465,7 +447,7 @@ class TestAcceptingALeg:
 
     def test_the_register_values_and_names_the_member_through_its_leg(self, seed_user):
         """The accepted act reads the leg's label and what its movement moves on this account."""
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-250.00",
@@ -496,7 +478,7 @@ class TestAcceptingALeg:
         act's creations: an act naming a leg created nothing it names, and
         the undo plans to remove nothing.
         """
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         checking = seed_user["account"]
         line = a_bank_line(
@@ -519,7 +501,7 @@ class TestAcceptingALeg:
 
     def test_the_leg_is_claimed_through_its_payment_and_the_other_side_is_not(self, seed_user):
         """Checking's act claims Checking's side alone; Savings' side stays on offer."""
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-250.00",
@@ -626,7 +608,7 @@ class TestAStaleFormIsRefused:
         """The screen's account IS the leg's (R-BAL159): another account's transfer is not
         found.
         """
-        other = _savings(seed_user)
+        other = a_savings_account(seed_user)
         elsewhere = create_transfer(
             seed_user, other,
             account_service.create_account(

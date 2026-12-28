@@ -384,7 +384,7 @@ class TestTheRoundTrip:
 
         columns = _columns()
         assert "settled_amount" not in columns and "settled_basis_id" not in columns
-        assert not (set(_THE_CHECKS) & _constraints())
+        assert set(_THE_CHECKS).isdisjoint(_constraints())
         assert "fk_transactions_settled_basis_id" not in _constraints()
         assert not _catalogue_exists()
         assert _readers(ids.values()) == before

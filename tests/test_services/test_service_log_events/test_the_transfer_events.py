@@ -24,18 +24,18 @@ from tests._test_helpers import LogCapture, make_every_period_rule
 
 def _make_transfer(td, **overrides):
     """Helper: create a transfer using the standard test data."""
-    kwargs = dict(
-        user_id=td["user"].id,
-        from_account_id=td["account"].id,
-        to_account_id=td["savings"].id,
-        pay_period_id=td["periods"][0].id,
-        scenario_id=td["scenario"].id,
-        amount_ownership=AmountOwnership.own(Decimal("100.00")),
-        status_id=td["projected"].id,
-        category_id=td["category"].id,
-    )
-    kwargs.update(overrides)
-    return transfer_service.create_transfer(transfer_service.TransferSpec(**kwargs))
+    stated = {
+        "user_id": td["user"].id,
+        "from_account_id": td["account"].id,
+        "to_account_id": td["savings"].id,
+        "pay_period_id": td["periods"][0].id,
+        "scenario_id": td["scenario"].id,
+        "amount_ownership": AmountOwnership.own(Decimal("100.00")),
+        "status_id": td["projected"].id,
+        "category_id": td["category"].id,
+        **overrides,
+    }
+    return transfer_service.create_transfer(transfer_service.TransferSpec(**stated))
 
 
 class TestTransferServiceLogging:

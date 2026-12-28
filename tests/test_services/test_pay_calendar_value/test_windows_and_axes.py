@@ -506,8 +506,9 @@ class TestTheWindowIsASequence:
 
     def test_an_index_past_the_end_raises(self):
         """The 100th period of a shorter window raises IndexError."""
-        with pytest.raises(IndexError):
-            calendar().saved()[99]  # pylint: disable=expression-not-assigned
+        pytest.raises(
+            IndexError, operator.getitem, calendar().saved(), 99,
+        ).match("index out of range")
 
     def test_slicing_is_refused_outright(self):
         """No consumer in ``app/`` slices a window, and one slice lied.

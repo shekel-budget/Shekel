@@ -411,7 +411,7 @@ class TestItReleasesTheANCHORSItsLinesSupported:
             "WHERE table_name = 'anchor_releases' AND row_id = :row_id "
             "ORDER BY id"
         ), {"row_id": release.id}).all()
-        assert [(op, cause) for op, cause in rows] == [
+        assert rows == [
             ("INSERT", str(outcome.import_id)),
             ("UPDATE", None),
         ]

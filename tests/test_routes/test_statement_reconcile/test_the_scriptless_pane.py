@@ -709,7 +709,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             ),
         ).get_data(as_text=True)
 
-        assert f'value="Data"' in pane, "the search was not performed"
+        assert 'value="Data"' in pane, "the search was not performed"
         assert (f"consent-{line.id}", chosen) in reconcile_form_fields(pane), (
             "the fragment re-drew the picked option blank"
         )

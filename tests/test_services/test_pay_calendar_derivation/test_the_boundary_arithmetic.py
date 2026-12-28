@@ -63,6 +63,11 @@ def _eras(
     return (era_of(anchor, cadence_days, shift),)
 
 
+def _displaced(anchor: date, cadence_days: int, shift, steps: int) -> date:
+    """The payday *steps* after *anchor* on its grid, moved off a closed day by *shift*."""
+    return shift_to_business_day(anchor + timedelta(days=steps * cadence_days), shift)
+
+
 def _saved(
     anchor: date, cadence_days: int, shift=BusinessDayShiftEnum.NONE,
 ) -> "tuple[DerivedPeriod, ...]":
@@ -478,17 +483,12 @@ class TestOneNeighbourEitherSideIsEnough:
         seen_low = seen_high = 0
 
         for shift in (BusinessDayShiftEnum.PRIOR, BusinessDayShiftEnum.NEXT):
-            payday = (
-                lambda anchor, cadence, steps: shift_to_business_day(
-                    anchor + timedelta(days=steps * cadence), shift,
-                )
-            )
             for anchor in self._ANCHORS:
                 for cadence in cadences:
                     saved = _saved(anchor, cadence, shift)
                     for steps in range(-3, 8):
-                        opens = payday(anchor, cadence, steps)
-                        closes = payday(anchor, cadence, steps + 1)
+                        opens = _displaced(anchor, cadence, shift, steps)
+                        closes = _displaced(anchor, cadence, shift, steps + 1)
                         for day in (opens, opens + (closes - opens) // 2,
                                     closes - timedelta(days=1)):
                             found = _projection.project_period_after(

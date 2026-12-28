@@ -40,6 +40,7 @@ What each class covers:
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -108,6 +109,13 @@ def _monthly(
         spec = replace(spec, end_bound=EndsAfterOccurrences(count=times))
     return resolve(
         spec, build_calendar(first_payday=_PREPENDED, cadence_days=14, count=12),
+    )
+
+
+def _transfer_naming(source_id: int, destination_id: int) -> SimpleNamespace:
+    """A definition naming two accounts, as a transfer does, and nothing else a rule reads."""
+    return SimpleNamespace(
+        newest_from_account_id=source_id, newest_to_account_id=destination_id,
     )
 
 
@@ -483,22 +491,14 @@ class TestTheFloorIsTheAccounts:
                 starts_on=seed_periods[0].start_date,
             )
 
-            class _Transfer:  # pylint: disable=too-few-public-methods
-                """A definition naming two accounts, as a transfer does."""
-
-                newest_from_account_id = seed_user["account"].id
-                newest_to_account_id = destination.id
-
-            assert ctx.resolved_for(
-                AuthoredLine(newest=spec), _Transfer(),
-            ).books_opened == ByDay(later)
-            swapped = _Transfer()
-            swapped.newest_from_account_id, swapped.newest_to_account_id = (
-                destination.id, seed_user["account"].id,
-            )
-            assert ctx.resolved_for(
-                AuthoredLine(newest=spec), swapped,
-            ).books_opened == ByDay(later)
+            for source_id, destination_id in (
+                (seed_user["account"].id, destination.id),
+                (destination.id, seed_user["account"].id),
+            ):
+                assert ctx.resolved_for(
+                    AuthoredLine(newest=spec),
+                    _transfer_naming(source_id, destination_id),
+                ).books_opened == ByDay(later)
 
     def test_a_definition_moving_no_money_has_no_floor(self, app, seed_user, seed_periods):
         """A payroll line's rule: no template, no account, no floor."""
@@ -707,15 +707,10 @@ class TestTheEnvelopeFlagIsTheDefinitions:
                 starts_on=seed_periods[0].start_date,
             )
 
-            class _Transfer:  # pylint: disable=too-few-public-methods
-                """A definition naming two accounts and no envelope flag."""
-
-                newest_from_account_id = seed_user["account"].id
-                newest_to_account_id = seed_user["account"].id
-
-            assert ctx.resolved_for(AuthoredLine(newest=spec), _Transfer()).envelopes == (
-                EnvelopePaychecks()
-            )
+            assert ctx.resolved_for(
+                AuthoredLine(newest=spec),
+                _transfer_naming(seed_user["account"].id, seed_user["account"].id),
+            ).envelopes == EnvelopePaychecks()
 
     def test_generation_writes_the_envelope_of_the_straddled_paycheck(
         self, app, seed_user, seed_periods,

@@ -256,7 +256,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         row = self._row(resp.data.decode(), raise_id)
         assert '<option value="none" selected>' in row
         year_input = re.search(
-            r'<input[^>]*name="raise_end_year_%d"[^>]*>' % raise_id, row, re.S,
+            rf'<input[^>]*name="raise_end_year_{raise_id}"[^>]*>', row, re.S,
         ).group(0)
         assert 'value=""' in year_input, "the cleared row still shows the old year"
 
@@ -284,7 +284,7 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
             in row
         )
         year_input = re.search(
-            r'<input[^>]*name="raise_end_year_%d"[^>]*>' % raise_id, row, re.S,
+            rf'<input[^>]*name="raise_end_year_{raise_id}"[^>]*>', row, re.S,
         ).group(0)
         assert "is-invalid" in year_input
         assert f'value="{effective - 1}"' in year_input, "the refused year was not echoed"

@@ -162,10 +162,10 @@ class TestTheGridReadsCheckingAndItsCards:
         assert response.status_code == 200
         # The mobile bars are ``<div>``s, not ``<tr>``s: read each labelled
         # bar to its closing ``</div>`` the way ``_figures`` reads a row.
-        def bar(label):
+        def bar_figures(label):
             start = html.index(label)
             return re.findall(r"-?\$[\d,]+", html[start:html.index("</div>", start)])
-        assert bar("Net Cash Flow") == ["-$665"]
+        assert bar_figures("Net Cash Flow") == ["-$665"]
         assert self._ROW not in html
 
     def test_an_override_naming_the_card_moves_the_balance_line_and_the_totals(

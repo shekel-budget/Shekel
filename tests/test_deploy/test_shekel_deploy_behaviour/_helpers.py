@@ -659,18 +659,21 @@ def _stopped_while_it_stalls(stack, schema: Schema, *, at: tuple[str, ...] = ("s
     """
     def start(command, environment):
         """Start the run in a group of its own, stop it at each line, and return it ended."""
-        # Pylint: ``consider-using-with`` -- the run is signalled while it goes on.
-        # pylint: disable-next=consider-using-with
-        run = subprocess.Popen(command, env={**os.environ, **environment}, text=True,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               start_new_session=True)
-        until = time.monotonic() + 30
-        for line in at:
-            while f"{line}\n" not in stack.log.read_text(encoding="utf-8"):
-                assert time.monotonic() < until and run.poll() is None, stack.invocations
-                time.sleep(0.05)
-            os.killpg(run.pid, signal.SIGTERM)
-        out, err = run.communicate(timeout=30)
+        with subprocess.Popen(command, env={**os.environ, **environment}, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              start_new_session=True) as run:
+            try:
+                until = time.monotonic() + 30
+                for line in at:
+                    while f"{line}\n" not in stack.log.read_text(encoding="utf-8"):
+                        assert time.monotonic() < until and run.poll() is None, stack.invocations
+                        time.sleep(0.05)
+                    os.killpg(run.pid, signal.SIGTERM)
+                out, err = run.communicate(timeout=30)
+            finally:
+                # Leaving the block waits for the run, which a failure above leaves stalled.
+                if run.poll() is None:
+                    os.killpg(run.pid, signal.SIGKILL)
         return subprocess.CompletedProcess(command, run.returncode, out, err)
 
     # Pylint: ``protected-access`` -- how the stack starts a run is what this replaces.

@@ -310,7 +310,7 @@ class TestAHoldingChipLeadsToTheTabThatHoldsItsLines:
         body = landed.get_data(as_text=True)
         assert body.count("data-rec-card") == int(count) == 1
         assert 'aria-current="page"' in body
-        assert f'tab=transfers"\n       aria-current' in body or (
+        assert 'tab=transfers"\n       aria-current' in body or (
             "rec-tab rec-tab-open" in body
         )
 

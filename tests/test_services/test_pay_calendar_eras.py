@@ -104,6 +104,24 @@ def _calendar(paydays, eras, history_opens_on=None):
     )
 
 
+def _planned_by_listing(eras, until):
+    """Return each era's planned paydays, LISTED: the sweep's reference.
+
+    Each era's grid is displaced under its own convention, while the planned
+    payday AFTER each is at or before the next era's first payday (R-PC75).
+    The latest era has none after it and runs to *until*.
+    """
+    planned = []
+    for index, era in enumerate(eras):
+        bound = first_payday_of(eras[index + 1]) if index + 1 < len(eras) else until
+        paydays, steps = [], 0
+        while projected_payday(era.effective_from, era.rhythm, steps + 1) <= bound:
+            paydays.append(projected_payday(era.effective_from, era.rhythm, steps))
+            steps += 1
+        planned.append(paydays)
+    return planned
+
+
 # ---------------------------------------------------------------------------
 # The matching rule
 # ---------------------------------------------------------------------------
@@ -614,27 +632,7 @@ class TestTheProjectionIsPiecewise:
                 # reference has nothing to say about it.
                 continue
 
-            # The reference, per era: the grid displaced under the era's own
-            # convention, while the planned payday AFTER each is at or
-            # before the next era's first payday (R-PC75).  The latest era
-            # runs to the end of the sweep's window.
-            planned = []
-            for index, era in enumerate(eras):
-                bound = (
-                    first_payday_of(eras[index + 1])
-                    if index + 1 < len(eras) else date(2028, 12, 31)
-                )
-                paydays, steps = [], 0
-                while True:
-                    payday = projected_payday(era.effective_from, era.rhythm, steps)
-                    following = projected_payday(
-                        era.effective_from, era.rhythm, steps + 1,
-                    )
-                    if following > bound:
-                        break
-                    paydays.append(payday)
-                    steps += 1
-                planned.append(paydays)
+            planned = _planned_by_listing(eras, date(2028, 12, 31))
             assert planned[0], "a validated non-latest era pays at least one payday"
             # The record: a prefix of the earliest era's planned paydays --
             # what the regenerate that minted the next era left and a

@@ -35,6 +35,7 @@ from app.services.balance_at import BalanceContext, card_payments_through
 from app.services.card_page import card_page_figures
 from app.services.card_terms import load_card_term_versions
 from app.utils.dates import display_today
+from tests._the_only import the_only
 from tests._test_helpers import freeze_today, rebuild_calendar
 from tests.test_routes.test_card_repeating_row_moved import _bill, _standing
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -256,6 +257,6 @@ def test_an_archived_payment_has_none_to_come(seed_user, seed_periods):
     payment.archive(display_today())
     db.session.commit()
 
-    [row] = recurring_view.build_archived_rows([payment], _pass(seed_user, _MAY_25))
+    row = the_only(recurring_view.build_archived_rows([payment], _pass(seed_user, _MAY_25)))
 
     assert row.amount == Decimal("0.00")

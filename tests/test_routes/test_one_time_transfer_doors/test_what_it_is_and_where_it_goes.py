@@ -2,6 +2,7 @@
 """
 
 import io
+import operator
 import pathlib
 import re
 import tokenize
@@ -71,8 +72,9 @@ class TestTheAccessors:
     ])
     def test_the_class_level_name_refuses_to_key_a_query(self, model, name):
         """A ``DerivedFlag``: ``filter_by(recurs=True)`` fails to BUILD."""
-        with pytest.raises(TypeError, match="per-row derivation"):
-            _ = getattr(model, name) == True  # noqa: E712  pylint: disable=singleton-comparison
+        pytest.raises(
+            TypeError, operator.eq, getattr(model, name), True,
+        ).match("per-row derivation")
 
 
 class TestBirth:

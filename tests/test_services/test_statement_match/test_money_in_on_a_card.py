@@ -45,6 +45,7 @@ from app.services.statement_match._verbs import (
     Verb,
 )
 from tests._events import all_events, event
+from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, create_transfer
 from tests.test_services.test_statement_match._builders import (
     add_purchase,
@@ -156,10 +157,8 @@ def _record_as_purchase(seed_user, card, line, **destination):
 
 def _one_card(seed_user, card):
     """Return the inbox's only card, as the Reconcile page builds it."""
-    sections = to_explain_sections(review_set(a_scope(seed_user, card)))
-    (section,) = sections
-    (only,) = section.cards
-    return only
+    section = the_only(to_explain_sections(review_set(a_scope(seed_user, card))))
+    return the_only(section.cards)
 
 
 def _words(card):

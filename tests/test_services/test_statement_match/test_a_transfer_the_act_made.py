@@ -18,7 +18,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import account_service, match_press, match_withdrawal, money_writer
+from app.services import match_press, match_withdrawal, money_writer
 from app.services import statement_match, transfer_service
 from app.services.money_writer import Made
 from app.services.one_time_transfer import (
@@ -33,28 +33,11 @@ from app.services.statement_match._sentence import for_accepted
 from app.services.statement_match._verbs import Verb
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import Plan, made_by
-from tests._test_helpers import open_books_before_the_first_assertion
 
-from ._builders import a_bank_line, a_scope, a_submission, an_import
+from ._builders import a_bank_line, a_savings_account, a_scope, a_submission, an_import
 
 #: The transfer's figure, and the bank's for each side's line.
 _AMOUNT = Decimal("250.00")
-
-
-def _savings(seed_user):
-    """Return the owner's savings account, its books open before the bootstrap period."""
-    savings = account_service.create_account(
-        account_service.AccountSpec(
-            user_id=seed_user["user"].id,
-            account_type_id=seed_user["account"].account_type_id,
-            name="Savings",
-            anchor_balance=Decimal("100.00"),
-            observed_on=seed_user["bootstrap_period"].start_date,
-        )
-    )
-    db.session.flush()
-    open_books_before_the_first_assertion(db.session, savings)
-    return savings
 
 
 def _a_transfer(seed_user, savings):
@@ -122,7 +105,7 @@ class TestTheWriterRecordsTheTransfer:
         owner's edit and its undo would keep the transfer (step#6235's
         Decision on what a match created).
         """
-        transfer = _a_transfer(seed_user, _savings(seed_user))
+        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
 
         line, before = _an_act_that_made(seed_user, transfer)
 
@@ -140,7 +123,7 @@ class TestTheRegisterSaysTransferred:
 
     def test_the_act_that_made_it_opens_on_transferred(self, seed_user):
         """It made every row it names, and what it names is the transfer's side."""
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         _an_act_that_made(seed_user, transfer)
 
@@ -161,7 +144,7 @@ class TestTheRegisterSaysTransferred:
         grades that the keys are read off the act holding the record and no
         other: the second act holds none.
         """
-        savings = _savings(seed_user)
+        savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
         _an_act_that_made(seed_user, transfer)
         line = a_bank_line(
@@ -193,7 +176,7 @@ class TestAWithdrawalCountsWhatStays:
         the record that the act made it is counted with the going set: the
         event says one act withdrawn and nothing kept.
         """
-        transfer = _a_transfer(seed_user, _savings(seed_user))
+        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
         line, _ = _an_act_that_made(seed_user, transfer)
 
         with caplog.at_level(
@@ -219,7 +202,7 @@ class TestAWithdrawalCountsWhatStays:
         (``pending_for_movements``).  Without it the case above could pass on
         a count that never counts a transfer.
         """
-        transfer = _a_transfer(seed_user, _savings(seed_user))
+        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
         _an_act_that_made(seed_user, transfer)
 
         pending = match_withdrawal.pending_for_movements(
@@ -235,7 +218,7 @@ class TestAWithdrawalCountsWhatStays:
         transfer, which stays and is counted kept.  The row is a stand-in
         never added to the session: the count reads only its table and id.
         """
-        transfer = _a_transfer(seed_user, _savings(seed_user))
+        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
         line, _ = _an_act_that_made(seed_user, transfer)
 
         with match_press.Press(

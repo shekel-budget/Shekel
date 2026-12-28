@@ -42,7 +42,9 @@ def test_neither_is_a_key(day):
 @pytest.mark.parametrize("day", [_MOVED, _OBSERVED], ids=["money moved", "balance"])
 def test_no_day_is_not_that_day(day):
     """``None`` is no day at all, so it is never equal to one, and it has no order."""
-    assert (day == None, None == day, day != None) == (False, False, True)  # pylint: disable=singleton-comparison
+    assert (
+        operator.eq(day, None), operator.eq(None, day), operator.ne(day, None),
+    ) == (False, False, True)
     with pytest.raises(TypeError):
         _ = day < None
 

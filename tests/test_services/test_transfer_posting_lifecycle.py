@@ -56,6 +56,7 @@ from tests._ledger_reads import (
     budgeted_nets_by_period,
     ledger_net,
 )
+from tests._the_only import the_only
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
@@ -71,9 +72,9 @@ from tests._test_helpers import (
 def _family_nets(transfer, scenario_id):
     """Return ``{chart key: net}`` over the lines of the one settled transfer.
 
-    Both sides file in the transfer's one paycheck, and the unpacking says so.
+    Both sides file in the transfer's one paycheck, and ``the_only`` says so.
     """
-    ((period_id, nets),) = budgeted_nets_by_period(db.session, scenario_id).items()
+    period_id, nets = the_only(budgeted_nets_by_period(db.session, scenario_id).items())
     assert period_id == transfer.pay_period_id
     return nets
 

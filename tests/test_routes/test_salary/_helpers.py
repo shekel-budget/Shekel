@@ -219,7 +219,7 @@ def _prefill_attributes(html, deduction_id):
     since salary:R18-c.
     """
     match = re.search(
-        r'<button[^>]*data-line-edit="%d"[^>]*>' % deduction_id, html, re.S,
+        rf'<button[^>]*data-line-edit="{deduction_id}"[^>]*>', html, re.S,
     )
     assert match, f"no edit button for deduction {deduction_id}"
     button = match.group(0)
@@ -228,7 +228,7 @@ def _prefill_attributes(html, deduction_id):
         "unit-id", "interval", "placement-id", "max-per-month",
         "starts-on", "repeats-on", "end-mode", "end-date", "max-occurrences",
     ):
-        value = re.search(r'data-line-%s="([^"]*)"' % key, button)
+        value = re.search(rf'data-line-{key}="([^"]*)"', button)
         assert value, f"the edit button carries no data-line-{key}"
         found[key] = value.group(1)
     return found

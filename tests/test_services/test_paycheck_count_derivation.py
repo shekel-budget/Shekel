@@ -646,7 +646,4 @@ class TestTheSecondCountIsGone:
         and that is a duck-typing accident -- it would stop testing anything
         the day ``SalaryProfile`` gained a ``profile`` attribute.
         """
-        with pytest.raises(TypeError):
-            # Pylint: ``no-value-for-parameter`` -- the missing calendar is the
-            # refusal this case asserts.
-            PayrollBasis(object())  # pylint: disable=no-value-for-parameter
+        pytest.raises(TypeError, PayrollBasis, object()).match("'calendar'")

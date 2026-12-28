@@ -544,7 +544,7 @@ class TestDashboardChartComposer:
         engine call from the dashboard surface.
         """
         import pathlib  # pylint: disable=import-outside-toplevel
-        source = pathlib.Path("app/routes/loan/dashboard.py").read_text()
+        source = pathlib.Path("app/routes/loan/dashboard.py").read_text(encoding="utf-8")
         assert "amortization_engine.generate_schedule" not in source, (
             "Dashboard surface still calls "
             "amortization_engine.generate_schedule directly -- Commit 5 "

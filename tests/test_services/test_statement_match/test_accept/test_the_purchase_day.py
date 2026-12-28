@@ -291,9 +291,9 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         assert accepted_b.redated_count == 0
         assert with_correction == without_correction, (
             "the purchase day moved a balance: "
-            f"{ {d: (with_correction[d], without_correction[d])
-                 for d in with_correction
-                 if with_correction[d] != without_correction[d]} }"
+            f"{ {d: (held, without_correction[d])
+                 for d, held in with_correction.items()
+                 if held != without_correction[d]} }"
         )
 
     def test_the_window_can_see_a_money_move(self, seed_user):
@@ -323,7 +323,7 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         db.session.flush()
 
         after = self._series(seed_user, lo, hi)
-        moved = {d for d in before if before[d] != after[d]}
+        moved = {d for d, held in before.items() if held != after[d]}
         assert moved, "the window cannot see a cash move, so it grades nothing"
         assert {after[d] - before[d] for d in moved} == {Decimal("25.00")}
 

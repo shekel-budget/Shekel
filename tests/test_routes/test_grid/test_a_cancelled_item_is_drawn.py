@@ -24,6 +24,7 @@ from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.services import companion_service, transaction_service, transfer_service
+from tests._the_only import the_only
 from tests._test_helpers import (
     create_savings_account,
     create_transfer,
@@ -95,7 +96,7 @@ def _of_the_page(app, auth_client, query, *names):
 
     with template_rendered.connected_to(_keep, app):
         _grid(auth_client, query)
-    [page] = seen
+    page = the_only(seen)
     return [page[name] for name in names]
 
 

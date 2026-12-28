@@ -2,9 +2,9 @@
 Shekel Budget App -- Concurrent Modification Tests (L-15)
 
 Verifies that critical financial endpoints handle simultaneous requests
-without data corruption.  Uses threading.Barrier to synchronize two
-threads hitting the same endpoint at the same instant against a real
-PostgreSQL database.
+without data corruption: two threads hit the same endpoint at the same
+instant (:func:`tests._request_race.run_at_once`) against a real PostgreSQL
+database.
 
 Each test creates its own data, runs two concurrent operations, and
 asserts that the final database state satisfies an invariant.  The
@@ -15,7 +15,6 @@ No application code is modified.  If a test reveals an actual race
 condition bug, it is documented with a comment and marked xfail.
 """
 
-import threading
 from urllib.parse import urlsplit
 from datetime import date, timedelta
 from decimal import Decimal
@@ -35,6 +34,7 @@ from app.services import (
 )
 from app.services import cash_ledger
 from app.utils.dates import display_today
+from tests._request_race import run_at_once
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._test_helpers import (
     assert_pay_period_invariants,
@@ -77,50 +77,6 @@ def _make_auth_client(app, email, password):
     return sign_in_from_a_trusted_browser(
         app.test_client(use_cookies=True), email, password, OWNERS_PAGE,
     )
-
-
-def _run_concurrent(app, func_a, func_b, timeout=10):
-    """Run two callables concurrently using a barrier for synchronization.
-
-    Both functions receive no arguments and are expected to return an
-    HTTP response or similar result.  Exceptions from either thread
-    are captured and re-raised in the main thread.
-
-    Args:
-        app:     The Flask application (needed for app context in threads).
-        func_a:  Callable for thread A.
-        func_b:  Callable for thread B.
-        timeout: Seconds to wait for each thread to finish.
-
-    Returns:
-        Tuple (result_a, result_b).
-    """
-    barrier = threading.Barrier(2, timeout=timeout)
-    results = [None, None]
-    errors = {}
-
-    def _worker(index, func):
-        try:
-            with app.app_context():
-                barrier.wait()
-                results[index] = func()
-        except Exception as exc:  # pylint: disable=broad-except
-            errors[index] = exc
-
-    t_a = threading.Thread(target=_worker, args=(0, func_a))
-    t_b = threading.Thread(target=_worker, args=(1, func_b))
-    t_a.start()
-    t_b.start()
-    t_a.join(timeout=timeout)
-    t_b.join(timeout=timeout)
-
-    assert not t_a.is_alive(), "Thread A did not complete within timeout"
-    assert not t_b.is_alive(), "Thread B did not complete within timeout"
-
-    for index in sorted(errors):
-        raise errors[index]
-
-    return results[0], results[1]
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +215,7 @@ class TestConcurrentMarkDone:
             app, "concurrent@shekel.local", "concurrent12",
         )
 
-        resp_a, resp_b = _run_concurrent(
+        resp_a, resp_b = run_at_once(
             app,
             lambda: client_a.post(f"/transactions/{txn_id}/mark-done"),
             lambda: client_b.post(f"/transactions/{txn_id}/mark-done"),
@@ -311,7 +267,7 @@ class TestConcurrentMarkDone:
             app, "concurrent@shekel.local", "concurrent12",
         )
 
-        resp_a, resp_b = _run_concurrent(
+        resp_a, resp_b = run_at_once(
             app,
             lambda: client_a.post(f"/transactions/{txn_id}/mark-done"),
             lambda: client_b.post(f"/transactions/{txn_id}/mark-done"),
@@ -375,7 +331,7 @@ class TestConcurrentCarryForwardAndEdit:
             app, "concurrent@shekel.local", "concurrent12",
         )
 
-        resp_a, resp_b = _run_concurrent(
+        resp_a, resp_b = run_at_once(
             app,
             lambda: client_a.post(f"/pay-periods/{past_period_id}/carry-forward"),
             lambda: client_b.patch(
@@ -472,7 +428,7 @@ class TestConcurrentAnchorUpdate:
             app, "concurrent@shekel.local", "concurrent12",
         )
 
-        resp_a, resp_b = _run_concurrent(
+        resp_a, resp_b = run_at_once(
             app,
             lambda: client.patch(
                 f"/accounts/{account_id}/true-up",
@@ -591,7 +547,7 @@ class TestConcurrentRollingTopUp:
         client_a, client_b = self._two_signed_in_clients(app)
 
         (resp_a, resp_b), statements = capture_sql_statements(
-            lambda: _run_concurrent(
+            lambda: run_at_once(
                 app,
                 lambda: client_a.get("/grid"),
                 lambda: client_b.get("/grid"),
@@ -674,7 +630,7 @@ class TestConcurrentRollingTopUp:
         client_a, client_b = self._two_signed_in_clients(app)
 
         (resp_a, resp_b), statements = capture_sql_statements(
-            lambda: _run_concurrent(
+            lambda: run_at_once(
                 app,
                 lambda: client_a.get("/grid"),
                 lambda: client_b.post(

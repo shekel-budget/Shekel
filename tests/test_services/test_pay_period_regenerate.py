@@ -745,16 +745,11 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
             _spanning_periods(db.session, seed_user, count=8)
             user_id = seed_user["user"].id
 
-            with pytest.raises(
-                TypeError, match="unexpected keyword argument 'confirms'",
-            ):
-                # Pylint: ``unexpected-keyword-arg`` -- the call passes a gap
-                # answer the door does not take; its TypeError is this case's
-                # subject.
-                pay_period_admin.regenerate_pay_periods(  # pylint: disable=unexpected-keyword-arg
-                    user_id, new_start_date=date(2026, 7, 10), num_periods=3,
-                    rhythm=rhythm_of(14), confirms=object(),
-                )
+            pytest.raises(
+                TypeError, pay_period_admin.regenerate_pay_periods,
+                user_id, new_start_date=date(2026, 7, 10), num_periods=3,
+                rhythm=rhythm_of(14), confirms=object(),
+            ).match("unexpected keyword argument 'confirms'")
             with pytest.raises(ValidationError):
                 pay_period_admin.regenerate_pay_periods(
                     user_id, new_start_date=date(2026, 7, 10), num_periods=3,

@@ -108,10 +108,10 @@ class TestTheQueryArgumentsAreRefusedRatherThanIgnored:
         db.session.commit()
         page = _page(auth_client, seed_user["account"].id)
 
-        bar = _filters(page)
+        filters = _filters(page)
 
-        assert set(bar) == {"All", "You have not said", "Answered"}
-        for label, (href, _) in bar.items():
+        assert set(filters) == {"All", "You have not said", "Answered"}
+        for label, (href, _) in filters.items():
             assert auth_client.get(href).status_code == 200, (
                 f"the {label} tab leads to a page that does not render"
             )

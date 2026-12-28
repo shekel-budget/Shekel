@@ -287,7 +287,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
         """
         trapped = []
         for state, moves in transitions.items():
-            absorbing = not (moves - {state})
+            absorbing = moves <= {state}
             reachable = any(
                 state in other_moves
                 for other, other_moves in transitions.items()

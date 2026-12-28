@@ -45,6 +45,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.routes._commit_helpers import STALE_ACTION_MESSAGE
+from app.routes.transfers import lifecycle
 from app.services.loan_recurrence_sync import LOAN_START_WOULD_PASS_AN_AUTHORED_STOP
 from app.services.pay_calendar import calendar_for
 from app.services.balance_at import BalanceContext
@@ -332,8 +333,6 @@ class TestArchivePromotesTheNextOldest:
         ``archive_transfer_definition`` with a bare ``db.session.flush()`` and
         this is a 500.
         """
-        import app.routes.transfers.lifecycle as lifecycle  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             loan = _mortgage(seed_user)
             standing = _standing_payment(seed_user, loan)

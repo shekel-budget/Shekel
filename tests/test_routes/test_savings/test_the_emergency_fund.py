@@ -150,7 +150,7 @@ class TestEmergencyFundCommittedBaseline:
             # Template shows "$3,250/mo avg expenses".
             assert "$3,250/mo" in html, (
                 "Expected $3,250/mo from committed transfer baseline, "
-                f"but not found in HTML"
+                "but not found in HTML"
             )
 
     def test_emergency_fund_uses_higher_of_actual_or_committed(

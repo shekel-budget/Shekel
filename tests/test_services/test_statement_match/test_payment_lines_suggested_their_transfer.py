@@ -21,7 +21,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.services import account_service, statement_match, transfer_service
+from app.services import statement_match, transfer_service
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count
 from app.services.statement_match._subjects import RowKind
@@ -39,11 +39,11 @@ from tests._test_helpers import (
     create_transfer,
     LoanSpec,
     on_both_sides,
-    open_books_before_the_first_assertion,
 )
 
 from ._builders import (
     a_bank_line,
+    a_savings_account,
     a_scope,
     a_submission,
     a_transaction,
@@ -51,22 +51,6 @@ from ._builders import (
 )
 
 _PAID = "-250.00"
-
-
-def _savings(seed_user):
-    """Return a second account the owner holds, its books open before the bootstrap period."""
-    savings = account_service.create_account(
-        account_service.AccountSpec(
-            user_id=seed_user["user"].id,
-            account_type_id=seed_user["account"].account_type_id,
-            name="Savings",
-            anchor_balance=Decimal("100.00"),
-            observed_on=seed_user["bootstrap_period"].start_date,
-        )
-    )
-    db.session.flush()
-    open_books_before_the_first_assertion(db.session, savings)
-    return savings
 
 
 def _a_transfer(seed_user, destination=None):
@@ -262,7 +246,7 @@ class TestOnlyATransferIntoACardOrALoan:
         is suggested it, and the payment line, with no transfer into a card
         or a loan, waits on the Transfers tab: 1 card in the inbox, 1 parked.
         """
-        transfer = _a_transfer(seed_user, _savings(seed_user))
+        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
         statement = an_import(seed_user)
         to_savings = a_bank_line(
             seed_user, statement, amount=_PAID, sequence_in_group=0,
@@ -291,7 +275,7 @@ class TestOnlyATransferIntoACardOrALoan:
         card's is still planned.  Offered both, the line is suggested the
         Savings side; only the card's is the payment line's to be suggested.
         """
-        to_savings = _a_transfer(seed_user, _savings(seed_user))
+        to_savings = _a_transfer(seed_user, a_savings_account(seed_user))
         transfer_service.settle_transfer(
             to_savings.id, seed_user["user"].id,
             side_days=on_both_sides(

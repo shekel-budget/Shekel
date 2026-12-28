@@ -28,7 +28,7 @@ def _periods(*paydays, cadence=14):
     three periods that all opened on the same day, which
     :func:`~app.services.pay_calendar.derive_periods` refuses outright.
     """
-    pairs = [(index, payday) for index, payday in enumerate(paydays, start=1)]
+    pairs = list(enumerate(paydays, start=1))
     return PayCalendar.from_paydays(
         pairs, eras_of(pairs, cadence), user_id=1, history_opens_on=None,
     ).saved()
@@ -44,7 +44,7 @@ def _axis(*paydays, cadence=14, projected=0):
     :attr:`~app.services.pay_calendar.DerivedPeriod.is_projected` ``True``
     the way production's do.
     """
-    pairs = [(index, payday) for index, payday in enumerate(paydays, start=1)]
+    pairs = list(enumerate(paydays, start=1))
     calendar = PayCalendar.from_paydays(
         pairs, eras_of(pairs, cadence), user_id=1, history_opens_on=None,
     )

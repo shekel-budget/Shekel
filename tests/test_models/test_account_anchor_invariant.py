@@ -70,6 +70,7 @@ restore of the FK is graded by
 """
 from __future__ import annotations
 
+import ast
 import pathlib
 import re
 from datetime import timedelta
@@ -354,8 +355,6 @@ def _enclosing_defs(tree) -> dict[int, str]:
     Returns:
         ``{id(node): enclosing def name}`` for every node inside some ``def``.
     """
-    import ast  # pylint: disable=import-outside-toplevel
-
     owner: dict[int, str] = {}
 
     def descend(node, current: str | None):
@@ -386,8 +385,6 @@ def _docstring_nodes(tree) -> set[int]:
     Returns:
         The set of ``id()`` values of the docstring Constant nodes.
     """
-    import ast  # pylint: disable=import-outside-toplevel
-
     holders = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
     docstrings: set[int] = set()
     for node in ast.walk(tree):
@@ -401,6 +398,15 @@ def _docstring_nodes(tree) -> set[int]:
         ):
             docstrings.add(id(first.value))
     return docstrings
+
+
+def _mentions(node: ast.AST, names: set[str]) -> bool:
+    """Whether *node* or anything under it is one of *names*, bare or as an attribute."""
+    return any(
+        (isinstance(inner, ast.Name) and inner.id in names)
+        or (isinstance(inner, ast.Attribute) and inner.attr in names)
+        for inner in ast.walk(node)
+    )
 
 
 def _anchor_history_writers(root: pathlib.Path) -> list[tuple[str, str, int]]:
@@ -445,8 +451,6 @@ def _anchor_history_writers(root: pathlib.Path) -> list[tuple[str, str, int]]:
         def, line)`` for each writing site, sorted.  ``"<module>"`` is the
         enclosing name for module scope.
     """
-    import ast  # pylint: disable=import-outside-toplevel
-
     def label(path: pathlib.Path) -> str:
         try:
             return str(path.relative_to(REPO_ROOT))
@@ -465,18 +469,6 @@ def _anchor_history_writers(root: pathlib.Path) -> list[tuple[str, str, int]]:
                     if alias.name == _MODEL and alias.asname:
                         names.add(alias.asname)
 
-        def mentions_model(node, local_names=names) -> bool:
-            import ast as _ast  # pylint: disable=import-outside-toplevel
-
-            return any(
-                (isinstance(inner, _ast.Name) and inner.id in local_names)
-                or (
-                    isinstance(inner, _ast.Attribute)
-                    and inner.attr in local_names
-                )
-                for inner in _ast.walk(node)
-            )
-
         for node in ast.walk(tree):
             hit = False
             if isinstance(node, ast.Call):
@@ -486,9 +478,9 @@ def _anchor_history_writers(root: pathlib.Path) -> list[tuple[str, str, int]]:
                 )
                 if called in names:
                     hit = True
-                elif called in _BULK_WRITERS and mentions_model(node):
+                elif called in _BULK_WRITERS and _mentions(node, names):
                     hit = True
-                elif called in {"insert", "Insert"} and mentions_model(node):
+                elif called in {"insert", "Insert"} and _mentions(node, names):
                     hit = True
             elif (
                 isinstance(node, ast.Constant)

@@ -17,6 +17,7 @@ from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
 from app.services.balance_at._secured_debt import _back_projection_by_month
 from app.services.installment_calendar import final_installment_date
+from tests._the_only import the_only
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -401,7 +402,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
                 date(2025, 10, 15), 15, 3,
             ) == date(2026, 1, 15)
 
-            (series,) = balance_at.secured_loan_series(house, ctx)
+            series = the_only(balance_at.secured_loan_series(house, ctx))
             contract = {
                 (2025, 11): Decimal("2004.16"),
                 (2025, 12): Decimal("1004.17"),
@@ -458,9 +459,9 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             )
             db.session.commit()
 
-            (series,) = balance_at.secured_loan_series(
+            series = the_only(balance_at.secured_loan_series(
                 house, BalanceContext.build(seed_user["user"].id),
-            )
+            ))
 
             estimated = property_equity_chart.TIER_ESTIMATED
             assert {
@@ -638,9 +639,9 @@ class TestNoPaymentMovesTheRecordedStart:
             loan.collateral_account_id = house.id
             db.session.commit()
 
-            (series,) = balance_at.secured_loan_series(
+            series = the_only(balance_at.secured_loan_series(
                 house, BalanceContext.build(seed_user["user"].id),
-            )
+            ))
 
             confirmed = property_equity_chart.TIER_CONFIRMED
             assert [

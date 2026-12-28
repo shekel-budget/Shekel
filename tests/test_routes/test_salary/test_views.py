@@ -49,7 +49,7 @@ class TestDeductionFrequencyDisplay:
     def _cell(html, deduction_id):
         """The rendered Frequency cell for one line."""
         match = re.search(
-            r'<td data-line-cadence="%d">(.*?)</td>' % deduction_id, html, re.S,
+            rf'<td data-line-cadence="{deduction_id}">(.*?)</td>', html, re.S,
         )
         assert match, f"no Frequency cell for deduction {deduction_id}"
         return match.group(1).strip()

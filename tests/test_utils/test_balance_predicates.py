@@ -776,10 +776,8 @@ class TestJinjaUsesIdsNotNames:
                 # output expressions are display labels and allowed.
                 if "status.name" not in line:
                     continue
-                if (
-                    ("{% if" in line and "==" in line)
-                    or ("{% elif" in line and "==" in line)
-                    or ("{% set" in line and "==" in line)
+                if "==" in line and any(
+                    tag in line for tag in ("{% if", "{% elif", "{% set")
                 ):
                     violations.append(f"{rel}:{lineno}: {line.strip()}")
         assert not violations, (

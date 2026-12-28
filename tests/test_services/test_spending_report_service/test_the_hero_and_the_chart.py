@@ -360,9 +360,9 @@ class TestSeriesWindows:
                 scope,
                 SpendingWindow(window_type="pay_period", period_id=period_id),
             )
-            assert [w.period_id for w in windows if w is not None] == [
-                earlier for earlier in range(1, period_id + 1)
-            ][-_CHART_WINDOW_COUNT:]
+            assert [w.period_id for w in windows if w is not None] == list(
+                range(1, period_id + 1)
+            )[-_CHART_WINDOW_COUNT:]
 
 
 class TestTheChartAndTheHeroCountTheSameWindows:

@@ -6,7 +6,6 @@ preview and the register's fold, neither scaling with the account, and the regis
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import event as sql_event
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
@@ -17,6 +16,7 @@ from app.services.statement_match import RowKind, accept_match
 
 from tests._events import event, payment_of
 from tests._test_helpers import (
+    capture_sql_statements,
     create_savings_account,
     create_settled_transfer,
     leftover_answer_for,
@@ -40,14 +40,8 @@ def _statements_issued(read):
     """Return how many statements *read* sends, over a session holding nothing loaded."""
     db.session.flush()
     db.session.expire_all()
-    seen = []
-    listener = lambda *args, **kwargs: seen.append(1)  # noqa: E731
-    sql_event.listen(db.engine, "before_cursor_execute", listener)
-    try:
-        read()
-    finally:
-        sql_event.remove(db.engine, "before_cursor_execute", listener)
-    return len(seen)
+    _answer, statements = capture_sql_statements(read)
+    return len(statements)
 
 
 class TestTheScreenNamesWhatTheUndoWouldRemove:

@@ -124,7 +124,7 @@ class TestThePreloadReadsEverySideInOneStatement:
             )
             db.session.commit()
             with db.session.no_autoflush:
-                settled.income_movements  # pylint: disable=pointless-statement
+                assert len(settled.income_movements) == 1
                 settled.expense_movements.append(TransactionEntry())
 
                 _none, statements = capture_sql_statements(

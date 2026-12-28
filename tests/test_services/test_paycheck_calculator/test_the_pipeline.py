@@ -131,16 +131,13 @@ class TestPaycheckBreakdownProperties:
         kind id passed by POSITION (after the account and line ids) is refused
         too, so none can be slipped in as the wrong figure.
         """
-        with pytest.raises(TypeError, match="paycheck_line_kind_id"):
-            # Pylint: ``missing-kwoa`` -- the omitted keyword IS the case under test.
-            PricedLine("401k", Decimal("200.00"))  # pylint: disable=missing-kwoa
-        with pytest.raises(TypeError):
-            # Pylint: ``missing-kwoa``, ``too-many-function-args`` -- the kind passed by
-            # position IS the case under test.
-            PricedLine(  # pylint: disable=missing-kwoa,too-many-function-args
-                "401k", Decimal("200.00"), None, None,
-                _timing_id("pre_tax_deduction"),
-            )
+        pytest.raises(
+            TypeError, PricedLine, "401k", Decimal("200.00"),
+        ).match("paycheck_line_kind_id")
+        pytest.raises(
+            TypeError, PricedLine, "401k", Decimal("200.00"), None, None,
+            _timing_id("pre_tax_deduction"),
+        ).match("positional arguments but 6 were given")
 
     def test_tax_lines_without_their_rules_are_refused_at_construction(self):
         """Tax lines must name the law that priced them, by keyword (plan step salary:X-at-6).
@@ -151,15 +148,10 @@ class TestPaycheckBreakdownProperties:
         N-235).  Refused where they are built, and a basis passed by POSITION
         (after the stub's payday) is refused too.
         """
-        with pytest.raises(TypeError, match="rules"):
-            # Pylint: ``missing-kwoa`` -- the omitted keyword IS the case under test.
-            TaxLines(Decimal("200.00"))  # pylint: disable=missing-kwoa
-        with pytest.raises(TypeError):
-            # Pylint: ``missing-kwoa`` / ``too-many-function-args`` -- the basis
-            # passed by position IS the case under test.
-            TaxLines(  # pylint: disable=missing-kwoa,too-many-function-args
-                ZERO, ZERO, ZERO, ZERO, None, own_year_rules(2026),
-            )
+        pytest.raises(TypeError, TaxLines, Decimal("200.00")).match("rules")
+        pytest.raises(
+            TypeError, TaxLines, ZERO, ZERO, ZERO, ZERO, None, own_year_rules(2026),
+        ).match("positional arguments but 7 were given")
 
 
 class TestCalculatePaycheckPipeline:

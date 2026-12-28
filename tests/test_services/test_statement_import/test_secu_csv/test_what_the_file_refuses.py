@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from enum import Enum
 
 import pytest
 
@@ -287,13 +288,13 @@ class TestItRefusesAFileItCannotTrust:
         creates when it seeds a source ahead of writing its reader, and it must
         refuse by NAME rather than read the file with the wrong parser.
         """
-        class _Unwired:  # pylint: disable=too-few-public-methods
-            """A source member the registry has no parser for."""
+        class _Unwired(Enum):
+            """A source the registry has no parser for."""
 
-            value = "not_a_real_adapter"
+            NEW_BANK = "not_a_real_adapter"
 
         with pytest.raises(StatementParseError, match="no importer"):
-            parse_statement(_Unwired(), b"")
+            parse_statement(_Unwired.NEW_BANK, b"")
 
 
 class TestTheBalanceTheFileClaimsAboutItself:

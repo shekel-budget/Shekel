@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -11,6 +12,7 @@ from typing import Callable
 
 import pytest
 from sqlalchemy import event, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
@@ -88,40 +90,59 @@ def _race_statements(
     one would block until the second stopped waiting for its turn
     (``_WAIT``) and committed FIRST, ending the race in the other order.
     """
-    first_outcome, second_outcome = _Outcome(), _Outcome()
-    acted, go, done = threading.Event(), threading.Event(), threading.Event()
+    acted, go = threading.Event(), threading.Event()
     pid_box = {}
 
     def second_click():
+        """*second*'s statements, then its commit once the first has had its turn."""
         with app.app_context():
             try:
                 pid_box["pid"] = db.session.execute(
                     text("SELECT pg_backend_pid()"),
                 ).scalar_one()
-                acted_ok = False
-                try:
-                    second()
-                    acted_ok = True
-                finally:
-                    acted.set()
-                if acted_ok:
-                    go.wait(_WAIT)
-                    db.session.commit()
-                    second_outcome.result = "committed"
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                # A race test records whatever the loser raised -- the
-                # trigger's raw error above all -- so the assertion can say
-                # which; narrowing it would turn the very failure the test
-                # grades into an unreported thread crash.
-                db.session.rollback()
-                second_outcome.result = exc
+                second()
             finally:
-                db.session.remove()
-                done.set()
+                acted.set()
+            go.wait(_WAIT)
+            db.session.commit()
 
     first()
-    worker = threading.Thread(target=second_click)
-    worker.start()
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        try:
+            pending = threads.submit(second_click)
+            waited = _seen_waiting(pid_box, acted)
+            assert waited or acted.is_set(), (
+                "the second click neither waited on a lock nor finished -- the "
+                "harness is not measuring the race"
+            )
+            if then is not None:
+                assert waited, (
+                    "the second click finished without waiting on a lock, so the "
+                    "rest of the first click would wait on the second's locks and "
+                    "the second would commit first -- the harness is not measuring "
+                    "the race"
+                )
+                then()
+            try:
+                db.session.commit()
+                first_outcome = _Outcome("committed")
+            except SQLAlchemyError as exc:
+                # The first click's commit can itself be the loser (the hiding
+                # arm refusing at COMMIT), for the assertion to say which.
+                first_outcome = _Outcome(exc)
+        finally:
+            # Before the pool's exit joins the thread, which would otherwise
+            # wait on what this session holds.  A no-op after the commit.
+            db.session.rollback()
+            go.set()
+    # Whatever the second click raised, the trigger's raw error above all.
+    second_outcome = _Outcome(pending.exception() or "committed", waited)
+    db.session.expire_all()
+    return first_outcome, second_outcome
+
+
+def _seen_waiting(pid_box, acted):
+    """Whether the session named in *pid_box* waits on a lock before it has *acted*."""
     deadline = time.monotonic() + _WAIT
     while time.monotonic() < deadline and not acted.is_set():
         pid = pid_box.get("pid")
@@ -130,34 +151,9 @@ def _race_statements(
                  "WHERE pid = :pid AND NOT granted)"),
             {"pid": pid},
         ).scalar_one():
-            second_outcome.waited = True
-            break
+            return True
         time.sleep(0.02)
-    assert second_outcome.waited or acted.is_set(), (
-        "the second click neither waited on a lock nor finished -- the "
-        "harness is not measuring the race"
-    )
-    if then is not None:
-        assert second_outcome.waited, (
-            "the second click finished without waiting on a lock, so the "
-            "rest of the first click would wait on the second's locks and "
-            "the second would commit first -- the harness is not measuring "
-            "the race"
-        )
-        then()
-    try:
-        db.session.commit()
-        first_outcome.result = "committed"
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        # The first click's commit can itself be the loser (the hiding arm
-        # refusing at COMMIT); recorded for the assertion, as above.
-        db.session.rollback()
-        first_outcome.result = exc
-    go.set()
-    assert done.wait(_WAIT * 2), "the second click never finished"
-    worker.join(_WAIT)
-    db.session.expire_all()
-    return first_outcome, second_outcome
+    return False
 
 
 def _posted_groceries(seed_user):
@@ -550,32 +546,24 @@ class TestTheOwnersLockComesFirst:
         """Run *click* on a thread of its own; return its response and every
         ``(statement, params)`` it issued.
         """
-        seen, errors = [], []
-        box = {}
+        seen, box = [], {}
 
         def record(_conn, _cursor, statement, params, _ctx, _many):
             if threading.get_ident() == box.get("thread"):
                 seen.append((statement, params))
 
         def run():
+            """*click*, its thread named so that its statements are the ones kept."""
             box["thread"] = threading.get_ident()
-            try:
-                box["response"] = click()
-            except BaseException as exc:  # pylint: disable=broad-exception-caught
-                # Re-raised below, on the test's thread, with its traceback.
-                errors.append(exc)
+            return click()
 
         event.listen(db.engine, "before_cursor_execute", record)
         try:
-            worker = threading.Thread(target=run)
-            worker.start()
-            worker.join(_WAIT * 3)
-            assert not worker.is_alive(), "the request never finished"
+            with ThreadPoolExecutor(max_workers=1) as threads:
+                response = threads.submit(run).result()
         finally:
             event.remove(db.engine, "before_cursor_execute", record)
-        if errors:
-            raise errors[0]
-        return box["response"], seen
+        return response, seen
 
     @classmethod
     def _assert_the_owners_lock_first(cls, owner_id, click, status):

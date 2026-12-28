@@ -203,15 +203,10 @@ class TestExtendPayPeriods:
         with app.app_context():
             _future_periods(db.session, seed_user, count=2)
 
-            with pytest.raises(
-                TypeError, match="unexpected keyword argument 'cadence_days'",
-            ):
-                # Pylint: ``unexpected-keyword-arg`` -- the call passes the
-                # parameter plan step C3-b deleted; its TypeError is this case's
-                # subject.
-                pay_period_admin.extend_pay_periods(  # pylint: disable=unexpected-keyword-arg
-                    seed_user["user"].id, num_periods=1, cadence_days=7,
-                )
+            pytest.raises(
+                TypeError, pay_period_admin.extend_pay_periods,
+                seed_user["user"].id, num_periods=1, cadence_days=7,
+            ).match("unexpected keyword argument 'cadence_days'")
 
             new_periods = pay_period_admin.extend_pay_periods(
                 seed_user["user"].id, num_periods=1,

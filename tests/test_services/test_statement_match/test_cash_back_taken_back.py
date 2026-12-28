@@ -34,6 +34,7 @@ from app.services.statement_match._rules import LinePipeline
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
 from tests._events import all_events, bought, events_of
+from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -117,9 +118,8 @@ def _balance(seed_user, account):
 
 def _one_card(seed_user, account):
     """Return the inbox's only card, as the Reconcile page builds it."""
-    (section,) = to_explain_sections(review_set(a_scope(seed_user, account)))
-    (only,) = section.cards
-    return only
+    section = the_only(to_explain_sections(review_set(a_scope(seed_user, account))))
+    return the_only(section.cards)
 
 
 class TestTheImportRecordsItWithNoPress:

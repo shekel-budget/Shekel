@@ -45,18 +45,20 @@ def answered(scope, *adds):
         Them, in the same order.
     """
     review = review_set(scope)
-    sent = []
-    for add in adds:
+
+    def sent(add):
+        """*add* as its page would send it: the line drawn, and the rows it is told apart from."""
         line = db.session.get(BankStatementLine, add.line_id)
         held = review.held_if_added(add)
-        sent.append(replace(
+        return replace(
             add,
             reviewed_line=None if line is None else as_shown(line),
             separate_from=frozenset(
                 () if held is None else (as_reviewed(row) for row in held.rows)
             ),
-        ))
-    return tuple(sent)
+        )
+
+    return tuple(sent(add) for add in adds)
 
 
 def add_purchase(seed_user, creation, *, account=None, minted=None, scope=None):

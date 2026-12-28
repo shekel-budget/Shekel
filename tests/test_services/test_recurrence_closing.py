@@ -31,7 +31,6 @@ rewrite the cached column it read.
 Pure: no database, no app context.  The reading is stated directly, the way
 ``test_recurrence_bounds`` states it for the authored shapes.
 """
-from dataclasses import dataclass
 from datetime import date, timedelta
 
 import pytest
@@ -125,17 +124,10 @@ class TestTheDerivedShapesAnswerHasClosed:
         the omission a ``TypeError`` at construction rather than a wrong figure
         at first use.
         """
-        @dataclass(frozen=True)
-        class HalfWritten(DerivedStop):
-            """Answers ``admits`` and forgets ``has_closed``."""
-
-            def admits(self, occurrence: date) -> bool:
-                return True
-
-        with pytest.raises(TypeError, match="has_closed"):
-            # Pylint: ``abstract-class-instantiated`` -- instantiating the
-            # half-written shape IS the assertion; the refusal is the subject.
-            HalfWritten()  # pylint: disable=abstract-class-instantiated
+        half_written = type(
+            "HalfWritten", (DerivedStop,), {"admits": ClosesOn.admits},
+        )
+        pytest.raises(TypeError, half_written).match("abstract method 'has_closed'$")
 
     def test_indefinite_never_closes_and_never_reads_the_walk(self):
         """A stop that names no date ends nothing, on any day."""

@@ -1,0 +1,109 @@
+# Companion Page Audit
+
+Diagnosis of the companion's page (`app/templates/companion/index.html`, served by
+`app/routes/companion.py`) ahead of its first design round (step#7082). Same structure as the other
+per-screen audits: per surface, what it should show, what the code produces, the divergence, and a
+keep, fix or remove verdict.
+
+Last evaluated: 2026-12-27, on `dev` at `c0494be5c`, on a same-day copy of production drawn at phone
+size (390 px) in both themes. The repository is public, so no name and no amount from that copy is
+here.
+
+## The page's job
+
+One question: **how much can I spend, on what, and when?** The companion is not the budget's keeper.
+They open the page on a phone a few times a week, nearly always to add a purchase, and close an
+envelope about once a month. They page back about as often as forward.
+
+What stays out, by the owner's word: bills, balances, and anything that gives them more to do.
+
+## What there is to show
+
+Counted on the copy. The ratio is what the design has to answer:
+
+- Every item visible to the companion is an expense. None is income.
+- Three are in every paycheck. The others come once or twice a year.
+- The 26 paychecks of the coming year hold 94 of their unpaid rows, and 16 of those are the
+  occasional ones. In a plain list, 78 lines of the three everyday items bury them.
+- An occasional item's due day is often a week or two after the payday that funds it. "When" is two
+  days: when the money is there, and what it is for.
+
+## Summary table
+
+| # | Surface | Verdict | Severity |
+| - | ------- | ------- | -------- |
+| 1 | What is coming | add | high |
+| 2 | The paycheck's header and arrows | keep | - |
+| 3 | The Income section | remove when empty | medium |
+| 4 | The Expenses heading and the category headings | remove | low |
+| 5 | The figure on a closed card | fix | medium |
+| 6 | "Mark Paid" on an envelope | fix | high |
+| 7 | The open card's purchases | fix | medium |
+| 8 | The add-purchase form | keep | - |
+
+## Surface 1: What is coming
+
+- **Should show:** each envelope still to come, its amount and when.
+- **Actually shows:** nothing. `companion_service.get_visible_transactions` reads the rows of one
+  paycheck, so the only way forward is the arrow, one paycheck a press.
+- **Verdict:** add. The list has to keep the everyday items from burying the occasional ones, and
+  has to say both days where they differ.
+
+## Surface 2: The paycheck's header and arrows
+
+- **Should show:** which paycheck this is, and a way to the ones either side.
+- **Actually shows:** that. The arrows are used in both directions.
+- **Verdict:** keep. The dates are joined by a double hyphen, which reads as a typing slip.
+
+## Surface 3: The Income section
+
+- **Should show:** nothing, since no income is visible to the companion.
+- **Actually shows:** a green "Income" heading over an empty card, on every paycheck.
+  `grid/_mobile_this_period.html` is the owner's phone page, which always has income and draws the
+  section without asking whether it holds a row.
+- **Verdict:** remove when it is empty. An owner may still mark an income item visible, so it is
+  drawn when it holds a row.
+
+## Surface 4: The Expenses heading and the category headings
+
+- **Should show:** their envelopes, three to six in most paychecks.
+- **Actually shows:** a red "Expenses" heading, then the owner's category names over one or two
+  cards each. They are how the owner files spending, and they push the envelopes down the page.
+- **Verdict:** remove both here. The owner's phone page keeps them, where they head dozens of rows.
+
+## Surface 5: The figure on a closed card
+
+- **Should show:** what is left to spend.
+- **Actually shows:** spent, a slash, and planned. What is left is worked out in the head or found
+  by opening the card, though the producer already gives it (`entry_sums`, `left` and `over`).
+- **Verdict:** fix, as a choice for the person who reads it.
+
+## Surface 6: "Mark Paid" on an envelope
+
+- **Should show:** what pressing it does.
+- **Actually shows:** a bill's words, in the largest and brightest control on the page. On an
+  envelope with purchases it closes the envelope at what was spent, and what is left goes back to
+  checking, even where the envelope is set to carry over: Carry Forward moves unpaid envelopes
+  alone. With no purchase recorded it books the whole plan as spent
+  (`transaction_service/_settle.py`, `settle_transaction`), and the envelope then takes none.
+  Neither is said, and the companion cannot undo either: only the owner may change a paid row.
+- **Evidence:** of the ten envelopes the companion closed since June, four had money left, and two
+  of those, closed in one minute, had most of it.
+- **Verdict:** fix the words. What the button does is unchanged here: step#6534 builds Finish and
+  its undo.
+
+## Surface 7: The open card's purchases
+
+- **Should show:** what was bought, and what can be changed.
+- **Actually shows:** the lines run into the card's edge, with no padding. Under each purchase the
+  bank has, the same two-line sentence says who can delete it (ruling#808), so nine purchases say it
+  nine times. A paid card opens onto an empty grey bar, where its button was.
+- **Verdict:** fix the padding, and draw no bar with nothing in it. Saying the sentence once is put
+  to the owner, whose pick it was.
+
+## Surface 8: The add-purchase form
+
+- **Should show:** the shortest way to record a purchase.
+- **Actually shows:** the form the owner has, below the purchases. It is what the companion comes
+  for, and it works.
+- **Verdict:** keep. Nothing they do today changes or gets harder.

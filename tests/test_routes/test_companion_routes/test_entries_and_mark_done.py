@@ -12,6 +12,7 @@ from app.services.row_valuation import settled_figure
 from tests._events import bought, event, event_of
 from tests._test_helpers import generate_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
+from tests.test_routes._purchase_form import assert_the_day_is_empty_and_ends_on
 
 from ._helpers import _make_template
 
@@ -412,11 +413,4 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
         assert resp.status_code == 200
         html = resp.data.decode()
 
-        assert 'name="purchased_on"' in html, (
-            "the add-purchase form must actually have rendered"
-        )
-        # The day is drawn EMPTY (step#7082's Decision): the door dates a purchase
-        # with none, so a page left open overnight posts no stale one.
-        assert f'value="{self._SENTINEL.isoformat()}"' not in html
-        assert f'max="{self._SENTINEL.isoformat()}"' in html
-        assert date.today().isoformat() not in html
+        assert_the_day_is_empty_and_ends_on(html, self._SENTINEL)

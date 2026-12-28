@@ -22,6 +22,7 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
 )
+from tests.test_routes._purchase_form import assert_the_day_is_empty_and_ends_on
 
 
 class TestCreateBaseline:
@@ -467,11 +468,4 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
                 txn, card_prefix="tp", can_edit=True,
             )
 
-        assert 'name="purchased_on"' in html, (
-            "the add-purchase form must actually have rendered"
-        )
-        # The day is drawn EMPTY (step#7082's Decision): the door dates a purchase
-        # with none, so a page left open overnight posts no stale one.
-        assert f'value="{self._SENTINEL.isoformat()}"' not in html
-        assert f'max="{self._SENTINEL.isoformat()}"' in html
-        assert date.today().isoformat() not in html
+        assert_the_day_is_empty_and_ends_on(html, self._SENTINEL)

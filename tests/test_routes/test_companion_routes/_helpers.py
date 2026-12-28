@@ -2,8 +2,15 @@
 ``tests/test_routes/test_companion_routes.py``, moved verbatim by ``tools/split``.
 """
 
+from decimal import Decimal
+
 from app.extensions import db
-from tests._test_helpers import make_expense_template
+from app.services.pay_calendar import calendar_for
+from app.utils.dates import display_today
+from tests._events import bought
+from tests._test_helpers import (
+    current_pay_period, generate_row_of, make_expense_template, seam_cash_balance_at,
+)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -33,3 +40,42 @@ def _make_template(
         category_key=next(iter(seed_user["categories"])),
         is_envelope=track, companion_visible=companion_visible,
     )
+
+
+def gas_with(seed_user, spent=(), *, period=None, track=True):
+    """An $80.00 Gas the companion sees, with each of *spent* bought under it today.
+
+    Args:
+        seed_user: The seed_user fixture dict.
+        spent: What each purchase came to, as strings, in order.
+        period: The paycheck it is in; today's by default.
+        track: Whether it is an envelope; ``False`` for a bill of the same name.
+
+    Returns:
+        The committed row.
+    """
+    row = generate_row_of(
+        _make_template(
+            seed_user, companion_visible=True, track=track, name="Gas", amount="80.00",
+        ),
+        period or current_pay_period(seed_user["user"].id),
+    )
+    for amount in spent:
+        bought(row, Decimal(amount), display_today())
+    db.session.commit()
+    return row
+
+
+def checking_after(seed_user, period):
+    """What checking holds on the last day of *period*, read afresh.
+
+    Args:
+        seed_user: The seed_user fixture dict.
+        period: The paycheck whose last day is asked of.
+
+    Returns:
+        The balance, as a ``Decimal``.
+    """
+    db.session.expire_all()
+    ends = calendar_for(seed_user["user"].id).period_by_id(period.id).end_date
+    return seam_cash_balance_at(seed_user["account"], seed_user["scenario"].id, ends)

@@ -20,41 +20,10 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.pay_calendar import calendar_for
-from app.utils.dates import display_today
-from tests._events import bought, payment_of
-from tests._test_helpers import generate_row_of, seam_cash_balance_at
-from tests._two_factor_sign_in import sign_in_seed_companion
+from tests._events import payment_of
 from tests.test_routes._statement_forms import ReconcileFormReader
 
-from ._helpers import _make_template
-
-
-@pytest.fixture(name="her")
-def _her(app, db, seed_user, seed_periods_today, seed_companion):
-    """The companion's signed-in browser."""
-    return sign_in_seed_companion(app)
-
-
-@pytest.fixture(name="now")
-def _now(seed_user, seed_periods_today):
-    """The paycheck that is open today."""
-    open_today = calendar_for(seed_user["user"].id).period_containing(display_today())
-    return next(p for p in seed_periods_today if p.id == open_today.period_id)
-
-
-def _gas(seed_user, period, *spent, track=True):
-    """An $80.00 Gas the companion sees, with *spent* bought under it today."""
-    row = generate_row_of(
-        _make_template(
-            seed_user, companion_visible=True, track=track, name="Gas", amount="80.00",
-        ),
-        period,
-    )
-    for amount in spent:
-        bought(row, Decimal(amount), display_today())
-    db.session.commit()
-    return row
+from ._helpers import checking_after, gas_with
 
 
 def _foot(browser, row):
@@ -76,13 +45,6 @@ def _press_yes(browser, foot):
     return browser.post(re.search(r'hx-post="([^"]+)"', foot)[1], data=dict(reader.fields))
 
 
-def _checking(seed_user, period):
-    """Checking's balance on the last day of *period*."""
-    db.session.expire_all()
-    last = calendar_for(seed_user["user"].id).period_by_id(period.id).end_date
-    return seam_cash_balance_at(seed_user["account"], seed_user["scenario"].id, last)
-
-
 class TestTheQuestion:
     """What is said before the press, off the figures the card shows."""
 
@@ -92,18 +54,18 @@ class TestTheQuestion:
         (("90.00",), "Close Gas? Nothing is left in it."),
         ((), "Record the whole $80.00 as spent?"),
     ])
-    def test_it_says_where_the_money_goes(self, her, seed_user, now, spent, asked):
+    def test_it_says_where_the_money_goes(self, companion_client, seed_user, now, spent, asked):
         """$22.25 left, none left, $10.00 over, and nothing bought at all."""
-        foot = _foot(her, _gas(seed_user, now, *spent))
+        foot = _foot(companion_client, gas_with(seed_user, spent, period=now))
 
         assert _question(foot) == asked
         link = "Close this envelope" if spent else "All spent, nothing to list"
         assert link in foot[:foot.index('class="collapse"')]
 
-    def test_it_is_folded_until_the_link_is_pressed(self, her, seed_user, now):
+    def test_it_is_folded_until_the_link_is_pressed(self, companion_client, seed_user, now):
         """The press that closes is inside the fold, and "Keep it open" folds it again."""
-        row = _gas(seed_user, now, "57.75")
-        foot = _foot(her, row)
+        row = gas_with(seed_user, ("57.75",), period=now)
+        foot = _foot(companion_client, row)
         shown, folded = foot.split('<div class="collapse" ')
 
         assert "submit" not in shown
@@ -116,30 +78,30 @@ class TestTheQuestion:
 class TestTheAnswer:
     """What "Yes" does is what the question said."""
 
-    def test_the_money_left_goes_back(self, her, seed_user, now):
+    def test_the_money_left_goes_back(self, companion_client, seed_user, now):
         """Checking ends the paycheck $22.25 higher, and the card offers the Undo."""
-        row = _gas(seed_user, now, "12.35", "45.40")
-        before = _checking(seed_user, now)
+        row = gas_with(seed_user, ("12.35", "45.40"), period=now)
+        before = checking_after(seed_user, now)
 
-        answer = _press_yes(her, _foot(her, row))
+        answer = _press_yes(companion_client, _foot(companion_client, row))
 
         assert answer.status_code == 200
-        assert _checking(seed_user, now) == before + Decimal("22.25")
+        assert checking_after(seed_user, now) == before + Decimal("22.25")
         card = answer.get_data(as_text=True)
         assert f'hx-post="/transactions/{row.id}/reopen"' in card
         assert "close-envelope" not in card
 
-    def test_all_spent_records_the_whole_plan(self, her, seed_user, now):
+    def test_all_spent_records_the_whole_plan(self, companion_client, seed_user, now):
         """$80.00 is paid, checking is where it was, and it is theirs to undo."""
-        row = _gas(seed_user, now)
-        before = _checking(seed_user, now)
+        row = gas_with(seed_user, period=now)
+        before = checking_after(seed_user, now)
 
-        answer = _press_yes(her, _foot(her, row))
+        answer = _press_yes(companion_client, _foot(companion_client, row))
 
         assert answer.status_code == 200
         assert payment_of(db.session.get(Transaction, row.id)).amount == Decimal("80.00")
-        assert _checking(seed_user, now) == before
-        assert her.post(f"/transactions/{row.id}/reopen", data={
+        assert checking_after(seed_user, now) == before
+        assert companion_client.post(f"/transactions/{row.id}/reopen", data={
             "card_prefix": "tp",
             "version_id": db.session.get(Transaction, row.id).version_id,
         }).status_code == 200
@@ -153,10 +115,10 @@ class TestTheAnswer:
 class TestWhoIsAsked:
     """The question is the companion's, over an envelope."""
 
-    def test_a_bill_is_marked_paid(self, her, seed_user, now):
+    def test_a_bill_is_marked_paid(self, companion_client, seed_user, now):
         """A bill is paid, not closed: its one button is as it was."""
-        row = _gas(seed_user, now, track=False)
-        page = her.get("/companion/").get_data(as_text=True)
+        row = gas_with(seed_user, period=now, track=False)
+        page = companion_client.get("/companion/").get_data(as_text=True)
 
         assert f'id="card-tp-{row.id}"' in page
         assert "Mark Paid" in page
@@ -164,7 +126,7 @@ class TestWhoIsAsked:
 
     def test_the_owners_phone_keeps_mark_paid(self, auth_client, seed_user, now):
         """His card says what is spent of it, what remains, and Mark Paid (7A)."""
-        row = _gas(seed_user, now, "57.75")
+        row = gas_with(seed_user, ("57.75",), period=now)
         page = auth_client.get("/grid").get_data(as_text=True)
         card = page[page.index(f'id="card-tp-{row.id}"'):]
         card = card[:card.index("Open Full")]

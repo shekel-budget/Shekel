@@ -30,6 +30,7 @@ import ast
 import re
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 
 from app.extensions import db
 from app.models.account import Account
@@ -79,6 +80,25 @@ def _envelope(
     row = generate_row_of(template, period)
     db.session.commit()
     return row
+
+
+class _Scene(NamedTuple):
+    """The ids of an envelope and the three accounts its owner may pay from."""
+
+    checking: int
+    card: int
+    savings: int
+    row: int
+
+
+def _checking_a_card_and_savings(seed_user, period, *, on_savings=False):
+    """An envelope in *period* whose owner has checking, a Rewards Card and Rainy Day.
+
+    Returns ids, since its callers read them outside the app context these are made in.
+    """
+    card, savings = _card(seed_user), _savings(seed_user)
+    row = _envelope(seed_user, period, account=savings if on_savings else None)
+    return _Scene(seed_user["account"].id, card.id, savings.id, row.id)
 
 
 def _swipe(
@@ -357,21 +377,16 @@ class TestThePickerRendersOnEverySurface:
         The select listed Checking and Rainy Day beside a CC tick until step#7082.
         """
         with app.app_context():
-            checking = seed_user["account"]
-            card = _card(seed_user)
-            savings = _savings(seed_user)
-            row = _envelope(seed_user, seed_periods_today[4])
-            ids = (checking.id, card.id, savings.id, row.id)
+            ids = _checking_a_card_and_savings(seed_user, seed_periods_today[4])
             response = auth_client.get("/grid?periods=1&offset=0")
-        checking_id, card_id, savings_id, row_id = ids
         assert response.status_code == 200
-        form = _inline_list(response.get_data(as_text=True), row_id)
+        form = _inline_list(response.get_data(as_text=True), ids.row)
         assert _picker(form) is None and 'name="is_credit"' not in form
         shown, behind_the_link = form.split('<div class="collapse"')
         assert _buttons(shown) == [
-            (checking_id, True, "Checking"), (card_id, False, "Credit card"),
+            (ids.checking, True, "Checking"), (ids.card, False, "Credit card"),
         ]
-        assert _buttons(behind_the_link) == [(savings_id, False, "Rainy Day")]
+        assert _buttons(behind_the_link) == [(ids.savings, False, "Rainy Day")]
 
     def test_the_popups_form_offers_the_cash_with_the_rows_account_selected(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -500,21 +515,18 @@ class TestThePickerRendersOnEverySurface:
         the control would vanish on this page and appear on the refresh.
         """
         with app.app_context():
-            checking = seed_user["account"]
-            card = _card(seed_user)
-            savings = _savings(seed_user)
-            row = _envelope(seed_user, seed_periods_today[4], account=savings)
-            ids = (checking.id, card.id, savings.id, row.id)
-            response = auth_client.get(
-                f"/grid?periods=1&offset=0&account_id={ids[2]}",
+            ids = _checking_a_card_and_savings(
+                seed_user, seed_periods_today[4], on_savings=True,
             )
-        checking_id, card_id, savings_id, row_id = ids
+            response = auth_client.get(
+                f"/grid?periods=1&offset=0&account_id={ids.savings}",
+            )
         assert response.status_code == 200
         html = response.get_data(as_text=True)
-        assert _buttons(_inline_list(html, row_id)) == [
-            (savings_id, True, "Rainy Day"),
-            (card_id, False, "Credit card"),
-            (checking_id, False, "Checking"),
+        assert _buttons(_inline_list(html, ids.row)) == [
+            (ids.savings, True, "Rainy Day"),
+            (ids.card, False, "Credit card"),
+            (ids.checking, False, "Checking"),
         ]
 
     def test_the_mobile_card_fragment_carries_the_buttons(
@@ -527,26 +539,21 @@ class TestThePickerRendersOnEverySurface:
         included.
         """
         with app.app_context():
-            checking = seed_user["account"]
-            card = _card(seed_user)
-            savings = _savings(seed_user)
-            row = _envelope(seed_user, seed_periods_today[4])
-            ids = (checking.id, card.id, savings.id, row.id)
+            ids = _checking_a_card_and_savings(seed_user, seed_periods_today[4])
             response = auth_client.post(
-                f"/transactions/{ids[3]}/mark-done",
+                f"/transactions/{ids.row}/mark-done",
                 data={
                     "render": "mobile_card", "card_prefix": "tp",
                     "can_edit": "1", "settled_amount": "-1",
                 },
             )
-        checking_id, card_id, savings_id, row_id = ids
         assert response.status_code == 422
         body = response.get_data(as_text=True)
-        assert f'id="card-tp-{row_id}"' in body
-        assert _buttons(_inline_list(body, row_id)) == [
-            (checking_id, True, "Checking"),
-            (card_id, False, "Credit card"),
-            (savings_id, False, "Rainy Day"),
+        assert f'id="card-tp-{ids.row}"' in body
+        assert _buttons(_inline_list(body, ids.row)) == [
+            (ids.checking, True, "Checking"),
+            (ids.card, False, "Credit card"),
+            (ids.savings, False, "Rainy Day"),
         ]
 
     def test_a_purchase_posted_through_the_picker_lands_on_savings_and_is_named(

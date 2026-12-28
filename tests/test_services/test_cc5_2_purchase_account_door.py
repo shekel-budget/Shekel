@@ -126,7 +126,7 @@ class TestWhichAccountAPurchaseNames:
 
     def test_naming_the_card_files_what_the_tick_does(
         self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    ):
         """A phone's "Paid with" posts the card itself, where the popup ticks CC.
 
         It was refused, in a sentence sending the owner to the tick, until

@@ -46,7 +46,7 @@ tick will book (:func:`settle_amounts_by_key` since step#4093), so
 the panel and the verb cannot show and book two different numbers
 (**N-231**) -- so it makes the shape rather than shaving prose a fifth time.
 
-NINE leaves, cut by what each DECIDES rather than by size:
+TEN leaves, cut by what each DECIDES rather than by size:
 
 * :mod:`._status_rules` -- which settled status a row's TYPE takes, what a
   dropdown may therefore offer, and what a status it posts back means;
@@ -72,6 +72,8 @@ NINE leaves, cut by what each DECIDES rather than by size:
   open the popover (task#3114);
 * :mod:`._undo` -- what taking a paid row BACK means, a row on a card among
   them, and what that leaves the card in credit (step#6229, task#3095);
+* :mod:`._reopen` -- which closed envelope a COMPANION may take back, and the
+  same undo pressed by them (step#7082);
 * :mod:`._card_day` -- the day money put on a CARD is dated, by Credit or by
   a Paid whose payment lands on the card (task#3234,
   ruling#3225): one leaf both read, since ``._credit`` enters the settle verb;
@@ -104,6 +106,11 @@ from app.services.transaction_service._door import (
     apply_requested_status,
 )
 from app.services.transaction_service._envelope_close import settle_from_entries
+from app.services.transaction_service._reopen import (
+    companion_reopen_refusal,
+    companion_reopen_refusals,
+    reopen_for_a_companion,
+)
 from app.services.transaction_service._row_rules import (
     deletion_refusal,
     reject_unsettleable,
@@ -135,6 +142,8 @@ __all__ = [
     "RowDeletion",
     "StatedRecord",
     "apply_requested_status",
+    "companion_reopen_refusal",
+    "companion_reopen_refusals",
     "credit_day",
     "credit_offered",
     "credit_opens_the_popover_by_key",
@@ -150,6 +159,7 @@ __all__ = [
     "reject_a_new_row_the_opening_holds",
     "reject_mismatched_settled_status",
     "reject_unsettleable",
+    "reopen_for_a_companion",
     "settle_amounts_by_key",
     "settle_amounts_by_key_or_none",
     "settle_from_entries",

@@ -1,0 +1,16 @@
+{# The two buttons at the top of a companion's page (ruling#7349, 2B): the paycheck
+   they are in, and everything still to come.  Each is a page of its own, so the
+   browser's Back goes from one to the other.
+
+   on -- "now" or "coming", the one that is showing, or "" on another paycheck's
+         page, where "This paycheck" is the way back.
+#}
+<nav class="row g-2 my-3" aria-label="My budget">
+  {% for name, label, href in (("now", "This paycheck", url_for("companion.index")),
+                               ("coming", "Coming up", url_for("companion.coming_up"))) %}
+  <div class="col-6 d-grid">
+    <a href="{{ href }}" class="btn btn-touch-44 d-flex align-items-center justify-content-center {{ 'btn-primary' if on == name else 'btn-outline-secondary text-body' }}"
+       {%- if on == name %} aria-current="page"{% endif %}>{{ label }}</a>
+  </div>
+  {% endfor %}
+</nav>

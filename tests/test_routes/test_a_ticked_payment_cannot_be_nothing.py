@@ -39,13 +39,13 @@ from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     make_its_typed_balance_set_it,
+    paycheck_holding,
     settle_instant_on,
 )
 from tests.test_routes._statement_forms import with_the_banks_boxes_open
 from tests.test_routes._undo_button import undo_button
 from tests.test_routes.test_a_revert_below_the_books import _first_rent_row
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
-    _TODAY_PERIOD,
     _fresh,
     _popover,
     _the_save,
@@ -60,8 +60,8 @@ def _ticked(seed_user, periods, *, name="Electric", amount="40.00", typed="960.0
     """*name* ticked in the balance typed three days ago, its line dated yesterday: the row's id."""
     checking, typed_for = seed_user["account"], display_today() - timedelta(days=3)
     row = add_txn(
-        db.session, seed_user, periods[_TODAY_PERIOD], name, amount, due_date=typed_for,
-        is_income=income,
+        db.session, seed_user, paycheck_holding(periods, typed_for), name, amount,
+        due_date=typed_for, is_income=income,
     )
     balance = append_balance_assertion(
         db.session, checking, Decimal(typed), settle_instant_on(typed_for),

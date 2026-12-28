@@ -1,0 +1,36 @@
+{# The add form of a purchase list, or why it has none.
+
+   Included once by `grid/_transaction_entries.html`, in its context: above the
+   purchases on a phone's card (`on_phone`), where the form is what the card is
+   opened for, and below them in the popup.
+
+   The sentence of a list that takes none is the doors' own (ruling#4901), which
+   says what the owner does instead: undo the payment, and mark it paid again.  A
+   companion's card has neither of those by name, so it points to its own Undo, and
+   says nothing where the card's foot already says the envelope is not theirs to open
+   (step#7082).  Nothing above asks it: a row that settled at one
+   fixed figure holds no purchase (ruling R-BAL78), and a paid envelope whose
+   purchases are its figure is as open as an unpaid one.
+#}
+{% if purchase_list.closed and not owner_viewing %}
+{% if reopen_refusals and txn.id in reopen_refusals and not reopen_refusals[txn.id] %}
+<div class="txn-card-meta mt-2">To add a purchase, press Undo first.</div>
+{% endif %}
+{% elif purchase_list.closed %}
+<div class="txn-card-meta mt-2">
+  <i class="bi bi-lock-fill" aria-hidden="true"></i> {{ purchase_list.closed }}
+</div>
+{% elif on_phone and txn.status_id != STATUS_PROJECTED %}
+{#- A closed envelope still takes a purchase, but it is not what its card is opened
+    for: one tap away, so a card closed by mistake shows its Undo (step#7082). -#}
+<button type="button" class="btn btn-link w-100 btn-touch-44" data-bs-toggle="collapse"
+        data-bs-target="#add-{{ entry_list_host_id }}" aria-expanded="false"
+        aria-controls="add-{{ entry_list_host_id }}">Add a purchase to it</button>
+<div class="collapse" id="add-{{ entry_list_host_id }}">
+  {% include "grid/_phone_purchase_form.html" %}
+</div>
+{% elif on_phone %}
+{% include "grid/_phone_purchase_form.html" %}
+{% else %}
+{% include "grid/_popup_purchase_form.html" %}
+{% endif %}

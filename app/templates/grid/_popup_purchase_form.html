@@ -1,0 +1,89 @@
+{# The popup's add form: one row of small controls, on a computer's screen
+   (`_purchase_add.html` includes it).  A phone's card has its own,
+   `_phone_purchase_form.html` (ruling#7345). #}
+<form class="mt-2"
+      hx-post="{{ url_for('entries.create_entry', txn_id=txn.id, host=entry_list_host) }}"
+      hx-target="#{{ entry_list_host_id }}"
+      hx-swap="outerHTML"
+      hx-disabled-elt="find button[type=submit]">
+  <div class="d-flex gap-1 align-items-end flex-wrap">
+    <input type="number" step="0.01" inputmode="decimal" name="amount" min="0.01"
+           class="form-control form-control-sm mw-px-80" placeholder="$" required>
+    {# THE DIRECTION, as a control rather than a sign the owner types
+       (developer ruling **bank_import:R-IK**, 2026-09-01, plan step bank_import:X-gj-2b-3).
+       `entry_service.purchase_amount` composes the stored figure from this
+       and the magnitude beside it, so a minus is not refused -- it cannot be
+       written.  Defaults to Charge, which is what a purchase form is for;
+       an omitted control must never silently mean the money-moving answer. #}
+    <select name="direction" aria-label="Charge or refund"
+            class="form-select form-select-sm mw-px-110">
+      <option value="charge" selected>Charge</option>
+      <option value="refund">Refund</option>
+    </select>
+    <input type="text" name="description"
+           class="form-control form-control-sm" placeholder="Store" required>
+    {# The purchase date is VISIBLE (ruling R-DH (e), plan step S1-c).  It was
+       a hidden input fixed to today, which meant every stored purchase date
+       in production was the form's default and backdating a purchase you
+       logged late was impossible -- so the app's own reconciliation rule
+       could never be told the truth.  ``max`` is the user's today: the
+       service refuses a forward purchase date (ruling R-M), and the day the
+       BANK takes the money is a separate field on the edit form. #}
+    <input type="date" name="purchased_on" value="{{ today }}"
+           max="{{ today }}" required
+           class="form-control form-control-sm mw-px-130"
+           aria-label="Purchase date"
+           title="The day you made this purchase">
+    {#- The account this purchase was paid from (plan step
+        credit_card:CC-5-2, ruling R-CC15): the row's own, or one of the
+        owner's accounts that hold cash, never a card (ruling#3227)
+        -- ``accounts`` is the purchase door's own tuple, the row's account
+        selected.  Rendered ONLY when there is a choice (ruling
+        R-CC34): with one account the form carries no control and the door
+        files the purchase on the row's account.  The CC tick beside it
+        puts the purchase on a card (task#2930), so ticking it
+        beside another account is refused by the door with a banner naming
+        which to use.
+        Whitespace-controlled so the one-account form emits no bytes here. -#}
+    {%- if accounts|length > 1 %}
+    <select name="account_id" aria-label="Paid from"
+            class="form-select form-select-sm mw-px-130"
+            title="The account this purchase was paid from">
+      {% for acct in accounts|sort(attribute='name') %}
+      <option value="{{ acct.id }}"{% if acct.id == txn.account_id %} selected{% endif %}>{{ acct.name }}</option>
+      {% endfor %}
+    </select>
+    {%- endif %}
+    {#- **The CC tick puts the purchase ON the card** (task#2930,
+        ruling#2888: "the tick stays the one control, with a pick only
+        for two or more cards").  The door files it on the owner's card,
+        dated the day it was bought, and checking pays
+        the card through the card's payoff row.  Drawn only where there is
+        a card it could mean, which under a row that lives on a card is
+        another one (`tick_cards`, ruling#3411); a companion's tick files on
+        the owner's card.  It
+        posts as `is_credit`, which the schema loads as `on_card`, so a form
+        drawn before the deploy means the same. -#}
+    {%- if tick_cards %}
+    <div class="form-check form-check-inline mb-0">
+      <input type="checkbox" name="is_credit" value="true" class="form-check-input"
+             id="cc-{{ entry_list_host_id }}">
+      <label class="form-check-label small" for="cc-{{ entry_list_host_id }}"
+             title="Bought on {{ tick_cards[0].name if tick_cards|length == 1 else 'a credit card' }}">CC</label>
+    </div>
+    {%- if tick_cards|length > 1 %}
+    <select name="card_account_id" aria-label="Which card"
+            class="form-select form-select-sm mw-px-130"
+            title="The card this purchase went on, when CC is ticked">
+      <option value="" selected>Which card</option>
+      {% for card in tick_cards|sort(attribute='name') %}
+      <option value="{{ card.id }}">{{ card.name }}</option>
+      {% endfor %}
+    </select>
+    {%- endif %}
+    {%- endif %}
+    <button type="submit" class="btn btn-sm btn-primary">
+      <i class="bi bi-plus"></i>
+    </button>
+  </div>
+</form>

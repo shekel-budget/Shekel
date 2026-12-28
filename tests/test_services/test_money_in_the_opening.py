@@ -217,6 +217,21 @@ class TestMoneyThatWasInIt:
         assert books.reads(savings, 0, 1, 9) == [_THOUSAND] * 3
         assert books.ledger(savings) == {books.opened_on: _THOUSAND}
 
+    def test_the_days_before_it_read_what_it_held_without_the_money(self, books):
+        """Savings' own chart starts before it was opened here: $800.00, and $1,000.00 since.
+
+        The $200.00 was in checking until then, so the two come to $1,800.00 before it moved
+        and after.  At $1,000.00 they would come to $2,000.00 before.
+        """
+        savings = books.open("Savings")
+        books.send(savings, 1).was_in(savings)
+
+        held = books.reads(savings, -20, -1, 9)
+        assert held == [Decimal("800.00"), Decimal("800.00"), _THOUSAND]
+        assert [
+            sum(both) for both in zip(held, books.reads(books.checking, -20, -1, 9))
+        ] == [Decimal("1800.00")] * 3
+
     def test_a_day_typed_for_checking_does_not_end_it(self, books):
         """Nor does one he types there, through the transfer's own save: still $1,000.00."""
         savings = books.open("Savings")

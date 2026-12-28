@@ -3,7 +3,6 @@ app/models/recurrence_rule.py
 app/models/transaction_template.py
 app/models/transfer.py
 app/models/transfer_template.py
-app/routes/accounts/outstanding.py
 app/routes/investment.py
 app/routes/templates/_edit.py
 app/routes/templates/crud.py
@@ -15,7 +14,6 @@ app/services/balance_at/_cash_fold.py
 app/services/balance_at/_context.py
 app/services/balance_at/_grid.py
 app/services/balance_at/_loan_stream.py
-app/services/balance_at/_outstanding.py
 app/services/balance_at/_statements_due.py
 app/services/bank_agreement/__init__.py
 app/services/calendar_day_flows.py

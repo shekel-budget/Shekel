@@ -261,11 +261,20 @@ class CashLedgerWalk:
         return side.bank_day.civil
 
     @cached_property
+    def in_the_opening(self) -> tuple[Share, ...]:
+        """Return the recorded money the balance the account was opened with already had.
+
+        A transfer's side alone, on what its owner said (step#7251).
+        """
+        return tuple(share for share in self.moved if self._opened_holding(share.side))
+
+    @cached_property
     def opening_level(self) -> Decimal:
         """Return what the account held before any money its records hold (step#7251).
 
         What its owner typed to open it, less the recorded money that was already in that
-        balance, so each amount is counted once: opened with $1,000.00 on Oct 20 with a
+        balance (:attr:`in_the_opening`), so each amount is counted once: opened with
+        $1,000.00 on Oct 20 with a
         $200.00 transfer already in it, the account starts at $800.00 and the transfer
         makes it $1,000.00 that day (:meth:`counted_from`).  Every running total starts
         here.  What the account OPENED with is :attr:`opening`'s own figure, which every
@@ -275,8 +284,7 @@ class CashLedgerWalk:
             The level, signed into the account and exact.
         """
         return self.opening.opening_equity - sum(
-            (share.amount for share in self.moved if self._opened_holding(share.side)),
-            Decimal("0.00"),
+            (share.amount for share in self.in_the_opening), Decimal("0.00"),
         )
 
     def _opened_holding(self, side: Side) -> bool:

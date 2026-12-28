@@ -446,4 +446,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # opened it with, less the recorded money already in that.  It is where a running total
     # starts, answers for no day, and is folded into a balance inside ``balance_at`` alone.
     "opening_level",
+    # ``CashLedgerWalk.in_the_opening`` (task#7435 of step#7251): the records that figure
+    # leaves out, each an amount that moved.  It answers for no day and folds nothing.
+    "in_the_opening",
 })

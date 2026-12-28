@@ -65,9 +65,6 @@
     line it would free.  The doors re-ask it of the request
     (``routes.entries._entry_shown``) -- this decides what is drawn, never
     what is allowed. -#}
-{#- The open purchase's form, drawn for a purchase the list still holds: one deleted
-    since the pencil was drawn opens nothing. -#}
-{% set form_open = editing_id in purchase_list.lines | map(attribute="id") | list %}
 {#- What the form calls its card tick, on its label and in the notes that name it: a
     phone has the room to say it whole (ruling#7416). -#}
 {% set the_tick %}<span class="d-none d-md-inline">CC</span><span class="d-md-none">Credit card</span>{% endset %}
@@ -304,6 +301,10 @@
         </select>
         {% endif %}
         {% endif %}
+        {#- Shown by mobile_grid.js (ruling#7433). -#}
+        <div class="alert alert-warning w-100 py-1 px-2 mb-0 small" role="alert" data-changed-says hidden>
+          <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Save or Cancel this one first.
+        </div>
         <div class="purchase-edit-acts">
           <button type="submit" class="btn btn-sm btn-primary py-0 px-1" aria-label="Save">
             <i class="bi bi-check d-none d-md-inline" aria-hidden="true"></i><span class="d-md-none">Save</span>
@@ -360,9 +361,8 @@
 
       On a phone all of it is the pencil's press area, so it holds no other control: the
       X, and the way to a match that keeps it from being deleted, are in what it opens
-      (ruling#7416; components.css, A PURCHASE ON A PHONE).  While a form is open the
-      other rows are no buttons there, since opening one redraws the list and what was
-      typed in the form is lost. -#}
+      (ruling#7416; components.css, A PURCHASE ON A PHONE).  Opening one
+      redraws the list, so mobile_grid.js holds that press while another's form is changed. -#}
   <div class="purchase py-1 border-bottom small">
     <div class="d-flex justify-content-between align-items-baseline">
       <div class="text-break me-2">
@@ -430,7 +430,7 @@
             {%- if has_posted %}{{ 'Marked as posted' if line.account_is_card else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
           </span>
         </span>
-        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary {{ 'purchase-waits' if form_open else 'purchase-opens' }}"
+        <button type="button" class="btn btn-link btn-sm border-0 p-0 text-primary purchase-opens"
                 hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=line.id, host=entry_list_host) }}"
                 hx-target="#{{ entry_list_host_id }}"
                 hx-swap="outerHTML"

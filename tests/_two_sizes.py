@@ -21,7 +21,7 @@ def says_on_a_computer(html: str) -> str:
 
 
 def _words(html: str, hidden_by: str) -> str:
-    """The text of *html* outside every element of the class *hidden_by*."""
+    """The text of *html* outside every element that is hidden, by *hidden_by* or outright."""
     return " ".join("".join(_shown(parsed(html), hidden_by)).split())
 
 
@@ -30,5 +30,5 @@ def _shown(element: Element, hidden_by: str) -> Iterator[str]:
     for held in element.held:
         if not isinstance(held, Element):
             yield held
-        elif hidden_by not in held.classes:
+        elif hidden_by not in held.classes and "hidden" not in held.attributes:
             yield from _shown(held, hidden_by)

@@ -79,6 +79,14 @@ _PRESSED = """(list, step) => {
 }"""
 
 
+#: A change to an open purchase, by each kind of control its form has.
+_CHANGES = {
+    "typed": lambda form: form.locator('[name="description"]').fill("Kroger Fuel"),
+    "picked": lambda form: form.locator('[name="direction"]').select_option("refund"),
+    "ticked": lambda form: form.locator(".form-check-label").tap(),
+}
+
+
 class World(NamedTuple):
     """An envelope and three purchases in it."""
 
@@ -264,15 +272,28 @@ class TestAThumbOnAPhone:
         assert _amounts(world.groceries)["Aldi"] == Decimal("6.00")
         assert sorted(purchases.stores()) == sorted(["Kroger", _LONG_STORE, "Aldi"])
 
-    def test_another_purchase_waits_for_the_open_one(self, shown, place, width):
-        """What was typed stands after a tap on another; once Cancel is pressed, it opens."""
+    def test_a_tap_on_another_opens_it_where_nothing_was_changed(self, shown, place, width):
+        """A thumb that opened the wrong one goes on to the right one (ruling#7433)."""
+        purchases = shown(place, width)
+
+        purchases.tap_the_store(_LONG_STORE)
+        purchases.tap_the_store("Aldi")
+
+        assert purchases.form.locator('[name="description"]').input_value() == "Aldi"
+
+    @pytest.mark.parametrize("change", _CHANGES)
+    def test_a_changed_one_stays_open_and_says_why(self, shown, place, width, change):
+        """Nothing typed or picked is lost; once Cancel is pressed, the other opens."""
         purchases = shown(place, width)
         store = purchases.form.locator('[name="description"]')
+        why = purchases.form.get_by_text("Save or Cancel this one first.")
 
         purchases.tap_the_store("Kroger")
-        store.fill("Kroger Fuel")
+        assert not why.is_visible()
+        _CHANGES[change](purchases.form)
         purchases.tap_the_store("Aldi")
-        assert store.input_value() == "Kroger Fuel"
+        assert store.input_value().startswith("Kroger")
+        assert purchases.in_view(why)
 
         purchases.tap(purchases.form.get_by_role("button", name="Cancel"))
         purchases.tap_the_store("Aldi")
@@ -317,6 +338,31 @@ def test_a_purchase_that_shares_its_line_leads_to_the_match_once_open(shown, pla
     purchases.form.get_by_text("To delete it, undo the match first.").get_by_role("link").tap()
 
     purchases.page.wait_for_url("**#act-*")
+
+
+@pytest.mark.parametrize("width", PHONES)
+def test_the_sheets_own_save_and_close_are_a_thumbs_size_and_apart(shown, width):
+    """A thumb aimed at Close stored what was typed and meant to be dropped (ruling#7431)."""
+    foot = shown("sheet", width).page.locator(".popover-action-footer")
+
+    save, close = (
+        foot.get_by_role("button", name=name).bounding_box() for name in ("Save", "Close"))
+
+    assert min(box[side] for box in (save, close) for side in ("width", "height")) >= THUMB
+    assert close["x"] - (save["x"] + save["width"]) >= 12
+
+
+def test_a_computers_pencil_opens_another_over_a_changed_one(shown):
+    """As it did: the hold is a phone's (ruling#7416, "the computer stays as it is")."""
+    computer = shown("computer")
+
+    computer.row("Kroger").get_by_role("button", name="Edit entry").click()
+    computer.settle()
+    computer.form.locator('[name="description"]').fill("Kroger Fuel")
+    computer.row("Aldi").get_by_role("button", name="Edit entry").click()
+    computer.settle()
+
+    assert computer.form.locator('[name="description"]').input_value() == "Aldi"
 
 
 def test_a_computer_keeps_the_pencil_and_the_x(shown, world):

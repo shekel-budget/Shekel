@@ -189,30 +189,22 @@ class TestWhereNothingMayDeleteIt:
 
 
 class TestTheRowIsTheButton:
-    """Every row opens at a tap, but for the rows beside an open form."""
+    """Every row opens at a tap, the rows beside an open form too (ruling#7433)."""
 
-    @staticmethod
-    def _pencils(page):
-        """How each pencil in the list is drawn: "opens", or "waits" for the open form."""
-        return [
-            name.removeprefix("purchase-") for button in page.inside("btn")
-            for name in button.classes & {"purchase-opens", "purchase-waits"}
-        ]
-
-    def test_with_a_form_open_the_others_wait(self, auth_client, shopping):
-        """Opening another redraws the list, and what was typed in the first would be lost."""
-        groceries, kroger, _aldi = shopping
-
-        assert self._pencils(_list(auth_client, groceries)) == ["opens", "opens"]
-        assert self._pencils(_list(auth_client, groceries, opened=kroger.ref)) == ["waits"]
-
-    def test_a_purchase_gone_since_the_tap_leaves_the_others_open_to_one(
+    def test_the_rows_beside_an_open_form_open_too_and_it_can_say_to_save_first(
         self, auth_client, shopping,
     ):
-        """Deleted on another phone: no form is drawn, so nothing would end a wait."""
-        page = _list(auth_client, shopping.groceries, opened=shopping.aldi.ref + 1000)
+        """The words are drawn hidden: a script shows them when a changed form would be lost."""
+        page = _list(auth_client, shopping.groceries, opened=shopping.kroger.ref)
 
-        assert self._pencils(page) == ["opens", "opens"]
+        [aldi] = list(page.inside("purchase-opens"))
+        assert aldi.attributes["hx-get"].startswith(
+            f"{list_url(shopping.groceries)}?editing={shopping.aldi.ref}")
+        [says] = [
+            note for note in _open(page).inside("alert") if "data-changed-says" in note.attributes
+        ]
+        assert says.text() == "Save or Cancel this one first."
+        assert "hidden" in says.attributes
 
 
 class TestTheFormOnAPhone:
@@ -280,7 +272,7 @@ def test_every_class_the_list_draws_for_a_phone_has_its_rule(auth_client, shoppi
     css = (REPO_ROOT / "app/static/css/components.css").read_text(encoding="utf-8")
 
     assert ours == {
-        "purchase", "purchase-opens", "purchase-waits",
+        "purchase", "purchase-opens",
         "purchase-edit", "purchase-edit-day", "purchase-edit-acts", "purchase-add",
     }
     assert ours <= set(re.findall(r"\.(purchase[\w-]*)", css))

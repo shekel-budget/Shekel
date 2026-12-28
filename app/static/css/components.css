@@ -678,11 +678,6 @@
     background-color: rgba(var(--shekel-accent-rgb), 0.10);
   }
 
-  /* Another purchase's form is open: hidden, so the marks beside it stay put. */
-  .purchase-waits {
-    visibility: hidden;
-  }
-
   .purchase-edit .form-control-sm,
   .purchase-edit .form-select-sm {
     min-height: 44px;

@@ -522,7 +522,7 @@ def mark_done(xfer_id):
         # is finding N-146 through a second door; the verb closes it twice over
         # now -- it passes no day, and an already-settled transfer is an
         # idempotent no-op that writes nothing at all.
-        transfer_service.settle_transfer(xfer.id, current_user.id, asks=True)
+        transfer_service.press_paid(xfer.id, current_user.id)
         db.session.commit()
     except StaleDataError:
         logger.info(

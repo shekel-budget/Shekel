@@ -15,31 +15,40 @@ What he said is stored straight through the writer here, the fact under test.  T
 him are graded where they are.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple
 
 import pytest
 
+from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import money_writer, outstanding_difference, transfer_service
+from app.services import (
+    money_moved,
+    money_writer,
+    outstanding_difference,
+    transfer_service,
+)
 from app.services.balance_at import BalanceContext, balance_at, cash_anchor_history
 from app.services.cash_ledger import account_opening_fact, walk_cash_ledger
-from app.services.transfer_legs import transfer_sides
+from app.services.transfer_legs import leg_of, transfer_sides
 from app.services.transfer_service import SideDay
-from tests._events import event_of, side_on
+from tests._events import BankDay, HowKnown, event_of, side_on
 from tests._ledger_reads import (
     linked_key_of,
     linked_net_by_date,
     unbudgeted_lines,
 )
 from tests._test_helpers import (
+    LoanSpec,
     an_entered_day,
     an_observed_day,
     create_account_via_service,
+    create_loan_account,
     create_settled_transfer,
+    restate_account_opening,
 )
 
 _THOUSAND = Decimal("1000.00")
@@ -198,6 +207,16 @@ class TestMoneyThatWasInIt:
 
         assert books.reads(savings, 0, 1, 2, 9) == [_THOUSAND] * 4
 
+    def test_it_joins_the_account_the_day_it_opened_and_never_before(self, books):
+        """Checking's bank took it two days before: 800 + 200 on the opening's day, both."""
+        savings = books.open("Savings")
+        moved = books.send(savings, 1)
+        moved.was_in(savings)
+        moved.dated(books.checking, an_observed_day(books.day(-2)))
+
+        assert books.reads(savings, 0, 1, 9) == [_THOUSAND] * 3
+        assert books.ledger(savings) == {books.opened_on: _THOUSAND}
+
     def test_a_day_typed_for_checking_does_not_end_it(self, books):
         """Nor does one he types there, through the transfer's own save: still $1,000.00."""
         savings = books.open("Savings")
@@ -316,3 +335,24 @@ def test_a_card_opened_owing_800(books, was_in, owed):
     (moved.was_in if was_in else moved.came_after)(card)
 
     assert books.reads(card, 1, 9) == [Decimal(owed)] * 2
+
+
+def test_a_loans_day_is_not_held_to_its_openings(books):
+    """Its books start where it was borrowed, so a payment before its opening's day keeps its own.
+
+    Borrowed Dec 10 and paid on day 1, its opening's record dated day 5.
+    """
+    loan = create_loan_account(books.seed_user, db.session, LoanSpec(
+        name="Mortgage", principal=Decimal("200000.00"), rate=Decimal("0.05000"), term=360,
+        origination_date=date(2025, 12, 10), payment_day=1,
+        account_type=AcctTypeEnum.MORTGAGE,
+    ))
+    restate_account_opening(db.session, loan, books.day(5))
+    moved = books.send(loan, 1)
+
+    assert side_on(event_of(moved.transfer), loan).bank_day == BankDay(
+        books.day(1), HowKnown.WORKED_OUT,
+    )
+    assert money_moved.payment_of(
+        leg_of(moved.transfer, loan.id),
+    ).side.bank_day.civil == books.day(1)

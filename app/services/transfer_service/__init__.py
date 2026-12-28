@@ -136,6 +136,7 @@ from app.services.transfer_service._paying_balance import (
     paying_question,
 )
 from app.services.transfer_service._payoff_move import PayoffMove, payoff_moves
+from app.services.transfer_service._press_paid import press_paid
 from app.services.transfer_service._repeat import (
     date_transfers_of_a_new_repeat,
     undate_transfers_of_a_stopped_repeat,
@@ -213,6 +214,7 @@ __all__ = [
     "paying_question",
     "payments_asked",
     "payoff_moves",
+    "press_paid",
     "put_a_hidden_one_on",
     "re_date",
     "record_answer",

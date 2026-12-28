@@ -81,7 +81,11 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import transaction_service
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
+from app.services.cash_ledger import (
+    CashAnchorFact,
+    account_opening_fact,
+    cash_anchor_facts,
+)
 from app.services.money_moved import payment_of
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import TransferLeg, cell_key, leg_of
@@ -111,8 +115,8 @@ from app.services.transfer_service._could_hold import (
 from app.services.transfer_service._open_drop import open_drops
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
-    last_balance_of,
-    paying_answer,
+    answer_to,
+    balance_of_the_payer,
     record_paying_answer,
     said_the_same,
 )
@@ -560,13 +564,6 @@ def _as_asked(
         ctx: The read pass.
     """
     calendar = ctx.calendar()
-    paying = {
-        account.id: last_balance_of(account)
-        for account in {
-            leg.transfer.from_account for leg, _amount, _sent in legs
-            if is_projected(leg.transfer)
-        }
-    }
     return tuple(
         PaymentAsked(
             transfer_id=leg.transfer.id,
@@ -577,7 +574,7 @@ def _as_asked(
             paid_from=leg.transfer.from_account.name,
             yes=YesAsks(
                 sent_on=filled_in_day(leg.transfer, balance, calendar),
-                paying=paying[leg.transfer.from_account_id],
+                paying=balance_of_the_payer(leg.transfer, calendar),
                 sent=sent,
             ) if is_projected(leg.transfer) else None,
         )
@@ -642,8 +639,8 @@ def _record(
         AnswerRefused: No amount is given where there must be one, and as
             :func:`~._balance_answer.key_after`,
             :func:`~._balance_answer.days_it_was_sent` and
-            :func:`~._paying_balance.paying_answer`.
-        PageOutOfDate: As :func:`~._paying_balance.paying_answer`.
+            :func:`~._paying_balance.answer_to`.
+        PageOutOfDate: As :func:`~._paying_balance.answer_to`.
         ValidationError: As :func:`~._balance_answer.days_it_was_sent`.
     """
     transfer = db.session.get_one(Transfer, payment.transfer_id)
@@ -662,8 +659,9 @@ def _record(
     amount = payment.sent(answer)
     if amount is None:
         raise AnswerRefused(NO_AMOUNT)
-    sent = days_it_was_sent(transfer, answer.sent_on)
-    said_of_the_payer = paying_answer(transfer, said)
+    sent = days_it_was_sent(transfer, said)
+    of_the_payer = answer_to(payment.yes.paying, transfer, said)
+    opened_with = account_opening_fact(transfer.from_account_id).balance_id
     transfer.after_balance_id = after_balance_id
     settle_transfer(
         transfer.id, transfer.user_id, side_days=sent,
@@ -671,6 +669,11 @@ def _record(
             StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
             if payment.asks_amount else None
         ),
+        # The one the paying account was opened with is the settle's to hear: that account
+        # has no day by then to be given.
+        opening_answers=(of_the_payer,) if (
+            of_the_payer is not None and of_the_payer.balance_id == opened_with
+        ) else (),
     )
     record_answer(transfer, said)
-    record_paying_answer(transfer, said_of_the_payer)
+    record_paying_answer(transfer, of_the_payer)

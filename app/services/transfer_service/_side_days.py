@@ -29,7 +29,7 @@ from app.services.settle_day import SettleDay
 
 @dataclass(frozen=True)
 class SideDay:
-    """A day a door STATES for one side of a transfer, named by its account.
+    """What a door STATES of one side of a transfer's day, named by its account.
 
     **Named by ACCOUNT rather than by side**, because that is what every door
     knows: the statement matcher and the reconcile panel read one account's
@@ -40,28 +40,31 @@ class SideDay:
     Attributes:
         account_id: The account the money moved on -- one of the transfer's
             two endpoints.
-        day: The day and how it is known.
+        day: The day and how it is known.  ``None`` for money he says a balance
+            typed the day its card was opened had already: no money can be dated
+            by then (step#7251).
         in_a_balance: Whether the owner said, in the same act, that a balance
             typed for this account already had the payment.  A bank's day
             cannot say it of a balance typed for that very day (step#6682).
     """
 
     account_id: int
-    day: SettleDay
+    day: SettleDay | None
     in_a_balance: bool = False
 
     def __post_init__(self) -> None:
         """Refuse a value that states nothing.
 
         Raises:
-            ValueError: When :attr:`day` is ``None``: a door that means to
+            ValueError: With no day and no balance: a door that means to
                 state nothing passes no :class:`SideDay` at all.  A programming
                 error at the call site: no form or statement produces it.
         """
-        if self.day is None:
+        if self.day is None and not self.in_a_balance:
             raise ValueError(
-                "A SideDay states a day for one side, so it cannot wrap None. "
-                "A door that states no day passes no SideDay at all."
+                "A SideDay states a day for one side or that a balance has its money, "
+                "so it cannot wrap None alone. A door that states neither passes no "
+                "SideDay at all."
             )
 
 
@@ -75,11 +78,10 @@ class PairDays(NamedTuple):
     Attributes:
         expense: The paying side's day.
         income: The receiving side's day.
-        in_a_balance: For a stated pair, whether a side came with the owner's word that a
-            typed balance already had it (:attr:`SideDay.in_a_balance`).
-        told_of: For a stated pair, the balances its accounts were opened with that the
-            owner says, in the same act, had this money or had not
-            (:mod:`._opening_question`), by id.
+        in_a_balance: For a stated pair, whether the owner says in the same act that a
+            balance typed for the card already had it (:attr:`SideDay.in_a_balance`).
+        told_of: For a stated pair, the balances its accounts were opened with that he says
+            in the same act had this money or had not (:mod:`._opening_question`), by id.
     """
 
     expense: SettleDay | None
@@ -123,7 +125,7 @@ def stated_by_side(
             or two name the same side.  Both are a door pairing a transfer
             with the wrong account -- a programming error, not user input.
     """
-    by_side: dict[str, SettleDay] = {}
+    by_side: dict[str, SettleDay | None] = {}
     for side_day in side_days:
         if side_day.account_id == from_account_id:
             side = "expense"

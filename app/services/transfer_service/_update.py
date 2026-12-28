@@ -23,7 +23,6 @@ Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 
 import logging
 from collections.abc import Iterable
-from datetime import date
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -34,12 +33,11 @@ from app.services.transfer_service._amount import (
     apply_amount_ownership,
     grade_amount_ownership,
 )
-from app.services.transfer_service._balance_answer import (
-    mark_as_sent,
-    record_answer,
-    said_of_the_card,
-    save_asks,
+from app.services.transfer_service._answers import (
+    hear_the_answers,
+    record_the_answers,
 )
+from app.services.transfer_service._balance_answer import mark_as_sent, save_asks
 from app.services.transfer_service._card_dates import (
     planned_day,
     say_it_is_not_in,
@@ -53,17 +51,9 @@ from app.services.transfer_service._placed import (
     refile_definition,
     restate_definition_price,
 )
-from app.services.transfer_service._opening_question import (
-    heard_of_openings,
-    record_opening_answers,
-)
 from app.services.transfer_service._ownership import (
     _get_owned_category,
     _get_owned_period,
-)
-from app.services.transfer_service._paying_balance import (
-    paying_answer,
-    record_paying_answer,
 )
 from app.services.transfer_service._payoff_move import put_a_payoff_off
 from app.services.match_press import Press
@@ -105,7 +95,10 @@ logger = logging.getLogger(__name__)
 #: tick stamped the settle day with the derived one and then rewrote it with the
 #: statement's through ruling **R-ED**'s CORRECTION door.  ``side_days``
 #: replaced the pair's one ``settle_day`` at plan step ``balance:X-bi-6-4c-3``.
-_SETTLE_OWNED_FIELDS = frozenset({"status_id", "figure", "side_days"})
+#: ``balance_answer`` was heard before the settle, which dated both sides by it.
+_SETTLE_OWNED_FIELDS = frozenset({
+    "status_id", "figure", "side_days", "balance_answer",
+})
 
 
 def _fields_the_settle_left(
@@ -453,37 +446,6 @@ def _reject_unowned_references(
         _get_owned_category(updates["category_id"], user_id)
 
 
-def _hear_the_answers(
-    transfer: Transfer, updates: "dict[str, object]", stated: PairDays, *, dated: date,
-) -> PairDays:
-    """Read what a save says of the balances that could hold *transfer*'s money.
-
-    Before the save's first write, so what an answer lacks refuses it whole.  What each
-    leaves to be stored goes into *updates*, for the records the save has yet to write.
-
-    Args:
-        transfer: The transfer, before any write.
-        updates: The save's fields, mutated in place.
-        stated: The days the save states, by side.
-        dated: The day the save leaves the transfer planned for.
-
-    Returns:
-        *stated*, naming the opening balances it was told of.
-    """
-    # The balances typed for its card, the ones the payment is not in and the one that had it.
-    updates["said_of_the_card"] = said_of_the_card(
-        transfer, updates, updates.pop("save_asks"), stated, dated=dated,
-    )
-    # Whether the paying account's bank had taken it, which a Yes goes on to say.
-    updates["paying_answer"] = paying_answer(
-        transfer, updates.get("balance_answer"),
-    )
-    # And whether what each account was opened with had it (step#7251).
-    heard = heard_of_openings(transfer, updates, stated, dated=dated)
-    updates["said_of_openings"] = heard
-    return stated._replace(told_of=frozenset(answer.balance_id for answer in heard))
-
-
 def _apply_transfer_updates(
     transfer_id, user_id, updates, *, settle_only=False, press=None,
 ):
@@ -607,7 +569,7 @@ def _apply_transfer_updates(
 
     # What it says of the balances that could hold the money, an unanswered question
     # refused.  A Paid is judged on the day this save leaves the payment planned for.
-    stated = _hear_the_answers(transfer, updates, stated, dated=planned_day(
+    stated = hear_the_answers(transfer, updates, stated, dated=planned_day(
         day_left.shown,
         transfer.payday if period_after is None else period_after.start_date,
     ))
@@ -699,9 +661,7 @@ def _apply_transfer_updates(
     _apply_remaining_fields(
         transfer, remaining, stated=stated, press=press,
     )
-    record_answer(transfer, updates.pop("said_of_the_card").told)
-    record_paying_answer(transfer, updates.pop("paying_answer"))
-    record_opening_answers(transfer, updates.pop("said_of_openings"))
+    record_the_answers(transfer, updates)
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)
 
@@ -749,7 +709,7 @@ def settle_transfer(
     *,
     submitted: StatedFigure | None = None,
     side_days: "tuple[SideDay, ...]" = (),
-    asks: bool = False,
+    opening_answers: "tuple[BalanceAnswer, ...] | None" = None,
 ) -> bool:
     """Settle a transfer: both legs and the parent, on the day the money moved.
 
@@ -790,9 +750,8 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
-        asks: Whether a person pressed Paid with no page to answer on, so one a typed
-            balance could hold that nobody has been asked about is refused
-            (:class:`~._balance_question.AskedBeforePaid`, **ruling#6698**, step#7251).
+        opening_answers: As :func:`update_transfer`'s, or ``None`` from a door that asks
+            nobody.
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -815,9 +774,8 @@ def settle_transfer(
         updates["figure"] = submitted
     if side_days:
         updates["side_days"] = side_days
-    if asks:
-        updates["balance_answer"] = None
-        updates["opening_answers"] = ()
+    if opening_answers is not None:
+        updates["opening_answers"] = opening_answers
     _, corrected = _apply_transfer_updates(
         transfer_id, user_id, updates, settle_only=True,
     )

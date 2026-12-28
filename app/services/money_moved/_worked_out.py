@@ -12,9 +12,11 @@ and this works one out each time the money is read (step#7250).
 * on a credit card, the payment's own date, never after either of those (**ruling#4906**,
   :class:`CardDate`): the other side's day says when the money left THAT account, and the card
   counts the payment from its own date;
-* and, on every account, never before the day of a balance the money is known not to have been
-  in: $1,000.00 sent from checking on Oct 18 and said to have come in after savings was opened
-  with $25.81 on Oct 20 counts there from Oct 20 (step#7251).
+* and never before the account opened, nor before the day of a balance the money is known not
+  to have been in: $1,000.00 sent from checking on Oct 18 to savings opened on Oct 20 counts
+  there from Oct 20, whether what it opened with had it already or not (step#7251).  A loan
+  alone has no such floor: its books start where it was borrowed, and a payment by then is
+  refused.
 
 **What it cost while the answer was stored** (finding#6793).  A card owes $800.00, typed for
 Jan 17, and its Jan 16 payment of $300.00 is not in it.  Paid is pressed on Jan 20, and then
@@ -237,20 +239,21 @@ class WorkingOut:
     (``transfer_service._status``), and reads the card once.
 
     Attributes:
-        _cards: ``{card's id: the day its books opened}``.
+        _opened: ``{account id: the day its books opened}``, of each account but a loan, whose
+            books start where it was borrowed and not at its opening's record.
         _balances: ``{account id: the balances typed for it, and which holds what}``, of each
             card and each account a side names a balance of.
     """
 
-    _cards: dict[int, date]
+    _opened: dict[int, date]
     _balances: dict[int, StatementCoverage]
 
     @classmethod
     def over(cls, said: Collection[SaidOfATransfer]) -> WorkingOut:
         """Read what the sides among *said* with no day are dated against.
 
-        The cards' openings in one statement and the typed balances in another, and neither
-        where no such side needs them.
+        Their accounts' openings in one statement and the typed balances in another, and
+        neither where no such side needs them.
 
         Args:
             said: What is said of each transfer, each balance it names among it.
@@ -258,15 +261,19 @@ class WorkingOut:
         # Off the RELATIONSHIPS: an account changed earlier in a save is on the relationship
         # alone until a flush.
         silent = [side for one in said for side in one.sides if side.given is None]
-        cards = {side.account.id for side in silent if is_revolving(side.account)}
-        dated_by = cards | {
-            side.account.id for side in silent if side.after_balance_id is not None
+        opened = {
+            side.account.id for side in silent
+            if not side.account.account_type.has_amortization
+        }
+        dated_by = {
+            side.account.id for side in silent
+            if is_revolving(side.account) or side.after_balance_id is not None
         }
         return cls(
-            _cards={
+            _opened={
                 account_id: opening.opened_on
-                for account_id, opening in required_openings(cards).items()
-            } if cards else {},
+                for account_id, opening in required_openings(opened).items()
+            } if opened else {},
             _balances=coverage_by_account(dated_by) if dated_by else {},
         )
 
@@ -290,22 +297,23 @@ class WorkingOut:
     ) -> MovedOn:
         """Return one side's day: its own, else worked out.
 
-        Never before the balance it is known not to be in, whichever day the other account
-        shows and whoever said it: by the close of that day the money was not there.
+        Never before its account was opened, nor before the balance it is known not to be in,
+        whichever day the other account shows and whoever said it: by the close of that day the
+        money was not there.
         """
         if side.given is not None:
             return MovedOn(side.given.day, side.given.basis)
         day = worked_out_day(other, paid_on, self._card_date(side))
+        day = max(day, self._opened.get(side.account.id, day))
         if side.after_balance_id is not None:
             day = max(day, self._day_typed_for(side, side.after_balance_id))
         return MovedOn(day, None)
 
     def _card_date(self, side: _SideOf) -> CardDate | None:
         """Return the date the account of *side* keeps the money on, or ``None`` off a card."""
-        opened_on = self._cards.get(side.account.id)
-        if opened_on is None:
+        if not is_revolving(side.account):
             return None
-        own = own_date_on_a_card(side.due, opened_on)
+        own = own_date_on_a_card(side.due, self._opened[side.account.id])
         if side.after_balance_id is None:
             return CardDate(own=own, after=None)
         # The rule the card's balances read for the payment.  One with no date is held by

@@ -33,6 +33,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
+    account_opening_fact,
     books_hold,
     required_books_start,
     transfer_amount_rule,
@@ -157,6 +158,23 @@ def filled_in_day(
     return max(day, named.observed_on.civil)
 
 
+def can_be_told_of(account: Account, balance: CashAnchorFact) -> bool:
+    """Return whether an answer about *balance* can be recorded of money moved by its day.
+
+    Of any typed for a day after *account* was opened, and of the one it was opened with where
+    its opening names that balance (step#7251).  An older opening names none: money moved by
+    its day is refused, so nothing about it could be recorded.
+
+    Args:
+        account: The account *balance* was typed for, no loan.
+        balance: The balance.
+    """
+    opening = account_opening_fact(account.id)
+    return opening.balance_id is not None or books_hold(
+        opening.opened_on, balance.observed_on.civil,
+    )
+
+
 def records_reach(account: Account, day: date) -> bool:
     """Return whether *account*'s records can hold money moved on *day*."""
     return books_hold(required_books_start(account.id).opened_on, day)
@@ -173,11 +191,10 @@ def unanswered_payments(
         ctx: The read pass.
 
     Returns:
-        The legs; none where the card's records start on the balance's day or later,
-        since no Yes about it could be recorded.
+        The legs; none where no Yes about it could be recorded (:func:`can_be_told_of`).
     """
     balance = since[0]
-    if not records_reach(card, balance.observed_on.civil):
+    if not can_be_told_of(card, balance):
         return []
     answered = {fact.anchor_id for fact in since}
     legs = [

@@ -385,36 +385,40 @@ class TestTheQuestionInThePopup:
         assert is_projected(row)
 
 
-class TestWhereThereIsNothingToAsk:
-    """A payment every balance typed for the card came before."""
+class TestTheDayTheCardsRecordsStart:
+    """The balance a card was opened with is asked about like any other (step#7251)."""
 
     def test_a_card_whose_only_balance_is_its_first(
         self, client, seed_user, seed_periods,
     ):
-        """No date, in the paycheck the card's records start in: they start after that day."""
+        """No date, so planned for Jan 2, the first day of its paycheck and of the card."""
         card = _opened(seed_user, "0.00", _JAN_2)
         row = _one_off(seed_user, card, seed_periods[0], "200.00", None)
-        assert "Is this payment already in" not in _words(_popup(client, row))
 
+        assert "Is this payment already in the $0.00 you typed for Jan 2?" in (
+            _words(_popup(client, row))
+        )
         response = client.post(f"/transfers/instance/{row.id}/mark-done", data={})
-        assert response.status_code == 200
+        assert (response.status_code, response.headers["HX-Reswap"]) == (400, "none")
 
     def test_the_first_balance_put_right_the_same_day(self, client, seed_user, seed_periods):
-        """Opened at $700.00 on Jan 5 and typed again at $800.00: no Yes could be recorded.
+        """Opened at $700.00 on Jan 5 and typed again at $800.00: asked about the $800.00.
 
-        Asked, every day refused it: Jan 4 and Jan 5 are not in the card's records, and Jan 6
-        is after the balance (measured 2026-12-24).
+        What each answer leaves the card owing is
+        ``test_services/test_a_new_card_and_its_payer_ask.py``'s.
         """
         card = _opened(seed_user, "700.00", _JAN_5)
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_4)
         cash_anchor_service.apply_anchor_true_up(
             account=card, new_balance=Decimal("-800.00"), observed_on=_JAN_5,
         )
+        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_4)
         assert [
             owed(fact.anchor_balance) for fact in cash_ledger.cash_anchor_facts(card.id)
         ] == [Decimal("700.00"), Decimal("800.00")]
 
-        assert "Is this payment already in" not in _words(_popup(client, row))
+        assert "Is this payment already in the $800.00 you typed for Jan 5?" in (
+            _words(_popup(client, row))
+        )
 
 
 class TestTheRecordsStartMovedBack:

@@ -252,11 +252,11 @@ for the next one. Row 5 is why money never arrives before it has left.
 and a payment's is its due date (`app/services/balance_at/_cash_plan.py`, `_own_date`). This holds
 for a ticked item (row 3; ruling#2926, ruling#3046) and for a payment whose card side has no
 evidence (row 6; ruling#4906). In row 6 it is never later than the day the money left the other
-account, and a day the owner stated for the other side is taken as it is. On every account, a card
-or not and on either side of a transfer, it is never before the day of a balance the money is known
-not to be in (step#7251):
-$1,000.00 sent from checking on Oct 18, and said to have come in after savings was opened with $25.81
-on Oct 20, counts in savings from Oct 20. `app/services/money_moved/_worked_out.py` is the whole of
+account, and a day the owner stated for the other side is taken as it is. On either side of a
+transfer it is never before the day of a balance the money is known not to be in, nor, on every
+account but a loan, before the day the account opened (step#7251):
+$1,000.00 sent from checking on Oct 18 to savings opened with $25.81 on Oct 20 counts there from Oct
+20, whether that balance had it or not. `app/services/money_moved/_worked_out.py` is the whole of
 row 6, with what a typed balance does to it, and it works the day out each time the money is read
 (step#7250). A payment said not to be in one balance is not in a later one typed for a day before
 Paid was pressed until the owner says so, and that balance's save asks him (ruling#7331):
@@ -379,8 +379,8 @@ No key can say these, because each is about several rows or about another table'
    since the opening balance already holds that money. This is today's rule
    (`app/opening_infrastructure/`), asked from both directions and written once. Today it is written
    once for a settle day and once for a matched line. A day worked out for a transfer's side is on
-   no row and may be: the opening's balance then has the money, or the owner has said it came after
-   (4.2; step#7251).
+   no row and may be the opening's own: that day's balance then has the money, or the owner has said
+   it came after (4.2; step#7251).
 
 The database is the last line. The writer refuses each of these first, in words.
 

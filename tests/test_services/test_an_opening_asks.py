@@ -89,14 +89,14 @@ class _Asked:
         db.session.commit()
         return account
 
-    def plan(self, to_account, planned=0, *, from_account=None):
-        """Plan the $200.00 for a day."""
+    def plan(self, to_account, planned=0, *, from_account=None, amount=Decimal("200.00")):
+        """Plan the transfer for a day, the $200.00 if no other."""
         paycheck = [
             one for one in self.paychecks if one.start_date <= self.day(planned)
         ][-1]
         self.transfer = create_transfer(
             self.seed_user, from_account or self.checking, to_account, paycheck,
-            amount=Decimal("200.00"), due_date=self.day(planned),
+            amount=amount, due_date=self.day(planned),
         )
         db.session.commit()
 
@@ -189,11 +189,11 @@ class TestWhenItIsAsked:
 
         assert asked.asks(3) == {"The Savings": None}
 
-    def test_nor_a_payment_into_a_card(self, asked):
-        """A card and the account that pays it have a question of their own."""
+    def test_nor_a_card_a_payment_goes_into(self, asked):
+        """It has a question of its own; the account paying it is asked about like any other."""
         asked.plan(asked.open("Credit Card", "-800.00"), from_account=asked.open())
 
-        assert asked.asks(3) == {}
+        assert asked.asks(3) == {"The Savings": None}
 
     def test_nor_one_closed_at_nothing(self, asked):
         """$0.00 moved no money for a balance to hold, though Paid asked before he typed it."""
@@ -354,9 +354,7 @@ class TestWhatItRefuses:
         asked.plan(asked.open())
 
         with asked.held(3), pytest.raises(OpeningUnanswered):
-            transfer_service.settle_transfer(
-                asked.transfer.id, asked.transfer.user_id, asks=True,
-            )
+            transfer_service.press_paid(asked.transfer.id, asked.transfer.user_id)
 
     def test_a_door_that_asks_nobody_the_day_it_opened(self, asked):
         """The day worked out for savings is inside its opening, so it could count twice."""

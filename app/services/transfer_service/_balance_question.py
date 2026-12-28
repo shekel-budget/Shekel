@@ -82,6 +82,7 @@ from app.services.cash_ledger import (
 from app.services.money_moved import Side, payment_of
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._could_hold import (
+    can_be_told_of,
     filled_in_day,
     has_an_amount_of_its_own,
     may_be_in,
@@ -311,9 +312,9 @@ def balance_question(
     hold: an unpaid one planned by the end of the paycheck after that balance's
     (:func:`~._could_hold.may_be_in`), and a paid one its days put there.  Not by one the
     app knows to be after every balance, nor by one closed at ``$0.00``, which moved
-    nothing, nor by one cancelled.  Nor of a balance typed for the day the card's records
-    start, its first or the same day's put right: they start after that day, so no Yes
-    about it could be recorded (:func:`records_reach`).
+    nothing, nor by one cancelled.  The balance the card was opened with is asked about like
+    any other (step#7251), but for an old one its opening does not name
+    (:func:`~._could_hold.can_be_told_of`).
 
     Args:
         transfer: The transfer, as stored.
@@ -351,15 +352,13 @@ def balance_asked_about(transfer: Transfer) -> CashAnchorFact | None:
         transfer: The transfer.
 
     Returns:
-        The balance; ``None`` where the transfer pays no card, or where the card's
-        records start after that balance's day (:func:`records_reach`).
+        The balance; ``None`` where the transfer pays no card, or where no answer about it
+        could be recorded (:func:`~._could_hold.can_be_told_of`).
     """
     if not is_revolving(transfer.to_account):
         return None
     last = cash_anchor_facts(transfer.to_account_id)[-1]
-    if not records_reach(transfer.to_account, last.observed_on.civil):
-        return None
-    return last
+    return last if can_be_told_of(transfer.to_account, last) else None
 
 
 def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
@@ -367,7 +366,9 @@ def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
 
     By its dates, whatever he said of it, or by the day the card's own line says it was
     sent: $200.00 sent on the day $800.00 was typed for, and posted the day after.  Or
-    because a balance does have it, on his word, where the line says it was sent later.
+    because a balance does have it, on his word, where the line says it was sent later.  Or
+    because he said it does not, of one typed for the day the card was opened: no date of
+    the payment's own by then is kept, so its dates put it after once he has.
 
     Args:
         transfer: A settled transfer.
@@ -381,7 +382,14 @@ def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
     if side is None:
         return False
     first_day = min(days_by_date(legs).arriving.civil, side.in_balances_from)
-    return first_day <= balance.observed_on.civil or a_balance_has(side)
+    return (
+        first_day <= balance.observed_on.civil
+        or a_balance_has(side)
+        or (
+            transfer.after_balance_id == balance.anchor_id
+            and not records_reach(transfer.to_account, balance.observed_on.civil)
+        )
+    )
 
 
 def on_the_card(transfer: Transfer) -> Side | None:

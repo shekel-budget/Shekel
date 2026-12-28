@@ -21,8 +21,10 @@ gives the account's own side after its opening does answer it: that money was no
 savings may have had it while checking had not let it go.
 
 **Not asked:** of a loan, which starts at the amount borrowed and not at a balance he read;
-of an opening that names no balance, since nobody typed one; nor of a payment into a card or
-the account that pays it, whose own question is :mod:`._balance_question`'s.
+of an opening that names no balance, since nobody typed one; nor of a card a payment goes into,
+whose own question (:mod:`._balance_question`) may be about what it was opened with.  **The
+account that pays a card is asked about**, whatever is said of the card: $300.00 already out of
+the $700.00 checking was opened with came out of it a second time where the card asked nothing.
 
 Flask-isolated; it never commits, and flushes only as
 :func:`~._balance_answer.side_id_of` says.
@@ -150,50 +152,60 @@ class _SideAsked:
                 self.account.account_type, opening.opening_equity,
             ),
             balance_id=opening.balance_id,
-            already_counted=self._said_of(opening.balance_id),
+            # Money he found in a balance typed since, or not in one, was not in the first.
+            already_counted=(
+                None if self.found_in is None and self.came_after is None
+                else self.found_in == opening.balance_id
+            ),
         )
 
-    def _said_of(self, balance_id: int) -> bool | None:
-        """Return what is recorded of the balance *balance_id*, or ``None`` for nothing."""
-        came_after = self.kept if self.side is None else self.side.after_balance_id
-        if came_after == balance_id:
-            return False
-        if self.side is not None and self.side.balance_id == balance_id:
-            return True
-        return None
+    @property
+    def found_in(self) -> int | None:
+        """Return the balance its record says had the money, or ``None``."""
+        return None if self.side is None else self.side.balance_id
+
+    @property
+    def came_after(self) -> int | None:
+        """Return the balance it says the money was not in, or ``None``."""
+        return self.kept if self.side is None else self.side.after_balance_id
 
 
 def opening_questions(
     transfer: Transfer, calendar: PayCalendar, *, planned_for: date,
+    sent_on: date | None = None,
 ) -> tuple[OpeningQuestion, ...]:
     """Return the question each account of *transfer* raises about its opening balance.
 
     It is raised where the balance could hold the money: by a transfer planned by the end of
     the paycheck after the one the account was opened in, the one reach the app has for that
-    (:func:`~._could_hold.could_be_in`, **ruling#7165**), and by one paid on or before the day
-    it was opened, however far on it was planned.  And by one already answered, so that the
-    page can say what he said.
+    (:func:`~._could_hold.could_be_in`, **ruling#7165**), and by one paid, or sent, on or before
+    the day it was opened, however far on it was planned.  And by one he has answered this very
+    question of, so that the page can say what he said.
 
     Args:
         transfer: The transfer.
         calendar: Its owner's pay calendar.
         planned_for: The day it is planned for, which a save may be changing.
+        sent_on: The day a save says a payment into a card was sent, or ``None``.
 
     Returns:
-        None, one or two, the account the money leaves first.  None of a transfer closed at
+        None, one or two, the account the money leaves first.  The card's is not among them for
+        a payment into one.  None of a transfer closed at
         ``$0.00``, which moved no money for a balance to hold.
     """
-    if is_revolving(transfer.to_account):
-        return ()
     sides = _sides_of(transfer)
     if sides is None:
         return ()
+    if is_revolving(transfer.to_account):
+        sides = sides[:1]
     paid_on = _paid_on(transfer)
-    raised = [one.question() for one in sides if not one.dated_itself]
+    if sent_on is not None:
+        paid_on = min(paid_on, sent_on)
+    raised = [(one, one.question()) for one in sides if not one.dated_itself]
     return tuple(
-        question for question in raised
+        question for side, question in raised
         if question is not None and (
-            question.already_counted is not None
+            question.balance_id in (side.found_in, side.came_after)
             or could_be_in(planned_for, question.opened_on, calendar)
             or paid_on <= question.opened_on
         )
@@ -229,11 +241,11 @@ def _paid_on(transfer: Transfer) -> date:
 def heard_of_openings(
     transfer: Transfer, updates: "dict[str, object]", stated: PairDays, *, dated: date,
 ) -> tuple[BalanceAnswer, ...]:
-    """Return what a save says of the openings its accounts started from.
+    """Return what a save says of the openings its accounts started from that is news.
 
     Asked before the save's first write, so a refusal leaves the transfer untouched.  The
-    popup of a paid transfer posts the answer it was drawn with on every save, and a day given
-    for the account in the same save is heard over that.
+    popup of a paid transfer posts the answer it was drawn with on every save, which says
+    nothing new, and a day given for the account in the same save is heard over it.
 
     Args:
         transfer: The transfer, before any write.
@@ -258,15 +270,17 @@ def heard_of_openings(
         return ()
     said = {answer.balance_id: answer for answer in updates["opening_answers"]}
     heard, unanswered = [], []
+    of_the_card = updates.get("balance_answer")
     questions = opening_questions(
         transfer, calendar_for(transfer.user_id), planned_for=dated,
+        sent_on=None if of_the_card is None else of_the_card.sent_on,
     )
     for question in questions:
         answer = said.pop(question.balance_id, None)
         given = stated.income if question.arriving else stated.expense
         if given is not None:
             _refuse_a_yes_beside_a_day(question, answer, given)
-        elif answer is not None:
+        elif answer is not None and answer.already_in is not question.already_counted:
             heard.append(answer)
         elif question.already_counted is None:
             unanswered.append(question)
@@ -296,7 +310,7 @@ def _refuse_a_yes_beside_a_day(
         return
     raise AnswerRefused(
         f"Nothing was saved. Money dated {said_as(given.day)} on {question.account_name} was "
-        f"not {question.asked_as}. Clear the date, or answer No."
+        f"not {question.asked_as}. Change that day, or answer No."
     )
 
 

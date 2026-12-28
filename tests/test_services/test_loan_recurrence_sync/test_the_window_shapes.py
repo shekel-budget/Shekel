@@ -144,7 +144,7 @@ class TestTheWindowShapesAreValues:
         later step adds fails here rather than quietly sitting outside it.
 
         **Scoped to shapes declared in ``app/``, and this file is why.**
-        ``TestTheDerivedStopIsTotal`` above declares ``_HalfWritten``
+        ``TestTheDerivedStopIsTotal`` above makes a ``HalfWritten`` shape
         inside a test body, ``__subclasses__()`` is a live interpreter-wide
         registry, and a class object survives until the cyclic collector takes
         it.  Unscoped, this gate fails whenever that test has already run --

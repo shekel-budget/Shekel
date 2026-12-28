@@ -126,6 +126,11 @@ from app.services.transfer_service._placed import (
     transfer_dates_after_move,
 )
 from app.services.transfer_service._open_drop import WentDown, went_down
+from app.services.transfer_service._opening_question import (
+    OpeningQuestion,
+    OpeningUnanswered,
+    opening_questions,
+)
 from app.services.transfer_service._paying_balance import (
     PayingQuestion,
     paying_question,
@@ -174,6 +179,8 @@ __all__ = [
     "BalanceQuestion",
     "LineAsks",
     "MayBeSent",
+    "OpeningQuestion",
+    "OpeningUnanswered",
     "PaymentAnswer",
     "PaymentAsked",
     "PaymentCounted",
@@ -202,6 +209,7 @@ __all__ = [
     "line_asks",
     "may_be_sent_from",
     "meets_an_undated_sibling",
+    "opening_questions",
     "paying_question",
     "payments_asked",
     "payoff_moves",

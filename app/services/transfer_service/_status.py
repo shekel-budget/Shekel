@@ -63,6 +63,7 @@ from app.models.transfer import Transfer
 from app.services import money_writer, status_seam
 from app.services.cash_ledger import (
     CashAnchorFact,
+    account_opening_fact,
     reject_movement_before_books_open,
 )
 from app.services.match_press import Press
@@ -205,28 +206,48 @@ def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairMoved:
     return WorkingOut.over((said,)).days_of(said)
 
 
-def _reject_a_day_inside_an_opening(transfer: Transfer, days: _DaysLeft) -> None:
+def _reject_a_day_inside_an_opening(
+    legs: "tuple[TransferLeg, TransferLeg]", days: _DaysLeft, told_of: frozenset[int],
+) -> None:
     """Refuse a day worked out for an account on or before the day its records start.
 
-    Its opening balance counts that money already.  The writer refuses a day somebody gave
-    (``money_writer``), and the database behind it; one worked out is on no record, so it is
-    refused here, before anything is written.
+    **Unless its owner has said whether its opening balance had the money** (step#7251,
+    :mod:`._opening_question`): the account then counts it once either way.  With nobody
+    asked it could be counted twice, so this is what stops a door that forgot to ask.
+
+    The writer refuses a day somebody gave (``money_writer``), and the database behind it;
+    one worked out is on no record, so it is refused here, before anything is written.
 
     Args:
-        transfer: The transfer, its accounts as the act leaves them.
+        legs: The ``(expense, income)`` legs with their records, the transfer's accounts as
+            the act leaves them.
         days: What the act leaves it saying.
+        told_of: The opening balances this act was told of (:attr:`PairDays.told_of`).
 
     Raises:
         ValidationError: As above, naming the account and the payment.
     """
-    for account, given, moved in (
-        (transfer.from_account, days.given.expense, days.moved.paying),
-        (transfer.to_account, days.given.income, days.moved.arriving),
+    transfer, (paying, arriving) = legs[0].transfer, (leg.record for leg in legs)
+    for account, record, came_after, given, moved in (
+        (
+            transfer.from_account, paying,
+            None if paying is None else paying.after_balance_id,
+            days.given.expense, days.moved.paying,
+        ),
+        (
+            transfer.to_account, arriving, transfer.after_balance_id,
+            days.given.income, days.moved.arriving,
+        ),
     ):
-        if given is None:
-            reject_movement_before_books_open(
-                account.id, moved.civil, about=money_writer.which_payment(transfer),
-            )
+        if given is not None:
+            continue
+        opened_with = account_opening_fact(account.id).balance_id
+        holds = None if record is None else record.reconciled_by_id
+        if opened_with is not None and opened_with in {came_after, holds, *told_of}:
+            continue
+        reject_movement_before_books_open(
+            account.id, moved.civil, about=money_writer.which_payment(transfer),
+        )
 
 
 def _fallback_day(transfer: Transfer) -> date:
@@ -368,7 +389,7 @@ def reject_stated_day_on_a_zero_close(
         ValidationError: When a day is stated and the act leaves the pair
             settled holding no record.
     """
-    if stated == NO_DAYS:
+    if not stated.states_a_day:
         return
     if settlement is not None:
         if settlement.amount != 0:
@@ -436,7 +457,8 @@ def apply_status_to_all_three(
         stated: The days the act STATES, by side
             (:class:`~app.services.transfer_service._side_days.PairDays`),
             already admitted by the calling verb.  Empty derives every day,
-            which is what every door that knows none means.
+            which is what every door that knows none means.  What it was told of an
+            opening's balance its caller stores, once the records are written.
         settlement: WHAT moved, when this change records a settle
             (:class:`app.services.status_seam.Settlement`) -- its figure stored
             once, on the transfer, while each side's record takes its day (a
@@ -490,7 +512,7 @@ def apply_status_to_all_three(
             legs[0].record is not None if settlement is None else settlement.amount != 0
         ):
             # A ``$0.00`` close keeps no record, so no money for an opening to hold.
-            _reject_a_day_inside_an_opening(transfer, days)
+            _reject_a_day_inside_an_opening(legs, days, stated.told_of)
         # Kept when the payment is undone, where the figure is not: it is what
         # the owner said about the plan, not about the payment, and the next
         # Paid reads it (step#6229's first Decision).

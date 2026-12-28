@@ -23,6 +23,7 @@ Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 
 import logging
 from collections.abc import Iterable
+from datetime import date
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -51,6 +52,10 @@ from app.services.transfer_service._placed import (
     re_place_the_date,
     refile_definition,
     restate_definition_price,
+)
+from app.services.transfer_service._opening_question import (
+    heard_of_openings,
+    record_opening_answers,
 )
 from app.services.transfer_service._ownership import (
     _get_owned_category,
@@ -448,6 +453,37 @@ def _reject_unowned_references(
         _get_owned_category(updates["category_id"], user_id)
 
 
+def _hear_the_answers(
+    transfer: Transfer, updates: "dict[str, object]", stated: PairDays, *, dated: date,
+) -> PairDays:
+    """Read what a save says of the balances that could hold *transfer*'s money.
+
+    Before the save's first write, so what an answer lacks refuses it whole.  What each
+    leaves to be stored goes into *updates*, for the records the save has yet to write.
+
+    Args:
+        transfer: The transfer, before any write.
+        updates: The save's fields, mutated in place.
+        stated: The days the save states, by side.
+        dated: The day the save leaves the transfer planned for.
+
+    Returns:
+        *stated*, naming the opening balances it was told of.
+    """
+    # The balances typed for its card, the ones the payment is not in and the one that had it.
+    updates["said_of_the_card"] = said_of_the_card(
+        transfer, updates, updates.pop("save_asks"), stated, dated=dated,
+    )
+    # Whether the paying account's bank had taken it, which a Yes goes on to say.
+    updates["paying_answer"] = paying_answer(
+        transfer, updates.get("balance_answer"),
+    )
+    # And whether what each account was opened with had it (step#7251).
+    heard = heard_of_openings(transfer, updates, stated, dated=dated)
+    updates["said_of_openings"] = heard
+    return stated._replace(told_of=frozenset(answer.balance_id for answer in heard))
+
+
 def _apply_transfer_updates(
     transfer_id, user_id, updates, *, settle_only=False, press=None,
 ):
@@ -569,19 +605,12 @@ def _apply_transfer_updates(
         updates.get("status_id", transfer.status_id), stated,
     )
 
-    # What this save says of its card's typed balances, the ones the payment is not in and
-    # the one that had it: an unanswered question is refused here, before the first write.
-    # A Paid nobody answered is judged on the day this save leaves the payment planned for.
-    updates["said_of_the_card"] = said_of_the_card(
-        transfer, updates, updates.pop("save_asks"), stated, dated=planned_day(
-            day_left.shown,
-            transfer.payday if period_after is None else period_after.start_date,
-        ),
-    )
-    # And whether the paying account's bank had taken it, which a Yes goes on to say.
-    updates["paying_answer"] = paying_answer(
-        transfer, updates.get("balance_answer"),
-    )
+    # What it says of the balances that could hold the money, an unanswered question
+    # refused.  A Paid is judged on the day this save leaves the payment planned for.
+    stated = _hear_the_answers(transfer, updates, stated, dated=planned_day(
+        day_left.shown,
+        transfer.payday if period_after is None else period_after.start_date,
+    ))
 
     # A PLACED transfer's typed figure RESTATES its definition (ruling
     # **R-BAL92**; **R-BAL96** as amended): the first write of this update,
@@ -672,6 +701,7 @@ def _apply_transfer_updates(
     )
     record_answer(transfer, updates.pop("said_of_the_card").told)
     record_paying_answer(transfer, updates.pop("paying_answer"))
+    record_opening_answers(transfer, updates.pop("said_of_openings"))
     for row in put_off:
         apply_status_to_all_three(row, updates["status_id"], press=press)
 
@@ -760,9 +790,9 @@ def settle_transfer(
             leg on the statement's account; the other side borrows it.  Empty
             on a Paid press: both sides borrow the writer's fallback day
             (``_status._fallback_day``: the owner's today, or a due date).
-        asks: Whether a person pressed Paid with no page to answer on, so a payment
-            into a card that nobody has been asked about is refused
-            (:class:`~._balance_question.AskedBeforePaid`, **ruling#6698**).
+        asks: Whether a person pressed Paid with no page to answer on, so one a typed
+            balance could hold that nobody has been asked about is refused
+            (:class:`~._balance_question.AskedBeforePaid`, **ruling#6698**, step#7251).
 
     Returns:
         Whether the settle booked *submitted* as a human's CORRECTION --
@@ -787,6 +817,7 @@ def settle_transfer(
         updates["side_days"] = side_days
     if asks:
         updates["balance_answer"] = None
+        updates["opening_answers"] = ()
     _, corrected = _apply_transfer_updates(
         transfer_id, user_id, updates, settle_only=True,
     )
@@ -909,6 +940,11 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           (step#7183).  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid
                           (**ruling#5128**).
+        opening_answers -- What a person said of whether the balance each account
+                          was opened with had this money already, a tuple of
+                          :class:`~._balance_question.BalanceAnswer` (step#7251):
+                          a Paid with one unanswered is refused.  OMITTED by a
+                          door that asks nobody.
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

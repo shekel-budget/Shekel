@@ -1,0 +1,382 @@
+"""Paid asks whether the balance an account was opened with had the money (step#7251).
+
+**The example**, made up.  Savings is opened with $1,000.00 on a paycheck's first day, and
+$200.00 goes to it from checking.  Already in: savings reads $1,000.00 from the day it opened.
+Not in: 1,000 + 200 = $1,200.00 from the day the money came.  No date says which it was, so Paid
+is refused until he does, and what he says is kept against that balance.
+
+**The failing control** is the tree before the piece: Paid pressed the day savings opened was
+refused with nowhere to say so, and pressed three days later it was saved with nothing asked, so
+the $200.00 already in the $1,000.00 read $1,200.00.
+
+How each answer is counted is graded in :mod:`tests.test_services.test_money_in_the_opening`;
+here, when it is asked, what a save does with what he says, and what it refuses.
+"""
+
+from contextlib import contextmanager
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app import ref_cache
+from app.enums import StatusEnum
+from app.exceptions import PageOutOfDate, ValidationError
+from app.extensions import db
+from app.services import opening_service, transfer_service
+from app.services.balance_at import BalanceContext, balance_at
+from app.services.cash_ledger import account_opening_fact
+from app.services.opening_service import BooksOpening
+from app.services.pay_calendar import calendar_for
+from app.services.transfer_service import (
+    AnswerRefused,
+    BalanceAnswer,
+    OpeningUnanswered,
+    SideDay,
+    opening_questions,
+)
+from app.utils.balance_predicates import is_projected
+from tests._events import event_of, side_on
+from tests._test_helpers import (
+    an_entered_day,
+    create_account_via_service,
+    create_transfer,
+    freeze_today,
+    restate_opening_equity,
+    typed,
+)
+
+_THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
+
+
+class _Asked:
+    """$200.00 from one account to another, each act done on its own day.
+
+    Days are counted from the one the accounts open: the first of a 14-day paycheck, so the
+    paycheck after it ends on day 27.
+    """
+
+    def __init__(self, seed_user, paychecks):
+        """The accounts open on the third paycheck's first day."""
+        self.seed_user, self.paychecks = seed_user, paychecks
+        self.opened_on = paychecks[2].start_date
+        self.checking = seed_user["account"]
+        self.transfer = None
+
+    def day(self, after):
+        """The day *after* that many days."""
+        return self.opened_on + timedelta(days=after)
+
+    @contextmanager
+    def held(self, after):
+        """Hold the clock at noon that many days on."""
+        with pytest.MonkeyPatch.context() as clock:
+            freeze_today(clock, self.day(after))
+            yield
+
+    def retype(self, account, figure):
+        """Type *account*'s opening again, on the account's own page."""
+        opening_service.apply_opening_restatement(account=account, opening=BooksOpening(
+            opened_on=self.opened_on, equity=Decimal(figure), rewards=None,
+        ))
+        db.session.commit()
+
+    def open(self, kind="Savings", figure="1000.00"):
+        """Add an account as the app adds one."""
+        account = create_account_via_service(
+            self.seed_user, db.session, kind, f"The {kind}", Decimal(figure), self.opened_on,
+        )
+        db.session.commit()
+        return account
+
+    def plan(self, to_account, planned=0, *, from_account=None):
+        """Plan the $200.00 for a day."""
+        paycheck = [
+            one for one in self.paychecks if one.start_date <= self.day(planned)
+        ][-1]
+        self.transfer = create_transfer(
+            self.seed_user, from_account or self.checking, to_account, paycheck,
+            amount=Decimal("200.00"), due_date=self.day(planned),
+        )
+        db.session.commit()
+
+    def asks(self, on):
+        """Each account asked about that day, and what he has said of it."""
+        with self.held(on):
+            questions = opening_questions(
+                self.transfer, calendar_for(self.transfer.user_id),
+                planned_for=self.transfer.due_date,
+            )
+        return {question.account_name: question.already_counted for question in questions}
+
+    def save(self, on, *answers, **changes):
+        """Save it that day, each answer an account and whether its opening had the money."""
+        with self.held(on):
+            transfer_service.update_transfer(
+                self.transfer.id, self.transfer.user_id, opening_answers=tuple(
+                    BalanceAnswer(account_opening_fact(account.id).balance_id, had)
+                    for account, had in answers
+                ), **changes,
+            )
+            db.session.commit()
+
+    def pay(self, on, *answers, **changes):
+        """Mark it Paid that day, with what he says."""
+        self.save(on, *answers, status_id=ref_cache.status_id(StatusEnum.DONE), **changes)
+
+    def refuses(self, kind, act, *args, **changes):
+        """Have *act* refused, and return what it says."""
+        with pytest.raises(kind) as refused:
+            act(*args, **changes)
+        db.session.rollback()
+        return refused.value.facts
+
+    def reads(self, account, *after):
+        """What *account* reads at the end of each day."""
+        ctx = BalanceContext.build(self.seed_user["user"].id, as_of=self.day(30))
+        return [balance_at(account, ctx, self.day(days)) for days in after]
+
+
+@pytest.fixture(name="asked")
+def _asked(seed_user, seed_periods):
+    """An owner whose paychecks began before the accounts open."""
+    return _Asked(seed_user, seed_periods)
+
+
+class TestWhenItIsAsked:
+    """Savings opened on day 0; the paycheck after its own ends on day 27."""
+
+    @pytest.mark.parametrize("planned, pressed, asks", [
+        (0, 3, True),
+        (27, 20, True),
+        # Planned further on: only where Paid is pressed by the day it opened.
+        (28, 20, False),
+        (28, 1, False),
+        (28, 0, True),
+    ])
+    def test_the_day_it_is_planned_for_and_the_day_paid_is_pressed(
+        self, asked, planned, pressed, asks,
+    ):
+        """By the end of the next paycheck, or pressed on the day savings opened."""
+        asked.plan(asked.open(), planned)
+
+        assert asked.asks(pressed) == ({"The Savings": None} if asks else {})
+
+    def test_a_day_given_for_the_account_itself_is_the_answer(self, asked):
+        """Savings' bank had it on day 1: nothing left to ask, and 1,000 + 200 from then."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, side_days=(SideDay(savings.id, an_entered_day(asked.day(1))),))
+
+        assert asked.asks(3) == {}
+        assert asked.reads(savings, 0, 1) == [_THOUSAND, _WITH_IT]
+
+    def test_an_opening_nobody_typed_is_not_asked_about(self, asked):
+        """The app worked it out, so there is no balance to have had it."""
+        assert account_opening_fact(asked.checking.id).balance_id is None
+        asked.plan(asked.checking, from_account=asked.open())
+
+        assert asked.asks(3) == {"The Savings": None}
+
+    def test_a_loan_is_not(self, asked):
+        """It starts at the amount borrowed, which no payment was already in.
+
+        Though the balance typed as it was added is named like any other's.
+        """
+        loan = asked.open("Auto Loan", "-5000.00")
+        assert account_opening_fact(loan.id).balance_id is not None
+        asked.plan(loan, from_account=asked.open())
+
+        assert asked.asks(3) == {"The Savings": None}
+
+    def test_nor_a_payment_into_a_card(self, asked):
+        """A card and the account that pays it have a question of their own."""
+        asked.plan(asked.open("Credit Card", "-800.00"), from_account=asked.open())
+
+        assert asked.asks(3) == {}
+
+    def test_nor_one_closed_at_nothing(self, asked):
+        """$0.00 moved no money for a balance to hold, though Paid asked before he typed it."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, (savings, True), figure=typed(Decimal("0.00")))
+
+        assert asked.asks(3) == {}
+        assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+
+
+class TestWhatPaidDoesWithIt:
+    """$200.00 planned for the day savings opened with $1,000.00."""
+
+    @pytest.mark.parametrize("pressed", [0, 3])
+    def test_unanswered_it_is_refused(self, asked, pressed):
+        """It says which balance, and the transfer is as it was."""
+        savings = asked.open()
+        asked.plan(savings)
+
+        assert asked.refuses(OpeningUnanswered, asked.pay, pressed) == (
+            "Not marked Paid yet. Say whether this money was already in the $1,000.00 you "
+            f"opened The Savings with on {asked.opened_on:%b} {asked.opened_on.day}."
+        )
+        assert is_projected(asked.transfer)
+        assert asked.reads(savings, 0, 9)[0] == _THOUSAND
+
+    @pytest.mark.parametrize("pressed, had, reads", [
+        (0, True, (_THOUSAND, _THOUSAND, _THOUSAND)),
+        (3, True, (_THOUSAND, _THOUSAND, _THOUSAND)),
+        (0, False, (_WITH_IT, _WITH_IT, _WITH_IT)),
+        (3, False, (_THOUSAND, _THOUSAND, _WITH_IT)),
+    ])
+    def test_each_answer_the_day_it_opened_and_three_days_on(self, asked, pressed, had, reads):
+        """In it, 800 + 200 from the start; not in it, 1,000 + 200 from the press."""
+        savings = asked.open()
+        asked.plan(savings)
+
+        asked.pay(pressed, (savings, had))
+
+        assert asked.asks(pressed) == {"The Savings": had}
+        assert asked.reads(savings, 0, 2, 3) == list(reads)
+
+    def test_he_may_change_it_and_back(self, asked):
+        """Paid on day 3: in it, then not, then in it again, one link at a time."""
+        savings = asked.open()
+        asked.plan(savings)
+        balance_id = account_opening_fact(savings.id).balance_id
+        asked.pay(3, (savings, True))
+
+        for had, links, reads in (
+            (False, (None, balance_id), _WITH_IT), (True, (balance_id, None), _THOUSAND),
+        ):
+            asked.save(3, (savings, had))
+            side = side_on(event_of(asked.transfer), savings)
+            assert (side.in_balance_id, side.after_balance_id) == links
+            assert asked.reads(savings, 9) == [reads]
+
+    def test_what_he_said_shows_however_the_plan_moves(self, asked):
+        """Re-dated far past the paycheck it was asked for, it still says what he answered."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, (savings, True))
+
+        asked.save(3, (savings, True), due_date=asked.day(60))
+
+        assert asked.asks(3) == {"The Savings": True}
+
+    def test_the_answer_it_was_drawn_with_is_no_news(self, asked):
+        """A save of its name posts it back beside a day he types: the day is what he changed."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, (savings, True))
+
+        asked.save(
+            3, (savings, True), name="To savings",
+            side_days=(SideDay(savings.id, an_entered_day(asked.day(1))),),
+        )
+
+        assert asked.reads(savings, 0, 1) == [_THOUSAND, _WITH_IT]
+
+    def test_both_accounts_opened_that_day(self, asked):
+        """Each is asked and each must be answered: savings had it, checking had not let it go.
+
+        Savings holds $1,000.00 throughout.  Checking opened with $1,000.00, less the $200.00.
+        """
+        savings, checking = asked.open(), asked.open("Checking")
+        asked.plan(savings, from_account=checking)
+        assert asked.asks(3) == {"The Checking": None, "The Savings": None}
+
+        said = asked.refuses(OpeningUnanswered, asked.pay, 3)
+        assert "already out of the $1,000.00 you opened The Checking with" in said
+        assert "whether it was already in the $1,000.00 you opened The Savings with" in said
+        said = asked.refuses(OpeningUnanswered, asked.pay, 3, (savings, True))
+        assert "The Checking" in said and "The Savings" not in said
+
+        asked.pay(3, (savings, True), (checking, False))
+        assert asked.reads(savings, 0, 3) == [_THOUSAND, _THOUSAND]
+        assert asked.reads(checking, 0, 3) == [_THOUSAND, Decimal("800.00")]
+
+    def test_undone_and_paid_again(self, asked):
+        """A Yes goes with the payment it was said of, so the next Paid asks again."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(3, (savings, True))
+        transfer_service.undo_transfer(
+            asked.transfer.id, asked.transfer.user_id, press=None,
+        )
+        db.session.commit()
+
+        assert asked.asks(3) == {"The Savings": None}
+        asked.refuses(OpeningUnanswered, asked.pay, 3)
+
+
+class TestWhatItRefuses:
+    """What cannot be so, and a door that did not ask."""
+
+    def test_a_yes_beside_a_day_after_the_opening(self, asked):
+        """Money savings' bank had on day 2 was not in what it opened with on day 0."""
+        savings = asked.open()
+        asked.plan(savings)
+
+        said = asked.refuses(
+            AnswerRefused, asked.pay, 3, (savings, True),
+            side_days=(SideDay(savings.id, an_entered_day(asked.day(2))),),
+        )
+
+        assert said.startswith("Nothing was saved.") and "or answer No" in said
+        assert is_projected(asked.transfer)
+
+    def test_an_answer_about_what_it_no_longer_opened_with(self, asked):
+        """The opening was typed again since the page was drawn."""
+        savings = asked.open()
+        asked.plan(savings)
+        drawn = BalanceAnswer(account_opening_fact(savings.id).balance_id, True)
+        asked.retype(savings, "900.00")
+
+        with asked.held(3), pytest.raises(PageOutOfDate) as refused:
+            transfer_service.update_transfer(
+                asked.transfer.id, asked.transfer.user_id,
+                status_id=ref_cache.status_id(StatusEnum.DONE), opening_answers=(drawn,),
+            )
+        assert "What the account was opened with has changed" in refused.value.facts
+
+    def test_an_opening_that_names_no_balance_still_refuses(self, asked):
+        """Nothing can be said of it, so Paid the day it opened is refused as it always was."""
+        savings = asked.open()
+        restate_opening_equity(db.session, savings, Decimal("900.00"))
+        db.session.commit()
+        asked.plan(savings)
+
+        with pytest.raises(ValidationError, match="The Savings's books open") as refused:
+            asked.pay(0)
+        assert not isinstance(refused.value, OpeningUnanswered)
+
+    def test_the_one_click_paid(self, asked):
+        """It has no page to answer on, so it says what to answer and marks nothing."""
+        asked.plan(asked.open())
+
+        with asked.held(3), pytest.raises(OpeningUnanswered):
+            transfer_service.settle_transfer(
+                asked.transfer.id, asked.transfer.user_id, asks=True,
+            )
+
+    def test_a_door_that_asks_nobody_the_day_it_opened(self, asked):
+        """The day worked out for savings is inside its opening, so it could count twice."""
+        asked.plan(asked.open())
+
+        with asked.held(0), pytest.raises(ValidationError, match="The Savings"):
+            transfer_service.settle_transfer(asked.transfer.id, asked.transfer.user_id)
+
+    @pytest.mark.parametrize("had, reads", [(True, _THOUSAND), (False, _WITH_IT)])
+    def test_what_he_said_holds_for_the_saves_that_ask_nobody(self, asked, had, reads):
+        """Answered the day it opened, then renamed: the same check reads what he said."""
+        savings = asked.open()
+        asked.plan(savings)
+        asked.pay(0, (savings, had))
+
+        with asked.held(0):
+            transfer_service.update_transfer(
+                asked.transfer.id, asked.transfer.user_id, figure=typed(Decimal("200.00")),
+                side_days=(SideDay(asked.checking.id, an_entered_day(asked.day(0))),),
+            )
+        db.session.commit()
+
+        assert asked.reads(savings, 0, 9) == [reads, reads]

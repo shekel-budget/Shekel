@@ -126,6 +126,13 @@ def read_spelled(posted: str) -> "tuple[bool, str] | None":
     return said == _IN, about
 
 
+#: What a Paid is told of a card's typed balance nobody has said has the payment.
+_ASKED_OF_THE_CARD = (
+    "Not marked Paid yet. Say whether this payment is already in the balance "
+    "you typed for the card."
+)
+
+
 @dataclass(frozen=True)
 class BalanceAnswer:
     """What a person said: the payment is, or is not, in one typed balance.
@@ -281,12 +288,13 @@ class AskedBeforePaid(AnswerRefused):
     A door with no popup of its own opens it on the question.
     """
 
-    def __init__(self) -> None:
-        """Carry the one sentence every door says."""
-        super().__init__(
-            "Not marked Paid yet. Say whether this payment is already in the balance "
-            "you typed for the card."
-        )
+    def __init__(self, facts: str = _ASKED_OF_THE_CARD) -> None:
+        """Say what is to be answered.
+
+        Args:
+            facts: The sentence; the card's where none is given.
+        """
+        super().__init__(facts)
 
 
 def said_as(day: date) -> str:

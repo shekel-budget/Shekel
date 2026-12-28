@@ -77,11 +77,20 @@ class PairDays(NamedTuple):
         income: The receiving side's day.
         in_a_balance: For a stated pair, whether a side came with the owner's word that a
             typed balance already had it (:attr:`SideDay.in_a_balance`).
+        told_of: For a stated pair, the balances its accounts were opened with that the
+            owner says, in the same act, had this money or had not
+            (:mod:`._opening_question`), by id.
     """
 
     expense: SettleDay | None
     income: SettleDay | None
     in_a_balance: bool = False
+    told_of: frozenset[int] = frozenset()
+
+    @property
+    def states_a_day(self) -> bool:
+        """Return whether either side has one."""
+        return self.expense is not None or self.income is not None
 
 
 #: A pair stating nothing for either side.

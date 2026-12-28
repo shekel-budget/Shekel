@@ -6,8 +6,8 @@ idempotent seeding function that materialises it.
 
 Two exports:
 
-* ``ACCT_TYPE_SEEDS`` -- the canonical account-type tuple list used
-  to populate ``ref.account_types``.
+* ``ACCT_TYPE_SEEDS`` -- the built-in account types, an :class:`AcctTypeSeed`
+  each, that populate ``ref.account_types``.
 * ``seed_reference_data(session, *, verbose=False)`` -- the idempotent
   upsert routine that populates every ref-schema table to a
   byte-identical state on every call.  Used by the application
@@ -23,64 +23,75 @@ divergence (one used dict-based ``REF_DATA``, another a list-based
 ``REF_DATA``, the third inlined the table list); a single function
 eliminates the drift risk that a future migration adding a new ref
 row could be applied in two call sites but not the third.
-
-Each ``ACCT_TYPE_SEEDS`` entry: (name, category_name, has_parameters,
-has_amortization, has_interest, is_pretax, is_liquid, has_appreciation,
-has_revolving_credit, icon_class, max_term_months)
 """
 
 from __future__ import annotations
+
+from typing import NamedTuple
 
 from sqlalchemy.orm import Session
 
 from app.models import ref as ref_models
 from app.utils.dates import MONTHS_PER_YEAR
 
-# fmt: off
-# Pylint: ``line-too-long`` -- columnar alignment is intentional for
-# readability: each row is one account type and the columns correspond
-# to the tuple docstring above.  Wrapping individual rows harms
-# scannability.
-# pylint: disable=line-too-long
 
-ACCT_TYPE_SEEDS = [
-    # name              category      params amort  interest pretax liquid appr   revolv icon               max_term
-    ("Checking",        "Asset",      False, False, False, False, True,  False, False, "bi-wallet2",        None),
-    ("Savings",         "Asset",      False, False, False, False, True,  False, False, "bi-piggy-bank",     None),
-    ("HYSA",            "Asset",      True,  False, True,  False, True,  False, False, "bi-piggy-bank",     None),
-    ("Money Market",    "Asset",      True,  False, True,  False, True,  False, False, "bi-cash-stack",     None),
-    ("CD",              "Asset",      True,  False, True,  False, False, False, False, "bi-safe",           None),
-    ("HSA",             "Asset",      True,  False, True,  False, False, False, False, "bi-heart-pulse",    None),
-    ("Credit Card",     "Liability",  False, False, False, False, False, False, True,  "bi-credit-card",    None),
-    ("Mortgage",        "Liability",  True,  True,  False, False, False, False, False, "bi-house",          600),
-    ("Auto Loan",       "Liability",  True,  True,  False, False, False, False, False, "bi-car-front",      120),
-    ("Student Loan",    "Liability",  True,  True,  False, False, False, False, False, "bi-mortarboard",    300),
-    ("Personal Loan",   "Liability",  True,  True,  False, False, False, False, False, "bi-cash-coin",      120),
-    ("HELOC",           "Liability",  True,  True,  False, False, False, False, False, "bi-bank",           360),
-    ("401(k)",          "Retirement", True,  False, False, True,  False, False, False, "bi-graph-up-arrow", None),
-    ("Roth 401(k)",     "Retirement", True,  False, False, False, False, False, False, "bi-graph-up-arrow", None),
-    ("Traditional IRA", "Retirement", True,  False, False, True,  False, False, False, "bi-graph-up-arrow", None),
-    ("Roth IRA",        "Retirement", True,  False, False, False, False, False, False, "bi-graph-up-arrow", None),
-    ("Brokerage",       "Investment", True,  False, False, False, False, False, False, "bi-bar-chart-line", None),
-    ("529 Plan",        "Investment", True,  False, False, False, False, False, False, "bi-mortarboard",    None),
-    ("Property",        "Asset",      True,  False, False, False, False, True,  False, "bi-houses",         None),
-]
-# pylint: enable=line-too-long
-# fmt: on
+class AcctTypeSeed(NamedTuple):
+    """One built-in account type: a row of ``ref.account_types``, its columns named.
 
-# The ``AccountType`` metadata columns each ``ACCT_TYPE_SEEDS`` row carries
-# after its (name, category_name) head, IN THE ROW'S ORDER -- the one place
-# that order is stated in code, read by ``_seed_account_types``.
-_ACCT_TYPE_METADATA_COLUMNS = (
-    "has_parameters",
-    "has_amortization",
-    "has_interest",
-    "is_pretax",
-    "is_liquid",
-    "has_appreciation",
-    "has_revolving_credit",
-    "icon_class",
-    "max_term_months",
+    A flag is false unless a row says otherwise.  ``category_name`` finds the row's
+    ``category_id``; every other field is the column of its name.
+    """
+
+    name: str
+    category_name: str
+    icon_class: str
+    has_parameters: bool = False
+    has_amortization: bool = False
+    has_interest: bool = False
+    is_pretax: bool = False
+    is_liquid: bool = False
+    has_appreciation: bool = False
+    has_revolving_credit: bool = False
+    max_term_months: int | None = None
+
+
+ACCT_TYPE_SEEDS = (
+    AcctTypeSeed("Checking", "Asset", "bi-wallet2", is_liquid=True),
+    AcctTypeSeed("Savings", "Asset", "bi-piggy-bank", is_liquid=True),
+    AcctTypeSeed("HYSA", "Asset", "bi-piggy-bank",
+                 has_parameters=True, has_interest=True, is_liquid=True),
+    AcctTypeSeed("Money Market", "Asset", "bi-cash-stack",
+                 has_parameters=True, has_interest=True, is_liquid=True),
+    AcctTypeSeed("CD", "Asset", "bi-safe",
+                 has_parameters=True, has_interest=True),
+    AcctTypeSeed("HSA", "Asset", "bi-heart-pulse",
+                 has_parameters=True, has_interest=True),
+    AcctTypeSeed("Credit Card", "Liability", "bi-credit-card",
+                 has_revolving_credit=True),
+    AcctTypeSeed("Mortgage", "Liability", "bi-house",
+                 has_parameters=True, has_amortization=True, max_term_months=600),
+    AcctTypeSeed("Auto Loan", "Liability", "bi-car-front",
+                 has_parameters=True, has_amortization=True, max_term_months=120),
+    AcctTypeSeed("Student Loan", "Liability", "bi-mortarboard",
+                 has_parameters=True, has_amortization=True, max_term_months=300),
+    AcctTypeSeed("Personal Loan", "Liability", "bi-cash-coin",
+                 has_parameters=True, has_amortization=True, max_term_months=120),
+    AcctTypeSeed("HELOC", "Liability", "bi-bank",
+                 has_parameters=True, has_amortization=True, max_term_months=360),
+    AcctTypeSeed("401(k)", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True, is_pretax=True),
+    AcctTypeSeed("Roth 401(k)", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True),
+    AcctTypeSeed("Traditional IRA", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True, is_pretax=True),
+    AcctTypeSeed("Roth IRA", "Retirement", "bi-graph-up-arrow",
+                 has_parameters=True),
+    AcctTypeSeed("Brokerage", "Investment", "bi-bar-chart-line",
+                 has_parameters=True),
+    AcctTypeSeed("529 Plan", "Investment", "bi-mortarboard",
+                 has_parameters=True),
+    AcctTypeSeed("Property", "Asset", "bi-houses",
+                 has_parameters=True, has_appreciation=True),
 )
 
 
@@ -97,20 +108,18 @@ _ACCT_TYPE_METADATA_COLUMNS = (
 # wholesale from the previous three call sites' dict literals is the
 # canonical form -- changing any column here must be matched by a
 # database migration.
-# fmt: off
-# Pylint: ``line-too-long`` -- the ``Status`` rows are columnar-aligned
-# dict literals (one row per status, columns aligned to the boolean
-# flags) for the same scannability reason as ``ACCT_TYPE_SEEDS`` above;
-# wrapping individual rows harms readability.
-# pylint: disable=line-too-long
 _REF_TABLE_SEEDS = (
     # (model_attr_name, list of entries)
     ("TransactionType", ["Income", "Expense"]),
     ("Status", [
-        {"name": "Projected", "is_settled": False, "is_immutable": False, "excludes_from_balance": False},
-        {"name": "Paid",      "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
-        {"name": "Received",  "is_settled": True,  "is_immutable": True,  "excludes_from_balance": False},
-        {"name": "Cancelled", "is_settled": False, "is_immutable": True,  "excludes_from_balance": True},
+        {"name": "Projected", "is_settled": False, "is_immutable": False,
+         "excludes_from_balance": False},
+        {"name": "Paid", "is_settled": True, "is_immutable": True,
+         "excludes_from_balance": False},
+        {"name": "Received", "is_settled": True, "is_immutable": True,
+         "excludes_from_balance": False},
+        {"name": "Cancelled", "is_settled": False, "is_immutable": True,
+         "excludes_from_balance": True},
     ]),
     ("FilingStatus", [
         "single", "married_jointly", "married_separately",
@@ -307,8 +316,6 @@ _REF_TABLE_SEEDS = (
         {"name": "Unpaid until paid", "is_pooled": False},
     ]),
 )
-# pylint: enable=line-too-long
-# fmt: on
 
 
 #: The one transaction type whose money left over may go back or carry over.
@@ -408,13 +415,9 @@ def _seed_account_types(session: Session, *, verbose: bool = False) -> None:
     ``AccountTypeCategory`` rows to already be flushed -- their PKs back
     the ``category_id`` FK.
 
-    The metadata columns are named ONCE, in :data:`_ACCT_TYPE_METADATA_COLUMNS`,
-    and zipped against each row's trailing fields, so the INSERT arm and the
-    refresh arm cannot disagree about which columns a seed row carries (they
-    were two hand-written lists of the same names until plan step
-    credit_card:CC-1 added ``has_revolving_credit``).  ``strict=True`` makes a
-    row with a missing or extra field fail here, loudly, rather than seed a
-    column with its neighbour's value.  ``category_id`` is written on INSERT
+    The metadata columns are the fields of :class:`AcctTypeSeed` after its name
+    and category, so the INSERT arm and the refresh arm cannot disagree about
+    which columns a seed row carries.  ``category_id`` is written on INSERT
     only: an existing row keeps its category, as it always has.
 
     **The lookup is scoped to the BUILT-IN row** (``user_id IS NULL``), which
@@ -435,8 +438,10 @@ def _seed_account_types(session: Session, *, verbose: bool = False) -> None:
         c.name: c.id
         for c in session.query(ref_models.AccountTypeCategory).all()
     }
-    for name, cat_name, *metadata in ACCT_TYPE_SEEDS:
-        values = dict(zip(_ACCT_TYPE_METADATA_COLUMNS, metadata, strict=True))
+    for seed in ACCT_TYPE_SEEDS:
+        values = seed._asdict()
+        name = values.pop("name")
+        category_name = values.pop("category_name")
         existing = (
             session.query(ref_models.AccountType)
             .filter_by(name=name, user_id=None)
@@ -445,7 +450,7 @@ def _seed_account_types(session: Session, *, verbose: bool = False) -> None:
         if existing is None:
             session.add(ref_models.AccountType(
                 name=name,
-                category_id=cat_lookup[cat_name],
+                category_id=cat_lookup[category_name],
                 **values,
             ))
             if verbose:

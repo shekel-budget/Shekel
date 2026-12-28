@@ -193,10 +193,9 @@ _KIND_CLASSIFIER_MODULES = frozenset({
 # needs ``settled_contribution`` and could never import that package: its
 # ``_amount_source`` reached UP into ``loan_payment_service`` for amount rule
 # 4's producer, so any loan-stack module naming ``cash_ledger`` closed an import
-# cycle.  ``cash_ledger`` re-exports ``settled_contribution``, the only one of
-# the three that was ever public, so no consumer moved.  *It was named
-# ``owned_contribution`` until plan step X-bx, which deleted its fall-through
-# onto the plan column and renamed it for the assertion that survived.*
+# cycle.  *It was named ``owned_contribution`` until plan step X-bx, which
+# deleted its fall-through onto the plan column and renamed it for the assertion
+# that survived.*
 #
 # **THAT REACH IS GONE as of plan step X-au-g-2a**, which moved rule 4's
 # producer into ``cash_ledger`` -- so the loan stack CAN name that package now,

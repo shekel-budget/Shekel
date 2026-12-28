@@ -110,7 +110,7 @@ def _preview_submission() -> _Previewed | None:
     (``fields.Decimal(places=2)``) and the empty-string normalizer that lets a
     cleared date box mean "today" are the SAME code both paths run.  The whole
     query string is handed in, exactly as ``true_up`` hands in the whole form:
-    ``BaseSchema.Meta.unknown = EXCLUDE`` drops what the schema does not
+    ``BaseSchema``'s ``unknown = EXCLUDE`` drops what the schema does not
     declare, so a hand-kept list of field names here would be a SECOND copy of
     the schema's own -- able to drift in one direction only, which is the shape
     this step exists to remove.

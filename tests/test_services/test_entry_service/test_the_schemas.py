@@ -384,7 +384,7 @@ class TestEntryUpdateSchema:
     # that a refund is still recordable, rather than two that agreed.
 
     def test_update_unknown_fields_excluded(self, app):
-        """Unknown fields are excluded by BaseSchema (Meta.unknown = EXCLUDE)."""
+        """Unknown fields are excluded by BaseSchema (unknown = EXCLUDE)."""
         with app.app_context():
             schema = EntryUpdateSchema()
             data = schema.load({

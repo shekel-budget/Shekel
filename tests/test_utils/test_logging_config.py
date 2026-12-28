@@ -345,7 +345,7 @@ class TestSetupLoggingDictConfig:
 
     def test_request_id_filter_attached(self):
         """The console handler carries the request_id filter."""
-        from app.utils.logging_config import RequestIdFilter
+        from app.utils.logging_config import attach_request_id
         root = logging.getLogger()
         sh = next(
             (h for h in root.handlers if isinstance(h, logging.StreamHandler)),
@@ -353,8 +353,8 @@ class TestSetupLoggingDictConfig:
         )
         assert sh is not None
         assert any(
-            isinstance(f, RequestIdFilter) for f in sh.filters
-        ), "RequestIdFilter is missing from the console handler."
+            f is attach_request_id for f in sh.filters
+        ), "attach_request_id is missing from the console handler."
 
     def test_no_local_file_handler_attached(self):
         """No FileHandler is wired up under C-15.

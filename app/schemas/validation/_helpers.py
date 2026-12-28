@@ -27,6 +27,7 @@ from marshmallow import (
     ValidationError,
     EXCLUDE,
 )
+from marshmallow.types import UnknownOption
 
 from app.services.salary_raises import RAISE_YEAR_MAX, RAISE_YEAR_MIN
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
@@ -477,12 +478,16 @@ class _RefEnumField(RowId):
 
 
 class BaseSchema(Schema):
-    """Base schema that strips CSRF tokens from form submissions."""
+    """A form's schema: a field it does not declare, such as the CSRF token, is dropped."""
 
-    class Meta:
-        """Marshmallow options: silently drop unknown fields (e.g. the CSRF token)."""
+    def __init__(self, *, unknown: UnknownOption = EXCLUDE, **options: object) -> None:
+        """Build the schema, dropping what it does not declare unless told otherwise.
 
-        unknown = EXCLUDE
+        Args:
+            unknown: What marshmallow does with a field the schema does not declare.
+            **options: Marshmallow's other options, as :class:`marshmallow.Schema` takes them.
+        """
+        super().__init__(unknown=unknown, **options)
 
 
 class ShownIds(fields.Field):

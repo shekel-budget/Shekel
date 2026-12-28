@@ -1,4 +1,4 @@
-"""Tests for ``SensitiveFieldScrubber`` (audit F-160 / commit C-16).
+"""Tests for ``scrub_sensitive_fields`` (audit F-160 / commit C-16).
 
 The scrubber is defense-in-depth: in normal operation no log message
 should embed a secret in the first place (``log_event`` call sites
@@ -22,7 +22,7 @@ import uuid
 
 from app.utils.logging_config import (
     RFC3339JsonFormatter,
-    SensitiveFieldScrubber,
+    scrub_sensitive_fields,
     _redact_value,
     _scrub_text,
 )
@@ -65,75 +65,68 @@ class TestScrubMessage:
 
     def test_bare_password_assignment_redacted(self):
         """A ``password=secret`` substring becomes ``password=[REDACTED]``."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("login attempt password=hunter2 from cli")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.msg == "login attempt password=[REDACTED] from cli"
 
     def test_quoted_password_assignment_redacted(self):
         """JSON-style ``"password": "secret"`` is also caught."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record('payload {"password": "hunter2"}')
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "hunter2" not in record.msg
         assert "[REDACTED]" in record.msg
 
     def test_totp_code_redacted(self):
         """``totp_code=123456`` is redacted via the ``totp`` key family."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("verify request totp_code=123456")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "123456" not in record.msg
         assert "totp_code=[REDACTED]" in record.msg
 
     def test_secret_key_redacted(self):
         """``secret_key=...`` covers the Flask SECRET_KEY env-line shape."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "config dump SECRET_KEY=zoo-bar-baz-quux-this-is-the-key"
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "zoo-bar-baz-quux-this-is-the-key" not in record.msg
         assert "SECRET_KEY=[REDACTED]" in record.msg
 
     def test_backup_code_redacted(self):
         """``backup_code=`` and ``backup_codes=`` both match."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "submitted backup_code=abc123def456 to /mfa/verify"
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "abc123def456" not in record.msg
         assert "backup_code=[REDACTED]" in record.msg
 
     def test_cookie_header_redacted(self):
         """``Cookie: session=...`` is redacted via the ``cookie`` key."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             'header dump cookie="session=abc.signed.value"'
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "abc.signed.value" not in record.msg
         assert "[REDACTED]" in record.msg
 
     def test_authorization_header_redacted(self):
         """``Authorization=Bearer ...`` is redacted (case-insensitive)."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("Authorization=Bearer-token-value-redacted-please")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "Bearer-token-value-redacted-please" not in record.msg
         assert "Authorization=[REDACTED]" in record.msg
@@ -148,10 +141,9 @@ class TestScrubMessage:
         The hyphen wire-header form stays covered by
         test_cookie_header_redacted.
         """
-        scrubber = SensitiveFieldScrubber()
         record = _make_record('resp set_cookie="session=abc.signed.value"')
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "abc.signed.value" not in record.msg
         assert "[REDACTED]" in record.msg
@@ -164,10 +156,9 @@ class TestScrubMessage:
         entries do not cover the bare form, so a dedicated ``token`` key
         is required.
         """
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("sdk debug token=abcdef.bearer.value end")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "abcdef.bearer.value" not in record.msg
         assert "[REDACTED]" in record.msg
@@ -180,22 +171,20 @@ class TestScrubMessage:
         stays scoped to genuine standalone tokens and does not swallow
         benign pagination / CSRF field values.
         """
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("page cursor next_token=cursor123abc")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.msg == "page cursor next_token=cursor123abc"
         assert "[REDACTED]" not in record.msg
 
     def test_multiple_secrets_in_one_message_all_redacted(self):
         """Both substrings in the same message are independently redacted."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "diag password=p1 totp_code=222333"
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "p1" not in record.msg
         assert "222333" not in record.msg
@@ -203,12 +192,11 @@ class TestScrubMessage:
 
     def test_message_without_sensitive_pattern_unchanged(self):
         """A message with no key=value form passes through unmutated."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "User logged in successfully (user_id=42, ip=127.0.0.1)"
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.msg == (
             "User logged in successfully (user_id=42, ip=127.0.0.1)"
@@ -222,12 +210,11 @@ class TestScrubMessage:
         the ``hash`` family member's value.  This test pins the
         anchoring guard so a future regex tweak cannot regress.
         """
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "queried password_hash_column from auth.users"
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         # No ``=`` after ``password_hash`` -- pattern requires a
         # separator, so nothing is redacted.
@@ -241,10 +228,9 @@ class TestScrubMessage:
         the entire log line.  See the ``_SENSITIVE_PATTERNS`` docstring
         for the rationale.
         """
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("password=%s submitted", args=("hunter2",))
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         # The msg keeps its format placeholder; the literal value in
         # args is the one that needs handling (no key=value form, so
@@ -254,10 +240,9 @@ class TestScrubMessage:
 
     def test_non_string_msg_passes_through(self):
         """A non-string ``msg`` (rare but legal) is left untouched."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record({"event": "raw_dict_msg"})
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.msg == {"event": "raw_dict_msg"}
 
@@ -267,22 +252,20 @@ class TestScrubArgs:
 
     def test_string_arg_with_secret_redacted(self):
         """A ``password=secret`` substring in an arg becomes redacted."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "diag %s",
             args=("password=hunter2 from form",),
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.args == ("password=[REDACTED] from form",)
 
     def test_int_arg_not_coerced_to_string(self):
         """A non-string arg is preserved verbatim so ``%d`` formatting works."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("count=%d", args=(42,))
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.args == (42,)
         # The formatter would render this as "count=42" -- coercing
@@ -291,13 +274,12 @@ class TestScrubArgs:
 
     def test_dict_args_with_secret_string_value_redacted(self):
         """``%(name)s`` formatting with a dict args is also handled."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "%(label)s",
             args={"label": "totp_secret=ABCDEF1234"},
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.args == {"label": "totp_secret=[REDACTED]"}
 
@@ -312,40 +294,36 @@ class TestScrubExtras:
         password=raw)`` call site is caught even when ``raw`` does
         not embed a key=value form.
         """
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("change_password event", password="hunter2")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert vars(record)["password"] == "[REDACTED]"
 
     def test_exact_name_totp_secret_field_replaced(self):
         """``totp_secret`` is in the exact-name set."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("mfa enroll", totp_secret="JBSWY3DPEHPK3PXP")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert vars(record)["totp_secret"] == "[REDACTED]"
 
     def test_exact_name_token_field_replaced(self):
         """A ``token`` extra is replaced wholesale via the exact-name set."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("api call", token="bearer-xyz-live")
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert vars(record)["token"] == "[REDACTED]"
 
     def test_extra_string_with_pattern_redacted(self):
         """A free-form string extra carrying a secret is pattern-scrubbed."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "request body trace",
             body="action=login&password=hunter2&csrf=xyz",
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert "hunter2" not in vars(record)["body"]
         assert "[REDACTED]" in vars(record)["body"]
@@ -356,7 +334,6 @@ class TestScrubExtras:
 
     def test_non_sensitive_extras_unchanged(self):
         """Routine extras (user_id, event, category) are preserved."""
-        scrubber = SensitiveFieldScrubber()
         record = _make_record(
             "login_success",
             event="login_success",
@@ -364,7 +341,7 @@ class TestScrubExtras:
             user_id=42,
         )
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert vars(record)["event"] == "login_success"
         assert vars(record)["category"] == "auth"
@@ -379,12 +356,11 @@ class TestScrubExtras:
         attribute (``levelname``) that would otherwise be a string
         match for nothing in particular but tests the iteration path.
         """
-        scrubber = SensitiveFieldScrubber()
         record = _make_record("normal message")
         # Pre-condition: levelname is the framework string we expect.
         assert record.levelname == "INFO"
 
-        scrubber.filter(record)
+        scrub_sensitive_fields(record)
 
         assert record.levelname == "INFO"
         assert record.msg == "normal message"
@@ -404,9 +380,9 @@ class TestEndToEndJsonOutput:
             "setup_logging did not install a StreamHandler on the root logger."
         )
         assert any(
-            isinstance(f, SensitiveFieldScrubber) for f in sh.filters
+            f is scrub_sensitive_fields for f in sh.filters
         ), (
-            "SensitiveFieldScrubber missing from the console handler -- "
+            "scrub_sensitive_fields missing from the console handler -- "
             "C-16 wiring regression."
         )
 
@@ -432,7 +408,7 @@ class TestEndToEndJsonOutput:
                 "name": "logger",
             },
         ))
-        handler.addFilter(SensitiveFieldScrubber())
+        handler.addFilter(scrub_sensitive_fields)
         logger.addHandler(handler)
 
         logger.info("dump password=hunter2 from form")

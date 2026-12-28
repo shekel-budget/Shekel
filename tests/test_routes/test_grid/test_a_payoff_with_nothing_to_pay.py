@@ -37,6 +37,7 @@ from app.services.grid_view_service import draws_blank
 from app.services.transfer_legs import cell_key, leg_of
 from tests._cards import payoffs_around_a_charge
 from tests._test_helpers import create_transfer, one_off_row_of
+from tests.test_routes._not_in_the_balance import not_in_it
 
 _ZERO = Decimal("0.00")
 
@@ -266,7 +267,9 @@ def test_the_dashboard_and_the_calendar_do_not_list_it(
 
     The $75.00 Restaurant on the Visa stays listed on the calendar.  Each page
     is read again with $20.00 typed over the payoff through the grid's own
-    save, which is what shows the page would name it.
+    save, which is what shows the page would name it.  The Visa was added the
+    day before, so the popup asks whether the $20.00 was in the $0.00 it opened
+    with (step#7251), and he says No.
     """
     with app.app_context():
         _card, (now, *_) = payoffs_around_a_charge(
@@ -289,7 +292,7 @@ def test_the_dashboard_and_the_calendar_do_not_list_it(
         before = calendar.count("Transfer to Visa")
 
         assert auth_client.patch(f"/transfers/instance/{now.id}", data={
-            "amount": "20.00", "amount_as_rendered": "0.00",
+            "amount": "20.00", "amount_as_rendered": "0.00", **not_in_it(now),
             "version_id": str(db.session.get(Transfer, now.id).version_id),
         }).status_code == 200
 

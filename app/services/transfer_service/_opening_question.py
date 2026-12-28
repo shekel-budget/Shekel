@@ -48,7 +48,7 @@ from app.models.transfer import Transfer
 from app.services import liability_sign, money_writer
 from app.services.account_projection import is_revolving
 from app.services.cash_ledger import account_opening_fact
-from app.services.money_moved import Side, payment_of
+from app.services.money_moved import Side, payments_of
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.settle_day import SettleDay, recorded_settle_day
 from app.services.transfer_legs import transfer_sides
@@ -429,7 +429,7 @@ def _both_sides(transfer: Transfer) -> tuple[_SideAsked, ...]:
     """
     leaving = arriving = None
     if transfer.status_id in settled_status_ids():
-        payments = [payment_of(leg) for leg in transfer_sides(transfer)]
+        payments = payments_of(transfer_sides(transfer))
         if None in payments:
             return ()
         leaving, arriving = (payment.side for payment in payments)

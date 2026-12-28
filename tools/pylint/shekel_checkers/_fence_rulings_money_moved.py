@@ -74,6 +74,7 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "spent_on",
     "purchases_of",
     "payment_of",
+    "payments_of",
     "recorded_for",
     "recorded_load",
     # Which plans hold any (step#6232), and which rows have a movement on an account

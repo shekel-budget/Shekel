@@ -124,6 +124,29 @@ def _tick(statement, *, rows=(), purchases=(), transfers=(), typed=None):
     return landed
 
 
+def _tick_a_transfer(statement, transfer, opened, *, already_counted):
+    """Tick *transfer*, saying whether what *opened* was opened with counts it, and save.
+
+    *opened* is the transfer's other account (step#7251).
+
+    Returns:
+        How many of the ticks landed.
+    """
+    opened_with = cash_ledger.account_opening_fact(opened.id).balance_id
+    landed = reconcile_service.record_reconciliation(
+        statement,
+        reconcile_service.Ticks(
+            entry_ids=set(), transaction_ids=set(), corrections={},
+            transfer_ids={transfer.id}, transfer_corrections={},
+        ),
+        opening_answers={
+            transfer.id: transfer_service.BalanceAnswer(opened_with, already_counted),
+        },
+    )
+    db.session.commit()
+    return landed
+
+
 def _card_at(seed_user, card, day, as_of=_JAN_21):
     """What the card holds at the end of *day*, read *as_of*: negative when owed."""
     ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
@@ -561,18 +584,9 @@ class TestAPaymentOnTheCardsBooks:
             ref_cache.status_id(StatusEnum.PROJECTED)
         )
 
-        opened_with = cash_ledger.account_opening_fact(late.id).balance_id
-        reconcile_service.record_reconciliation(
-            _statement(seed_user, card),
-            reconcile_service.Ticks(
-                entry_ids=set(), transaction_ids=set(), corrections={},
-                transfer_ids={transfer.id}, transfer_corrections={},
-            ),
-            opening_answers={
-                transfer.id: transfer_service.BalanceAnswer(opened_with, already_out),
-            },
-        )
-        db.session.commit()
+        assert _tick_a_transfer(
+            _statement(seed_user, card), transfer, late, already_counted=already_out,
+        ) == 1
         assert _card_at(seed_user, late, _JAN_20) == left
 
 

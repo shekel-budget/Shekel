@@ -23,9 +23,10 @@ which table answered and step#6237 changes the tables behind it alone.
   of them, :func:`shares_of` a few read again by id, :func:`share_owned_by` one by
   its id and its owner, and :func:`shares_in_hand` movements already in hand, :func:`share_of` one.
 * :mod:`._plan` -- the same money asked of a PLAN already in hand:
-  :func:`spent_on` how much, :func:`purchases_of` and :func:`payment_of` which
-  events, :func:`recorded_for` both kinds, :func:`holds_money` the plans that
-  hold any, and :func:`recorded_load` the one option that loads them (step#6232).
+  :func:`spent_on` how much, :func:`purchases_of`, :func:`payment_of` and
+  :func:`payments_of` which events, :func:`recorded_for` both kinds,
+  :func:`holds_money` the plans that hold any, and :func:`recorded_load` the one
+  option that loads them (step#6232).
 * :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
   asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
   and :func:`lines_explaining_money_on` which lines are taken.
@@ -57,6 +58,7 @@ from ._plan import (
     RECORDED_KEY,
     holds_money,
     payment_of,
+    payments_of,
     purchases_of,
     recorded_for,
     recorded_load,
@@ -109,6 +111,7 @@ __all__ = [
     "other_sides_explained",
     "own_date_on_a_card",
     "payment_of",
+    "payments_of",
     "purchases_of",
     "reached_by_transfer",
     "recorded_for",

@@ -47,9 +47,9 @@ class StatementLine:  # pylint: disable=too-many-instance-attributes
             (plan step ``bank_import:X-f6a-3a``): this field held a COPY of
             :attr:`posted_on` for a source that does not distinguish the two,
             so no reader could tell an observed swipe day from a restatement of
-            the clearing day -- and a match writes this day onto a purchase's
-            ``purchased_on``, where a clearing day would claim the purchase was
-            made on the day it cleared.
+            the clearing day -- and a matched purchase the bank refutes reads
+            this day as the one it was bought, where a clearing day would claim
+            it was made on the day it cleared.
             **It is NOT bounded by ``posted_on``**: 2 of 361 lines in the
             developer's own SECU export carry an OFX ``DTUSER`` one day AFTER
             their ``DTPOSTED``, both ACH deposits.

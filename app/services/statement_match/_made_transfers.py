@@ -6,12 +6,10 @@ left it, and its one-time definition's revision beside it (task#5699), and
 two later acts read that record.
 
 **Matching the transfer's OTHER side** (the other account's line, item 3 of
-the card) writes the transfer: it dates that side on the bank's day, and
-where that line is the paying account's it moves the transfer to the
-line's paycheck (ruling#5260, :mod:`._paying_day`).  Both are the code's
-own writes, and the first moves the transfer's ``version_id``, since that side had
-no day until then (``money_writer.state_bank_day``: a side's record
-changing raises the transfer's version).  So the match
+the card) stores nothing of that line's (step#7252), but where the line is the
+paying account's it moves the transfer to the line's paycheck (ruling#5260,
+:mod:`._paying_day`).  That is the code's own write, and it raises the
+transfer's ``version_id``.  So the match
 RESTAMPS the transfer's revision the record holds
 (``money_writer.attach``, told :attr:`MadeTransfers.current`; no match writes
 the definition, whose revision it holds too), or the undo would read the match as an edit of the

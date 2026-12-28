@@ -150,8 +150,8 @@ def leave_a_kept_payment(item):
 def spoil_what_is_stored(record_ids, *, day=9, amount=1000, bought=None):
     """Make matched records store another day and amount than their bank line gives them.
 
-    What a match writes into a record is the bank's day and amount again, so a test that they
-    are READ from the line has to make the two differ, which no door does (**ruling#563**).
+    What a record stores is what was put down, which can be what its line says, so a test that
+    the line is READ has to make the two differ, whatever was put down.
     The session forgets what it holds.  The caller commits.
 
     Args:

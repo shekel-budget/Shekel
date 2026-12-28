@@ -289,7 +289,7 @@ class ReviewScope:
             an act that settles one payment leaves the others priced as they
             stood before it.  That figure cannot be booked: a transfer's settle
             prices from a pass of its own, and
-            :func:`~._accept._reject_drifted_under_the_act` compares what each
+            :func:`~._accept._reject_read_otherwise` compares what each
             member booked with the bank's line, so such an act is refused
             by name rather than recorded.
         books_start: Where the account's books start

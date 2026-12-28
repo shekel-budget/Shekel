@@ -374,8 +374,8 @@ class BankStatementLine(db.Model):
     :attr:`source_category` and :attr:`running_balance` are the sighting of
     the LATEST import (:attr:`current`) -- what the bank calls the line now --
     and :attr:`transaction_on` is the EARLIEST day any sighting states,
-    because that is the day a match writes onto a purchase's ``purchased_on``
-    (ruling **R-FW**) and money cannot be spent after the earliest day a
+    because that is the day a matched purchase reads where the bank refutes
+    its own (ruling **R-FW**) and money cannot be spent after the earliest day a
     source says it was.  A source's own id for a line is neither a column
     here nor a sighting's: it is a :class:`~app.models.line_source_id
     .LineSourceId` row, the one home whose unique key holds a source to one
@@ -610,7 +610,7 @@ class BankStatementLine(db.Model):
     def transaction_on(self) -> "date | None":
         """Return the EARLIEST day any source says this line was made, or ``None``.
 
-        The day a match writes onto a matched purchase's ``purchased_on``
+        The day a matched purchase reads where the bank refutes its own
         (ruling **R-FW**), so it is the tightest bound the sightings support:
         money cannot be spent after the earliest day a source states it was.
         ``None`` when no sighting states one, which is every source saying it

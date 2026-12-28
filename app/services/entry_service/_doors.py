@@ -378,17 +378,17 @@ def update_entry(
 
     **``figure`` is the figure AND who wrote it** (plan step **X-bi-3e-1**,
     ruling **R-BAL69**): a :class:`~app.services.stated_figure.StatedFigure`,
-    written to ``amount`` and ``figure_source_id`` together.  Two callers
-    write one -- the entry PATCH says a person did (``typed``), the statement
-    matcher says the bank's line did (``observed``) -- and the source is the
-    caller's word, never read off the day beside it (ruling **R-BAL61**).
+    written to ``amount`` and ``figure_source_id`` together.  The entry PATCH
+    says a person did (``typed``): the source is the caller's word, never read
+    off the day beside it (ruling **R-BAL61**).
 
     **``settle_day`` is the PAIR, not the column** (plan step **X-az**): a
     :class:`app.services.settle_day.SettleDay` carrying the day AND how that day
     is known, written together by :func:`app.services.money_writer.state_bank_day`.
-    The key is not a column name because the value is not one column, and the two
-    callers each state a different basis: the entry PATCH ``entered``, the statement
-    matcher ``observed``.  Reconcile's ticks, ``asserted``, ask the writer themselves.
+    The key is not a column name because the value is not one column.  The entry
+    PATCH states ``entered``.  Reconcile's ticks, ``asserted``, ask the writer
+    themselves, and a matched line's day is read off the line and stated nowhere
+    (step#7252).
 
     The day it carries records when the bank took the money.  For a hand-typed
     purchase that is an observation the user makes LATER -- off a statement, or

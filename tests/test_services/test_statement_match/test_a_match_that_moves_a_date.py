@@ -405,9 +405,10 @@ class TestThePageAndTheDoorAgree:
             ("redate", 1, "that change the date you recorded for a purchase"),
         ]
 
-    def test_undoing_the_match_leaves_the_date_where_it_moved_to(self, seed_user):
-        """Why the page says it first: the undo does not put it back."""
+    def test_undoing_the_match_gives_his_own_date_back(self, seed_user):
+        """The match wrote nothing over it (step#7252's Decision, comment 6444)."""
         purchase, line = self._staged(seed_user)
+        typed = event(purchase.ref).happened_on
         [proposal] = statement_match.review_set(a_scope(seed_user)).proposals
         accepted = self._accept(seed_user, proposal.rows, proposal.lines[0])
         db.session.commit()
@@ -417,4 +418,5 @@ class TestThePageAndTheDoorAgree:
         )
         db.session.commit()
 
-        assert event(purchase.ref).happened_on == line.posted_on
+        assert typed > line.posted_on
+        assert event(purchase.ref).happened_on == typed

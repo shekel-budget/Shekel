@@ -30,7 +30,9 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
     the owner's word of the other where nobody gave that one a day
     (:func:`_end_the_ticks_it_denies`).
 
-    A record told what it already says is not written, and no version rises.
+    A record told what it already says is not written, and no version rises.  **While a bank
+    line is matched to it, that is the line's day, which is never stored here** (step#7252):
+    it is read off the line, and what the record stores is the day somebody gave.
 
     Does not flush: a purchase's own day and its bank day reach the database together, or a
     constraint refuses the first of them.
@@ -99,20 +101,26 @@ def _says_more(record: TransactionEntry, day: SettleDay | None) -> bool:
     from a bank line, whose word is over any other, so what is known of a day is never
     lowered by a save that restates it.
 
+    **Two days are the bank's own word, and nothing of them is stored** (step#7252).  The day
+    of the line matched to a record is said again by every save of its page.  And a match
+    hands a paid transfer's own door the line's day before the line is joined, since what he
+    answers there goes by it; from the join on, that day is read off the line.
+
     Args:
         record: The record.
         day: The day stated for it.
     """
     held = recorded_settle_day(record)
+    by_a_line = day is not None and day.basis is SettledDayBasisEnum.OBSERVED
+    if by_a_line and record.transaction_id is None:
+        return False
     if day is None or held is None:
         return day is not held
     if day.day != held.day:
         return True
-    if day.basis is held.basis:
+    if day.basis is held.basis or record.line_day is not None:
         return False
-    return (
-        not record.covers_settlement or day.basis is SettledDayBasisEnum.OBSERVED
-    )
+    return not record.covers_settlement or by_a_line
 
 
 def _is_dated(record: TransactionEntry, day: SettleDay) -> bool:

@@ -23,8 +23,10 @@ with: the two acts that join and free a line have it read again
 (``money_writer._bank_line``).
 
 **A transfer among the others** moved what its other account's line says, where it is alone on
-that line, else what it stores.  Where that line is shared too, what it stores is what a match
-left there, which is the same figure for as long as a match writes it.
+that line, else what it stores.  Where that line is shared too, and a difference landed on the
+transfer there, what it stores is not what it reads, and the record taking the rest here would
+be out by that difference: a match is refused where any of its records would not read as it was
+reviewed (``statement_match._accept``), so none stands that way.
 
 **The direction of money is said here in SQL and in Python by**
 :func:`app.services.money_moved.signed_by_type`: what the others moved has to be added up where

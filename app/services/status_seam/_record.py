@@ -308,6 +308,29 @@ def _source_named(figure_source_id: int) -> MovementFigureSourceEnum:
     }[figure_source_id]
 
 
+def _who_said(
+    amount: Decimal, *, put_down: Decimal, by: int,
+) -> MovementFigureSourceEnum:
+    """Return whose *amount* is, of a record a bank line may be matched to.
+
+    The bank's where its line says another than was put down, which is kept underneath
+    (step#7252); else whoever put it down.  The two are answered together because "Paid
+    from" records what this answers again whole: $40.00 a person typed, on a line of
+    $41.50, is $41.50 by the bank and never $41.50 by the person.
+
+    Args:
+        amount: The amount the record is read at.
+        put_down: The one stored on it.
+        by: The ``ref.movement_figure_sources`` id of who put that one down.
+
+    Raises:
+        KeyError: From :func:`_source_named`.
+    """
+    if amount != put_down:
+        return MovementFigureSourceEnum.OBSERVED
+    return _source_named(by)
+
+
 def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     """Return the settlement *parent* already records, or ``None`` if it has none.
 
@@ -366,14 +389,14 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
         stored = parent.settled_figure_pair
         if stored is None:
             return None
-        return Settlement(
-            amount=parent.settled_figure, source=_source_named(stored.source_id),
-        )
+        return Settlement(amount=parent.settled_figure, source=_who_said(
+            parent.settled_figure, put_down=stored.figure, by=stored.source_id,
+        ))
     movement = _payment_row(parent)
     if movement is not None:
-        return Settlement(
-            amount=spent_on(parent), source=_source_named(movement.figure_source_id),
-        )
+        return Settlement(amount=spent_on(parent), source=_who_said(
+            movement.moved, put_down=movement.amount, by=movement.figure_source_id,
+        ))
     if parent.status_id in settled_status_ids():
         return Settlement(amount=None, source=None)
     return None

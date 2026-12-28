@@ -304,8 +304,8 @@ bank takes it on Oct 6.
 | Oct 5 | Oct 5 | waiting | $1,000.00 | $880.00 |
 | Oct 6, matched to the bank's line | Oct 5 | Oct 6, from the line | $880.00 | $880.00 |
 
-Both days are kept, and neither is stored twice. Today the match overwrites the 5th on a bill, and a
-transfer keeps it (step#7250).
+Both days are kept, and neither is stored twice: a match writes nothing over what was entered, and
+the bank's day and amount are read off its line (step#7250, step#7252).
 
 **Worked, with no statements on the far side.** $500.00 leaves checking for savings. Paid is pressed
 on Oct 5 and checking's line posts on Oct 6. Savings imports nothing, so its side stores nothing and
@@ -447,7 +447,7 @@ payment under another name.
 
 - `budget.transaction_entries`: the whole table. `covers_settlement` goes with it: whether money is
   a payment or a purchase follows from its plan, but for the one case section 10 leaves open. So do
-  `purchased_on` on a payment, which today holds the bank's day written over the owner's, and
+  `purchased_on` on a payment, which until step#7252 a match wrote the bank's day over, and
   `settled_day_basis_id`: how a day is known is which column holds it.
 - `budget.transactions`: `settled_on`, `settled_day_basis_id` and `reconciled_by_id`, already gone
   (step#6236). The day a plan was closed is its payment's. A plan with no payment says it in
@@ -532,7 +532,8 @@ answered as section 6.1 says. Among them:
 
 **Not settled here. Each is step#6237's to settle, and to write into this file:**
 
-- whether undoing a match leaves the bank's day on the payment, as it does today;
+- whether undoing a match leaves the bank's day on a payment only the match recorded, as it does
+  today. One the owner had put down shows their own day again (step#7252);
 - what editing the amount of a matched payment does. Today the match stands and its page says it no
   longer agrees. Rule 1 of section 6.2 refuses that state, so the writer must free the line or
   refuse the edit;

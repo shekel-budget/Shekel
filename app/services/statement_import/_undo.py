@@ -39,9 +39,9 @@ and carry none, so deleting those imports removes 0 rows rather than the 103
 purchases and 47 budget lines the pass built.  **A backfill was considered and
 is measured UNSAFE**: the tightest signature available -- one line member, one
 entry member, an ``observed`` posting day equal to the line's, and the line's
-own figure -- matches **62 purchases the app already had** alongside the 103,
-because an accepted match writes exactly those facts onto a row it merely
-re-dates and may re-price.  A marker inferred from it would arm this door to
+own figure -- matched **62 purchases the app already had** alongside the 103,
+because an accepted match wrote exactly those facts onto a row it merely
+re-dated and could re-price (until step#7252).  A marker inferred from it would arm this door to
 delete the owner's own records, which is the guess ``created_version_id``
 exists to replace.  What those 165 rows have instead is the door
 ``entry_service`` gained in the same step: measured on that database, all 103

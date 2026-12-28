@@ -1,10 +1,10 @@
 """A matched record's day and amount are its bank line's, whatever the record stores (step#7250).
 
-A match still writes the bank's day and amount into each record it names, so what is stored and
-what the line says are the same until something parts them.  Each case here parts them
-(``spoil_what_is_stored``: nine days and $1,000.00 off) and requires every reader to answer the
-line's, so a reader of the stored copy fails.  Once the match is undone, what is stored is what
-is read.
+A record stores what was put down, which a match leaves as it is (step#7252:
+:class:`TestWhatWasPutDownStands`).  Every other case here moves what is stored well away from
+the line (``spoil_what_is_stored``: nine days and $1,000.00 further) and requires every reader to
+answer the line's, so a reader of the stored copy fails.  Once the match is undone, what is
+stored is what is read.
 
 Everything is recorded on day 0 and its line posts on day 2.  Each kind of record moves its own
 figure, so a sum with one sign wrong cannot come out right:
@@ -24,7 +24,7 @@ import pytest
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import money_writer, status_seam
+from app.services import entry_service, money_writer, status_seam
 from app.services.balance_at import BalanceContext
 from app.services.money_moved import (
     holds_money,
@@ -38,6 +38,7 @@ from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_legs import leg_of
 from tests import _events as events
 from tests._empty import EMPTY_LIST
+from tests._events import BankDay, HowKnown
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
 from tests._statement_rows import a_bank_line, an_import
@@ -126,13 +127,16 @@ class _Books:
         """The id of *transfer*'s record on *account*."""
         return payment_of(leg_of(transfer, account.id)).side.id
 
-    def match(self, account, amount, *what, after=2):
-        """Match *what* to a line of *account*'s for *amount*, posted *after* days from day 0."""
+    def match(self, account, amount, *what, after=2, difference=None):
+        """Match *what* to a line of *account*'s for *amount*, posted *after* days from day 0.
+
+        *difference* is what the line says more than *what* comes to, where that is agreed.
+        """
         line = a_bank_line(
             self.seed_user, an_import(self.seed_user, account), amount=amount,
             posted_on=_day(self.seed_user, after),
         )
-        events.matched(line, *what)
+        events.matched(line, *what, difference=difference)
         db.session.commit()
         return line
 
@@ -148,6 +152,18 @@ class _Books:
 def _books(seed_user) -> _Books:
     """The module docstring's accounts."""
     return _Books(seed_user)
+
+
+def _record_of(what):
+    """*what* as it is recorded now: a purchase by itself, else the one event of its plan."""
+    if isinstance(what, events.Event) and what.kind is events.Kind.PURCHASE:
+        return events.event(what.ref)
+    return events.event_of(_plan_of(what))
+
+
+def _noon(seed_user, after):
+    """Noon of day *after*, New York time."""
+    return datetime.combine(_day(seed_user, after), time(17), tzinfo=UTC)
 
 
 def _plan_of(what):
@@ -325,7 +341,7 @@ class TestNotYetOutOfABalance:
         line = books.match(books.checking, "-50.00", transfer, after=posted)
         typed_for = append_balance_assertion(
             db.session, books.checking, "1000.00",
-            datetime.combine(_day(seed_user, 4), time(17), tzinfo=UTC),
+            _noon(seed_user, 4),
         ).id
         money_writer.not_in_balance(record, typed_for)
         db.session.commit()
@@ -430,12 +446,193 @@ class TestWhatADoorComparesWith:
         assert status_seam.recorded_settlement(_plan_of(what)).amount == _SPENT[kind]
 
 
+class TestWhatWasPutDownStands:
+    """A match, and a save while it stands, store nothing of the bank's over what was put down.
+
+    What is stored shows again once the match is undone, so each case undoes it and asks for
+    the whole of the record as it was: the days, the amount and who said each, the balance it
+    is ticked in, and its version.
+    """
+
+    @pytest.mark.parametrize("kind", _CASH)
+    def test_undone_it_is_as_it_was(self, books, seed_user, kind):
+        """A line $1.50 out of each record's own figure, two days later: read, then gone."""
+        what, record = books.make(kind)
+        plan = _plan_of(what)
+        before, version = _record_of(what), plan.version_id
+        says = _CASH[kind] - Decimal("1.50")
+
+        line = books.match(
+            books.checking, str(says), what, difference=Decimal("-1.50"),
+        )
+
+        assert books.read(books.checking) == {record: (says, _day(seed_user, 2))}
+        assert _record_of(what) != before
+
+        events.unmatched(events.match_on(line.id))
+        db.session.commit()
+
+        assert (_record_of(what), plan.version_id) == (before, version)
+
+    @pytest.mark.parametrize("bought, posted, line_on", [
+        pytest.param(4, None, 2, id="bought after the line, and never seen by the bank"),
+        pytest.param(4, 5, 2, id="bought after the line, and posted on a day he typed"),
+        pytest.param(1, None, 2, id="never seen by the bank"),
+        pytest.param(0, 1, 2, id="posted on a day he typed"),
+    ])
+    def test_a_purchases_own_days_come_back(self, books, seed_user, bought, posted, line_on):
+        """The day he bought it, and the day he said it posted or that he said none."""
+        purchase = events.bought(
+            books.groceries, Decimal("40.00"), _day(seed_user, bought),
+            bank_day=None if posted is None else _day(seed_user, posted),
+        )
+        line = books.match(books.checking, "-40.00", purchase, after=line_on)
+        matched = events.event(purchase.ref)
+        assert matched.side.bank_day.day == _day(seed_user, line_on)
+        assert matched.happened_on == _day(seed_user, min(bought, line_on))
+
+        events.unmatched(events.match_on(line.id))
+
+        assert events.event(purchase.ref) == purchase
+
+    def test_a_tick_in_a_balance_comes_back_with_its_day(self, books, seed_user):
+        """Ticked in checking's balance of day 3; its line posted on day 5."""
+        ticked = self._ticked(books, seed_user, balance_on=3)
+        line = books.match(books.checking, "-40.00", ticked, after=5)
+        assert events.event(ticked.ref).side.bank_day.day == _day(seed_user, 5)
+
+        events.unmatched(events.match_on(line.id))
+
+        assert events.event(ticked.ref) == ticked
+
+    @pytest.mark.parametrize("kind", ["purchase", "refund"])
+    def test_a_save_of_what_the_page_shows_stores_none_of_it(self, books, seed_user, kind):
+        """Its form posts the line's amount and both the line's days, with a new name.
+
+        Bought on day 0 by his word and by the bank's on day 0 too: the day it posted, the
+        amount and who said it are what a save would overwrite.
+        """
+        what, record = books.make(kind)
+        says = _SPENT[kind] + Decimal("1.50")
+        line = books.match(
+            books.checking, str(-says), what, difference=Decimal("-1.50"),
+        )
+
+        entry_service.update_entry(
+            record, seed_user["user"].id, description="Renamed", figure=typed(says),
+            purchased_on=_day(seed_user), settle_day=an_entered_day(_day(seed_user, 2)),
+        )
+        db.session.commit()
+        events.unmatched(events.match_on(line.id))
+
+        saved = events.event(record)
+        assert saved.description == "Renamed"
+        assert (saved.shares, saved.sides, saved.happened_on) == (
+            what.shares, what.sides, what.happened_on,
+        )
+
+    def test_a_bought_day_the_bank_gives_is_not_stored_by_a_save(self, books, seed_user):
+        """Bought on day 4 by his word, on a line of day 2: the form posts day 2 back."""
+        purchase = events.bought(books.groceries, Decimal("40.00"), _day(seed_user, 4))
+        line = books.match(books.checking, "-40.00", purchase)
+
+        entry_service.update_entry(
+            purchase.ref, seed_user["user"].id, description="Renamed",
+            purchased_on=_day(seed_user, 2),
+        )
+        db.session.commit()
+        events.unmatched(events.match_on(line.id))
+
+        assert events.event(purchase.ref).happened_on == _day(seed_user, 4)
+
+    @pytest.mark.parametrize("kind", ["bill", "sent"])
+    def test_a_save_of_a_plan_stores_none_of_it(self, books, seed_user, kind):
+        """The bill's page and the transfer's post the line's amount and day too."""
+        what, record = books.make(kind)
+        before = _record_of(what)
+        says = _SPENT[kind] + Decimal("1.50")
+        line = books.match(
+            books.checking, str(-says), what, difference=Decimal("-1.50"),
+        )
+
+        money_writer.edit(record, figure=typed(says))
+        money_writer.state_bank_day({record: an_entered_day(_day(seed_user, 2))})
+        db.session.commit()
+        events.unmatched(events.match_on(line.id))
+
+        assert _record_of(what) == before
+
+    @pytest.mark.parametrize("bought, then", [
+        pytest.param(3, (3, HowKnown.BALANCE), id="still in the balance: posted by then"),
+        pytest.param(5, None, id="after the balance: it cannot have held it"),
+    ])
+    def test_a_later_bought_day_moves_a_ticks_day_or_ends_the_tick(
+        self, books, seed_user, bought, then,
+    ):
+        """On a card: ticked with its own day, 1, in the balance of day 4; its line of day 6."""
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Visa", Decimal("0.00"), _day(seed_user),
+        )
+        purchase = events.bought(
+            books.groceries, Decimal("40.00"), _day(seed_user, 1), account=card,
+        )
+        balance = append_balance_assertion(
+            db.session, card, "-40.00", _noon(seed_user, 4),
+        )
+        ticked = events.in_balance(balance, purchase)
+        assert ticked.side.bank_day.day == _day(seed_user, 1)
+        line = books.match(card, "-40.00", ticked, after=6)
+
+        entry_service.update_entry(
+            ticked.ref, seed_user["user"].id, purchased_on=_day(seed_user, bought),
+        )
+        db.session.commit()
+        assert events.event(ticked.ref).side.bank_day.day == _day(seed_user, 6)
+        events.unmatched(events.match_on(line.id))
+
+        saved = events.event(ticked.ref)
+        assert saved.happened_on == _day(seed_user, bought)
+        if then is None:
+            assert (saved.side.bank_day, saved.side.in_balance_id) == (None, None)
+        else:
+            after, known = then
+            assert saved.side.bank_day == BankDay(_day(seed_user, after), known)
+            assert saved.side.in_balance_id == balance.id
+
+    def test_a_later_bought_day_ends_an_earlier_posting_day_he_typed(self, books, seed_user):
+        """Posted on day 1 by his word, its line on day 4, and now bought on day 3."""
+        purchase = events.bought(
+            books.groceries, Decimal("40.00"), _day(seed_user), bank_day=_day(seed_user, 1),
+        )
+        line = books.match(books.checking, "-40.00", purchase, after=4)
+
+        entry_service.update_entry(
+            purchase.ref, seed_user["user"].id, purchased_on=_day(seed_user, 3),
+        )
+        db.session.commit()
+        events.unmatched(events.match_on(line.id))
+
+        saved = events.event(purchase.ref)
+        assert (saved.happened_on, saved.side.bank_day) == (_day(seed_user, 3), None)
+
+    @staticmethod
+    def _ticked(books, seed_user, *, balance_on):
+        """A $40.00 purchase of day 0, ticked in the balance typed for checking that day."""
+        purchase = events.bought(books.groceries, Decimal("40.00"), _day(seed_user))
+        return events.in_balance(
+            append_balance_assertion(
+                db.session, books.checking, "960.00", _noon(seed_user, balance_on),
+            ),
+            purchase,
+        )
+
+
 class TestInTheSameRequest:
     """The line's word comes with the match and goes with it, for a record already in memory."""
 
     @pytest.mark.parametrize("kind", ["bill", "sent"])
     def test_once_undone_what_is_stored_is_read_again(self, books, seed_user, kind):
-        """$1,000.00 and nine days off the line, and that is what each now reads.
+        """$1,000.00 more and nine days after day 0, and that is what each now reads.
 
         The records are held in memory across the undo, as a page's are, so one that kept what
         the line said when it was loaded fails here.
@@ -449,14 +646,14 @@ class TestInTheSameRequest:
         events.unmatched(events.match_on(line.id))
 
         assert books.read(books.checking) == {
-            record: (_CASH[kind] - Decimal("1000.00"), _day(seed_user, 11)),
+            record: (_CASH[kind] - Decimal("1000.00"), _day(seed_user, 9)),
         }
 
     def test_a_record_in_memory_reads_the_line_it_is_matched_to(self, books, seed_user):
         """Loaded while unmatched, then matched: it has the line's word before any commit.
 
-        The match writes the same day into it, so every figure would come out right without;
-        the word itself is asked.  Its amount is read again with it.
+        The word itself is asked, beside the figures that come of it.  Its amount is read again
+        with it.
         """
         what, _record = books.make("bill")
         moved_on(books.checking.id, seed_user["scenario"].id)

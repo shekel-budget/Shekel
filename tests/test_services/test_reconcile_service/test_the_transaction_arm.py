@@ -13,6 +13,7 @@ from app.services import account_service, reconcile_service, status_seam
 from app.services.pay_calendar import calendar_for
 from app.services.reconcile_service import SettleNoun
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._test_helpers import capture_sql_statements, outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
@@ -251,13 +252,13 @@ class TestTheSetIsGroupedByItsParent:
             result = self._resolve(seed_user, observed_on=date(2026, 1, 1))
 
             assert result.is_empty is True
-            assert result.groups == ()
+            assert result.groups == EMPTY_TUPLE
             assert result.purchase_count == 0
             assert result.purchase_total == Decimal("0.00")
-            assert result.settles == {}
+            assert result.settles == EMPTY_DICT
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_empty_is_read_off_the_COUNTS_not_off_the_purchase_count(self, app, seed_user):
+    def test_empty_is_read_off_the_counts_not_off_the_purchase_count(self, app, seed_user):
         """A panel offering only a BILL is not empty.
 
         ``is_empty`` was ``purchase_count == 0`` until plan step X-f2-c2, and
@@ -346,7 +347,7 @@ class TestTheTransactionArm:
             assert payment_of(reloaded).side.bank_day.day == _OBSERVED_ON
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_a_tick_records_WHICH_statement_showed_the_row(
+    def test_a_tick_records_which_statement_showed_the_row(
         self, app, seed_user, seed_entry_template,
     ):
         """The transaction arm writes the clearing fact beside the settle.
@@ -385,13 +386,13 @@ class TestTheTransactionArm:
             db.session.commit()
             early = date(2026, 1, 1)
 
-            assert self._offered(seed_user, observed_on=early) == {}
+            assert self._offered(seed_user, observed_on=early) == EMPTY_DICT
             assert self._settle(seed_user, [txn.id], observed_on=early) == 0
 
             db.session.expire_all()
             assert not db.session.get(Transaction, txn.id).status.is_settled
 
-    def test_the_bound_is_the_DUE_DATE_when_the_row_carries_one(
+    def test_the_bound_is_the_due_date_when_the_row_carries_one(
         self, app, seed_user, seed_periods,
     ):
         """The landing day is ``attribution_day``, not the period's start.
@@ -433,7 +434,7 @@ class TestTheTransactionArm:
             assert self._settle(seed_user, [txn.id]) == 1
             db.session.commit()
 
-            assert self._offered(seed_user) == {}
+            assert self._offered(seed_user) == EMPTY_DICT
             assert self._settle(seed_user, [txn.id]) == 0
 
     def test_another_users_row_is_neither_offered_nor_settled(
@@ -462,7 +463,7 @@ class TestTheTransactionArm:
 
             assert outstanding_set_of(
                 _reconciled(seed_user, owner_id=other_id),
-            ).groups == ()
+            ).groups == EMPTY_TUPLE
             assert reconcile_service.record_reconciliation(
                 _reconciled(seed_user, owner_id=other_id),
                 reconcile_service.Ticks(
@@ -498,7 +499,7 @@ class TestTheTransactionArm:
 
             assert outstanding_set_of(
                 _reconciled(seed_user, account_id=other.id, observed_on=display_today()),
-            ).groups == ()
+            ).groups == EMPTY_TUPLE
             assert reconcile_service.record_reconciliation(
                 # The other ACCOUNT, this owner's calendar and THIS
                 # account's assertion -- the cross-account pairing the
@@ -533,7 +534,7 @@ class TestTheTransactionArm:
             db.session.get(Transaction, txn.id).is_deleted = True
             db.session.commit()
 
-            assert self._offered(seed_user) == {}
+            assert self._offered(seed_user) == EMPTY_DICT
             assert self._settle(seed_user, [txn.id]) == 0
 
     def test_an_envelope_still_being_spent_is_neither_offered_nor_settled(
@@ -572,7 +573,7 @@ class TestTheTransactionArm:
             assert not reloaded.status.is_settled
             assert status_seam.recorded_settlement(reloaded) is None
 
-    def test_an_envelope_spent_only_BEFORE_the_statement_is_still_offered(
+    def test_an_envelope_spent_only_before_the_statement_is_still_offered(
         self, app, seed_user, seed_entry_template,
     ):
         """The negative control for the refusal above.

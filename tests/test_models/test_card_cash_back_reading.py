@@ -99,7 +99,7 @@ class TestTheRow:
 class TestTheAppendOnlyRefusal:
     """What the shared trigger refuses on the table, and what it PERMITS."""
 
-    def test_a_raw_UPDATE_is_refused(self, app, seed_user):
+    def test_a_raw_update_is_refused(self, app, seed_user):
         """The UPDATE arm.  The row is asserted present first: an UPDATE
         matching nothing fires no row trigger and would read as a pass."""
         with app.app_context():
@@ -117,7 +117,7 @@ class TestTheAppendOnlyRefusal:
                 Decimal("8.01")
             )
 
-    def test_a_reading_may_NOT_be_picked_off_while_its_card_stands(
+    def test_a_reading_may_not_be_picked_off_while_its_card_stands(
         self, app, seed_user,
     ):
         """The DELETE arm, refused at COMMIT."""
@@ -133,14 +133,14 @@ class TestTheAppendOnlyRefusal:
             db.session.rollback()
             assert db.session.get(CardCashBackReading, row_id) is not None
 
-    def test_TRUNCATE_is_refused(self, app):
+    def test_truncate_is_refused(self, app):
         """The statement arm, the one spelling no row trigger sees."""
         with app.app_context():
             with refused_by_database_rule("TRUNCATE rejected"):
                 db.session.execute(text("TRUNCATE budget.card_cash_back_readings"))
             db.session.rollback()
 
-    def test_the_ORM_names_the_refusal(self, app, seed_user):
+    def test_the_orm_names_the_refusal(self, app, seed_user):
         """The listener pair: a named Shekel exception at the call site."""
         with app.app_context():
             row_id = _reading(_card(seed_user)).id

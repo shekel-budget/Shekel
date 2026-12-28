@@ -45,6 +45,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.routes._commit_helpers import STALE_ACTION_MESSAGE
+from app.routes.transfers import lifecycle
 from app.services.loan_recurrence_sync import LOAN_START_WOULD_PASS_AN_AUTHORED_STOP
 from app.services.pay_calendar import calendar_for
 from app.services.balance_at import BalanceContext
@@ -58,6 +59,7 @@ from app.services.recurrence import (
     reauthor_rule,
 )
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -332,8 +334,6 @@ class TestArchivePromotesTheNextOldest:
         ``archive_transfer_definition`` with a bare ``db.session.flush()`` and
         this is a 500.
         """
-        import app.routes.transfers.lifecycle as lifecycle  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             loan = _mortgage(seed_user)
             standing = _standing_payment(seed_user, loan)
@@ -369,7 +369,9 @@ class TestArchivePromotesTheNextOldest:
 
 
 class TestUnarchiveDerivesTheRestoredStart:
-    """POST /transfers/<id>/unarchive: the restored definition is standing, so its start is derived."""
+    """POST /transfers/<id>/unarchive: the restored definition is standing, so its start is
+    derived.
+    """
 
     @pytest.mark.usefixtures("seed_periods")
     def test_into_a_payment_less_loan_the_start_is_derived_and_the_stop_honoured(
@@ -431,7 +433,9 @@ class TestUnarchiveDerivesTheRestoredStart:
             standing_id, second_id = standing.id, second.id
             assert auth_client.post(f"/transfers/{second_id}/archive").status_code == 302
             assert auth_client.post(f"/transfers/{standing_id}/hard-delete").status_code == 302
-            assert _live_rows_of(second_id) == [], "precondition: archived rows are retired"
+            assert _live_rows_of(second_id) == EMPTY_LIST, (
+                "precondition: archived rows are retired"
+            )
 
             resp = auth_client.post(f"/transfers/{second_id}/unarchive")
 
@@ -499,11 +503,13 @@ class TestUnarchiveDerivesTheRestoredStart:
             still = _reload(archived_id)
             assert still.is_active is False, "the refusal flashed and unarchived anyway"
             assert still.recurrence_rule.newest.starts_on == _EARLY_START
-            assert _live_rows_of(archived_id) == []
+            assert _live_rows_of(archived_id) == EMPTY_LIST
 
 
 class TestHardDeletePromotesOnBothArms:
-    """POST /transfers/<id>/hard-delete: both arms take the standing payment out of the active set."""
+    """POST /transfers/<id>/hard-delete: both arms take the standing payment out of the active
+    set.
+    """
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_no_history_arm_deletes_the_standing_payment_and_promotes(
@@ -551,7 +557,8 @@ class TestHardDeletePromotesOnBothArms:
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(
-                "app.routes.transfers.lifecycle.archive_helpers.transfer_template_has_paid_history",
+                "app.routes.transfers.lifecycle.archive_helpers"
+                ".transfer_template_has_paid_history",
                 lambda _template_id: True,
             )
             resp = auth_client.post(f"/transfers/{standing_id}/hard-delete")

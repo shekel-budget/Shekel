@@ -181,7 +181,7 @@ class TestCreateAppRefCacheGate:
             ref_loader, "load", lambda session: calls.append(session) or [],
         )
         create_app("testing", init_ref_cache=False)
-        assert calls == []
+        assert not calls
 
     def test_init_ref_cache_default_runs_ref_cache_init(self, monkeypatch):
         """``create_app()`` (the runtime default) eagerly calls ``ref_loader.load``.
@@ -437,7 +437,7 @@ class TestThePackageReExportsItsWholeSurface:
         assert hasattr(ref_cache, "acct_type_icon")
         assert hasattr(ref_cache, "acct_type_max_term")
 
-    def test_the_package_INTERNAL_seam_is_not_re_exported(self):
+    def test_the_package_internal_seam_is_not_re_exported(self):
         """``cache`` and ``require_init`` are public to the package only.
 
         They are public names in a PRIVATE module: that is what lets

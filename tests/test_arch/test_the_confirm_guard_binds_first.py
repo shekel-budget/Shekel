@@ -77,7 +77,7 @@ def _guard_position(body):
 class TestTheGuardIsBoundBeforeAnythingItGuards:
     """The ordering property, on pages that really render a confirm control."""
 
-    def test_it_loads_inside_the_HEAD(self, auth_client, seed_user):
+    def test_it_loads_inside_the_head(self, auth_client, seed_user):
         """Before ``</head>`` is what makes it precede every control.
 
         A blocking script in the head runs before the parser reaches
@@ -91,7 +91,7 @@ class TestTheGuardIsBoundBeforeAnythingItGuards:
 
         assert _guard_position(body) < body.index("</head>")
 
-    def test_it_is_NOT_deferred_or_async(self, auth_client, seed_user):
+    def test_it_is_not_deferred_or_async(self, auth_client, seed_user):
         """``defer`` would put it after the parse, which is the defect again.
 
         A deferred script runs after the document is parsed -- so the controls
@@ -107,7 +107,7 @@ class TestTheGuardIsBoundBeforeAnythingItGuards:
         assert " defer" not in tag
         assert " async" not in tag
 
-    def test_it_precedes_the_FIRST_confirm_control_on_a_real_page(self, auth_client, seed_user):
+    def test_it_precedes_the_first_confirm_control_on_a_real_page(self, auth_client, seed_user):
         """The property itself, graded on a page that arms the dialog.
 
         The statements page renders a delete form carrying ``data-confirm``
@@ -138,7 +138,7 @@ class TestTheGuardIsBoundBeforeAnythingItGuards:
         assert db.session.query(StatementImport).count() == 1
         assert db.session.query(BankStatementLine).count() == 1
 
-    def test_the_listener_is_registered_ONCE(self, auth_client, seed_user):
+    def test_the_listener_is_registered_once(self, auth_client, seed_user):
         """Two copies would ask the same question twice, or arm two dialogs.
 
         The block was MOVED out of ``app.js`` rather than copied; a page that

@@ -277,7 +277,9 @@ class TestWhatIfContributionCalculator:
             assumed_annual_return=Decimal("0.00000"),
             annual_contribution_limit=None,
             contribution_limit_year=None,
-            employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.MATCH),
+            employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                EmployerContributionTypeEnum.MATCH,
+            ),
             employer_match_percentage=Decimal("1.0000"),
             employer_match_cap_percentage=Decimal("0.0600"),
         )

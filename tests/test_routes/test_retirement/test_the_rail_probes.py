@@ -157,7 +157,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
             in row
         )
         year_input = re.search(
-            r'<input[^>]*name="raise_end_year_%d"[^>]*>' % raise_id, row, re.S,
+            rf'<input[^>]*name="raise_end_year_{raise_id}"[^>]*>', row, re.S,
         ).group(0)
         assert "is-invalid" in year_input
         assert f'value="{effective - 1}"' in year_input, "the refused year was not echoed"

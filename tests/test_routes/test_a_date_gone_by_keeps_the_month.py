@@ -27,6 +27,7 @@ import pytest
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import ANNUAL, EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -159,7 +160,7 @@ class TestEachBillKeepsItsMonth:
             assert [one.due_after for one in listed.dates[:2]] == [
                 date(2027, 2, 1), date(2028, 2, 1),
             ]
-            assert _to_pay(dues, _FEB_3) == []
+            assert _to_pay(dues, _FEB_3) == EMPTY_LIST
             assert _starts(dues) == (date(2027, 2, 1), 2)
 
     def test_a_yearly_one_over_new_year(self, auth_client, seed_user, kind):
@@ -490,7 +491,7 @@ class TestTheEndIsAsked:
         def made():
             bill = paid_once(MONTHLY, _FEB_25)
             _saved(auth_client, bill, **_ends(date(2026, 2, 28)))
-            assert _to_pay(bill, _MAR_15) == []
+            assert _to_pay(bill, _MAR_15) == EMPTY_LIST
             return bill
         return made
 

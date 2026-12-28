@@ -24,9 +24,7 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
-from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
-from app.services.generation_schedule import GenerationSchedule
 from app.utils.account_validation import DUE_DATE_PAYMENTS_KEEP_THEIR_CARD
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_routes._coming_dates_list import listed_by
@@ -48,7 +46,9 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_payment_doors import _store_credit_type
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
-from tests.test_services.test_due_date_repeat_read_pass import _card, _payment
+from tests.test_services.test_due_date_repeat_read_pass import _card
+
+from ._helpers import _another, _paying
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_27 = date(2026, 1, 27)
@@ -69,60 +69,6 @@ _APR_10 = date(2026, 4, 10)
 _APR_27 = date(2026, 4, 27)
 _MAY_10 = date(2026, 5, 10)
 _FROM_APR_1 = {"effective_from": _APR_1.isoformat()}
-
-
-@pytest.fixture(name="visa")
-def _visa(request, auth_client, seed_user):
-    """The card due on the 27th, added on Jan 3.
-
-    *seed_periods* is asked for only so the paychecks exist.
-    """
-    request.getfixturevalue("seed_periods")
-    with _later(auth_client, _JAN_3):
-        card = _card(seed_user)
-        db.session.commit()
-    return card
-
-
-@pytest.fixture(name="amex")
-def _amex(request, auth_client, seed_user):
-    """A second card, due on the 10th.
-
-    *visa* is asked for only so the paychecks exist first.
-    """
-    request.getfixturevalue("visa")
-    return _another(auth_client, seed_user, "Amex", 10)
-
-
-def _another(client, seed_user, name, due_day):
-    """A card of *seed_user*'s added on Jan 3, due on *due_day*."""
-    with _later(client, _JAN_3):
-        card = _card(seed_user, name, due_day=due_day)
-        db.session.commit()
-    return card
-
-
-def _paying(client, seed_user, card, starts_on=_JAN_27):
-    """$200.00 to *card* on each due date from *starts_on*, set up on Jan 3."""
-    with _later(client, _JAN_3):
-        template = _payment(seed_user, card, starts_on=starts_on)
-        transfer_recurrence.generate_for_template(
-            template,
-            GenerationSchedule.for_pass(BalanceContext.build(seed_user["user"].id)),
-            seed_user["scenario"].id,
-        )
-        db.session.commit()
-    return template
-
-
-@pytest.fixture(name="payment")
-def _the_payment(auth_client, seed_user, visa):
-    """The payment into the Visa, January's paid on Jan 28."""
-    template = _paying(auth_client, seed_user, visa)
-    with _later(auth_client, _JAN_28):
-        says_it_is_not_in(auth_client, _row_of(template, _JAN_27))
-        _pay(auth_client, _row_of(template, _JAN_27))
-    return template
 
 
 def _sent(template):

@@ -104,7 +104,6 @@ def _add_outstanding_purchases(seed_user, txn, entries):
     """Add *entries* to the envelope *txn*, each a purchase no statement has seen.
 
     Args:
-        db_session: The test ``db.session``.
         seed_user: The ``seed_user`` fixture dict.
         txn: The envelope :class:`~app.models.transaction.Transaction`
             (``create_envelope_txn``'s) the purchases are made against.

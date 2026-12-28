@@ -26,6 +26,7 @@ from app.routes.templates import crud
 from app.services import recurrence_engine
 from app.services.amount_ownership import state_own_amount
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests.test_routes.test_a_line_re_dated import _monthly, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings, _type_over
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
@@ -264,7 +265,7 @@ def test_an_edit_made_in_another_tab_is_a_message_not_an_error(
 
     assert "This recurring transaction was changed by another action." in page
     assert db.session.get(TransactionTemplate, bill.id).is_active is False
-    assert _live_dates(bill) == []
+    assert _live_dates(bill) == EMPTY_LIST
 
 
 @pytest.mark.usefixtures("seed_periods")

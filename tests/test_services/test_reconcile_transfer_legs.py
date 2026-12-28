@@ -48,6 +48,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, Plan, event_of, events_of
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
@@ -302,7 +303,7 @@ class TestTheOfferableLegLoader:
             assert transfer_legs.offerable_transfer_legs(
                 seed_user["account"].id, seed_user["user"].id,
                 seed_user["scenario"].id, {seed_periods[0].id},
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_dated_record_under_a_projected_transfer_is_refused_at_commit(
         self, app, seed_user, seed_periods,
@@ -393,7 +394,7 @@ class TestATickStatesItsOwnSide:
 class TestTheBlockReadsTheLeg:
     """What the panel prints for a transfer."""
 
-    def test_the_heading_is_the_legs_label_from_the_CURRENT_account_name(
+    def test_the_heading_is_the_legs_label_from_the_current_account_name(
         self, app, seed_user, seed_periods,
     ):
         """DECLARED: a renamed endpoint re-labels the block.
@@ -424,7 +425,7 @@ class TestTheBlockReadsTheLeg:
 
             assert block.name == "Transfer to Emergency Fund"
 
-    def test_the_income_side_is_offered_on_its_own_statement_as_a_TRANSFER(
+    def test_the_income_side_is_offered_on_its_own_statement_as_a_transfer(
         self, app, seed_user, seed_periods,
     ):
         """The savings statement offers the INCOME side, under its own key, as a TRANSFER.
@@ -534,7 +535,7 @@ class TestTheBlockReadsTheLeg:
 class TestCarryForwardWalksTransfers:
     """The preview's transfer plans: one per transfer, labelled, ordered."""
 
-    def test_a_transfer_plan_is_labelled_by_its_FROM_side_in_transfer_id_order(
+    def test_a_transfer_plan_is_labelled_by_its_from_side_in_transfer_id_order(
         self, app, seed_user, seed_periods,
     ):
         """DECLARED (BAL-546): "Transfer to <account>", ordered by transfer id.

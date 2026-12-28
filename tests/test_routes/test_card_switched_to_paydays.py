@@ -33,6 +33,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.old_card_payment import is_an_old_payment
 from app.services.payoff_row import is_payoff_row
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._undo_button import said, undo_button
@@ -196,7 +197,7 @@ class TestWhatTheSwitchTakesOff:
         ]
 
         assert (_status(row), row.notes) == (StatusEnum.CANCELLED, "call them")
-        assert events_of(row) == ()
+        assert events_of(row) == EMPTY_TUPLE
         _asks_once(payment)
 
     def test_money_spent_between_the_two_dates_waits_for_the_next_payday(
@@ -370,7 +371,7 @@ class TestOneTypedOver:
         page = _read_chooser(asked)
 
         assert page.radio_names == {f"conflict_decision_{typed}"}
-        assert _flashes(auth_client) == []
+        assert _flashes(auth_client) == EMPTY_LIST
         assert _is_there(moved)
         _apply(auth_client, page)
         assert _flashes(auth_client) == [
@@ -421,7 +422,7 @@ class TestAnOldOneFinishedBeforeTheSwitch:
         assert button.press(auth_client).status_code == 200
 
         assert _status(row) is StatusEnum.CANCELLED
-        assert events_of(row) == ()
+        assert events_of(row) == EMPTY_TUPLE
         assert _figure(_row_on(payment, _JAN_16).id, seed_user) == _EIGHT_HUNDRED
         assert _balances(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
         _asks_once(payment)

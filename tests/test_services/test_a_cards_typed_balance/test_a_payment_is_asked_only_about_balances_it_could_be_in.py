@@ -40,17 +40,6 @@ from tests._cards import tick_the_purchases
 from tests._events import all_events, event, event_of, shown
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-# Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
-from tests.test_services.test_a_cards_balance_is_saved_with_its_ticks import (  # pylint: disable=unused-import
-    _bought,
-    _buy,
-    _last_balance,
-    _refusal,
-    _save,
-    _the_card,
-    _the_payoff,
-    _ticked,
-)
 from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
     _swipe,
@@ -60,6 +49,8 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _one_off
+
+from .test_a_cards_balance_is_saved_with_its_ticks import _last_balance, _refusal, _save, _ticked
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_21 = date(2026, 1, 21)

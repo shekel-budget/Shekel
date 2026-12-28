@@ -37,6 +37,7 @@ from app.services.cash_ledger import (
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.pay_calendar import DerivedPeriod
 from app.services.cash_ledger._input_graph import DEFINITION, _load_options
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     NO_TAX_LAW,
     capture_sql_statements,
@@ -255,7 +256,7 @@ class TestALoadedSetOfDefinitionsCostsNothing:
             lambda: price(templates, destination),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert list(priced.values()) == [_OLD_PRICE] * _MANY
 
 
@@ -300,7 +301,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
             lambda: transaction_definition_cash_by_row(asks, lambda: basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert "amount_versions" in inspect(paycheck).unloaded
         assert list(priced.values()) == [Decimal("4000.00")]
 
@@ -340,7 +341,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
             lambda: definition_cash_by_row(asks, lambda: basis),
         )
 
-        assert statements == [], _tables(statements)
+        assert statements == EMPTY_LIST, _tables(statements)
         assert "amount_versions" in inspect(template).unloaded
         assert list(priced.values()) == [Decimal("1499.10")]
 
@@ -476,7 +477,7 @@ class TestAfterTheLoadNoDefinitionArmFetches:
                 arms.transactions, lambda: basis,
             )
 
-        assert fetched == []
+        assert fetched == EMPTY_LIST
         assert priced_stated == expected_stated
         assert priced_cash == expected_cash
         assert priced_transactions == expected_transactions

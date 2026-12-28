@@ -114,7 +114,7 @@ class TestARowTheLineCouldBe:
             Decimal("450.00"),
         ]
 
-    def test_the_card_comes_back_OPEN_on_TRANSFER_as_it_was_left(
+    def test_the_card_comes_back_open_on_transfer_as_it_was_left(
         self, savings, line, answered,
     ):
         """Savings picked, the planned transfer listed, its box and its OK unticked."""
@@ -131,7 +131,7 @@ class TestARowTheLineCouldBe:
         assert f"transfer_separate-{line.id}" not in dict(fields)
         assert "ok" not in dict(fields)
 
-    def test_ticking_its_box_and_pressing_again_makes_it_ONCE(
+    def test_ticking_its_box_and_pressing_again_makes_it_once(
         self, auth_client, seed_user, line, answered,
     ):
         """From the page that answered, nothing picked again: $450.00 + $500.00 leave."""
@@ -151,7 +151,7 @@ class TestARowTheLineCouldBe:
         ]
         assert f'id="rec-card-{line.id}"' not in after
 
-    def test_pressing_again_WITHOUT_the_box_is_refused_again(
+    def test_pressing_again_without_the_box_is_refused_again(
         self, auth_client, seed_user, line, answered,
     ):
         """The control: the box is what the second press turned on."""

@@ -75,7 +75,7 @@ class TestTheConverterIsInstalled:
             for name, converter in rule._converters.items()  # pylint: disable=protected-access
             if type(converter).__name__ == "IntegerConverter"
         ]
-        assert stock == [], f"rules still on the stock lax converter: {stock}"
+        assert not stock, f"rules still on the stock lax converter: {stock}"
 
 
 class TestTheOversizedPathSegment:
@@ -249,7 +249,7 @@ class TestTheSpellingOfAPathId:
         assert int(padded) == account_id
         assert auth_client.get(f"/accounts/{padded}/details").status_code == 404
 
-    def test_a_zero_id_is_refused_by_ROUTING_not_by_the_lookup(self, app):
+    def test_a_zero_id_is_refused_by_routing_not_by_the_lookup(self, app):
         """No table in either database holds a row with ``id < 1``.
 
         Asserted at the MAP rather than through a request, because through a

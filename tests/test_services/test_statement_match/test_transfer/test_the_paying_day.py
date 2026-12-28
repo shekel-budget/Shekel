@@ -113,7 +113,7 @@ def _placed(transfer):
 class TestMatchingThePayingLineMovesIt:
     """Pressed on the other account's line, it moves when the paying account's line is matched."""
 
-    def test_it_moves_to_the_paycheck_of_the_day_the_money_LEFT(self, seed_user, seed_periods):
+    def test_it_moves_to_the_paycheck_of_the_day_the_money_left(self, seed_user, seed_periods):
         """The worked case: from the 01-30 paycheck, due 01-30, to the 01-16 one, due 01-29."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
@@ -124,7 +124,7 @@ class TestMatchingThePayingLineMovesIt:
         assert seed_periods[1].start_date == date(2026, 1, 16)
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
 
-    def test_the_move_writes_the_transfer_ALONE_never_its_definition(
+    def test_the_move_writes_the_transfer_alone_never_its_definition(
         self, seed_user, seed_periods,
     ):
         """task#5699: the definition's revision stands across the move, and the record's with it.
@@ -161,7 +161,7 @@ class TestMatchingThePayingLineMovesIt:
         assert bank_day_on(transfer, card) == BankDay(PAYDAY, HowKnown.BANK)
         assert transfer.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_in_ONE_paycheck_only_its_due_day_moves(self, seed_user, seed_periods):
+    def test_in_one_paycheck_only_its_due_day_moves(self, seed_user, seed_periods):
         """Card's line 02-03, Checking's 02-02, both in the 01-30 paycheck: due 02-02."""
         _, transfer = _pressed_on_the_cards_line(
             seed_user, posted_on=date(2026, 2, 3),
@@ -173,7 +173,7 @@ class TestMatchingThePayingLineMovesIt:
             seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
         )
 
-    def test_a_RENAMED_transfer_still_moves(self, seed_user, seed_periods):
+    def test_a_renamed_transfer_still_moves(self, seed_user, seed_periods):
         """The ruling is about a move: a rename moves its revision and not its paycheck."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         transfer_service.update_transfer(
@@ -185,7 +185,7 @@ class TestMatchingThePayingLineMovesIt:
 
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
 
-    def test_UNDONE_and_matched_to_another_line_it_moves_again(self, seed_user, seed_periods):
+    def test_undone_and_matched_to_another_line_it_moves_again(self, seed_user, seed_periods):
         """Matched to 01-29, undone, then matched to 01-15: the 01-02 paycheck, due 01-15.
 
         The first match left Checking's side observed on 01-29 with the
@@ -201,7 +201,7 @@ class TestMatchingThePayingLineMovesIt:
             seed_periods[0].id, date(2026, 1, 15), date(2026, 1, 15),
         )
 
-    def test_a_day_TYPED_for_the_checking_side_does_not_stop_it(self, seed_user, seed_periods):
+    def test_a_day_typed_for_the_checking_side_does_not_stop_it(self, seed_user, seed_periods):
         """A side's day typed by hand is not a move of the transfer: it still moves."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         transfer_service.update_transfer(
@@ -222,7 +222,7 @@ class TestMatchingThePayingLineMovesIt:
 class TestWhatAMatchLeavesWhereItIs:
     """Only a transfer the button made, still where its press left it, moves."""
 
-    def test_pressed_on_the_PAYING_line_it_is_already_there(self, seed_user, seed_periods):
+    def test_pressed_on_the_paying_line_it_is_already_there(self, seed_user, seed_periods):
         """Pressed on Checking's 01-29 line, the card's 01-30 line moves nothing."""
         card = a_card(seed_user)
         make(seed_user, a_line(seed_user, posted_on=EVE), card)
@@ -234,7 +234,7 @@ class TestWhatAMatchLeavesWhereItIs:
 
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
 
-    def test_one_the_owner_MOVED_stays(self, seed_user, seed_periods):
+    def test_one_the_owner_moved_stays(self, seed_user, seed_periods):
         """Moved to the 02-13 paycheck by hand, it stays there, due on the day of the move.
 
         The move gave it no day of its own (step#6536), so it answers none.
@@ -254,7 +254,7 @@ class TestWhatAMatchLeavesWhereItIs:
 
         assert _placed(transfer) == (seed_periods[3].id, moved_to, None)
 
-    def test_one_the_owner_moved_KEEPING_its_day_stays(self, seed_user, seed_periods):
+    def test_one_the_owner_moved_keeping_its_day_stays(self, seed_user, seed_periods):
         """Pressed on Savings' 02-03 line, moved to the 02-13 paycheck still due 02-03: it stays.
 
         The bank gave it 02-03, so the move kept the day (step#6536), and only
@@ -285,7 +285,7 @@ class TestWhatAMatchLeavesWhereItIs:
             seed_periods[3].id, date(2026, 2, 3), date(2026, 2, 3),
         )
 
-    def test_the_same_savings_press_NOT_moved_does_move(self, seed_user, seed_periods):
+    def test_the_same_savings_press_not_moved_does_move(self, seed_user, seed_periods):
         """FIRING CONTROL: unmoved, the same Savings press moves to Checking's 02-02.
 
         Without it the case above would pass on a rule that never moves a
@@ -310,7 +310,7 @@ class TestWhatAMatchLeavesWhereItIs:
             seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
         )
 
-    def test_one_UNDONE_stays(self, seed_user, seed_periods):
+    def test_one_undone_stays(self, seed_user, seed_periods):
         """Set back to Projected, it is the owner's plan: Checking's line pays it where it is.
 
         The undo takes the press's act away with the payment (step#6229), so
@@ -329,7 +329,7 @@ class TestWhatAMatchLeavesWhereItIs:
         assert bank_day_on(transfer, seed_user["account"]) == BankDay(EVE, HowKnown.BANK)
         assert bank_day_on(transfer, card) == BankDay(EVE, HowKnown.WORKED_OUT)
 
-    def test_one_the_owner_REDATED_stays(self, seed_user, seed_periods):
+    def test_one_the_owner_redated_stays(self, seed_user, seed_periods):
         """Re-dated to 02-02 in its own paycheck by hand, it stays due 02-02."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         transfer_service.update_transfer(
@@ -343,7 +343,7 @@ class TestWhatAMatchLeavesWhereItIs:
             seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
         )
 
-    def test_one_moved_BACK_by_hand_after_an_undo_stays(self, seed_user, seed_periods):
+    def test_one_moved_back_by_hand_after_an_undo_stays(self, seed_user, seed_periods):
         """Moved to 01-29 by the match, undone, put back on 01-30 by hand: it stays.
 
         Checking's side stays observed on 01-29 after the undo, so 01-30 is
@@ -363,7 +363,7 @@ class TestWhatAMatchLeavesWhereItIs:
 
         assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
 
-    def test_one_NO_press_made_stays(self, seed_user, seed_periods):
+    def test_one_no_press_made_stays(self, seed_user, seed_periods):
         """A transfer the Transfers page placed, its card side seen 01-30, stays put.
 
         The production shape: 3 of 26 matched transfer sides have a line

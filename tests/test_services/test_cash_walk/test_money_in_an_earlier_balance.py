@@ -30,6 +30,7 @@ from app.services.cash_ledger import StatementCoverage
 from app.services.money_moved import Side
 from app.services.transfer_legs import transfer_sides
 from app.utils.kinds_of_day import MovedOn, ObservedOn
+from tests._empty import EMPTY_LIST
 from tests._events import matched
 from tests._ledger_reads import linked_key_of, linked_net_by_date
 from tests._test_helpers import (
@@ -43,11 +44,11 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _scheduled,
     _true_up,
 )
+from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spent
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 #: When a side built here was recorded, which no rule graded here reads.
 _RECORDED = datetime(2026, 1, 21, 12, 0, tzinfo=timezone.utc)
-from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spent
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _FIRST, _SECOND, _THIRD, _LAST = 11, 12, 13, 14
 #: Balances typed for Jan 5, twice for Jan 17, and for Jan 20.
@@ -206,7 +207,7 @@ class TestThePaymentOnTheCard:
         """
         report, days = _compared(seed_user, card)
 
-        assert report.disagreeing == []
+        assert report.disagreeing == EMPTY_LIST
         assert (report.standing_gap, report.constant_offset) == (_ZERO, _ZERO)
         assert (report.waiting_days, report.waiting_total) == ([], _ZERO)
         early, posted = days[17], days[18]
@@ -293,7 +294,7 @@ def test_the_same_on_an_account_that_paid(seed_user, card):
         str(_balances(seed_user, card, _JAN[22], _JAN[day])[0]) for day in (17, 18, 21)
     ] == ["2000.00", "2000.00", "2000.00"]
     report, days = _compared(seed_user, account)
-    assert report.disagreeing == []
+    assert report.disagreeing == EMPTY_LIST
     assert (days[17].early, days[18].caught_up) == (Decimal("-200.00"), Decimal("-200.00"))
 
 
@@ -309,6 +310,6 @@ def test_checking_counts_it_from_its_banks_day(seed_user, card):
         str(_balances(seed_user, card, _JAN[22], _JAN[day])[0]) for day in (17, 18, 21)
     ] == ["1000.00", "800.00", "800.00"]
     report, days = _compared(seed_user, seed_user["account"])
-    assert report.disagreeing == []
+    assert report.disagreeing == EMPTY_LIST
     assert (days[17].early, days[18].caught_up) == (_ZERO, _ZERO)
     assert days[18].recorded == days[18].bank_lines == Decimal("-200.00")

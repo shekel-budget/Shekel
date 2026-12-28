@@ -378,7 +378,7 @@ class TestALoanPaymentCannotBeMadeOneTime:
             ).recurrence_rule.id == rule_id
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_loan_payment_with_NO_settings_row_is_refused_too(self, app, auth_client, seed_user):
+    def test_a_loan_payment_with_no_settings_row_is_refused_too(self, app, auth_client, seed_user):
         """The production shape, and the one that was accepted before R7b-4.
 
         Identical to the case above except the template carries no

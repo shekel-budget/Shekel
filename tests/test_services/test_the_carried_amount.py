@@ -33,6 +33,7 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     own_amounts_by_key,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._events import bought
 from tests._test_helpers import (
     capture_sql_statements,
@@ -64,7 +65,6 @@ def _settled(db_session, template, period, *purchases):
 
     Args:
         db_session: The test session.
-        seed_user: The owner fixture.
         template: The envelope definition.
         period: The row's pay period.
         purchases: ``(amount string, purchase day)`` pairs.
@@ -136,7 +136,7 @@ class TestWhatEachEnvelopeCarries:
 
         carries = carries_by_key([target, partly], basis)
 
-        assert carries[partly.id] == ()
+        assert carries[partly.id] == EMPTY_TUPLE
         assert {carry.source.id: carry.amount for carry in carries[target.id]} == {
             partly.id: Decimal("400.00"), wholly.id: Decimal("0.00"),
         }

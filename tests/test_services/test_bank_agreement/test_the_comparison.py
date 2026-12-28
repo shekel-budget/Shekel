@@ -11,6 +11,7 @@ from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_row_settled_on
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     append_balance_assertion,
     make_its_typed_balance_set_it,
@@ -26,7 +27,7 @@ class TestThereIsNothingToCompareWithoutAStatement:
     """An absence, not an empty comparison."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_account_with_no_recorded_line_answers_NOTHING(self, app, seed_user):
+    def test_an_account_with_no_recorded_line_answers_nothing(self, app, seed_user):
         """No outside record exists, so there is no comparison to draw."""
         with app.app_context():
             assert _agreement(seed_user) is None
@@ -39,7 +40,7 @@ class TestATrueUpCannotHideADisagreement:
     ``asserted`` is ``0.00`` on every day.
     """
 
-    def test_a_day_whose_gap_is_ZERO_still_reports_its_residue(self, app, seed_user, seed_periods):
+    def test_a_day_whose_gap_is_zero_still_reports_its_residue(self, app, seed_user, seed_periods):
         """The 2026-06-02 shape: real money missing, balances identical.
 
         The app records ``-100.00`` the bank never posted, and the owner trues
@@ -76,7 +77,7 @@ class TestATrueUpCannotHideADisagreement:
             # ...and the true-up is NAMED rather than folded into the movement.
             assert row.asserted != _ZERO
 
-    def test_agrees_is_decided_on_the_RESIDUE_and_never_on_the_gap(
+    def test_agrees_is_decided_on_the_residue_and_never_on_the_gap(
         self, app, seed_user, seed_periods,
     ):
         """A FIRING control over the one predicate the design replaced.
@@ -156,7 +157,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
             agreement = _agreement(seed_user)
 
             assert _day(agreement, date(2026, 3, 3)).agrees is True
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
 
 
 class TestTheSpanStopsAtTheReadersNow:
@@ -188,7 +189,7 @@ class TestTheSpanStopsAtTheReadersNow:
             assert all(row.day <= ctx.as_of for row in agreement.days)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_statement_ENTIRELY_in_the_future_is_not_reported_as_ABSENT(self, app, seed_user):
+    def test_a_statement_entirely_in_the_future_is_not_reported_as_absent(self, app, seed_user):
         """The lines exist; none of them is comparable yet.
 
         **A reproduced defect in this step's own first build.** Answering
@@ -211,13 +212,13 @@ class TestTheSpanStopsAtTheReadersNow:
             agreement = _agreement(seed_user)
 
             assert agreement is not None
-            assert agreement.days == []
+            assert agreement.days == EMPTY_LIST
             assert agreement.span.recorded_through == beyond + timedelta(days=1)
-            assert agreement.compared == []
+            assert agreement.compared == EMPTY_LIST
             assert agreement.constant_offset is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_truncation_is_REPORTED_and_never_silent(self, app, seed_user):
+    def test_the_truncation_is_reported_and_never_silent(self, app, seed_user):
         """A span stopping short of what is recorded must say so.
 
         A report of part of the record, presented as a report of the record,
@@ -289,7 +290,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             effective_on=lines[-1][0], proved=True, lines=list(lines),
         )
 
-    def test_rows_settled_after_every_statement_are_drawn_UNPRICED(
+    def test_rows_settled_after_every_statement_are_drawn_unpriced(
         self, app, seed_user, seed_periods,
     ):
         """The finding's shape: Feb 15 and Feb 23 are drawn, and the hero counts them.
@@ -341,7 +342,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         (False, "980.00", "0.00"),
     ])
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_TRUE_UP_after_every_statement_is_a_record(
+    def test_a_true_up_after_every_statement_is_a_record(
         self, app, seed_user, sets_it, declared, moved,
     ):
         """ruling#2400: a true-up speaks for the books on a day no statement priced.
@@ -377,7 +378,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert hero.unpriced_after == 18
             assert hero.records_through == date(2026, 2, 20)
 
-    def test_records_that_end_before_the_last_line_leave_the_end_ON_the_line(
+    def test_records_that_end_before_the_last_line_leave_the_end_on_the_line(
         self, app, seed_user, seed_periods,
     ):
         """The mirror: a statement reaching past the last record is drawn as before.
@@ -404,7 +405,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert hero.unpriced_after == 0
             assert hero.records_through is None
 
-    def test_a_record_dated_after_NOW_does_not_move_the_end(self, app, seed_user, seed_periods):
+    def test_a_record_dated_after_now_does_not_move_the_end(self, app, seed_user, seed_periods):
         """The NOW bound is load-bearing (ruling R-G), and it binds the records too.
 
         With NOW pinned to Feb 20, the row settled Feb 23 is not a record yet,
@@ -422,7 +423,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.span.last_day == date(2026, 2, 15)
             assert all(row.day <= date(2026, 2, 20) for row in agreement.days)
 
-    def test_the_LEVEL_summary_still_reads_through_the_banks_last_day(
+    def test_the_level_summary_still_reads_through_the_banks_last_day(
         self, app, seed_user, seed_periods,
     ):
         """ruling#2399: the summary numbers stay as they were.
@@ -469,7 +470,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.constant_offset == Decimal("450.00")
             assert agreement.standing_gap == Decimal("450.00")
 
-    def test_a_record_past_the_last_line_moves_NO_compared_day(self, app, seed_user, seed_periods):
+    def test_a_record_past_the_last_line_moves_no_compared_day(self, app, seed_user, seed_periods):
         """ruling#2399, past two years: the window counts back from the bank's end.
 
         The lines run 2024-01-10 to 2026-03-20, longer than the two-year
@@ -495,7 +496,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             assert agreement.span.last_day == date(2026, 4, 19)
             assert agreement.span.starts_late is True
 
-    def test_the_days_past_the_last_line_are_BOUNDED_apart(self, app, seed_user, seed_periods):
+    def test_the_days_past_the_last_line_are_bounded_apart(self, app, seed_user, seed_periods):
         """The two-year bound's own reason holds for the tail.
 
         One line on 2024-01-10 and a row settled 2026-04-19: drawn to the

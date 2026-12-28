@@ -83,7 +83,7 @@ class TestAWindowIsAViewAndKeepsTheRealEnds:
         assert window.containing(date(2026, 1, 2)) is None
         assert window.containing(date(2026, 2, 20)) is None
 
-    def test_containing_index_answers_WHERE_in_the_view_that_period_sits(self):
+    def test_containing_index_answers_where_in_the_view_that_period_sits(self):
         """The offset a consumer plotting one point per period needs (C2-f2c).
 
         ``window[window.containing_index(d)] is window.containing(d)`` wherever
@@ -98,7 +98,7 @@ class TestAWindowIsAViewAndKeepsTheRealEnds:
             window.containing(date(2026, 2, 1))
         )
 
-    def test_containing_index_is_the_VIEWS_ordinal_not_the_calendars(self):
+    def test_containing_index_is_the_views_ordinal_not_the_calendars(self):
         """The firing control for the test above.
 
         A window opening at calendar ordinal 1 answers ``0`` for a day in its
@@ -112,7 +112,7 @@ class TestAWindowIsAViewAndKeepsTheRealEnds:
         assert window.containing_index(date(2026, 1, 20)) == 0
         assert window.containing(date(2026, 1, 20)).period_index == 1
 
-    def test_containing_index_answers_None_outside_the_window(self):
+    def test_containing_index_answers_none_outside_the_window(self):
         """Scoped exactly as :meth:`containing` is, and for the same reason.
 
         Both bounds, because a day BEFORE the view and a day AFTER it take
@@ -277,7 +277,7 @@ class TestTheWindowTypeEnforcesItsOwnTwoInvariants:
         assert len(PeriodWindow(periods=())) == 0
         assert len(PeriodWindow(periods=(calendar().periods[0],))) == 1
 
-    def test_every_view_that_SLICES_the_calendar_is_contiguous(self):
+    def test_every_view_that_slices_the_calendar_is_contiguous(self):
         """A slice of a tiling tiles, over every row of :data:`SHAPES`.
 
         The claim three of the four view producers rest on.  It is asserted
@@ -306,7 +306,7 @@ class TestTheWindowTypeEnforcesItsOwnTwoInvariants:
         # The loop is not vacuous: every shape contributed adjacency pairs.
         assert pairs > 50
 
-    def test_saved_FILTERS_and_so_can_leave_a_hole_a_slice_cannot(self):
+    def test_saved_filters_and_so_can_leave_a_hole_a_slice_cannot(self):
         """The fourth producer, and the one the refusal is a live guard on.
 
         ``saved()`` drops the periods no foreign key can point at, and dropping
@@ -328,7 +328,7 @@ class TestTheWindowTypeEnforcesItsOwnTwoInvariants:
         assert "unbroken span" in str(excinfo.value)
         assert "14 day(s) in no column" in str(excinfo.value)
 
-    def test_a_candidate_at_the_HEAD_or_TAIL_leaves_no_hole(self):
+    def test_a_candidate_at_the_head_or_tail_leaves_no_hole(self):
         """The control: it is the candidate's POSITION that decides, not its
         existence.
 
@@ -455,7 +455,7 @@ class TestTheAxisRefusesARangeItCanOnlyHalfCover:
         assert "2026-01-02" in str(raised.value)
         assert "13 day(s)" in str(raised.value)
 
-    def test_opening_exactly_ON_the_first_payday_is_accepted(self):
+    def test_opening_exactly_on_the_first_payday_is_accepted(self):
         """The firing control: the bound is inclusive, so this is not refused.
 
         Without it the test above passes against a refusal that fires one day
@@ -499,17 +499,18 @@ class TestTheWindowIsASequence:
         assert window[0] is window.periods[0]
         assert window[-1] is window.periods[-1]
 
-    def test_the_index_is_the_WINDOWS_ordinal_not_the_calendars(self):
+    def test_the_index_is_the_windows_ordinal_not_the_calendars(self):
         """A window is a VIEW: ``[0]`` is where it starts, not the schedule."""
         window = calendar().window(first_index=2, count=2)
         assert window[0].period_index == 2
 
     def test_an_index_past_the_end_raises(self):
         """The 100th period of a shorter window raises IndexError."""
-        with pytest.raises(IndexError):
-            calendar().saved()[99]  # pylint: disable=expression-not-assigned
+        pytest.raises(
+            IndexError, operator.getitem, calendar().saved(), 99,
+        ).match("index out of range")
 
-    def test_SLICING_is_refused_outright(self):
+    def test_slicing_is_refused_outright(self):
         """No consumer in ``app/`` slices a window, and one slice lied.
 
         A first cut returned a :class:`PeriodWindow` for a slice and let
@@ -546,7 +547,7 @@ class TestTheClampedProjectionAxis:
     the strict one refuse at all (ledger row **P23**).
     """
 
-    def test_a_range_opening_below_the_first_payday_is_RAISED_not_refused(self):
+    def test_a_range_opening_below_the_first_payday_is_raised_not_refused(self):
         """The owner whose first payday has not happened yet.
 
         An ordinary state: the Generate form asks for "your next (or first)
@@ -568,7 +569,7 @@ class TestTheClampedProjectionAxis:
             list(cal.axis(date(2026, 1, 16), date(2026, 3, 1)))
         )
 
-    def test_a_CROSSED_range_is_refused_rather_than_emptied(self):
+    def test_a_crossed_range_is_refused_rather_than_emptied(self):
         """A caller with its bounds the wrong way round is a defect.
 
         The distinction the clamp must not swallow: a range the CLAMP empties
@@ -582,7 +583,7 @@ class TestTheClampedProjectionAxis:
         with pytest.raises(PayCalendarError, match="ends before it starts"):
             cal.projection_axis(date(2026, 3, 1), date(2026, 2, 1))
 
-    def test_a_last_day_behind_the_first_payday_is_EMPTY(self):
+    def test_a_last_day_behind_the_first_payday_is_empty(self):
         """The clamped-empty case, which is an answer and not a refusal."""
         cal = calendar()
         assert len(cal.projection_axis(

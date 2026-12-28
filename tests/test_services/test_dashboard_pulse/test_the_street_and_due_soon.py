@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from app.extensions import db
 from app.services import dashboard_service
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import add_txn, dashboard_section, last_covered_day
 
 from ._helpers import _CURRENT_IDX, _undated_transfer_out
@@ -46,7 +47,7 @@ class TestTheStreet:
         assert boxes[0]["day"] == period.start_date
         assert boxes[-1]["day"] == last_covered_day(period)
         assert [box["day"] for box in boxes if box["is_today"]] == [date(2026, 3, 20)]
-        assert _held(boxes) == {}
+        assert _held(boxes) == EMPTY_DICT
 
     def test_each_bill_is_in_the_box_of_its_due_date(self, seed_user, seed_periods):
         """The first day, one between, and the last, each in its own box."""

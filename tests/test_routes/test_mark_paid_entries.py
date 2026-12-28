@@ -20,8 +20,10 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 
+from app.services import entry_service, status_seam
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event, events_of, purchases_of
 from tests._test_helpers import (
     an_entered_day,
@@ -44,7 +46,6 @@ def _freeze_today_inside_seed_range(monkeypatch):
     disturbing those calendar values.
     """
     freeze_today(monkeypatch, date(2026, 3, 20))
-from app.services import entry_service, status_seam
 
 
 # ── Helpers ──────────────────────────────────────────────────────
@@ -304,7 +305,7 @@ class TestPostPaidEntryMutation:
         assert settled_figure(txn) == Decimal("300.00")
         return txn_id, entry_ids
 
-    def test_entry_added_after_paid_GROWS_what_the_row_records(
+    def test_entry_added_after_paid_grows_what_the_row_records(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """A late POSTED purchase on a purchases-basis close is ADMITTED.
@@ -329,7 +330,7 @@ class TestPostPaidEntryMutation:
         on a closed row is admitted and in flight, graded by
         ``test_entry_service.test_a_settled_row_gaining_a_purchase
         .TestASettledRowMayStillGAINAPurchase
-        .test_an_UNDATED_purchase_is_admitted_on_a_closed_row_and_is_in_flight``.
+        .test_an_undated_purchase_is_admitted_on_a_closed_row_and_is_in_flight``.
         """
         with app.app_context():
             txn_id, _ = self._paid_envelope_at_300(
@@ -349,11 +350,11 @@ class TestPostPaidEntryMutation:
             db.session.flush()
 
             txn = db.session.get(Transaction, txn_id)
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert settled_figure(txn) == Decimal("350.00")
             assert len(events_of(txn)) == 3
 
-    def test_entry_added_to_a_STORED_FIGURE_close_is_still_refused(
+    def test_entry_added_to_a_stored_figure_close_is_still_refused(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The arm the narrowing did NOT open, graded at the route tier.

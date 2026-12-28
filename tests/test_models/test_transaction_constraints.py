@@ -42,6 +42,7 @@ from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -154,7 +155,7 @@ class TestTransactionAmountCheckConstraints:
             txn.closed_on = seed_periods_today[0].start_date
             db.session.flush()
             db.session.refresh(txn)
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert settled_figure(txn) == Decimal("0.00")
             assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
                 None, None,

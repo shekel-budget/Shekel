@@ -22,6 +22,7 @@ from app.services.balance_at._inputs import (
     _contribution_inputs_for_accounts,
 )
 from app.services.balance_at._resolution import configured_loan, resolved_loan
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     all_periods,
     create_hysa_account,
@@ -283,7 +284,7 @@ class TestBalanceMapLoan:
 
         This is one half of the pair that makes plan step X-g3b-0's gate change
         safe (the other is
-        ``TestBrokenLoanFailsLoud.test_an_amortizing_account_with_no_loan_params_does_NOT_raise``):
+        ``TestBrokenLoanFailsLoud.test_an_amortizing_account_with_no_loan_params_does_not_raise``):
         the retired gate tested MEMBERSHIP in a ``debt_schedules`` map, and a
         loan whose schedule is EMPTY is exactly the shape a careless
         reimplementation drops to cash.  ``TestTheLoanGateIsOneQuestion`` below
@@ -304,7 +305,7 @@ class TestBalanceMapLoan:
 
             assert seam is not None
             # Paid off -> no contract left -> $0 current balance everywhere.
-            assert balance_at.loan_contract_installments(loan, bctx) == []
+            assert balance_at.loan_contract_installments(loan, bctx) == EMPTY_LIST
             assert _owed_today(loan, bctx) == Decimal("0.00")
             assert seam[periods[0].id] == Decimal("0.00")
             assert seam[periods[-1].id] == Decimal("0.00")
@@ -319,10 +320,10 @@ class TestBalanceMapLoan:
         installment due by that period's end -- a specific reduced balance,
         strictly below the seed.  The map reports what the loan HOLDS, negative
         when owed (ruling R-CC47, plan step credit_card:CC-5-5c), so it is read
-        through ``liability_sign.owed`` before it meets that owed row.  Independently recomputes the expected row here (last unconfirmed row
-        on-or-before the period end) rather than trusting the producer, so a
-        regression in the map's forward SAMPLING (wrong period date) or the walk's
-        row SELECTION would fire.  Restores at the seam the after-payment forward
+        through ``liability_sign.owed`` before it meets that owed row.  Independently recomputes
+        the expected row here (last unconfirmed row on-or-before the period end) rather than
+        trusting the producer, so a regression in the map's forward SAMPLING (wrong period date) or
+        the walk's row SELECTION would fire.  Restores at the seam the after-payment forward
         pin the retired savings dispatcher unit tests carried on synthetic
         schedules.
         """
@@ -460,7 +461,7 @@ class TestTheLoanGateIsOneQuestion:
 
             # The shape really is the discriminating one.
             assert resolved is not None
-            assert balance_at.loan_contract_installments(loan, bctx) == []
+            assert balance_at.loan_contract_installments(loan, bctx) == EMPTY_LIST
             assert retired is True
             assert shipped is True
             assert retired == shipped

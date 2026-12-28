@@ -222,7 +222,7 @@ def is_inflow(amount: Decimal) -> bool:
     CONSTRAINT is what carries the guarantee and it is graded directly, by
     ``test_statement_import_schema.TestALineMustMoveMoney`` and by
     ``test_income.test_the_reviewed_pass.TestWhichLinesGetAnActAndWhichSTILLDoNot.
-    test_a_ZERO_line_cannot_EXIST``.
+    test_a_zero_line_cannot_exist``.
 
     (An earlier draft of this paragraph named a class
     ``TestTheSchemaIsWhatMakesTheTwoDoorsTotal``, which **has never existed** in

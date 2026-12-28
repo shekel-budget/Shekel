@@ -17,12 +17,12 @@ from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.utils.dates import display_today
+from app.services import cash_ledger
 from tests._test_helpers import (
     create_settled_cash_transaction,
     freeze_today,
     make_its_typed_balance_set_it,
 )
-from app.services import cash_ledger
 
 from ._helpers import _make_checking_account
 
@@ -120,7 +120,7 @@ class TestResolveObservationDay:
             ).civil_day == display_today()
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_default_day_is_the_DISPLAY_clock_not_the_process_clock(
+    def test_the_default_day_is_the_display_clock_not_the_process_clock(
         self, app, monkeypatch, seed_user,
     ):
         """The default is ``display_today()``, and this is what proves it.
@@ -157,7 +157,7 @@ class TestResolveObservationDay:
             ).civil_day == split_day - timedelta(days=1)
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_future_day_is_judged_on_the_DISPLAY_clock(self, app, monkeypatch, seed_user):
+    def test_a_future_day_is_judged_on_the_display_clock(self, app, monkeypatch, seed_user):
         """The future bound uses the user's civil day too, not the server's.
 
         The refusal half of the case above, and the one with the sharper

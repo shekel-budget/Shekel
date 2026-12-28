@@ -17,6 +17,8 @@ from app.services import transfer_legs
 from app.services.pay_calendar import calendar_for
 from app.services import transfer_service
 from app.utils.dates import display_today
+from app.services.row_valuation import settled_contribution
+from app.services.transfer_legs import parent_of
 from tests._events import event_of, events_of, side_on
 from tests._ledger_reads import net_booked_by_day
 from tests._test_helpers import (
@@ -24,8 +26,6 @@ from tests._test_helpers import (
     on_both_sides,
     unheld_status_id,
 )
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import parent_of
 from tests._test_helpers import rendered_due_date, rendered_transfer_amount
 from tests._test_helpers import transfer_amount
 
@@ -357,7 +357,7 @@ class TestTransferInstance:
                 "the box and its companion must render from ONE expression"
             )
 
-    def test_finalised_lock_still_speaks_for_an_ECHOED_amount(
+    def test_finalised_lock_still_speaks_for_an_echoed_amount(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """The lock grades what was SUBMITTED, not what survived authorship.
@@ -412,14 +412,17 @@ class TestTransferInstance:
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
-                data={"status_id": str(projected_id), "amount": "250.00", "amount_as_rendered": rendered_transfer_amount(xfer)},
+                data={
+                    "status_id": str(projected_id), "amount": "250.00",
+                    "amount_as_rendered": rendered_transfer_amount(xfer),
+                },
             )
             assert response.status_code == 200
             db.session.refresh(xfer)
             assert xfer.status_id == projected_id
             assert transfer_amount(xfer) == Decimal("250.00")
 
-    def test_a_LEG_patch_retyping_the_amount_reprices_the_whole_pair(
+    def test_a_leg_patch_retyping_the_amount_reprices_the_whole_pair(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """The grid door onto a transfer's amount re-prices the whole pair.
@@ -893,7 +896,10 @@ class TestTransferPeriodMove:
 
             resp = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
-                data={"amount": "250.00", "amount_as_rendered": rendered_transfer_amount(xfer), "version_id": xfer.version_id},
+                data={
+                    "amount": "250.00", "amount_as_rendered": rendered_transfer_amount(xfer),
+                    "version_id": xfer.version_id,
+                },
             )
             assert resp.status_code == 200
             assert resp.headers.get("HX-Trigger") == "balanceChanged"

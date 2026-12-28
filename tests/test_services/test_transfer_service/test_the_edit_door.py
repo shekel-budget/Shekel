@@ -16,6 +16,7 @@ from app.services import transfer_service
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     an_entered_day,
@@ -24,7 +25,6 @@ from tests._test_helpers import (
     rhythm_of,
     typed,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_basic_transfer, _reread
 
@@ -173,7 +173,7 @@ class TestUpdateTransfer:
             row = _reread(xfer_id)
             assert (row.notes, row.amount) == ("Updated notes", Decimal("250.00"))
 
-    def test_a_figure_on_an_UNSETTLED_transfer_is_REFUSED(self, app, transfer_data):
+    def test_a_figure_on_an_unsettled_transfer_is_refused(self, app, transfer_data):
         """A figure records a settle, so an unsettled pair cannot be handed one.
 
         **This asserted the opposite until plan step X-au-c3** -- an
@@ -505,7 +505,7 @@ class TestUpdateTransfer:
         SETTLED side's price is not, since that table holds no settled row,
         but ``test_transfer_legs/test_the_grids_legs.py``'s
         ``TestTheLegMapProducers``'
-        ``test_both_legs_of_a_settled_transfer_record_its_figure_beside_the_plan_and_retain_nothing``
+        ``test_both_legs_of_a_settled_transfer_record_its_figure_beside_the_plan``
         and ``TestALegIsValuedAsItsParent``'
         ``test_a_settled_from_side_leg_is_worth_the_transfers_figure_and_not_its_plan``
         (the review of that checkpoint measured both failing under a mutant

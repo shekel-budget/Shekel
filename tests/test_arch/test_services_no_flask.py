@@ -383,5 +383,3 @@ class TestScannerSkipsNonImports:
             "import; the audit's documented false-positive class. "
             "Violations: " + str(violations)
         )
-
-

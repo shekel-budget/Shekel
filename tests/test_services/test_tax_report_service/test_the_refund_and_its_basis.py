@@ -9,6 +9,7 @@ from decimal import Decimal
 from app.enums import WithholdingKindEnum
 from app.extensions import db
 from app.services.tax_report_service import MeasuredFrom, TaxReport, compute_tax_report
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     add_test_pay_stub,
     make_full_year_periods,
@@ -112,7 +113,7 @@ class TestWithholdingBasis:
 
         (basis,) = self._bases(seed_user)
 
-        assert basis.stub_paydays == ()
+        assert basis.stub_paydays == EMPTY_TUPLE
         assert basis.formulas_priced is True
 
     def test_each_job_is_named_with_its_own_stubs(self, seed_user):

@@ -12,9 +12,9 @@ from app.extensions import db
 from app.models.ref import FilingStatus
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
+from app.services.recurrence import author_rule, occurrence_placements, scheduling_day_of_month
 from tests._stub_period import stub_period_on
 from tests.oracles.recurrence_baseline import MONTHLY
-from app.services.recurrence import author_rule, occurrence_placements, scheduling_day_of_month
 from tests._test_helpers import (
     LoanSpec,
     bind_rule_to_loan,

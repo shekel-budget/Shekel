@@ -115,7 +115,7 @@ class TestTheGeneratePassTakesTheReadPass:
                 "the stale one was refused for"
             )
 
-    def test_a_stale_pass_through_for_pass_is_NOT_refused(self, app, seed_user, seed_periods):
+    def test_a_stale_pass_through_for_pass_is_not_refused(self, app, seed_user, seed_periods):
         """The refusal above does NOT cover :meth:`for_pass`, and here is what does.
 
         **An adversarial review of plan step R7d-c-1 measured this after the
@@ -439,7 +439,7 @@ class TestNoOrmPayPeriodEntersTheSeam:
             for relative in self._SEAM
             if self._pay_period_imports(relative)
         }
-        assert offenders == {}, offenders
+        assert not offenders, offenders
 
     def test_the_census_sees_an_import_when_there_is_one(self):
         """The CONTROL: a module that DOES import the model is detected.

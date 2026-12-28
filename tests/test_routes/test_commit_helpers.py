@@ -21,16 +21,15 @@ stale arm.
 Tests use real blueprint endpoints for the redirect target (the
 session-scoped ``app`` fixture is frozen once a request has been
 handled; see ``test_recurrence_form_helpers/__init__.py``), and forge
-``IntegrityError`` objects with the ``orig.diag.constraint_name``
-shape psycopg produces (the
-``test_card_writers_at_once/test_the_writers.py`` idiom) so
+``IntegrityError`` objects of the shape psycopg produces
+(:func:`tests._forged_errors.forged_integrity_error`) so
 :func:`app.utils.db_errors.is_unique_violation` discriminates exactly as
 it does against a live PostgreSQL error packet.
 """
 import logging
 
 from flask import Response, get_flashed_messages
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db
@@ -43,6 +42,8 @@ from app.routes._commit_helpers import (
     regenerate_commit_or_report,
 )
 from app.routes._redirect_target import RedirectTarget
+from tests._empty import EMPTY_LIST
+from tests._forged_errors import forged_integrity_error
 
 EXPECTED_CONSTRAINT = "uq_test_expected_constraint"
 
@@ -82,28 +83,6 @@ def _spy_rollback(monkeypatch):
 
     monkeypatch.setattr(type(db.session), "rollback", _wrapper)
     return calls
-
-
-def _forged_integrity_error(constraint_name: str) -> IntegrityError:
-    """Build an IntegrityError reporting ``constraint_name`` via diag.
-
-    Mirrors the psycopg shape ``is_unique_violation`` inspects:
-    ``exc.orig.diag.constraint_name`` (the structured PostgreSQL
-    error-packet field), so the helpers under test discriminate the
-    forged error exactly as they would a live unique violation.
-    """
-    class _FakeDiag:  # pylint: disable=too-few-public-methods
-        """The driver's diagnostics, whose constraint name is the one asked for."""
-
-        constraint_name = None
-
-    class _FakeOrig(Exception):
-        """The driver's own error, carrying those diagnostics."""
-
-        diag = _FakeDiag()
-
-    _FakeDiag.constraint_name = constraint_name
-    return IntegrityError("stmt", {}, _FakeOrig("forged-violation"))
 
 
 def _stale_ctx() -> StaleConflictContext:
@@ -194,7 +173,7 @@ class TestHandleUniqueViolation:
         """Matched constraint -> rollback + INFO log + warning flash + 302."""
         with app.test_request_context():
             rollbacks = _spy_rollback(monkeypatch)
-            exc = _forged_integrity_error(EXPECTED_CONSTRAINT)
+            exc = forged_integrity_error(EXPECTED_CONSTRAINT)
             with caplog.at_level(
                 logging.INFO, logger="test_commit_helpers.unique",
             ):
@@ -227,15 +206,15 @@ class TestHandleUniqueViolation:
         """
         with app.test_request_context():
             rollbacks = _spy_rollback(monkeypatch)
-            exc = _forged_integrity_error("uq_some_other_constraint")
+            exc = forged_integrity_error("uq_some_other_constraint")
             with caplog.at_level(
                 logging.INFO, logger="test_commit_helpers.unique",
             ):
                 result = handle_unique_violation(exc, _unique_ctx())
             assert result is None
-            assert rollbacks == []
+            assert rollbacks == EMPTY_LIST
             assert not caplog.records
-            assert get_flashed_messages(with_categories=True) == []
+            assert get_flashed_messages(with_categories=True) == EMPTY_LIST
 
 
 class TestRegenerateCommitOrReport:
@@ -263,7 +242,7 @@ class TestRegenerateCommitOrReport:
             )
             assert result is None
             assert calls == ["ran"]
-            assert get_flashed_messages(with_categories=True) == []
+            assert get_flashed_messages(with_categories=True) == EMPTY_LIST
 
     def test_stale_race_from_regenerate_reports_conflict(
         self, app, caplog,
@@ -301,7 +280,7 @@ class TestRegenerateCommitOrReport:
     ):
         """IntegrityError on ``on_integrity.constraint`` -> collision arm."""
         def _raise_expected():
-            raise _forged_integrity_error(EXPECTED_CONSTRAINT)
+            raise forged_integrity_error(EXPECTED_CONSTRAINT)
 
         with app.test_request_context():
             with caplog.at_level(
@@ -335,7 +314,7 @@ class TestRegenerateCommitOrReport:
         IntegrityError.
         """
         def _raise_other():
-            raise _forged_integrity_error("uq_some_other_constraint")
+            raise forged_integrity_error("uq_some_other_constraint")
 
         with app.test_request_context():
             with caplog.at_level(
@@ -369,7 +348,7 @@ class TestRegenerateCommitOrReport:
         a bare ``except SQLAlchemyError`` would.
         """
         def _raise_expected():
-            raise _forged_integrity_error(EXPECTED_CONSTRAINT)
+            raise forged_integrity_error(EXPECTED_CONSTRAINT)
 
         with app.test_request_context():
             with caplog.at_level(

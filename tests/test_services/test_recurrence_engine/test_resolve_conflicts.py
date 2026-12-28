@@ -13,6 +13,7 @@ from app.enums import AmountSourceEnum
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.amount_ownership import state_own_amount
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
     record_paydays_across_a_hole,
@@ -23,7 +24,6 @@ from tests._test_helpers import (
     state_template_price,
     leftover_answer_for,
 )
-from app.services.amount_ownership import state_own_amount
 
 
 class TestResolveConflicts:
@@ -148,7 +148,7 @@ class TestResolveConflicts:
             # the $999.99 the owner had typed.
             assert resolved_amount(txn) == Decimal("100.00")
 
-    def test_resolve_update_prices_a_past_row_from_ITS_date_not_todays(
+    def test_resolve_update_prices_a_past_row_from_its_date_not_todays(
         self, app, seed_user, seed_periods,
     ):
         """A handed-back row takes the price in force on its OWN due date.

@@ -10,6 +10,7 @@ from app.extensions import db
 from app.models.passkey import Passkey
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import (
     ADDED_AT,
     BE,
@@ -147,7 +148,7 @@ class TestTheAccount:
                 lambda response=response: _refused_account(response, held),
             )
             assert refusal is PasskeyRefusal.EXPIRED
-            assert statements == []
+            assert statements == EMPTY_LIST
 
 
 class TestASignIn:
@@ -345,7 +346,9 @@ class TestTheCounter:
 
     @pytest.mark.parametrize("reported", [2, 1])
     def test_a_counter_that_does_not_rise_is_refused(self, user, clock, reported):
-        """Kept at 2 by its add's sign-in: 2 again or 1 (fallen) is refused, the count kept at 2."""
+        """Kept at 2 by its add's sign-in: 2 again or 1 (fallen) is refused, the count kept at
+        2.
+        """
         passkey, authenticator = add(clock, user, SoftwareAuthenticator(counts=True))
         options, state = passkey_service.sign_in_options(origin=ORIGIN)
         refusal = _refused(user, authenticator.get(options, counter=reported), state=state)

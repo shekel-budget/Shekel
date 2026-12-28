@@ -33,6 +33,7 @@ from alembic.runtime.migration import MigrationContext
 
 from app.extensions import db
 from app.models.account_opening import AccountOpening
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import load_migration_module
 
 _MIGRATION = load_migration_module("3141e81d0aae_a_card_opens_holding_its_cash_back.py")
@@ -125,7 +126,7 @@ class TestTheUpgradedSchema:
                     ),
                 },
             )
-            assert compare_metadata(ctx, db.metadata) == []
+            assert compare_metadata(ctx, db.metadata) == EMPTY_LIST
 
     def test_the_model_and_the_migration_state_the_same_check(self, app):
         """The model's CHECK SQL equals the revision's predicate, by name."""

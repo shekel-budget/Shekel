@@ -204,24 +204,80 @@ class TestTransactionVersionLifecycle:
             assert _read_version(Transaction, txn_id) == v0 + 2
 
 
-@pytest.mark.parametrize(
-    "factory_fn",
-    [
-        # Each factory is a callable taking (seed_user, seed_periods)
-        # and returning the model id to bump.  Keeps the parameterised
-        # test row-shape narrow.
-        pytest.param("transfer", id="Transfer"),
-        pytest.param("txn_template", id="TransactionTemplate"),
-        pytest.param("xfer_template", id="TransferTemplate"),
-        pytest.param("savings_goal", id="SavingsGoal"),
-        pytest.param("salary_profile", id="SalaryProfile"),
-        pytest.param("salary_raise", id="SalaryRaise"),
-        pytest.param("paycheck_line", id="PaycheckLine"),
-        pytest.param("transaction_entry", id="TransactionEntry"),
-    ],
-)
+def _a_transaction_template(seed_user, _period):
+    """A transaction's definition in Groceries."""
+    return _make_template(
+        seed_user["user"].id, seed_user["account"].id,
+        seed_user["categories"]["Groceries"].id,
+    )
+
+
+def _a_transfer_template(seed_user, _period):
+    """A transfer's definition, from checking to a savings account of its own."""
+    user_id = seed_user["user"].id
+    return _make_transfer_template(
+        user_id, seed_user["account"].id, _make_savings_account(user_id).id,
+        seed_user["categories"]["Groceries"].id,
+    )
+
+
+def _a_savings_goal(seed_user, _period):
+    """A goal on a savings account of its own."""
+    user_id = seed_user["user"].id
+    return _make_savings_goal(user_id, _make_savings_account(user_id).id)
+
+
+def _a_salary_profile(seed_user, _period):
+    """The owner's salary profile."""
+    return _make_salary_profile(seed_user["user"].id, seed_user["scenario"].id)
+
+
+def _a_salary_raise(seed_user, period):
+    """A raise on the owner's salary profile."""
+    return _make_salary_raise(_a_salary_profile(seed_user, period).id)
+
+
+def _a_paycheck_line(seed_user, period):
+    """A line of the owner's paycheck."""
+    return _make_paycheck_line(_a_salary_profile(seed_user, period).id)
+
+
+def _a_purchase(seed_user, period):
+    """A purchase under an envelope's row."""
+    _template, row = _make_envelope_template_and_txn(seed_user, period)
+    return db.session.get(TransactionEntry, _make_entry(row.id).ref)
+
+
+def _setting(column, value):
+    """A change that sets *column* of the row it is handed to *value*."""
+    return lambda row: setattr(row, column, value)
+
+
+# Each entry: what makes the row, and a change to a column of that row itself.  A definition's
+# price is a row of another table since plan step X-bp, and a salary profile's yearly salary went
+# with salary:X-av-3a, so neither is the column changed.
+@pytest.mark.parametrize(("make", "change"), [
+    pytest.param(
+        _make_transfer, lambda row: state_own_amount(row, Decimal("999.99")), id="Transfer",
+    ),
+    pytest.param(
+        _a_transaction_template, _setting("name", "Concurrently Renamed"),
+        id="TransactionTemplate",
+    ),
+    pytest.param(
+        _a_transfer_template, _setting("name", "Concurrently Renamed"), id="TransferTemplate",
+    ),
+    pytest.param(_a_savings_goal, _setting("target_amount", Decimal("999.99")), id="SavingsGoal"),
+    pytest.param(
+        _a_salary_profile, _setting("additional_income", Decimal("99999.99")),
+        id="SalaryProfile",
+    ),
+    pytest.param(_a_salary_raise, _setting("percentage", Decimal("0.05")), id="SalaryRaise"),
+    pytest.param(_a_paycheck_line, _setting("amount", Decimal("999.99")), id="PaycheckLine"),
+    pytest.param(_a_purchase, _setting("amount", Decimal("99.99")), id="TransactionEntry"),
+])
 def test_concurrent_update_raises_stale_data_error(
-    app, seed_user, seed_periods, factory_fn,
+    app, seed_user, seed_periods, make, change,
 ):
     """A version-bump out from under the test session raises StaleDataError.
 
@@ -231,105 +287,19 @@ def test_concurrent_update_raises_stale_data_error(
     makes the SQLAlchemy tier of the optimistic lock work.
     """
     with app.app_context():
-        period = seed_periods[0]
-        if factory_fn == "transfer":
-            obj = _make_transfer(seed_user, period)
-            schema, table, model = "budget", "transfers", Transfer
-
-            def mutate(o):
-                state_own_amount(o, Decimal("999.99"))
-        elif factory_fn == "txn_template":
-            cat = seed_user["categories"]["Groceries"]
-            obj = _make_template(
-                seed_user["user"].id,
-                seed_user["account"].id,
-                cat.id,
-            )
-            schema, table, model = (
-                "budget", "transaction_templates", TransactionTemplate,
-            )
-
-            # A column of the row itself: the price it mutated went with plan
-            # step X-bp, and lives in the series, a row of another table.
-            def mutate(o):
-                o.name = "Concurrently Renamed"
-        elif factory_fn == "xfer_template":
-            savings = _make_savings_account(seed_user["user"].id)
-            cat = seed_user["categories"]["Groceries"]
-            obj = _make_transfer_template(
-                seed_user["user"].id,
-                seed_user["account"].id,
-                savings.id,
-                cat.id,
-            )
-            schema, table, model = (
-                "budget", "transfer_templates", TransferTemplate,
-            )
-
-            # A column of the row itself (see the transaction twin above).
-            def mutate(o):
-                o.name = "Concurrently Renamed"
-        elif factory_fn == "savings_goal":
-            savings = _make_savings_account(seed_user["user"].id)
-            obj = _make_savings_goal(seed_user["user"].id, savings.id)
-            schema, table, model = "budget", "savings_goals", SavingsGoal
-
-            def mutate(o):
-                o.target_amount = Decimal("999.99")
-        elif factory_fn == "salary_profile":
-            obj = _make_salary_profile(
-                seed_user["user"].id, seed_user["scenario"].id,
-            )
-            schema, table, model = (
-                "salary", "salary_profiles", SalaryProfile,
-            )
-
-            # A monetary column of the row (the yearly salary it mutated
-            # went with plan step salary:X-av-3a).
-            def mutate(o):
-                o.additional_income = Decimal("99999.99")
-        elif factory_fn == "salary_raise":
-            profile = _make_salary_profile(
-                seed_user["user"].id, seed_user["scenario"].id,
-            )
-            obj = _make_salary_raise(profile.id)
-            schema, table, model = "salary", "salary_raises", SalaryRaise
-
-            def mutate(o):
-                o.percentage = Decimal("0.05")
-        elif factory_fn == "paycheck_line":
-            profile = _make_salary_profile(
-                seed_user["user"].id, seed_user["scenario"].id,
-            )
-            obj = _make_paycheck_line(profile.id)
-            schema, table, model = (
-                "salary", "paycheck_lines", PaycheckLine,
-            )
-
-            def mutate(o):
-                o.amount = Decimal("999.99")
-        else:  # transaction_entry
-            _tmpl, txn = _make_envelope_template_and_txn(seed_user, period)
-            obj = db.session.get(TransactionEntry, _make_entry(txn.id).ref)
-            schema, table, model = (
-                "budget", "transaction_entries", TransactionEntry,
-            )
-
-            def mutate(o):
-                o.amount = Decimal("99.99")
-
-        obj_id = obj.id
-        assert _read_version(model, obj_id) == 1
+        row = make(seed_user, seed_periods[0])
+        model, table, row_id = type(row), row.__table__, row.id
+        assert _read_version(model, row_id) == 1
 
         # Test session loads at version 1.
-        loaded = db.session.get(model, obj_id)
+        loaded = db.session.get(model, row_id)
         # Concurrent commit bumps the row to version 2.
-        _bump_version_outside_session(schema, table, obj_id)
+        _bump_version_outside_session(table.schema, table.name, row_id)
         # Test session attempts to mutate the stale row.
-        mutate(loaded)
+        change(loaded)
         with pytest.raises(StaleDataError):
             db.session.commit()
         db.session.rollback()
 
         # Persisted row carries the winner's version, not the loser's.
-        assert _read_version(model, obj_id) == 2
+        assert _read_version(model, row_id) == 2

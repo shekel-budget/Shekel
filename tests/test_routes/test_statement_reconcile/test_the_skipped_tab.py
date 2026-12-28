@@ -92,12 +92,12 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
     them back.**  A hand-composed payload is what let a primary act ship DEAD
     in a browser on 31 of 248 cards (plan step ``X-gj-1b``); the control is
     scraped here for that reason.  The one exception is
-    :meth:`test_a_skip_that_is_NOT_YOURS_is_refused_by_the_door`, which MUST
+    :meth:`test_a_skip_that_is_not_yours_is_refused_by_the_door`, which MUST
     compose by hand: the request it grades is one this page will never render,
     which is the whole point of it.
     """
 
-    def test_the_card_shows_the_BANK_S_own_facts_and_the_past_tense_sentence(
+    def test_the_card_shows_the_bank_s_own_facts_and_the_past_tense_sentence(
         self, auth_client, seed_user,
     ):
         """What a reader scanning this tab sees.
@@ -145,7 +145,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         assert response.status_code == 302
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_the_line_comes_BACK_to_the_inbox_and_leaves_this_tab(self, auth_client, seed_user):
+    def test_the_line_comes_back_to_the_inbox_and_leaves_this_tab(self, auth_client, seed_user):
         """What the undo is FOR: the question is restored.
 
         **Both halves, because either alone is satisfiable by a bug.**  A door
@@ -172,7 +172,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         assert line.description in inbox
         assert _skipped_tab_count(after) == 0
 
-    def test_the_undo_comes_back_to_the_SKIPPED_tab(self, auth_client, seed_user):
+    def test_the_undo_comes_back_to_the_skipped_tab(self, auth_client, seed_user):
         """The owner is returned to the page they pressed the control on.
 
         Redirecting to the bare URL would drop them onto the inbox, which is
@@ -191,7 +191,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
             seed_user["account"].id, "skipped",
         )
 
-    def test_every_press_CONFIRMS_and_the_dialog_names_the_destruction(
+    def test_every_press_confirms_and_the_dialog_names_the_destruction(
         self, auth_client, seed_user,
     ):
         """Ruling **R-GY**: a press that destroys a RECORD confirms.
@@ -215,7 +215,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         assert "back among the ones to explain" in said
         assert "No money moves" in said
 
-    def test_the_RECEIPT_says_what_happened_and_names_no_row_id(self, auth_client, seed_user):
+    def test_the_receipt_says_what_happened_and_names_no_row_id(self, auth_client, seed_user):
         """The flash the door sets, which nothing graded until now.
 
         **Its sibling's receipt is asserted in three places and this one in
@@ -248,7 +248,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         assert str(line.id) not in said.group(0)
         assert not re.search(r"\d", said.group(0)), said.group(0)
 
-    def test_it_offers_NO_apply_form_and_no_OK(self, auth_client, seed_user):
+    def test_it_offers_no_apply_form_and_no_ok(self, auth_client, seed_user):
         """A tab with nothing to Apply renders no band that says otherwise.
 
         **And it is structural rather than tidiness**: Undo is a form, a form
@@ -276,7 +276,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         assert "data-rec-form" not in page
         assert "data-rec-ok-count" not in page
 
-    def test_an_EMPTY_tab_renders_no_card_and_no_undo_prose(self, auth_client, seed_user):
+    def test_an_empty_tab_renders_no_card_and_no_undo_prose(self, auth_client, seed_user):
         """The empty state, and no paragraph about a control nothing draws.
 
         A sentence explaining what Undo does, over a tab with no Undo, is the
@@ -323,7 +323,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         assert "SOMEONE ELSES SWIPE" not in page
         assert _unskip_control(page) is None
 
-    def test_a_skip_that_is_NOT_YOURS_is_refused_by_the_door(
+    def test_a_skip_that_is_not_yours_is_refused_by_the_door(
         self, auth_client, seed_user, seed_second_user,
     ):
         """The door's own refusal, past the page that would never offer it.
@@ -367,9 +367,6 @@ class TestTheSkippedBoundIsWiredToThePage:
         Args:
             seed_user: The seeded user bundle.
             how_many: How many lines to stage and skip.
-
-        Returns:
-            Nothing; the rows are recorded and committed.
         """
         owner_id, account_id = (
             seed_user["user"].id, seed_user["account"].id,
@@ -411,7 +408,7 @@ class TestTheSkippedBoundIsWiredToThePage:
         for page in (bounded, everything):
             assert _skipped_tab_count(page) == REGISTER_LIMIT + 1
 
-    def test_the_undo_KEEPS_the_lifted_view(self, auth_client, seed_user):
+    def test_the_undo_keeps_the_lifted_view(self, auth_client, seed_user):
         """An undo pressed while showing everything answers with everything.
 
         Without this the record collapses to the bounded list under a reader
@@ -436,7 +433,7 @@ class TestTheSkippedBoundIsWiredToThePage:
             _url(seed_user["account"].id, "skipped") + "&all=1"
         )
 
-    def test_an_UNBOUNDED_tab_offers_no_link_at_all(self, auth_client, seed_user):
+    def test_an_unbounded_tab_offers_no_link_at_all(self, auth_client, seed_user):
         """Below the bound there is nothing to show, so nothing is offered.
 
         A *show the other 0* link is the affordance-that-cannot-succeed shape
@@ -465,7 +462,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
     no row list to pick, because a skip takes no argument.
     """
 
-    def test_the_page_RENDERS_a_selectable_skip_radio(self, auth_client, seed_user):
+    def test_the_page_renders_a_selectable_skip_radio(self, auth_client, seed_user):
         """FIRING CONTROL for the two cases below.
 
         Both post ``verb-<line>=skip`` through :func:`_choosing`, which is what
@@ -494,7 +491,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
             "the two cases below are simulating"
         )
 
-    def test_OK_ING_a_card_on_SKIP_records_the_decision(self, auth_client, seed_user):
+    def test_ok_ing_a_card_on_skip_records_the_decision(self, auth_client, seed_user):
         """The press, end to end, and it writes exactly one table."""
         _, line = _a_swipe_a_rule_files(seed_user)
         transactions_before = db.session.query(Transaction).count()
@@ -515,7 +512,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         assert not matches()
         assert db.session.query(Transaction).count() == transactions_before
 
-    def test_the_line_LEAVES_the_inbox_and_arrives_on_the_Skipped_tab(
+    def test_the_line_leaves_the_inbox_and_arrives_on_the_skipped_tab(
         self, auth_client, seed_user,
     ):
         """The consequence the owner sees, asserted on both surfaces.

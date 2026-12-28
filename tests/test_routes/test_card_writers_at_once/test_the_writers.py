@@ -10,12 +10,12 @@ from __future__ import annotations
 from decimal import Decimal
 from unittest.mock import patch
 
-from sqlalchemy.exc import IntegrityError
-
 from app.extensions import db
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import Plan, events_of, purchases_of
+from tests._forged_errors import forged_integrity_error
+from tests._request_race import run_at_once
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -25,7 +25,6 @@ from tests._test_helpers import (
 from ._helpers import (
     _make_projected_expense,
     _create_concurrent_user,
-    _run_concurrent,
     _make_auth_client,
 )
 
@@ -83,14 +82,12 @@ class TestMarkAsCreditTOCTOUPrevention:
             app, "c19-concurrent@shekel.local", "c19concurrent",
         )
 
-        resp_a, resp_b, err_a, err_b = _run_concurrent(
+        resp_a, resp_b = run_at_once(
             app,
             lambda: client.post(f"/transactions/{source_id}/mark-credit"),
             lambda: client.post(f"/transactions/{source_id}/mark-credit"),
         )
 
-        assert err_a is None, f"Thread A errored: {err_a!r}"
-        assert err_b is None, f"Thread B errored: {err_b!r}"
         assert resp_a.status_code != 500, (
             f"Thread A 500'd: {resp_a.data[:200]!r}"
         )
@@ -185,14 +182,12 @@ class TestConcurrentCCTicks:
                 },
             )
 
-        resp_a, resp_b, err_a, err_b = _run_concurrent(
+        resp_a, resp_b = run_at_once(
             app,
             lambda: _post_entry("50.00"),
             lambda: _post_entry("75.00"),
         )
 
-        assert err_a is None, f"Thread A errored: {err_a!r}"
-        assert err_b is None, f"Thread B errored: {err_b!r}"
         assert resp_a.status_code == 200, (
             f"Thread A status {resp_a.status_code}: {resp_a.data[:200]!r}"
         )
@@ -256,12 +251,10 @@ class TestConcurrentCCTicks:
                 data={"is_credit": "true", "tick_drawn": "true"},
             )
 
-        resp_a, resp_b, err_a, err_b = _run_concurrent(
+        resp_a, resp_b = run_at_once(
             app, lambda: _tick(first), lambda: _tick(second),
         )
 
-        assert err_a is None, f"Thread A errored: {err_a!r}"
-        assert err_b is None, f"Thread B errored: {err_b!r}"
         assert (resp_a.status_code, resp_b.status_code) == (200, 200)
         assert sorted(
             (one.side.account_id, one.amount) for one in events_of(Plan(txn_id))
@@ -300,24 +293,10 @@ class TestMarkCreditRouteIntegrityErrorCatch:
             db.session.commit()
             source_id = source.id
 
-        # Build an IntegrityError that names a different constraint;
-        # the route must NOT treat it as idempotent success.
-        class _FakeDiag:  # pylint: disable=too-few-public-methods
-            """The driver's diagnostics, naming a constraint this route knows nothing of."""
-
-            constraint_name = "ck_some_unrelated_constraint"
-
-        class _FakeOrig(Exception):
-            """The driver's own error, carrying those diagnostics."""
-
-            diag = _FakeDiag()
-
-        forged = IntegrityError(
-            "stmt", {}, _FakeOrig("forged-other-violation"),
-        )
-
         def _raise_other_integrity_error(*_args, **_kwargs):
-            raise forged
+            # A constraint this route knows nothing of, which it must NOT
+            # treat as idempotent success.
+            raise forged_integrity_error("ck_some_unrelated_constraint")
 
         with patch(
             "app.routes.transactions.credit.transaction_service.mark_as_credit",

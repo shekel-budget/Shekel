@@ -11,6 +11,8 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import status_seam, transaction_service, transfer_service
 from app.utils.dates import display_today
+from app.services.row_valuation import settled_contribution
+from app.services.transfer_legs import parent_of
 from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     on_both_sides,
@@ -19,8 +21,6 @@ from tests._test_helpers import (
     an_entered_day,
 )
 from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import parent_of
 
 from ._helpers import (
     _LIVE_PITI,
@@ -41,7 +41,7 @@ class TestTheNamedVerbItself:
     branch nothing exercised.
     """
 
-    def test_it_returns_whether_a_HUMAN_s_figure_was_booked(self, app, seed_user, seed_periods):
+    def test_it_returns_whether_a_human_s_figure_was_booked(self, app, seed_user, seed_periods):
         """The return value is what the reconcile writer counts (**N-231**).
 
         Three shapes in one case, because the answer is a three-way decision
@@ -91,7 +91,7 @@ class TestTheNamedVerbItself:
                 Decimal("95.50"), MovementFigureSourceEnum.TYPED,
             )
 
-    def test_settling_an_ALREADY_settled_transfer_writes_nothing(
+    def test_settling_an_already_settled_transfer_writes_nothing(
         self, app, seed_user, seed_periods,
     ):
         """A settle is idempotent, and the defect this grades was measured.
@@ -170,7 +170,7 @@ class TestTheNamedVerbItself:
     # was the app's own resolution or a human's correction, for EVERY settle
     # rather than for the subset a predicate happened to select.
 
-    def test_a_manual_payment_with_NO_extra_books_its_series_price(
+    def test_a_manual_payment_with_no_extra_books_its_series_price(
         self, app, seed_user, seed_periods,
     ):
         """A manual payment with no extra books what its DEFINITION states.
@@ -230,7 +230,7 @@ class TestTheNamedVerbItself:
             db.session.expire_all()
             assert event_of(xfer).amount == _LIVE_PITI
 
-    def test_a_settle_carrying_a_CORRECTION_books_the_humans_figure(
+    def test_a_settle_carrying_a_correction_books_the_humans_figure(
         self, app, seed_user, seed_periods,
     ):
         """A human's correction beats the derivation and is what gets booked.

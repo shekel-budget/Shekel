@@ -30,6 +30,7 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, WhoSaid, event_of, matches, share_for
 from tests._test_helpers import (
     an_entered_day,
@@ -182,7 +183,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert event_of(transfer).amount == PLANNED
         assert len(matches()) == 1
 
-    def test_UNDONE_after_the_cards_match_it_takes_the_banks_figure_again(self, seed_user):
+    def test_undone_after_the_cards_match_it_takes_the_banks_figure_again(self, seed_user):
         """The undo takes the card's match with the payment, so nothing disagrees any more.
 
         Undone, the transfer is planned at $450.00 with no statement showing
@@ -346,7 +347,7 @@ class TestItIsAddsQuestion:
             "your records already hold $480.00 leaving that no bank line "
             "explains, and this line could be that money"
         ) in str(caught.value)
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
 
     def test_a_line_the_app_suggests_a_transfer_for_is_refused(self, seed_user):
         """At the bank's own $500.00 the transfer is this line's suggestion: MATCH it."""

@@ -8,8 +8,8 @@ killed the entry just added to the authenticator app.  ruling#3470 kept
 the pending key for every signed-in browser of the account, for 15 minutes
 from when it was made.  ruling#3523 replaced that: the key is shown again
 only in the browser that made it, which its session names by a fingerprint
-that every sign-in clears, and each load there gives it 15 fresh minutes.  Any other browser gets a new
-key, which replaces it, as does a load with no key pending, an expired one, or
+that every sign-in clears, and each load there gives it 15 fresh minutes.  Any other browser gets a
+new key, which replaces it, as does a load with no key pending, an expired one, or
 one that does not decrypt.
 
 **One code per secret per test**: replay prevention refuses a second code
@@ -168,7 +168,9 @@ class TestThePendingKeyIsShownAgain:
             assert _key_on(no_two_factor_client.get(_SETUP)) == key
 
         with time_machine.travel(start + timedelta(minutes=16), tick=False):
-            confirmed = no_two_factor_client.post("/mfa/confirm", data={"totp_code": code_now(key)})
+            confirmed = no_two_factor_client.post(
+                "/mfa/confirm", data={"totp_code": code_now(key)},
+            )
 
         assert confirmed.status_code == 200
         assert b"Save Your Backup Codes" in confirmed.data

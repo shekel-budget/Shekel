@@ -209,7 +209,7 @@ class TestMobilePlanTab:
                         continue
                     needle = f'id="plan-period-{other_id}"'
                     pos = html.find(needle)
-                    if pos > start and pos < item_end:
+                    if start < pos < item_end:
                         next_item = html.rfind(
                             "accordion-item", 0, pos,
                         )

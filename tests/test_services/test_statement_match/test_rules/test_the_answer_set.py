@@ -21,6 +21,7 @@ from app.services.statement_match import (
 from app.services.statement_match._rules import is_inflow
 from app.services.statement_match._stating import _columns_of
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_match._builders import (
     a_merchant,
@@ -51,7 +52,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         db.session.flush()
         return row
 
-    def test_a_template_AND_a_new_envelope_is_unwritable(self, seed_user):
+    def test_a_template_and_a_new_envelope_is_unwritable(self, seed_user):
         """Two answers to one question.
 
         ``ck_merchant_rules_one_answer`` spells the three legal shapes
@@ -70,7 +71,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
-    def test_a_new_envelope_stated_by_HALVES_is_unwritable(self, seed_user):
+    def test_a_new_envelope_stated_by_halves_is_unwritable(self, seed_user):
         """A name with no category, or a category with no name, is neither answer.
 
         ``transactions.category_id`` is what every spending report groups by,
@@ -86,7 +87,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
         "template_id", "envelope_name", "income_category_id",
         "never_a_purchase",
     ))
-    def test_a_CARDS_ITEM_beside_any_other_answer_is_unwritable(self, seed_user, beside):
+    def test_a_cards_item_beside_any_other_answer_is_unwritable(self, seed_user, beside):
         """A card's own item is an answer alone (step#1247, ruling#6720).
 
         ``ck_merchant_rules_card_item_alone``, once per answer it could sit
@@ -114,7 +115,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "ck_merchant_rules_card_item_alone" in str(caught.value)
 
-    def test_a_BLANK_merchant_is_unwritable(self, seed_user):
+    def test_a_blank_merchant_is_unwritable(self, seed_user):
         """A blank name is a merchant the owner could neither read nor restate.
 
         **The rule moved to where the string now lives once** (plan step
@@ -131,7 +132,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "ck_merchants_name_not_blank" in str(caught.value)
 
-    def test_ANOTHER_ACCOUNTS_merchant_is_unwritable(self, seed_user, seed_second_user):
+    def test_another_accounts_merchant_is_unwritable(self, seed_user, seed_second_user):
         """THE guard the scope check used to be, now structural.
 
         A stated answer keyed on a merchant belonging to somebody else's
@@ -158,7 +159,7 @@ class TestTheTableRefusesWhatIsNotAnAnswer:
 
         assert "fk_merchant_rules_merchant_account" in str(caught.value)
 
-    def test_TWO_answers_for_ONE_merchant_are_unwritable(self, seed_user):
+    def test_two_answers_for_one_merchant_are_unwritable(self, seed_user):
         """One answer per merchant per account, structurally."""
         a_rule(seed_user, "Amazon")
         with pytest.raises(Exception) as caught:
@@ -230,7 +231,7 @@ class TestTheSixAnswersRoundTrip:
 
             assert RuleAnswer.of(row) is answer
 
-    def test_every_answer_gets_its_OWN_sentence(self, seed_user):
+    def test_every_answer_gets_its_own_sentence(self, seed_user):
         """The receipt is a fourth place the answer set is enumerated.
 
         ``_columns_of`` derives the flag and ``_apply_one`` DISPATCHED on three
@@ -279,13 +280,13 @@ class TestTheSixAnswersRoundTrip:
                 card.id,
             )
             db.session.flush()
-            assert recorded.refused == ()
+            assert recorded.refused == EMPTY_TUPLE
             assert len(recorded.stated) == 1
             said.append(recorded.stated[0])
 
         assert len(set(said)) == len(RuleAnswer)
 
-    def test_a_field_belonging_to_ANOTHER_answer_is_not_written(self, seed_user):
+    def test_a_field_belonging_to_another_answer_is_not_written(self, seed_user):
         """A submission that pairs an answer with the wrong arm states nothing.
 
         ``state_rules`` is exported from the package, so its input is a public
@@ -341,7 +342,7 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
         db.session.flush()
         return row
 
-    def test_a_TEMPLATE_answer_claiming_never_is_unwritable(self, seed_user):
+    def test_a_template_answer_claiming_never_is_unwritable(self, seed_user):
         """The contradiction, on the arm that names a recurring envelope."""
         envelope = a_transaction(
             seed_user, name="Groceries", is_envelope=True,
@@ -355,7 +356,7 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
-    def test_a_NEW_ENVELOPE_answer_claiming_never_is_unwritable(self, seed_user):
+    def test_a_new_envelope_answer_claiming_never_is_unwritable(self, seed_user):
         """...and on the arm that creates one."""
         with pytest.raises(Exception) as caught:
             self._row(
@@ -366,7 +367,7 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
 
         assert "ck_merchant_rules_one_answer" in str(caught.value)
 
-    def test_BOTH_container_less_shapes_are_writable(self, seed_user):
+    def test_both_container_less_shapes_are_writable(self, seed_user):
         """The firing control: the CHECK closes a contradiction, not an answer.
 
         Without this the two cases above would be satisfied by a constraint
@@ -388,7 +389,7 @@ class TestTheFlagIsPinnedOnTheContainerAnswers:
         db.session.expire_all()
         assert db.session.get(MerchantRule, asking).never_a_purchase is False
 
-    def test_a_row_that_STATES_no_flag_is_unwritable(self, seed_user):
+    def test_a_row_that_states_no_flag_is_unwritable(self, seed_user):
         """NOT NULL with no default, and this is what that buys.
 
         A writer that does not state the answer gets a refusal rather than one
@@ -418,11 +419,11 @@ class TestTheBanksSignConvention:
     own expression would pass with that expression inverted.
     """
 
-    def test_a_CREDIT_is_money_arriving(self):
+    def test_a_credit_is_money_arriving(self):
         """The bank states money INTO the account as positive."""
         assert is_inflow(Decimal("28.29")) is True
 
-    def test_a_DEBIT_is_not(self):
+    def test_a_debit_is_not(self):
         """And money out of it as negative."""
         assert is_inflow(Decimal("-57.96")) is False
 
@@ -511,7 +512,7 @@ class TestWhichPipelineALineEnters:
             unclaimed=LinePipeline.INCOME,
         ) is self.EXPECTED[(answer, arriving)]
 
-    def test_on_a_CARD_only_the_unclaimed_arrivals_move(self):
+    def test_on_a_card_only_the_unclaimed_arrivals_move(self):
         """Money in that no answer claims is a refund there, not income.
 
         task#5052, ruling#5048.  What unclaimed money is comes
@@ -532,7 +533,7 @@ class TestWhichPipelineALineEnters:
             (RuleAnswer.CARD_ITEM, True), (None, True),
         }
 
-    def test_a_CONTAINER_answer_is_what_makes_an_inflow_a_purchase(self):
+    def test_a_container_answer_is_what_makes_an_inflow_a_purchase(self):
         """The whole content of the change, stated as one property.
 
         An inflow is a purchase exactly when its merchant's answer names a
@@ -557,7 +558,7 @@ class TestWhichPipelineALineEnters:
                 answer in (RuleAnswer.TEMPLATE, RuleAnswer.NEW_ENVELOPE)
             )
 
-    def test_an_OUTFLOW_is_always_a_purchase_candidate(self):
+    def test_an_outflow_is_always_a_purchase_candidate(self):
         """Whatever the answer -- the rule only decides what is SUGGESTED.
 
         ``NEVER`` is answered further down by

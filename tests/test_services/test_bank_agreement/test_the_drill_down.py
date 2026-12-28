@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_LIST
 from tests._events import bought, event_of, matched, paid, payment_of
 from tests._test_helpers import (
     add_txn,
@@ -108,7 +109,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
             assert {row.entry_id for row in detail.rows} == entry_ids
             assert len(entry_ids) == 2
 
-    def test_the_rows_it_lists_SUM_to_the_days_recorded_total(self, app, seed_user, seed_periods):
+    def test_the_rows_it_lists_sum_to_the_days_recorded_total(self, app, seed_user, seed_periods):
         """The items shown explain exactly the figure they sit under.
 
         Listing the account's transactions by ``settled_on`` instead of reading
@@ -173,14 +174,14 @@ class TestTheDrillDownNamesWhatMakesUpADay:
                 date(2026, 3, 9),
             )
 
-            assert detail.lines == []
-            assert detail.rows == []
+            assert detail.lines == EMPTY_LIST
+            assert detail.rows == EMPTY_LIST
 
 
 class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
     """The match flag, and the envelope-purchase branch beside it."""
 
-    def test_a_MATCHED_line_and_a_MATCHED_row_are_marked(self, app, seed_user, seed_periods):
+    def test_a_matched_line_and_a_matched_row_are_marked(self, app, seed_user, seed_periods):
         """Both flags, against a real accepted match.
 
         A FIRING control: with the flag hardcoded ``False`` the whole
@@ -225,7 +226,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         [(False, "40.00", "-40.00"), (True, "2572.78", "2572.78")],
         ids=["a covered bill", "a covered paycheck"],
     )
-    def test_a_COVERED_row_matched_by_its_PAYMENT_reads_matched(
+    def test_a_covered_row_matched_by_its_payment_reads_matched(
         self, app, seed_user, seed_periods, is_income, amount, line_amount,
     ):
         """The mirror's match state is its own: the act names the payment.
@@ -274,7 +275,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             assert [row.amount for row in detail.rows] == [Decimal(line_amount)]
             assert [row.matched for row in detail.rows] == [True]
 
-    def test_an_ENVELOPE_PURCHASE_is_named_from_its_ENTRY(self, app, seed_user, seed_periods):
+    def test_an_envelope_purchase_is_named_from_its_entry(self, app, seed_user, seed_periods):
         """The two-subject split, which no other test reaches.
 
         A purchase is a cash fact in its own right, carrying an ``entry_id``,
@@ -311,7 +312,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
             assert "Food Lion" in named
             assert "(unnamed)" not in named
 
-    def test_the_biggest_movement_reads_FIRST(self, app, seed_user, seed_periods):
+    def test_the_biggest_movement_reads_first(self, app, seed_user, seed_periods):
         """The item explaining most of a day's difference leads.
 
         Unpinned, the ordering is whatever the walk happened to produce, and

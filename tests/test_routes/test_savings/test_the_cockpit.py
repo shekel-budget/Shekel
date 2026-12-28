@@ -10,6 +10,7 @@ import pytest
 from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_DICT
 
 from ._helpers import _create_small_loan
 
@@ -251,7 +252,7 @@ class TestSparklines:
         """No informative accounts -> no polylines."""
         # pylint: disable=import-outside-toplevel
         from app.routes.savings import _serialize_sparklines
-        assert _serialize_sparklines({}) == {}
+        assert _serialize_sparklines({}) == EMPTY_DICT
 
 
 class TestCockpitSection:

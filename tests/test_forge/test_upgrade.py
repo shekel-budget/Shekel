@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_forge._installed import BROKEN, Forge, held
 
 #: systemd, starting the unit, which waits for the forge's lock: noted, and refused while another
@@ -71,7 +72,7 @@ def _is_upgraded(forge: Forge) -> pathlib.Path:
     assert forge.volume.read_text(encoding="utf-8") == "the dump"
     assert held(forge.state / "data") == forge.data
     assert held(forge.current()) == held(forge.set)
-    assert _left(forge) == []
+    assert _left(forge) == EMPTY_LIST
     copy = max(forge.copies.iterdir())
     assert held(copy / "data") == forge.data
     return copy
@@ -86,7 +87,7 @@ def _as_it_was(forge: Forge) -> None:
     assert {one["state"] for one in standing.values()} == {"healthy"}
     assert forge.volume.read_text(encoding="utf-8") == "the dump"
     assert held(forge.state / "data") == forge.data
-    assert _left(forge) == []
+    assert _left(forge) == EMPTY_LIST
     assert not forge.started.exists()
 
 
@@ -148,7 +149,8 @@ def test_the_copy_it_names_is_there_for_as_long_as_it_says(forge):
 
 def test_an_upgrade_that_adds_a_service_can_be_gone_back_from(forge):
     """A set that adds a service of a new image is upgraded to, its container made. The copy the
-    upgrade names then brings the forge back without it, and the set without it comes up on that."""
+    upgrade names then brings the forge back without it, and the set without it comes up on
+    that."""
     forge.serve("cache:1@sha256:" + "0" * 64)
 
     done = forge.run("upgrade.sh")
@@ -233,8 +235,8 @@ def test_an_upgrade_that_fails_before_its_move_leaves_the_forge_as_it_was(forge,
 
 def test_an_upgrade_that_fails_in_its_move_never_starts_the_old_version(forge):
     """When the new version passed its check and does not come up live, the run fails, names the
-    data folder it set aside, and says how to put the copy back. No container of the old images is made on what the new one may have
-    changed, and that command brings the forge back."""
+    data folder it set aside, and says how to put the copy back. No container of the old images is
+    made on what the new one may have changed, and that command brings the forge back."""
     forge.go_wrong(make_gitea="fails")
 
     done = forge.run("upgrade.sh")
@@ -368,4 +370,4 @@ def test_it_takes_no_argument(forge):
     done = forge.run("upgrade.sh", "--now")
     assert done.returncode == 2
     assert "usage: homelab-forge-upgrade" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST

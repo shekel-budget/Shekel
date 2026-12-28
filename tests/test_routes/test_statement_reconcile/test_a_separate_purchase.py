@@ -26,6 +26,7 @@ from app.services.statement_match import (
     review_set,
 )
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, share_for
 from tests._cards import add_card
 from tests._test_helpers import create_account_of_type
@@ -101,7 +102,7 @@ def _token(purchase, version_id=1):
 class TestThePageDrawsTheBox:
     """On the card, beside the rows it is about."""
 
-    def test_a_held_purchase_is_listed_with_one_UNTICKED_box(self, auth_client, seed_user):
+    def test_a_held_purchase_is_listed_with_one_unticked_box(self, auth_client, seed_user):
         """The box is worth the row beside it, and sends nothing until ticked."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
@@ -117,7 +118,7 @@ class TestThePageDrawsTheBox:
         assert "This is a separate purchase, not any of those rows." in card
         assert "Groceries: Food Lion -$50.00" in card
 
-    def test_ONE_box_carries_every_row_listed(self, auth_client, seed_user):
+    def test_one_box_carries_every_row_listed(self, auth_client, seed_user):
         """Two purchases named for the store, one answer about both."""
         groceries = an_envelope(seed_user)
         logged = [
@@ -146,7 +147,7 @@ class TestThePageDrawsTheBox:
         assert _box(card, line.id) is None
         assert f'id="held-{line.id}"' in card
 
-    def test_a_REFUND_and_a_DEPOSIT_are_asked_in_their_own_words(self, auth_client, seed_user):
+    def test_a_refund_and_a_deposit_are_asked_in_their_own_words(self, auth_client, seed_user):
         """Neither is a purchase, and only the refund could name an envelope."""
         improvement = an_envelope(seed_user, name="Home Improvement")
         a_purchase(
@@ -171,7 +172,7 @@ class TestThePageDrawsTheBox:
         assert "This is separate income, not any" in _card(page, deposit.id)
         assert _box(_card(page, deposit.id), deposit.id) is not None
 
-    def test_CASH_BACK_on_a_card_is_asked_as_a_redemption(self, auth_client, seed_user):
+    def test_cash_back_on_a_card_is_asked_as_a_redemption(self, auth_client, seed_user):
         """It lowers what the card is owed and is not income (ruling#5048).
 
         A redemption under the card's Cash back item since step#1038
@@ -211,7 +212,7 @@ class TestNoOneClickOKWhereTheBooksMayHoldIt:
     """A rule names a home, so the card would otherwise carry its own OK."""
 
     @pytest.mark.parametrize("held", (True, False))
-    def test_the_summary_offers_an_OK_only_with_nothing_held(self, auth_client, seed_user, held):
+    def test_the_summary_offers_an_ok_only_with_nothing_held(self, auth_client, seed_user, held):
         """And with something held, the card opens on the pane that lists it."""
         groceries = an_envelope(seed_user)
         if held:
@@ -264,7 +265,7 @@ class TestPickingAnotherEnvelopeAsksAgain:
         assert f'hx-target="#held-{line.id}"' in select
         assert card.count(f'id="held-{line.id}"') == 1
 
-    def test_the_rows_in_the_envelope_PICKED_come_back(self, auth_client, seed_user, household):
+    def test_the_rows_in_the_envelope_picked_come_back(self, auth_client, seed_user, household):
         """A card with no box gets one, and the page submits it when ticked."""
         line = _a_charge(seed_user)
         db.session.commit()
@@ -312,7 +313,7 @@ class TestPickingAnotherEnvelopeAsksAgain:
         assert answered.status_code == 200
         assert answered.get_data(as_text=True).strip() == ""
 
-    def test_an_answer_STANDS_while_it_covers_every_row_and_not_after(
+    def test_an_answer_stands_while_it_covers_every_row_and_not_after(
         self, auth_client, seed_user, household,
     ):
         """R-BI3: what was submitted comes back where it is still on offer.
@@ -360,7 +361,7 @@ class TestPickingAnotherEnvelopeAsksAgain:
             as_text=True,
         )
 
-    def test_a_line_that_is_not_this_accounts_to_ADD_is_a_404(
+    def test_a_line_that_is_not_this_accounts_to_add_is_a_404(
         self, auth_client, seed_user, seed_second_user, household,
     ):
         """Someone else's charge, asked about on the owner's own account and on
@@ -499,11 +500,11 @@ class TestThePressCarriesWhatTheCardShowed:
         payload, silent = reconcile_payload(
             MultiDict(reconcile_form_fields(page) + extra),
         )
-        assert silent == ()
+        assert silent == EMPTY_TUPLE
         return submitted_batch(StatementBatchSchema().load(payload))
 
     @pytest.mark.parametrize("ticked", (True, False))
-    def test_a_purchase_carries_the_line_and_only_a_TICKED_answer(
+    def test_a_purchase_carries_the_line_and_only_a_ticked_answer(
         self, auth_client, seed_user, ticked,
     ):
         """The day is the header's and the rows are the box's."""

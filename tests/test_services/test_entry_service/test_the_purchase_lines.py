@@ -180,4 +180,4 @@ def test_a_page_reads_no_account_again_for_what_it_draws(seed_user, drawing):
     drawn, statements = capture_sql_statements(draw)
 
     assert len(drawn) == 3
-    assert [text for text, _bound in statements if "FROM budget.accounts" in text] == []
+    assert not [text for text, _bound in statements if "FROM budget.accounts" in text]

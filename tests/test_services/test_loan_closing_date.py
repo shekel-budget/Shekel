@@ -9,7 +9,7 @@ the loan's recorded events, so ``None`` means only *never pays off*.
 The defect these tests exist for is the RETIRED branch.  Its bound used to be
 the read pass's own ``as_of``, so a finished loan's stop moved with the day the
 page was rendered -- and once ``recurrence:R7d-g`` NULLs the stored column,
-nothing pins it at all.  ``test_a_retired_loans_closing_date_does_NOT_move_with_the_read``
+nothing pins it at all.  ``test_a_retired_loans_closing_date_does_not_move_with_the_read``
 is the one that fails on the old rule; every other test here would pass under
 it, so it is what this file rests on.
 
@@ -64,7 +64,7 @@ class TestLoanClosingDate:
         return loan
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_retired_loans_closing_date_does_NOT_move_with_the_read(self, app, seed_user):
+    def test_a_retired_loans_closing_date_does_not_move_with_the_read(self, app, seed_user):
         """THE regression: a finished loan's stop is a fact about the LOAN.
 
         The old rule answered ``ctx.as_of`` for a retired loan, so this same
@@ -121,7 +121,7 @@ class TestLoanClosingDate:
             assert figures.closing_date == date(2026, 6, 15)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_closed_then_trued_back_UP_takes_the_LATER_crossing(self, app, seed_user):
+    def test_a_loan_closed_then_trued_back_up_takes_the_later_crossing(self, app, seed_user):
         """Two crossings, and the rule takes the last (developer, 2026-09-03).
 
         The loan clears on 2026-03-01, an operator trues it back up to
@@ -151,7 +151,7 @@ class TestLoanClosingDate:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_still_owing_closes_on_its_FORWARD_payoff(self, app, seed_user):
+    def test_a_loan_still_owing_closes_on_its_forward_payoff(self, app, seed_user):
         """The other half, unchanged: a live loan reports the projected payoff.
 
         Asserted against the seam's own ``payoff_date`` as well as the date, so
@@ -187,7 +187,7 @@ class TestLoanClosingDate:
             assert figures.closing_date == date(2028, 12, 1)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_that_never_pays_off_answers_None(self, app, seed_user):
+    def test_a_loan_that_never_pays_off_answers_none(self, app, seed_user):
         """``None`` now means one thing only.
 
         A $240,000 / 30-year contract at 6% trued up to $900,000, paid by a
@@ -228,7 +228,7 @@ class TestLoanClosingDate:
 
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_NOT_YET_ORIGINATED_reports_its_forward_payoff(self, app, seed_user):
+    def test_a_loan_not_yet_originated_reports_its_forward_payoff(self, app, seed_user):
         """The zero before a loan exists is not a closed loan.
 
         An unborrowed loan owes ``$0.00`` -- the fold's honest answer for a
@@ -269,7 +269,7 @@ class TestLoanClosingDate:
             assert figures.closing_date == figures.payoff_date
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_cleared_ON_its_origination_day_closes_that_day(self, app, seed_user):
+    def test_a_loan_cleared_on_its_origination_day_closes_that_day(self, app, seed_user):
         """The first visible balance is already ``<= 0``, on ONE boundary.
 
         ``anchor_service`` admits ``anchor_date >= origination_date``, so a
@@ -309,7 +309,7 @@ class TestLoanClosingDate:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_it_REFUSES_without_a_baseline_scenario(self, app, seed_user):
+    def test_it_refuses_without_a_baseline_scenario(self, app, seed_user):
         """Ruling **R-R30**: a producer needing a scenario refuses, never guesses.
 
         Pinned because the refusal arrives by a DIFFERENT mechanism here than
@@ -337,7 +337,7 @@ class TestLoanClosingDate:
                 balance_at.loan_closing_date(loan, ctx)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_NON_loan_account_fails_loud(self, app, seed_user):
+    def test_a_non_loan_account_fails_loud(self, app, seed_user):
         """It refuses rather than returning the ``None`` that means *never*.
 
         Returning ``None`` for "not a loan" would re-introduce exactly the

@@ -3,10 +3,10 @@
 from app import ref_cache
 from app.enums import StatusEnum
 from app.services.pay_calendar import FiledRow, calendar_for
-from tests._events import Plan, event_of
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
+from tests._events import Plan, event_of
+from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from tests._test_helpers import rendered_transfer_amount
 
 from ._helpers import _LIVE_PITI, _derived_loan_transfer, _sides
@@ -150,7 +150,7 @@ class TestEveryDoorReachesTheSameFigure:
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
 
-    def test_a_transfer_PATCH_from_a_grid_leg_freezes(
+    def test_a_transfer_patch_from_a_grid_leg_freezes(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The transfer PATCH asked from a grid LEG -- the FOURTH door.
@@ -194,7 +194,7 @@ class TestEveryDoorReachesTheSameFigure:
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
 
-    def test_the_reconcile_panels_tick_freezes_and_dates_by_the_STATEMENT(
+    def test_the_reconcile_panels_tick_freezes_and_dates_by_the_statement(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The FIFTH door, which plan step X-f2-c3 opens.

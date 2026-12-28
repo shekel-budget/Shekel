@@ -24,6 +24,7 @@ import pytest
 
 from tools.ci import scratch
 from tools.ci.arcs import REPO
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     _DOCKERFILE, _cache, _rootless_runtime, _run_wrapper, _stub_tree, _wrapper_tree)
@@ -310,7 +311,7 @@ class TestTheSync:
         assert "then run this again" in result.stderr
         assert "error: " in result.stderr, "uv's own words are not above the wrapper's"
         assert not (tmp_path / "pytest-env.json").exists()
-        assert _docker_calls(tmp_path, "run") == []
+        assert _docker_calls(tmp_path, "run") == EMPTY_LIST
         assert _files(shared) == before
 
     def test_once_a_venv_is_built_the_rest_of_the_run_uses_its_interpreter(
@@ -417,7 +418,7 @@ class TestTheUvIsTheDockerfiles:
 
         assert result.returncode == 2, result.stderr
         assert f"could not export the Dockerfile's uv into {_kept_in(binaries)}" in result.stderr
-        assert _docker_calls(tmp_path, "buildx") == []
+        assert _docker_calls(tmp_path, "buildx") == EMPTY_LIST
         assert not (tmp_path / "pytest-env.json").exists()
 
     def test_an_export_that_fails_stops_the_wrapper_and_leaves_the_link(
@@ -444,7 +445,7 @@ class TestTheUvIsTheDockerfiles:
         assert "could not export the Dockerfile's uv" in result.stderr
         assert (tree / ".venv").readlink() == tmp_path / "shared"
         assert not (tmp_path / "pytest-env.json").exists()
-        assert _docker_calls(tmp_path, "run") == []
+        assert _docker_calls(tmp_path, "run") == EMPTY_LIST
         assert not list(_kept_in(binaries).iterdir())
 
 
@@ -470,7 +471,7 @@ class TestWhereTheWrapperLeavesTheVenvAlone:
         result = _run_wrapper(binaries, {"CI": value, "PATH": given, "VIRTUAL_ENV": "given"})
 
         assert result.returncode == 0, result.stderr
-        assert _uv_calls(tmp_path) == _docker_calls(tmp_path, "buildx") == []
+        assert _uv_calls(tmp_path) == _docker_calls(tmp_path, "buildx") == EMPTY_LIST
         assert (tree / ".venv").readlink() == tmp_path / "shared"
         handed = _handed_to_pytest(tmp_path)
         assert (handed["PATH"], handed["VIRTUAL_ENV"]) == (given, "given")
@@ -508,7 +509,7 @@ class TestWhereTheWrapperLeavesTheVenvAlone:
         result = _run_wrapper(binaries, {})
 
         assert result.returncode == 0, result.stderr
-        assert _uv_calls(tmp_path) == []
+        assert _uv_calls(tmp_path) == EMPTY_LIST
         assert (tree / ".venv").readlink() == tmp_path / "shared"
 
 

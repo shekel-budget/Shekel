@@ -22,6 +22,7 @@ from app.services.spending_report_service import SpendingWindow, compute_spendin
 from app.services.spending_report_service._surprises import _build_surprises
 from app.services.spending_report_service._window import _CHART_WINDOW_COUNT
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -53,7 +54,7 @@ class TestScopeAndContracts:
             )
             assert report.scope.account_id == seed_user["account"].id
             assert report.scope.account_name == "Checking"
-            assert report.scope.card_names == ()
+            assert report.scope.card_names == EMPTY_TUPLE
             assert report.scope.window_label  # non-empty pay-period label
 
     def test_empty_window_shape(self, app, seed_user, seed_periods):
@@ -70,10 +71,10 @@ class TestScopeAndContracts:
                 user_settings=None,
             )
             assert report is not None
-            assert report.breakdown == []
-            assert report.changes == []
+            assert report.breakdown == EMPTY_LIST
+            assert report.changes == EMPTY_LIST
             assert report.hero.spent_total == Decimal("0")
-            assert report.surprises.rows == []
+            assert report.surprises.rows == EMPTY_LIST
             assert report.surprises.net == Decimal("0")
             assert report.hero.payment_timing is None
             assert len(report.series) == (
@@ -453,7 +454,7 @@ class TestATransferIsALegOfItsParent:
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("0")
-            assert report.breakdown == [] and report.surprises.rows == []
+            assert report.breakdown == EMPTY_LIST and report.surprises.rows == EMPTY_LIST
 
     def test_a_hidden_settled_transfer_is_no_spend_on_either_arm(
         self, app, seed_user, seed_periods,
@@ -487,12 +488,12 @@ class TestATransferIsALegOfItsParent:
                 PlanBand.SETTLED,
             )
             # No row is seeded, so the one list is the legs (ruling#2218).
-            assert by_period == [] and by_span == []
+            assert by_period == EMPTY_LIST and by_span == EMPTY_LIST
             report = compute_spending_report(
                 BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
             assert report.hero.spent_total == Decimal("0")
-            assert report.surprises.rows == []
+            assert report.surprises.rows == EMPTY_LIST
 
     def test_a_zero_record_transfer_is_spend_of_nothing_and_not_a_timed_bill(
         self, app, seed_user, seed_periods,
@@ -527,7 +528,7 @@ class TestATransferIsALegOfItsParent:
                 )
                 for band in (PlanBand.SETTLED, PlanBand.HOLDS_MONEY)
             )
-            assert holding_money == []
+            assert holding_money == EMPTY_LIST
             assert leg.transfer.id == zero.id and leg.record is None
             assert spent_on(parent_of(leg)) == Decimal("0")
             assert payment_of(leg) is None
@@ -535,7 +536,7 @@ class TestATransferIsALegOfItsParent:
                 BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
             assert report.hero.spent_total == Decimal("0")
-            assert report.breakdown == []
+            assert report.breakdown == EMPTY_LIST
             assert [row.delta for row in report.surprises.rows] == [Decimal("-250.00")]
             assert report.hero.payment_timing is None
 

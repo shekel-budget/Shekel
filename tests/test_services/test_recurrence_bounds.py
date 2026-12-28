@@ -84,9 +84,6 @@ def sample_bound(kind: type[EndBound]) -> EndBound:
 def _never_called() -> BoundReading:
     """Fail if a shape asks for a reading it must answer without.
 
-    Returns:
-        Never returns.
-
     Raises:
         AssertionError: Always -- reaching it IS the failure.
     """
@@ -165,8 +162,7 @@ class TestTheShapesAreAClosedSet:
         indefinite commitment, which on a financial surface is a bill the app
         goes on charging.
         """
-        with pytest.raises(TypeError, match="abstract"):
-            EndBound()  # pylint: disable=abstract-class-instantiated
+        pytest.raises(TypeError, EndBound).match("abstract class EndBound")
 
 
 class TestTheUnboundedShape:
@@ -263,7 +259,7 @@ class TestTheDateShape:
             on=date(2027, 2, 1), reading=_reading(date(2027, 1, 15)),
         ) is True
 
-    def test_a_schedule_short_of_the_bound_leaves_it_LIVE(self):
+    def test_a_schedule_short_of_the_bound_leaves_it_live(self):
         """The guard that stops the change dropping a real obligation.
 
         A walk that stopped at the horizon proves nothing about what the rule
@@ -358,7 +354,7 @@ class TestTheCountShape:
             ),
         ) is False
 
-    def test_an_occurrence_ON_the_day_asked_about_is_still_owed(self):
+    def test_an_occurrence_on_the_day_asked_about_is_still_owed(self):
         """The boundary, and it matches the date shape's exactly.
 
         The two shapes have to agree here or the same schedule written two

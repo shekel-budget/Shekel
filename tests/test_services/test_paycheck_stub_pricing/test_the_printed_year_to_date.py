@@ -45,6 +45,7 @@ from app.services.balance_at import BalanceContext
 from app.services.paycheck_calculator import records_year_to_date, year_to_date_stubs
 from app.services.salary_paydays import paycheck_on
 from app.tax_law import TaxLaw
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     add_test_pay_stub,
     make_salary_profile,
@@ -338,4 +339,4 @@ class TestWhichStubsTheCountStartsFrom:
 
     def test_none_qualifying_is_empty(self):
         """No stub of the year recording it: nothing to start from."""
-        assert year_to_date_stubs([self._stub(date(2025, 12, 19))], 2026) == {}
+        assert year_to_date_stubs([self._stub(date(2025, 12, 19))], 2026) == EMPTY_DICT

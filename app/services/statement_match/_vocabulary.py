@@ -246,7 +246,7 @@ def filed_merchants(account_id: int) -> FiledMerchants:
     are still stated, because a join that could pair a line with another
     account's sighting or import would be wrong even where a filter saves it
     -- but the filter is the guard, and
-    ``test_ANOTHER_accounts_lines_do_not_reach_this_accounts_bars`` is what
+    ``test_another_accounts_lines_do_not_reach_this_accounts_bars`` is what
     grades it.
 
     Args:

@@ -27,6 +27,8 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services.balance_at import BalanceContext
+from app.services.row_valuation import settled_figure
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, SEED_USER_PASSWORD, log_in_seed_user
 from tests._test_helpers import (
     cadence_payload,
@@ -38,8 +40,6 @@ from tests._test_helpers import (
     start_test_pay_list,
     leftover_answer_for,
 )
-from app.services.balance_at import BalanceContext
-from app.services.row_valuation import settled_figure
 
 
 # ── Helpers ──────────────────────────────────────────────────────────

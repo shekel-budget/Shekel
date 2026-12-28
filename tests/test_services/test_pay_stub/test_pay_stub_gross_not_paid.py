@@ -18,7 +18,7 @@ and never in its Net Pay), in the words of **ruling#5392**:
   deduction (the net short by exactly what is marked Taxed, not paid to you),
   which a taxable earning marked so by mistake makes as well.
 
-The worked example (``tests/test_services/_pay_stub_example.py``) plus a
+The worked example (``tests/test_services/test_pay_stub/_pay_stub_example.py``) plus a
 one-off "Group life" of $4.14 marked "Taxed, not paid to you":
 
     gross (paid)  = 2884.62 + 60.00 + 55.00               = 2999.62
@@ -41,14 +41,12 @@ from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.services.pay_stub_service import OneOffFigure
 
-# Pylint: ``unused-import`` -- importing ``world_fixture`` IS its use: pytest
-# finds the ``world`` fixture by the module-level name.
-from tests.test_services._pay_stub_example import (  # pylint: disable=unused-import
+
+from ._pay_stub_example import (
     example_figures as _figures,
     kind_id as _kind,
     record_example as _record,
     tax_id as _tax,
-    world_fixture,
 )
 
 #: The Gross Pay the stub prints: the worked example's 2999.62 + Group life 4.14.

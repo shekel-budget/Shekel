@@ -310,7 +310,7 @@ class TestThePlannedTier:
                        as_of=date(2026, 3, 10))
         assert folded[date(2026, 4, 5)] == Decimal("920.00")
 
-    def test_the_LAST_periods_end_is_the_PROJECTED_one_and_clamps_there(
+    def test_the_last_periods_end_is_the_projected_one_and_clamps_there(
         self, seed_user, seed_periods,
     ):
         """The derivation's OTHER branch, driven through the fold.
@@ -413,7 +413,7 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_payday_appended_after_the_pass_read_its_calendar_RAISES(self, seed_user):
+    def test_a_payday_appended_after_the_pass_read_its_calendar_raises(self, seed_user):
         """The pass holds ten paydays; the row it then loads names an eleventh.
 
         The pass memoizes the calendar FIRST (which is what a render does --
@@ -458,7 +458,7 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
         assert "does not hold" in message
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_control_shows_the_SAME_shape_folds_on_a_fresh_pass(self, seed_user):
+    def test_the_control_shows_the_same_shape_folds_on_a_fresh_pass(self, seed_user):
         """The firing control: it is the STALE calendar that refuses, not the row.
 
         Same append, same repopulated row, a pass built AFTER it -- which is

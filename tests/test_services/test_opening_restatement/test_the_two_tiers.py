@@ -65,7 +65,7 @@ class TestTheTwoTiersAgree:
             db.session.commit()
             assert account_opening_fact(account.id).opened_on == paid_on
 
-    def test_a_POSTED_PURCHASE_bounds_the_books_too(self, app, seed_user, seed_periods):
+    def test_a_posted_purchase_bounds_the_books_too(self, app, seed_user, seed_periods):
         """A purchase the bank has shown is money as a payment is (ruling **R-FM**).
 
         The purchase is dated EARLIER than the day its envelope closed, so the
@@ -93,7 +93,7 @@ class TestTheTwoTiersAgree:
                     opening=BooksOpening(purchase_day, Decimal("1.00"), rewards=None),
                 )
 
-    def test_the_DATABASE_refuses_a_posted_purchase_too(self, app, seed_user, seed_periods):
+    def test_the_database_refuses_a_posted_purchase_too(self, app, seed_user, seed_periods):
         """The tier the case above does NOT reach.
 
         Adversarial review, 2026-08-31: it asserts
@@ -130,7 +130,7 @@ class TestTheTwoTiersAgree:
                 db.session.commit()
             db.session.rollback()
 
-    def test_the_service_refuses_BEFORE_the_database_has_to(self, app, seed_user, seed_periods):
+    def test_the_service_refuses_before_the_database_has_to(self, app, seed_user, seed_periods):
         """The pairing's whole purpose: a sentence, not a COMMIT abort.
 
         ``ValidationError`` is a 400 a date box renders verbatim; the trigger's
@@ -165,7 +165,7 @@ class TestTheTwoTiersAgree:
             ).scalar() == account_opening_fact(account.id).opened_on
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_LATER_ROW_governs_even_when_its_instant_is_EARLIER(self, app, seed_user):
+    def test_the_later_row_governs_even_when_its_instant_is_earlier(self, app, seed_user):
         """The governing order is ``id``, and ``created_at`` would invert it.
 
         **The defect this pins is a silent no-op on the level every balance
@@ -236,7 +236,7 @@ class TestTheTwoTiersAgree:
             ).scalar() == date(2026, 1, 6)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_python_reader_and_the_SQL_function_name_one_row(self, app, seed_user):
+    def test_the_python_reader_and_the_sql_function_name_one_row(self, app, seed_user):
         """After a restatement both tiers agree which row governs.
 
         The two order by ``(created_at DESC, id DESC)`` from one stated

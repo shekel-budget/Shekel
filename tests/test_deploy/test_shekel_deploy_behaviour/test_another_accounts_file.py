@@ -25,6 +25,7 @@ import tarfile
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_deploy._dockerfile import python_base_image
 
 from ._helpers import (
@@ -180,5 +181,5 @@ def test_an_entry_of_another_account_s_is_refused(stack, entry):
     assert f"is owned by the account numbered {_ANOTHER}." in said, _said(result, calls)
     assert ("so an account other than root could decide what it does. Refusing to run; nothing "
             "has been changed.") in said, _said(result, calls)
-    assert calls == [], f"docker was called before the refusal.  {_said(result, calls)}"
+    assert calls == EMPTY_LIST, f"docker was called before the refusal.  {_said(result, calls)}"
     assert stack.pin == _OLD, _said(result, calls)

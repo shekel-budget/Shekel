@@ -46,7 +46,9 @@ from app.services.statement_match._directory import NOT_SAID
 from app.services.statement_match._panel import AddAct
 from app.services.statement_match._rules import LinePipeline
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for
+from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, is_an_envelope
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -136,16 +138,15 @@ def _undo(seed_user, card, recorded):
 
 def _one_card(seed_user, account):
     """Return the inbox's only card, as the Reconcile page builds it."""
-    (section,) = to_explain_sections(review_set(a_scope(seed_user, account)))
-    (only,) = section.cards
-    return only
+    section = the_only(to_explain_sections(review_set(a_scope(seed_user, account))))
+    return the_only(section.cards)
 
 
 class TestTheImportRecordsARedemption:
     """$15.00 of cash back on a card owing $800.00."""
 
     @pytest.mark.parametrize("name", _CASH_BACK)
-    def test_it_is_an_entry_under_the_cards_Cash_back_item(self, seed_user, card, name):
+    def test_it_is_an_entry_under_the_cards_cash_back_item(self, seed_user, card, name):
         """-$15.00 the bank showed that day, in a Paid spending row of the item."""
         checking = seed_user["account"]
         line = _money_in(seed_user, card, name, "15.00")
@@ -183,7 +184,7 @@ class TestTheImportRecordsARedemption:
         # untouched: cash back is not money coming into it.
         assert _balance(seed_user, card) == Decimal("-785.00")
         assert _balance(seed_user, checking) == held
-        assert review_set(a_scope(seed_user, card)).unmatched == ()
+        assert review_set(a_scope(seed_user, card)).unmatched == EMPTY_TUPLE
 
     @pytest.mark.parametrize("second_day", (5, 7))
     def test_a_second_one_in_the_paycheck_joins_the_row(self, seed_user, card, second_day):
@@ -323,7 +324,7 @@ class TestNoAnswerDivertsIt:
         assert held_cash_back_item(card.id) is None
 
     @pytest.mark.usefixtures("card")
-    def test_the_same_words_on_CHECKING_are_an_income_one_off(self, seed_user):
+    def test_the_same_words_on_checking_are_an_income_one_off(self, seed_user):
         """Only a card holds cash back: on checking the line is what it was."""
         checking = seed_user["account"]
         line = _money_in(seed_user, checking, _CASH_BACK[0], "15.00")
@@ -376,7 +377,7 @@ class TestTheRuleDoorTakesOnlyNever:
         )
         db.session.commit()
 
-        assert stated.refused == ()
+        assert stated.refused == EMPTY_TUPLE
         (entry,) = merchant_directory(seed_user["user"].id, card.id, {}).entries
         assert entry.summary.redeems_cash_back
         assert entry.summary.takes_only_never

@@ -57,6 +57,7 @@ from app.services import auth_service, known_device_service
 from app.utils.bearer_tokens import token_hash
 from app.utils.log_events import EVT_KNOWN_DEVICE_DELETED
 from app.utils.session_helpers import SESSION_TOKEN_KEY
+from tests._empty import EMPTY_LIST
 from tests._guess_records import count_of, locked_until_of
 from tests._sign_in import make_a_stranger
 from tests._test_helpers import store_backup_codes
@@ -275,7 +276,7 @@ class TestEveryFinishedSignIn:
 
         assert _asked_the_code(response)
         assert _cookie_header(response, user_id) is None
-        assert _rows_of(user_id) == []
+        assert _rows_of(user_id) == EMPTY_LIST
 
     def test_a_wrong_code_earns_nothing(self, app, seed_user):
         """The code form refuses: still no row and no cookie."""
@@ -287,7 +288,7 @@ class TestEveryFinishedSignIn:
 
         assert response.status_code == 200
         assert _cookie_header(response, user_id) is None
-        assert _rows_of(user_id) == []
+        assert _rows_of(user_id) == EMPTY_LIST
 
     def test_a_wrong_password_earns_nothing(self, app, seed_user):
         """No row and no cookie for a stranger's wrong guess."""
@@ -297,7 +298,7 @@ class TestEveryFinishedSignIn:
 
         assert response.status_code == 200
         assert _cookie_header(response, user_id) is None
-        assert _rows_of(user_id) == []
+        assert _rows_of(user_id) == EMPTY_LIST
 
     def test_a_backup_code_finishes_a_sign_in(self, app, seed_user):
         """The browser is known, and survives the bump its own backup code makes."""
@@ -661,7 +662,7 @@ class TestTenWrongMakeAStranger:
             for _ in range(_THRESHOLD - 1):
                 assert _REFUSED in _password(guessing, password=_WRONG_PASSWORD).data
             assert _device_count(user_id, token) == _THRESHOLD - 1
-            assert _deleted_devices(caplog) == []
+            assert _deleted_devices(caplog) == EMPTY_LIST
 
             assert _REFUSED in _password(guessing, password=_WRONG_PASSWORD).data
 
@@ -927,7 +928,7 @@ class TestAReConfirmReplacesTheCookie:
 
         assert _re_confirmed(response)
         assert _cookie_header(response, user_id) is None
-        assert _rows_of(user_id) == []
+        assert _rows_of(user_id) == EMPTY_LIST
         assert _lock_state(user_id) == (0, None)
 
     def test_a_record_deleted_after_the_codes_commit_leaves_it_finishing(
@@ -971,5 +972,5 @@ class TestAReConfirmReplacesTheCookie:
         assert accepted == [True]
         assert _re_confirmed(response)
         assert _cookie_header(response, user_id) is None
-        assert _rows_of(user_id) == []
+        assert _rows_of(user_id) == EMPTY_LIST
         assert _lock_state(user_id) == (4, None)

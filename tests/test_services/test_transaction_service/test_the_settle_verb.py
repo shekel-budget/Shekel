@@ -327,7 +327,7 @@ class TestASettleBooksTheFreshestFigure:
             repriced_by_the_owner(txn, repriced_to)
         return txn
 
-    def test_a_declared_paycheck_settles_at_what_its_PROFILE_pays(
+    def test_a_declared_paycheck_settles_at_what_its_profile_pays(
         self, app, seed_user, seed_periods, tax_law,
     ):
         """The row books ``$4,000.00`` and its plan column stays empty.
@@ -452,7 +452,7 @@ class TestASettleBooksTheFreshestFigure:
     # one -- so that ``actual_amount``'s NULL-ness stayed readable as "a human
     # typed this".  There is no reconciler and no cache: a derived row's plan
     # column is empty before and after every settle, which
-    # ``test_a_declared_paycheck_settles_at_what_its_PROFILE_pays`` asserts
+    # ``test_a_declared_paycheck_settles_at_what_its_profile_pays`` asserts
     # directly.  The signal that survived is the movement's
     # ``figure_source_id``, and the ``resolved``-versus-``typed`` pair above
     # is its control.
@@ -563,7 +563,7 @@ class TestASettleBooksTheFreshestFigure:
             assert settled_figure(txn) == Decimal("500.00")
             assert settled_contribution(txn) == Decimal("500.00")
 
-    def test_the_figure_is_resolved_BEFORE_the_status_flip(
+    def test_the_figure_is_resolved_before_the_status_flip(
         self, app, seed_user, seed_periods, tax_law,
     ):
         """Order is load-bearing, and this is the control that says so.

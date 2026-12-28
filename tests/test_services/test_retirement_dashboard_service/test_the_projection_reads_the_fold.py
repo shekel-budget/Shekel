@@ -20,6 +20,7 @@ from app.services import balance_at, retirement_levers
 from app.services.balance_at import BalanceContext, ProjectionLevers
 from app.services.projection_inputs import load_investment_params_for_accounts
 from app.services.retirement_plan import load_retirement_inputs, picture_at
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     append_balance_assertion,
     capture_sql_statements,
@@ -247,7 +248,7 @@ class TestAPlanPointReadsNothingAgain:
         typed, again = capture_sql_statements(lambda: picture_at(
             inputs, inputs.plan_with(return_rate_override=Decimal("0.05000")),
         ))
-        assert again == []
+        assert again == EMPTY_LIST
         # And it is a different plan, not the first one answered twice.
         assert (
             typed.projections[0]["projected_balance"]

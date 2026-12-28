@@ -350,7 +350,7 @@ def test_the_setup_day_is_the_owners_civil_day(seed_user):
     ]
 
 
-def test_the_downgrade_deletes_ONLY_the_statement_it_recorded(seed_user):
+def test_the_downgrade_deletes_only_the_statement_it_recorded(seed_user):
     """R-R99's "only", graded by decoys on the SAME loan.
 
     Each decoy is a ``tracking_start``-shaped statement the downgrade's DELETE

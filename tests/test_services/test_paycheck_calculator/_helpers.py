@@ -195,7 +195,9 @@ class FakeDeduction:
         # Resolve integer IDs from the ref_cache for ID-based comparisons.
         _timing_map = {e.value: e for e in PaycheckLineKindEnum}
         _method_map = {e.value: e for e in CalcMethodEnum}
-        self.paycheck_line_kind_id = ref_cache.paycheck_line_kind_id(_timing_map[paycheck_line_kind])
+        self.paycheck_line_kind_id = ref_cache.paycheck_line_kind_id(
+            _timing_map[paycheck_line_kind],
+        )
         self.calc_method_id = ref_cache.calc_method_id(_method_map[calc_method])
 
 

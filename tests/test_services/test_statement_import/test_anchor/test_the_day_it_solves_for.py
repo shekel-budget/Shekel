@@ -41,7 +41,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00")) == date(2026, 3, 3,
         )
 
-    def test_a_figure_LAGGING_its_own_file_solves_at_the_EARLIER_day(self):
+    def test_a_figure_lagging_its_own_file_solves_at_the_earlier_day(self):
         """The 2026-08-16 shape, in miniature.
 
         The header states a balance the file's own tail has already moved past
@@ -56,7 +56,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00")) == date(2026, 3, 2,
         )
 
-    def test_a_figure_equal_to_the_opening_solves_BEFORE_the_first_line(self):
+    def test_a_figure_equal_to_the_opening_solves_before_the_first_line(self):
         """The day before the first line is a candidate in its own right."""
         lines = _plain(["100.00", "-40.00"])
 
@@ -65,7 +65,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00")) == date(2026, 2, 28,
         )
 
-    def test_a_figure_no_day_reaches_solves_NOWHERE(self):
+    def test_a_figure_no_day_reaches_solves_nowhere(self):
         """The range-export shape: the answer is None, not a nearest day."""
         lines = _plain(["100.00", "-40.00", "25.00"])
 
@@ -74,7 +74,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00"),
         ) is None
 
-    def test_two_solving_days_take_the_LATER_one(self):
+    def test_two_solving_days_take_the_later_one(self):
         """Harmless, and PROVEN so rather than assumed.
 
         Two satisfying days differ by lines summing to exactly zero, so every
@@ -89,7 +89,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00")) == date(2026, 3, 3,
         )
 
-    def test_no_candidate_may_be_AFTER_the_day_the_header_names(self):
+    def test_no_candidate_may_be_after_the_day_the_header_names(self):
         """A bank cannot state a balance for a day it has not reached.
 
         **The bound is what stops a 500**: without it the solve returned 03-03
@@ -109,7 +109,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00"),
         ) is None
 
-    def test_the_bound_also_covers_the_day_BEFORE_the_first_line(self):
+    def test_the_bound_also_covers_the_day_before_the_first_line(self):
         """The extra candidate is bounded too, or it escapes the same check."""
         lines = _plain(["100.00"])
 
@@ -118,7 +118,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00"),
         ) is None
 
-    def test_a_QUIET_day_after_the_solving_line_day_is_NOT_named(self):
+    def test_a_quiet_day_after_the_solving_line_day_is_not_named(self):
         """The line day, never the quiet day after it (ruling **R-BAL74**).
 
         Lines 03-01 +100, 03-02 -40, 03-04 +25 with 03-03 quiet; 1060.00 is
@@ -140,7 +140,7 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00"),
         ) == date(2026, 3, 2)
 
-    def test_a_header_dated_BETWEEN_two_lines_is_a_day_in_its_own_right(self):
+    def test_a_header_dated_between_two_lines_is_a_day_in_its_own_right(self):
         """The quiet day the header itself names (ruling **R-BAL74**).
 
         Lines on 03-02 (+100) and 03-10 (-5), the header stating 1100.00 as of
@@ -194,7 +194,7 @@ class TestWhichOpeningItSolvesAgainst:
         assert balance.finding is DayFinding.WORKED_OUT
         assert balance.evidence is None
 
-    def test_with_NOTHING_to_check_against_the_day_is_ASSUMED(self):
+    def test_with_nothing_to_check_against_the_day_is_assumed(self):
         """A FIRST import: the last line's day, and it says it is no proof."""
         lines = _plain(["100.00", "-40.00"])
 
@@ -207,7 +207,7 @@ class TestWhichOpeningItSolvesAgainst:
         assert balance.finding is DayFinding.ASSUMED
         assert balance.disagreement is None
 
-    def test_the_assumed_day_is_BOUNDED_by_the_day_the_header_names(self):
+    def test_the_assumed_day_is_bounded_by_the_day_the_header_names(self):
         """The other arm the CHECK constraint refused, and it had no guard.
 
         ``effective_on`` was ``lines[-1].posted_on`` with no comparison to the
@@ -226,7 +226,7 @@ class TestWhichOpeningItSolvesAgainst:
         assert balance.effective_on == date(2026, 3, 1)
         assert balance.effective_on <= balance.stated_on
 
-    def test_the_CHAIN_wins_where_both_openings_are_known(self):
+    def test_the_chain_wins_where_both_openings_are_known(self):
         """It needs nothing outside the file, so it is the one used.
 
         The recorded opening here would solve at a DIFFERENT day, so the
@@ -248,7 +248,7 @@ class TestWhichOpeningItSolvesAgainst:
             _known("1000.00"),
         ) is None
 
-    def test_a_figure_with_no_DAY_determines_nothing_either(self):
+    def test_a_figure_with_no_day_determines_nothing_either(self):
         """Total over its inputs rather than resting on the adapter's pairing.
 
         The adapter reads the two as one fact, so this is unreachable through
@@ -283,7 +283,7 @@ class TestAFileMayStateABalanceItsOwnLinesCannotReach:
         assert not balance.is_anchored
         assert balance.finding is DayFinding.UNRECONCILED
 
-    def test_a_mismatch_against_RECORDED_history_is_never_the_files_fault(
+    def test_a_mismatch_against_recorded_history_is_never_the_files_fault(
         self,
     ):
         """No refusal on this arm, whatever the header's day.
@@ -328,7 +328,7 @@ class TestAnUnplacedFigureNamesWhatItDisagreedWith:
         assert balance.disagreement.on == date(2026, 3, 2)
         assert balance.disagreement.comes_to == Decimal("1060.00")
 
-    def test_a_header_dated_INSIDE_the_file_is_compared_on_its_own_day(self):
+    def test_a_header_dated_inside_the_file_is_compared_on_its_own_day(self):
         """The bank had not reached 03-02 when it stated this, so only the
         100.00 of 03-01 is in what the two are compared on: 1,100.00."""
         balance = resolve_anchor(
@@ -378,7 +378,7 @@ class TestAFileThatCONTRADICTSItselfIsRefused:
         assert raised.value.stated == Decimal("9999.99")
         assert raised.value.implied == Decimal("1060.00")
 
-    def test_the_refusal_carries_BOTH_figures(self):
+    def test_the_refusal_carries_both_figures(self):
         """The pair is what says the file disagrees with ITSELF."""
         lines = _chain("1000.00", ["100.00"])
 
@@ -393,7 +393,7 @@ class TestAFileThatCONTRADICTSItselfIsRefused:
         assert "500.00" in str(raised.value)
         assert "1100.00" in str(raised.value)
 
-    def test_a_chained_file_whose_header_merely_LAGS_is_NOT_refused(self):
+    def test_a_chained_file_whose_header_merely_lags_is_not_refused(self):
         """The complement, or the arm above passes for the wrong reason.
 
         A header the chain DOES reach, just not on the last day, is an

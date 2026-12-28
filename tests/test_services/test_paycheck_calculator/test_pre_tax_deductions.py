@@ -517,7 +517,9 @@ class TestPreTaxDeductionTaxImpact:
             f"Post-tax deduction changed state: "
             f"{no_ded.taxes.state} -> {post_ded.taxes.state}"
         )
-        assert post_ded.taxes.social_security == no_ded.taxes.social_security == Decimal("143.08"), (
+        assert (
+            post_ded.taxes.social_security == no_ded.taxes.social_security == Decimal("143.08")
+        ), (
             f"Post-tax deduction changed SS: "
             f"{no_ded.taxes.social_security} -> {post_ded.taxes.social_security}"
         )

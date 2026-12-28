@@ -18,7 +18,7 @@ a date WITHOUT raising, so a surface that forgot to publish the payday
 captioned every dated row silently.  The decision is a per-transaction MAP the
 partial INDEXES for exactly that reason, which is this template's standing rule
 for ``budgets``, and
-:meth:`TestTheCaptionMapIsREQUIRED.test_a_render_without_the_map_FAILS` is what
+:meth:`TestTheCaptionMapIsREQUIRED.test_a_render_without_the_map_fails` is what
 holds it -- the property, rather than a paragraph claiming it.
 
 Four properties:
@@ -73,7 +73,7 @@ def _pay_period_selects(statements):
 class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
     """The rule itself, on the page and on the fragment."""
 
-    def test_the_page_captions_a_row_due_AWAY_from_its_payday(
+    def test_the_page_captions_a_row_due_away_from_its_payday(
         self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """Payday 2026-01-02, due 2026-01-08: the page prints ``Due: 1/8``."""
@@ -90,7 +90,7 @@ class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
         assert response.status_code == 200
         assert b"Due: 1/8" in response.data
 
-    def test_the_page_captions_NOTHING_for_a_row_due_ON_its_payday(
+    def test_the_page_captions_nothing_for_a_row_due_on_its_payday(
         self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """Payday 2026-01-02, due 2026-01-02: no caption at all.
@@ -114,7 +114,7 @@ class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
         assert response.status_code == 200
         assert b"Due:" not in response.data
 
-    def test_the_fragment_captions_a_row_due_AWAY_from_its_payday(
+    def test_the_fragment_captions_a_row_due_away_from_its_payday(
         self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """The HTMX cell swap answers the page's question the same way.
@@ -137,7 +137,7 @@ class TestTheCaptionShowsOnlyWhenTheDueDateIsNotThePayday:
         assert response.status_code == 200
         assert b"Due: 1/8" in response.data
 
-    def test_the_fragment_captions_NOTHING_for_a_row_due_ON_its_payday(
+    def test_the_fragment_captions_nothing_for_a_row_due_on_its_payday(
         self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """The fragment's half of the negative case (see the page's)."""
@@ -243,10 +243,10 @@ class TestTheCaptionMapIsREQUIRED:
     in a comment.
     """
 
-    def test_a_render_without_the_map_FAILS(self, app):
+    def test_a_render_without_the_map_fails(self, app):
         """``due_captions[t.id]`` on an absent map raises ``UndefinedError``.
 
-        The twin of ``test_a_render_without_the_map_FAILS_rather_than_falling_back``
+        The twin of ``test_a_render_without_the_map_fails_rather_than_falling_back``
         in ``test_grid_entries/test_grid_page.py::TestTheAmountFenceIsGone``,
         for the fourth thing this cell draws.  It renders the partial directly
         rather than through a route, because what is under test is the

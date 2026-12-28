@@ -136,7 +136,8 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         )
 
     def test_a_figure_typed_on_the_card_goes_with_the_undo(self, seed_user, seed_periods):
-        """$812.00 typed as what the card took, Undo payment, Paid: the plan's $800.00 leaves checking.
+        """$812.00 typed as what the card took, Undo payment, Paid: the plan's $800.00 leaves
+        checking.
 
         The figure goes with the payment it recorded (step#6229), so
         1,000 - 800 = $200.00 on Jan 10.  A revert kept it until then (ruling
@@ -175,7 +176,8 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         assert row.status_id == _status(StatusEnum.PROJECTED)
 
     def test_the_posted_ledger_follows_the_payment(self, seed_user, seed_periods):
-        """Credit posts -800.00 on the card, Undo payment reverses it, a later Paid posts it on checking.
+        """Credit posts -800.00 on the card, Undo payment reverses it, a later Paid posts it on
+        checking.
 
         Each account's line of the ledger, as a change from before the press:
         the card -800.00 after Credit, then -800 + 800 = $0.00 after Undo payment;
@@ -202,7 +204,9 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         assert moved() == (-_EIGHT_HUNDRED, _ZERO)
 
     def test_a_second_undo_is_refused_and_changes_nothing(self, seed_user, seed_periods):
-        """Undo payment on a row already off the card (a stale tab): refused in words, still a plan."""
+        """Undo payment on a row already off the card (a stale tab): refused in words, still a
+        plan.
+        """
         _card(seed_user)
         row = _undo(_press(_groceries(seed_user, seed_periods[0])))
 

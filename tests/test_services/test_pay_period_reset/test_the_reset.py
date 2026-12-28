@@ -201,7 +201,7 @@ class TestResetHappyPath:
                 f"rebuild.\nbefore={before}\nafter ={after}"
             )
 
-    def test_the_door_leaves_the_rebuilt_schedule_EMPTY(self, app, seed_user):
+    def test_the_door_leaves_the_rebuilt_schedule_empty(self, app, seed_user):
         """The door wipes and rebuilds -- and generates nothing.
 
         The door's half of ruling **R-R38**, over BOTH engines: the fixture

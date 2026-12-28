@@ -32,6 +32,7 @@ import pytest
 
 from app.extensions import db
 from app.models.credit_card_params import CreditCardParams
+from tests._empty import EMPTY_LIST
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._test_helpers import freeze_today
 from tests.test_routes._card_terms_page import (
@@ -192,7 +193,7 @@ class TestTheRemoveDoor:
         response = _remove(auth_client, dormant.id, january)
 
         assert response.status_code == 404
-        assert terms_of(dormant) == []
+        assert terms_of(dormant) == EMPTY_LIST
         assert len(terms_of(other)) == 2
 
 
@@ -224,7 +225,7 @@ class TestThePageOffersRemove:
         page = card_page(auth_client, account)
 
         assert 'id="card-terms-history"' in page
-        assert re.findall(r"/card/terms/\d+/delete", page) == []
+        assert re.findall(r"/card/terms/\d+/delete", page) == EMPTY_LIST
         assert "Remove the terms effective" not in page
 
 

@@ -21,6 +21,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.statement_match import RowKind, accept_match, review_set
 from app.services.transaction_service import settle_transaction
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._cards import add_card, add_savings
 from tests._test_helpers import (
@@ -172,7 +173,9 @@ class TestEachKindOfRowIsRead:
             }
 
     def test_a_payment_is_not_read_on_the_statement_its_money_is_on(self, app, seed_user):
-        """A Savings bill paid from Checking: on Checking's statement, a candidate and no other's."""
+        """A Savings bill paid from Checking: on Checking's statement, a candidate and no
+        other's.
+        """
         with app.app_context():
             savings = add_savings(seed_user)
             _statement_covering(seed_user, seed_user["account"], _INSIDE)
@@ -184,7 +187,7 @@ class TestEachKindOfRowIsRead:
 
             scope = a_scope(seed_user)
 
-            assert _held(scope) == {}
+            assert _held(scope) == EMPTY_DICT
             assert (RowKind.SETTLEMENT, payment_of(hotel).ref) in {
                 (row.kind, row.row_id) for row in scope.candidates.rows
             }
@@ -209,7 +212,7 @@ class TestEachKindOfRowIsRead:
                 row for row in a_scope(seed_user, savings).candidates.rows
                 if row.cash_amount in (Decimal("100.00"), Decimal("75.00"))
             ]) == 2, "precondition: Savings' own page lists both sides"
-            assert _held(a_scope(seed_user, card)) == {}
+            assert _held(a_scope(seed_user, card)) == EMPTY_DICT
 
     def test_an_owner_with_one_account_has_none(self, app, seed_user):
         """Nothing to read, and nothing counted as unread."""
@@ -219,7 +222,7 @@ class TestEachKindOfRowIsRead:
 
             others = a_scope(seed_user).other_accounts
 
-            assert others.rows == ()
+            assert others.rows == EMPTY_TUPLE
             assert others.unpriceable_count == 0
 
     def test_another_owners_rows_are_never_read(self, app, seed_user, seed_second_user):
@@ -234,7 +237,7 @@ class TestEachKindOfRowIsRead:
             a_purchase(seed_second_user, theirs, amount="50.00")
             db.session.commit()
 
-            assert _held(a_scope(seed_user, card)) == {}
+            assert _held(a_scope(seed_user, card)) == EMPTY_DICT
 
 
 class TestAnAcceptedMatchTakesARowOut:
@@ -308,7 +311,7 @@ class TestAnAcceptedMatchTakesARowOut:
             )
             db.session.commit()
 
-            assert _held(a_scope(seed_user, card)) == {}
+            assert _held(a_scope(seed_user, card)) == EMPTY_DICT
 
     def test_a_matched_bill_undone_is_read_again(self, app, seed_user):
         """Water again: the undo takes the match with the payment, so it is a plan to read.
@@ -437,7 +440,7 @@ class TestThePlansAreTheOnesTheStatementCovers:
 
             others = a_scope(seed_user, card).other_accounts
 
-            assert others.rows == ()
+            assert others.rows == EMPTY_TUPLE
             assert others.unpriceable_count == 1
 
 
@@ -571,10 +574,10 @@ class TestNothingALineMayMatchHoldsOne:
             review = review_set(scope)
 
             assert (RowKind.PURCHASE, shop.ref) in _held(scope)
-            assert scope.candidates.rows == []
-            assert review.proposals == ()
+            assert scope.candidates.rows == EMPTY_LIST
+            assert review.proposals == EMPTY_TUPLE
             assert [one.line_id for one in review.unmatched] == [line.id]
-            assert review.held_rows.rows == ()
+            assert review.held_rows.rows == EMPTY_TUPLE
             (suggested,) = review_set(a_scope(seed_user)).proposals
             assert suggested.lines[0].line_id == on_checking.id
             assert [row.row_id for row in suggested.rows] == [shop.ref]

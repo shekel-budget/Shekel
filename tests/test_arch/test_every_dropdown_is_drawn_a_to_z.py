@@ -31,7 +31,8 @@ April coming before January by letter.  A list of names does not.
 
 It reads text, so it is a fence, and step#6424 ends it: once one macro draws every dropdown, no
 loop here is left to forget the sort (step#6377's Decision 9).  That card lists what this cannot
-see until then.  What the pages draw is ``tests/test_routes/test_every_dropdown_reads_a_to_z.py``'s.
+see until then.  What the pages draw is
+``tests/test_routes/test_every_dropdown_reads_a_to_z.py``'s.
 """
 
 import re

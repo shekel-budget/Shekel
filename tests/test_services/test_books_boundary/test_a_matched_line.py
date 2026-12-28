@@ -35,7 +35,7 @@ class TestAMatchedLineBoundsTheBooksToo:
     movement bound calls legal.
     """
 
-    def test_the_reader_returns_the_EARLIEST_matched_day(self, app, seed_user, seed_periods):
+    def test_the_reader_returns_the_earliest_matched_day(self, app, seed_user, seed_periods):
         """Two lines, one match: the bound is the earlier of them.
 
         The LATER day is the one a movement would carry, so a reader that
@@ -58,7 +58,7 @@ class TestAMatchedLineBoundsTheBooksToo:
 
             assert earliest_matched_line_day(account.id) == early
 
-    def test_the_door_refuses_a_restatement_INTO_the_window(self, app, seed_user, seed_periods):
+    def test_the_door_refuses_a_restatement_into_the_window(self, app, seed_user, seed_periods):
         """FIRING CONTROL, and the whole reason this arm exists.
 
         The account records NO movement, so
@@ -86,7 +86,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                     account.id, early + timedelta(days=5),
                 )
 
-    def test_a_restatement_BELOW_the_window_is_accepted(self, app, seed_user, seed_periods):
+    def test_a_restatement_below_the_window_is_accepted(self, app, seed_user, seed_periods):
         """The refusal is a BOUND and not a blanket.
 
         Without this the case above passes against a door that refuses every
@@ -107,7 +107,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 account.id, early - timedelta(days=1),
             )
 
-    def test_the_boundary_is_INCLUSIVE_on_the_lines_own_day(self, app, seed_user, seed_periods):
+    def test_the_boundary_is_inclusive_on_the_lines_own_day(self, app, seed_user, seed_periods):
         """A ``<`` written for a ``<=`` passes every case a day either side.
 
         The opening equity is the CLOSING balance for its own day (R-HG), so
@@ -128,7 +128,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             with pytest.raises(ValidationError, match="matched a bank line"):
                 reject_books_open_on_or_after_matched_lines(account.id, early)
 
-    def test_the_DATABASE_refuses_a_member_the_books_cannot_hold(
+    def test_the_database_refuses_a_member_the_books_cannot_hold(
         self, app, seed_user, seed_periods,
     ):
         """The structural half, on the client with no door.
@@ -157,7 +157,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 )
             db.session.rollback()
 
-    def test_the_DATABASE_refuses_the_RESTATEMENT_past_a_matched_line(
+    def test_the_database_refuses_the_restatement_past_a_matched_line(
         self, app, seed_user, seed_periods,
     ):
         """The other direction, and the one no write door can see.
@@ -193,7 +193,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 db.session.commit()
             db.session.rollback()
 
-    def test_the_DATABASE_refuses_MOVING_a_matched_lines_day_BACK(
+    def test_the_database_refuses_moving_a_matched_lines_day_back(
         self, app, seed_user, seed_periods,
     ):
         """THE EVASION, and the control the repair that closed it owes.
@@ -230,7 +230,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 db.session.commit()
             db.session.rollback()
 
-    def test_a_matched_lines_day_may_still_move_ABOVE_the_books(
+    def test_a_matched_lines_day_may_still_move_above_the_books(
         self, app, seed_user, seed_periods,
     ):
         """The carve-out's first direction: the bound is a bound.
@@ -259,7 +259,7 @@ class TestAMatchedLineBoundsTheBooksToo:
 
             assert earliest_matched_line_day(account.id) == moved_to
 
-    def test_an_UNMATCHED_lines_day_may_move_ANYWHERE(self, app, seed_user, seed_periods):
+    def test_an_unmatched_lines_day_may_move_anywhere(self, app, seed_user, seed_periods):
         """The carve-out's SECOND direction, and it is the one that matters.
 
         An imported line the owner has not explained is EVIDENCE, not a

@@ -1,4 +1,5 @@
-"""What happens to money left over: the stored answers, their pairs, and migration ``b7d2f4a91c58``.
+"""What happens to money left over: the stored answers, their pairs, and migration
+``b7d2f4a91c58``.
 
 step#6530 (``docs/design/envelopes.md`` sections 2, 3 and 10).  A definition
 stores one of three answers, and only an expense may have two of them.  The

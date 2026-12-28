@@ -72,7 +72,7 @@ def test_what_to_do_about_another_account_is_said_once(seed_user):
     )
 
 
-def test_a_reason_that_is_a_whole_sentence_ends_in_ONE_full_stop(seed_user):
+def test_a_reason_that_is_a_whole_sentence_ends_in_one_full_stop(seed_user):
     """A $312.00 deposit beside $300.00 received, both on Checking: no advice after it."""
     a_transaction(seed_user, name="Acme refund", amount="300.00", income=True)
     a_rule(

@@ -14,6 +14,7 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
 from app.services import retirement_dashboard_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import start_test_pay_list
 
 from ._helpers import _picture
@@ -41,7 +42,7 @@ class TestThePicturesPublishedSurface:
             assert picture.net is not None
             assert picture.pension is not None
             assert picture.axis is not None
-            assert picture.projections == []
+            assert picture.projections == EMPTY_LIST
             # Derived, never stored beside their own inputs: the rate the
             # picture reports IS the rate its own analysis was solved at, so
             # there is no second copy that could drift from it.
@@ -70,9 +71,9 @@ class TestThePicturesPublishedSurface:
         """User with no retirement accounts gets zero projections."""
         with app.app_context():
             picture = _picture(seed_user["user"].id)
-            assert picture.projections == []
+            assert picture.projections == EMPTY_LIST
             # No qualifying pension -> no per-pension derivation entries.
-            assert picture.pension.per_pension == []
+            assert picture.pension.per_pension == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_user_with_no_salary_profile(self, app, seed_user):
@@ -80,7 +81,7 @@ class TestThePicturesPublishedSurface:
         with app.app_context():
             picture = _picture(seed_user["user"].id)
             assert picture.net is not None
-            assert picture.inputs.gap.salary_profiles == []
+            assert picture.inputs.gap.salary_profiles == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_pensions_list_populated(self, app, seed_user):

@@ -13,6 +13,7 @@ from app.models.salary_raise import SalaryRaise
 from app.models.pay_period import PayPeriod
 from app.models.ref import RaiseType
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import NO_TAX_LAW
 
 from ._helpers import (
@@ -191,7 +192,7 @@ class TestCockpitContext:
             # The single third paycheck is the 2026-01-30 period.
             assert [t["start"] for t in chart["thirds"]] == ["2026-01-30"]
             # No raises configured.
-            assert chart["raises"] == []
+            assert chart["raises"] == EMPTY_LIST
 
     def test_empty_state_no_profiles(self, app, auth_client):
         """Zero active profiles renders the create-CTA empty state."""

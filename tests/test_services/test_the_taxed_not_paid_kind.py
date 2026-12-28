@@ -56,6 +56,7 @@ from app.models.pay_stub import PayStubOneOff
 from app.services import paycheck_calculator
 from app.services.balance_at import BalanceContext
 from app.services.salary_paydays import paycheck_on
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._kind_table import change_kind_entry
 from tests._test_helpers import (
     add_test_pay_stub,
@@ -154,10 +155,10 @@ class TestTheFormulasChargeEveryTaxOnIt:
         assert [(line.name, line.amount) for line in breakdown.priced_lines] == [
             ("Group Life", Decimal("5.00")),
         ]
-        assert breakdown.earnings.taxable == []
+        assert breakdown.earnings.taxable == EMPTY_LIST
         assert breakdown.earnings.total_taxable == Decimal("0")
-        assert breakdown.deductions.pre_tax == []
-        assert breakdown.deductions.post_tax == []
+        assert breakdown.deductions.pre_tax == EMPTY_LIST
+        assert breakdown.deductions.post_tax == EMPTY_LIST
 
     def test_each_tax_counts_it_as_the_kind_table_says(self, seed_user, monkeypatch):
         """The table's Social Security and Medicare entry for the kind 1 -> 0: those two leave it.
@@ -319,7 +320,7 @@ class TestThroughAPayStub:
 
         third = _priced(owner, date(2026, 1, 30))
         assert third.period.is_third_paycheck is True
-        assert third.priced_lines == ()
+        assert third.priced_lines == EMPTY_TUPLE
         assert third.taxes.stub_payday == date(2026, 1, 16)
         assert _four(third) == (
             Decimal("298.90"), Decimal("100.33"), Decimal("186.00"), Decimal("43.50"),

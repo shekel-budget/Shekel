@@ -43,6 +43,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._outcome import FiledMerchant
 from app.services.statement_match._offerable import offerable_templates
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (
     answered,
     a_bank_line,
@@ -164,7 +165,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
     and the NEXT import would auto-file it with no press at all.
     """
 
-    def test_a_line_the_door_REFUSED_earns_no_offer(self, seed_user):
+    def test_a_line_the_door_refused_earns_no_offer(self, seed_user):
         """One OK'd, one refused: only the one that landed is offered.
 
         The second line is already explained by a match, so the create door
@@ -191,7 +192,7 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
             "the offer counted a purchase the door refused"
         )
 
-    def test_a_pass_that_applied_NOTHING_offers_NOTHING(self, seed_user):
+    def test_a_pass_that_applied_nothing_offers_nothing(self, seed_user):
         """The whole-pass shape of the same rule: both refused, no offer."""
         envelope, first, second = _two_swipes(seed_user)
         garden = an_envelope(seed_user, name="Garden")
@@ -202,13 +203,13 @@ class TestTheOfferIsWhatTheDoorAPPLIEDAndNotWhatWasOKd:
         scope = a_scope(seed_user)
 
         applied = _filed(scope, *_into(envelope, first, second))
-        assert applied == ()
+        assert applied == EMPTY_TUPLE
         offers = rules_worth_offering(
             _creations(envelope, first, second), applied, scope,
             _accepts(seed_user),
         )
 
-        assert offers == ()
+        assert offers == EMPTY_TUPLE
 
 
 class TestOneMerchantIsAskedAboutOnce:
@@ -219,7 +220,7 @@ class TestOneMerchantIsAskedAboutOnce:
     Walmart 13, Food Lion 12.
     """
 
-    def test_two_lines_into_one_envelope_are_ONE_answer(self, seed_user):
+    def test_two_lines_into_one_envelope_are_one_answer(self, seed_user):
         """A rule keys on the TEMPLATE, so two periods' rows are one answer.
 
         This is why the measured contradiction rate on the developer's own
@@ -248,7 +249,7 @@ class TestOneMerchantIsAskedAboutOnce:
         assert offer.answers[0].statement.answer is RuleAnswer.TEMPLATE
         assert offer.answers[0].statement.template_id == envelope.template_id
 
-    def test_two_envelopes_are_a_SPLIT_the_owner_must_choose_between(self, seed_user):
+    def test_two_envelopes_are_a_split_the_owner_must_choose_between(self, seed_user):
         """Splitting a merchant is a real thing to do, not an error.
 
         What it means for the OFFER is that the app cannot know which should
@@ -321,7 +322,7 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
     docstrings say it has closed four times.
     """
 
-    def test_a_template_the_rule_door_does_not_offer_is_BLOCKED(self, seed_user):
+    def test_a_template_the_rule_door_does_not_offer_is_blocked(self, seed_user):
         """Offered as a destination, refused as a standing answer."""
         envelope, first, second = _two_swipes(seed_user)
         scope = a_scope(seed_user)
@@ -339,14 +340,14 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         )
 
         offer = offers[0]
-        assert offer.offerable == (), (
+        assert offer.offerable == EMPTY_TUPLE, (
             "an answer the rule door would refuse was rendered as pressable"
         )
         assert len(offer.unofferable) == 1
         assert "no longer offered" in offer.unofferable[0].blocked
         assert offer.filed_count == 2, "the receipt lost what it filed"
 
-    def test_a_new_envelope_under_an_ARCHIVED_category_is_BLOCKED(self, seed_user):
+    def test_a_new_envelope_under_an_archived_category_is_blocked(self, seed_user):
         """The second arm, which the register's own control does not cover."""
         _, first, _ = _two_swipes(seed_user)
         scope = a_scope(seed_user)
@@ -367,10 +368,10 @@ class TestAnAnswerTheRuleDoorWouldREFUSEIsNotOffered:
         )
 
         offer = offers[0]
-        assert offer.offerable == ()
+        assert offer.offerable == EMPTY_TUPLE
         assert "archived" in offer.unofferable[0].blocked
 
-    def test_an_ACCEPTED_answer_carries_no_block(self, seed_user):
+    def test_an_accepted_answer_carries_no_block(self, seed_user):
         """The control's other side: the ordinary case is still offered.
 
         Without this, a version that blocked EVERYTHING would pass both cases
@@ -524,5 +525,5 @@ class TestTheOfferNamesTheMerchantTheDoorFiledFor:
 
             assert [item.line_ids for item in applied] == [(line.id,)]
             assert applied[0].merchant is None
-            assert offers == ()
+            assert offers == EMPTY_TUPLE
             db.session.rollback()

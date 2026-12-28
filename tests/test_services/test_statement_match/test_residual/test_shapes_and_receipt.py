@@ -13,6 +13,7 @@ from app.services import statement_match
 from app.services.statement_match import RowKind
 from app.services.statement_match._landing import corrected_figure
 
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, event, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -36,7 +37,7 @@ class TestTheSHAPESAGroupCanTake:
     length bound, a PURCHASE member, and a group straddling a pay period.
     """
 
-    def test_a_PURCHASE_can_be_a_member_of_a_group_with_a_difference(self, seed_user):
+    def test_a_purchase_can_be_a_member_of_a_group_with_a_difference(self, seed_user):
         """The other matchable row kind, which no residual case had named.
 
         A purchase settles through a different verb from a transaction
@@ -68,7 +69,7 @@ class TestTheSHAPESAGroupCanTake:
         assert resolved_amount(_minted(seed_user)[0]) == Decimal("0.06")
         assert event(purchase.ref).side.bank_day.day == bank_day
 
-    def test_the_name_is_CUT_to_what_the_column_holds(self, seed_user):
+    def test_the_name_is_cut_to_what_the_column_holds(self, seed_user):
         """``transactions.name`` is 200 characters and this door writes it.
 
         **Reached through the DESCRIPTION rather than the merchant**, and the
@@ -100,7 +101,7 @@ class TestTheSHAPESAGroupCanTake:
         assert len(name) == 200
         assert name.startswith("Statement difference: Statement of record XXX")
 
-    def test_two_lines_on_ONE_day_break_the_tie_by_id(self, seed_user):
+    def test_two_lines_on_one_day_break_the_tie_by_id(self, seed_user):
         """The name may not depend on which row a query happened to return.
 
         ``max`` over the posted day alone is satisfied by either line, so
@@ -129,7 +130,7 @@ class TestTheSHAPESAGroupCanTake:
 
         assert _minted(seed_user)[0].name == "Statement difference: Walmart"
 
-    def test_a_group_STRADDLING_a_period_lands_by_the_day_it_POSTS_on(self, seed_user):
+    def test_a_group_straddling_a_period_lands_by_the_day_it_posts_on(self, seed_user):
         """The match's own day decides, and the two candidates differ here.
 
         A residual has no budget clock -- it IS the movement -- so it belongs
@@ -167,7 +168,7 @@ class TestTheReceiptNamesIt:
     panel said *"Nothing moved."* over a rewritten figure.
     """
 
-    def test_the_minted_row_is_NOT_counted_as_settled(self, seed_user):
+    def test_the_minted_row_is_not_counted_as_settled(self, seed_user):
         """It is born on the bank's day, so counting it as a row the bank's
         evidence settled would claim work on a record that did not exist."""
         line, salary, allowance = _payroll(seed_user)
@@ -179,7 +180,7 @@ class TestTheReceiptNamesIt:
 
         assert accepted.settled_count == 2
 
-    def test_a_pass_that_ONLY_records_a_difference_did_not_move_nothing(self, seed_user):
+    def test_a_pass_that_only_records_a_difference_did_not_move_nothing(self, seed_user):
         """``moved_nothing`` decides the panel's headline sentence.
 
         **Both members are ALREADY settled on the bank's own day, with the
@@ -233,7 +234,7 @@ class TestTheReceiptNamesIt:
             scope,
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         # Nothing about the two members moved: they already recorded the
         # bank's day, on the bank's own basis.
         assert (
@@ -245,7 +246,7 @@ class TestTheReceiptNamesIt:
         assert outcome.moved_nothing is False
         assert "recorded the +0.05 difference" in outcome.applied[0].summary
 
-    def test_a_pass_ACCUMULATES_over_several_recorded_differences(self, seed_user):
+    def test_a_pass_accumulates_over_several_recorded_differences(self, seed_user):
         """The receipt is a pass total, not the last item's.
 
         Every other case here applies exactly ONE item, so ``+=`` and a plain
@@ -292,7 +293,7 @@ class TestTheReceiptNamesIt:
             scope,
         )
 
-        assert outcome.refused == ()
+        assert outcome.refused == EMPTY_TUPLE
         assert outcome.residual_count == 2
         # +0.05 and -0.02 net to +0.03, which is what reached the buckets.
         assert outcome.residual_total == Decimal("0.03")
@@ -332,7 +333,7 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
         ]
         return row
 
-    def test_an_OUTFLOW_purchase_still_corrects_to_the_magnitude(self, app, seed_user):
+    def test_an_outflow_purchase_still_corrects_to_the_magnitude(self, app, seed_user):
         """The case that was already right, pinned so the fix cannot break it."""
         with app.app_context():
             envelope = a_transaction(
@@ -350,7 +351,7 @@ class TestCorrectingAPurchaseOntoTheBanksFigure:
             # The bank took 60.06, not 60.00.
             assert corrected_figure(row, Decimal("-60.06")) == Decimal("60.06")
 
-    def test_a_REFUND_purchase_corrects_to_a_NEGATIVE_figure(self, app, seed_user):
+    def test_a_refund_purchase_corrects_to_a_negative_figure(self, app, seed_user):
         """The case ``abs()`` inverted.
 
         A refund stored at ``-28.29`` has cash ``+28.29``; a bank line stating

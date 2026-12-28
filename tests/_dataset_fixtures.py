@@ -1,6 +1,6 @@
 """The rich datasets: ``seed_full_user_data``, its variants, and ``seed_entry_template``.
 
-``tests/conftest.py`` registers each fixture here by importing it by name.
+``tests/conftest.py`` loads this module as a plugin, so pytest finds every fixture here.
 """
 
 from decimal import Decimal
@@ -120,8 +120,8 @@ def _build_full_user_data(seed_user, periods):
         state_code="NC",
     )
     db.session.add(salary_profile)
-    # Its pay list (plan step salary:X-av-3a): $75,000.00 a year at 26 paychecks, rounded to the cent, from
-    # the first period's payday -- what migration 70680a4a7405 writes for the
+    # Its pay list (plan step salary:X-av-3a): $75,000.00 a year at 26 paychecks, rounded to the
+    # cent, from the first period's payday -- what migration 70680a4a7405 writes for the
     # yearly figure this fixture carried before.
     start_test_pay_list(
         salary_profile, Decimal("2884.62"), periods[0].start_date,
@@ -263,8 +263,8 @@ def seed_full_second_user_data(seed_second_user, seed_second_periods):
         state_code="NC",
     )
     db.session.add(salary_profile)
-    # Its pay list (plan step salary:X-av-3a): $60,000.00 a year at 26 paychecks, rounded to the cent, from
-    # the first period's payday -- what migration 70680a4a7405 writes for the
+    # Its pay list (plan step salary:X-av-3a): $60,000.00 a year at 26 paychecks, rounded to the
+    # cent, from the first period's payday -- what migration 70680a4a7405 writes for the
     # yearly figure this fixture carried before.
     start_test_pay_list(
         salary_profile, Decimal("2307.69"), periods[0].start_date,

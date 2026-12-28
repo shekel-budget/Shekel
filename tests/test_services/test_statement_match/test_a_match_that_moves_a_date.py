@@ -104,7 +104,7 @@ class TestTheCardSaysItBesideItsOneClickOK:
             ("2026-07-23 to 2026-07-20", Ink.STRONG),
         ]
 
-    def test_it_names_the_day_the_bank_STATED_where_it_states_one(self):
+    def test_it_names_the_day_the_bank_stated_where_it_states_one(self):
         """The swipe day 07-18, not the 07-20 it cleared: what the door writes."""
         said = _said(_proposal(
             [_purchase(date(2026, 7, 23))],
@@ -149,7 +149,7 @@ class TestTheCardSaysItBesideItsOneClickOK:
 
         assert said.endswith("from 2026-07-23 to 2026-07-20")
 
-    def test_a_GROUP_says_how_many_move_and_from_which_days(self):
+    def test_a_group_says_how_many_move_and_from_which_days(self):
         """Three purchases, -10.00 and -8.00 and -7.00 for the -25.00 line.
 
         One was made the day before it posted and stays; the others go to the
@@ -190,7 +190,7 @@ class TestTheCardSaysItBesideItsOneClickOK:
             "(outside its envelope's paycheck for 1 of them)"
         )
 
-    def test_a_near_miss_says_BOTH_things_it_changes(self):
+    def test_a_near_miss_says_both_things_it_changes(self):
         """The amount, off by -$0.05, and the date."""
         spans = for_proposal(_proposal(
             [_purchase(date(2026, 7, 23), amount="-24.95")],
@@ -224,7 +224,7 @@ class TestEachRowSaysItWhetherTickedOrNot:
             "outside its envelope's paycheck"
         )
 
-    def test_a_move_into_ANOTHER_YEAR_carries_both_years(self):
+    def test_a_move_into_another_year_carries_both_years(self):
         """A hand-ticked row can be any age, so 12/30 alone could be any year."""
         days = row_days(
             _purchase(date(2027, 1, 2), period=None), _line(date(2026, 12, 30)),
@@ -284,7 +284,7 @@ class TestNoBulkControlMovesADateUnannounced:
 
         assert proposal.review_class == expected
 
-    def test_a_purchase_the_panel_had_SETTLED_is_not_swept_as_a_day_move(self):
+    def test_a_purchase_the_panel_had_settled_is_not_swept_as_a_day_move(self):
         """Its posting day moves too, which was all its old class said.
 
         Settled 07-25 against a line posted 07-20, a gap of 5 days, which
@@ -299,7 +299,7 @@ class TestNoBulkControlMovesADateUnannounced:
 
         assert _proposal([settled], day_gap=5).review_class == "redate"
 
-    def test_every_class_that_moves_a_date_SAYS_so(self):
+    def test_every_class_that_moves_a_date_says_so(self):
         """A class with no caption has no control, and these two have both."""
         labels = dict(SWEEP_LABELS)
 

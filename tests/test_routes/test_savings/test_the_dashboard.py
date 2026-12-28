@@ -50,7 +50,9 @@ def _create_investment_account_with_params(seed_user):
         assumed_annual_return=Decimal("0.07000"),
         annual_contribution_limit=Decimal("23500.00"),
         contribution_limit_year=2026,
-        employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+        employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+            EmployerContributionTypeEnum.NONE,
+        ),
     )
     db.session.add(params)
     db.session.commit()
@@ -80,7 +82,9 @@ def _create_investment_account_with_contributions(seed_user, seed_periods):
         assumed_annual_return=Decimal("0.07000"),
         annual_contribution_limit=Decimal("23500.00"),
         contribution_limit_year=2026,
-        employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.FLAT_PERCENTAGE),
+        employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+            EmployerContributionTypeEnum.FLAT_PERCENTAGE,
+        ),
         employer_flat_percentage=Decimal("0.0500"),
     )
     db.session.add(params)
@@ -302,7 +306,9 @@ class TestDashboard:
                 assumed_annual_return=Decimal("0.07000"),
                 annual_contribution_limit=Decimal("23500.00"),
                 contribution_limit_year=2026,
-                employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.FLAT_PERCENTAGE),
+                employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.FLAT_PERCENTAGE,
+                ),
                 employer_flat_percentage=Decimal("0.0500"),
             )
             db.session.add(params)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import shlex
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     Command, Machine, Schema, _COMPOSE_FAILS, _DOWNGRADE, _HEALTHY, _MIGRATION_BEARING, _NEW,
@@ -57,8 +58,8 @@ class TestARollbackByHandRunsTheLocalCopy:
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert _pulls(calls) == [], _said(result, calls)
-        assert _verifies(cosign) == [], _said(result, calls)
+        assert _pulls(calls) == EMPTY_LIST, _said(result, calls)
+        assert _verifies(cosign) == EMPTY_LIST, _said(result, calls)
         assert "image inspect --format {{.Id}} " + _OLD in calls, _said(result, calls)
         assert [call for call in calls if call.startswith("run ") and _NEW in call], (
             _said(result, calls))
@@ -88,7 +89,7 @@ class TestARollbackByHandRunsTheLocalCopy:
         assert calls == ["info", "image inspect --format {{.Id}} " + _OLD], (
             _said(result, calls))
         assert stack.pin == _NEW, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_the_pre_flight_refuses_an_image_older_than_the_database(self, stack):
         """The failed target's step 3 committed a revision the previous image has no script
@@ -103,7 +104,7 @@ class TestARollbackByHandRunsTheLocalCopy:
         assert "restoring a dump taken at or before that revision FIRST" in said, (
             _said(result, calls))
         assert stack.pin == _NEW, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not [call for call in calls if call.startswith("compose")], (
             _said(result, calls))
 
@@ -118,7 +119,7 @@ class TestARollbackByHandRunsTheLocalCopy:
         assert "the TARGET image cannot run under the compose files in place" in (
             _flat(result.stderr)), _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not [call for call in calls if call.startswith("compose")], (
             _said(result, calls))
 
@@ -131,7 +132,7 @@ class TestARollbackByHandRunsTheLocalCopy:
         assert result.returncode == 1, _said(result, calls)
         assert f"rolling back to {_NEW} ..." in result.stdout, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert _pulls(calls) == [], _said(result, calls)
+        assert _pulls(calls) == EMPTY_LIST, _said(result, calls)
 
     def test_a_dry_run_changes_nothing(self, stack):
         """The plan, both references whole, and no dump, rewrite or container."""
@@ -142,8 +143,8 @@ class TestARollbackByHandRunsTheLocalCopy:
         assert f"current pin: {_NEW}\n" in result.stdout, _said(result, calls)
         assert f"target pin:  {_OLD}\n" in result.stdout, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
-        assert _pulls(calls) == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
+        assert _pulls(calls) == EMPTY_LIST, _said(result, calls)
         assert not [
             call for call in calls if call.startswith("compose") or "pg_dump" in call
         ], _said(result, calls)
@@ -181,7 +182,7 @@ class TestItsArgumentIsTheWholeReference:
         calls = stack.invocations
         assert result.returncode == 2, _said(result, calls)
         assert refusal in _flat(result.stderr), _said(result, calls)
-        assert calls == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
 
 
@@ -234,7 +235,7 @@ class TestTheRefusalsPrintARollbackThatRuns:
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert _pulls(calls) == [], _said(result, calls)
+        assert _pulls(calls) == EMPTY_LIST, _said(result, calls)
         assert "compose-saw-dump" in calls, _said(result, calls)
 
     @_SENT_BACK

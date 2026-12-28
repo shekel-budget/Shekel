@@ -57,7 +57,7 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         return acct
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_unset_funding_job_models_nothing_AND_says_why(self, auth_client, seed_user):
+    def test_an_unset_funding_job_models_nothing_and_says_why(self, auth_client, seed_user):
         """No funding job: the notice renders and the figure is withheld.
 
         The owner has an active salary profile, so a gross EXISTS -- what is
@@ -114,7 +114,7 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         )
 
     @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods_today")
-    def test_the_write_door_REFUSES_another_owners_profile(
+    def test_the_write_door_refuses_another_owners_profile(
         self, auth_client, seed_user, second_user,
     ):
         """A forged ``salary_profile_id`` is a 404, not a priced stranger's salary.
@@ -153,7 +153,7 @@ class TestTheFundingJobIsNamedOrTheMoneyIsNotMODELLED:
         assert params.salary_profile_id is None
 
     @pytest.mark.usefixtures("auth_client", "second_user", "seed_periods_today")
-    def test_the_CREATE_branch_refuses_it_too(self, auth_client, seed_user, second_user):
+    def test_the_create_branch_refuses_it_too(self, auth_client, seed_user, second_user):
         """The other arm of the same door, which the case above cannot reach.
 
         ``update_params`` has two branches and the guard is on both, but the

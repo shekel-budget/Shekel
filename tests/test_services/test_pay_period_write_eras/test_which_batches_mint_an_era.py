@@ -14,6 +14,7 @@ from app.extensions import db
 from app.services import pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.pay_rhythm import FixedDays
 from app.utils.business_days import shortest_collision_free_cadence
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import record_paydays_across_a_hole, rhythm_of
 
 from ._helpers import _eras, _paydays, _all_period_ids
@@ -35,7 +36,7 @@ class TestABatchMintsAnEraWhenItStatesOne:
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
             assert pay_schedule_service.get_schedule(user_id) is not None
 
-    def test_a_cadence_corrected_going_forward_KEEPS_the_past_era(self, app, bare_user):
+    def test_a_cadence_corrected_going_forward_keeps_the_past_era(self, app, bare_user):
         """Ledger row **N-492**'s write half: the old rhythm is not overwritten.
 
         Two fortnightly paydays, then a weekly batch from the plan's next
@@ -103,7 +104,7 @@ class TestABatchMintsAnEraWhenItStatesOne:
             ]
 
 
-    def test_a_row_the_session_already_holds_answers_the_NEW_era(self, app, bare_user):
+    def test_a_row_the_session_already_holds_answers_the_new_era(self, app, bare_user):
         """``PaySchedule.eras`` is view-only, so ``_apply`` expires the session after a mint.
 
         A request that loaded the schedule row before a mint -- the generate
@@ -175,10 +176,10 @@ class TestAContinuingBatchMintsNothing:
             )
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
 
-    def test_a_continuing_batch_is_NOT_re_judged_against_the_collision_floor(self, app, bare_user):
+    def test_a_continuing_batch_is_not_re_judged_against_the_collision_floor(self, app, bare_user):
         """Ledger row **N-494**, closed: an illegal STORED pair no longer refuses an extend.
 
         The pair is made illegal underneath the owner by SQL -- a cadence of
@@ -282,7 +283,7 @@ class TestAMintRetiresWhatItSupersedes:
                 (date(2026, 1, 2), 14), (date(2026, 2, 12), 30),
             ]
 
-    def test_a_rebuild_CONTINUING_the_earlier_era_retires_the_later_one(self, app, bare_user):
+    def test_a_rebuild_continuing_the_earlier_era_retires_the_later_one(self, app, bare_user):
         """An adversarial review of C17-a built this regenerate, and it was wrong.
 
         Eras from 01-02 (14) and 02-20 (7).  A regenerate from 01-30 at 14
@@ -326,7 +327,7 @@ class TestAMintRetiresWhatItSupersedes:
             assert _eras(db.session, user_id) == [(date(2026, 1, 2), 14)]
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
 
-    def test_a_whole_schedule_replacement_leaves_ONE_era(self, app, bare_user):
+    def test_a_whole_schedule_replacement_leaves_one_era(self, app, bare_user):
         """``reset``'s shape: every payday goes, so every era goes, and one is minted.
 
         Even where the new batch's rhythm and grid match an era already
@@ -358,7 +359,7 @@ class TestAMintRetiresWhatItSupersedes:
                 date(2025, 12, 5), date(2025, 12, 19), date(2026, 1, 2),
             ]
 
-    def test_a_truncate_retires_NO_era(self, app, bare_user):
+    def test_a_truncate_retires_no_era(self, app, bare_user):
         """Retiring a tail shortens the record and leaves the declared rhythm.
 
         The 7-day era's paydays all go; the era stays, so the next extend

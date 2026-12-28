@@ -38,6 +38,7 @@ from app.tax_law import (
     name_states,
 )
 from app.tax_law import _north_carolina
+from tests._empty import EMPTY_TUPLE
 
 _RUNGS = (
     ("0.00", "10000.00", "0.1000"),
@@ -159,7 +160,7 @@ class TestTheControlsLoad:
             child_deduction_tiers={status: () for status in FilingStatusEnum},
         )
         assert state.flat_rate is None
-        assert state.child_deduction_tiers[FilingStatusEnum.SINGLE] == ()
+        assert state.child_deduction_tiers[FilingStatusEnum.SINGLE] == EMPTY_TUPLE
 
     def test_the_bounds_of_every_range_load(self):
         """A rate of 0 or 1, a zero amount and years 2000 and 2100 are all allowed."""
@@ -853,7 +854,7 @@ class TestTheSupportedStates:
 
     def test_a_law_with_no_year_supports_no_state(self):
         """No year lists anything, so the engine refuses every profile under it."""
-        assert TaxLaw(years=()).supported_states == ()
+        assert TaxLaw(years=()).supported_states == EMPTY_TUPLE
 
     def test_late_states_are_refused_and_named_alphabetically(self):
         """Two states first listed in 2031 of a law opening in 2030: both named, in order.

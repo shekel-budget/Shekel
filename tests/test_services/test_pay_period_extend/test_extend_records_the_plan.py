@@ -112,7 +112,7 @@ class TestExtendMaterialisesThePlan:
             assert calendar.periods[-1].end_date == date(2030, 3, 7)
             assert_pay_period_invariants(db.session, user_id)
 
-    def test_it_mints_and_retires_NOTHING(self, app, bare_user):
+    def test_it_mints_and_retires_nothing(self, app, bare_user):
         """The eras describe the plan before and after: PC-509's mint-and-retire is gone.
 
         The old door recorded 02-01, minted a third era there and retired
@@ -167,7 +167,7 @@ class TestExtendMaterialisesThePlan:
             pay_period_batch.reject_backward_payday(record, recorded, facts.eras)
             pay_period_batch.reject_skipped_paycheck(record, recorded, standing)
 
-    def test_the_top_up_below_a_LONGER_cadence_era_no_longer_meets_the_ceiling(
+    def test_the_top_up_below_a_longer_cadence_era_no_longer_meets_the_ceiling(
         self, app, bare_user,
     ):
         """Ruling R-PC76's transitional hazard, closed: no refusal on the read path.
@@ -220,7 +220,7 @@ class TestExtendMaterialisesThePlan:
                 (date(2030, 1, 4), 7), (date(2030, 2, 1), 30),
             ]
 
-    def test_the_event_names_the_era_COVERING_the_first_day_recorded(self, app, bare_user, caplog):
+    def test_the_event_names_the_era_covering_the_first_day_recorded(self, app, bare_user, caplog):
         """``cadence_days=14`` for an owner whose LATEST era is the 7-day one.
 
         The event's rhythm is the one the first recorded payday was planned

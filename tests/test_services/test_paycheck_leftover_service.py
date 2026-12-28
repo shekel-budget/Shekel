@@ -29,6 +29,7 @@ from app.services.paycheck_leftover_service import (
 )
 from app.utils.dates import display_today
 from tests import _events
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     bare_expense_template,
     clear_the_schedule,
@@ -99,7 +100,7 @@ class TestAChoiceForOnePaycheck:
 
             assert _outcomes(rows) == [_OVER, _BACK, _OVER]
             assert [row.leftover_answer_id for row in rows] == [_id(_OVER)] * 3
-            assert template.leftover_changes == []
+            assert template.leftover_changes == EMPTY_LIST
 
     def test_picking_the_usual_answer_takes_it_back(
         self, app, seed_user, seed_periods,

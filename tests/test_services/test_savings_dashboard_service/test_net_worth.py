@@ -17,6 +17,7 @@ from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import last_covered_day
 
 from ._helpers import _projection, _add_savings_account, _add_mortgage_account
@@ -232,13 +233,13 @@ class TestNetWorthSeries:
             )["net_worth"].series
 
             assert len(series.net) > 0
-            for i in range(len(series.net)):
+            for i, net in enumerate(series.net):
                 # ``net`` is the asset bands less the liability band.  It was
                 # asserted against the parallel ``assets`` / ``liabilities``
                 # totals until plan step X-s1 deleted those -- they were the
                 # same sums under a second name, so this reads them from the
                 # bands the chart actually draws.
-                assert series.net[i] == (
+                assert net == (
                     sum(
                         (series.composition[b][i] for b in _ASSET_BANDS),
                         Decimal("0.00"),
@@ -419,8 +420,8 @@ class TestNetWorthProducerEdgeCases:
             compute_net_worth_series,
         )
         series = compute_net_worth_series([], [], 0)
-        assert series.periods == []
-        assert series.net == []
+        assert series.periods == EMPTY_LIST
+        assert series.net == EMPTY_LIST
         assert series.current_index == 0
         assert {f.name for f in fields(series)} == {
             "periods", "net", "composition", "current_index",
@@ -582,7 +583,7 @@ class TestNetWorthComposition:
             asset_bands = ("asset", "retirement", "investment", "other")
 
             assert len(series.net) > 0
-            for i in range(len(series.net)):
+            for i, net in enumerate(series.net):
                 asset_side = sum(
                     (comp[band][i] for band in asset_bands), Decimal("0"),
                 )
@@ -592,9 +593,7 @@ class TestNetWorthComposition:
                 # ``liabilities`` lanes this used to reconcile against were
                 # deleted at plan step X-s1 for being that same sum under a
                 # second key, so what remains is the identity itself.
-                assert series.net[i] == (
-                    asset_side - comp["liability"][i]
-                )
+                assert net == asset_side - comp["liability"][i]
 
     def test_bands_place_each_account_in_its_category(self, app, seed_user, seed_periods_today):
         """The 401(k) lands in the retirement band, not the asset band.

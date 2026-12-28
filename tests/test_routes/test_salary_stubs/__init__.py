@@ -39,7 +39,7 @@ refusal, driven through the test client:
   none.
 
 The figures are the service suite's worked example
-(``tests/test_services/test_pay_stub_service.py``): the 03-27 stub prints a
+(``tests/test_services/test_pay_stub/test_pay_stub_service.py``): the 03-27 stub prints a
 gross of ``$2,999.62`` and nets ``$2,102.62``.  Today is frozen at 2026-03-20,
 so 03-27 is the next payday.
 """

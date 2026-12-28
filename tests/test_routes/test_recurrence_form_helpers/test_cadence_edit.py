@@ -285,7 +285,7 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
             )
 
     @pytest.mark.usefixtures("auth_client", "seed_periods")
-    def test_reading_a_month_end_rule_under_its_OWN_cadence_keeps_the_day(self, app, seed_user):
+    def test_reading_a_month_end_rule_under_its_own_cadence_keeps_the_day(self, app, seed_user):
         """The control: dropping is conditional on the cadence, not general.
 
         Without this arm a reader that dropped every nominal day would pass the
@@ -312,7 +312,7 @@ class TestSwitchingToACadenceWithNoDayOfMonth:
             assert recurrence_spec(rule).nominal_day == 31
 
     @pytest.mark.usefixtures("auth_client", "seed_periods")
-    def test_a_MONTHLY_FIRST_cadence_KEEPS_it(self, app, seed_user):
+    def test_a_monthly_first_cadence_keeps_it(self, app, seed_user):
         """The cadence the two day questions disagree about.
 
         ``fires_on_day_of_month`` is ``False`` for ``Monthly First`` because it

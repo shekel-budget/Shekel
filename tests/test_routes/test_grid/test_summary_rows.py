@@ -271,7 +271,7 @@ class TestTheTwoRemainderRows:
         assert "Timing" not in html
         assert "Bank" not in html
 
-    def test_the_mobile_card_reads_its_OWN_period_not_the_grid_window(
+    def test_the_mobile_card_reads_its_own_period_not_the_grid_window(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The mobile card's conditional bars are scoped to the period it shows.
@@ -813,8 +813,8 @@ class TestTheAccrualRowLabelIsPerKind:
 
         card_start = html.index('id="mobile-tp-summary-')
         card = html[card_start:html.index('id="mobile-plan"', card_start)]
-        bar = card[card.index("modelled-accrual-row"):]
-        assert "Interest" in bar[:bar.index("</div>")]
+        accrual = card[card.index("modelled-accrual-row"):]
+        assert "Interest" in accrual[:accrual.index("</div>")]
 
     def test_the_balance_row_refresh_labels_the_row_too(
         self, auth_client, seed_user, seed_periods_today,
@@ -848,5 +848,5 @@ class TestTheAccrualRowLabelIsPerKind:
         )
         assert resp.status_code == 200
         html = resp.data.decode()
-        bar = html[html.index("modelled-accrual-row"):]
-        assert "Interest" in bar[:bar.index("</div>")]
+        accrual = html[html.index("modelled-accrual-row"):]
+        assert "Interest" in accrual[:accrual.index("</div>")]

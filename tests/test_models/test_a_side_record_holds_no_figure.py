@@ -176,7 +176,9 @@ class TestTheUpgradeRefuses:
     def test_a_state_the_figure_arm_refuses(
         self, app, seed_user, seed_periods, status, figure, words,
     ):
-        """Each figure-arm state on a transfer holding no record, planted below the arm: refused."""
+        """Each figure-arm state on a transfer holding no record, planted below the arm:
+        refused.
+        """
         with app.app_context():
             xfer_id = _settled(seed_user, seed_periods, "60.00")
             transfer_service.update_transfer(

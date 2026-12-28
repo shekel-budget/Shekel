@@ -58,6 +58,7 @@ from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests import _events as events
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import (
     bought,
     in_balance,
@@ -170,7 +171,7 @@ class TestWhichMoney:
         """$30.00 of the checking envelope's spending is on the Visa, and only there."""
         scenario_id = seed_user["scenario"].id
 
-        assert moved_on(world.card.id, scenario_id) == []
+        assert moved_on(world.card.id, scenario_id) == EMPTY_LIST
         (share,) = on_its_way(world.card.id, scenario_id)
 
         assert (share.name, share.amount, share.side.bank_day) == (
@@ -191,7 +192,7 @@ class TestWhichMoney:
             Decimal("500.00"), day_of(seed_user, 5),
         )
         assert share.plan.transfer is world.transfer
-        assert on_its_way(world.savings.id, scenario_id) == []
+        assert on_its_way(world.savings.id, scenario_id) == EMPTY_LIST
 
     def test_every_account_of_the_owners_at_once(self, world, seed_user):
         """One load of the owner's money, filed by account, is each account's own list."""
@@ -367,7 +368,7 @@ class TestWhatAPlanHolds:
         )
         assert electric.side.bank_day.civil == day_of(seed_user, 3)
         assert electric == _one(moved_on(world.checking.id, seed_user["scenario"].id), "Electric")
-        assert purchases_of(world.electric) == []
+        assert purchases_of(world.electric) == EMPTY_LIST
         assert recorded_for(world.electric) == [electric]
 
     def test_a_payment_its_own_save_has_not_stored_yet(self, seed_user):
@@ -398,7 +399,7 @@ class TestWhatAPlanHolds:
 
         assert spent_on(gift) == Decimal("100.00")
         assert payment_of(gift).amount == Decimal("-100.00")
-        assert purchases_of(gift) == []
+        assert purchases_of(gift) == EMPTY_LIST
 
     def test_a_transfer(self, world, seed_user):
         """One figure, $500.00, and a payment on each account on that account's own day."""
@@ -411,7 +412,7 @@ class TestWhatAPlanHolds:
         assert (into.amount, into.side.account_id, into.side.bank_day.civil) == (
             Decimal("500.00"), world.savings.id, day_of(seed_user, 5),
         )
-        assert purchases_of(world.transfer) == []
+        assert purchases_of(world.transfer) == EMPTY_LIST
 
     def test_nothing_recorded(self, world, seed_user):
         """An unpaid bill, a bill closed at $0.00, an unpaid transfer: nothing, no payment."""
@@ -512,7 +513,7 @@ def test_the_balance_it_was_ticked_in(world, seed_user):
     assert (share.name, share.side.balance_id, share.side.bank_day.civil) == (
         "Target", balance.id, day_of(seed_user, 2),
     )
-    assert on_its_way(world.card.id, scenario_id) == []
+    assert on_its_way(world.card.id, scenario_id) == EMPTY_LIST
 
 
 class TestEverythingRecorded:
@@ -535,13 +536,15 @@ class TestEverythingRecorded:
         ]
 
     def test_several_accounts_at_once(self, world, seed_user):
-        """The Visa's $30.00 and Savings' $500.00, each on its own account, and none of checking's."""
+        """The Visa's $30.00 and Savings' $500.00, each on its own account, and none of
+        checking's.
+        """
         recorded = recorded_on((world.card.id, world.savings.id), seed_user["scenario"].id)
 
         assert {(share.side.account_id, share.amount) for share in recorded} == {
             (world.card.id, Decimal("-30.00")), (world.savings.id, Decimal("500.00")),
         }
-        assert recorded_on((), seed_user["scenario"].id) == []
+        assert recorded_on((), seed_user["scenario"].id) == EMPTY_LIST
 
 
 class TestReadAgain:
@@ -555,7 +558,7 @@ class TestReadAgain:
         }
 
         assert shares_of(listed) == listed
-        assert shares_of(()) == {}
+        assert shares_of(()) == EMPTY_DICT
 
     def test_a_change_made_since_is_seen(self, world, seed_user):
         """Kroger is renamed and Electric's payment undone after the page was read.
@@ -648,4 +651,4 @@ class TestWhatABankLineExplains:
         (line,) = lines(taken)
         assert (line.amount, line.posted_on) == (Decimal("-500.00"), day_of(seed_user, 4))
         assert lines(~taken) == [free]
-        assert lines(lines_explaining_money_on(world.card.id)) == []
+        assert lines(lines_explaining_money_on(world.card.id)) == EMPTY_LIST

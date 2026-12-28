@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_forge._installed import GITEA, Forge, held
 
 _GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
@@ -334,6 +335,6 @@ def test_it_waits_for_its_turn(forge):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with pytest.raises(subprocess.TimeoutExpired):
             forge.run("backup.sh", timeout=1)
-        assert forge.asked() == []
+        assert forge.asked() == EMPTY_LIST
     assert forge.run("backup.sh").returncode == 0
     assert len(_named(forge)) == 1

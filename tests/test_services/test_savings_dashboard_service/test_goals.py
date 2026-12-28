@@ -19,6 +19,7 @@ from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import start_test_pay_list, state_template_price
 from tests.oracles.recurrence_baseline import MONTHLY
 
@@ -210,7 +211,7 @@ class TestGoalProgress:
             result = savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(seed_user["user"].id),
             )
-            assert result["goal_data"] == []
+            assert result["goal_data"] == EMPTY_LIST
 
 
 class TestIncomeRelativeGoalDashboard:

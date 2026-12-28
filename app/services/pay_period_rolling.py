@@ -143,7 +143,7 @@ def top_up_rolling_window(user_id, as_of=None):
     # instead, a whole cadence lower, which refused ordinary extends
     # permanently right here.  This is the comment that says it has been wrong
     # once before; it is now checked by
-    # ``test_a_PIECEWISE_owner_whose_tail_was_truncated_can_still_extend``
+    # ``test_a_piecewise_owner_whose_tail_was_truncated_can_still_extend``
     # rather than by a reader.**
     # **It STAYED true through plan step ``pay_calendar:C14-e-3``, and the
     # paragraph above predicted it would not** (ledger row
@@ -155,7 +155,7 @@ def top_up_rolling_window(user_id, as_of=None):
     # ``C14-e-3`` closed it at the writer instead: ``requested_paydays``
     # records each element displaced, so the day offered and the floor are one
     # value again.  Graded by
-    # ``test_a_FORWARD_convention_is_ACCEPTED_and_that_CLOSES_PC_497``.
+    # ``test_a_forward_convention_is_accepted_and_that_closes_pc_497``.
     # **The CADENCE refusal that used to reach this line is gone** (plan step
     # ``pay_calendar:C4-c``, closing ledger row **pay_calendar:P33**).  The
     # writer refused a stored cadence below 2 while a stored ``end_date`` had

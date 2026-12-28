@@ -7,6 +7,7 @@ from marshmallow import ValidationError, fields
 
 from app.schemas.validation._helpers import RowId
 from app.schemas.validation.transactions import TransactionCreateSchema
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import leftover_answer_for
 
 
@@ -178,4 +179,4 @@ class TestTheFieldIsWiredIntoRealSchemas:
             "name": "Test",
             "estimated_amount": "10.00",
         })
-        assert errors == {}
+        assert errors == EMPTY_DICT

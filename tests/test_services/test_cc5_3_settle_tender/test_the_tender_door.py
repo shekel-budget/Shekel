@@ -19,6 +19,7 @@ from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import events_of, payment_of, purchases_of
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import (
@@ -476,7 +477,7 @@ class TestATenderCorrectionOnASettledRow:
             )
             settle_transaction(txn)
             db.session.commit()
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             with pytest.raises(
                 ValidationError, match=r"no single account its money moved through",
             ):
@@ -527,5 +528,5 @@ class TestATenderCorrectionOnASettledRow:
             settle_transaction(txn, tender_account_id=savings.id)
             db.session.commit()
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             assert [one.side.account_id for one in purchases_of(txn)] == [txn.account_id]

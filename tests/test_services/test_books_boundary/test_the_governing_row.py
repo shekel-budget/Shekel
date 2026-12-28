@@ -86,7 +86,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             db.session.rollback()
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_removing_one_that_does_NOT_govern_is_allowed(self, app, seed_user):
+    def test_removing_one_that_does_not_govern_is_allowed(self, app, seed_user):
         """The negative half, so the arm above is not simply "no deletes".
 
         A superseded row decides nothing, so removing it changes no answer and
@@ -122,7 +122,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             )
 
 
-    def test_disposing_of_the_ACCOUNT_cascades_its_books_away(self, app, seed_user, seed_periods):
+    def test_disposing_of_the_account_cascades_its_books_away(self, app, seed_user, seed_periods):
         """The DELETE arm cannot make an account undeletable.
 
         The case a new DELETE arm on a constraint trigger owes: a CASCADE
@@ -210,7 +210,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             ).scalar() == 0
 
 
-    def test_moving_an_opening_BETWEEN_accounts_grades_the_one_it_left(
+    def test_moving_an_opening_between_accounts_grades_the_one_it_left(
         self, app, seed_user, seed_periods,
     ):
         """Both accounts an ``UPDATE`` touches are graded, not just the new one.
@@ -275,7 +275,7 @@ class TestTheGoverningRowIsWhatIsGraded:
             )
             db.session.rollback()
 
-    def test_the_PURCHASE_table_carries_the_constraint_too(self, app, seed_user, seed_periods):
+    def test_the_purchase_table_carries_the_constraint_too(self, app, seed_user, seed_periods):
         """The second movement table is attached, graded at the DATABASE tier.
 
         ``apply_opening_infrastructure`` attaches the movement trigger to
@@ -358,7 +358,7 @@ class TestTheTwoGoverningLookupsElectTheSameRow:
             assert account_opening_fact(account.id).opened_on == in_sql
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_they_break_a_SAME_INSTANT_tie_the_same_way(self, app, seed_user):
+    def test_they_break_a_same_instant_tie_the_same_way(self, app, seed_user):
         """Two rows sharing ``created_at`` to the microsecond, ``id`` deciding.
 
         Reachable rather than contrived: ``created_at`` carries a ``now()``

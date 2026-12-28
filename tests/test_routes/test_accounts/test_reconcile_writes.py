@@ -9,6 +9,10 @@ import pytest
 
 from app.extensions import db
 from app.utils.dates import display_today
+from app.models.ref import AccountType
+from app.models.transaction import Transaction
+from app.services import account_service
+from app.services.row_valuation import settled_figure
 from tests._cards import add_card
 from tests._events import bought
 from tests._test_helpers import (
@@ -19,10 +23,6 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
 )
-from app.models.ref import AccountType
-from app.models.transaction import Transaction
-from app.services import account_service
-from app.services.row_valuation import settled_figure
 
 from ._helpers import _TestTheReconcileRouteMembers
 
@@ -242,7 +242,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             data={"entry_ids": ["1"]},
         ).status_code == 404
 
-    def test_a_true_up_on_a_kind_this_panel_refuses_prompts_NOTHING(
+    def test_a_true_up_on_a_kind_this_panel_refuses_prompts_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Finding **N-216**'s THIRD door, and the regression the first fix made.
@@ -348,7 +348,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
 
     # ── Plan step X-f2-c2: the door settles ROWS too ──────────────
 
-    def test_one_POST_settles_a_purchase_AND_its_parents_close(
+    def test_one_post_settles_a_purchase_and_its_parents_close(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The ORDER of the two writers, graded end to end.
@@ -422,7 +422,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             # its definition is untouched by it.
             assert resolved_amount(settled) == Decimal("500.00")
 
-    def test_a_malformed_amount_refuses_and_commits_NOTHING(
+    def test_a_malformed_amount_refuses_and_commits_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The panel's rejection surface, and the atomicity behind it.
@@ -461,7 +461,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert self._entries_of(txn.id)[0].side.bank_day is None
             assert db.session.get(Transaction, txn.id).closed_on is None
 
-    def test_a_tick_that_landed_on_nothing_SAYS_so(
+    def test_a_tick_that_landed_on_nothing_says_so(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A submission the scope dropped is reported, not rendered as success.
@@ -497,7 +497,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 b"changed while you were reconciling" in response.data
             )
 
-    def test_a_row_INSIDE_a_block_gets_no_box_whatever_its_flag_says(
+    def test_a_row_inside_a_block_gets_no_box_whatever_its_flag_says(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Ruling **R-FF** is honoured in BOTH renderings of a settle row.
@@ -592,7 +592,7 @@ class TestTheCashFigureRendersBesideTheBookedOne:
     )
     _true_up = staticmethod(TestTheReconcileRoute._true_up)
 
-    def test_a_card_purchase_prints_what_the_STATEMENT_shows(
+    def test_a_card_purchase_prints_what_the_statement_shows(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """`$100.00` booked, `$40.00` on the statement, and the panel says both.
@@ -621,7 +621,7 @@ class TestTheCashFigureRendersBesideTheBookedOne:
                 "or has already posted."
             ) in body
 
-    def test_a_purchase_paid_from_SAVINGS_is_not_said_to_be_on_a_card(
+    def test_a_purchase_paid_from_savings_is_not_said_to_be_on_a_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """`$40.00` from checking and `$60.00` from savings: no card is in it (task#3150).
@@ -650,7 +650,7 @@ class TestTheCashFigureRendersBesideTheBookedOne:
                 "or has already posted."
             ) in body
 
-    def test_on_a_cards_own_list_the_money_goes_ON_the_card(
+    def test_on_a_cards_own_list_the_money_goes_on_the_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An envelope living on the card, `$40.00` charged there and `$60.00` from checking.
@@ -679,7 +679,7 @@ class TestTheCashFigureRendersBesideTheBookedOne:
             ) in body
             assert "leaves Capital One" not in body
 
-    def test_an_envelope_with_NO_card_purchase_prints_one_figure(
+    def test_an_envelope_with_no_card_purchase_prints_one_figure(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The negative control: the caption appears only where it is true.

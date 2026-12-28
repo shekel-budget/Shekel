@@ -12,6 +12,7 @@ import pytest
 
 from app.utils.device_cookie import device_token, device_tokens
 from app.utils.digit_strings import MAX_INTEGER_COLUMN
+from tests._empty import EMPTY_DICT
 
 
 def _tokens(app, cookie_header):
@@ -51,7 +52,7 @@ class TestTheNames:
         The ``__Host-`` name is one only where the session cookie is Secure,
         which the test configuration's is not.
         """
-        assert _tokens(app, f"{name}=a") == {}
+        assert _tokens(app, f"{name}=a") == EMPTY_DICT
 
     def test_the_largest_id_a_column_holds_is_read(self, app):
         """The ceiling itself is an id, so its cookie is read."""

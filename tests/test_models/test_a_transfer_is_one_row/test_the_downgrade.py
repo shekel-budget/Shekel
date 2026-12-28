@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from app.extensions import db
 from app.services import transfer_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -431,7 +432,7 @@ class TestTheDowngrade:
             db.session.commit()
             _downgrade()
 
-            assert _twin_rows([gone_id]) == []
+            assert _twin_rows([gone_id]) == EMPTY_LIST
             assert len(_twin_rows([kept.id])) == 2
             _upgrade()
 
@@ -871,7 +872,7 @@ def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
     _upgrade()
     run_migration_callable(_ABOVE.upgrade, db.session)
 
-    assert _twin_rows([xfer_id]) == []
+    assert _twin_rows([xfer_id]) == EMPTY_LIST
     assert {
         income: _side_record(xfer_id, income=income) for income in (False, True)
     } == records

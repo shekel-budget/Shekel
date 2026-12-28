@@ -42,6 +42,7 @@ from app.services.card_payment_notes import (
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import leg_of
 from tests._card_items import charged_under, posting_days_cleared
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import capture_sql_statements, priced_alone
 from tests.test_services.test_card_interest_for_a_cycle import _at_29, _bought
 from tests.test_services.test_card_interest_is_owed import _cancelled, _pass
@@ -276,7 +277,7 @@ class TestWhereThereIsNoneToName:
         asked = self._comparisons(monkeypatch)
 
         for account in (card, seed_user["account"]):
-            assert payments_raised_on(account, _pass(account, _JAN_3)) == {}
+            assert payments_raised_on(account, _pass(account, _JAN_3)) == EMPTY_DICT
         assert not asked
 
     def test_with_some_it_is_worked_out_once_a_pass_and_reads_nothing(

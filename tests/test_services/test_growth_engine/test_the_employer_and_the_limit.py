@@ -93,7 +93,7 @@ class TestEmployerContribution:
             "match_cap_percentage": Decimal("0.06"),
         },
     ])
-    def test_a_configured_contribution_with_no_gross_is_REFUSED(self, rule):
+    def test_a_configured_contribution_with_no_gross_is_refused(self, rule):
         """finding#1787: no pay to take a percentage of is not $0.00 of pay.
 
         On a $2,000.00 paycheck with a 50% match of up to 6%, a caller that

@@ -25,13 +25,13 @@ from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import account_service, status_seam
+from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of, paid
 from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
     unheld_status_id,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 # ── Helpers ─────────────────────────────────────────────────────────

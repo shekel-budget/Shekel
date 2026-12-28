@@ -12,6 +12,7 @@ from app.services import entry_service
 from app.schemas.validation import EntryCreateSchema, EntryUpdateSchema
 from app.exceptions import ValidationError
 from app.extensions import db
+from tests._empty import EMPTY_DICT
 from tests._events import event
 from tests._test_helpers import typed
 
@@ -208,7 +209,7 @@ class TestNeitherHandDoorTakesATypedSign:
                 })
             assert "amount" in exc_info.value.messages
 
-    def test_update_schema_ALSO_refuses_a_typed_negative(self, app):
+    def test_update_schema_also_refuses_a_typed_negative(self, app):
         """The EDIT door's bound, restored on the developer's 2026-09-01 ruling.
 
         It is the same rule as the create door's now, and stating BOTH in one
@@ -221,7 +222,7 @@ class TestNeitherHandDoorTakesATypedSign:
                 schema.load({"amount": "-28.29"})
             assert "amount" in exc_info.value.messages
 
-    def test_a_refund_is_stated_by_the_DIRECTION_on_both_doors(self, app):
+    def test_a_refund_is_stated_by_the_direction_on_both_doors(self, app):
         """The control the two refusals above must not have deleted.
 
         A refund is still recordable -- that is ruling **R-II** -- and this is
@@ -356,7 +357,7 @@ class TestEntryUpdateSchema:
         with app.app_context():
             schema = EntryUpdateSchema()
             data = schema.load({})
-            assert data == {}
+            assert data == EMPTY_DICT
 
     def test_update_rejects_zero_amount(self, app):
         """Amount of 0 is rejected in update schema too.

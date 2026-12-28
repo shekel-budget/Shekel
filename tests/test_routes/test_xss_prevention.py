@@ -9,9 +9,10 @@ rendering on user-controlled data.
 Addresses: Test Audit Cross-Cutting Issue 8.
 """
 
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from app.enums import AcctTypeEnum
 from app.extensions import db
@@ -22,7 +23,7 @@ from app.models.ref import (
 from app.models.salary_profile import SalaryProfile
 from app.services import transfer_service
 from app.services import account_service
-
+from app.models.amount_ownership import AmountOwnership
 from tests._stub_period import stub_period_on
 from tests._test_helpers import (
     LoanSpec,
@@ -34,7 +35,6 @@ from tests._test_helpers import (
     start_test_pay_list,
     leftover_answer_for,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 # ── XSS Payload Vectors ─────────────────────────────────────────

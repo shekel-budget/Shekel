@@ -1,4 +1,5 @@
-"""Salary route tests: the raise doors refuse a raise no paycheck gets, and the card labels one pay holds.
+"""Salary route tests: the raise doors refuse a raise no paycheck gets, and the card labels one pay
+holds.
 
 task#3169 (plan step salary:X-av-3b), ruling **R-SAL95** ("Refuse it,
 label held") on the day an entry opens (**ruling#3091**), in the words of
@@ -155,7 +156,9 @@ class TestTheAddDoor:
         assert not _raises_of(profile)
 
     def test_a_yearly_raise_with_a_later_year_is_saved_and_labelled(self, auth_client, profile):
-        """Every 06-01 from 2024 with no end: 2024-2025 are in the pay, 2026 on reaches it (ruling#3375)."""
+        """Every 06-01 from 2024 with no end: 2024-2025 are in the pay, 2026 on reaches it
+        (ruling#3375).
+        """
         body = _the_card(_add(
             auth_client, profile, HTMX, effective_date="2024-06-01",
             is_recurring="on", raise_end_mode="none",
@@ -200,7 +203,8 @@ class TestTheCardLabelsWhatThePayHolds:
     """Both renders of the card mark a raise a later entry holds (ruling R-SAL95)."""
 
     def test_a_raise_between_two_entries_is_saved_and_labelled(self, auth_client, profile):
-        """With an entry from 02-13 too, a raise from Tuesday 01-20 reaches 01-30 and 02-13 holds it.
+        """With an entry from 02-13 too, a raise from Tuesday 01-20 reaches 01-30 and 02-13 holds
+        it.
 
         01-30's paycheck pays 01-11..01-24 from 2026-01-02's entry, so its
         weekdays from 01-20 are paid at the raise; 02-13's entry opens 01-25.
@@ -214,7 +218,8 @@ class TestTheCardLabelsWhatThePayHolds:
         assert len(_raises_of(profile)) == 1
 
     def test_a_saved_raise_a_later_record_holds_stays_labelled(self, auth_client, profile):
-        """A raise from 01-25, saved while one entry stands, stays when 02-13's entry comes to hold it.
+        """A raise from 01-25, saved while one entry stands, stays when 02-13's entry comes to hold
+        it.
 
         Recording 02-13 makes it a raise the add door would now refuse (02-13
         opens 01-25), but a saved raise is kept and the edit page marks it.

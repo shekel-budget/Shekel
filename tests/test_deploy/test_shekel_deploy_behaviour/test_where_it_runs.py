@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_deploy._compose import service
 from tests.test_deploy._repository import DEPLOY_SCRIPT
 
@@ -129,7 +130,9 @@ class TestTheTreeIsWhatRuns:
         assert f"ERROR: {script} cannot load {script.parents[1] / missing}," in result.stderr, (
             _said(result, calls))
         assert f"a tree holds {what}." in result.stderr, _said(result, calls)
-        assert calls == [], f"the script ran docker before stopping.  {_said(result, calls)}"
+        assert calls == EMPTY_LIST, (
+            f"the script ran docker before stopping.  {_said(result, calls)}"
+        )
         assert stack.pin == _OLD, _said(result, calls)
 
     def test_a_tree_carrying_its_seven_files_deploys(self, stack, tmp_path):

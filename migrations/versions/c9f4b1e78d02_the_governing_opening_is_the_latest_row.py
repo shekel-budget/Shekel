@@ -35,8 +35,8 @@ chain and nothing else, and the two revisions that installed these functions
 revision a deployed database would keep the OLD function body while the Python
 reader used the new order -- the two tiers disagreeing about which restatement
 is in force, which is the single failure the shared constant exists to prevent.
-The suite caught it: ``test_the_LATER_ROW_governs_even_when_its_instant_is_
-EARLIER`` fails on the SQL side alone until the function is swapped.
+The suite caught it: ``test_the_later_row_governs_even_when_its_instant_is_
+earlier`` fails on the SQL side alone until the function is swapped.
 
 **It moves no figure, and that is measured rather than assumed.**  Every
 ``budget.account_openings`` row on production was written by ``a7c41f9d2b60``

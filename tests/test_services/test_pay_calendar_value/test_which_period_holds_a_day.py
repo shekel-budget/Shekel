@@ -146,7 +146,7 @@ class TestTheThreeQuestionsAnswerDifferently:
         assert span.start_date == date(2026, 4, 1)
         assert span.end_date == date(2026, 4, 30)
 
-    def test_containment_SKIPS_an_unsaved_candidate(self):
+    def test_containment_skips_an_unsaved_candidate(self):
         """The materialisation filter on the containment search itself.
 
         ``period_containing`` said "the SAVED period" in its first line and
@@ -170,7 +170,9 @@ class TestTheThreeQuestionsAnswerDifferently:
         being TOTAL is its whole contract -- so this pins the filter rather
         than the calendar's contents.
         """
-        cal = PayCalendar.from_paydays(WITH_INTERIOR_UNSAVED, eras_of(WITH_INTERIOR_UNSAVED, 14), user_id=1, history_opens_on=None)
+        cal = PayCalendar.from_paydays(WITH_INTERIOR_UNSAVED, eras_of(
+            WITH_INTERIOR_UNSAVED, 14,
+        ), user_id=1, history_opens_on=None)
         candidate = cal.periods[1]
         assert candidate.period_id is None
         inside = candidate.start_date + timedelta(days=3)
@@ -539,22 +541,24 @@ class TestPeriodStartingAfter:
         assert cal.period_starting_on_or_before(payday) is cal.periods[1]
         assert cal.period_starting_before(payday) is cal.periods[0]
 
-    def test_they_SKIP_an_unsaved_candidate(self):
+    def test_they_skip_an_unsaved_candidate(self):
         """The materialisation filter, which is what makes the answer's id safe to use.
 
         ``create_cc_payback_transaction`` wrote this answer's ``period_id``
         into ``transactions.pay_period_id``, which is ``NOT NULL``, with no
         guard of its own until step#1034 deleted it -- because the SEARCH
         cannot answer a period that has none.  A projection is not the risk
-        (these never project); the risk is the other way ``period_id`` is ``None``, an unsaved candidate, which
-        ``derive_periods`` accepts by design and which plan step C3's writer
+        (these never project); the risk is the other way ``period_id`` is ``None``, an unsaved
+        candidate, which ``derive_periods`` accepts by design and which plan step C3's writer
         builds.  ``WITH_INTERIOR_UNSAVED`` puts one BETWEEN two saved paydays,
         which is the position a head-or-tail shape cannot test.
 
         The INCLUSIVE pair is the control: it still answers the candidate, so
         this pins the filter rather than the calendar's contents.
         """
-        cal = PayCalendar.from_paydays(WITH_INTERIOR_UNSAVED, eras_of(WITH_INTERIOR_UNSAVED, 14), user_id=1, history_opens_on=None)
+        cal = PayCalendar.from_paydays(WITH_INTERIOR_UNSAVED, eras_of(
+            WITH_INTERIOR_UNSAVED, 14,
+        ), user_id=1, history_opens_on=None)
         candidate = cal.periods[1]
         assert candidate.period_id is None
 
@@ -573,7 +577,9 @@ class TestPeriodStartingAfter:
 
     def test_no_materialised_period_at_all_answers_none(self):
         """Every payday an unsaved candidate leaves nothing to answer with."""
-        cal = PayCalendar.from_paydays([(None, date(2026, 1, 2)), (None, date(2026, 1, 16))], eras_of([(None, date(2026, 1, 2)), (None, date(2026, 1, 16))], 14), user_id=1,
+        cal = PayCalendar.from_paydays([
+            (None, date(2026, 1, 2)), (None, date(2026, 1, 16))
+        ], eras_of([(None, date(2026, 1, 2)), (None, date(2026, 1, 16))], 14), user_id=1,
             history_opens_on=None,
         )
         assert cal.period_starting_after(date(2026, 1, 2)) is None
@@ -597,7 +603,9 @@ class TestPeriodStartingAfter:
         schedule whose paydays are one cadence apart cannot distinguish "the
         period after this payday" from "the period one cadence later".
         """
-        cal = PayCalendar.from_paydays(OFF_CADENCE, eras_of(OFF_CADENCE, 14), user_id=1, history_opens_on=None)
+        cal = PayCalendar.from_paydays(
+            OFF_CADENCE, eras_of(OFF_CADENCE, 14), user_id=1, history_opens_on=None,
+        )
         mid = cal.periods[1].start_date + timedelta(days=3)
         assert cal.period_starting_after(mid) is cal.periods[2]
         assert cal.period_starting_before(mid) is cal.periods[1]

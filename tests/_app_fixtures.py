@@ -1,7 +1,7 @@
 """The app, the per-test database, and the fixtures every test runs under.
 
-``tests/conftest.py`` registers each fixture here by importing it by name, so each keeps
-the conftest's directory as its base, and its name, scope and autouse.
+``tests/conftest.py`` loads this module as a plugin once the environment is set, so pytest
+finds every fixture here by its own name, scope and autouse.
 """
 
 import os
@@ -214,7 +214,7 @@ def _seeded_snapshots(request, app):
     build needs (:func:`tests._seeded_start_states.built_worlds`).  A run whose
     tests declare no world never builds one.
 
-    Returns:
+    Yields:
         ``{name: (snapshot_database_name, ids)}``, every snapshot dropped at
         this worker's session end.
     """

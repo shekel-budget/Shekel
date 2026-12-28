@@ -24,6 +24,7 @@ from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.services import template_amount_service as tas
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_savings_account,
     freeze_today,
@@ -123,7 +124,7 @@ class TestTheFirstPrice:
 
         with pytest.raises(ValueError, match="does not own its amount"):
             tas.open_series(paycheck, Decimal("100.00"))
-        assert _series(paycheck) == []
+        assert _series(paycheck) == EMPTY_LIST
 
     def test_changes_alone_answer_nothing_before_the_first_of_them(self, definition):
         """A series no door writes: the missing first price is not filled in."""

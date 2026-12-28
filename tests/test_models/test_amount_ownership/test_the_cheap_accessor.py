@@ -12,11 +12,11 @@ from app.enums import AmountSourceEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
-from tests._events import paid
-from tests._test_helpers import make_every_period_rule, priced_alone
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
 from app.models.transfer_template import TransferTemplate
+from tests._events import paid
+from tests._test_helpers import make_every_period_rule, priced_alone
 
 from ._helpers import _make_transaction, _make_transfer
 
@@ -77,7 +77,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             ):
                 _ = settled_contribution(txn)
 
-    def test_a_projected_row_that_OWNS_its_figure_refuses_too(self, app, seed_user, seed_periods):
+    def test_a_projected_row_that_owns_its_figure_refuses_too(self, app, seed_user, seed_periods):
         """The case plan step X-bx added, and the one that was silently WRONG.
 
         This row carries ``estimated_amount`` of ``$100.00``, so the deleted
@@ -170,8 +170,8 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
         adversarial review 2026-08-17) misread that CHECK: it pairs a figure
         with its provenance and says nothing about status, so an unsettled row
         carrying BOTH is legal and is what a revert leaves behind.  Such a row
-        is worth its PLAN, which is the status gate's doing.  The ORDER under test is the same one, on
-        the row that can still hold both: a settled row whose plan is DERIVED
+        is worth its PLAN, which is the status gate's doing.  The ORDER under test is the same one,
+        on the row that can still hold both: a settled row whose plan is DERIVED
         (no ``estimated_amount``) and whose record states ``$412.55``.
         """
         with app.app_context():

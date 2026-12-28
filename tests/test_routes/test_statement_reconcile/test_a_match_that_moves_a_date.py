@@ -13,6 +13,7 @@ import pytest
 
 from app.extensions import db
 from tests._events import event
+from tests.test_routes._statement_forms import _card_markup
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_purchase,
@@ -20,7 +21,7 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 
-from ._helpers import _card_markup, _match_url, _open, _page
+from ._helpers import _match_url, _open, _page
 
 
 def _text(markup):

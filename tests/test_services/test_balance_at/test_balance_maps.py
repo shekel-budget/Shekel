@@ -25,6 +25,7 @@ from app.services.savings_dashboard_service._data import _load_account_params
 from app.services.scenario_resolver import get_baseline_scenario
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     add_txn,
     all_periods,
@@ -712,11 +713,11 @@ class TestBalanceMapEdgeCases:
                 lambda: balance_at.build_maps([], bctx),
             )
 
-            assert maps == {}
+            assert maps == EMPTY_DICT
             assert not asked
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_owner_with_no_periods_gets_an_empty_map_not_None(self, app, seed_user):
+    def test_an_owner_with_no_periods_gets_an_empty_map_not_none(self, app, seed_user):
         """An anchored account whose owner has NO pay periods maps to nothing.
 
         **This graded a caller passing ``periods=[]`` until plan step C2-c**,

@@ -32,6 +32,7 @@ import time_machine
 from app.extensions import db
 from app.models.user import User
 from app.utils.dates import to_display_tz
+from tests._empty import EMPTY_LIST
 
 
 def _real_display_today():
@@ -98,7 +99,7 @@ class TestSourceLevelRedaction:
     def test_seed_user_does_not_print_email_in_user_lookups(self):
         """``seed_user.py`` has no print() that interpolates ``email``."""
         leaks = self._find_email_print_statements(SEED_USER_SCRIPT)
-        assert leaks == [], (
+        assert leaks == EMPTY_LIST, (
             f"seed_user.py contains email-bearing print statements: {leaks!r}"
         )
 

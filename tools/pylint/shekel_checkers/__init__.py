@@ -90,6 +90,10 @@ Rules implemented:
   step D3 down to one call surface, and at plan step E1e down to the W9909
   classification alone, once the last public producer outside the seam was
   itself deleted.
+* ``shekel-bare-empty-comparison`` (W9912, :mod:`.empty_answer`): flags, in
+  ``tests/`` but ``tests/manual/``, an answer compared with a bare ``[]``, ``()``
+  or ``{}``.  Pylint suggests ``not rows`` for one whose type it can guess, which
+  passes a ``None``; a named empty of ``tests/_empty.py`` refuses it (step#7324).
 
 One model is taught rather than checked: :mod:`.sqlalchemy_hybrid` tells astroid,
 which has no model of SQLAlchemy's ``hybrid_property``, that every read of a
@@ -131,6 +135,7 @@ from ._fence_rulings import (
     _TYPED_BALANCES_MODULES,
 )
 from .disable_rationale import ShekelDisableRationaleChecker
+from .empty_answer import ShekelEmptyAnswerChecker
 from .event_writes import ShekelMoneyMovedWriteChecker
 from .money import ShekelMoneyChecker
 from .package_privacy import ShekelPackagePrivacyChecker
@@ -161,6 +166,7 @@ __all__ = [
     "_STATUS_SEAM_MODULES",
     "ShekelBalanceSeamChecker",
     "ShekelDisableRationaleChecker",
+    "ShekelEmptyAnswerChecker",
     "ShekelMoneyChecker",
     "ShekelMoneyMovedWriteChecker",
     "ShekelPackagePrivacyChecker",
@@ -186,3 +192,4 @@ def register(linter) -> None:
     linter.register_checker(ShekelTransactionStatusBypassChecker(linter))
     linter.register_checker(ShekelMoneyMovedWriteChecker(linter))
     linter.register_checker(ShekelPackagePrivacyChecker(linter))
+    linter.register_checker(ShekelEmptyAnswerChecker(linter))

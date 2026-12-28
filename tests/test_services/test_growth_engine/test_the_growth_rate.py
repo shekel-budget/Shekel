@@ -56,7 +56,7 @@ class TestGrowthOverASpan:
         credits a single day of growth -- it does NOT fall back to the 14-day
         cadence.  Nothing does since plan step C2-e deleted that fallback,
         which inverted periods took: an inverted span is refused
-        (``test_an_inverted_span_is_REFUSED_not_priced_at_14_days``).
+        (``test_an_inverted_span_is_refused_not_priced_at_14_days``).
 
         Hand calculation for balance 10000 at 7%, 1 day:
           return = (1.07)^(1/365) - 1 ~= 0.00018538; growth = 10000 * return
@@ -82,7 +82,7 @@ class TestGrowthOverASpan:
         # One day of growth is strictly less than a full 14-day period.
         assert same_day_growth < real_growth
 
-    def test_an_inverted_span_is_REFUSED_not_priced_at_14_days(self):
+    def test_an_inverted_span_is_refused_not_priced_at_14_days(self):
         """A span that ends before it starts raises instead of returning a rate.
 
         **This test pinned the opposite behaviour until plan step C2-e**, and

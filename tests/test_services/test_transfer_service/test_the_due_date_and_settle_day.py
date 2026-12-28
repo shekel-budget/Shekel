@@ -12,9 +12,9 @@ from app.services import transfer_service
 from app.utils.dates import display_today
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from tests._events import BankDay, HowKnown, event_of, events_of, side_on
 from tests._test_helpers import an_entered_day
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_basic_transfer, _reread
 
@@ -151,7 +151,7 @@ class TestTheDueDateAndEachSidesSettleDay:
             for account_id in (xfer.from_account_id, xfer.to_account_id):
                 assert side_on(moved, account_id).bank_day.day == corrected
 
-    def test_a_day_on_an_UNSETTLED_transfer_is_refused(self, app, transfer_data):
+    def test_a_day_on_an_unsettled_transfer_is_refused(self, app, transfer_data):
         """Dating a Projected transfer raises instead of recording it.
 
         **This test asserted the OPPOSITE until plan step X-f1b** -- it settled
@@ -190,7 +190,7 @@ class TestTheDueDateAndEachSidesSettleDay:
                 )
             assert "not a settled status" in str(exc.value)
 
-    def test_a_settled_transfer_refuses_to_have_its_day_CLEARED(
+    def test_a_settled_transfer_refuses_to_have_its_day_cleared(
         self, app, auth_client, transfer_data,
     ):
         """Clearing a settled transfer's day cannot be asked; reverting is the way.

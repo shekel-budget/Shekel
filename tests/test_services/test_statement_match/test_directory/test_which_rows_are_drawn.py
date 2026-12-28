@@ -6,6 +6,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.statement_match import DIRECTORY_LIMIT, DirectoryAsk, MerchantWanted
 
+from tests._empty import EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import a_merchant, a_rule, the_merchant_id
 
 from ._helpers import _directory, _named
@@ -29,7 +30,7 @@ class TestTheThreeFilters:
         db.session.commit()
 
     @pytest.mark.usefixtures("_two_of_each")
-    def test_ALL_draws_every_merchant_ascending_by_name(self, app, seed_user):
+    def test_all_draws_every_merchant_ascending_by_name(self, app, seed_user):
         """The default, and the order a directory is read in.
 
         Ascending by NAME and not by key: a surrogate id sorts by when the
@@ -42,7 +43,7 @@ class TestTheThreeFilters:
             ]
 
     @pytest.mark.usefixtures("_two_of_each")
-    def test_UNANSWERED_draws_only_the_merchants_still_owed_an_answer(self, app, seed_user):
+    def test_unanswered_draws_only_the_merchants_still_owed_an_answer(self, app, seed_user):
         """The filter that answers "what is left"."""
         with app.app_context():
             directory = _directory(
@@ -52,7 +53,7 @@ class TestTheThreeFilters:
             assert _named(directory) == ["Audible", "Duke Energy"]
 
     @pytest.mark.usefixtures("_two_of_each")
-    def test_ANSWERED_draws_only_the_merchants_already_decided(self, app, seed_user):
+    def test_answered_draws_only_the_merchants_already_decided(self, app, seed_user):
         """The other half of the partition."""
         with app.app_context():
             directory = _directory(
@@ -62,7 +63,7 @@ class TestTheThreeFilters:
             assert _named(directory) == ["Capital One Credit Card", "Walmart"]
 
     @pytest.mark.usefixtures("_two_of_each")
-    def test_the_counts_are_of_the_ACCOUNT_and_not_of_what_was_drawn(self, app, seed_user):
+    def test_the_counts_are_of_the_account_and_not_of_what_was_drawn(self, app, seed_user):
         """The firing control for the bar.
 
         Counting the RENDERED rows would make every filter read its own size,
@@ -84,7 +85,7 @@ class TestTheThreeFilters:
             }
 
     @pytest.mark.usefixtures("_two_of_each")
-    def test_the_two_narrow_filters_PARTITION_the_account(self, app, seed_user):
+    def test_the_two_narrow_filters_partition_the_account(self, app, seed_user):
         """Answered and unanswered sum to all, with nothing in both.
 
         A merchant is answered exactly when a rule row exists for it, so the
@@ -148,7 +149,7 @@ class TestTheSearch:
                 _directory(seed_user, DirectoryAsk(text="  DUKE  ")),
             ) == ["Duke Energy"]
 
-    def test_it_narrows_INSIDE_a_filter_rather_than_replacing_it(self, app, seed_user):
+    def test_it_narrows_inside_a_filter_rather_than_replacing_it(self, app, seed_user):
         """The two narrowings compose; neither overrides the other.
 
         **The firing control**: a search that ignored the filter would return
@@ -175,7 +176,7 @@ class TestTheSearch:
         with app.app_context():
             directory = _directory(seed_user, DirectoryAsk(text="zzzz"))
 
-            assert directory.entries == ()
+            assert directory.entries == EMPTY_TUPLE
             assert directory.matched_count == 0
             assert directory.total == 3
 
@@ -252,7 +253,7 @@ class TestTheOpenRow:
                 seed_user, DirectoryAsk(opened=9_999_999),
             ).opened is None
 
-    def test_ANOTHER_accounts_merchant_opens_nothing(self, app, seed_user):
+    def test_another_accounts_merchant_opens_nothing(self, app, seed_user):
         """The ownership half of the same control.
 
         A merchant is per ACCOUNT, so a well-formed id belonging to a sibling
@@ -331,7 +332,7 @@ class TestTheCeiling:
             assert directory.withheld_count == 0
 
     @pytest.mark.usefixtures("_more_merchants_than_the_ceiling")
-    def test_the_OPEN_row_survives_the_ceiling(self, app, seed_user):
+    def test_the_open_row_survives_the_ceiling(self, app, seed_user):
         """**The axis no case varied**, and it produced a wrong 404.
 
         `DirectoryAsk.shows` exempts the open row from the filter and the
@@ -375,7 +376,7 @@ class TestTheCeiling:
             assert directory.withheld_count == 0
 
     @pytest.mark.usefixtures("_more_merchants_than_the_ceiling")
-    def test_the_ceiling_counts_what_MATCHED_and_not_the_account(self, app, seed_user):
+    def test_the_ceiling_counts_what_matched_and_not_the_account(self, app, seed_user):
         """The bound falls on the narrowed list, which is what is drawn.
 
         **The firing control**: a ceiling applied before the search would draw

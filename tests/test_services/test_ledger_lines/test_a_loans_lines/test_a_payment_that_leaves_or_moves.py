@@ -9,6 +9,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
+from tests._empty import EMPTY_DICT
 from tests._ledger_reads import account_net, linked_key_of, linked_net_by_date
 from tests._test_helpers import an_entered_day, on_both_sides
 
@@ -74,10 +75,10 @@ class TestARevertedOrDeletedPayment:
 
             assert _split_lines_at(
                 loan, scenario_id, original_period_id, original_day,
-            ) == {}
+            ) == EMPTY_DICT
             assert _split_lines_at(
                 loan, scenario_id, moved_to.id, original_day,
-            ) == {}
+            ) == EMPTY_DICT
             assert _interest_net(loan, scenario_id) == Decimal("0.00")
 
     def test_a_hard_deleted_payment_leaves_its_key_no_split(self, app, seed_user, seed_periods):
@@ -111,7 +112,7 @@ class TestARevertedOrDeletedPayment:
             transfer_service.delete_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
 
-            assert _split_lines_at(loan, scenario_id, period_id, day) == {}
+            assert _split_lines_at(loan, scenario_id, period_id, day) == EMPTY_DICT
             assert account_net(
                 db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")

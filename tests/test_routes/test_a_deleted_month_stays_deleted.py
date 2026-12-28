@@ -29,6 +29,7 @@ from app.services.balance_at import BalanceContext
 from app.services.deleted_month_return import bring_back
 from app.services.obligations_aggregator import template_monthly_or_none
 from app.services.row_valuation import settled_figure
+from tests._empty import EMPTY_LIST
 from tests._events import all_events, bought
 from tests._test_helpers import (
     month_brought_back,
@@ -38,7 +39,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import MONTHLY, WEEKLY
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
-from tests.test_routes.test_a_date_carried_over_a_break import _by_place
+from tests.test_routes.test_visa_and_amex.test_a_date_carried_over_a_break import _by_place
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _each, _on, _to_pay
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_an_account_change_has_a_start import (
@@ -256,7 +257,9 @@ class TestAScheduleTakenOffAndGivenBack:
 
     @pytest.mark.parametrize("kind", ["transfer"])
     def test_one_given_up_by_an_archive_is_forgotten(self, auth_client, gym):
-        """Away Mar 15 to Jul 20, May's is not owed either way, so it has no date to be known by."""
+        """Away Mar 15 to Jul 20, May's is not owed either way, so it has no date to be known
+        by.
+        """
         _press(auth_client, gym, "archive")
         with _later(auth_client, date(2026, 7, 20)):
             _press(auth_client, gym, "unarchive")
@@ -265,7 +268,7 @@ class TestAScheduleTakenOffAndGivenBack:
             _saved(auth_client, gym, recurrence_unit="")
 
         assert gym.recurrence_rule is None
-        assert gym.deleted_occurrences == []
+        assert gym.deleted_occurrences == EMPTY_LIST
 
 
 class TestWhatComesBack:
@@ -421,7 +424,8 @@ class TestMoneyRolledIntoIt:
 
     @pytest.mark.parametrize("typed", ["nothing", "20.00", "500.00"])
     def test_carried_beside_it_and_typed_over(self, auth_client, seed_user, typed):
-        """Mar 27's deleted first, so the $40.00 is on a row of its own: Mar 27's comes back beside it.
+        """Mar 27's deleted first, so the $40.00 is on a row of its own: Mar 27's comes back beside
+        it.
 
         $500.00 is planned beside $40.00, $60.00 or $540.00, by what is typed on that row, and
         still is once the item is archived and brought back.  Where anything had been typed,

@@ -22,9 +22,10 @@ from app.models.scenario import Scenario
 from app.models.ref import AccountType, FilingStatus
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
-
 from app.services import account_service
-
+from app.services.balance_at import BalanceContext
+from app.services.obligations_aggregator import todays_price
+from app.utils.dates import display_today
 from tests._form_controls import rendered_form_controls
 from tests._salary_forms import create_through_the_form
 from tests._stub_period import stub_period_on
@@ -33,9 +34,6 @@ from tests._test_helpers import (
 )
 
 from ._helpers import _create_profile, _create_other_user_profile, _respace_paydays
-from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
-from app.utils.dates import display_today
 
 
 # ── Profile CRUD ───────────────────────────────────────────────────

@@ -482,7 +482,7 @@ class TestARaiseBadgesTheFirstPaycheckItReaches:
         """
         basis = _basis(_biweekly(), [(date(2027, 3, 25), "2100.00")], _WEDNESDAY_RAISE)
         paydays = [_OPENS + timedelta(days=14 * step) for step in range(30)]
-        assert [payday for payday in paydays if _badge(basis, payday)] == []
+        assert not [payday for payday in paydays if _badge(basis, payday)]
 
     def test_raises_reaching_one_paycheck_are_named_in_the_order_they_apply(self):
         """A cola from Thursday 03-04 given first, a merit from Wednesday 03-03 next: merit first.

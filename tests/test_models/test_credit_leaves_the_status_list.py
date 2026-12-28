@@ -23,6 +23,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.services import transfer_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     add_txn,
     constraint_name_from,
@@ -58,7 +59,7 @@ class TestTheRow:
         assert _credit_flags() == [(False, True, True)]
 
         run_migration_callable(M.upgrade, db.session)
-        assert _credit_flags() == []
+        assert _credit_flags() == EMPTY_LIST
 
         run_migration_callable(M.downgrade, db.session)
         assert _credit_flags() == [(False, True, True)]

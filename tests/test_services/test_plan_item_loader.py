@@ -39,6 +39,7 @@ from app.services.cash_flow_set import (
 )
 from app.services.transfer_legs import cell_key
 from app.utils.amount_relationships import transfer_period_load_option
+from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, transferred
 from tests._test_helpers import (
     capture_sql_statements,
@@ -309,7 +310,7 @@ class TestEveryScopePartOnBothTables:
                 PlanBand.BALANCE_CONTRIBUTING,
             )
 
-            assert _keys(load_plan_items(scope, (), ())) == []
+            assert _keys(load_plan_items(scope, (), ())) == EMPTY_LIST
             assert _keys(load_plan_items(
                 replace(scope, money_on_balance=True), (), (),
             )) == [from_checking.id]
@@ -412,7 +413,7 @@ class TestTheAttributionSpan:
             )
 
             assert seed_second_periods[2].start_date == late.start_date
-            assert _keys(items) == []
+            assert _keys(items) == EMPTY_LIST
 
 
 class TestTheListsOrder:
@@ -494,8 +495,8 @@ class TestWhatTheLoaderIssues:
             items, statements = capture_sql_statements(
                 lambda: load_plan_items(scope, (), ()),
             )
-            assert items == []
-            assert statements == []
+            assert items == EMPTY_LIST
+            assert statements == EMPTY_LIST
 
     def test_each_table_takes_the_loads_its_screen_names_and_no_other(
         self, app, seed_user, seed_periods,

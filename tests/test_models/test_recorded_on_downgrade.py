@@ -37,6 +37,7 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import freeze_today, load_migration_module
 
 _MIGRATION_FILENAME = (
@@ -96,12 +97,12 @@ class TestTheDowngradeRefusesWhatItCannotRebuild:
                 account_id=seed_user["account"].id,
             ).count() >= 1
 
-            assert _app_dated_rows() == [], (
+            assert _app_dated_rows() == EMPTY_LIST, (
                 "the backfill is the derivation verbatim, so a freshly "
                 "upgraded database has nothing a downgrade would destroy"
             )
 
-    def test_it_FIRES_on_a_row_whose_two_clocks_disagreed(
+    def test_it_fires_on_a_row_whose_two_clocks_disagreed(
         self, app, seed_user,
     ):
         """The row the column exists for must stop a downgrade.
@@ -165,7 +166,7 @@ class TestTheUpgradePreFlightsBothBinds:
             "nullable=False"
         ), "the count must precede the ALTER it protects"
 
-    def test_the_downgrade_refuses_before_it_touches_any_DDL(self):
+    def test_the_downgrade_refuses_before_it_touches_any_ddl(self):
         """A refused downgrade must not have half-applied."""
         source = _migration_source()
         down = source[source.index("def downgrade("):]

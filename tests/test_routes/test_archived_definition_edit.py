@@ -56,6 +56,7 @@ from app.services.recurrence import definition_recurs
 from app.services.recurrence_engine import _plan as engine_plan
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     all_periods,
     cadence_payload,
@@ -318,7 +319,7 @@ class TestDefinitionRecurs:
             db.session.flush()
             assert recurrence_engine.rows_to_generate_in_period(
                 template, period_id, ctx.scenario_id, schedule=schedule,
-            ) == ()
+            ) == EMPTY_TUPLE
 
     def test_the_plan_resolves_to_nothing_for_an_archived_definition(
         self, app, seed_user,
@@ -357,7 +358,7 @@ class TestAnArchivedTransferTemplatesEdit:
         assert resp.status_code == 302
         template = _reload(TransferTemplate, template.id)
         assert template.is_active is False
-        assert _live_transfers(template.id) == []
+        assert _live_transfers(template.id) == EMPTY_LIST
         return template
 
     def test_a_rename_revives_no_row(self, app, auth_client, seed_user):
@@ -370,7 +371,7 @@ class TestAnArchivedTransferTemplatesEdit:
             template = _archived_transfer_never_generated(
                 seed_user, _savings_account(seed_user),
             )
-            assert _live_transfers(template.id) == []
+            assert _live_transfers(template.id) == EMPTY_LIST
 
             resp = auth_client.post(
                 f"/transfers/{template.id}",
@@ -381,7 +382,7 @@ class TestAnArchivedTransferTemplatesEdit:
             saved = _reload(TransferTemplate, template.id)
             assert saved.name == "Sweep, renamed"
             assert saved.is_active is False
-            assert _live_transfers(saved.id) == []
+            assert _live_transfers(saved.id) == EMPTY_LIST
 
     def test_negative_control_the_rename_revives_rows_without_the_archived_arm(
         self, app, auth_client, seed_user, monkeypatch,
@@ -468,7 +469,7 @@ class TestAnArchivedTransactionTemplatesEdit:
         """Renamed while archived, it keeps the new name, stays archived and has no live row."""
         with app.app_context():
             template = _archived_transaction_never_generated(seed_user)
-            assert _live_transactions(template.id) == []
+            assert _live_transactions(template.id) == EMPTY_LIST
 
             resp = auth_client.post(f"/templates/{template.id}", data={
                 "name": "Streaming, renamed",
@@ -482,7 +483,7 @@ class TestAnArchivedTransactionTemplatesEdit:
             saved = _reload(TransactionTemplate, template.id)
             assert saved.name == "Streaming, renamed"
             assert saved.is_active is False
-            assert _live_transactions(saved.id) == []
+            assert _live_transactions(saved.id) == EMPTY_LIST
 
     def test_negative_control_the_rename_revives_rows_without_the_archived_arm(
         self, app, auth_client, seed_user, monkeypatch,
@@ -518,7 +519,7 @@ class TestAnArchivedTransactionTemplatesEdit:
                 f"/templates/{template.id}/archive",
             ).status_code == 302
             db.session.expire_all()
-            assert _live_transactions(template.id) == []
+            assert _live_transactions(template.id) == EMPTY_LIST
             hidden = _rows_as_stored(Transaction, Transaction.template_id, template.id)
             assert hidden, "precondition: the archive hid rows"
 

@@ -39,6 +39,7 @@ from app.services.loan_ledger import (
     with_contract_charges,
 )
 from app.services.loan_loaders import load_loan_params
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -143,7 +144,7 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
             (date(2026, 3, 15), Decimal("1008.34"), date(2026, 3, 21)),
             (date(2026, 4, 15), _CLOSES, date(2026, 4, 15)),
         ]
-        assert walk.settled_splits == []
+        assert walk.settled_splits == EMPTY_LIST
         assert [_split(outcome) for outcome in walk.projected_splits] == [
             (date(2026, 2, 15), Decimal("1008.34"), Decimal("12.50"),
              Decimal("995.84"), Decimal("2004.16")),
@@ -224,8 +225,8 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
 
         assert contract_projections(
             facts, _THREE_MONTHS, date(2026, 4, 25),
-        ) == []
-        assert contract_line(facts, date(2026, 4, 25)).projected_splits == []
+        ) == EMPTY_LIST
+        assert contract_line(facts, date(2026, 4, 25)).projected_splits == EMPTY_LIST
 
 
 class TestTheContractFromOrigination:
@@ -248,7 +249,7 @@ class TestTheContractFromOrigination:
 
         walk = origination_contract_line(facts)
 
-        assert walk.settled_splits == []
+        assert walk.settled_splits == EMPTY_LIST
         assert [
             (*_split(outcome), outcome.visible_on)
             for outcome in walk.projected_splits
@@ -500,6 +501,6 @@ class TestTheLoanPagesReading:
             assert [event.on_date for event in line.stream.projections] == [
                 date(2026, month, 1) for month in range(4, 13)
             ] + [date(2027, 1, 1)]
-            assert line.projected_splits == []
+            assert line.projected_splits == EMPTY_LIST
             assert line.payoff is None
-            assert balance_at.loan_contract_installments(loan, ctx) == []
+            assert balance_at.loan_contract_installments(loan, ctx) == EMPTY_LIST

@@ -50,6 +50,7 @@ from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
 from app.utils.dates import add_months
 
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import derived_window, start_test_pay_list
 
 
@@ -135,7 +136,7 @@ class TestDownsampleIndices:
 
     def test_empty_series(self):
         """An empty series keeps none."""
-        assert _downsample_indices(0) == []
+        assert _downsample_indices(0) == EMPTY_LIST
 
     def test_long_series_is_bounded_and_ends_inclusive(self):
         """520 periods downsample to <= 48 points, first=0 and last=519.
@@ -339,7 +340,7 @@ class TestComputeReadinessData:
             assert fact["account"].id == acct.id
             assert fact["none_linked"] is True
 
-    def test_all_cancelled_contributions_still_read_as_LINKED(
+    def test_all_cancelled_contributions_still_read_as_linked(
         self, app, seed_user, seed_periods_today,
     ):
         """An account funded only by CANCELLED transfers is not "none linked".
@@ -384,7 +385,7 @@ class TestComputeReadinessData:
             assert fact["none_linked"] is False
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_payroll_deduction_alone_reads_as_LINKED(self, app, seed_user):
+    def test_a_payroll_deduction_alone_reads_as_linked(self, app, seed_user):
         """$200.00 off each paycheck and no transfer: linked, and $200.00 a check.
 
         The other half of the presence question the cancelled case above asks.

@@ -397,7 +397,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
         assert not walk.reconciled_through.covers(date(2026, 3, 20))
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_sql_form_answers_for_ONE_account(self, seed_user):
+    def test_the_sql_form_answers_for_one_account(self, seed_user):
         """A second account's later assertion does not become this one's.
 
         ``reconciled_through`` is a ``MAX`` and the account scope is the only

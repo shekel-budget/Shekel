@@ -29,6 +29,7 @@ from app.services.balance_at import (
     grid_balance_view,
 )
 from tests import _money_moved as money_moved
+from tests._empty import EMPTY_LIST
 
 _TODAY = date(2026, 1, 10)
 _ZERO = Decimal("0")
@@ -173,7 +174,7 @@ def test_a_savings_bill_whose_payment_was_undone_is_not_drawn(world):
 
     january = _january(world)
 
-    assert january.day_entries.get(7, []) == []
+    assert january.day_entries.get(7, []) == EMPTY_LIST
     assert january.total_expenses == _ZERO
 
 

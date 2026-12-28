@@ -34,7 +34,7 @@ from tests._test_helpers import (
     typed,
 )
 
-from ._helpers import _create_savings_account, _create_transfer, _THREE_DAYS_AGO
+from ._helpers import _create_savings_account, _create_transfer, _three_days_ago
 
 
 class TestThePatchGradesEachBoxOnItsOwn:
@@ -198,7 +198,7 @@ class TestTransferActualBox:
         """
         with app.app_context():
             xfer = self._settled_transfer(
-                seed_user, seed_periods_today, _THREE_DAYS_AGO(),
+                seed_user, seed_periods_today, _three_days_ago(),
             )
 
             for url in (
@@ -239,7 +239,7 @@ class TestTransferActualBox:
             ).get_data(as_text=True)
             assert 'name="settled_amount"' not in body
 
-    def test_a_correction_lands_on_BOTH_legs_and_moves_the_ledger(
+    def test_a_correction_lands_on_both_legs_and_moves_the_ledger(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """$200.00 settled, the statement says $214.37: both legs post it.
@@ -263,7 +263,7 @@ class TestTransferActualBox:
         balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            day = _THREE_DAYS_AGO()
+            day = _three_days_ago()
             xfer = self._settled_transfer(seed_user, seed_periods_today, day)
             version = db.session.get(Transfer, xfer.id).version_id
 
@@ -317,7 +317,7 @@ class TestTransferActualBox:
                     f"the correction did not reach the leg on account {account_id}"
                 )
 
-    def test_an_ECHO_of_the_recorded_figure_records_nothing(
+    def test_an_echo_of_the_recorded_figure_records_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Saving the popover untouched must not manufacture a correction.
@@ -339,7 +339,7 @@ class TestTransferActualBox:
         """
         with app.app_context():
             xfer = self._settled_transfer(
-                seed_user, seed_periods_today, _THREE_DAYS_AGO(),
+                seed_user, seed_periods_today, _three_days_ago(),
             )
             assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN, (
                 "fixture precondition: a plain settle records the PLAN's figure"
@@ -357,7 +357,7 @@ class TestTransferActualBox:
                 "an echoed prefill was recorded as a human's correction"
             )
 
-    def test_a_REVERT_carrying_the_box_drops_it_and_still_reverts(
+    def test_a_revert_carrying_the_box_drops_it_and_still_reverts(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Ruling R-EG's argument applied to the figure.
@@ -375,7 +375,7 @@ class TestTransferActualBox:
         """
         with app.app_context():
             xfer = self._settled_transfer(
-                seed_user, seed_periods_today, _THREE_DAYS_AGO(),
+                seed_user, seed_periods_today, _three_days_ago(),
             )
             version = db.session.get(Transfer, xfer.id).version_id
 
@@ -396,7 +396,7 @@ class TestTransferActualBox:
             assert not events_of(xfer)
             assert db.session.get(Transfer, xfer.id).settled_figure is None
 
-    def test_a_figure_on_a_PROJECTED_transfer_is_REFUSED(
+    def test_a_figure_on_a_projected_transfer_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """An amount states what MOVED, and a Projected pair's money has not.
@@ -409,7 +409,7 @@ class TestTransferActualBox:
 
         The ECHO half of the same rule -- an untouched box riding a revert, which
         must still drop so the unlock path works -- is graded by
-        ``test_a_REVERT_carrying_the_box_drops_it_and_still_reverts``.  The two
+        ``test_a_revert_carrying_the_box_drops_it_and_still_reverts``.  The two
         cases together are the whole of ``status_seam.figure_for_status``, and
         an earlier version of that rule read the STATUS alone and so could not
         tell them apart.
@@ -439,7 +439,7 @@ class TestTransferActualBox:
             db.session.expire_all()
             assert not events_of(xfer), "a refused figure was written anyway"
 
-    def test_a_status_IN_HAND_carrying_a_correction_does_BOTH(
+    def test_a_status_in_hand_carrying_a_correction_does_both(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A status IN HAND with a corrected Actual records on BOTH legs.
@@ -469,7 +469,7 @@ class TestTransferActualBox:
         per side.
         """
         with app.app_context():
-            day = _THREE_DAYS_AGO()
+            day = _three_days_ago()
             xfer = self._settled_transfer(seed_user, seed_periods_today, day)
             stored = db.session.get(Transfer, xfer.id)
             version = stored.version_id
@@ -525,7 +525,7 @@ class TestTransferActualBox:
                     f"account {account_id}"
                 )
 
-    def test_a_recordless_settled_pair_repairs_with_the_day_AND_the_figure(
+    def test_a_recordless_settled_pair_repairs_with_the_day_and_the_figure(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A ``$0.00`` close: a day alone is refused, and a figure with the day repairs it.
@@ -558,7 +558,7 @@ class TestTransferActualBox:
         """
         with app.app_context():
             xfer = self._settled_transfer(
-                seed_user, seed_periods_today, _THREE_DAYS_AGO(),
+                seed_user, seed_periods_today, _three_days_ago(),
             )
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, figure=typed(Decimal("0")),
@@ -652,7 +652,7 @@ class TestTransferActualBox:
         """
         with app.app_context():
             xfer = self._settled_transfer(
-                seed_user, seed_periods_today, _THREE_DAYS_AGO(),
+                seed_user, seed_periods_today, _three_days_ago(),
             )
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, figure=typed(Decimal("214.37")),
@@ -669,7 +669,7 @@ class TestTransferActualBox:
             assert "200.00" in body
             assert "214.37" not in body
 
-    def test_the_notice_is_absent_when_the_plan_IS_what_a_tick_books(
+    def test_the_notice_is_absent_when_the_plan_is_what_a_tick_books(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The notice's firing control.
@@ -680,7 +680,7 @@ class TestTransferActualBox:
         """
         with app.app_context():
             xfer = self._settled_transfer(
-                seed_user, seed_periods_today, _THREE_DAYS_AGO(),
+                seed_user, seed_periods_today, _three_days_ago(),
             )
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -785,7 +785,7 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
 
             assert auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
-                data={"settled_on_from": _THREE_DAYS_AGO().isoformat(),
+                data={"settled_on_from": _three_days_ago().isoformat(),
                       "settled_on_to": "",
                       "version_id": str(shared_pin)},
             ).status_code == 200
@@ -793,7 +793,7 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
 
             assert db.session.get(Transfer, xfer.id).version_id > shared_pin
 
-    def test_an_ECHO_does_not_move_the_counter(
+    def test_an_echo_does_not_move_the_counter(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The firing control: a write that changes nothing is not a change.
@@ -819,7 +819,7 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
                 "an echoed prefill bumped the aggregate's counter"
             )
 
-    def test_a_CHANGED_figure_beside_a_revert_is_refused(
+    def test_a_changed_figure_beside_a_revert_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The transfer twin of the silent-discard defect.

@@ -38,9 +38,9 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
 
     The producer asked a DIFFERENT question: ``fires_on_day_of_month``, which
     answers whether a generated ROW is dated from a day of the month (it read
-    an ANCHOR FAMILY router until plan step R8-a, which deleted it).  The two agree everywhere except ``Monthly First``, whose
-    occurrences ARE days of the month even though its anchor is a paycheck --
-    so under that placement the producer recorded no nominal day and the reader
+    an ANCHOR FAMILY router until plan step R8-a, which deleted it).  The two agree everywhere
+    except ``Monthly First``, whose occurrences ARE days of the month even though its anchor is a
+    paycheck -- so under that placement the producer recorded no nominal day and the reader
     then answered the CLAMPED day.  It is asked the unit alone since, so a
     placement cannot reach it.
     """
@@ -118,7 +118,7 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
             assert resolved.newest.day_of_month == 31, label
 
     @pytest.mark.usefixtures("seed_user")
-    def test_a_paycheck_cadence_records_NO_nominal_day(self, app):
+    def test_a_paycheck_cadence_records_no_nominal_day(self, app):
         """The control: the drop is conditional on the unit, not general.
 
         A loan payment that bills by PAYCHECK has no day-of-month coordinate at
@@ -142,7 +142,7 @@ class TestAMonthEndLoanKeepsItsMonthEnd:
             assert start.nominal_day is None
 
     @pytest.mark.usefixtures("seed_user")
-    def test_a_day_the_installment_month_HELD_records_nothing(self, app):
+    def test_a_day_the_installment_month_held_records_nothing(self, app):
         """The second control: a day no month clamped is not a nominal day.
 
         ``payment_day`` 15 originating 2026-03-10 first bills 2026-04-15, which
@@ -277,7 +277,7 @@ class TestALoanCreateMayNotStopBeforeTheDerivedStart:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_end_AFTER_it_still_saves(self, auth_client, seed_user):
+    def test_an_end_after_it_still_saves(self, auth_client, seed_user):
         """The control, and it is what stops the door refusing every loan create.
 
         Without this arm a comparison inverted the wrong way -- or one that

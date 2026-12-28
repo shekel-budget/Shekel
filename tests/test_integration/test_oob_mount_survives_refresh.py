@@ -55,6 +55,7 @@ from html.parser import HTMLParser
 
 import pytest
 from flask import url_for
+from tests._empty import EMPTY_LIST
 
 # Elements HTML never closes.  Without this the probe would push them onto the
 # ancestor stack and never pop them, so everything after the first ``<meta>``
@@ -175,7 +176,7 @@ class TestOutOfBandMountsSurviveTheirOwnTrigger:
                 "(htmx:oobErrorNoTarget) and the user would see no sign a "
                 "back-dated balance was recorded"
             )
-            assert probe.refreshing_ancestors == [], (
+            assert probe.refreshing_ancestors == EMPTY_LIST, (
                 "#anchor-ack-mount is inside a region that re-fetches itself "
                 f"on {_REFRESH_EVENT}: {probe.refreshing_ancestors}.  The "
                 "true-up response fires that event, so its own "

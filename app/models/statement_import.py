@@ -470,7 +470,7 @@ class BankStatementLine(db.Model):
     # load here is the N+1 finding **N-309** already paid for.
     # ``joined`` rather than ``selectinload`` so a reader that loads N lines still
     # issues ONE statement -- the property
-    # ``test_reading_every_lines_merchant_is_ONE_statement`` grades -- and a
+    # ``test_reading_every_lines_merchant_is_one_statement`` grades -- and a
     # list bounded by ``LIMIT`` is wrapped in a subquery by the ORM so the
     # bound counts LINES, not the joined rows.  Writable (not viewonly) so a
     # fixture may append to it; the app's one writer stages sightings by
@@ -913,7 +913,7 @@ def _stated_by_the_naming_sighting(column):
     row and keeps every other in the subquery's own ``FROM``, where it
     shadows the outer one.  So the correlate is the guarantee and the join
     chain is the shape; a rewrite that drops both is what
-    ``test_the_set_holds_the_LINES_merchant_not_the_filing_sightings``
+    ``test_the_set_holds_the_lines_merchant_not_the_filing_sightings``
     (``tests/test_services/test_statement_match/test_bars/``) fails on.
     The composite joins and the order are the model's own spellings
     (:meth:`StatementLineSighting.of_its_line`, :meth:`~StatementLineSighting

@@ -122,17 +122,17 @@ def _make_raise(profile, raise_type, *, starts, percentage="0.03",
     Used to seed pre-existing rows for collision tests at the model
     layer.  Returns the persisted object so callers can read its id.
     """
-    kwargs = dict(
+    size = (
+        {"percentage": Decimal(percentage)} if flat_amount is None
+        else {"flat_amount": Decimal(flat_amount)}
+    )
+    obj = SalaryRaise(
         salary_profile_id=profile.id,
         raise_type_id=raise_type.id,
         effective_date=starts,
         is_recurring=is_recurring,
+        **size,
     )
-    if flat_amount is not None:
-        kwargs["flat_amount"] = Decimal(flat_amount)
-    else:
-        kwargs["percentage"] = Decimal(percentage)
-    obj = SalaryRaise(**kwargs)
     db.session.add(obj)
     db.session.commit()
     return obj
@@ -180,11 +180,12 @@ class TestSalaryRaiseUniqueConstraint:
             with pytest.raises(IntegrityError) as excinfo:
                 db.session.commit()
             db.session.rollback()
+            diagnostics = getattr(excinfo.value.orig, "diag", None)
             assert is_unique_violation(
                 excinfo.value, SALARY_RAISES_UNIQUE,
             ), (
                 "Expected IntegrityError on the C-23 constraint; got "
-                f"constraint={getattr(getattr(excinfo.value.orig, 'diag', None), 'constraint_name', None)!r}"
+                f"constraint={getattr(diagnostics, 'constraint_name', None)!r}"
             )
 
     @pytest.mark.usefixtures("seed_periods")

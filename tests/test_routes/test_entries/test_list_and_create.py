@@ -434,7 +434,7 @@ class TestASignIsPICKEDAndNeverTyped:
     the template actually emits.
     """
 
-    def test_a_typed_MINUS_is_refused_on_the_EDIT_form(
+    def test_a_typed_minus_is_refused_on_the_edit_form(
         self, app, auth_client, seed_entry_template,
     ):
         """The keystroke that silently booked a refund.
@@ -457,7 +457,7 @@ class TestASignIsPICKEDAndNeverTyped:
                 "the refused edit must not have written anything"
             )
 
-    def test_a_typed_MINUS_is_refused_on_the_ADD_form(self, app, auth_client, seed_entry_template):
+    def test_a_typed_minus_is_refused_on_the_add_form(self, app, auth_client, seed_entry_template):
         """The control the edit form was measured against, unchanged."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -473,7 +473,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert resp.status_code == 422
             assert not all_events()
 
-    def test_PICKING_refund_is_what_stores_a_negative(self, app, auth_client, seed_entry_template):
+    def test_picking_refund_is_what_stores_a_negative(self, app, auth_client, seed_entry_template):
         """The deliberate act, which must still work -- on the ADD form.
 
         Without this the two refusals above are satisfied by a door that
@@ -496,7 +496,7 @@ class TestASignIsPICKEDAndNeverTyped:
             [entry] = all_events()
             assert entry.amount == Decimal("-45.00")
 
-    def test_FLIPPING_the_control_flips_a_stored_purchase(
+    def test_flipping_the_control_flips_a_stored_purchase(
         self, app, auth_client, seed_entry_template,
     ):
         """*This was actually a refund* is a real edit, and it is the control.
@@ -516,7 +516,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert resp.status_code == 200
             assert event(entry.ref).amount == Decimal("-50.00")
 
-    def test_an_AMOUNT_without_its_DIRECTION_is_refused(
+    def test_an_amount_without_its_direction_is_refused(
         self, app, auth_client, seed_entry_template,
     ):
         """The pair travels together, and a half-submission is not guessed.
@@ -539,7 +539,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert resp.status_code == 422
             assert event(entry.ref).amount == Decimal("50.00")
 
-    def test_an_edit_touching_NEITHER_still_works(self, app, auth_client, seed_entry_template):
+    def test_an_edit_touching_neither_still_works(self, app, auth_client, seed_entry_template):
         """The other half of "both or neither", and the case that keeps the
         refusal from being a blanket one.
 
@@ -560,7 +560,7 @@ class TestASignIsPICKEDAndNeverTyped:
             assert renamed.description == "Kroger Market"
             assert renamed.amount == Decimal("50.00")
 
-    def test_BOTH_forms_render_the_direction_control(self, app, auth_client, seed_entry_template):
+    def test_both_forms_render_the_direction_control(self, app, auth_client, seed_entry_template):
         """The control has to EXIST, or every case above grades a payload
         no screen can produce.
 

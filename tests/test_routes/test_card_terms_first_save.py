@@ -26,6 +26,7 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext, card_rewards, cash_balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type, freeze_today
 from tests.test_routes._card_terms_page import (
     TERMS_FORM,
@@ -249,7 +250,7 @@ class TestTheFirstSave:
 
         assert heard in page
         assert "No terms recorded yet" in page
-        assert terms_of(account) == []
+        assert terms_of(account) == EMPTY_LIST
 
     @pytest.mark.usefixtures("on_dec_23", "seed_periods_today")
     def test_a_change_to_come_says_the_statement_it_closes(self, auth_client, seed_user):

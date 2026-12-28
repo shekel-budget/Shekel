@@ -15,6 +15,7 @@ import subprocess
 import pytest
 import yaml
 
+from tests._empty import EMPTY_LIST
 from tests.test_forge._installed import BROKEN, COMPOSE, GITEA, STATE, Forge, held
 
 
@@ -151,7 +152,7 @@ def test_a_state_folder_that_cannot_be_written_is_told_as_it_is(forge):
     assert f"bring-up: {forge.state} cannot be written" in done.stderr
     assert 'forge/gitea/README.md, "After a rollback of /"' in done.stderr
     assert "put a copy back" not in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST
 
 
 @pytest.mark.parametrize("gone", [("gitea",), ("db",), ("db", "gitea")])
@@ -309,7 +310,7 @@ def test_it_waits_for_its_turn(forge):
         fcntl.flock(lock, fcntl.LOCK_EX)
         with pytest.raises(subprocess.TimeoutExpired):
             forge.run("bring-up.sh", timeout=1)
-        assert forge.asked() == []
+        assert forge.asked() == EMPTY_LIST
     assert forge.comes_up() == forge.current()
 
 
@@ -318,7 +319,7 @@ def test_it_takes_no_argument(forge):
     done = forge.run("bring-up.sh", "--now")
     assert done.returncode == 2
     assert "usage: bring-up.sh" in done.stderr
-    assert forge.asked() == []
+    assert forge.asked() == EMPTY_LIST
 
 
 def test_the_set_names_no_folder_but_its_own_and_the_state_folder():

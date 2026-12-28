@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     Command, Machine, Schema, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NEW_SHORT,
@@ -86,7 +87,7 @@ class TestAHealthyVersionTheRecordLacksIsAdded:
         assert f"dry-run: would add {_OLD} to the record of checked versions." in (
             _as_read(result.stdout)), _said(result, calls)
         assert _NOT_RECORDED not in _as_read(result.stdout), _said(result, calls)
-        assert stack.record == [], _said(result, calls)
+        assert stack.record == EMPTY_LIST, _said(result, calls)
 
     def test_a_rollback_adds_the_version_it_leaves(self, stack):
         """``--rollback`` checks the version it leaves, never the one it returns to, which the
@@ -125,8 +126,8 @@ class TestAHealthyVersionTheRecordLacksIsAdded:
                            machine=Machine(recorded=[]), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
-        assert _checked(stack) == [], _said(result, calls)
-        assert stack.record == [], _said(result, calls)
+        assert _checked(stack) == EMPTY_LIST, _said(result, calls)
+        assert stack.record == EMPTY_LIST, _said(result, calls)
 
 
 class TestAVersionThatDoesNotBelongInTheRecordStaysOut:
@@ -154,7 +155,7 @@ class TestAVersionThatDoesNotBelongInTheRecordStaysOut:
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert _checked(stack) == [_NEW], _said(result, calls)
-        assert stack.record == [], _said(result, calls)
+        assert stack.record == EMPTY_LIST, _said(result, calls)
         assert _NOT_RECORDED in _as_read(result.stdout), _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
 

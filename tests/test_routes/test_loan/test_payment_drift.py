@@ -14,12 +14,11 @@ from app.models.escrow_line import EscrowComponentVersion
 from app.services.balance_at import BalanceContext
 from app.services import balance_at, escrow_calculator, loan_loaders
 from app.services.obligations_aggregator import todays_price
-
 from tests._test_helpers import add_escrow_line, make_cadence_rule, state_template_price
 from tests.oracles.recurrence_baseline import MONTHLY
+from tests._definition_price import newest_price
 
 from ._helpers import _payment_template, _create_mortgage
-from tests._definition_price import newest_price
 
 
 def _todays_figure(template, seed_user):

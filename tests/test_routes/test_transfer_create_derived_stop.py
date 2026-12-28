@@ -49,6 +49,7 @@ from app.routes._loan_destination import (
 from app.schemas.validation import RECURRENCE_NEEDS_A_START
 from app.services.recurrence import end_bound_before_start_message
 from app.utils.dates import display_today
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -513,7 +514,7 @@ class TestTheCreateFormNamesTheDestinationsThatDeriveTheBounds:
         with app.app_context():
             user_id = seed_user["user"].id
             empty = loan_destination_locks(user_id)
-            assert empty.derived_for == ()
+            assert empty.derived_for == EMPTY_TUPLE
 
             paid = _mortgage(seed_user, name="Paid")
             make_loan_payment_template(db.session, seed_user, paid)

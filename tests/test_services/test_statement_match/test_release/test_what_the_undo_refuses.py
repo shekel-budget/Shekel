@@ -24,6 +24,7 @@ from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 
+from tests._empty import EMPTY_LIST
 from tests._events import event, planted, reopened
 from tests._paid_on import paid_on
 from tests.test_services.test_statement_match._builders import (
@@ -73,7 +74,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         db.session.flush()
         return envelope, doomed
 
-    def test_a_POSTED_purchase_may_be_removed_and_the_close_is_untouched(self, seed_user):
+    def test_a_posted_purchase_may_be_removed_and_the_close_is_untouched(self, seed_user):
         """The measurement the rule is written from.
 
         The envelope is worth nothing of its own before and after -- a
@@ -95,7 +96,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert _posted_total(seed_user) == Decimal("880.00")
 
-    def test_an_UNPOSTED_purchase_is_admitted_since_the_row_books_nothing(self, seed_user):
+    def test_an_unposted_purchase_is_admitted_since_the_row_books_nothing(self, seed_user):
         """The case the refusal was written about, and ruling R-BAL77 lifts it.
 
         Through plan step ``X-bi-3e`` removing it moved the envelope's own leg
@@ -124,9 +125,9 @@ class TestTheSettledParentRuleIsTheArithmetic:
         assert event(doomed.ref) is None
         db.session.expire(envelope)
         assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
-        assert on_its_way(account_id, scenario_id) == []
+        assert on_its_way(account_id, scenario_id) == EMPTY_LIST
 
-    def test_a_STORED_figure_settlement_is_still_refused(self, seed_user):
+    def test_a_stored_figure_settlement_is_still_refused(self, seed_user):
         """A ``derived`` close fixed its figure before this purchase existed.
 
         Its cost cannot fall by the purchase, whose own movement would
@@ -163,7 +164,7 @@ class TestTheSettledParentRuleIsTheArithmetic:
 
         assert event(doomed.ref) is not None
 
-    def test_a_PROJECTED_parent_is_unaffected(self, seed_user):
+    def test_a_projected_parent_is_unaffected(self, seed_user):
         """The rule speaks only about a settled row; an open one is untouched."""
         envelope = a_transaction(
             seed_user, name="Groceries", amount="500.00", is_envelope=True,
@@ -238,7 +239,7 @@ class TestTheDeleteRemovesTheRowItWasHANDED:
         )
         assert container.subject.id == container.row_id
 
-    def test_the_row_REMOVED_is_the_one_carried_and_not_the_one_NAMED(self, seed_user):
+    def test_the_row_removed_is_the_one_carried_and_not_the_one_named(self, seed_user):
         """THE FIRING CONTROL, and the first version of it could not fire.
 
         That version recorded which object reached
@@ -289,7 +290,7 @@ class TestTheDeleteRemovesTheRowItWasHANDED:
         assert db.session.get(Transaction, carried.id) is None
         assert db.session.get(Transaction, named.id) is not None
 
-    def test_two_removals_naming_ONE_row_are_EQUAL_whatever_they_carry(self, seed_user):
+    def test_two_removals_naming_one_row_are_equal_whatever_they_carry(self, seed_user):
         """The carried instance is out of equality, and that is deliberate.
 
         What makes two planned removals the same is which row they NAME; a
@@ -355,7 +356,7 @@ class TestARevertedSubjectIsRefusedAsAnEdit:
     movement away (it is worth nothing to the undo).
     """
 
-    def test_a_REVERTED_subject_is_refused_for_the_EDIT_not_for_the_price(self, seed_user):
+    def test_a_reverted_subject_is_refused_for_the_edit_not_for_the_price(self, seed_user):
         """The message defect X-bx introduced, as its own control.
 
         Both refusals were honest about refusing, so no money moved either

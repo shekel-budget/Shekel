@@ -106,7 +106,7 @@ def _filed(seed_user, card, *lines):
 class TestTheImportMessage:
     """The flash an import leaves, and the event it logs."""
 
-    def test_a_card_with_NO_RULE_is_never_told_its_rules_filed_anything(
+    def test_a_card_with_no_rule_is_never_told_its_rules_filed_anything(
         self, auth_client, seed_user, card,
     ):
         """The real upload: cash back gets its own sentence, and no rule is named.

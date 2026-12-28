@@ -60,7 +60,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
         assert category.display_name in said
         assert card.offers_ok is True
 
-    def test_a_merchant_CREDIT_is_PRE_FILLED_as_a_REFUND(self, seed_user):
+    def test_a_merchant_credit_is_pre_filled_as_a_refund(self, seed_user):
         """A refund is not income, and the card offers it as the purchase it is.
 
         The merchant has a SPENDING answer, so ruling **R-HT(a)** makes this
@@ -88,7 +88,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
         # And the rule names WHERE, so the owner is not asked to pick.
         assert card.suggested is not None
 
-    def test_an_ALWAYS_ASK_deposit_is_not_pre_filled(self, seed_user):
+    def test_an_always_ask_deposit_is_not_pre_filled(self, seed_user):
         """The answer whose whole content is *keep asking me*.
 
         It names no income category, so it must reach the card exactly as
@@ -156,7 +156,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
         assert opened.consent is None
         assert opened.totals.remedy == NOTHING_TICKED
 
-    def test_a_submission_prices_the_pane_from_ITS_rows(self, seed_user):
+    def test_a_submission_prices_the_pane_from_its_rows(self, seed_user):
         """The form's own tick is what the pane is priced against."""
         line, payback = self._a_card_payment_and_a_payback(seed_user)
         scope = a_scope(seed_user)

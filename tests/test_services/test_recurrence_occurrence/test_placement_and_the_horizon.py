@@ -30,6 +30,7 @@ from app.services.recurrence import (
 )
 from app.services.recurrence import _placement
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import era_of
 from tests.test_services.test_recurrence_resolution import build_calendar
 
@@ -496,7 +497,7 @@ class TestTheGenerationWindowAndTheHorizon:
             unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 15),
         )
 
-        assert occurrence_placements(value, calendar) == ()
+        assert occurrence_placements(value, calendar) == EMPTY_TUPLE
 
 
 class TestTheScheduleSearches:

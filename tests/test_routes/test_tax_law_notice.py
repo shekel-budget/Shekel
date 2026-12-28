@@ -103,7 +103,9 @@ class TestTheNoticeIsOnEveryOwnerPage:
     def test_a_state_the_year_left_out_is_named_and_priced_on_older_rules(
         self, auth_client, tax_law, on_day,
     ):
-        """A year shipped federal-first names its missing state until it lands (R-SAL86, ruling#3198)."""
+        """A year shipped federal-first names its missing state until it lands (R-SAL86,
+        ruling#3198).
+        """
         tax_law(made_up_law((2025, {"NC": "0.0425"}), (2026, {"NC": "0.0399"}), (2027, {})))
         on_day(date(2027, 3, 1))
 

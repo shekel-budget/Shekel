@@ -14,6 +14,7 @@ from app.services import pay_era_write, pay_period_admin, pay_period_write, pay_
 from app.services.pay_calendar import calendar_for
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
 from app.utils.business_days import shortest_collision_free_cadence
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     all_periods,
     record_paydays_across_a_hole,
@@ -428,7 +429,7 @@ class TestAPhaseOffItsGridIsRefusedAtBothDoors:
                     user_id=user_id, first_payday=first_payday, num_periods=2,
                     rhythm=Rhythm(cadence, BusinessDayShiftEnum.NONE),
                 )
-            assert _paydays(db.session, user_id) == []
+            assert _paydays(db.session, user_id) == EMPTY_LIST
             assert pay_schedule_service.get_schedule(user_id) is None
 
     def test_the_era_writer_refuses_the_same_state(self, app, bare_user):
@@ -442,7 +443,7 @@ class TestAPhaseOffItsGridIsRefusedAtBothDoors:
                     Era(date(2026, 1, 10), Rhythm(Monthly(5), BusinessDayShiftEnum.NONE)),
                 )
             db.session.rollback()
-            assert _era_shapes(db.session, user_id) == []
+            assert _era_shapes(db.session, user_id) == EMPTY_LIST
 
     def test_a_fixed_days_first_payday_is_on_its_grid_from_any_day(self, app, bare_user):
         """The control: the refusal cannot fire on the kind every owner held."""
@@ -550,6 +551,8 @@ class TestTheEraRuleOnAMonthKind:
             assert _paydays(db.session, user_id) == [
                 date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 15),
             ]
-            assert [e.rhythm.cadence for e in pay_schedule_service.resolve_schedule(user_id).eras] == [
+            assert [
+                e.rhythm.cadence for e in pay_schedule_service.resolve_schedule(user_id).eras
+            ] == [
                 Monthly(1), Monthly(15),
             ]

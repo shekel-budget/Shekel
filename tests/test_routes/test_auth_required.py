@@ -58,6 +58,7 @@ from app.extensions import db, login_manager
 from app import login_gate
 from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
 from tests._configurations import suite_app_with
+from tests._empty import EMPTY_LIST
 from tests._route_table import route_table_app
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import (
@@ -349,7 +350,7 @@ class TestEveryRouteIsGated:
         """
         response = _request(client, method, path)
 
-        assert gate_decisions == [], (
+        assert gate_decisions == EMPTY_LIST, (
             f"{endpoint} is declared public and the gate refused it anyway"
         )
         # A floor, not a shape: the view may redirect or 404, but a public
@@ -434,7 +435,7 @@ class TestAnUnmatchedUrlIsBouncedToo:
         """The strictness is for anonymous callers; a session sees Flask's own."""
         assert auth_client.get("/this-page-does-not-exist").status_code == 404
         assert auth_client.get("/logout").status_code == 405
-        assert gate_decisions == []
+        assert gate_decisions == EMPTY_LIST
 
 
 class TestTheDecoratorsExemptionsAreTheGates:
@@ -464,7 +465,7 @@ class TestTheDecoratorsExemptionsAreTheGates:
 
         assert response.status_code == 200
         assert "GET" in response.headers.get("Allow", "")
-        assert gate_decisions == []
+        assert gate_decisions == EMPTY_LIST
 
     def test_an_undeclared_route_on_a_fresh_app_is_gated(self):
         """A route registered by nobody's blueprint is gated all the same.

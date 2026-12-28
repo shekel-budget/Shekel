@@ -179,7 +179,7 @@ class Statement:
         one of finding **P75**'s nineteen -- that census counts reads that
         REFUSE and excludes scopes by name -- and the clause is graded:
         deleting ``_purchases.py``'s copy of it fails
-        ``test_the_PURCHASE_arm_is_scoped_the_same_way`` (measured
+        ``test_the_purchase_arm_is_scoped_the_same_way`` (measured
         2026-09-02).  A ``C13-b`` that treated it as a comparison to retire
         would delete load-bearing code.  **``C13-b`` did not** (2026-09-03):
         it moved the ELEVEN reads that walk a row's paycheck for its owner and

@@ -15,15 +15,16 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     amounts_by_key,
 )
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger._inputs import _load_inputs
+from app.services.cash_ledger._input_graph import PRICING
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     write_past_the_amount_seam,
     add_txn,
     capture_sql_statements,
     priced_alone,
 )
-from app.services.balance_at import BalanceContext
-from app.services.cash_ledger._inputs import _load_inputs
-from app.services.cash_ledger._input_graph import PRICING
 
 from ._helpers import (
     _OLD_PRICE,
@@ -265,7 +266,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         # ``test_the_door_loads_what_it_prices`` grades as one row against
         # forty rather than as a cap on a cost the design permits.
 
-    def test_the_salary_projection_runs_ONCE_however_many_row_sets_ask(
+    def test_the_salary_projection_runs_once_however_many_row_sets_ask(
         self, seed_user, seed_periods,
     ):
         """Two row sets, one basis, one paycheck engine run.
@@ -304,7 +305,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         )
 
         assert first_statements, "the first ask must resolve the projection"
-        assert second_statements == [], (
+        assert second_statements == EMPTY_LIST, (
             "the second row set must answer from the derivation the first "
             f"resolved; got {[text for text, _params in second_statements]}"
         )
@@ -315,7 +316,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         assert _first[first.id] == _second[second.id] > Decimal("0")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_loan_resolve_runs_ONCE_however_many_legs_ask(self, seed_user):
+    def test_the_loan_resolve_runs_once_however_many_legs_ask(self, seed_user):
         """Both legs of one payment, one basis, one loan resolve.
 
         The direct control on **N-269**: the transfer settle door re-queried the
@@ -362,7 +363,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         )
 
         assert first_statements, "the first ask must resolve the loan"
-        assert second_statements == [], (
+        assert second_statements == EMPTY_LIST, (
             "the second leg must answer from the loan already resolved; got "
             f"{[text for text, _params in second_statements]}"
         )
@@ -373,7 +374,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         assert _first == _second == Decimal("1499.10")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_settle_freeze_and_the_display_ask_ONE_rule(self, seed_user):
+    def test_the_settle_freeze_and_the_display_ask_one_rule(self, seed_user):
         """The AMOUNT MODEL is the single rule, where there were two functions.
 
         ``live_loan_transfer_amounts`` (the display) and
@@ -416,7 +417,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         assert booked == displayed == Decimal("1499.10")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_one_read_pass_hands_out_the_SAME_basis(self, seed_user):
+    def test_one_read_pass_hands_out_the_same_basis(self, seed_user):
         """``BalanceContext.amounts()`` memoizes, so a render holds one.
 
         Identity, not equality: two bases with the same pins ARE equal (the

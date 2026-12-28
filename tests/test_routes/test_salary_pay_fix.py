@@ -616,7 +616,8 @@ class TestACutReadsAsACut:
     def test_the_next_raise_chip_names_a_coming_cut_in_amber(
         self, app, auth_client, seed_user, seed_periods, page,
     ):
-        """A cut recorded from 03-27, the next payday: "Next pay cut", amber, a down arrow (R-SAL85).
+        """A cut recorded from 03-27, the next payday: "Next pay cut", amber, a down arrow
+        (R-SAL85).
 
         The chip named every banner "Next raise" in green until
         task#3168.  With no raise beside the cut the chip is not the green

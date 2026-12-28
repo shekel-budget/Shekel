@@ -7,14 +7,13 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.models.transaction_template import TransactionTemplate
-
+from app.services.pay_rhythm import FixedDays
+from app.services.pay_calendar import PayCadence, calendar_for
 from tests._test_helpers import (
     state_template_price,
     leftover_answer_for,
 )
 from tests._test_helpers import make_cadence_rule
-from app.services.pay_rhythm import FixedDays
-from app.services.pay_calendar import PayCadence, calendar_for
 
 
 #: The cadence ``seed_periods`` builds: 14 days between paydays, 26 a year.

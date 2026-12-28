@@ -10,6 +10,7 @@ import pytest
 
 from app.services.pay_calendar import DerivedPeriod, PayCalendar, PayCalendarError
 
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import eras_of
 
 from ._helpers import BIWEEKLY, SHAPES, calendar, calendar_over
@@ -31,7 +32,7 @@ class TestThePeriodsAreDerivedAndCannotBeSuppliedOrChanged:
             "user_id": 1, "paydays": (), "eras": eras_of(BIWEEKLY, 14),
             "history_opens_on": None,
         }
-        assert PayCalendar(**stated).periods == ()
+        assert PayCalendar(**stated).periods == EMPTY_TUPLE
         pytest.raises(TypeError, PayCalendar, **stated, periods=()).match("'periods'")
 
     def test_the_value_is_frozen(self):
@@ -145,10 +146,11 @@ class TestTheHistoryBoundIsAFactOfTheCALENDAR:
         stated = date(2020, 6, 1)
 
         assert calendar().history_opens_on is None
-        assert PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=stated,
+        assert PayCalendar.from_paydays(
+            BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=stated,
         ).history_opens_on == stated
 
-    def test_two_calendars_differing_only_in_it_are_NOT_equal(self):
+    def test_two_calendars_differing_only_in_it_are_not_equal(self):
         """It is a FACT, so it is compared, and the derivation is not.
 
         ``periods`` is excluded from equality because it is derived; this is
@@ -156,15 +158,17 @@ class TestTheHistoryBoundIsAFactOfTheCALENDAR:
         histories are answered differently by the engine.  Equality that
         ignored it would let a memo hand back the wrong one.
         """
-        unbounded = PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=None,
+        unbounded = PayCalendar.from_paydays(
+            BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=None,
         )
-        bounded = PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=date(2026, 1, 2),
+        bounded = PayCalendar.from_paydays(
+            BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=date(2026, 1, 2),
         )
 
         assert unbounded != bounded
         assert unbounded.periods == bounded.periods
 
-    def test_the_constructor_REQUIRES_it(self):
+    def test_the_constructor_requires_it(self):
         """No default, because ``None`` is a real answer as well as an easy one.
 
         A defaulted argument would let a calendar claim an unbounded rhythm
@@ -187,7 +191,9 @@ class TestTheDerivedPeriodContract:
         assert [period.end_is_projected for period in cal.periods] == [
             False, False, False, True,
         ]
-        assert PayCalendar.from_paydays([], eras_of([], 14), 1, history_opens_on=None).periods == ()
+        assert PayCalendar.from_paydays(
+            [], eras_of([], 14), 1, history_opens_on=None,
+        ).periods == EMPTY_TUPLE
 
     def test_a_projected_span_is_a_derived_period_like_any_other(self):
         """One shape for saved and projected, discriminated only by ``period_id``."""

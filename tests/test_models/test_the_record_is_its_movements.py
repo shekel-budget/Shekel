@@ -384,7 +384,7 @@ class TestTheRoundTrip:
 
         columns = _columns()
         assert "settled_amount" not in columns and "settled_basis_id" not in columns
-        assert not (set(_THE_CHECKS) & _constraints())
+        assert set(_THE_CHECKS).isdisjoint(_constraints())
         assert "fk_transactions_settled_basis_id" not in _constraints()
         assert not _catalogue_exists()
         assert _readers(ids.values()) == before
@@ -549,7 +549,9 @@ class TestTheDowngradeRefusesADatedRowOutOfTheBand:
         )
         db.session.commit()
 
-        with pytest.raises(RuntimeError, match=r"^1 budget\.transactions row\(s\) outside the settled band carry a settle day"):
+        with pytest.raises(RuntimeError, match=(
+            r"^1 budget\.transactions row\(s\) outside the settled band carry a settle day"
+        )):
             _run(_M.downgrade, db.session)
         # Nothing was committed: the schema is still the one it stepped down from.
         db.session.rollback()

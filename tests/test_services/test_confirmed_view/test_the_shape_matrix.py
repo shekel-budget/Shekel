@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.loan_features import RateHistory
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_loan_account, insert_tracking_start_event, LoanSpec
 
 from ._helpers import (
@@ -337,7 +338,7 @@ class TestConfirmedViewShapeMatrix:
             assert _balance(
                 loan, seed_user, date(2025, 6, 1),
             ) == _ORIGINATION_PRINCIPAL
-            assert plateau == []
+            assert plateau == EMPTY_LIST
 
             rows = _rows(loan, seed_user)
             assert _economics(rows) == [

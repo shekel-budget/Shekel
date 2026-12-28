@@ -372,7 +372,9 @@ class TestRegisterUser:
                 assert cat.sort_order is not None
 
     def test_register_user_categories_have_sort_order(self, app):
-        """register_user() assigns sequential sort_order to its 23 categories (24 before step#1034)."""
+        """register_user() assigns sequential sort_order to its 23 categories (24 before
+        step#1034).
+        """
         with app.app_context():
             user = registration_service.register_user(registration_spec(
                 email="sort@example.com", password="securepass123",

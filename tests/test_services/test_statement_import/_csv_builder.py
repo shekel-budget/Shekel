@@ -58,6 +58,7 @@ def row(day, amount, description, category="", memo="", running=None,
         running: The running balance after this line, or ``None`` to omit the
             column's value.
         account_number: What the file calls the account.
+        account_name: The name the file gives it.
 
     Returns:
         The row as a list of cells.

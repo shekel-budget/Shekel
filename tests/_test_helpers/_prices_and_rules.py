@@ -131,8 +131,7 @@ def state_template_price(template, amount, *, effective_on=None):
             price.  A first price answers any due date, so a fixture needs a
             date only when it states a second one.
 
-    Returns:
-        None.  The caller flushes or commits as it already does.
+    The caller flushes or commits as it already does.
     """
     # Pylint: ``import-outside-toplevel`` -- this module imports no app
     # symbols at top level (its collection-time-safety convention).
@@ -755,30 +754,32 @@ def make_cadence_rule(owner, cadence, **kwargs):
         cadence: The :class:`~tests._cadences.ShapeCadence`
             to author -- one of that module's seven constants, or any other
             ``(interval_n, unit, placement)`` a test needs.
-        starts_on: The rule's FIRST OCCURRENCE (ruling R-R16).  Defaults to
-            what the retired derivation answered for a rule stating no day:
-            the schedule's opening payday for a PAYCHECK-space cadence, and
-            the first 1st of a month the schedule reaches for a calendar
-            one -- so a fixture that states nothing generates where it
-            always did, and a MONTHLY_FIRST rule does not read as firing on
-            whichever day of the month the schedule happened to open on.
-        fires_on_day: An alternative to *starts_on* for a test that describes
-            its subject as a cadence rather than as a date -- "a monthly bill
-            on the 15th".  Translated by :func:`first_occurrence_on_day`; see
-            it for why the translation lives in the tests and not in ``app/``.
-            Mutually exclusive with *starts_on*.
-        fires_in_month: The month half of that description, for the annual and
-            semi-annual cadences.
-        interval_n: Read only when *cadence* fixes none of its own -- exactly
-            ``EVERY_N_PERIODS``; every other constant carries one and this
-            argument is discarded.  (The COLUMN takes any positive interval
-            for any unit since plan step R7c-c -- what is narrow here is the
-            constant, not the model.)
-        nominal_day: The day the rule MEANS when *starts_on*'s month clamped
-            it (ruling R-R3).
-        end_date: The rule's closing bound.  ``None`` never ends.
-        max_per_month: The per-month ceiling (plan step salary:R15-a), or
-            ``None`` for none.
+        **kwargs: What :func:`_cadence_spec` takes beside them, each optional:
+
+            * *starts_on*: The rule's FIRST OCCURRENCE (ruling R-R16).  Defaults to
+              what the retired derivation answered for a rule stating no day:
+              the schedule's opening payday for a PAYCHECK-space cadence, and
+              the first 1st of a month the schedule reaches for a calendar
+              one -- so a fixture that states nothing generates where it
+              always did, and a MONTHLY_FIRST rule does not read as firing on
+              whichever day of the month the schedule happened to open on.
+            * *fires_on_day*: An alternative to *starts_on* for a test that describes
+              its subject as a cadence rather than as a date -- "a monthly bill
+              on the 15th".  Translated by :func:`first_occurrence_on_day`; see
+              it for why the translation lives in the tests and not in ``app/``.
+              Mutually exclusive with *starts_on*.
+            * *fires_in_month*: The month half of that description, for the annual and
+              semi-annual cadences.
+            * *interval_n*: Read only when *cadence* fixes none of its own -- exactly
+              ``EVERY_N_PERIODS``; every other constant carries one and this
+              argument is discarded.  (The COLUMN takes any positive interval
+              for any unit since plan step R7c-c -- what is narrow here is the
+              constant, not the model.)
+            * *nominal_day*: The day the rule MEANS when *starts_on*'s month clamped
+              it (ruling R-R3).
+            * *end_date*: The rule's closing bound.  ``None`` never ends.
+            * *max_per_month*: The per-month ceiling (plan step salary:R15-a), or
+              ``None`` for none.
 
     Returns:
         The flushed :class:`~app.models.recurrence_rule.RecurrenceRule`.

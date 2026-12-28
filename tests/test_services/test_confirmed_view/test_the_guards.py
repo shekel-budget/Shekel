@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import balance_at, loan_loaders
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_settled_transfer, seam_confirmed_rows
 
 from ._helpers import (
@@ -40,7 +41,7 @@ class TestConfirmedRowsGuards:
             ctx = BalanceContext(
                 user_id=seed_user["user"].id, scenario=None, as_of=_AS_OF,
             )
-            assert balance_at.loan_confirmed_rows(loan, ctx) == []
+            assert balance_at.loan_confirmed_rows(loan, ctx) == EMPTY_LIST
 
     def test_an_account_that_is_not_a_configured_loan_has_no_rows(self, app, seed_user):
         """A non-loan account -> no rows (its walk carries no calendar).
@@ -54,7 +55,7 @@ class TestConfirmedRowsGuards:
         with app.app_context():
             checking = seed_user["account"]
             assert loan_loaders.load_loan_params(checking.id) is None
-            assert _rows(checking, seed_user) == []
+            assert _rows(checking, seed_user) == EMPTY_LIST
 
     def test_an_as_of_before_origination_has_no_rows(self, app, seed_user, seed_periods):
         """Before the loan exists -> no rows, though its walk answers for the date.
@@ -81,7 +82,7 @@ class TestConfirmedRowsGuards:
                 due_date=date(2026, 4, 1),
             )
             db.session.commit()
-            assert _rows(loan, seed_user, date(2026, 2, 20)) == []
+            assert _rows(loan, seed_user, date(2026, 2, 20)) == EMPTY_LIST
             assert [
                 row.payment_date
                 for row in _rows(loan, seed_user, date(2026, 4, 1))
@@ -117,7 +118,7 @@ class TestConfirmedRowsGuards:
             assert _balance(
                 loan, seed_user, scenario_id=what_if.id,
             ) == _ANCHOR_BALANCE
-            assert what_if_rows == []
+            assert what_if_rows == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_configured_loan_with_no_payments_has_no_rows(self, app, seed_user):
@@ -130,7 +131,7 @@ class TestConfirmedRowsGuards:
             loan = _make_loan(seed_user)
             db.session.commit()
 
-            assert _rows(loan, seed_user) == []
+            assert _rows(loan, seed_user) == EMPTY_LIST
             assert _balance(loan, seed_user) == _ANCHOR_BALANCE
 
 

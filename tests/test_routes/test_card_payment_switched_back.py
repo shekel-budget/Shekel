@@ -30,6 +30,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.old_card_payment import is_an_old_payment
+from tests._empty import EMPTY_TUPLE
 from tests._events import events_of
 from tests._test_helpers import restate_account_opening
 from tests.test_routes._undo_button import said, undo_button
@@ -279,7 +280,7 @@ class TestAPaydaysPaymentLeftBehind:
         ]
 
         assert (_status(row), row.notes) == (StatusEnum.CANCELLED, "call them")
-        assert events_of(row) == ()
+        assert events_of(row) == EMPTY_TUPLE
         assert _figure(_row_on(payment, _FEB_27).id, seed_user) == Decimal("50.00")
         assert _balances(seed_user, card, _JAN_22, _FEB_26) == (
             Decimal("200.00"), Decimal("-50.00"),
@@ -330,7 +331,7 @@ class TestAPaydaysPaymentLeftBehind:
         assert button.press(auth_client).status_code == 200
 
         assert _status(row) is StatusEnum.CANCELLED
-        assert events_of(row) == ()
+        assert events_of(row) == EMPTY_TUPLE
         assert _figure(_row_on(payment, _JAN_27).id, seed_user) == _EIGHT_HUNDRED
         assert _balances(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
 

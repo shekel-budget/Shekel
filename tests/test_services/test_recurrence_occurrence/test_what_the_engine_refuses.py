@@ -79,7 +79,7 @@ class TestRefusals:
         with pytest.raises(RecurrenceGenerationError, match="no occurrence walk"):
             occurrences(not_a_unit, calendar, through=date(2026, 12, 31))
 
-    def test_a_unit_that_names_a_day_ALWAYS_has_a_stride(self):
+    def test_a_unit_that_names_a_day_always_has_a_stride(self):
         """The sibling refusal is gone, because its state is unconstructible.
 
         **This case used to manufacture the defect and assert the guard; plan
@@ -189,7 +189,7 @@ class TestRefusals:
         with pytest.raises(RecurrenceGenerationError, match="has no rule"):
             place(date(2026, 4, 15), calendar, object())
 
-    def test_a_nominal_day_that_disagrees_with_its_date_cannot_be_BUILT(self):
+    def test_a_nominal_day_that_disagrees_with_its_date_cannot_be_built(self):
         """The walk cannot be handed the pair at all, so it need not check.
 
         ``nominal_day`` exists only because the first occurrence's MONTH was
@@ -205,7 +205,7 @@ class TestRefusals:
         construction and the guard is deleted.  ``RecurrenceSpec``'s half of
         it is
         ``test_recurrence_resolution.TestTheNominalDayPair
-        .test_a_contradictory_pair_cannot_be_CONSTRUCTED``; this is
+        .test_a_contradictory_pair_cannot_be_constructed``; this is
         ``ResolvedRecurrence``'s, which is the value the walk actually reads.
         """
         # April HAS a 15th, so a day-31 rule could never START on the 15th.

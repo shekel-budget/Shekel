@@ -14,6 +14,7 @@ from app.services.statement_match import (
     apply_reviewed,
     review_set,
 )
+from tests._empty import EMPTY_TUPLE
 
 from ._builders import a_bank_line, a_scope, an_import, as_shown
 
@@ -69,6 +70,6 @@ def into(envelope, line):
 
 def refusal_of(outcome):
     """Return the one refusal of a pass that did nothing else."""
-    assert outcome.applied == (), outcome.applied
+    assert outcome.applied == EMPTY_TUPLE, outcome.applied
     [refusal] = outcome.refused
     return refusal.reason

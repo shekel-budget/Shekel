@@ -15,6 +15,7 @@ from app.extensions import db
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests._events import Plan, event, purchases_of, share_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._test_helpers import (
@@ -86,7 +87,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert txn is not None, "the row the purchase hangs off was destroyed"
             assert resolved_amount(txn) == Decimal("200.00")
 
-    def test_a_row_the_rule_STOPPED_naming_is_retired_though_the_rule_remains(
+    def test_a_row_the_rule_stopped_naming_is_retired_though_the_rule_remains(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The RETIRE branch fires for a LIVE rule, not only a cleared one.
@@ -418,7 +419,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            assert retained == []
+            assert retained == EMPTY_LIST
             assert holding.account_id == other.id
             assert empty.account_id == other.id
             assert event(purchase_ref).side.account_id == old_account

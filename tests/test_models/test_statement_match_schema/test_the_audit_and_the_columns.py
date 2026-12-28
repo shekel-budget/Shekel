@@ -103,7 +103,7 @@ class TestAnActRecordsWhoConsentedToIt:
     values and refuses neither, and the DOOR states it.
     """
 
-    def test_an_act_that_STATES_nothing_is_unwritable(self, seed_user):
+    def test_an_act_that_states_nothing_is_unwritable(self, seed_user):
         """NOT NULL with no default, and this is what that buys.
 
         A default of ``false`` would be correct for every row that exists today
@@ -123,7 +123,7 @@ class TestAnActRecordsWhoConsentedToIt:
 
         assert "filed_at_import" in str(caught.value)
 
-    def test_it_holds_BOTH_answers(self, seed_user):
+    def test_it_holds_both_answers(self, seed_user):
         """The firing control: the column records a fact, it does not forbid one.
 
         Without this the case above would be satisfied by a column that refused

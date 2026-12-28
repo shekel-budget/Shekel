@@ -39,16 +39,6 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
 from app.tax_law import LAW
-from tests._events import paid
-from tests._test_helpers import (
-    capture_sql_statements,
-    generate_row_of,
-    make_every_period_rule,
-    NO_TAX_LAW,
-    repriced_by_the_owner,
-    start_test_pay_list,
-    leftover_answer_for,
-)
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.services import salary_profile_service, status_seam, template_amount_service
 from app.services.balance_at import BalanceContext
@@ -59,6 +49,16 @@ from app.services.cash_ledger import (
     contributions_by_key,
 )
 from app.utils.dates import display_today
+from tests._events import paid
+from tests._test_helpers import (
+    capture_sql_statements,
+    generate_row_of,
+    make_every_period_rule,
+    NO_TAX_LAW,
+    repriced_by_the_owner,
+    start_test_pay_list,
+    leftover_answer_for,
+)
 
 #: The price the wrong order states as the template's, standing in for the
 #: ``default_amount`` scalar the archive stated until plan step X-bp.  Chosen far
@@ -122,7 +122,8 @@ def _archive(auth_client, profile):
     spellings of one sequence with no reconciler is the shape (``CLAUDE.md``
     rule 14) this whole file is about.  The service's order-sensitivity is
     demonstrated separately, on the service, by
-    :meth:`TestArchivingFreezesWhatItWasPricing.test_freezing_AFTER_the_flag_would_record_the_vestigial_scalar`.
+    :class:`TestArchivingFreezesWhatItWasPricing`'s
+    ``test_freezing_after_the_flag_would_record_the_vestigial_scalar``.
 
     Args:
         auth_client: The authenticated test client.
@@ -159,7 +160,7 @@ class TestArchivingFreezesWhatItWasPricing:
       rather than the app.
     """
 
-    def test_the_balance_does_not_move_and_the_figures_are_the_PAYCHECKS(
+    def test_the_balance_does_not_move_and_the_figures_are_the_paychecks(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Every declared row keeps what its profile paid, not the scalar.
@@ -199,7 +200,7 @@ class TestArchivingFreezesWhatItWasPricing:
                 assert row.estimated_amount == before[row.id]
                 assert row.amount_source_id is None
 
-    def test_freezing_AFTER_the_flag_would_record_the_vestigial_scalar(
+    def test_freezing_after_the_flag_would_record_the_vestigial_scalar(
         self, app, seed_user, seed_periods,
     ):
         """WHY the service is order-sensitive, in both of its wrong orders.
@@ -251,7 +252,7 @@ class TestArchivingFreezesWhatItWasPricing:
                 "is the -$9,677.24 this ordering exists to prevent"
             )
 
-    def test_a_SETTLED_row_is_frozen_too_and_its_money_is_untouched(
+    def test_a_settled_row_is_frozen_too_and_its_money_is_untouched(
         self, app, auth_client, seed_user, seed_periods, tax_law,
     ):
         """A settled row's PLAN is a derivation like any other (ruling R-JB).
@@ -319,7 +320,7 @@ class TestArchivingFreezesWhatItWasPricing:
 
             assert salary_profile_service.archive_profile(profile) == 0
 
-    def test_a_row_that_OWNS_its_figure_is_left_alone(self, app, seed_user, seed_periods):
+    def test_a_row_that_owns_its_figure_is_left_alone(self, app, seed_user, seed_periods):
         """A hand-priced paycheck has no derivation to lose.
 
         The freeze is about rows whose producer is going away; a row that
@@ -429,7 +430,7 @@ class TestReactivationNeedsNoCounterpart:
     and this file's own first run refuted that by leaving a 2024 row frozen.
     """
 
-    def test_a_frozen_FUTURE_row_is_re_declared_by_the_regeneration(
+    def test_a_frozen_future_row_is_re_declared_by_the_regeneration(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Archive then reactivate, through the app's own two doors.
@@ -468,7 +469,7 @@ class TestReactivationNeedsNoCounterpart:
             )
             assert row.estimated_amount is None
 
-    def test_a_frozen_PAST_row_stays_frozen(
+    def test_a_frozen_past_row_stays_frozen(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The boundary, asserted rather than described.
@@ -552,7 +553,8 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
     def test_a_raise_dated_since_the_last_save_is_in_the_opening_price(
         self, app, auth_client, seed_user,
     ):
-        """$4,000.00 a paycheck, then $4,400.00 from today's payday: the series opens at the second.
+        """$4,000.00 a paycheck, then $4,400.00 from today's payday: the series opens at the
+        second.
 
         The archive opened at the template's ``default_amount`` copy, today's
         paycheck as the last salary save priced it, until plan step X-bp
@@ -595,4 +597,3 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
             assert todays_price(
                 [template], BalanceContext.build(user_id, as_of=today),
             )[template].amount == shown, "the archive moved the Recurring page's figure"
-

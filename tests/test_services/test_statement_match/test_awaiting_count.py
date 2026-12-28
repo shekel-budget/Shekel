@@ -129,7 +129,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 1
 
-    def test_a_line_BEFORE_the_calendar_opens_is_not_counted(self, seed_user):
+    def test_a_line_before_the_calendar_opens_is_not_counted(self, seed_user):
         """FIRING CONTROL: the predicate that keeps the badge meaningful.
 
         Delete the ``posted_on >= opens`` filter and this reads 1.  On the
@@ -147,7 +147,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 0
 
-    def test_a_line_ON_the_opening_day_IS_counted(self, seed_user):
+    def test_a_line_on_the_opening_day_is_counted(self, seed_user):
         """The boundary is inclusive, matching ``_split_at_calendar_open``.
 
         Separated from the case above deliberately: a ``>`` written for a
@@ -160,7 +160,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 1
 
-    def test_an_owner_with_NO_calendar_counts_every_unmatched_line(self, seed_user):
+    def test_an_owner_with_no_calendar_counts_every_unmatched_line(self, seed_user):
         """A calendar with no payday puts nothing before it.
 
         ``_split_at_calendar_open``'s own rule: "before the calendar" is not
@@ -210,7 +210,7 @@ class TestTheCountTheGridRenders:
             seed_user["account"].id, _calendar(seed_user),
         ) == 0
 
-    def test_it_counts_ONE_account(self, seed_user):
+    def test_it_counts_one_account(self, seed_user):
         """The grid renders one account's door; it may not total the owner's.
 
         Two accounts, one line each: a count missing its ``account_id``
@@ -309,7 +309,7 @@ class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
         assert [one.line_id for one in review.unmatched] == [line.id]
         assert [one.line.line_id for one in review.parked] == [line.id]
 
-    def test_its_MATCH_pane_still_resolves(self, seed_user):
+    def test_its_match_pane_still_resolves(self, seed_user):
         """The route's own membership question, asked the way the route asks it.
 
         ``accounts.statement_reconcile_match`` answers ``card_subject`` and
@@ -331,7 +331,7 @@ class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
             "stop"
         )
 
-    def test_taking_a_line_off_the_proposer_FREES_ITS_ROW(self, seed_user):
+    def test_taking_a_line_off_the_proposer_frees_its_row(self, seed_user):
         """The consequence that is not about the parked line at all.
 
         ``propose`` is a cascade over a SHARED row pool, and

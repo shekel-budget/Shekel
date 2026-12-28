@@ -255,7 +255,7 @@ class TestALegacyScheduleHole:
                 derived = row.period
                 assert derived.start_date <= row.occurrence <= derived.end_date
 
-    def test_the_regenerate_sweep_and_the_regeneration_share_ONE_period_end(
+    def test_the_regenerate_sweep_and_the_regeneration_share_one_period_end(
         self, app, seed_user, seed_periods,
     ):
         """The bound both halves of a regenerate read must be the same end.
@@ -375,7 +375,7 @@ class TestALegacyScheduleHole:
                 f"on a derived period end -- the two are not one comparison"
             )
 
-    def test_an_absorbed_occurrence_is_DATED_by_its_cadence_not_its_paycheck(
+    def test_an_absorbed_occurrence_is_dated_by_its_cadence_not_its_paycheck(
         self, app, seed_user, seed_periods,
     ):
         """Plan ledger row **D18**, closed by plan step R5-a (ruling **R-R94**).

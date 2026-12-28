@@ -117,7 +117,7 @@ class TestPayPeriodGenerate:
             ).all()
             assert len(periods) == 1
 
-    def test_generate_twice_CONTINUES_rather_than_restating_the_phase(
+    def test_generate_twice_continues_rather_than_restating_the_phase(
         self, app, bare_auth_client, bare_user,
     ):
         """A second submit appends; it does not re-state the rhythm.
@@ -170,7 +170,7 @@ class TestPayPeriodGenerate:
             paydays = [start for start, _end in spans]
             assert {(b - a).days for a, b in zip(paydays, paydays[1:])} == {14}
 
-    def test_P80s_irregular_payday_set_is_UNWRITABLE_through_this_door(
+    def test_p80s_irregular_payday_set_is_unwritable_through_this_door(
         self, app, bare_auth_client, bare_user,
     ):
         """Ledger row **P80**'s own worked example cannot be written.
@@ -245,7 +245,7 @@ class TestPayPeriodGenerate:
             gaps = {(b - a).days for a, b in zip(paydays, paydays[1:])}
             assert gaps == {14}, f"P80's irregular set became writable: {gaps}"
 
-    def test_an_owner_emptied_back_to_zero_paydays_may_ESTABLISH_again(
+    def test_an_owner_emptied_back_to_zero_paydays_may_establish_again(
         self, app, bare_auth_client, bare_user,
     ):
         """The dispatch asks the PAYDAYS, not the schedule row.
@@ -494,7 +494,7 @@ class TestShorteningTheSchedulePastASettledDayGoesThrough:
             assert survivor.pay_period_id == seed_periods[-1].id
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_generate_can_only_WIDEN_the_covered_interval(
+    def test_generate_can_only_widen_the_covered_interval(
         self, app, auth_client, seed_user, monkeypatch,
     ):
         """A batch through this door cannot pull the horizon back at all.

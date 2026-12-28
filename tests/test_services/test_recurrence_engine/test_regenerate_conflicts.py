@@ -13,6 +13,7 @@ from app.services import recurrence_engine
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     clear_the_schedule,
     resolved_amount,
@@ -57,7 +58,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            assert result == []
+            assert result == EMPTY_LIST
             surviving = sorted(
                 txn.id for txn in db.session.query(Transaction)
                 .filter(Transaction.template_id == template.id).all()
@@ -266,7 +267,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                 ), seed_user["scenario"].id,
             )
             db.session.flush()
-            assert new_created == []
+            assert new_created == EMPTY_LIST
 
             surviving = (
                 db.session.query(Transaction)

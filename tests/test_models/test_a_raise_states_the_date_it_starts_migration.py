@@ -30,6 +30,7 @@ from app import ref_cache
 from app.enums import RaiseTypeEnum
 from app.extensions import db
 from app.models.salary_raise import SalaryRaise
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     load_migration_module,
     make_salary_profile,
@@ -206,4 +207,4 @@ class TestTheTable:
                     ),
                 },
             )
-            assert compare_metadata(ctx, db.metadata) == []
+            assert compare_metadata(ctx, db.metadata) == EMPTY_LIST

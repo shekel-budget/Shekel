@@ -27,6 +27,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.services import mfa_service
 from scripts.reset_mfa import reset_mfa
+from tests._empty import EMPTY_LIST
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._test_helpers import generate_row_of, make_expense_template
 from tests.test_routes.test_auth_required import spy_on_the_hold
@@ -196,7 +197,7 @@ class TestACompanionWithoutTwoFactorIsHeldAtSetup:
 
             assert response.status_code == 302
             assert urlsplit(response.headers["Location"]).path == "/login"
-            assert holds == []
+            assert holds == EMPTY_LIST
             after = browser.get(_HER_PAGE)
             assert urlsplit(after.headers["Location"]).path == "/login"
 
@@ -229,7 +230,7 @@ class TestACompanionWithoutTwoFactorIsHeldAtSetup:
             )
             assert saved.status_code == 200, saved.status_code
             assert _status_of(txn_id) == ref_cache.status_id(StatusEnum.DONE)
-            assert holds == []
+            assert holds == EMPTY_LIST
 
 
 class TestAnOwnerWithoutTwoFactorIsHeldAtSetup:
@@ -284,7 +285,7 @@ class TestAnOwnerWithoutTwoFactorIsHeldAtSetup:
 
             assert response.status_code == 302
             assert urlsplit(response.headers["Location"]).path == "/login"
-            assert holds == []
+            assert holds == EMPTY_LIST
             after = no_two_factor_client.get(OWNERS_PAGE)
             assert urlsplit(after.headers["Location"]).path == "/login"
 
@@ -316,7 +317,7 @@ class TestAnOwnerWithoutTwoFactorIsHeldAtSetup:
             )
             assert saved.status_code == 200, saved.status_code
             assert _status_of(txn_id) == ref_cache.status_id(StatusEnum.DONE)
-            assert holds == []
+            assert holds == EMPTY_LIST
 
 
 class TestNoAccountCanTurnItOff:

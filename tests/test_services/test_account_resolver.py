@@ -570,7 +570,7 @@ class TestHoldsAnchoredCash:
                 SimpleNamespace(account_type=None),
             ) is True
 
-    def test_it_is_STRICTER_than_the_cash_flow_gate(self, app, seed_user):
+    def test_it_is_stricter_than_the_cash_flow_gate(self, app, seed_user):
         """FIRING CONTROL: the two predicates genuinely differ.
 
         A Roth IRA passes ``is_cash_flow_account`` -- it is not amortizing --
@@ -609,7 +609,7 @@ class TestServesCashDetail:
         with app.app_context():
             assert serves_cash_detail(seed_user["account"]) is True
 
-    def test_a_credit_card_is_NOT_served(self, app, seed_user):
+    def test_a_credit_card_is_not_served(self, app, seed_user):
         """FIRING CONTROL: the one kind the two predicates part on.
 
         The card's balance is held (:class:`TestHoldsAnchoredCash`), and its

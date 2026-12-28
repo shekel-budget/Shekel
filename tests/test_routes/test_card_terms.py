@@ -49,6 +49,7 @@ from app.extensions import db
 from app.models.credit_card_params import CreditCardParams
 from app.utils.dates import display_today
 from tests._csrf_tokens import without_csrf_tokens
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import freeze_today
 from tests.test_routes._card_terms_page import (
     TERMS_STORED,
@@ -78,7 +79,7 @@ class TestTheDoorWritesTheRow:
     def test_a_whole_form_creates_the_row(self, auth_client, seed_user):
         """The first submit stores every column, as fractions, owned by the account's owner."""
         account = a_card(seed_user)
-        assert terms_of(account) == []
+        assert terms_of(account) == EMPTY_LIST
 
         response = post_terms(auth_client, account.id)
 
@@ -219,7 +220,7 @@ class TestARefusalWritesNothing:
         response = post_terms(auth_client, account.id, min_payment_percent="")
 
         assert response.status_code == 422
-        assert terms_of(account) == []
+        assert terms_of(account) == EMPTY_LIST
 
     def test_a_refused_rewrite_keeps_every_stored_value(
         self, auth_client, seed_user,
@@ -298,7 +299,7 @@ class TestARefusalWritesNothing:
         response = post_terms(auth_client, account.id, **typed)
 
         assert response.status_code == 422
-        assert terms_of(account) == []
+        assert terms_of(account) == EMPTY_LIST
         assert heard in html.unescape(terms_form(response.text))
 
 
@@ -315,7 +316,7 @@ class TestTheGates:
 
         assert response.status_code == 404
         assert b"Other Visa" not in response.data
-        assert terms_of(victim) == []
+        assert terms_of(victim) == EMPTY_LIST
 
     def test_another_owners_stored_terms_are_untouched(
         self, auth_client, second_user,
@@ -347,7 +348,7 @@ class TestTheGates:
         response = post_terms(auth_client, checking.id)
 
         assert response.status_code == 404
-        assert terms_of(checking) == []
+        assert terms_of(checking) == EMPTY_LIST
 
     def test_a_missing_account_is_404(self, auth_client):
         """Not-found and not-yours are one answer."""

@@ -46,7 +46,7 @@ before the lines' check -- PostgreSQL fires same-level RI triggers in name
 order, and ``bank_statement_lines_account_id_fkey`` was created after
 ``statement_matches``' account key.  Under the old schema the line check sat
 one cascade level deeper and was safe in any order.  ``test_statement_match_
-schema::test_deleting_the_ACCOUNT_still_cascades_everything`` pins it; a
+schema::test_deleting_the_account_still_cascades_everything`` pins it; a
 migration that recreates ``statement_matches``' account key would flip it.
 
 **Three callers must produce identical infrastructure**, the contract

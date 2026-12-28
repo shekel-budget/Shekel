@@ -167,7 +167,7 @@ class TestTheCardIsRendered:
             assert "When the books opened" not in resp.data.decode()
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_LOAN_edit_page_carries_no_card(self, app, auth_client, seed_user):
+    def test_a_loan_edit_page_carries_no_card(self, app, auth_client, seed_user):
         """A loan's opening is its original principal, so the card is ABSENT.
 
         Absent rather than disabled: an affordance whose submission is
@@ -204,7 +204,7 @@ class TestTheCardIsRendered:
             assert "Restate" in html
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_ARCHIVED_accounts_drawer_card_REACHES_the_form(self, app, auth_client, seed_user):
+    def test_an_archived_accounts_drawer_card_reaches_the_form(self, app, auth_client, seed_user):
         """Finding **N-430**: the entrance an archived account could not click.
 
         **The destination is FETCHED, not merely asserted.**  A card that
@@ -304,7 +304,7 @@ class TestTheDoor:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_FUTURE_day_is_refused_and_the_reason_is_rendered(self, app, auth_client, seed_user):
+    def test_a_future_day_is_refused_and_the_reason_is_rendered(self, app, auth_client, seed_user):
         """The service's sentence reaches the page rather than a 500 or silence.
 
         A refusal that renders nothing is the defect this package's own
@@ -327,7 +327,7 @@ class TestTheDoor:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_MISSING_field_is_refused_and_nothing_is_written(self, app, auth_client, seed_user):
+    def test_a_missing_field_is_refused_and_nothing_is_written(self, app, auth_client, seed_user):
         """Both fields are required, and a bad payload writes no row.
 
         A restatement means *the figure on file is wrong and here is the right
@@ -350,7 +350,7 @@ class TestTheDoor:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_LOAN_is_refused_at_the_door_as_well_as_in_the_card(
+    def test_a_loan_is_refused_at_the_door_as_well_as_in_the_card(
         self, app, auth_client, seed_user,
     ):
         """The card being absent is not the gate, because a KIND is editable.
@@ -379,7 +379,7 @@ class TestTheDoor:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_ARCHIVED_account_can_COMPLETE_a_restatement(self, app, auth_client, seed_user):
+    def test_an_archived_account_can_complete_a_restatement(self, app, auth_client, seed_user):
         """A REGRESSION GUARD on the capability this step makes clickable.
 
         **It would pass on the pre-fix tree, and saying so is the point.**  The
@@ -436,7 +436,7 @@ class TestWhatTheCardSAYS:
     """The two facts the card renders that nothing else in the app does."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_DERIVED_opening_is_badged_and_a_declared_one_is_not(
+    def test_a_derived_opening_is_badged_and_a_declared_one_is_not(
         self, app, auth_client, seed_user,
     ):
         """The badge is the card's whole reason for existing, and it was ungraded.
@@ -484,7 +484,7 @@ class TestWhatTheCardSAYS:
             assert "888.00" in declared_page
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_ceiling_STOPS_at_the_earliest_asserted_balance(self, app, auth_client, seed_user):
+    def test_the_ceiling_stops_at_the_earliest_asserted_balance(self, app, auth_client, seed_user):
         """The term that binds on an ordinary account, and the one added last.
 
         **Both ceiling cases here asserted the WRONG bound until 2026-08-31**:
@@ -518,7 +518,7 @@ class TestWhatTheCardSAYS:
             assert f'max="{first.isoformat()}"' in html
             assert "already recorded a balance" in html
 
-    def test_the_ceiling_STOPS_before_the_earliest_movement(
+    def test_the_ceiling_stops_before_the_earliest_movement(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The MOVEMENT term, isolated by an account that asserts nothing.
@@ -557,7 +557,7 @@ class TestWhatTheCardSAYS:
             assert f'max="{(moved_on - _ONE_DAY).isoformat()}"' in html
             assert moved_on.strftime("%b %-d, %Y") in html
 
-    def test_the_ceiling_is_TODAY_when_the_account_records_nothing(
+    def test_the_ceiling_is_today_when_the_account_records_nothing(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The clock term, and the only state in which it is the smallest.
@@ -575,7 +575,7 @@ class TestWhatTheCardSAYS:
         minimum, so it began winning every TIE -- and a brand-new account ties
         it against its own origination assertion at today.  The sentence now
         says why TODAY bounds the box and asserts nothing about the records,
-        which is true in both states.  ``test_a_BRAND_NEW_account_is_not_told_
+        which is true in both states.  ``test_a_brand_new_account_is_not_told_
         it_records_nothing`` is the case that would fail if it went back.
         """
         with app.app_context():
@@ -599,7 +599,7 @@ class TestWhatTheCardSAYS:
             assert "has not happened yet" in html
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_account_with_NO_opening_row_still_renders_its_edit_page(
+    def test_an_account_with_no_opening_row_still_renders_its_edit_page(
         self, app, auth_client, seed_user,
     ):
         """A broken invariant costs the CARD, never the page.
@@ -647,7 +647,7 @@ class TestOwnership:
             assert resp.status_code == 404
 
     @pytest.mark.usefixtures("auth_client", "seed_second_user", "seed_periods")
-    def test_another_owners_account_is_404_and_UNTOUCHED(self, app, auth_client, seed_second_user):
+    def test_another_owners_account_is_404_and_untouched(self, app, auth_client, seed_second_user):
         """The IDOR case, with the write checked as well as the status.
 
         A 404 from the URL MAP and a 404 from the ownership gate look
@@ -703,7 +703,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
     The route composes both now, and these cases grade that they agree.
     """
 
-    def test_the_MATCHED_LINE_term_bounds_the_box(self, app, auth_client, seed_user, seed_periods):
+    def test_the_matched_line_term_bounds_the_box(self, app, auth_client, seed_user, seed_periods):
         """The fourth term, isolated by an account that records nothing else.
 
         FIRING CONTROL: without it the ceiling reads TODAY on an account whose
@@ -743,7 +743,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "matched a bank line" in html
             assert early.strftime("%b %-d, %Y") in html
 
-    def test_the_MATCHED_LINE_term_WINS_over_a_LATER_movement(
+    def test_the_matched_line_term_wins_over_a_later_movement(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The PRODUCTION shape, which no other case renders.
@@ -807,7 +807,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "matched a bank line" in html
             assert "already records money moving" not in html
 
-    def test_the_sentence_names_the_bound_the_MAX_came_from(
+    def test_the_sentence_names_the_bound_the_max_came_from(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """FIRING CONTROL for the defect this refactor fixed.
@@ -849,7 +849,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "already recorded a balance" in html
             assert "already records money moving" not in html
 
-    def test_the_PLANNED_ROW_term_bounds_the_box_where_the_door_does(
+    def test_the_planned_row_term_bounds_the_box_where_the_door_does(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The fifth term (ruling R-PC88; plan step pay_calendar:C18-a, review M2).
@@ -885,7 +885,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "Books restated" in accepted
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_BRAND_NEW_account_is_not_told_it_records_nothing(self, app, auth_client, seed_user):
+    def test_a_brand_new_account_is_not_told_it_records_nothing(self, app, auth_client, seed_user):
         """FIRING CONTROL for the TIE, which is the ordinary case and not an edge.
 
         ``account_service.create_account`` writes the origination opening and
@@ -927,13 +927,13 @@ class TestTheCeilingNamesTheBoundThatBinds:
 class TestAnUnreadableScheduleIsRefusedNotA500:
     """The step's review, L7: the POST raised on a rule no walk can read."""
 
-    def test_the_POST_flashes_the_refusal_and_writes_nothing(
+    def test_the_post_flashes_the_refusal_and_writes_nothing(
         self, app, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """The service fails closed, and the page it returns to still renders.
 
         The day is the box's own ``max``, which the walkable schedule ACCEPTS
-        (``test_the_PLANNED_ROW_term_bounds_the_box_where_the_door_does``), so
+        (``test_the_planned_row_term_bounds_the_box_where_the_door_does``), so
         the refusal is the unread schedule's.  FIRING CONTROL: before L7 the
         recurrence error escaped the route's ``except ValidationError``.
         """

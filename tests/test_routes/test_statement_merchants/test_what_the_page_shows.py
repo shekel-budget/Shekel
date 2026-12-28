@@ -10,6 +10,7 @@ from app.models.user import User, UserSettings
 from app.services import auth_service
 from app.routes.accounts.statement_merchants import SEARCH_MAX_LENGTH
 from app.services.statement_match import DIRECTORY_LIMIT
+from tests._empty import EMPTY_DICT
 from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import, the_merchant_id
 from tests.test_routes._statement_forms import rule_form_controls
 
@@ -60,7 +61,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
             _url(_someone_elses_account)
         ).status_code == 404
 
-    def test_the_page_URL_still_routes_for_the_owner(self, auth_client, seed_user):
+    def test_the_page_url_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing: the refusal above is the GATE's, not the map's."""
         assert auth_client.get(
             _url(seed_user["account"].id)
@@ -74,7 +75,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
             _url(_someone_elses_account), data={"csrf_token": "x"},
         ).status_code == 404
 
-    def test_the_answer_door_URL_still_routes_for_the_owner(self, auth_client, seed_user):
+    def test_the_answer_door_url_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing for the door that writes."""
         assert auth_client.post(
             _url(seed_user["account"].id), data={"csrf_token": "x"},
@@ -108,10 +109,10 @@ class TestTheQueryArgumentsAreRefusedRatherThanIgnored:
         db.session.commit()
         page = _page(auth_client, seed_user["account"].id)
 
-        bar = _filters(page)
+        filters = _filters(page)
 
-        assert set(bar) == {"All", "You have not said", "Answered"}
-        for label, (href, _) in bar.items():
+        assert set(filters) == {"All", "You have not said", "Answered"}
+        for label, (href, _) in filters.items():
             assert auth_client.get(href).status_code == 200, (
                 f"the {label} tab leads to a page that does not render"
             )
@@ -144,7 +145,7 @@ class TestTheQueryArgumentsAreRefusedRatherThanIgnored:
             _url(seed_user["account"].id, edit=9_999_999),
         ).status_code == 404
 
-    def test_a_merchant_of_ANOTHER_account_cannot_be_opened(self, auth_client, seed_user):
+    def test_a_merchant_of_another_account_cannot_be_opened(self, auth_client, seed_user):
         """The ownership half, on a sibling account of the SAME owner.
 
         A merchant is per ACCOUNT, so this is a 404 about THIS account rather
@@ -165,7 +166,7 @@ class TestTheQueryArgumentsAreRefusedRatherThanIgnored:
             _url(seed_user["account"].id, edit=elsewhere.id),
         ).status_code == 404
 
-    def test_the_open_row_URL_still_routes_for_a_merchant_it_holds(self, auth_client, seed_user):
+    def test_the_open_row_url_still_routes_for_a_merchant_it_holds(self, auth_client, seed_user):
         """The pairing for both refusals above."""
         merchant = a_merchant(seed_user, "Audible")
         db.session.commit()
@@ -204,7 +205,7 @@ class TestOnlyOneMerchantIsEverOnTheWire:
         return target
 
     @pytest.mark.usefixtures("auth_client", "_three_merchants")
-    def test_a_page_with_no_row_open_submits_NOTHING(self, auth_client, seed_user):
+    def test_a_page_with_no_row_open_submits_nothing(self, auth_client, seed_user):
         """A closed list carries no control at all.
 
         **The firing control for the whole design.**  Were the rows rendered
@@ -213,9 +214,9 @@ class TestOnlyOneMerchantIsEverOnTheWire:
         """
         page = _page(auth_client, seed_user["account"].id)
 
-        assert rule_form_controls(page) == {}
+        assert rule_form_controls(page) == EMPTY_DICT
 
-    def test_an_OPEN_page_submits_exactly_one_merchant(
+    def test_an_open_page_submits_exactly_one_merchant(
         self, auth_client, seed_user, _three_merchants,
     ):
         """One merchant's fields, and only that merchant's.
@@ -240,7 +241,7 @@ class TestOnlyOneMerchantIsEverOnTheWire:
             _three_merchants.id,
         )
 
-    def test_the_other_merchants_are_still_LISTED(self, auth_client, seed_user, _three_merchants):
+    def test_the_other_merchants_are_still_listed(self, auth_client, seed_user, _three_merchants):
         """Opening one row does not hide the rest.
 
         The pairing for the case above: a page that submitted one merchant by
@@ -320,7 +321,7 @@ class TestWhatThePageStates:
         page = _page(auth_client, seed_user["account"].id)
 
         assert "Groceries" in page
-        assert rule_form_controls(page) == {}
+        assert rule_form_controls(page) == EMPTY_DICT
 
     def test_the_activity_column_states_the_count_and_the_day(self, auth_client, seed_user):
         """What makes a bank abbreviation answerable."""
@@ -442,7 +443,7 @@ class TestTheSearchBoxActuallySearches:
         assert page.count('name="q"') == 1
 
     @pytest.mark.usefixtures("auth_client", "_two_merchants")
-    def test_a_second_search_finds_the_SECOND_term(self, auth_client, seed_user):
+    def test_a_second_search_finds_the_second_term(self, auth_client, seed_user):
         """What the owner actually experiences, end to end.
 
         **It submits the FORM rather than a hand-built URL**, and that is the
@@ -469,7 +470,7 @@ class TestTheSearchBoxActuallySearches:
         assert 'value="duke"' in page
 
     @pytest.mark.usefixtures("auth_client", "_two_merchants")
-    def test_CLEAR_clears_the_search(self, auth_client, seed_user):
+    def test_clear_clears_the_search(self, auth_client, seed_user):
         """`close_url` keeps the view; the Clear link must not.
 
         It is rendered only when there is something to clear, and it pointed at
@@ -487,7 +488,7 @@ class TestTheSearchBoxActuallySearches:
         }
 
     @pytest.mark.usefixtures("auth_client", "_two_merchants")
-    def test_the_WHOLE_LIST_link_escapes_a_search_that_matched_nothing(
+    def test_the_whole_list_link_escapes_a_search_that_matched_nothing(
         self, auth_client, seed_user,
     ):
         """The only way out of an empty result, and it used to lead back in.
@@ -500,7 +501,7 @@ class TestTheSearchBoxActuallySearches:
             auth_client, seed_user["account"].id,
             show="unsaid", q="zzzznothing",
         )
-        assert _rows(page) == {}
+        assert _rows(page) == EMPTY_DICT
         escape = re.search(r'href="([^"]+)"[^>]*>whole list</a>', page)
         assert escape is not None, "the empty state offered no way out"
 
@@ -522,7 +523,7 @@ class TestTheSearchBoxActuallySearches:
         ).status_code == 404
 
     @pytest.mark.usefixtures("auth_client", "_two_merchants")
-    def test_a_search_AT_the_bound_still_answers(self, auth_client, seed_user):
+    def test_a_search_at_the_bound_still_answers(self, auth_client, seed_user):
         """The pairing: the refusal above is about the LENGTH, not the box."""
         assert auth_client.get(
             _url(seed_user["account"].id, q="a" * SEARCH_MAX_LENGTH),

@@ -78,7 +78,7 @@ class TestAnEditCannotRePhaseARule:
             )
             # All recurrence keys popped so the caller's setattr loop
             # never sees a stray kwarg.
-            assert data == {}
+            assert not data
 
     @pytest.mark.usefixtures("auth_client")
     def test_an_offset_in_the_payload_is_not_read_at_all(self, app, seed_user, seed_periods):

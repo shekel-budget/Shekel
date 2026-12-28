@@ -39,6 +39,7 @@ from app.services.pay_calendar import (
     PeriodWindow,
     calendar_for,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     derived_span,
     last_covered_day,
@@ -214,7 +215,7 @@ class TestWhatTheResultIsAndIsNot:
         with app.app_context():
             assert period_move_options(
                 calendar_for(bare_user_with_cadence["user"].id), None,
-            ) == []
+            ) == EMPTY_LIST
 
     @pytest.mark.usefixtures("bare_periods")
     def test_every_offered_period_carries_an_id_the_form_can_submit(

@@ -12,6 +12,10 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.utils.dates import display_today
+from app.models.ref import AccountType
+from app.models.transaction import Transaction
+from app.services import account_service, entry_service, status_seam, transaction_service
+from app.services.row_valuation import settled_figure
 from tests._events import events_of, paid
 from tests._test_helpers import (
     an_entered_day,
@@ -21,10 +25,6 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     settle_instant_on,
 )
-from app.models.ref import AccountType
-from app.models.transaction import Transaction
-from app.services import account_service, entry_service, status_seam, transaction_service
-from app.services.row_valuation import settled_figure
 
 from ._helpers import _TestTheReconcileRouteMembers
 
@@ -182,7 +182,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert response.status_code == 200
             assert self._entries_of(txn.id)[0].side.bank_day is None
 
-    def test_a_purchase_on_a_settled_parent_IS_offered(
+    def test_a_purchase_on_a_settled_parent_is_offered(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """RE-RULED TWICE; this is the third and current ruling.
@@ -330,7 +330,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
             assert self._entries_of(txn_b.id)[0].side.bank_day is None
 
-    def test_the_stamped_day_is_the_ASSERTED_day_not_today(
+    def test_the_stamped_day_is_the_asserted_day_not_today(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The route resolves the account's asserted day; it does not use today.
@@ -440,7 +440,7 @@ class TestTheReconcileRoutesUngradedBranches:
         )
         return generate_row_of(template, period)
 
-    def test_a_PARTLY_landed_submission_says_so(
+    def test_a_partly_landed_submission_says_so(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """One tick lands, one was already settled: the partial notice, not "saved".
@@ -482,7 +482,7 @@ class TestTheReconcileRoutesUngradedBranches:
             by_id = {e.ref: e for e in self._entries_of(txn.id)}
             assert by_id[lands_id].side.bank_day.day == display_today()
 
-    def test_a_submission_that_lands_on_NOTHING_says_something_else(
+    def test_a_submission_that_lands_on_nothing_says_something_else(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The control for the sibling above: the two arms say different things.
@@ -576,7 +576,7 @@ class TestTheReconcileRoutesUngradedBranches:
             assert row.closed_on is None
             assert not events_of(row)
 
-    def test_an_amount_box_submitted_WITHOUT_its_checkbox_is_inert(
+    def test_an_amount_box_submitted_without_its_checkbox_is_inert(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The modal case: an HTML form posts every box it renders.
@@ -614,7 +614,7 @@ class TestTheReconcileRoutesUngradedBranches:
             assert left_alone.closed_on is None
             assert left_alone.status.name == "Projected"
 
-    def test_a_forged_box_for_ANOTHER_accounts_row_changes_nothing(
+    def test_a_forged_box_for_another_accounts_row_changes_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A crafted correction cannot reach outside the reconciled account.
@@ -663,7 +663,7 @@ class TestTheReconcileRoutesUngradedBranches:
             assert status_seam.recorded_settlement(untouched) is None
             assert untouched.closed_on is None
 
-    def test_a_row_the_verb_would_not_read_a_box_for_renders_NONE(
+    def test_a_row_the_verb_would_not_read_a_box_for_renders_none(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The negative control for ruling **R-FF**'s box.
@@ -691,7 +691,7 @@ class TestTheReconcileRoutesUngradedBranches:
             assert f'name="settled_amount-{bill.id}"' in body
             assert f'name="settled_amount-{envelope.id}"' not in body
 
-    def test_a_correction_ABOVE_the_columns_domain_is_a_designed_refusal(
+    def test_a_correction_above_the_columns_domain_is_a_designed_refusal(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A figure the column cannot hold is a 400, never a 500 mid-statement.

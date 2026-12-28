@@ -148,8 +148,8 @@ class TestTheRuleCannotBeAskedAnyOtherWay:
         ("day > boundary", lambda day, boundary: day > boundary),
         # Every builtin that reaches ordering through the same dunders.
         ("sorted", lambda day, boundary: sorted([boundary, day])),
-        ("max", lambda day, boundary: max(day, boundary)),
-        ("min", lambda day, boundary: min(day, boundary)),
+        ("max", max),
+        ("min", min),
     )
 
     def test_no_ordering_against_a_civil_day_is_defined(self):
@@ -382,7 +382,7 @@ class TestRecordingAPurchaseDoesNotMoveTheProjection:
             ) == _PROJECTED_END
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_truing_up_FIRST_then_recording_then_ticking_also_cancels(self, app, seed_user):
+    def test_truing_up_first_then_recording_then_ticking_also_cancels(self, app, seed_user):
         """Row 3: the order that was WRONG until plan step S1-c.
 
         The same session in the other order: the user reads their bank balance

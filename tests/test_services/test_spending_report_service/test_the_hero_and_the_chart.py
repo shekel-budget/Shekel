@@ -28,6 +28,7 @@ from app.services.spending_report_service._window import (
     _series_windows,
     _shift_month,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     eras_of,
     freeze_today,
@@ -219,7 +220,9 @@ def _calendar_scope(paydays, cadence_days=14, user_id=1):
     return _ScopeIds(
         cash_flow=CashFlowSet.single(Account(id=1)),
         scenario_id=1,
-        calendar=PayCalendar.from_paydays(paydays, eras_of(paydays, cadence_days), user_id, history_opens_on=None),
+        calendar=PayCalendar.from_paydays(
+            paydays, eras_of(paydays, cadence_days), user_id, history_opens_on=None,
+        ),
     )
 
 
@@ -326,7 +329,8 @@ class TestSeriesWindows:
         calendar; the case that MATTERS -- an id belonging to another owner
         rather than to nobody -- takes the same branch and is asserted
         end to end by
-        ``TestTheChartReadsTheDerivedOrdinal.test_another_owners_period_id_buys_no_bar_of_this_owners_money``,
+        ``test_another_owners_period_id_buys_no_bar_of_this_owners_money``, of
+        :class:`TestTheChartReadsTheDerivedOrdinal`,
         which is where the money is.
         """
         paydays = [
@@ -357,9 +361,9 @@ class TestSeriesWindows:
                 scope,
                 SpendingWindow(window_type="pay_period", period_id=period_id),
             )
-            assert [w.period_id for w in windows if w is not None] == [
-                earlier for earlier in range(1, period_id + 1)
-            ][-_CHART_WINDOW_COUNT:]
+            assert [w.period_id for w in windows if w is not None] == list(
+                range(1, period_id + 1)
+            )[-_CHART_WINDOW_COUNT:]
 
 
 class TestTheChartAndTheHeroCountTheSameWindows:
@@ -461,7 +465,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             assert report.hero.spent_total == Decimal("0")
             assert report.hero.vs_prior.baseline is None
             assert report.hero.vs_average.baseline is None
-            assert report.breakdown == [] and report.changes == []
+            assert report.breakdown == EMPTY_LIST and report.changes == EMPTY_LIST
 
     def test_the_report_reads_pay_periods_exactly_once(
         self, app, seed_user, seed_periods, monkeypatch,
@@ -519,7 +523,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             # that column, and ``_loader.calendar_for`` selects id + start_date
             # precisely so it already runs against the schema C4 leaves.
             assert "period_index" not in selects[0]
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"the report hydrated {len(hydrated)} PayPeriod row(s); "
                 f"it resolves every paycheck from the calendar it already "
                 f"holds, which is loaded as a column tuple"
@@ -573,7 +577,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             # (a leg's parent carries its period by design: rule 4's derive
             # arm reads it).
             assert len(by_period) == 2 and len(by_span) == 2
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 "an expense query hydrated a PayPeriod.  This asserts "
                 "the QUERY's loader, not that nothing downstream reads the "
                 "relationship: since the surprises list began pricing through "
@@ -728,7 +732,7 @@ class TestComparison:
         assert cmp.delta == Decimal("100.00")
         assert cmp.pct is None
 
-    def test_of_NEGATIVE_baseline_reports_no_percent(self):
+    def test_of_negative_baseline_reports_no_percent(self):
         """A refund-dominated prior window has no percent CHANGE to state.
 
         Ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b``.  A
@@ -750,7 +754,7 @@ class TestComparison:
         assert cmp.delta == Decimal("150.00")
         assert cmp.pct is None
 
-    def test_of_POSITIVE_baseline_still_reports_its_percent(self):
+    def test_of_positive_baseline_still_reports_its_percent(self):
         """The control, without which the case above grades a chip that never
         computes a percent at all."""
         cmp = Comparison.of(Decimal("150.00"), Decimal("100.00"))

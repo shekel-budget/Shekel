@@ -216,7 +216,7 @@ def test_renaming_the_accounts_changes_no_items_markup(world):
         assert not missing, (surface, seen_from, missing)
     assert "Vet" in before["days 1", "checking"]
     assert "Vet" in before["day detail 1", "checking"]
-    assert [key for key, html in before.items() if after[key] != html] == []
+    assert not [key for key, html in before.items() if after[key] != html]
     assert "Visa" in listed_before
     assert "Wombat" in listed_after
 

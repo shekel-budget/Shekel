@@ -43,6 +43,7 @@ from app.extensions import db
 from app.models.pay_schedule import PaySchedule
 from app.models.salary_profile import SalaryProfile
 from app.services import pay_era_write
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     restore_pay_period_derived_columns,
     start_test_pay_list,
@@ -148,8 +149,8 @@ def without_the_schedule_key(request):
     **It restores nothing, deliberately.**  The ``own_database`` fixture clones the
     per-worker database for EVERY test and drops it when the test ends
     (``setup_clone_template``, then ``teardown``), so a schema left short of
-    head cannot reach the next test.  The round trip is worth asserting on its own terms rather than
-    hiding in a teardown, and it is:
+    head cannot reach the next test.  The round trip is worth asserting on its own terms rather
+    than hiding in a teardown, and it is:
     ``tests/test_models/test_c4b2_pay_period_schedule_key.py`` runs
     ``downgrade`` then ``upgrade`` and checks the key comes back.
     """
@@ -358,7 +359,7 @@ class TestTheRoundTripIsAFixedPoint:
             assert db.session.execute(text(
                 "SELECT 1 FROM pg_constraint "
                 "WHERE conname = 'ck_salary_profiles_positive_periods'"
-            )).fetchall() == []
+            )).fetchall() == EMPTY_LIST
 
 
 class TestTheUpgradeReportsWhatItCorrects:
@@ -438,4 +439,4 @@ class TestTheUpgradeReportsWhatItCorrects:
                 r.getMessage() for r in caplog.records
                 if r.levelno >= logging.WARNING and "R-F16" in r.getMessage()
             ]
-            assert warned == []
+            assert not warned

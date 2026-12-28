@@ -1,5 +1,5 @@
 """The helpers the package's tests share: a Projected expense, a threaded owner of their own,
-two requests run at once, and the client they share.
+and the client their two requests share.
 
 The module-level helpers of ``tests/test_routes/test_c19_credit_payback_unique.py``, moved
 verbatim by ``tools/split``; the payback's went with the payback (step#1034).
@@ -7,7 +7,6 @@ verbatim by ``tools/split``; the payback's went with the payback (step#1034).
 
 from __future__ import annotations
 
-import threading
 from datetime import timedelta
 from decimal import Decimal
 
@@ -137,33 +136,6 @@ def _create_concurrent_user(db_session):
         "categories": categories,
         "periods": periods,
     }
-
-
-def _run_concurrent(app, func_a, func_b, timeout=10):
-    """Run two callables concurrently in fresh app contexts."""
-    barrier = threading.Barrier(2, timeout=timeout)
-    results = [None, None]
-    errors = [None, None]
-
-    def _worker(index, func):
-        try:
-            with app.app_context():
-                barrier.wait()
-                results[index] = func()
-        except Exception as exc:  # pylint: disable=broad-except
-            errors[index] = exc
-
-    t_a = threading.Thread(target=_worker, args=(0, func_a))
-    t_b = threading.Thread(target=_worker, args=(1, func_b))
-    t_a.start()
-    t_b.start()
-    t_a.join(timeout=timeout)
-    t_b.join(timeout=timeout)
-
-    assert not t_a.is_alive(), "Thread A did not complete within timeout"
-    assert not t_b.is_alive(), "Thread B did not complete within timeout"
-
-    return results[0], results[1], errors[0], errors[1]
 
 
 def _make_auth_client(app, email, password):

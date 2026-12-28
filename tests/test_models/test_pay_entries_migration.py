@@ -40,6 +40,7 @@ from app.models.salary_pay_entry import SalaryPayEntry
 from app.models.salary_profile import SalaryProfile
 from app.services import pay_era_write
 from app.services.pay_rhythm import Monthly, Rhythm, SemiMonthly
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     era_of,
     load_migration_module,
@@ -168,7 +169,9 @@ def _raise(profile, year, month):
 
 
 def _downgraded(seed_user, *, pay=Decimal("2000.00"), name="Day job"):
-    """One profile at head on *pay*, then the migration's downgrade; return (migration, profile id)."""
+    """One profile at head on *pay*, then the migration's downgrade; return (migration, profile
+    id).
+    """
     migration = load_migration_module(_MIGRATION)
     profile = make_salary_profile(seed_user, db.session, name=name, pay=pay)
     db.session.commit()
@@ -419,7 +422,7 @@ class TestTheDowngrade:
             # The diagnostic runs against the schema the rollback left: it
             # lists nothing here, since the restore was forced to miss.
             diagnostic = message.split("diagnose with: ", 1)[1]
-            assert db.session.execute(sqlalchemy.text(diagnostic)).fetchall() == []
+            assert db.session.execute(sqlalchemy.text(diagnostic)).fetchall() == EMPTY_LIST
             assert _pay_list_exists()
             assert not _annual_column_exists()
 
@@ -427,7 +430,8 @@ class TestTheDowngrade:
     def test_the_diagnostic_lists_a_profile_the_restore_really_missed(
         self, app, seed_user, monkeypatch,
     ):
-        """A profile with no entry that gets past the refusals is named, and the diagnostic lists it.
+        """A profile with no entry that gets past the refusals is named, and the diagnostic lists
+        it.
 
         The refusal of a profile without pay is blinded, standing in for a
         writer that removed the entry between the refusals and the restore:
@@ -644,7 +648,9 @@ class TestTheRevision:
         assert migration.down_revision == "1c569c51b449"
 
     def test_it_is_reviewed(self):
-        """Destructive DDL (a column and a CHECK dropped) carries the ``Review:`` line the rules require."""
+        """Destructive DDL (a column and a CHECK dropped) carries the ``Review:`` line the rules
+        require.
+        """
         assert "Review: Josh, 2026-09-25" in load_migration_module(_MIGRATION).__doc__
 
 
@@ -666,7 +672,7 @@ class TestTheTable:
                     ),
                 },
             )
-            assert compare_metadata(ctx, db.metadata) == []
+            assert compare_metadata(ctx, db.metadata) == EMPTY_LIST
 
     def test_the_model_names_every_check_the_table_holds(self, app):
         """The CHECKs by name, model against ``pg_constraint``."""

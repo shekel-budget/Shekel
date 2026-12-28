@@ -173,7 +173,7 @@ class TestTheExtendAnchorIsTheNOMINALGrid:
             ]
             assert offsets == [13, 28, 42, 56, 70, 84]
 
-    def test_a_SECOND_extend_reads_an_anchor_the_first_left_on_the_grid(self, app, bare_user):
+    def test_a_second_extend_reads_an_anchor_the_first_left_on_the_grid(self, app, bare_user):
         """"Permanently" is a claim about the NEXT extend, so it takes two.
 
         Each extend anchors on the last recorded payday, so a batch that ended
@@ -198,7 +198,7 @@ class TestTheExtendAnchorIsTheNOMINALGrid:
                 (period.start_date - _ON_GRID_PAYDAY).days for period in second
             ] == [56, 70, 84]
 
-    def test_a_FORWARD_convention_is_ACCEPTED_and_that_CLOSES_PC_497(self, app, bare_user):
+    def test_a_forward_convention_is_accepted_and_that_closes_pc_497(self, app, bare_user):
         """The pin ``C14-d`` left, INVERTED by ``C14-e-3``.
 
         **It was a refusal, and the refusal was the finding.**  Until this step
@@ -244,7 +244,7 @@ class TestTheExtendAnchorIsTheNOMINALGrid:
                 date(2030, 11, 29), date(2030, 12, 12), date(2030, 12, 26),
             ]
 
-    def test_it_is_ZERO_DOLLARS_while_the_convention_displaces_nothing(self, app, bare_user):
+    def test_it_is_zero_dollars_while_the_convention_displaces_nothing(self, app, bare_user):
         """The ``none`` path: the two producers agree, so nothing moves.
 
         The control for every case above, and the step's own ``$0.00`` claim --
@@ -327,7 +327,7 @@ class TestTheGridIsSteppedFromTheSTOREDPHASE:
             assert facts.latest_era.effective_from == _ON_GRID_PAYDAY
             assert facts.rhythm.cadence.days == 14
 
-    def test_a_DISPLACED_recorded_payday_does_not_move_the_grid(self, app, bare_user):
+    def test_a_displaced_recorded_payday_does_not_move_the_grid(self, app, bare_user):
         """The batch continues the stored grid, not the cash day it was handed.
 
         2030-11-14 is the stored phase.  The owner's next nominal payday,
@@ -360,7 +360,7 @@ class TestTheGridIsSteppedFromTheSTOREDPHASE:
                 date(2030, 12, 12), date(2030, 12, 26),
             ]
 
-    def test_it_skips_a_grid_INDEX_the_owner_already_holds(self, app, bare_user):
+    def test_it_skips_a_grid_index_the_owner_already_holds(self, app, bare_user):
         """Which index is next is a CASH question, and the search asks it.
 
         The estimate is the last grid day at or before the last recorded
@@ -389,7 +389,7 @@ class TestTheGridIsSteppedFromTheSTOREDPHASE:
                 new_periods[0].start_date - _ON_GRID_PAYDAY
             ).days == 28, "the search must advance TWO steps past the estimate"
 
-    def test_a_schedule_that_states_no_era_is_REFUSED(self, app, bare_user):
+    def test_a_schedule_that_states_no_era_is_refused(self, app, bare_user):
         """An owner holding paydays and no era is refused, not phased by guess.
 
         The migration backfills an era for every owner holding a payday and
@@ -412,7 +412,7 @@ class TestTheGridIsSteppedFromTheSTOREDPHASE:
             with pytest.raises(PayCalendarError, match="has no pay calendar"):
                 pay_period_admin.extend_pay_periods(user_id, 1)
 
-    def test_a_PIECEWISE_owner_whose_tail_was_truncated_can_still_extend(self, app, bare_user):
+    def test_a_piecewise_owner_whose_tail_was_truncated_can_still_extend(self, app, bare_user):
         """The state an adversarial review of this step built, through real doors.
 
         A stored phase describes the grid of the batch that WROTE it, which is
@@ -482,7 +482,7 @@ class TestTheGridIsSteppedFromTheSTOREDPHASE:
                 for era in schedule_for(user_id).eras
             ] == [(date(2030, 1, 3), 14), (date(2030, 2, 22), 7)]
 
-    def test_it_is_ZERO_DOLLARS_while_nothing_displaces(self, app, bare_user):
+    def test_it_is_zero_dollars_while_nothing_displaces(self, app, bare_user):
         """The shipped path: the stored phase and the record agree exactly.
 
         This step's own ``$0.00`` claim, and it is structural rather than a

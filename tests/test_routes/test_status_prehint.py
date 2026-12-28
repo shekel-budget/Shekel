@@ -44,8 +44,8 @@ def _option_tag(html, status_id):
     """Return the Status box's ``<option>`` tag chunk for *status_id*.
 
     Read inside the Status box alone: another of the card's dropdowns has
-    options with the same numbers ("Money left over", step#6530).  Splitting on ``<option`` keeps each option's attributes in one
-    chunk regardless of attribute order or line wrapping, so the
+    options with the same numbers ("Money left over", step#6530).  Splitting on ``<option`` keeps
+    each option's attributes in one chunk regardless of attribute order or line wrapping, so the
     assertions below cannot false-positive on a neighbouring option.
     """
     before, found, after = html.partition('name="status_id"')

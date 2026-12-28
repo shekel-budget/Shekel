@@ -162,7 +162,7 @@ def _up(db_session):
 class TestTheRoundTrip:
     """Head -> down -> up, over one line two imports sighted."""
 
-    def test_down_keeps_the_EARLIEST_imports_sighting_and_up_restores_both(self, seed_user):
+    def test_down_keeps_the_earliest_imports_sighting_and_up_restores_both(self, seed_user):
         """The shipped downgrade and upgrade, graded on the rows they leave.
 
         **The two-element case the order claim needs.**  The LATER import is
@@ -293,7 +293,7 @@ class TestTheRoundTrip:
         ) == [(1,)]
         _run(_ID_KEY.upgrade, db.session)
 
-    def test_the_backfill_carries_the_merchant_WORD_from_the_merchant_row(self, seed_user):
+    def test_the_backfill_carries_the_merchant_word_from_the_merchant_row(self, seed_user):
         """A backfilled sighting names the word the CSV parenthesised.
 
         The old line held the merchant KEY alone; the word that minted it is
@@ -331,7 +331,7 @@ class TestTheRoundTrip:
         _run(_LATER.upgrade, db.session)
         _run(_ID_KEY.upgrade, db.session)
 
-    def test_the_downgrade_REFUSES_an_id_two_sources_hold_on_two_lines(self, seed_user):
+    def test_the_downgrade_refuses_an_id_two_sources_hold_on_two_lines(self, seed_user):
         """The other state the old per-account unique index cannot hold.
 
         Two imports from two sources each sight their own line under the id
@@ -371,7 +371,7 @@ class TestTheRoundTrip:
         assert _trigger_count("rm\\_line\\_left\\_unsighted") == 1
         assert "declared_start" in _columns("statement_imports")
 
-    def test_the_downgrade_REFUSES_while_an_import_sighted_nothing(self, seed_user):
+    def test_the_downgrade_refuses_while_an_import_sighted_nothing(self, seed_user):
         """The one state the old schema cannot hold: named, not deleted.
 
         A zero-line sync may hold a placed level; deleting it here would move

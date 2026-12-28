@@ -269,7 +269,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
         db.session.rollback()
         assert _installed(db.session) == _UPGRADED
 
-    def test_the_same_downgrade_SUCCEEDS_once_every_movement_is_on_its_rows_account(
+    def test_the_same_downgrade_succeeds_once_every_movement_is_on_its_rows_account(
         self, seed_user, seed_periods,
     ):
         """THE CONTROL for the refusal above.

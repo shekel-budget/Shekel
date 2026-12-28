@@ -22,6 +22,7 @@ from app.services.statement_import import (
 )
 from app.enums import StatementSourceEnum
 
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 _MAR_9 = date(2026, 3, 9)
@@ -99,41 +100,41 @@ class TestWhatTheFileStates:
         ("20260115043000.000", date(2026, 1, 14)),
         ("20260115050000.000", date(2026, 1, 15)),
     ])
-    def test_the_balances_day_is_the_NEW_YORK_day_of_a_utc_instant(
+    def test_the_balances_day_is_the_new_york_day_of_a_utc_instant(
         self, as_of, day,
     ):
         """An evening download is dated that evening, not the next morning."""
         assert _parse(ofx.build([], as_of=as_of)).stated_balance_on == day
 
-    def test_the_balance_is_LEDGERBAL_and_never_the_credit_left(self):
+    def test_the_balance_is_ledgerbal_and_never_the_credit_left(self):
         """``AVAILBAL`` states 5000.00 in this file, which is not a balance."""
         assert _parse(
             ofx.build([], balance="0.00"),
         ).stated_balance == Decimal("0.00")
 
-    def test_a_file_with_NO_LINE_still_states_its_days_and_balance(self):
+    def test_a_file_with_no_line_still_states_its_days_and_balance(self):
         """A quiet month is read: rulings R-BAL71 and R-BAL74 need it to be."""
         parsed = _parse(ofx.build([], balance="-12.00"))
 
-        assert parsed.lines == []
+        assert parsed.lines == EMPTY_LIST
         assert (parsed.declared_start, parsed.declared_end) == (
             date(2026, 3, 1), date(2026, 3, 31),
         )
         assert parsed.stated_balance == Decimal("-12.00")
 
-    def test_a_file_in_ANOTHER_ORDER_still_comes_out_oldest_first(self):
+    def test_a_file_in_another_order_still_comes_out_oldest_first(self):
         """The contract every adapter owes, held for any file and not assumed."""
         parsed = _parse(ofx.build([_LINES[2], _LINES[0]]))
 
         assert [line.posted_on for line in parsed.lines] == [_MAR_9, _MAR_12]
 
-    def test_a_FULL_CARD_NUMBER_is_cut_to_its_last_four(self):
+    def test_a_full_card_number_is_cut_to_its_last_four(self):
         """The bank writes four digits today; the app holds no more if it changes."""
         parsed = _parse(ofx.build(_LINES, account="4000001234560000"))
 
         assert parsed.external_account_id == ofx.ACCOUNT_IDENTITY
 
-    def test_an_ESCAPED_character_in_a_name_is_read(self):
+    def test_an_escaped_character_in_a_name_is_read(self):
         """``&amp;`` needs no DOCTYPE, so refusing one does not refuse this."""
         parsed = _parse(ofx.build([
             ofx.line(_MAR_9, "-5.00", "SALT &amp; VINE"),
@@ -186,7 +187,7 @@ class TestAStoresNAME:
         "7-ELEVEN", "76", "#0042", "B2B SUPPLY",
         "CAPITAL ONE MOBILE PYMT", "CREDIT-CASH BACK REWARD",
     ])
-    def test_it_leaves_a_NAME_alone(self, stated):
+    def test_it_leaves_a_name_alone(self, stated):
         """The other direction: too eager a rule files one store under another."""
         parsed = _parse(ofx.build([ofx.line(_MAR_9, "-5.00", stated)]))
 
@@ -196,7 +197,7 @@ class TestAStoresNAME:
 class TestWhatItRefuses:
     """Each refusal is about ONE thing wrong in a file otherwise right."""
 
-    def test_a_DOCTYPE_is_refused_before_the_file_is_parsed(self):
+    def test_a_doctype_is_refused_before_the_file_is_parsed(self):
         """The nested-entity file that would fill the memory of a naive reader.
 
         Refused by its DOCTYPE, so nothing is expanded.  The message is the
@@ -218,7 +219,7 @@ class TestWhatItRefuses:
         (b"Transaction Date,Posted Date,Card No.\n", "as OFX"),
         (b"", "as OFX"),
     ])
-    def test_a_file_that_is_not_OFX_XML(self, payload, said):
+    def test_a_file_that_is_not_ofx_xml(self, payload, said):
         """Every one of these says what to download instead."""
         with pytest.raises(StatementParseError, match=said):
             _parse(payload)
@@ -233,12 +234,12 @@ class TestWhatItRefuses:
             "'CARD-A'",
         ),
     ])
-    def test_a_file_that_is_not_THIS_CARDS(self, old, new, said):
+    def test_a_file_that_is_not_this_cards(self, old, new, said):
         """Another bank may sign what is owed the other way, so none is assumed."""
         with pytest.raises(StatementParseError, match=said):
             _parse(_with(old, new))
 
-    def test_a_BANK_accounts_statement_is_refused(self):
+    def test_a_bank_accounts_statement_is_refused(self):
         """Capital One's own checking download, which says ``C1`` too.
 
         ``SourceAdapter.for_a_card`` promises the door that this reader refuses
@@ -251,7 +252,7 @@ class TestWhatItRefuses:
         with pytest.raises(StatementParseError, match="bank account's"):
             _parse(payload)
 
-    def test_TWO_cards_in_one_file_are_refused(self):
+    def test_two_cards_in_one_file_are_refused(self):
         """One import records one account, so which card's would be a guess."""
         payload = ofx.build(_LINES).decode()
         start = payload.index("<CCSTMTTRNRS>")
@@ -273,7 +274,7 @@ class TestWhatItRefuses:
         ("<{tag}>{value}</{tag}><{tag}>{value}</{tag}>", "states {tag} 2 times"),
         ("<{tag}> </{tag}>", "leaves {tag} blank"),
     ])
-    def test_a_field_MISSING_REPEATED_or_BLANK_is_named(
+    def test_a_field_missing_repeated_or_blank_is_named(
         self, tag, value, shape, said,
     ):
         """No field has a default: a file that lost one was not read whole."""
@@ -288,7 +289,7 @@ class TestWhatItRefuses:
     @pytest.mark.parametrize("block", [
         "CCACCTFROM", "BANKTRANLIST", "LEDGERBAL",
     ])
-    def test_a_BLOCK_that_is_missing_is_named(self, block):
+    def test_a_block_that_is_missing_is_named(self, block):
         """The three the per-field cases reach through."""
         with pytest.raises(StatementParseError, match=f"{block} 0 times"):
             _parse(_with(block, f"X{block}"))
@@ -305,7 +306,7 @@ class TestWhatItRefuses:
         ("DTPOSTED", "20260309000000.000"), ("DTEND", "20260331000000.000"),
         ("DTASOF", "20260401013000.250"),
     ])
-    def test_a_MALFORMED_date_is_named(self, tag, value, stamp):
+    def test_a_malformed_date_is_named(self, tag, value, stamp):
         """The tag and what it holds, wherever in the file it stands."""
         lines = [ofx.line(_MAR_9, "-5.00", "GROCER")]
 
@@ -315,7 +316,7 @@ class TestWhatItRefuses:
         assert f"states {tag} as '{stamp}'" in str(caught.value)
 
     @pytest.mark.parametrize("tag", ["DTPOSTED", "DTUSER"])
-    def test_a_DAY_with_a_time_on_it_is_refused(self, tag):
+    def test_a_day_with_a_time_on_it_is_refused(self, tag):
         """Its zone is unstated, so the day it falls on would be a guess."""
         lines = [ofx.line(_MAR_9, "-5.00", "GROCER")]
 
@@ -348,7 +349,7 @@ class TestWhatItRefuses:
             ))
 
     @pytest.mark.parametrize("tag, value", [("NAME", "GROCER"), ("FITID", "A1")])
-    def test_a_text_longer_than_its_COLUMN_is_refused(self, tag, value):
+    def test_a_text_longer_than_its_column_is_refused(self, tag, value):
         """64 fits the bank id's column and 65 would be a database error."""
         lines = [ofx.line(_MAR_9, "-5.00", "GROCER", line_id="A1")]
         fits = f"<{tag}>{'X' * 64}"
@@ -357,7 +358,7 @@ class TestWhatItRefuses:
         with pytest.raises(StatementParseError, match="65 characters long"):
             _parse(_with(f"<{tag}>{value}", f"{fits}X", lines))
 
-    def test_a_file_past_the_LINE_LIMIT_is_refused(self, monkeypatch):
+    def test_a_file_past_the_line_limit_is_refused(self, monkeypatch):
         """The limit lowered to two, so the case holds three lines and not 20,001."""
         monkeypatch.setattr(_payload, "MAX_LINES", 2)
 
@@ -365,7 +366,7 @@ class TestWhatItRefuses:
             _parse(ofx.build(_LINES))
         assert len(_parse(ofx.build(_LINES[:2])).lines) == 2
 
-    def test_every_refusal_says_NOTHING_was_imported(self):
+    def test_every_refusal_says_nothing_was_imported(self):
         """And what to do about it, since a bank's file is not the owner's to fix."""
         with pytest.raises(StatementParseError) as caught:
             _parse(_with("<ORG>C1</ORG>", "<ORG>FIRST BANK</ORG>"))

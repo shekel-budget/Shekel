@@ -18,8 +18,9 @@ from app.services import (
     pay_schedule_service,
 )
 from app.schemas.validation import PayPeriodGenerateSchema
-from tests._test_helpers import rhythm_of, all_periods
 from app.services.pay_rhythm import FixedDays
+from tests._empty import EMPTY_LIST
+from tests._test_helpers import rhythm_of, all_periods
 
 from ._helpers import _paydays
 
@@ -222,7 +223,7 @@ class TestTheDerivedHorizonFollowsTheStoredCadence:
                 (date(2026, 1, 16), date(2026, 1, 29), 1),
             ]
 
-    def test_the_last_end_follows_the_STORED_cadence(self, app, bare_user):
+    def test_the_last_end_follows_the_stored_cadence(self, app, bare_user):
         """Finding **P28** closed at the root: one cadence, not two.
 
         Here the batch records nothing new -- every payday already exists -- so
@@ -245,7 +246,7 @@ class TestTheDerivedHorizonFollowsTheStoredCadence:
             )
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
             assert _paydays(user_id)[-1] == (
                 date(2026, 1, 16), date(2026, 1, 29), 1,
@@ -305,10 +306,10 @@ class TestTheCadenceRule:
             )
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
 
-    def test_a_REFUSED_batch_leaves_the_cadence_alone(self, app, bare_user):
+    def test_a_refused_batch_leaves_the_cadence_alone(self, app, bare_user):
         """A batch that does not get written does not move the forecast either.
 
         The control the retired ``TestEstablishSchedule`` carried, restored
@@ -385,7 +386,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
     it, closing pay-calendar findings **P9** and **P33**.
     """
 
-    def test_a_one_day_cadence_is_ACCEPTED(self, app, bare_user):
+    def test_a_one_day_cadence_is_accepted(self, app, bare_user):
         """Finding **P9**, closed: two paydays a day apart are two paychecks.
 
         This case asserted a ``ValidationError`` until plan step
@@ -479,9 +480,9 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
             db.session.rollback()
             assert all_periods(
                 bare_user["user"].id,
-            ) == []
+            ) == EMPTY_LIST
 
-    def test_the_form_bound_and_the_writer_bound_accept_the_SAME_cadence(self, app, bare_user):
+    def test_the_form_bound_and_the_writer_bound_accept_the_same_cadence(self, app, bare_user):
         """What the generate form admits is exactly what the writer materialises.
 
         There were TWO cadence floors between plan steps X-ad-a and
@@ -553,5 +554,5 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
                     rhythm=rhythm_of(366),
                 )
             db.session.rollback()
-            assert all_periods(user_id) == []
+            assert all_periods(user_id) == EMPTY_LIST
             assert pay_schedule_service.get_schedule(user_id) is None

@@ -24,8 +24,8 @@ def _balance_at_scalar_value(ctx, target):
     credit_card:CC-5-5c (ruling R-CC47), so this returns ``owed()`` of it --
     the sign of the ledger balance it is compared against.  Evaluated at a
     caller-chosen date rather than today because the scalar's walk keeps its
-    pre-existing DUE-BASIS attribution beyond the confirmed rows: a scheduled payment due before ``target`` but not yet
-    made is counted as if paid (the period-end-keyed F-21 semantic), so at
+    pre-existing DUE-BASIS attribution beyond the confirmed rows: a scheduled payment due before
+    ``target`` but not yet made is counted as if paid (the period-end-keyed F-21 semantic), so at
     "today" with an overdue payment it deliberately reads below the card.
     """
     return owed(balance_at.balance_at(

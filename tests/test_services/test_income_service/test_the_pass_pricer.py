@@ -264,7 +264,7 @@ class TestThePricerIsKeyedOnTheRaiseSet:
                     and p.start_date.month >= 6)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_every_spelling_of_the_stored_set_is_ONE_pricer(self, app, seed_user):
+    def test_every_spelling_of_the_stored_set_is_one_pricer(self, app, seed_user):
         """``None``, the rows, and values carrying the rows' terms: one key.
 
         The finding an adversarial review of this step made: keyed on the
@@ -341,7 +341,7 @@ class TestThePricerIsKeyedOnTheRaiseSet:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_never_flushed_raise_is_priced_from_its_FK(self, app, seed_user):
+    def test_a_never_flushed_raise_is_priced_from_its_fk(self, app, seed_user):
         """The X-bl invariance control's row: appended, never flushed, priced.
 
         ``tests/manual/verify_amount_resolver.py`` appends a ``SalaryRaise``

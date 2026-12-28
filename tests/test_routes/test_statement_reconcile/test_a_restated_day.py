@@ -179,7 +179,7 @@ class TestTheDayMovesUnderAnOpenCard:
         assert answered.status_code == 200
         return answered.get_data(as_text=True)
 
-    def test_the_warning_STAYS_through_every_change_and_the_press_is_refused(
+    def test_the_warning_stays_through_every_change_and_the_press_is_refused(
         self, auth_client, card, purchase, shown_on,
     ):
         """The day the header prints is the day the door is told, however often the pane is
@@ -206,7 +206,7 @@ class TestTheDayMovesUnderAnOpenCard:
         assert not matches()
         assert event(purchase.ref).happened_on == shown_on + timedelta(days=3)
 
-    def test_the_card_drawn_AGAIN_shows_the_new_day_and_takes_the_match(
+    def test_the_card_drawn_again_shows_the_new_day_and_takes_the_match(
         self, auth_client, card, purchase, shown_on,
     ):
         """The way out the sentence names: once the header prints the bank's day, the same

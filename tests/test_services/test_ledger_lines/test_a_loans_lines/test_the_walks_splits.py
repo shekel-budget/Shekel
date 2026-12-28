@@ -12,6 +12,7 @@ from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.services import loan_ledger, transfer_service
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     add_escrow_line,
@@ -267,8 +268,8 @@ class TestComputeLoanPaymentSplits:
         effective 2026-02-02 to 12%, the day after P1's installment, governs
         P2 (due 2026-03-01): interest = round(99500 * 0.12 / 12) = 995.00,
         principal = 1000 - 995 = 5.00.  The change was effective 2026-03-01
-        until ruling#4832; the test below holds that day.  P2 and not a later payment since plan step
-        recurrence:R16-c-2: every contractual installment is charged now, so
+        until ruling#4832; the test below holds that day.  P2 and not a later payment since plan
+        step recurrence:R16-c-2: every contractual installment is charged now, so
         a payment skipping March would clear March's interest too (the
         fixture is restated so nothing is left unpaid, ruling R-R103).
         """
@@ -435,7 +436,7 @@ class TestComputeLoanPaymentSplits:
             splits = loan_ledger.compute_loan_payment_splits(
                 loan.id, seed_user["scenario"].id,
             )
-            assert splits == []
+            assert splits == EMPTY_LIST
 
     def test_no_loan_params_returns_empty(self, app, seed_user):
         """An account with no LoanParams is not yet resolvable -- no splits."""
@@ -444,7 +445,7 @@ class TestComputeLoanPaymentSplits:
             splits = loan_ledger.compute_loan_payment_splits(
                 checking.id, seed_user["scenario"].id,
             )
-            assert splits == []
+            assert splits == EMPTY_LIST
 
 
 # ---------------------------------------------------------------------------

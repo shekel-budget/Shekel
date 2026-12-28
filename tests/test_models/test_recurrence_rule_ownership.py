@@ -46,6 +46,7 @@ from app.services.recurrence import (
     RecurrenceSpec,
     author_rule,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     bare_rule,
     bare_expense_template,
@@ -152,7 +153,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
                 "the transfer arm leaks where the transaction arm does not"
             )
 
-    def test_a_delete_that_BYPASSES_the_orm_still_takes_the_rule(self, app, seed_user):
+    def test_a_delete_that_bypasses_the_orm_still_takes_the_rule(self, app, seed_user):
         """The DATABASE's cascade, which the two route cases above never reach.
 
         **Measured while writing this file**: with
@@ -278,7 +279,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
             assert "ck_recurrence_rules_one_owner" in str(caught.value)
             db.session.rollback()
 
-    def test_a_rule_owned_by_BOTH_kinds_is_refused(self, app, seed_user):
+    def test_a_rule_owned_by_both_kinds_is_refused(self, app, seed_user):
         """The other half of the arc: exactly one, never two.
 
         Args:
@@ -334,7 +335,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             db.session.rollback()
 
-    def test_a_second_rule_on_one_TRANSFER_definition_is_refused(self, app, seed_user):
+    def test_a_second_rule_on_one_transfer_definition_is_refused(self, app, seed_user):
         """The transfer arm's own index, which the transaction arm's does not cover.
 
         Args:
@@ -586,7 +587,7 @@ class TestTheStorageTierIsWhatHoldsTheArc:
                        'transaction_templates', 'transfer_templates')
             """)).scalars().all()
 
-            assert survivors == [], (
+            assert survivors == EMPTY_LIST, (
                 f"{survivors} still carry recurrence_rule_id, so a rule can "
                 f"be named from both directions at once"
             )

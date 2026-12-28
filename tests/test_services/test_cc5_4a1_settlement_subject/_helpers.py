@@ -77,7 +77,9 @@ def _correct_tender(txn, account_id):
     """
     with _press_naming_its_lines(txn) as press:
         transaction_service.apply_requested_status(
-            txn, txn.status_id, stated=transaction_service.StatedRecord(tender_account_id=account_id),
+            txn, txn.status_id, stated=transaction_service.StatedRecord(
+                tender_account_id=account_id,
+            ),
             press=press,
         )
     db.session.commit()

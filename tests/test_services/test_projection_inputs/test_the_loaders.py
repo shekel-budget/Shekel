@@ -10,6 +10,7 @@ from app.services.projection_inputs import (
     load_active_deductions_for_accounts,
     load_investment_params_for_accounts,
 )
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 
 from ._helpers import _seed_deductions_fixture
 
@@ -51,7 +52,7 @@ class TestLoadActiveDeductionsHelpers:
             result = load_active_deductions_for_account(
                 ctx["user_id"], ctx["other_acct_id"],
             )
-            assert result == []
+            assert result == EMPTY_LIST
 
     def test_batch_loader_groups_by_target_account_id(self, app, seed_user, seed_second_user):
         """Batch loader returns dict keyed by target_account_id."""
@@ -83,7 +84,7 @@ class TestLoadActiveDeductionsHelpers:
             result = load_active_deductions_for_accounts(
                 ctx["user_id"], [],
             )
-            assert result == {}
+            assert result == EMPTY_DICT
 
     def test_batch_loader_omits_accounts_with_no_deductions(
         self, app, seed_user, seed_second_user,
@@ -205,4 +206,4 @@ class TestLoadInvestmentParamsForAccounts:
     def test_empty_accounts_returns_empty_dict(self, app):
         """Empty input returns {} without issuing an IN () query."""
         with app.app_context():
-            assert load_investment_params_for_accounts([]) == {}
+            assert load_investment_params_for_accounts([]) == EMPTY_DICT

@@ -63,6 +63,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import load_migration_module
 
@@ -441,7 +442,7 @@ class TestEveryRefSequenceCanHandOutAFreshId:
         """Every ``ref`` sequence would hand out a value larger than the max."""
         with app.app_context():
             offenders = _lagging_columns(db.session)
-            assert offenders == [], (
+            assert offenders == EMPTY_LIST, (
                 "these ref sequences would hand out an id the table already "
                 "holds, so the next id-less INSERT (ref_seeds adding a "
                 "missing row, inside scripts/deploy.sh step 3) fails on the primary "
@@ -599,7 +600,7 @@ class TestTheRepairActuallyRepairs:
                 # collided on the primary key mid-deploy.
                 assert _max_value(db.session, "goal_modes") == 2
                 assert _next_id(db.session, sequences["goal_modes"]) == 3
-                assert _lagging_columns(db.session) == []
+                assert _lagging_columns(db.session) == EMPTY_LIST
 
     def test_it_is_idempotent_from_the_broken_state(self, app):
         """``f(f(x)) == f(x)``: a retry after a partial run converges.

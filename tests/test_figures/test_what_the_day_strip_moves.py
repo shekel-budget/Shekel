@@ -18,7 +18,6 @@ from tests._cards import add_card, add_savings
 from tests._events import bought
 from tests._test_helpers import add_txn, create_transfer
 from tests.test_figures._expecting import MODULES, expect
-from tools.ci.exit_status import NOTHING_MEASURED
 
 _DRAWS = MODULES / "the_day_strip_draws_every_bill.py"
 _JANUARY, _YEAR = "spending/month-2026-01", "spending/year-2026"
@@ -129,6 +128,6 @@ def test_a_strip_that_is_not_on_the_page_once_ends_the_run(figures, tmp_path, st
         {**figures, **dict.fromkeys(_PAGES, f"752.62, {strip}, 402.62")},
     )
 
-    assert done.returncode == NOTHING_MEASURED, done.stderr
+    assert done.returncode == 1, done.stderr
     assert f"the day strip stands on the page {times} times, not once" in done.stderr
     assert not written.exists()

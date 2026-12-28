@@ -18,6 +18,7 @@ import pytest
 
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import (
     AT,
     ED,
@@ -167,7 +168,7 @@ class TestTheShape:
         attestation = attestation_object(b"", auth_data_item=cbor_int(_HUGE))
         refusal = _add_refusal(user, _registration(attestation))
         assert refusal.refusal is PasskeyRefusal.MALFORMED
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
     @pytest.mark.usefixtures("user", "clock")
     def test_an_attestation_object_that_is_not_a_cbor_map_is_refused(self, user):

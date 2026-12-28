@@ -8,9 +8,9 @@ import pytest
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.utils.dates import display_today
-from tests._test_helpers import create_hysa_account, current_pay_period
 from app.models.ref import AccountType
 from app.services import cash_ledger, pay_period_service
+from tests._test_helpers import create_hysa_account, current_pay_period
 
 from ._helpers import _create_other_user_account
 
@@ -473,7 +473,7 @@ class TestTrueUpStatementDay:
         ids=["future-day", "below-the-schedule"],
     )
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_out_of_bounds_day_is_refused_and_RENDERED(
+    def test_an_out_of_bounds_day_is_refused_and_rendered(
         self, app, auth_client, seed_user, offset_days, expected_phrase,
     ):
         """Both bounds refuse with a 400 the browser will actually swap.

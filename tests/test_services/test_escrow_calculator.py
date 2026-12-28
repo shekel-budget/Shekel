@@ -17,9 +17,10 @@ from app.services.escrow_calculator import (
     project_monthly_escrow,
     resolve_active_lines,
 )
+from tests._empty import EMPTY_LIST
 
 
-def _comp(name, annual, inflation=None, end_date=None, id=1):
+def _comp(name, annual, inflation=None, end_date=None, comp_id=1):
     """Helper to create a mock resolved escrow component (a display/sum row).
 
     ``calculate_monthly_escrow`` / ``project_monthly_escrow`` / ``build_escrow_display``
@@ -27,7 +28,7 @@ def _comp(name, annual, inflation=None, end_date=None, id=1):
     active filter" test a would-be-removed row and is ignored by all three.
     """
     return SimpleNamespace(
-        id=id,
+        id=comp_id,
         name=name,
         annual_amount=Decimal(str(annual)),
         inflation_rate=Decimal(str(inflation)) if inflation else None,
@@ -192,8 +193,8 @@ class TestProjectMonthlyEscrow:
         (4944.00 + 2400.00) / 12 = 7344.00 / 12 = 612.00.
         """
         components = [
-            _comp("Property Tax", "4800", inflation="0.03", id=1),
-            _comp("Insurance", "2400", id=2),
+            _comp("Property Tax", "4800", inflation="0.03", comp_id=1),
+            _comp("Insurance", "2400", comp_id=2),
         ]
         result = project_monthly_escrow(components, 1)
         assert result == Decimal("612.00")
@@ -231,8 +232,8 @@ class TestBuildEscrowDisplay:
         Both quantised HALF_UP to two places.  No float cast.
         """
         components = [
-            _comp("Property Tax", "4800", id=1),
-            _comp("Insurance", "2400", inflation="0.03", id=2),
+            _comp("Property Tax", "4800", comp_id=1),
+            _comp("Insurance", "2400", inflation="0.03", comp_id=2),
         ]
         rows = build_escrow_display(components)
         assert len(rows) == 2
@@ -265,8 +266,8 @@ class TestBuildEscrowDisplay:
         4800/12 + 1200/12 = 400.00 + 100.00 = 500.00.
         """
         components = [
-            _comp("Property Tax", "4800", id=1),
-            _comp("Removed Insurance", "1200", end_date=date(2026, 1, 1), id=2),
+            _comp("Property Tax", "4800", comp_id=1),
+            _comp("Removed Insurance", "1200", end_date=date(2026, 1, 1), comp_id=2),
         ]
         rows = build_escrow_display(components)
         badge = calculate_monthly_escrow(components)
@@ -279,7 +280,7 @@ class TestBuildEscrowDisplay:
         Hand calc: 1000 / 12 = 83.333... -> quantize 0.01 HALF_UP -> 83.33
         (the third decimal is a 3, so the cents digit is not bumped).
         """
-        components = [_comp("Edge", "1000", id=1)]
+        components = [_comp("Edge", "1000", comp_id=1)]
         rows = build_escrow_display(components)
         assert rows[0].monthly_amount == Decimal("83.33")
 
@@ -291,7 +292,7 @@ class TestBuildEscrowDisplay:
         For a single component the allocation has nothing to distribute
         differently: the row IS the total, so it equals the badge.
         """
-        components = [_comp("Edge", "500", id=1)]
+        components = [_comp("Edge", "500", comp_id=1)]
         rows = build_escrow_display(components)
         assert rows[0].monthly_amount == Decimal("41.67")
         assert rows[0].monthly_amount == calculate_monthly_escrow(components)
@@ -321,8 +322,8 @@ class TestEscrowDisplayCentAllocation:
         [8.33, 8.33] = 16.66 != 16.67 (the registered defect).
         """
         components = [
-            _comp("Property Tax", "100", id=1),
-            _comp("Insurance", "100", id=2),
+            _comp("Property Tax", "100", comp_id=1),
+            _comp("Insurance", "100", comp_id=2),
         ]
         rows = build_escrow_display(components)
         badge = calculate_monthly_escrow(components)
@@ -341,9 +342,9 @@ class TestEscrowDisplayCentAllocation:
         (.00666), so input order gives [4.17, 4.17, 4.16].
         """
         components = [
-            _comp("Tax", "50", id=1),
-            _comp("Insurance", "50", id=2),
-            _comp("HOA", "50", id=3),
+            _comp("Tax", "50", comp_id=1),
+            _comp("Insurance", "50", comp_id=2),
+            _comp("HOA", "50", comp_id=3),
         ]
         rows = build_escrow_display(components)
         badge = calculate_monthly_escrow(components)
@@ -364,8 +365,8 @@ class TestEscrowDisplayCentAllocation:
         ranks by remainder, not input position.
         """
         components = [
-            _comp("Insurance", "100", id=1),   # remainder .00333
-            _comp("Property Tax", "119", id=2),  # remainder .00666
+            _comp("Insurance", "100", comp_id=1),   # remainder .00333
+            _comp("Property Tax", "119", comp_id=2),  # remainder .00666
         ]
         rows = build_escrow_display(components)
         badge = calculate_monthly_escrow(components)
@@ -383,10 +384,10 @@ class TestEscrowDisplayCentAllocation:
         guarantees together.
         """
         components = [
-            _comp("Tax", "1000", id=1),
-            _comp("Insurance", "500", id=2),
-            _comp("HOA", "100", id=3),
-            _comp("Flood", "85", id=4),
+            _comp("Tax", "1000", comp_id=1),
+            _comp("Insurance", "500", comp_id=2),
+            _comp("HOA", "100", comp_id=3),
+            _comp("Flood", "85", comp_id=4),
         ]
         rows = build_escrow_display(components)
         badge = calculate_monthly_escrow(components)
@@ -396,10 +397,10 @@ class TestEscrowDisplayCentAllocation:
             assert abs(row.monthly_amount - exact) < Decimal("0.01")
 
 
-def _ver(effective_date, annual, *, is_removed=False, inflation=None, id=0):
+def _ver(effective_date, annual, *, is_removed=False, inflation=None, version_id=0):
     """Build a mock escrow version (supersession model)."""
     return SimpleNamespace(
-        id=id,
+        id=version_id,
         effective_date=effective_date,
         annual_amount=Decimal(str(annual)),
         is_removed=is_removed,
@@ -553,7 +554,7 @@ class TestBuildEscrowCard:
         editable but NOT deletable (a line's sole version is removed via the line,
         not deleted).  1200/12 = 100.00.
         """
-        line = _line(1, "Escrow", [_ver(date(2020, 1, 1), "1200", id=10)])
+        line = _line(1, "Escrow", [_ver(date(2020, 1, 1), "1200", version_id=10)])
         cards = build_escrow_card([line], date(2026, 6, 1), None)
         assert len(cards) == 1
         card = cards[0]
@@ -576,8 +577,8 @@ class TestBuildEscrowCard:
         versions).  The origination version (2018-12-01 <= boundary) is frozen.
         """
         line = _line(1, "Tax", [
-            _ver(date(2018, 12, 1), "7403.88", id=1),
-            _ver(date(2026, 8, 1), "8003.88", id=2),
+            _ver(date(2018, 12, 1), "7403.88", version_id=1),
+            _ver(date(2026, 8, 1), "8003.88", version_id=2),
         ])
         cards = build_escrow_card([line], date(2026, 6, 1), date(2026, 1, 15))
         card = cards[0]
@@ -604,8 +605,8 @@ class TestBuildEscrowCard:
         disagree.
         """
         lines = [
-            _line(1, "A", [_ver(date(2020, 1, 1), "100", id=1)]),
-            _line(2, "B", [_ver(date(2020, 1, 1), "100", id=2)]),
+            _line(1, "A", [_ver(date(2020, 1, 1), "100", version_id=1)]),
+            _line(2, "B", [_ver(date(2020, 1, 1), "100", version_id=2)]),
         ]
         cards = build_escrow_card(lines, date(2026, 6, 1), None)
         summary_monthlies = [c.summary.monthly_amount for c in cards]
@@ -617,8 +618,8 @@ class TestBuildEscrowCard:
     def test_removed_line_absent_from_card(self):
         """A line whose in-effect version is a tombstone gets no card at all."""
         line = _line(1, "PMI", [
-            _ver(date(2020, 1, 1), "1200", id=1),
-            _ver(date(2024, 1, 1), "0", is_removed=True, id=2),
+            _ver(date(2020, 1, 1), "1200", version_id=1),
+            _ver(date(2024, 1, 1), "0", is_removed=True, version_id=2),
         ])
         cards = build_escrow_card([line], date(2026, 6, 1), None)
         assert len(cards) == 0
@@ -631,7 +632,7 @@ class TestBuildEscrowCard:
         earliest upcoming version, monthly = 6000/12 = 500.00, has_scheduled True,
         and its sole row is 'Scheduled'.
         """
-        line = _line(1, "Future Charge", [_ver(date(2026, 12, 1), "6000", id=1)])
+        line = _line(1, "Future Charge", [_ver(date(2026, 12, 1), "6000", version_id=1)])
         cards = build_escrow_card([line], date(2026, 6, 1), None)
         assert len(cards) == 1
         card = cards[0]
@@ -650,8 +651,8 @@ class TestBuildEscrowCard:
         the delete routes enforce server-side.
         """
         line = _line(1, "Tax", [
-            _ver(date(2020, 1, 1), "3600", id=1),
-            _ver(date(2026, 3, 25), "4800", id=2),
+            _ver(date(2020, 1, 1), "3600", version_id=1),
+            _ver(date(2026, 3, 25), "4800", version_id=2),
         ])
         cards = build_escrow_card([line], date(2026, 3, 20), date(2026, 3, 27))
         gap_row = cards[0].versions[1]
@@ -663,8 +664,8 @@ class TestBuildEscrowCard:
     def test_line_with_only_future_tombstone_absent(self):
         """A line whose only versions are removed / a future tombstone is omitted."""
         line = _line(1, "Gone", [
-            _ver(date(2020, 1, 1), "0", is_removed=True, id=1),
-            _ver(date(2027, 1, 1), "0", is_removed=True, id=2),
+            _ver(date(2020, 1, 1), "0", is_removed=True, version_id=1),
+            _ver(date(2027, 1, 1), "0", is_removed=True, version_id=2),
         ])
         cards = build_escrow_card([line], date(2026, 6, 1), None)
         assert len(cards) == 0
@@ -676,9 +677,9 @@ class TestBuildEscrowCard:
         removal tombstone.  as-of 2026-06-01 with no boundary.
         """
         line = _line(1, "Ins", [
-            _ver(date(2018, 12, 1), "1200", id=1),
-            _ver(date(2020, 1, 1), "1400", id=2),
-            _ver(date(2027, 1, 1), "0", is_removed=True, id=3),
+            _ver(date(2018, 12, 1), "1200", version_id=1),
+            _ver(date(2020, 1, 1), "1400", version_id=2),
+            _ver(date(2027, 1, 1), "0", is_removed=True, version_id=3),
         ])
         cards = build_escrow_card([line], date(2026, 6, 1), None)
         card = cards[0]
@@ -704,9 +705,9 @@ class TestPlanEscrowLineMerge:
         2018 version onto the target and DROPS the source's tombstone (superseded by
         the target's real version on the same date); no error.
         """
-        orig = _ver(date(2018, 12, 1), "7403.88", id=1)
-        tomb = _ver(date(2026, 7, 6), "0.00", is_removed=True, id=2)
-        new = _ver(date(2026, 7, 6), "7408.00", id=3)
+        orig = _ver(date(2018, 12, 1), "7403.88", version_id=1)
+        tomb = _ver(date(2026, 7, 6), "0.00", is_removed=True, version_id=2)
+        new = _ver(date(2026, 7, 6), "7408.00", version_id=3)
         source = _line(1, "Old", [orig, tomb])
         target = _line(2, "New", [new])
 
@@ -724,9 +725,9 @@ class TestPlanEscrowLineMerge:
         the merged line's history shows $500, then removed, then the target's amount,
         which resolves identically on every date.
         """
-        v1 = _ver(date(2019, 1, 1), "6000.00", id=1)
-        tomb = _ver(date(2021, 1, 1), "0.00", is_removed=True, id=2)
-        new = _ver(date(2021, 6, 1), "7200.00", id=3)
+        v1 = _ver(date(2019, 1, 1), "6000.00", version_id=1)
+        tomb = _ver(date(2021, 1, 1), "0.00", is_removed=True, version_id=2)
+        new = _ver(date(2021, 6, 1), "7200.00", version_id=3)
         source = _line(1, "Old", [v1, tomb])
         target = _line(2, "New", [new])
 
@@ -734,7 +735,7 @@ class TestPlanEscrowLineMerge:
 
         assert plan.error is None
         assert plan.versions_to_move == [v1, tomb]
-        assert plan.versions_to_drop == []
+        assert plan.versions_to_drop == EMPTY_LIST
 
     def test_rejects_time_overlap(self):
         """Two concurrent (overlapping) real lines are rejected, not silently merged.
@@ -744,15 +745,15 @@ class TestPlanEscrowLineMerge:
         $1,100/mo), so merging would drop a charge to $600/mo.  The planner returns
         an error and moves nothing.
         """
-        source = _line(1, "Tax", [_ver(date(2020, 1, 1), "6000.00", id=1)])
-        target = _line(2, "Insurance", [_ver(date(2021, 1, 1), "7200.00", id=2)])
+        source = _line(1, "Tax", [_ver(date(2020, 1, 1), "6000.00", version_id=1)])
+        target = _line(2, "Insurance", [_ver(date(2021, 1, 1), "7200.00", version_id=2)])
 
         plan = plan_escrow_line_merge(source, target)
 
         assert plan.error is not None
         assert "overlap" in plan.error.lower()
-        assert plan.versions_to_move == []
-        assert plan.versions_to_drop == []
+        assert plan.versions_to_move == EMPTY_LIST
+        assert plan.versions_to_drop == EMPTY_LIST
 
     def test_rejects_same_date_duplicate(self):
         """Two lines with a real version on the same date are a duplicate, not a split.
@@ -761,8 +762,8 @@ class TestPlanEscrowLineMerge:
         merging (dropping the source's) would halve escrow to $500/mo, so it is
         rejected -- the operator removes the duplicate line instead.
         """
-        source = _line(1, "Tax", [_ver(date(2020, 1, 1), "6000.00", id=1)])
-        target = _line(2, "Tax copy", [_ver(date(2020, 1, 1), "6000.00", id=2)])
+        source = _line(1, "Tax", [_ver(date(2020, 1, 1), "6000.00", version_id=1)])
+        target = _line(2, "Tax copy", [_ver(date(2020, 1, 1), "6000.00", version_id=2)])
 
         plan = plan_escrow_line_merge(source, target)
 

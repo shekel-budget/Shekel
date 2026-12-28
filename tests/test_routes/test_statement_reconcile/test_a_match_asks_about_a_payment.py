@@ -30,6 +30,7 @@ from app.models.transfer import Transfer
 from app.services import cash_ledger
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, matches, side_on
 from tests._test_helpers import (
     add_txn,
@@ -38,6 +39,8 @@ from tests._test_helpers import (
     restate_opening_equity,
 )
 from tests.test_routes._statement_forms import (
+    _card_markup,
+    _consent_options,
     controls_inside_the_trigger,
     reconcile_form_fields,
     reconcile_offerable,
@@ -55,9 +58,7 @@ from tests.test_services.test_statement_match._builders import a_bank_line, an_i
 from ._helpers import (
     PaneSpan,
     _apply_action,
-    _card_markup,
     _choosing,
-    _consent_options,
     _match_url,
     _open_url,
     _row_tokens,
@@ -329,7 +330,7 @@ class TestUnanswered:
         # Its card is open on the question, which a reload would shut.
         assert "Reload the page" not in said
         assert is_projected(payment) and payment.after_balance_id is None
-        assert events_of(payment) == ()
+        assert events_of(payment) == EMPTY_TUPLE
         assert not is_projected(paid) and len(matches()) == 1
         # 1,000 - 45 = $955.00, the payment still to leave.
         assert _holds(seed_user, card) == (Decimal("955.00"), Decimal("800.00"))
@@ -522,7 +523,7 @@ class TestUnderAYes:
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
         said = page.applies(line, **_on_card(line, payment, balance, True))
         assert _UNANSWERED_CHECKING in said
-        assert is_projected(payment) and events_of(payment) == ()
+        assert is_projected(payment) and events_of(payment) == EMPTY_TUPLE
         # Back with the Yes still chosen, and what it goes on to ask.
         assert _ASKS_CHECKING in page.pane(line)
         fields = dict(reconcile_form_fields(page.page))
@@ -676,7 +677,7 @@ class TestAnAutomaticPayment:
 
         said = page.applies(line, **consent)
         assert _UNANSWERED in said
-        assert is_projected(payoff) and events_of(payoff) == ()
+        assert is_projected(payoff) and events_of(payoff) == EMPTY_TUPLE
         # Back with that act still picked, so the question stands open.
         assert f'data-shown-by="consent-{line.id}-1">' in page.pane(line)
 

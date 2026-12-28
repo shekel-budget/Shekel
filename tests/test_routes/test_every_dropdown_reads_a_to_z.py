@@ -5,8 +5,8 @@ reads the pages: names that mix capitals come out A to Z, and each form opens on
 dropdown nobody touches posts the line it opens on, so a form that opens on whichever line is first
 saves something else once the order moves.  A new form opens on the line it opened on before its
 lines were sorted, except in a list of the owner's own names with nothing to choose one by, which
-opens on its first line, A to Z (Decision 5).  The new transfer's two accounts were such lists until
-ruling#6729 chose what each opens on.  An edit form opens on what is stored.
+opens on its first line, A to Z (Decision 5).  The new transfer's two accounts were such lists
+until ruling#6729 chose what each opens on.  An edit form opens on what is stored.
 """
 
 from decimal import Decimal

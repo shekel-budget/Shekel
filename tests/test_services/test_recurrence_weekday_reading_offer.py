@@ -40,6 +40,7 @@ from app.services.recurrence import (
 )
 from app.services.recurrence._month_coordinate import week_of_month
 from app.services.recurrence._picker import nominal_day_options
+from tests._empty import EMPTY_DICT
 from tests.test_services.test_recurrence_occurrence._helpers import resolved_value
 
 _MONTH = RecurrenceUnitEnum.MONTH
@@ -300,7 +301,7 @@ class TestTheChoicesADateAllows:
     )
     def test_a_unit_with_no_month_coordinate_allows_none(self, unit):
         """A weekly or paycheck cadence reads no weekday of a month."""
-        assert weekday_reading_choices(unit, date(2026, 11, 17)) == {}
+        assert weekday_reading_choices(unit, date(2026, 11, 17)) == EMPTY_DICT
 
 
 class TestWhatTheScriptLooksUp:
@@ -412,7 +413,7 @@ class TestEveryChoiceADateAllows:
     )
     def test_a_unit_with_no_day_of_the_month_allows_none(self, unit):
         """The control is not offered there, so not even its default is a choice."""
-        assert month_reading_choices(unit, date(2026, 4, 30)) == {}
+        assert month_reading_choices(unit, date(2026, 4, 30)) == EMPTY_DICT
 
 
 class TestTheStoredReading:

@@ -393,7 +393,7 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
             ):
                 assert rendered not in report.window_label
 
-    def test_the_owners_OWN_period_id_still_labels_the_window(self, app, seed_user, seed_periods):
+    def test_the_owners_own_period_id_still_labels_the_window(self, app, seed_user, seed_periods):
         """FIRING CONTROL: the empty label above is the scoping, not a break.
 
         Without this, a producer that answered ``""`` for every pay-period

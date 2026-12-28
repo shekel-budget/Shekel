@@ -26,6 +26,7 @@ from app.services.transfer_legs import (
     transfer_side_leg,
 )
 from app.services.transfer_legs._leg import side_movements_key
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     capture_sql_statements,
     create_settled_transfer,
@@ -51,7 +52,7 @@ class TestASideReadsItsRecordOffItsTransfer:
             db.session.commit()
 
             assert leg_of(planned, checking.id).record is None
-            assert leg_of(planned, savings.id).covering_movements == ()
+            assert leg_of(planned, savings.id).covering_movements == EMPTY_TUPLE
 
 
 class TestThePreloadReadsEverySideInOneStatement:
@@ -94,7 +95,7 @@ class TestThePreloadReadsEverySideInOneStatement:
             records, statements = capture_sql_statements(
                 lambda: [leg.record for leg in legs],
             )
-            assert statements == []
+            assert statements == EMPTY_LIST
             assert records == [
                 transfer_side_record(db.session, leg.transfer.id, leg.account_id)
                 for leg in legs
@@ -104,7 +105,8 @@ class TestThePreloadReadsEverySideInOneStatement:
             ]
 
     def test_a_loaded_list_is_left_as_the_session_holds_it(self, app, seed_user, seed_periods):
-        """A list already loaded is the session's truth: the pre-load leaves it, and a second record is refused.
+        """A list already loaded is the session's truth: the pre-load leaves it, and a second
+        record is refused.
 
         The Checking side's list is loaded, then holds a second, unflushed
         entry the database would refuse
@@ -123,14 +125,14 @@ class TestThePreloadReadsEverySideInOneStatement:
             )
             db.session.commit()
             with db.session.no_autoflush:
-                settled.income_movements  # pylint: disable=pointless-statement
+                assert len(settled.income_movements) == 1
                 settled.expense_movements.append(TransactionEntry())
 
                 _none, statements = capture_sql_statements(
                     lambda: preload_side_records([settled]),
                 )
 
-                assert statements == []
+                assert statements == EMPTY_LIST
                 assert len(settled.expense_movements) == 2
                 with pytest.raises(ValueError, match=(
                     rf"Transfer {settled.id}'s from-side holds 2 payment records"
@@ -140,7 +142,9 @@ class TestThePreloadReadsEverySideInOneStatement:
 
 
 class TestALegBuiltFromItsMovementHoldsIt:
-    """``recorded_transfer_legs`` and ``movement_parent`` fill the side's list with the movement in hand."""
+    """``recorded_transfer_legs`` and ``movement_parent`` fill the side's list with the movement in
+    hand.
+    """
 
     def test_the_settled_half_reads_its_legs_records_with_no_query(
         self, app, seed_user, seed_periods,
@@ -165,14 +169,15 @@ class TestALegBuiltFromItsMovementHoldsIt:
             )
 
             assert len(legs) == 2
-            assert statements == []
+            assert statements == EMPTY_LIST
             assert records == [
                 transfer_side_record(db.session, leg.transfer.id, checking.id)
                 for leg in legs
             ]
 
     def test_a_movement_staged_for_delete_fills_nothing(self, app, seed_user, seed_periods):
-        """The fill states only what the database would answer, so a staged delete leaves the list to load.
+        """The fill states only what the database would answer, so a staged delete leaves the list
+        to load.
 
         The Checking side's record is staged for delete while its list is
         unloaded.  ``movement_parent`` still answers the side's leg, but the

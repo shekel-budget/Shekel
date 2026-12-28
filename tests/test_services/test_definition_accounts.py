@@ -30,6 +30,7 @@ from app.services.definition_accounts import (
 )
 from app.services.recurring_definition import UnsavedDefinition
 from app.utils.by_day import ByDay
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     bare_expense_template,
     create_savings_account,
@@ -160,7 +161,7 @@ class TestWhatMoneyAccountsSay:
 
     def test_a_blank_form_names_none(self):
         """Nothing chosen yet, so nothing to open its books on."""
-        assert MoneyAccounts().ids == ()
+        assert MoneyAccounts().ids == EMPTY_TUPLE
         assert MoneyAccounts().destination_id is None
 
 

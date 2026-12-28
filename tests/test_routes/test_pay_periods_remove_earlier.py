@@ -276,7 +276,7 @@ class TestOwnerOnly:
 
             assert resp.status_code == 404
 
-    def test_the_route_EXISTS_for_a_signed_in_owner(self, app, auth_client):
+    def test_the_route_exists_for_a_signed_in_owner(self, app, auth_client):
         """Pairs with the 404 above, which a moved route would leave passing.
 
         A 404 from the URL map and a 404 from ``require_owner`` look the

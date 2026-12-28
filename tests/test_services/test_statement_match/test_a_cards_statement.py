@@ -33,6 +33,7 @@ from app.services.statement_match import (
     state_rules,
 )
 from app.services.statement_match._rules import RuleView
+from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import Plan, all_events, event, purchases_of
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_services.test_statement_match._builders import (
@@ -164,7 +165,7 @@ class TestWhichAccountsAStatementBudgetsOn:
         assert accounts.budget_ids == (savings.id,)
         assert accounts.new_envelope_id == savings.id
 
-    def test_an_ARCHIVED_card_budgets_on_itself_alone(self, seed_user, card):
+    def test_an_archived_card_budgets_on_itself_alone(self, seed_user, card):
         """Never on Checking: the purchase door refuses an archived card there."""
         card.is_active = False
         db.session.commit()
@@ -214,7 +215,7 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
         assert released.removed_cash == Decimal("-40.00")
         assert released.removed_rows == 1
 
-    def test_a_CHECKING_line_goes_into_an_envelope_on_the_card(self, seed_user, card):
+    def test_a_checking_line_goes_into_an_envelope_on_the_card(self, seed_user, card):
         """The other way round: one budget, whichever statement shows the money."""
         envelope = _groceries(seed_user, account=card)
         line = _charge(seed_user, seed_user["account"])
@@ -227,12 +228,12 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
         assert bought.side.account_id == seed_user["account"].id
         assert _planned_on(bought) == card.id
 
-    def test_a_SAVINGS_envelope_is_not_offered_to_the_card(self, seed_user, card, savings):
+    def test_a_savings_envelope_is_not_offered_to_the_card(self, seed_user, card, savings):
         """Refused at the door with nothing written, as it is absent on screen."""
         elsewhere = _groceries(seed_user, account=savings)
         line = _charge(seed_user, card)
 
-        assert a_scope(seed_user, card).destinations == ()
+        assert a_scope(seed_user, card).destinations == EMPTY_TUPLE
         with pytest.raises(ValidationError, match="not one this purchase can"):
             _file(seed_user, card, line, transaction_id=elsewhere.id)
         assert not all_events()
@@ -308,7 +309,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         assert not all_events()
         return str(caught.value)
 
-    def test_a_NEW_envelope_is_refused_naming_checking(self, seed_user, card, line):
+    def test_a_new_envelope_is_refused_naming_checking(self, seed_user, card, line):
         """Not "this account", which on the card's page reads as the card."""
         told = self._refused(
             seed_user, card, line,
@@ -321,7 +322,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         opens = _day(seed_user, 6).isoformat()
         assert f"would go on Checking, whose books open on {opens}" in told
 
-    def test_a_one_off_envelope_PLACED_here_is_refused_the_same_way(self, seed_user, card):
+    def test_a_one_off_envelope_placed_here_is_refused_the_same_way(self, seed_user, card):
         """The other arm that puts a row down, in a paycheck holding none."""
         one_off = a_one_off_envelope(seed_user, name="Corner Market")
         later = a_later_period(seed_user).start_date
@@ -337,7 +338,7 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         assert "would go on Checking, whose books open on" in told
 
-    def test_an_envelope_checking_ALREADY_HAS_takes_the_charge(self, seed_user, card, line):
+    def test_an_envelope_checking_already_has_takes_the_charge(self, seed_user, card, line):
         """The remedy the refusal names: the money moved on the card."""
         envelope = _groceries(seed_user)
 
@@ -363,7 +364,7 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
             seed_user["user"].id, card.id,
         )
         db.session.commit()
-        assert recorded.refused == ()
+        assert recorded.refused == EMPTY_TUPLE
 
         statement = an_import(seed_user, card)
         _charge(seed_user, card, statement=statement)
@@ -375,7 +376,7 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
         assert [share.plan for share in bought.shares] == [Plan(envelope.id)]
         assert bought.side.account_id == card.id
 
-    def test_a_SAVINGS_envelope_is_refused_as_an_answer(self, seed_user, card, savings):
+    def test_a_savings_envelope_is_refused_as_an_answer(self, seed_user, card, savings):
         """The owner's own, so the key takes it and only the door refuses it."""
         elsewhere = _groceries(seed_user, account=savings)
         db.session.commit()
@@ -388,12 +389,12 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
             seed_user["user"].id, card.id,
         )
 
-        assert recorded.stated == ()
+        assert recorded.stated == EMPTY_TUPLE
         assert len(recorded.refused) == 1
         assert "no recurring envelope for Corner Market" in recorded.refused[0]
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_a_NEW_ENVELOPE_answer_comes_to_name_a_definition_on_checking(self, seed_user, card):
+    def test_a_new_envelope_answer_comes_to_name_a_definition_on_checking(self, seed_user, card):
         """...and its undo puts the answer back as it was stated.
 
         The act rewrites the card's answer to NAME the definition it made, on
@@ -425,7 +426,7 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
             None, "Corner Market", category,
         )
 
-    def test_an_archived_cards_answer_still_shows_the_envelopes_NAME(self, seed_user, card):
+    def test_an_archived_cards_answer_still_shows_the_envelopes_name(self, seed_user, card):
         """It can no longer be acted on, and says which envelope it named."""
         envelope = _groceries(seed_user)
         a_rule(
@@ -437,5 +438,5 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
 
         view = RuleView.build(the_accounts(seed_user, card))
 
-        assert view.template_names == {}
+        assert view.template_names == EMPTY_DICT
         assert view.label_for(envelope.template_id) == "Groceries"

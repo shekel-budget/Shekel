@@ -13,6 +13,7 @@ from app.services import pay_period_admin
 from app.services.period_population import populate_periods_from_active_templates
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import freeze_today, rhythm_of
 
 from ._helpers import (
@@ -94,7 +95,7 @@ class TestThePopulationDoor:
             )
             added = pay_period_admin.extend_pay_periods(user_id, 8)
             db.session.flush()
-            assert _occurrences_stored(template) == [], (
+            assert _occurrences_stored(template) == EMPTY_LIST, (
                 "precondition: the removal took every installment's row"
             )
             in_the_hole = _ctx(seed_user)
@@ -153,7 +154,7 @@ class TestThePopulationDoor:
                 rhythm_of(14),
             )
             db.session.flush()
-            assert _occurrences_stored(template) == [], (
+            assert _occurrences_stored(template) == EMPTY_LIST, (
                 "precondition: the reset took every row, the past one too"
             )
             in_the_hole = _ctx(seed_user, in_march)

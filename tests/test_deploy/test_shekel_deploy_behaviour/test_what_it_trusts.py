@@ -14,6 +14,7 @@ import pathlib
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
@@ -36,7 +37,7 @@ def _refused(stack, result, entry: pathlib.Path, why: str) -> None:
     assert why in _flat(result.stderr), _said(result, calls)
     assert "Refusing to run; nothing has been changed." in _flat(result.stderr), (
         _said(result, calls))
-    assert calls == [], f"docker was called before the refusal.  {_said(result, calls)}"
+    assert calls == EMPTY_LIST, f"docker was called before the refusal.  {_said(result, calls)}"
     assert stack.pin == _OLD, _said(result, calls)
 
 
@@ -288,7 +289,7 @@ class TestTheSettingsFileTakesOneShape:
         number = len(stack.settings()) + len(lines)
         assert f"{settings}, line {number}, {why}" in _flat(result.stderr), (
             _said(result, calls))
-        assert calls == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
 
     def test_a_key_given_twice_is_refused(self, stack):
@@ -302,7 +303,7 @@ class TestTheSettingsFileTakesOneShape:
         number = len(stack.settings()) + 3
         assert f"{settings}, line {number}, sets SHEKEL_DIR a second time." in _flat(
             result.stderr), _said(result, calls)
-        assert calls == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
 
     def test_a_value_is_taken_as_written(self, stack):
         """No expansion and nothing run: a value holding ``$(...)`` is a path that holds it,
@@ -321,4 +322,4 @@ class TestTheSettingsFileTakesOneShape:
         each of production's values has one home: its line in the script."""
         lines = (REPO_ROOT / "deploy" / "shekel-deploy.conf").read_text(
             encoding="utf-8").splitlines()
-        assert [line for line in lines if line and not line.startswith("#")] == [], lines
+        assert not [line for line in lines if line and not line.startswith("#")], lines

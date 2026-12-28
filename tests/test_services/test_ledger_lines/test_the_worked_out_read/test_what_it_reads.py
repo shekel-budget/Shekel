@@ -20,6 +20,7 @@ from app.services.ledger_lines import (
     worked_out_lines,
 )
 from app.services.pay_calendar import PayCalendarError, calendar_for
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import route_pass, scenario_lines, scenario_pass
 from tests._test_helpers import (
     capture_sql_statements,
@@ -91,7 +92,7 @@ class TestTheReadWritesNothing:
 
             assert lines
             assert statements
-            assert _writes_in(statements) == []
+            assert _writes_in(statements) == EMPTY_LIST
             assert not db.session.new
             assert not db.session.dirty
             assert not db.session.deleted
@@ -152,7 +153,7 @@ class TestWhoseRecordsItReads:
             with pytest.raises(PayCalendarError):
                 calendar_for(owner_id)
 
-            assert worked_out_lines(scenario_pass(db.session, scenario.id)) == []
+            assert worked_out_lines(scenario_pass(db.session, scenario.id)) == EMPTY_LIST
 
     @pytest.mark.usefixtures("bare_periods")
     def test_an_owner_whose_one_account_is_a_loan_reads_its_loan_lines(self, app, bare_user):
@@ -262,7 +263,7 @@ class TestWhoseRecordsItReads:
                     user_id=owner_id, scenario=seed_second_user["scenario"],
                     as_of=_TODAY,
                 )
-            assert owner_cash_records(owner_id, other_scenario_id, []).moved == []
+            assert owner_cash_records(owner_id, other_scenario_id, []).moved == EMPTY_LIST
 
 
 class TestItsStatementsDoNotGrowWithItsSources:

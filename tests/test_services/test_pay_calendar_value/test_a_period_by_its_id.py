@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services.pay_calendar import FiledRow
+from tests._empty import EMPTY_DICT
 
 from ._helpers import (
     OFF_CADENCE,
@@ -99,7 +100,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
     ``test_statement_match/test_create/test_what_the_screen_offers.py``.
     """
 
-    def test_it_keys_on_the_ID_and_not_on_the_ordinal(self):
+    def test_it_keys_on_the_id_and_not_on_the_ordinal(self):
         """The fixture's ids start at 10, so the two cannot be confused.
 
         An implementation keyed on ``period_index`` would answer the FIRST
@@ -111,7 +112,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         assert index[12].start_date == date(2026, 1, 30)
         assert index[12].period_index == 2
 
-    def test_every_value_IS_the_period_the_scanning_twin_answers(self):
+    def test_every_value_is_the_period_the_scanning_twin_answers(self):
         """One derivation behind both, so an indexer and a scanner agree.
 
         The whole reason the accessor is on the calendar rather than spelled
@@ -124,7 +125,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         for period_id, period in cal.saved_by_id().items():
             assert period is cal.period_by_id(period_id)
 
-    def test_it_answers_over_an_OFF_CADENCE_schedule_too(self):
+    def test_it_answers_over_an_off_cadence_schedule_too(self):
         """The end a caller reads is the DERIVED one, on the shape that shows it.
 
         ``OFF_CADENCE``'s second payday is four days after the first, so
@@ -138,7 +139,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         assert index[10].end_date == date(2026, 1, 15)
         assert index[11].end_date == date(2026, 1, 19)
 
-    def test_an_UNSAVED_candidate_is_not_in_it(self):
+    def test_an_unsaved_candidate_is_not_in_it(self):
         """A projection and a candidate carry no id, so neither may be a key.
 
         Ledger row **P21**: an ``{p.id: ...}`` map over a set holding more
@@ -153,7 +154,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         assert None not in index
         assert any(period.period_id is None for period in cal.periods)
 
-    def test_an_INTERIOR_unsaved_candidate_is_not_in_it_either(self):
+    def test_an_interior_unsaved_candidate_is_not_in_it_either(self):
         """The candidate INSIDE the saved set, which the head case cannot show.
 
         ``WITH_UNSAVED`` puts the candidate FIRST, so an implementation that
@@ -179,16 +180,16 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
         assert index[12].start_date == date(2026, 1, 30)
         assert any(period.period_id is None for period in cal.periods)
 
-    def test_an_EMPTY_calendar_answers_an_empty_mapping(self):
+    def test_an_empty_calendar_answers_an_empty_mapping(self):
         """Which as a SCOPE admits nothing, and that is the right answer.
 
         An owner with no paydays has no rows to offer, so a filter built from
         this returns none -- rather than a scope that is missing and reads as
         unbounded.
         """
-        assert calendar(paydays=[]).saved_by_id() == {}
+        assert calendar(paydays=[]).saved_by_id() == EMPTY_DICT
 
-    def test_the_mapping_is_READ_ONLY_and_the_same_one_every_call(self):
+    def test_the_mapping_is_read_only_and_the_same_one_every_call(self):
         """MEMOIZED, and immutable so the sharing cannot be turned against it.
 
         One review pass asks this twice -- a candidate scope and a destination
@@ -217,7 +218,7 @@ class TestTheSavedIndexIsBOTHTheScopeAndTheLookup:
             first[99] = cal.periods[0]
         assert sorted(cal.saved_by_id()) == [10, 11, 12, 13]
 
-    def test_the_memo_is_PER_CALENDAR_and_not_shared_between_two(self):
+    def test_the_memo_is_per_calendar_and_not_shared_between_two(self):
         """Two owners' calendars answer their own ids, memo or no memo.
 
         The slot is an instance field, but a memo written wrong -- on the class,
@@ -285,7 +286,7 @@ class TestTheRaisingTwinOfTheIdentityLookup:
             _filed(period_id=held),
         ) == cal.period_by_id(held)
 
-    def test_a_period_this_calendar_does_not_hold_RAISES(self):
+    def test_a_period_this_calendar_does_not_hold_raises(self):
         """The twin answers ``None`` for the same id; this refuses.
 
         Both halves are asserted, because the refusal is only meaningful
@@ -298,7 +299,7 @@ class TestTheRaisingTwinOfTheIdentityLookup:
         with pytest.raises(RuntimeError):
             cal.require_period(_filed(period_id=foreign))
 
-    def test_the_message_names_the_ROW_the_PERIOD_and_the_OWNER(self):
+    def test_the_message_names_the_row_the_period_and_the_owner(self):
         """All four, because they are what identifies the broken pairing.
 
         A refusal naming only the period cannot tell an investigator WHICH row
@@ -320,7 +321,7 @@ class TestTheRaisingTwinOfTheIdentityLookup:
         assert "pay period id=9999," in message
         assert "user 42's pay calendar" in message
 
-    def test_the_message_names_the_TABLE_the_row_came_from(self):
+    def test_the_message_names_the_table_the_row_came_from(self):
         """A TRANSFER's refusal says transfer, which is C4-a-5's own reason.
 
         The message was ``f"transaction id={...}"`` outright until that step
@@ -338,7 +339,7 @@ class TestTheRaisingTwinOfTheIdentityLookup:
 
         assert "budget.transfers id=77 " in str(raised.value)
 
-    def test_it_refuses_ANOTHER_owners_period_by_the_same_rule(self):
+    def test_it_refuses_another_owners_period_by_the_same_rule(self):
         """The second documented state, which had no direct exercise.
 
         ``budget.transactions`` carries no ``user_id`` -- its owner IS its pay
@@ -387,7 +388,7 @@ class TestTheFiledRowCannotBeMispaired:
             TypeError, FiledRow, "budget.transactions", 1, 2,
         ).match("positional argument")
 
-    def test_for_row_reads_both_ids_off_ONE_object(self):
+    def test_for_row_reads_both_ids_off_one_object(self):
         """The constructor a caller holding a mapped row uses.
 
         It takes the row, so there is no second object whose id could be
@@ -397,14 +398,10 @@ class TestTheFiledRowCannotBeMispaired:
         package and the property under test is that it reads rather than
         imports.
         """
-        class _Row:  # pylint: disable=too-few-public-methods  # a stand-in row
-            """A mapped row's three attributes: a transfer, its id and its period's."""
-
-            __table__ = SimpleNamespace(fullname="budget.transfers")
-            id = 501
-            pay_period_id = 88
-
-        filed = FiledRow.for_row(_Row())
+        filed = FiledRow.for_row(SimpleNamespace(
+            __table__=SimpleNamespace(fullname="budget.transfers"),
+            id=501, pay_period_id=88,
+        ))
 
         assert filed == FiledRow(
             table="budget.transfers", row_id=501, period_id=88,

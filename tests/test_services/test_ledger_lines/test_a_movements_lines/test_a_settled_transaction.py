@@ -11,6 +11,7 @@ from app.extensions import db
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.dates import display_today
 from app.services import entry_service
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import paid, reopened
 from tests._ledger_reads import account_net, budgeted_nets_by_period, ledger_net
 from tests._test_helpers import (
@@ -109,7 +110,7 @@ class TestTransactionSettleBooksTwoLines:
             db.session.commit()
 
             # The close: nothing books, the purchases are in flight.
-            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {}
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == EMPTY_DICT
 
             for purchase in (sixty, fifty):
                 entry_service.update_entry(
@@ -167,9 +168,9 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
             db.session.commit()
 
             # The figure is DERIVED, never recorded -- see the class docstring.
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
 
-            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == {}
+            assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == EMPTY_DICT
             for purchase in (one, refund):
                 entry_service.update_entry(
                     purchase.ref, seed_user["user"].id,

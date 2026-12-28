@@ -166,17 +166,18 @@ class TestTheRowCarriesNoFlag:
         everything, so ``filter_by(flag=True)`` and ``Transaction.flag ==
         True`` returned NO ROWS with no error (measured 2026-09-11 on the
         first cut of X-bi-1) -- a silent wrong answer, worse than the
-        wrong column it replaced.  Five spellings, one refusal each.
+        wrong column it replaced.  Six spellings, one refusal each.
         """
         with app.app_context():
             with pytest.raises(TypeError, match="cannot key a query"):
                 db.session.query(Transaction).filter_by(**{flag: True})
-            pytest.raises(
-                TypeError, operator.eq, getattr(Transaction, flag), True,
-            ).match("cannot key a query")
+            for compared in (operator.eq, operator.ne):
+                pytest.raises(
+                    TypeError, compared, getattr(Transaction, flag), True,
+                ).match("cannot key a query")
             with pytest.raises(TypeError, match="cannot key a query"):
                 getattr(Transaction, flag).is_(True)
-            # The truth-test arm on its own: the three above reach the
+            # The truth-test arm on its own: the four above reach the
             # refusal through ``__eq__`` and ``__getattr__``, so deleting
             # ``__bool__`` would leave them green while
             # ``if Transaction.flag:`` silently read True.

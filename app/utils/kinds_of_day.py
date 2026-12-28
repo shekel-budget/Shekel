@@ -69,5 +69,6 @@ class MovedOn(_KindOfDay):
     basis: SettledDayBasisEnum | None
 
 
+@dataclass(frozen=True, eq=False)
 class ObservedOn(_KindOfDay):
     """The day a balance typed for an account was true, at that day's close."""

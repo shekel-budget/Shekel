@@ -245,7 +245,7 @@ class TestAccountScopedGrid:
     Transactions on other accounts must be excluded.
     """
 
-    def _create_savings_account(self, user, periods):
+    def _create_savings_account(self, user):
         """Helper: create a savings account with anchor balance and period."""
         savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
         savings = account_service.create_account(
@@ -291,7 +291,7 @@ class TestAccountScopedGrid:
         """Default grid (checking) shows only checking transactions, not savings."""
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         self._create_txn(checking, seed_periods_today[0], scenario, "Rent", 1200,
                          category=seed_user["categories"]["Rent"])
@@ -306,9 +306,8 @@ class TestAccountScopedGrid:
         assert "Rent" in html
         assert "Savings Interest" not in html
 
-    def test_grid_account_override_shows_savings_transactions(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_grid_account_override_shows_savings_transactions(self, auth_client, seed_user):
         """Passing ?account_id=savings shows only savings transactions.
 
         Transactions are matched to cells by category_id and type.  The
@@ -318,7 +317,7 @@ class TestAccountScopedGrid:
         """
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         # Use a visible period (current period index ~5).
         current = current_pay_period(seed_user["user"].id)
@@ -336,11 +335,10 @@ class TestAccountScopedGrid:
         assert "567" in html
         assert "1,234" not in html
 
-    def test_grid_shows_correct_account_name_in_header(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_grid_shows_correct_account_name_in_header(self, auth_client, seed_user):
         """The grid header shows the viewed account's name."""
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
         db.session.commit()
 
         resp = auth_client.get(f"/grid?account_id={savings.id}")
@@ -349,16 +347,15 @@ class TestAccountScopedGrid:
 
     # --- Balance correctness tests ---
 
-    def test_balance_uses_correct_anchor_for_each_account(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_balance_uses_correct_anchor_for_each_account(self, auth_client, seed_user):
         """Each account's grid uses its own anchor balance, not another's.
 
         Checking anchor: $1000 (from seed_user).
         Savings anchor: $5000.
         With no transactions, the projected balance equals the anchor.
         """
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
         db.session.commit()
 
         # Checking grid: balance should reflect $1000 anchor.
@@ -381,7 +378,7 @@ class TestAccountScopedGrid:
         """
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         self._create_txn(checking, seed_periods_today[0], scenario, "Rent", 500,
                          category=seed_user["categories"]["Rent"])
@@ -400,7 +397,7 @@ class TestAccountScopedGrid:
         """The table's read of an account's grid returns that account's balances."""
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         self._create_txn(checking, seed_periods_today[0], scenario, "Expense on Checking", 300,
                          category=seed_user["categories"]["Rent"])
@@ -410,11 +407,10 @@ class TestAccountScopedGrid:
         html = table_read(auth_client, f"?account_id={savings.id}")
         assert "$5,000" in html
 
-    def test_the_table_asks_for_the_account_it_shows(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_the_table_asks_for_the_account_it_shows(self, auth_client, seed_user):
         """The address the page gives its table's read names the account viewed."""
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
         db.session.commit()
 
         page = grid_page(auth_client, f"?account_id={savings.id}")
@@ -422,9 +418,8 @@ class TestAccountScopedGrid:
 
     # --- Footer totals tests ---
 
-    def test_footer_totals_reflect_viewed_account_only(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_footer_totals_reflect_viewed_account_only(self, auth_client, seed_user):
         """Subtotal rows count only the viewed account's transactions.
 
         The tbody subtotal rows sum projected (unsettled) transactions for
@@ -433,7 +428,7 @@ class TestAccountScopedGrid:
         """
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         # Use the current period so it falls within the visible window.
         current = current_pay_period(seed_user["user"].id)
@@ -460,14 +455,13 @@ class TestAccountScopedGrid:
 
     # --- Empty / edge case tests ---
 
-    def test_grid_for_account_with_no_transactions(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_grid_for_account_with_no_transactions(self, auth_client, seed_user):
         """An account with no transactions renders the grid without errors.
 
         Section banners should appear. No transaction cells. Balance equals anchor.
         """
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
         db.session.commit()
 
         resp = auth_client.get(f"/grid?account_id={savings.id}")
@@ -487,7 +481,7 @@ class TestAccountScopedGrid:
         """
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         self._create_txn(checking, seed_periods_today[0], scenario, "Rent", 1200,
                          category=seed_user["categories"]["Rent"])
@@ -607,7 +601,7 @@ class TestAccountScopedGrid:
         """
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         # Create projected transactions on both accounts in period 0.
         checking_txn = self._create_txn(
@@ -642,7 +636,7 @@ class TestAccountScopedGrid:
         self, auth_client, seed_user, seed_periods_today,
     ):
         """Creating a transaction inline on the savings grid assigns it to the savings account."""
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
         category = seed_user["categories"]["Salary"]
         scenario = seed_user["scenario"]
         income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -685,7 +679,7 @@ class TestAccountScopedGrid:
         """
         checking = seed_user["account"]
         scenario = seed_user["scenario"]
-        savings = self._create_savings_account(seed_user["user"], seed_periods_today)
+        savings = self._create_savings_account(seed_user["user"])
 
         current = current_pay_period(seed_user["user"].id)
         # Find the next period after current.

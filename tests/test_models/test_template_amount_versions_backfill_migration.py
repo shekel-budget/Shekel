@@ -133,7 +133,7 @@ def _template(seed_user, name="Geico", amount="165.30"):
     db.session.add(template)
     db.session.flush()
     _state_copy(template, "transaction_templates", amount)
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return template
 
 
@@ -181,7 +181,7 @@ def _transfer_template(seed_user, savings, name, amount):
     db.session.add(template)
     db.session.flush()
     _state_copy(template, "transfer_templates", amount)
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return template
 
 

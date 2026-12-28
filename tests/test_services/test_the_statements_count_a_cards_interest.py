@@ -137,11 +137,11 @@ def test_a_balance_typed_since_corrects_nothing(card):
     ) == Decimal("19.94")
 
 
-def _nothing_paid(seed_user, seed_periods, card):
+def _nothing_paid(_seed_user, _seed_periods, _card):
     """The card as it is."""
 
 
-def _minimum_unmarked(seed_user, seed_periods, card):
+def _minimum_unmarked(seed_user, _seed_periods, card):
     """The minimum on each due date, no row marked."""
     _works_out(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT, on_due_dates=True)
 

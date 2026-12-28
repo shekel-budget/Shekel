@@ -77,12 +77,12 @@ class TestTheReadWritesNothing:
                 seed_user, _db.session, "Savings", "Quiet Savings",
             )
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             loan = _trued_up_loan(seed_user, "Quiet Loan")
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
             _db.session.commit()
@@ -237,7 +237,7 @@ class TestWhoseRecordsItReads:
                 seed_second_user, _db.session, "Savings", "Other Savings",
             )
             create_settled_transfer(
-                seed_second_user, _db.session, seed_second_user["account"],
+                seed_second_user, seed_second_user["account"],
                 other_savings, seed_second_periods[0], amount=Decimal("250.00"),
             )
             _db.session.commit()
@@ -293,11 +293,11 @@ class TestItsStatementsDoNotGrowWithItsSources:
                         seed_user, period, Decimal("40.00"),
                     )
                     create_settled_transfer(
-                        seed_user, _db.session, checking, savings, period,
+                        seed_user, checking, savings, period,
                         amount=Decimal("250.00"),
                     )
                     create_settled_transfer(
-                        seed_user, _db.session, checking, loan, period,
+                        seed_user, checking, loan, period,
                         amount=Decimal("1000.00"),
                     )
                 _db.session.commit()
@@ -335,7 +335,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
                         f"Counted Savings {number}",
                     )
                     create_settled_transfer(
-                        seed_user, _db.session, checking, savings,
+                        seed_user, checking, savings,
                         seed_periods[1], amount=Decimal("25.00"),
                     )
                 _db.session.commit()
@@ -374,7 +374,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
                         escrow_annual=Decimal("1200.00"),
                     )
                     create_settled_transfer(
-                        seed_user, _db.session, checking, loan,
+                        seed_user, checking, loan,
                         seed_periods[1], amount=Decimal("1000.00"),
                     )
                 _db.session.commit()

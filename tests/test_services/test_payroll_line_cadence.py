@@ -55,9 +55,9 @@ class TestThePhrase:
         """The 24 and 12 shapes are worded by ``describe``, not by a second vocabulary."""
         with app.app_context():
             twenty_four = _line(seed_user, "Health")
-            make_line_cadence_rule(db.session, twenty_four, 24)
+            make_line_cadence_rule(twenty_four, 24)
             twelve = _line(seed_user, "Transit")
-            make_line_cadence_rule(db.session, twelve, 12)
+            make_line_cadence_rule(twelve, 12)
             calendar = calendar_for(seed_user["user"].id)
             assert payroll_line_cadence.cadence_phrase(twenty_four, calendar) == (
                 "Every paycheck (at most 2 a month)"
@@ -96,7 +96,7 @@ class TestThePhrase:
         """A line with a rule and no calendar to resolve it against is refused, by name."""
         with app.app_context():
             line = _line(seed_user)
-            make_line_cadence_rule(db.session, line, 24)
+            make_line_cadence_rule(line, 24)
             with pytest.raises(ValueError, match=f"deduction {line.id} carries a recurrence rule"):
                 payroll_line_cadence.cadence_phrase(line, None)
 
@@ -104,7 +104,7 @@ class TestThePhrase:
         """An owner whose schedule holds no payday cannot have the line worded as every paycheck."""
         with app.app_context():
             line = _line(seed_user)
-            make_line_cadence_rule(db.session, line, 24)
+            make_line_cadence_rule(line, 24)
             empty = derived_calendar([], user_id=seed_user["user"].id)
             with pytest.raises(RecurrenceResolutionError, match="holds no pay periods"):
                 payroll_line_cadence.cadence_phrase(line, empty)
@@ -153,7 +153,7 @@ class TestTheFirstOccurrence:
 
         with app.app_context():
             line = _line(seed_user, "Transit")
-            migrated = make_line_cadence_rule(db.session, line, 12)
+            migrated = make_line_cadence_rule(line, 12)
             calendar = calendar_for(seed_user["user"].id)
             assert payroll_line_cadence.first_occurrence(
                 RecurrenceUnitEnum.MONTH, 1, calendar,

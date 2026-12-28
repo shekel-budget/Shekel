@@ -151,7 +151,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             sequence_in_group=3,
         )
         creations.append(_creation(
-            seed_user, swipe, transaction_id=envelope.id,
+            swipe, transaction_id=envelope.id,
         ))
         db.session.flush()
         return tuple(matches), tuple(creations)

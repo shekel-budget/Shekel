@@ -446,12 +446,12 @@ class TestTheNamedReaderIsTheLocksReading:
             )
             savings = _savings(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 periods[7], amount=Decimal("60.00"),
                 settled_on=display_today(), name="Savings",
             )
             deleted = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 periods[8], amount=Decimal("70.00"),
                 settled_on=display_today(), name="Emergency",
             )

@@ -52,7 +52,7 @@ def _salary(seed_user, *, line="120.00", per_year=24):
         profile, "Before tax", line, PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
     )
     if per_year is not None:
-        make_line_cadence_rule(db.session, deduction, per_year)
+        make_line_cadence_rule(deduction, per_year)
     template = _make_salary_template(seed_user, profile)
     db.session.commit()
     return template

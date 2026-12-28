@@ -92,7 +92,7 @@ def _settle(seed_user, loan, period, amount, due_date=None):
     every period inside a month to the same date.
     """
     return create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=amount, settled_on=period.start_date, due_date=due_date,
     )
 
@@ -471,7 +471,7 @@ class TestFoldCountsAnEventOnTheDayItHappened:
             loan = _make_loan(seed_user)
             settled = date(2026, 1, 20)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
                 settled_on=settled,
             )
@@ -933,7 +933,7 @@ class TestTheFirstTrackingStartClearsMonthByMonth:
                 ), tracked=StatedBalance(Decimal("24604.17"), date(2026, 2, 20)),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[3], amount=Decimal("500.00"),
                 settled_on=date(2026, 2, 25), due_date=date(2026, 2, 15),
             )

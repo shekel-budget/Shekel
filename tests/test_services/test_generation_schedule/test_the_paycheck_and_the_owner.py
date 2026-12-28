@@ -121,7 +121,7 @@ class TestThePaycheckSeesTheWholeSchedule:
         )
         db.session.add(deduction)
         db.session.flush()
-        make_line_cadence_rule(db.session, deduction, 24)
+        make_line_cadence_rule(deduction, 24)
         # The made-up federal, FICA and NC rules the three row seeders wrote.
         tax_law(TaxLaw(years=(made_up_year(
             federal=made_up_federal(), federal_credits=made_up_credits(),

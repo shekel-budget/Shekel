@@ -31,7 +31,7 @@ def _a_bill_and_a_transfer(seed_user, seed_periods):
     """A bill and a transfer, each of every paycheck, committed: the bill's id."""
     del seed_periods
     bill = bare_expense_template(db.session, seed_user)
-    make_every_period_rule(db.session, bill)
+    make_every_period_rule(bill)
     savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))
     transfer = TransferTemplate(
         user_id=seed_user["user"].id, name="Put by",
@@ -39,7 +39,7 @@ def _a_bill_and_a_transfer(seed_user, seed_periods):
     )
     db.session.add(transfer)
     db.session.flush()
-    make_every_period_rule(db.session, transfer)
+    make_every_period_rule(transfer)
     db.session.commit()
     return bill.id
 

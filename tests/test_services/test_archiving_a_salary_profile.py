@@ -96,7 +96,7 @@ def _salary_profile(seed_user):
     # a regeneration maintains nothing -- which is a fixture that could not
     # grade the reactivation case below, and which an early run of this file
     # proved by passing the archive cases and failing that one.
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     profile = SalaryProfile(
         period_end_days_before_payday=6,
         user_id=seed_user["user"].id,

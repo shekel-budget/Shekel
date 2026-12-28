@@ -321,7 +321,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
             loan = _loan_with_a_late_record(seed_user)
 
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[5], amount=Decimal("50.00"), settled_on=_BETWEEN,
             )
             db.session.commit()
@@ -341,7 +341,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
                 ValidationError, match=r"Test Loan started on 2026-01-01",
             ):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], loan,
+                    seed_user, seed_user["account"], loan,
                     seed_periods[0], amount=Decimal("50.00"),
                     settled_on=_ORIGINATED,
                 )
@@ -383,7 +383,7 @@ class TestEachStartsRefusalNamesItsOwnDoor:
 
             with pytest.raises(ValidationError) as refused:
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], account,
+                    seed_user, seed_user["account"], account,
                     seed_periods[5], amount=Decimal("50.00"),
                     settled_on=_RECORDED,
                 )

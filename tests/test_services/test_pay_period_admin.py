@@ -239,7 +239,7 @@ class TestClassifyPeriodLock:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 periods[1], amount=Decimal("1200.00"),
             )
             db.session.commit()

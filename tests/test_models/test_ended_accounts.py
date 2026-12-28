@@ -38,7 +38,7 @@ def _bill(seed_user, seed_periods):
     """A bill of every paycheck, on Checking."""
     del seed_periods
     bill = bare_expense_template(db.session, seed_user)
-    make_every_period_rule(db.session, bill)
+    make_every_period_rule(bill)
     db.session.commit()
     return bill
 
@@ -53,7 +53,7 @@ def _transfer(seed_user, seed_periods, savings):
     )
     db.session.add(transfer)
     db.session.flush()
-    make_every_period_rule(db.session, transfer)
+    make_every_period_rule(transfer)
     db.session.commit()
     return transfer
 

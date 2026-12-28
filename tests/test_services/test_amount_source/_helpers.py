@@ -186,7 +186,7 @@ def _seriesless_template(seed_user, name="Never Stated"):
     )
     db.session.add(template)
     db.session.flush()
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return template
 
 

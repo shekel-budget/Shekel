@@ -181,7 +181,7 @@ class TestADeletedRecordLeavesNoLine:
         with app.app_context():
             account = _empty_account(seed_user)
             transfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_user["bootstrap_period"], amount=Decimal("60.00"),
             )
             assert accounts_hold_lines([account], route_pass(seed_user["user"].id)) is True

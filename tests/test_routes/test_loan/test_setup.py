@@ -687,7 +687,7 @@ class TestLoanSetup:
             seed_user, "Paid Before Setup", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[4], amount=Decimal("500.00"),
             settled_on=date(2026, 2, 27),
         )
@@ -723,7 +723,7 @@ class TestLoanSetup:
             seed_user, "Stated Before Paying", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[4], amount=Decimal("500.00"),
             settled_on=date(2026, 2, 27),
         )
@@ -753,7 +753,7 @@ class TestLoanSetup:
             seed_user, "Closed Empty Before Setup", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[4], amount=Decimal("500.00"),
             settled_amount=Decimal("0.00"), settled_on=date(2026, 2, 27),
             due_date=date(2026, 3, 15),
@@ -796,7 +796,7 @@ class TestLoanSetup:
             seed_user, "Paid Around Its Origination", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[period_index], amount=Decimal("500.00"),
             settled_on=paid_on,
         )
@@ -842,7 +842,7 @@ class TestLoanSetup:
             seed_user, "Paid Two Days In", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[4], amount=Decimal("500.00"),
             settled_on=date(2026, 3, 1),
         )
@@ -947,7 +947,7 @@ class TestLoanSetup:
             seed_user, "Refused As Typed", opened_on=date(2026, 1, 2),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[4], amount=Decimal("500.00"),
             settled_on=date(2026, 2, 27),
         )

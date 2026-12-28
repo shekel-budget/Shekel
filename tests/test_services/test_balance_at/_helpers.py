@@ -119,7 +119,7 @@ def _derived_income_row(seed_user, account, period, amount):
     )
     assert newest_price(template) == _NOT_THE_SERIES
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return generate_row_of(template, period)
 
 
@@ -151,9 +151,7 @@ def _owed_today(account, ctx) -> Decimal:
     return liability_sign.owed(balance_at.balance_at(account, ctx, ctx.as_of))
 
 
-def _make_mortgage(
-    seed_user, anchor_period, balance, origination_date, name="Mortgage", *, tracked_from=None,
-):
+def _make_mortgage(seed_user, balance, origination_date, name="Mortgage", *, tracked_from=None):
     """Create a Mortgage (AMORTIZING) through the shared loan factory.
 
     ``name`` is parameterised so a test can seed two mortgages in one user
@@ -234,7 +232,7 @@ def _paid_then_trued_loan(seed_user, db_session, periods):
     # (``create_settled_transfer`` otherwise settles at ``now()``).
     for idx, paid in ((1, date(2026, 2, 1)), (3, date(2026, 3, 1))):
         create_settled_transfer(
-            seed_user, db_session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             periods[idx], amount=Decimal("2000.00"),
             settled_on=paid,
         )

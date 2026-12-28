@@ -199,7 +199,7 @@ def _to_savings(seed_user, *, opened_on, settled_on=None):
         anchor_balance=Decimal("2000.00"), observed_on=opened_on,
     )
     transfer = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], savings, seed_user["bootstrap_period"],
+        seed_user, seed_user["account"], savings, seed_user["bootstrap_period"],
         amount=Decimal("500.00"), settled_on=settled_on,
     )
     db.session.commit()

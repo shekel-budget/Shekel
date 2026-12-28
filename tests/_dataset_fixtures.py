@@ -108,7 +108,7 @@ def _build_full_user_data(seed_user, periods):
     # takes the ENGINE's (:func:`generate_transfer_of`, plan step
     # balance:X-ch) rather than hand-building one.  No transfer is generated
     # here: unlike the transaction template above, no fixture reads one.
-    make_every_period_rule(db.session, transfer_tpl)
+    make_every_period_rule(transfer_tpl)
 
     # d) Salary profile.
     salary_profile = SalaryProfile(
@@ -251,7 +251,7 @@ def seed_full_second_user_data(seed_second_user, seed_second_periods):
     # Its price, stated as every app-side create door states it, and its
     # cadence (see the calendar-anchored twin above).
     state_template_price(transfer_tpl, Decimal("150.00"))
-    make_every_period_rule(db.session, transfer_tpl)
+    make_every_period_rule(transfer_tpl)
 
     # d) Salary profile.
     salary_profile = SalaryProfile(

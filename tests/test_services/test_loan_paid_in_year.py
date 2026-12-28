@@ -67,7 +67,7 @@ def _split_loan(seed_user, *, escrow_annual=None):
 def _settle(seed_user, loan, period, cash, *, settled_on):
     """Settle one Checking -> loan payment in the test's session."""
     return create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=cash, settled_on=settled_on,
     )
 
@@ -311,7 +311,7 @@ class TestPaidInYearChips:
                     settled_on=date(2026, 6, 1),
                 )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 6, 1), scenario=whatif,
             )

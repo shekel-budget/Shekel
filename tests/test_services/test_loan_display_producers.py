@@ -79,7 +79,7 @@ def _make_split_loan(seed_user, db_session, *, escrow_annual=None, name="Split L
 def _settle(seed_user, loan, period, cash, *, settled_on):
     """Settle one Checking -> loan payment in the test's session."""
     return create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=cash, settled_on=settled_on,
     )
 
@@ -310,7 +310,7 @@ class TestConfirmedLoanPaymentHistory:
 
             loan = _make_split_loan(seed_user, db.session)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 6, 1), scenario=whatif,
             )
@@ -444,20 +444,20 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
             loan = self._off_day_loan(seed_user, db.session)
             scenario_id = seed_user["scenario"].id
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[4], amount=Decimal("1000.00"),
                 settled_on=_MAR_10, due_date=_MAR_10,
             )
             # Planned at $1,200.00 so the two 03-10 transfers are distinct
             # ad-hoc rows (``uq_transfers_adhoc_dedupe``); it moves $0.00.
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[4], amount=Decimal("1200.00"),
                 settled_amount=Decimal("0.00"), settled_on=date(2026, 3, 12),
                 due_date=_MAR_10,
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[5], amount=Decimal("1000.00"),
                 settled_on=_MAR_22, due_date=_MAR_22,
             )
@@ -502,7 +502,7 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
             scenario_id = seed_user["scenario"].id
             due = date(2026, 1, 28)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
                 settled_on=due, due_date=due,
             )

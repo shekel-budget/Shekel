@@ -169,7 +169,7 @@ class TestTransactionEffectiveAmount:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("100.00"),
                 settled_amount=Decimal("75.00"),
             )

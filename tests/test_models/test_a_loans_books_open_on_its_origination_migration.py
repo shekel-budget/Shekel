@@ -116,7 +116,7 @@ class TestTheLoanRevisionCensusesBothDirections:
                 LoanSpec(name="Clean Loan", origination_date=date(2026, 1, 1)),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[5], amount=Decimal("50.00"),
                 settled_on=date(2026, 3, 13),
             )
@@ -167,7 +167,7 @@ class TestTheLoanRevisionCensusesBothDirections:
             # periods[8] starts 2026-04-24: the installment is after the
             # origination either way, while the money moves on 2026-03-10.
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[8], amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 10),
             )
@@ -215,7 +215,7 @@ class TestTheLoanRevisionCensusesBothDirections:
             )
             paid_on = date(2026, 3, 13)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[5], amount=Decimal("50.00"), settled_on=paid_on,
             )
             db.session.commit()

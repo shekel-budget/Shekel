@@ -199,7 +199,7 @@ class TestRecurrenceEngineLogging:
             db.session.add(salary)
             start_test_pay_list(salary, Decimal("4000.00"))  # $104,000.00 a year / 26
             db.session.flush()
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             created = recurrence_engine.generate_for_template(
                 template, GenerationSchedule.for_period_ids(
                     BalanceContext.build(seed_user["user"].id),

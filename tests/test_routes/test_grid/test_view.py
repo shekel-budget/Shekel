@@ -106,19 +106,18 @@ class TestGridRowScoping:
         db.session.flush()
         return txn
 
-    def _visible_period(self, seed_user, seed_periods_today):
+    def _visible_period(self, seed_user):
         """Return a period that falls in the default visible window.
 
         The grid starts at the current period; seed_periods_today places
         period 4 around today's date so the containment lookup always
         answers a real period.  No fallback is needed.
         """
-        # pylint: disable=unused-argument
         return current_pay_period(
             seed_user["user"].id,
         )
 
-    def _hidden_period(self, seed_user, seed_periods_today):
+    def _hidden_period(self, seed_periods_today):
         """Return a period that is NOT in the default visible window.
 
         ``seed_periods_today[0]`` sits ~8 weeks before today.  With
@@ -126,7 +125,6 @@ class TestGridRowScoping:
         current period, so that period is historical and hidden in
         compact view.
         """
-        # pylint: disable=unused-argument
         return seed_periods_today[0]
 
     def test_compact_view_hides_oneoff_outside_visible_window(
@@ -134,7 +132,7 @@ class TestGridRowScoping:
     ):
         """A one-off in a hidden period must not render its row label."""
         with app.app_context():
-            hidden = self._hidden_period(seed_user, seed_periods_today)
+            hidden = self._hidden_period(seed_periods_today)
             self._make_oneoff(
                 seed_user, hidden, name="HIDDEN_FAR_AWAY_BILL",
             )
@@ -144,12 +142,11 @@ class TestGridRowScoping:
             assert resp.status_code == 200
             assert b"HIDDEN_FAR_AWAY_BILL" not in resp.data
 
-    def test_compact_view_shows_oneoff_inside_visible_window(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_compact_view_shows_oneoff_inside_visible_window(self, app, auth_client, seed_user):
         """A one-off in the visible window must render its row label."""
         with app.app_context():
-            visible = self._visible_period(seed_user, seed_periods_today)
+            visible = self._visible_period(seed_user)
             self._make_oneoff(
                 seed_user, visible, name="VISIBLE_NEARBY_BILL",
             )
@@ -164,7 +161,7 @@ class TestGridRowScoping:
     ):
         """?show_all=1 must render rows from the full forward projection."""
         with app.app_context():
-            hidden = self._hidden_period(seed_user, seed_periods_today)
+            hidden = self._hidden_period(seed_periods_today)
             self._make_oneoff(
                 seed_user, hidden, name="FAR_REVEALED_BY_SHOW_ALL",
             )
@@ -208,7 +205,7 @@ class TestGridRowScoping:
         """
         with app.app_context():
             baseline = auth_client.get("/grid").get_data(as_text=True)
-            hidden = self._hidden_period(seed_user, seed_periods_today)
+            hidden = self._hidden_period(seed_periods_today)
             self._make_oneoff(
                 seed_user, hidden, name="HIDDEN_SUBTOTAL_PROBE",
                 amount="999.00",

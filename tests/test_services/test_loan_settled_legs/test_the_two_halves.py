@@ -158,16 +158,16 @@ class TestTheSettledHalfComplementsThePlanHalf:
 
             plain = projected("1000.00")
             paid = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1001.00"), settled_on=_CLOSED_ON, due_date=_DUE,
             )
             zero = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1002.00"), settled_amount=Decimal("0.00"),
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
             reverted = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1010.00"), settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
@@ -183,7 +183,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
             db.session.commit()
             cancelled_moved = create_settled_transfer(
-                seed_user, db.session, checking, loan, period,
+                seed_user, checking, loan, period,
                 amount=Decimal("1008.00"), settled_on=_CLOSED_ON, due_date=_DUE,
             )
             db.session.commit()
@@ -260,7 +260,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             checking = seed_user["account"]
             scenario_id = seed_user["scenario"].id
             close = create_settled_transfer(
-                seed_user, db.session, checking, loan, seed_periods[_PERIOD],
+                seed_user, checking, loan, seed_periods[_PERIOD],
                 amount=Decimal("1000.00"), settled_amount=Decimal("0.00"),
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )
@@ -447,7 +447,7 @@ class TestTheLoanSidesMovementIsItsRecord:
         with app.app_context():
             loan = _loan(seed_user)
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_on=_CLOSED_ON, due_date=_DUE,
             )

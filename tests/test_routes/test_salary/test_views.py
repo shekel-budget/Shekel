@@ -69,7 +69,7 @@ class TestDeductionFrequencyDisplay:
         db.session.add(deduction)
         db.session.flush()
         if per_year != 26:
-            make_line_cadence_rule(db.session, deduction, per_year)
+            make_line_cadence_rule(deduction, per_year)
         db.session.commit()
         return deduction.id
 

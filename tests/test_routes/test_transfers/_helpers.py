@@ -81,7 +81,7 @@ def _create_template(seed_user, savings_acct, with_rule=True):
     state_template_price(template, Decimal("200.00"))
     if with_rule:
         # The definition first, then the cadence onto it (plan step R-F6).
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
     db.session.commit()
     return template
 
@@ -124,7 +124,7 @@ def _create_transfer(
     return xfer
 
 
-def _received_transfer_of(template, period, seed_user, figure):
+def _received_transfer_of(template, period, figure):
     """Return the engine's transfer of *template* in *period*, RECEIVED, owning *figure*.
 
     The specimen the CRIT-05 hard-delete cases are about, and one no door

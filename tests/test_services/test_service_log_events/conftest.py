@@ -138,5 +138,5 @@ def _recurrence_setup(request, seed_user):
     db.session.add(template)
     db.session.commit()
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return template

@@ -135,7 +135,7 @@ class TestTheDowngrade:
                 seed_periods[0], amount=Decimal("100.00"),
             )
             paid = create_settled_transfer(
-                seed_user, db.session, savings, van, seed_periods[0],
+                seed_user, savings, van, seed_periods[0],
                 amount=Decimal("80.00"),
             )
             hidden = create_transfer(
@@ -558,7 +558,7 @@ class TestTheDowngrade:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             paid = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("50.00"),
             )
             db.session.commit()
@@ -646,7 +646,7 @@ class TestTheCensusBelowStillRefuses:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             paid = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("50.00"),
             )
             db.session.commit()
@@ -688,7 +688,7 @@ class TestTheCensusBelowStillRefuses:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             paid = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("50.00"),
             )
             db.session.commit()
@@ -735,15 +735,15 @@ def test_the_revision_below_takes_what_this_downgrade_writes(seed_user, seed_per
     db.session.commit()
     user_id = seed_user["user"].id
     moved = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], savings,
+        seed_user, seed_user["account"], savings,
         seed_periods[0], amount=Decimal("80.00"),
     )
     hidden = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], savings,
+        seed_user, seed_user["account"], savings,
         seed_periods[1], amount=Decimal("30.00"),
     )
     reverted = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], van,
+        seed_user, seed_user["account"], van,
         seed_periods[1], amount=Decimal("45.00"),
     )
     gone = create_transfer(
@@ -777,7 +777,7 @@ def test_the_revision_below_takes_what_this_downgrade_writes(seed_user, seed_per
     )
     db.session.commit()
     born = create_settled_transfer(
-        seed_user, db.session, savings, van, seed_periods[3],
+        seed_user, savings, van, seed_periods[3],
         amount=Decimal("12.00"),
     )
     db.session.commit()
@@ -845,7 +845,7 @@ def test_a_database_the_app_wrote_below_takes_that_revisions_way_down(
     )
     db.session.commit()
     make = (
-        partial(create_settled_transfer, seed_user, db.session) if born_settled
+        partial(create_settled_transfer, seed_user) if born_settled
         else partial(create_transfer, seed_user)
     )
     xfer_id = make(

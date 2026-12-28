@@ -76,7 +76,7 @@ class TestConfirmedRowsGuards:
                 anchor_date=date(2026, 3, 2),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[6], settled_on=date(2026, 4, 1),
                 due_date=date(2026, 4, 1),
             )

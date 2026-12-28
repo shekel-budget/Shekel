@@ -229,7 +229,7 @@ class TestEscrow:
         acct = _create_mortgage(seed_user, db.session)
         old, new = self._build_split_escrow(acct.id, date(2026, 3, 1))
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("2000.00"),
             settled_on=seed_periods[0].start_date,
         )
@@ -443,7 +443,7 @@ class TestEscrow:
         ).line_id
         db.session.commit()
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("1500.00"),
         )
         db.session.commit()
@@ -494,11 +494,11 @@ class TestEscrow:
         ).line_id
         db.session.commit()
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("1500.00"),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[3], amount=Decimal("1500.00"),
         )
         db.session.commit()
@@ -600,7 +600,7 @@ class TestEscrow:
         version = add_escrow_line(db.session, acct.id, "Tax", Decimal("7200.00"))
         db.session.commit()
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("1500.00"),
         )
         db.session.commit()
@@ -834,7 +834,7 @@ class TestEscrow:
         db.session.commit()
         # Early-settle period[6] (starts 2026-03-27, after today) -> boundary future.
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[6], amount=Decimal("1500.00"),
         )
         db.session.commit()
@@ -874,7 +874,7 @@ class TestEscrow:
         line = add_escrow_line(db.session, acct.id, "Tax", Decimal("3600.00"))
         db.session.commit()
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[6], amount=Decimal("1500.00"),
         )
         db.session.commit()

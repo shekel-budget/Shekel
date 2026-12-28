@@ -69,7 +69,7 @@ class TestSalaryToGrid:
             db.session.flush()
             state_template_price(template, Decimal("2884.62"))
             # The definition first, then the cadence onto it (plan step R-F6).
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
 
             # Generate income transactions across all 10 periods.
             txns = recurrence_engine.generate_for_template(

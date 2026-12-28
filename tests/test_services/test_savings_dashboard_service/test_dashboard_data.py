@@ -247,7 +247,7 @@ class TestTheRecentAverageReadsATransferAsItsFromLeg:
                 (checking, savings, "25.00", in_window, what_if),
             ):
                 create_settled_transfer(
-                    seed_user, db.session, from_account, to_account, period,
+                    seed_user, from_account, to_account, period,
                     amount=Decimal(amount), settled_on=period.start_date,
                     scenario=scenario,
                 )
@@ -289,7 +289,7 @@ class TestTheRecentAverageReadsATransferAsItsFromLeg:
             )
             for index, period in enumerate(seed_periods[:8]):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], savings, period,
+                    seed_user, seed_user["account"], savings, period,
                     amount=Decimal("10.00") * 2 ** index,
                     settled_on=period.start_date,
                 )

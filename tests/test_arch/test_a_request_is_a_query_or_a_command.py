@@ -92,7 +92,7 @@ def _observed_modes():
     """
     seen = []
 
-    def _record(session, transaction, connection):  # noqa: ARG001
+    def _record(_session, _transaction, connection):
         seen.append(
             connection.exec_driver_sql(
                 "select current_setting('transaction_isolation'), "
@@ -126,7 +126,7 @@ def _observed_statements():
     """
     seen = []
 
-    def _record(conn, cursor, statement, params, context, executemany):  # noqa: ARG001
+    def _record(_conn, _cursor, statement, _params, _context, _executemany):
         seen.append(" ".join(statement.split()))
 
     event.listen(Engine, "before_cursor_execute", _record)
@@ -242,7 +242,7 @@ class TestAQueryIsOneSnapshot:
 
         monkeypatch.setattr(seam, "calendar_for", _recording_calendar_for)
 
-        def _interleave(conn, cursor, statement, parameters, context, executemany):  # noqa: ARG001
+        def _interleave(_conn, _cursor, statement, _parameters, _context, _executemany):
             if not armed[0] or table_read(statement) != "budget.pay_periods":
                 return
             armed[0] = False
@@ -329,7 +329,7 @@ class TestAQueryMayNotWrite:
         """
         attempted = []
 
-        def _write_during_the_render(session, transaction, connection):  # noqa: ARG001
+        def _write_during_the_render(_session, _transaction, connection):
             if not db_transaction._is_query_request():  # pylint: disable=protected-access
                 return
             # Inside a SAVEPOINT: PostgreSQL aborts a transaction on ANY error,

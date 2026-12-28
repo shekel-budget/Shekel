@@ -129,7 +129,7 @@ def _template_into(seed_user, account, name, *, repeats, starts_on=None):
     db.session.flush()
     state_template_price(template, Decimal("200.00"))
     if repeats:
-        rule = make_every_period_rule(db.session, template)
+        rule = make_every_period_rule(template)
         if starts_on is not None:
             reauthor_rule(
                 rule,

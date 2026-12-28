@@ -58,7 +58,7 @@ def _linked_profile(seed_user, db_session):
     )
     db_session.add(template)
     db_session.flush()
-    make_every_period_rule(db_session, template)
+    make_every_period_rule(template)
     profile = make_salary_profile(seed_user, db_session)
     profile.template_id = template.id
     db_session.flush()
@@ -84,7 +84,7 @@ class TestTheServiceTakesThePassAndReturnsWhatItKept:
             db.session.commit()
             seen = {}
 
-            def _conflict(template, schedule, scenario_id, *, effective_from):
+            def _conflict(template, _schedule, _scenario_id, **_from):
                 seen["template"] = template
                 raise RecurrenceConflict(overridden=[1], retained=[7, 9])
 

@@ -93,7 +93,7 @@ def _make_loan(seed_user, *, anchor_balance=_ANCHOR_BALANCE, rate=_RATE):
 def _settle(seed_user, loan, period, amount=Decimal("1000.00"), scenario=None):
     """Settle a Checking -> loan payment transfer through the service."""
     return create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=amount, scenario=scenario,
     )
 
@@ -154,7 +154,7 @@ class TestASettleBooksItsSplit:
             scenario_id = seed_user["scenario"].id
             loan = _make_loan(seed_user, anchor_balance=Decimal("300.00"))
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("100.00"),
                 settled_amount=Decimal("1000.00"),
             )
@@ -443,7 +443,7 @@ class TestNonLoanTransferIgnored:
             _settle(seed_user, loan, seed_periods[_P2])
             db.session.commit()
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[_P1], amount=Decimal("250.00"),
             )
             db.session.commit()

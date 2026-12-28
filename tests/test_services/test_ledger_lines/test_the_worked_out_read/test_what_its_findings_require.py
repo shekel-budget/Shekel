@@ -217,7 +217,7 @@ class TestASourceThatLeftHasNoLine:
             _db.session.flush()
             before = _read(seed_user)
             xfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             assert len(_budgeted(_read(seed_user))) == 4
@@ -357,7 +357,7 @@ class TestATransferHasOneRule:
                 seed_user, _db.session, "Savings", "One Rule Savings",
             )
             xfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"),
             )
             out, back = event_of(xfer).sides

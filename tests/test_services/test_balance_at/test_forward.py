@@ -67,9 +67,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365), tracked_from=date.today(),
             )
             today = date.today()
@@ -113,9 +112,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             sentinel = Decimal("123456.78")
@@ -337,9 +335,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             mortgage, params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             insert_trueup_event(
@@ -424,7 +421,7 @@ class TestForwardBalances:
                 name="401k B",
             )
             mortgage, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365), tracked_from=date.today(),
             )
             card = create_account_of_type(
@@ -488,9 +485,8 @@ class TestForwardBalances:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             today = date.today()
@@ -541,9 +537,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             yesterday = date.today() - timedelta(days=1)
@@ -573,9 +568,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             today = date.today()
@@ -612,9 +606,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365), tracked_from=date.today(),
             )
             card = create_account_of_type(
@@ -681,7 +674,6 @@ class TestForwardBalances:
             bctx = BalanceContext.build(user_id)
             acct, _params = _make_mortgage(
                 seed_user,
-                all_periods(user_id)[0],
                 Decimal("200000.00"), date.today() - timedelta(days=365),
             )
             make_loan_payment_template(
@@ -744,9 +736,8 @@ class TestForwardBalances:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             acct, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("200000.00"),
+                seed_user, Decimal("200000.00"),
                 date.today() - timedelta(days=365),
             )
             today = date.today()

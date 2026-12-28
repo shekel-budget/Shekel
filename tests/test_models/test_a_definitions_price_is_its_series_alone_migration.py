@@ -149,7 +149,7 @@ def _paycheck_definition(seed_user, name, *, is_active=True, stated=None):
         )
         db.session.add(definition)
         db.session.flush()
-        make_every_period_rule(db.session, definition)
+        make_every_period_rule(definition)
     else:
         definition = make_income_template(
             db.session, seed_user, amount=stated, name=name,

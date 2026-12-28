@@ -110,7 +110,7 @@ class TestRichFixtureStatements:
                 settled_on=date(_Y, 3, 16),
             )
             create_settled_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
                 settled_on=date(_Y, 4, 1),
             )
@@ -241,7 +241,7 @@ class TestLoanInterestEscrowInStatements:
                 settled_on=date(_Y, 2, 5),
             )
             create_settled_transfer(
-                seed_user, db.session, checking, loan, pay_period,
+                seed_user, checking, loan, pay_period,
                 amount=Decimal("1000.00"), settled_on=date(_Y, 2, 10),
             )
             db.session.commit()

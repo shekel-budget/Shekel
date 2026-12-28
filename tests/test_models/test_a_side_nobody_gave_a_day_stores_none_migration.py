@@ -104,7 +104,7 @@ def _a_transfer(seed_user):
     """A paid transfer from checking to savings that nobody gave a day."""
     savings = create_account_of_type(seed_user, db.session, "Savings", "Rainy day")
     made = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], savings, seed_user["bootstrap_period"],
+        seed_user, seed_user["account"], savings, seed_user["bootstrap_period"],
         amount=Decimal("500.00"),
     )
     db.session.commit()

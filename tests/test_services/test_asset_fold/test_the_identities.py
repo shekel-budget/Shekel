@@ -53,7 +53,7 @@ class TestAnAccountThatModelsNothingIsItsCashFold:
 
         assert [
             column.balance
-            for column in _view(account, ctx, seed_periods).values()
+            for column in _view(account, ctx).values()
         ] == list(
             _cash_fold.period_balances(
                 _cash_fold.assembled_fold(account, ctx),
@@ -71,7 +71,7 @@ class TestAnAccountThatModelsNothingIsItsCashFold:
         )
         ctx = _ctx(seed_user)
 
-        columns = _view(account, ctx, seed_periods[:2], params=None)
+        columns = _view(account, ctx, params=None)
         assert columns[seed_periods[0].id].balance == Decimal("20000.00")
         assert columns[seed_periods[1].id].accrual == Decimal("0.00")
 
@@ -116,7 +116,7 @@ class TestThePerPeriodIdentity:
         db.session.flush()
         params.salary_profile_id = profile.id
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[2], amount=Decimal("750.00"),
             settled_on=date(2026, 1, 20),
         )
@@ -124,7 +124,7 @@ class TestThePerPeriodIdentity:
         ctx = _ctx(seed_user, as_of=date(2026, 3, 1))
 
         feed = _feed_for(seed_user, account, params)
-        columns = _view(account, ctx, seed_periods, params=params, feed=feed)
+        columns = _view(account, ctx, params=params, feed=feed)
         cash = _cash_periods.period_view_of(
             _cash_fold.assembled_fold(account, ctx),
             period_window(seed_periods),

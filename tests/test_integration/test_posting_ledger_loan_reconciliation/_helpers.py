@@ -202,7 +202,7 @@ def _settle(
     explicit ``settled_on`` civil date.
     """
     return create_settled_transfer(
-        user, _db.session, user["account"], loan, period,
+        user, user["account"], loan, period,
         amount=amount, scenario=scenario,
         settled_on=period.start_date if settled_on is None else settled_on,
     )

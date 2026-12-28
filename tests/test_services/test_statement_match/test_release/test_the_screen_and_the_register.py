@@ -406,7 +406,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             # No two one-off transfers of a paycheck share a figure.
             sent = Decimal("20.00") + ordinal
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings, period,
+                seed_user, seed_user["account"], savings, period,
                 amount=sent, settled_on=day,
             )
             for amount, named in (

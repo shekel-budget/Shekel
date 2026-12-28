@@ -267,7 +267,7 @@ def _priced_repeating_template(
     db_session.flush()
     state_template_price(template, Decimal(amount))
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db_session, template)
+    make_every_period_rule(template)
     return template
 
 
@@ -329,5 +329,5 @@ def make_transfer_template(db_session, seed_user, to_account, amount="200.00"):
     # nothing can price -- the transaction twin's obligation, one table over.
     state_template_price(template, Decimal(amount))
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db_session, template)
+    make_every_period_rule(template)
     return template

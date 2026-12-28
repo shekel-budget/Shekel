@@ -199,7 +199,7 @@ class TestEachKindOfRowIsRead:
                 seed_user["bootstrap_period"],
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("75.00"),
                 settled_on=_INSIDE,
             )

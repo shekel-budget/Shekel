@@ -567,7 +567,7 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
         with app.app_context():
             checking, card, _paycheck = self._world(seed_user, seed_periods_today)
             create_settled_transfer(
-                seed_user, db.session, checking, card, seed_periods_today[5],
+                seed_user, checking, card, seed_periods_today[5],
                 amount=Decimal("80.00"),
             )
             db.session.commit()

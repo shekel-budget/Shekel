@@ -158,7 +158,7 @@ class TestSalaryNetFor:
             # The cadence the engine needs to write its row; no price, because
             # nothing here prices this row and an empty series is what refuses
             # a producer that tried.
-            make_every_period_rule(db.session, other_template)
+            make_every_period_rule(other_template)
             db.session.commit()
 
             periods = all_periods(user_id)
@@ -221,7 +221,7 @@ class TestSalaryNetFor:
             )
             db.session.add(unlinked)
             db.session.flush()
-            make_every_period_rule(db.session, unlinked)
+            make_every_period_rule(unlinked)
             db.session.commit()
             txn = _make_txn(
                 seed_user, all_periods(user_id)[3],

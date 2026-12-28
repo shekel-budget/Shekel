@@ -128,7 +128,7 @@ def _create_mortgage_account_with_params(seed_user):
     return acct, loan_params_for(db.session, acct.id)
 
 
-def _create_salary_profile(seed_user, seed_periods_today):
+def _create_salary_profile(seed_user):
     """Create a salary profile for deduction tests."""
     filing_single = (
         db.session.query(FilingStatus).filter_by(name="single").one()
@@ -500,13 +500,11 @@ class TestXSSPrevention:
     # ── Deduction Name ──────────────────────────────────────────
 
     @pytest.mark.parametrize("payload,escaped_fragment", XSS_PAYLOADS)
-    def test_deduction_name(
-        self, app, auth_client, seed_user, seed_periods_today,
-        payload, escaped_fragment,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_deduction_name(self, app, auth_client, seed_user, payload, escaped_fragment):
         """XSS in paycheck deduction name is escaped on the edit page."""
         with app.app_context():
-            profile = _create_salary_profile(seed_user, seed_periods_today)
+            profile = _create_salary_profile(seed_user)
             pre_tax = (
                 db.session.query(PaycheckLineKind)
                 .filter_by(name="pre_tax_deduction").one()

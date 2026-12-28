@@ -182,7 +182,7 @@ def test_a_loan_paid_500_short_is_planned_to_close_on_its_balloon(
         ),
     )
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], account,
+        seed_user, seed_user["account"], account,
         next(
             p for p in seed_periods
             if p.start_date <= date(2026, 2, 1) <= last_covered_day(p)
@@ -695,7 +695,7 @@ def test_an_early_settled_payment_is_not_re_synthesized_as_estimated(
     # shadow alone until plan step balance:X-bi-6-4d-2 made a transfer one row
     # (ruling R-BAL167 class 1), a copy no reader asked after X-bi-6-4b.
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], account,
+        seed_user, seed_user["account"], account,
         seed_periods[9], amount=Decimal("2100.00"),
         settled_on=date(2026, 5, 20), due_date=date(2026, 6, 1),
     )

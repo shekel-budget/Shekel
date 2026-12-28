@@ -238,7 +238,7 @@ class TestTransferSourceRidesOnTop:
             db.session.commit()
 
             create_settled_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
             )
             db.session.commit()

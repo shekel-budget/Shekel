@@ -76,31 +76,22 @@ class _ScriptedPage:
         self.typed = {}
         self._landings = list(landings)
 
-    def goto(self, url, wait_until=None):  # pylint: disable=unused-argument
-        """Open *url*.
-
-        Pylint: ``unused-argument`` -- ``wait_until`` is Playwright's keyword,
-        which the sign-in passes; a page here has nothing to wait for.
-        """
+    def goto(self, url, **_options):
+        """Open *url*; a page here has nothing to wait for, whatever is asked."""
         self.url = url
 
     def fill(self, selector, value):
         """Type *value* into the field *selector* names."""
         self.typed[selector] = value
 
-    def click(self, selector):  # pylint: disable=unused-argument
-        """Submit the form: the page lands on the next landing.
-
-        Pylint: ``unused-argument`` -- ``selector`` is Playwright's; every
-        click here submits the page's one form.
-        """
+    def click(self, _selector):
+        """Submit the page's one form: the page lands on the next landing."""
         self.url = _DEV_APP + self._landings.pop(0)
 
-    def wait_for_url(self, predicate, timeout):  # pylint: disable=unused-argument
+    def wait_for_url(self, predicate, **_options):
         """Return at once when *predicate* holds of the page, else time out.
 
-        Pylint: ``unused-argument`` -- ``timeout`` is Playwright's keyword,
-        which the sign-in passes; the page here never moves on its own.
+        The page here never moves on its own, so how long to wait changes nothing.
         """
         if not predicate(self.url):
             raise PlaywrightTimeoutError(f"still at {self.url}")

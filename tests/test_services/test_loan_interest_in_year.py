@@ -150,12 +150,12 @@ class TestLoanInterestInYearValue:
             _, _, _, _, _, p1, p2, _ = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("2000.00"),
                 settled_on=date(2026, 2, 15),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 3, 15),
             )
@@ -190,7 +190,7 @@ class TestLoanInterestInYearValue:
             _, _, _, _, _, p1, _p2, _p3 = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2025, 12, 20),
             )
@@ -222,7 +222,7 @@ class TestLoanInterestInYearValue:
             _, _, _, _, _, p1, _p2, _p3 = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2025, 12, 31),
             )
@@ -266,12 +266,12 @@ class TestLoanInterestInYearMerge:
             _, _, _, _, _, p1, p2, _p3 = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 5),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 10),
             )
@@ -354,7 +354,7 @@ class TestLoanInterestInYearMerge:
             # from any balance-seed effect.
             assert seed_periods[p2].start_date > date(2026, 1, 31)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 1, 31),
             )

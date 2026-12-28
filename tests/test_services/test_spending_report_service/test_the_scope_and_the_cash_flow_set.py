@@ -235,7 +235,7 @@ class TestTheReportReadsTheCashFlowSet:
         with app.app_context():
             card = self._card(seed_user, db.session)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], card,
+                seed_user, seed_user["account"], card,
                 seed_periods[0], amount=Decimal("165.00"),
             )
             helper = create_savings_account(
@@ -325,7 +325,7 @@ class TestATransferIsALegOfItsParent:
             )
             rent = _txn(seed_user, seed_periods[0], "Rent", "Rent", "100.00")
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"),
             )
             # A still-planned transfer is not spend; a settled transfer INTO
@@ -335,7 +335,7 @@ class TestATransferIsALegOfItsParent:
                 amount=Decimal("75.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, savings, checking, seed_periods[0],
+                seed_user, savings, checking, seed_periods[0],
                 amount=Decimal("60.00"),
             )
             db.session.commit()
@@ -380,7 +380,7 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
                 settled_on=period.start_date,
                 due_date=period.start_date + timedelta(days=1),
@@ -423,7 +423,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
             )
             planned = create_transfer(
@@ -469,7 +469,7 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             deleted = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("0.00"),
             )
             db.session.commit()
@@ -511,7 +511,7 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             zero = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("0.00"),
                 settled_on=period.start_date,
                 due_date=period.start_date + timedelta(days=1),
@@ -626,7 +626,7 @@ class TestATransferIsALegOfItsParent:
             )
             period = seed_periods[0]
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
             )
             row = _txn(

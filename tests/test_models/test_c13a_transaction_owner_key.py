@@ -530,7 +530,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
             )
             db.session.add(template)
             db.session.flush()
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             db.session.flush()
 
             their_periods = db.session.query(PayPeriod).filter_by(

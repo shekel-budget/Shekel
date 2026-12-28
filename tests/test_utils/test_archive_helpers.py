@@ -44,7 +44,7 @@ from tests._test_helpers import (
 )
 
 
-def _make_template_with_status_txn(app, seed_user, period, status_name):
+def _make_template_with_status_txn(seed_user, period, status_name):
     """Create an expense template plus its engine-generated row at a status.
 
     Returns the (template, transaction) pair.  All boilerplate lives
@@ -70,7 +70,7 @@ def _make_template_with_status_txn(app, seed_user, period, status_name):
     return template, txn
 
 
-def _make_received_income_template(app, seed_user, period):
+def _make_received_income_template(seed_user, period):
     """Create an income template plus its engine-generated row, Received.
 
     Income templates are the specific case CRIT-05 documents: mark-done
@@ -88,7 +88,7 @@ def _make_received_income_template(app, seed_user, period):
     return template, txn
 
 
-def _make_transfer_template_with_status(app, seed_user, period, status_name):
+def _make_transfer_template_with_status(seed_user, period, status_name):
     """Create a transfer template plus its engine-generated transfer at a status.
 
     The transfer is the definition's own, written by the transfer engine
@@ -139,7 +139,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_received_income_template(
-                app, seed_user, seed_periods_today[0],
+                seed_user, seed_periods_today[0],
             )
             assert template_has_paid_history(template.id) is True
 
@@ -153,7 +153,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, seed_user, seed_periods_today[0], "Paid",
+                seed_user, seed_periods_today[0], "Paid",
             )
             assert template_has_paid_history(template.id) is True
 
@@ -173,7 +173,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, seed_user, seed_periods_today[0], "Received",
+                seed_user, seed_periods_today[0], "Received",
             )
             assert template_has_paid_history(template.id) is True
 
@@ -186,7 +186,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, seed_user, seed_periods_today[0], "Projected",
+                seed_user, seed_periods_today[0], "Projected",
             )
             assert template_has_paid_history(template.id) is False
 
@@ -202,7 +202,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, _ = _make_template_with_status_txn(
-                app, seed_user, seed_periods_today[0], "Cancelled",
+                seed_user, seed_periods_today[0], "Cancelled",
             )
             assert template_has_paid_history(template.id) is False
 
@@ -233,7 +233,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, txn = _make_template_with_status_txn(
-                app, seed_user, seed_periods_today[0], "Projected",
+                seed_user, seed_periods_today[0], "Projected",
             )
             # Written here: the database lets no hidden row hold a payment, so no
             # door makes a hidden Paid one.
@@ -253,7 +253,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             template, txn = _make_template_with_status_txn(
-                app, seed_user, seed_periods_today[0], "Projected",
+                seed_user, seed_periods_today[0], "Projected",
             )
             txn.is_deleted = True
             db.session.commit()
@@ -290,7 +290,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, seed_user, seed_periods_today[0], "Projected",
+                seed_user, seed_periods_today[0], "Projected",
             )
             xfer.status_id = (
                 db.session.query(Status).filter_by(name="Received").one().id
@@ -308,7 +308,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """PAID transfer -> True (regression keep)."""
         with app.app_context():
             xfer_template, _ = _make_transfer_template_with_status(
-                app, seed_user, seed_periods_today[0], "Paid",
+                seed_user, seed_periods_today[0], "Paid",
             )
             assert transfer_template_has_paid_history(xfer_template.id) is True
 
@@ -328,7 +328,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, _ = _make_transfer_template_with_status(
-                app, seed_user, seed_periods_today[0], "Cancelled",
+                seed_user, seed_periods_today[0], "Cancelled",
             )
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
@@ -336,7 +336,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """PROJECTED transfer only -> False (intended permanent-delete path)."""
         with app.app_context():
             xfer_template, _ = _make_transfer_template_with_status(
-                app, seed_user, seed_periods_today[0], "Projected",
+                seed_user, seed_periods_today[0], "Projected",
             )
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
@@ -377,7 +377,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, seed_user, seed_periods_today[0], "Paid",
+                seed_user, seed_periods_today[0], "Paid",
             )
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, figure=typed(Decimal("0")),
@@ -391,7 +391,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """An unpaid transfer its item's archive hid is no history: the item may go for good."""
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, seed_user, seed_periods_today[0], "Projected",
+                seed_user, seed_periods_today[0], "Projected",
             )
             transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
             db.session.commit()
@@ -408,7 +408,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(
-                app, seed_user, seed_periods_today[0], "Projected",
+                seed_user, seed_periods_today[0], "Projected",
             )
             xfer.is_deleted = True
             db.session.commit()

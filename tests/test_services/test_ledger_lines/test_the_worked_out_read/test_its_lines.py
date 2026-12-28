@@ -214,7 +214,7 @@ class TestTheLinesAreTheRules:
         with app.app_context():
             loan = _trued_up_loan(seed_user, "Lines Loan")
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
             lines = [

@@ -94,7 +94,7 @@ def _pay_into(seed_user, account, period):
         period: The paycheck the payment is in.
     """
     payment = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], account, period,
+        seed_user, seed_user["account"], account, period,
         amount=Decimal("50.00"), settled_on=_PAID_ON,
     )
     update_transfer(

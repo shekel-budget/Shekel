@@ -76,7 +76,7 @@ class TestSettledMoneyRidesOnTheAssertionItFollowed:
             display_instant(2026, 3, 1, 12, 20, 20),
         )
         create_settled_transfer(
-            seed_user, db.session, money_market, seed_user["account"],
+            seed_user, money_market, seed_user["account"],
             seed_periods[6], amount=Decimal("2000.00"),
             settled_on=date(2026, 4, 1),
         )

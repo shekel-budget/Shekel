@@ -12,7 +12,7 @@ from app.models.salary_profile import SalaryProfile
 from tests._test_helpers import start_test_pay_list
 
 
-def _seed_deductions_fixture(app, seed_user, seed_second_user):
+def _seed_deductions_fixture(seed_user, seed_second_user):
     """Seed two investment accounts + active and inactive deductions.
 
     Acct A has one active deduction (worth 500).  Acct B has one

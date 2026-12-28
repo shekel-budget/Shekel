@@ -583,9 +583,8 @@ def _reprice(db_session, source, target, _periods):
         version.amount = Decimal("90.00")
 
 
-def _unprice(db_session, source, target, _periods):
+def _unprice(db_session, source, _target, _periods):
     """The definition states no price at all."""
-    del target
     db_session.query(TemplateAmountVersion).filter_by(
         transaction_template_id=source.template_id,
     ).delete()

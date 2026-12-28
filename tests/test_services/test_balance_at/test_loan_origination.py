@@ -607,7 +607,7 @@ class TestBrokenLoanFailsLoud:
                 origination_date=date(2026, 1, 1),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], acct,
+                seed_user, seed_user["account"], acct,
                 periods[1], amount=Decimal("241200.00"),
                 settled_on=periods[1].start_date,
             )

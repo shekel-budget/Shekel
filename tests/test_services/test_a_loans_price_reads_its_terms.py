@@ -137,7 +137,7 @@ def _statements_issued():
     """
     seen = []
 
-    def _record(conn, cursor, statement, params, context, executemany):  # noqa: ARG001
+    def _record(_conn, _cursor, statement, _params, _context, _executemany):
         seen.append(" ".join(statement.split()))
 
     event.listen(Engine, "before_cursor_execute", _record)

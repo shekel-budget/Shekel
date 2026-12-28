@@ -65,7 +65,7 @@ class TestTheReceiptSaysWhatHappened:
                     ),
                 ],
                 creations=[_creation(
-                    seed_user, swipe,
+                    swipe,
                     new_envelope=NewEnvelope(
                         name="Amazon",
                         category_id=seed_user["categories"]["Groceries"].id,
@@ -128,8 +128,8 @@ class TestTheReceiptSaysWhatHappened:
                     seed_user, lines=[matched_line], transactions=[projected],
                 )],
                 creations=[
-                    _creation(seed_user, named, transaction_id=envelope.id),
-                    _creation(seed_user, nameless, transaction_id=envelope.id),
+                    _creation(named, transaction_id=envelope.id),
+                    _creation(nameless, transaction_id=envelope.id),
                 ],
                 incomes=[IncomeCreation(line_id=deposit.id)],
                 skips=[SkipRequest(line_id=to_skip.id)],
@@ -254,7 +254,7 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
     def _applied(self, seed_user, line, envelope):
         """Apply one creation and return its single AppliedItem."""
         outcome = _batch(seed_user, creations=[
-            _creation(seed_user, line, transaction_id=envelope.id),
+            _creation(line, transaction_id=envelope.id),
         ])
         assert outcome.applied_count == 1, outcome.refused
         return outcome.applied[0]

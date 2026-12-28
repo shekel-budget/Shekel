@@ -61,7 +61,7 @@ def _plain_template(seed_user):
     )
     db.session.add(template)
     db.session.flush()
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return template
 
 

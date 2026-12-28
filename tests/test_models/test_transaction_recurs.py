@@ -91,7 +91,7 @@ class TestTheDefinitionAnswers:
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
             assert template.recurs is False
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             db.session.commit()
             assert template.recurs is True
 

@@ -204,7 +204,7 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         )
         db.session.add(deduction)
         db.session.flush()
-        make_line_cadence_rule(db.session, deduction, 24)
+        make_line_cadence_rule(deduction, 24)
 
         arms = ("transaction_template_id", "transfer_template_id", "paycheck_line_id")
         for owner, filled in (

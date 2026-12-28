@@ -113,15 +113,15 @@ def _two_loans_and_an_unconfigured_one(seed_user, seed_periods):
     _db.session.commit()
     for period in (seed_periods[1], seed_periods[3]):
         create_settled_transfer(
-            seed_user, _db.session, checking, first, period,
+            seed_user, checking, first, period,
             amount=Decimal("1000.00"),
         )
     create_settled_transfer(
-        seed_user, _db.session, checking, first, seed_periods[5],
+        seed_user, checking, first, seed_periods[5],
         amount=Decimal("1000.00"), settled_amount=Decimal("0.00"),
     )
     create_settled_transfer(
-        seed_user, _db.session, checking, second, seed_periods[2],
+        seed_user, checking, second, seed_periods[2],
         amount=Decimal("500.00"),
     )
     _db.session.commit()

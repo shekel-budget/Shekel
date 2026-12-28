@@ -263,7 +263,7 @@ class TestTheAccountDoor:
             )
             db.session.commit()
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("60.00"),
                 settled_on=_day(seed_user),
             )

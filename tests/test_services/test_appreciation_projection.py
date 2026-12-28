@@ -30,7 +30,7 @@ from app.services.account_projection import (
 )
 
 
-def _make_property(seed_user, periods, anchor_period, balance, rate=None):
+def _make_property(seed_user, anchor_period, balance, rate=None):
     """Create a Property account, optionally with an appreciation rate.
 
     **The opening assertion is DATED at the anchor period's first day**, the
@@ -81,7 +81,7 @@ class TestClassify:
         """
         with app.app_context():
             acct = _make_property(
-                seed_user, seed_periods_today, seed_periods_today[0],
+                seed_user, seed_periods_today[0],
                 Decimal("400000.00"), rate=Decimal("0.03000"),
             )
             assert classify_account(acct) is AccountProjectionKind.APPRECIATING
@@ -113,7 +113,7 @@ class TestAppreciationBalanceMap:
             )
             anchor = all_periods[4]  # mid-list: real pre- and post-anchor periods
             acct = _make_property(
-                seed_user, all_periods, anchor,
+                seed_user, anchor,
                 Decimal("400000.00"), rate=Decimal("0.03000"),
             )
             balances = net_worth_kernel.build_account_balance_map(
@@ -164,7 +164,7 @@ class TestAppreciationBalanceMap:
                 seed_periods_today, key=lambda p: derived_span(p).period_index,
             )
             acct = _make_property(
-                seed_user, all_periods, all_periods[0],
+                seed_user, all_periods[0],
                 Decimal("400000.00"), rate=Decimal("0.00000"),
             )
             balances = net_worth_kernel.build_account_balance_map(
@@ -186,7 +186,7 @@ class TestAppreciationBalanceMap:
                 seed_periods_today, key=lambda p: derived_span(p).period_index,
             )
             acct = _make_property(
-                seed_user, all_periods, all_periods[0],
+                seed_user, all_periods[0],
                 Decimal("400000.00"), rate=None,  # no params row
             )
             balances = net_worth_kernel.build_account_balance_map(
@@ -215,7 +215,7 @@ class TestSavingsDashboardProjection:
         """
         with app.app_context():
             acct = _make_property(
-                seed_user, seed_periods_today, seed_periods_today[0],
+                seed_user, seed_periods_today[0],
                 Decimal("400000.00"), rate=Decimal("0.03000"),
             )
             data = savings_dashboard_service.compute_dashboard_data(

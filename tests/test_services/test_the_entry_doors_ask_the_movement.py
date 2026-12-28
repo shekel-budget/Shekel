@@ -203,7 +203,7 @@ class TestATransfersPaymentIsNamedByItsLeg:
             )
             db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             db.session.commit()
@@ -263,7 +263,7 @@ class TestTheAdviceIsTheParentsOwn:
             )
             db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             db.session.commit()

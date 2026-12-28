@@ -136,7 +136,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             db.session.flush()
             # A cadence and no price: the engine writes its transfer (derived,
             # on its own date) and nothing can then answer for it.
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             xfer = _make_transfer(
                 seed_full_user_data, transfer_template_id=template.id,
             )

@@ -309,7 +309,7 @@ class TestTheRoundTrip:
             seed_user, db.session, "Round-trip Savings", Decimal("0.00"),
         )
         transfer = create_settled_transfer(
-            seed_user, db.session, seed_user["account"], savings, period,
+            seed_user, seed_user["account"], savings, period,
             amount=Decimal("200.00"),
         )
         db.session.commit()

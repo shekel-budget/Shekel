@@ -57,7 +57,7 @@ class TestAHalfPair:
         with app.app_context():
             checking = seed_user["account"]
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             transfer_service.update_transfer(

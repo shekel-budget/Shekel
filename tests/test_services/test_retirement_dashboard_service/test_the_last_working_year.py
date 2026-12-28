@@ -302,7 +302,7 @@ class TestThePictureReadsTheYear:
             profile, "Health Insurance", "120.00",
             PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
         )
-        make_line_cadence_rule(db.session, line, 24)
+        make_line_cadence_rule(line, 24)
         _settings(seed_user).planned_retirement_date = date(2027, 7, 1)
         db.session.commit()
         return profile

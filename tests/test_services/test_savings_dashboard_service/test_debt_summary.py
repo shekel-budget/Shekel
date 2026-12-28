@@ -657,7 +657,7 @@ class TestDebtSummaryMembershipRules:
     MORTGAGE = Decimal("200000.00")
     OWING_BALANCE = Decimal("400.00")
 
-    def _three_loans(self, seed_user, db_session, periods):
+    def _three_loans(self, seed_user, db_session):
         """Build the owing / retired / unborrowed triple.  Returns all three."""
         owing = create_loan_account(
             seed_user, db_session,
@@ -688,7 +688,8 @@ class TestDebtSummaryMembershipRules:
         db_session.commit()
         return owing, retired, unborrowed
 
-    def test_one_summary_answers_three_membership_rules(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_summary_answers_three_membership_rules(self, app, seed_user):
         """Each figure counts its own loans, and no two count the same ones.
 
         The arithmetic, all three rules on one :class:`DebtSummary`:
@@ -716,7 +717,7 @@ class TestDebtSummaryMembershipRules:
 
         with app.app_context():
             owing, retired, unborrowed = self._three_loans(
-                seed_user, db.session, seed_periods,
+                seed_user, db.session,
             )
             bctx = BalanceContext.build(seed_user["user"].id)
 

@@ -448,12 +448,12 @@ class TestDashboardChartComposer:
             ),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             seed_periods[2], amount=Decimal("1000.00"),
             settled_on=date(2026, 2, 1), due_date=date(2026, 2, 1),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             seed_periods[4], amount=Decimal("1000.00"),
             settled_amount=Decimal("0.00"), settled_on=date(2026, 2, 15),
             due_date=date(2026, 3, 1),

@@ -257,7 +257,7 @@ class TestScheduleAMortgageInterest:
         )
         # Due 2026-02-01 (period index 1, payment_day 1); settled 2025-12-20.
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             periods[1], amount=Decimal("1000.00"),
             settled_on=date(2025, 12, 20),
         )

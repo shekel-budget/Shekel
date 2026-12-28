@@ -269,13 +269,13 @@ class TestARefusedItemDoesNotCostTheOthers:
 
             outcome = _batch(seed_user, creations=[
                 _creation(
-                    seed_user, made_later,
+                    made_later,
                     new_envelope=NewEnvelope(
                         name="Refused", category_id=category.id,
                     ),
                 ),
                 _creation(
-                    seed_user, ordinary,
+                    ordinary,
                     new_envelope=NewEnvelope(
                         name="Landed", category_id=category.id,
                     ),

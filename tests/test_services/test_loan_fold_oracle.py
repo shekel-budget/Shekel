@@ -108,7 +108,7 @@ def _settle(seed_user, loan, period, amount=Decimal("1000.00")):
     past date the every-day walk below values it from.
     """
     return create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=amount, settled_on=period.start_date,
     )
 

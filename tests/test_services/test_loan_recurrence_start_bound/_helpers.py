@@ -19,7 +19,7 @@ ORIGINATION = date(2026, 4, 15)
 PRINCIPAL = Decimal("200000.00")
 
 
-def _upcoming_mortgage(seed_user, db_session, periods, payment_day=1):
+def _upcoming_mortgage(seed_user, db_session, payment_day=1):
     """A mortgage that has not closed yet (origination after the frozen today)."""
     return create_loan_account(
         seed_user, db_session,

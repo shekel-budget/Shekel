@@ -303,7 +303,7 @@ class TestThroughAPayStub:
         net ``3,000.00 - 628.73 = 2,371.27``.
         """
         owner = _profile(seed_user)
-        make_line_cadence_rule(db.session, owner["life"], 24)
+        make_line_cadence_rule(owner["life"], 24)
         add_test_pay_stub(
             owner["profile"], date(2026, 1, 16), "3000.00", _PRINTED_WITH_THE_LINE,
             lines=((owner["life"], "5.00"),),

@@ -448,7 +448,7 @@ class TestArchiveAndDeleteStaleData:
 
             fired = {"flag": False}
 
-            def make_stale(mapper, connection, target):
+            def make_stale(_mapper, _connection, target):
                 if fired["flag"] or target.id != spare_id:
                     return
                 fired["flag"] = True
@@ -501,7 +501,7 @@ class TestArchiveAndDeleteStaleData:
 
             fired = {"flag": False}
 
-            def make_stale(mapper, connection, target):
+            def make_stale(_mapper, _connection, target):
                 if fired["flag"] or target.id != spare_id:
                     return
                 fired["flag"] = True

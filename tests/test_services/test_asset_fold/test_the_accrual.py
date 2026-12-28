@@ -62,7 +62,7 @@ class TestTheAccrualWindow:
         )
         ctx = _ctx(seed_user)
 
-        columns = _view(account, ctx, seed_periods[:1])
+        columns = _view(account, ctx)
         assert columns[seed_periods[0].id].balance == Decimal("10019.20")
         assert columns[seed_periods[0].id].accrual == Decimal("19.20")
         assert columns[seed_periods[0].id].contribution == Decimal("0.00")
@@ -89,7 +89,7 @@ class TestTheAccrualWindow:
         db.session.commit()
         ctx = _ctx(seed_user)
 
-        columns = _view(account, ctx, seed_periods[:1])
+        columns = _view(account, ctx)
         assert columns[seed_periods[0].id].balance == Decimal("10009.59")
         assert columns[seed_periods[0].id].accrual == Decimal("9.59")
 
@@ -118,7 +118,7 @@ class TestTheAccrualWindow:
         ctx = _ctx(seed_user)
 
         columns = _view(
-            account, ctx, seed_periods[:1], params=_params_for(account),
+            account, ctx, params=_params_for(account),
         )
         assert columns[seed_periods[0].id].balance == Decimal("20051.97")
         assert columns[seed_periods[0].id].accrual == Decimal("51.97")
@@ -141,7 +141,7 @@ class TestTheAccrualWindow:
             db.session, account, settle_instant_on(date(2026, 1, 2)),
         )
         db.session.commit()
-        assert _view(account, _ctx(seed_user), seed_periods[:1])[
+        assert _view(account, _ctx(seed_user))[
             seed_periods[0].id
         ].accrual == Decimal("113.44")
 
@@ -157,7 +157,7 @@ class TestTheAccrualWindow:
         # until then the cash fold was the one account-keyed derivation a pass
         # did NOT hold, so this was the only kind of test that could reuse one
         # across a commit and still see the new data.
-        assert _view(account, _ctx(seed_user), seed_periods[:1])[
+        assert _view(account, _ctx(seed_user))[
             seed_periods[0].id
         ].accrual == Decimal("56.70")
 
@@ -183,7 +183,7 @@ class TestTheAccrualWindow:
         db.session.commit()
         ctx = _ctx(seed_user)
 
-        columns = _view(account, ctx, seed_periods[:4])
+        columns = _view(account, ctx)
         for period in seed_periods[:3]:
             assert columns[period.id].accrual == Decimal("0.00")
             assert columns[period.id].balance == Decimal("10000.00")
@@ -199,7 +199,8 @@ class TestTheAccrualWindow:
     # below (no assertion -> fail loud) and by every accrual test in this class,
     # each of which opens its window from an assertion it wrote.
 
-    def test_a_modelled_account_with_no_assertion_fails_loud(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_modelled_account_with_no_assertion_fails_loud(self, seed_user):
         """No assertion means no honest window, so the fold refuses.
 
         The deliberate asymmetry with the CASH fold, which answers such an
@@ -227,7 +228,7 @@ class TestTheAccrualWindow:
         db.session.commit()
 
         with pytest.raises(RuntimeError, match="zero AccountAnchorHistory"):
-            _view(account, _ctx(seed_user), seed_periods[:1])
+            _view(account, _ctx(seed_user))
 
 
 class TestAnAssertionAlwaysWins:
@@ -274,7 +275,7 @@ class TestAnAssertionAlwaysWins:
         ctx = _ctx(seed_user)
 
         columns = _view(
-            account, ctx, seed_periods[:4], params=_params_for(account),
+            account, ctx, params=_params_for(account),
         )
         assert [columns[p.id].balance for p in seed_periods[:3]] == [
             Decimal("22909.02"), Decimal("23851.08"), Decimal("24605.20"),
@@ -451,7 +452,7 @@ class TestTheCentCarry:
         )
         ctx = _ctx(seed_user)
 
-        accrued = _view(account, ctx, seed_periods[:1])[
+        accrued = _view(account, ctx)[
             seed_periods[0].id
         ].accrual
         assert accrued == Decimal("19.20")
@@ -474,7 +475,7 @@ class TestTheCentCarry:
         )
         ctx = _ctx(seed_user)
 
-        columns = _view(account, ctx, seed_periods)
+        columns = _view(account, ctx)
         last = columns[seed_periods[-1].id]
         assert sum(
             (column.accrual for column in columns.values()), Decimal("0.00"),
@@ -514,7 +515,7 @@ class TestTheCentCarry:
         )
         ctx = _ctx(seed_user)
 
-        columns = _view(account, ctx, seed_periods[:2])
+        columns = _view(account, ctx)
         assert columns[seed_periods[0].id].accrual == Decimal("12.39")
         assert columns[seed_periods[0].id].balance == Decimal("10012.39")
         assert columns[seed_periods[1].id].accrual == Decimal("12.40")
@@ -569,7 +570,7 @@ class TestTheCentCarry:
             seed_user["user"].id, as_of=date(2028, 12, 31),
         )
 
-        columns = _view(account, ctx, seed_periods_52)
+        columns = _view(account, ctx)
         assert len(columns) == 52
 
         accruals = [columns[period.id].accrual for period in seed_periods_52]

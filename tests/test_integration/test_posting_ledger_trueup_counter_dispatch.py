@@ -180,8 +180,7 @@ def _fund_before_the_opening(seed_user, account, amount):
     its own day), leaving ``ledger_before`` equal to the asserted figure.
     """
     return create_settled_transfer(
-        seed_user, _db.session,
-        from_account=seed_user["account"],
+        seed_user, from_account=seed_user["account"],
         to_account=account,
         period=seed_user["bootstrap_period"],
         amount=Decimal(str(amount)),

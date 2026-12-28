@@ -333,7 +333,7 @@ class TestALoanGoalReReadsItsStart:
                 (seed_periods[5], date(2026, 3, 15)),
             ):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     amount=Decimal("1000.00"), settled_on=paid_on,
                 )
             db.session.commit()
@@ -364,7 +364,7 @@ class TestALoanGoalReReadsItsStart:
                 (seed_periods[5], date(2026, 3, 15)),
             ):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     amount=Decimal("1000.00"), settled_on=paid_on,
                 )
             db.session.commit()

@@ -312,7 +312,7 @@ class TestRecordTrackingStartRoute:
         """
         acct = _create_auto_loan(seed_user, db.session)
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 2),
         )
@@ -352,7 +352,7 @@ class TestRecordTrackingStartRoute:
         """Ruling R-R114's "on or before": a tracking start ON the payment's day is refused."""
         acct = _create_auto_loan(seed_user, db.session)
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 2),
         )
@@ -377,7 +377,7 @@ class TestRecordTrackingStartRoute:
         """The day before the Jan 2 payment is a start: the event is appended."""
         acct = _create_auto_loan(seed_user, db.session)
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 2),
         )
@@ -413,7 +413,7 @@ class TestRecordTrackingStartRoute:
         """
         acct = _create_auto_loan(seed_user, db.session)
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[5], amount=Decimal("500.00"),
             settled_amount=Decimal("0.00"),
             settled_on=date(2026, 3, 20), due_date=date(2026, 3, 20),
@@ -464,7 +464,7 @@ class TestRecordTrackingStartRoute:
         db.session.add(acct)
         db.session.flush()
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[period_index], amount=Decimal("500.00"),
             settled_on=paid_on,
         )

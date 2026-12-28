@@ -303,7 +303,7 @@ class TestLoanPaymentWindowResolver:
             # (plan step R16-b-2) and refuses a series nobody stated.
             state_template_price(sweep, Decimal("50.00"))
             # The definition first, then the cadence onto it (plan step R-F6).
-            make_every_period_rule(db.session, sweep)
+            make_every_period_rule(sweep)
             payment = make_loan_payment_template(db.session, seed_user, loan)
             db.session.commit()
             assert sweep.id < payment.id, (
@@ -692,7 +692,7 @@ class TestLoanPaymentWindowResolver:
                 db.session.add(extra)
                 db.session.flush()
                 state_template_price(extra, Decimal("50.00"))
-                make_every_period_rule(db.session, extra)
+                make_every_period_rule(extra)
             db.session.commit()
 
             ctx = self._ctx(seed_user)

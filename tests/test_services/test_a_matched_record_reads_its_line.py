@@ -113,7 +113,7 @@ class _Books:
     def moved(self, paying, receiving, amount):
         """Record a transfer of *amount* on day 0; return it and its id on checking."""
         transfer = create_settled_transfer(
-            self.seed_user, db.session, paying, receiving, self.seed_user["bootstrap_period"],
+            self.seed_user, paying, receiving, self.seed_user["bootstrap_period"],
             amount=Decimal(amount), settled_on=_day(self.seed_user),
         )
         return transfer, self.record_of(transfer, self.checking)

@@ -500,7 +500,7 @@ def cross_page_loan_off_schedule_ctx(seed_user):
     # Settled on its own period start (a past date), so it is visible today under
     # C2's settled-date clock regardless of the UTC/display-tz offset.
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, payment_period,
+        seed_user, seed_user["account"], loan, payment_period,
         amount=Decimal("5000.00"),
         settled_on=payment_period.start_date,
     )

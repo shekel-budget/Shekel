@@ -209,7 +209,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         )
         db.session.add(template)
         db.session.flush()
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
         profile.template_id = template.id
         db.session.flush()
         row = generate_row_of(template, seed_periods_today[0])

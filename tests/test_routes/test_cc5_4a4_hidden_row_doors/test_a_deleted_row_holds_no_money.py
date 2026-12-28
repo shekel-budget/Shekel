@@ -320,7 +320,7 @@ class TestAnEnvelopeAStatementMadeCountsAsLeaving:
             db.session.commit()
             envelope = db.session.get(Transaction, created.transaction_id)
             assert [made.what for made in made_by(line.id)].count(Plan(envelope.id)) == 1
-            make_every_period_rule(db.session, envelope.template)
+            make_every_period_rule(envelope.template)
             db.session.commit()
             db.session.expire_all()
             envelope = db.session.get(Transaction, created.transaction_id)

@@ -36,6 +36,8 @@ removed with that producer (a sanctioned removal, not test-gaming).
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import TransactionType
 
@@ -52,13 +54,12 @@ from tests._test_helpers import (
 # -- Helpers ---------------------------------------------------------
 
 
-def _current_period_for(user_id, seed_periods_today):
+def _current_period_for(user_id):
     """Return the current period for the user.
 
     seed_periods_today guarantees that today falls in period 4, so the
     containment lookup always answers a real period.
     """
-    # pylint: disable=unused-argument
     return current_pay_period(user_id)
 
 
@@ -129,15 +130,14 @@ class TestDashboardEntryProgressDisplay:
     renders in the street event label.
     """
 
-    def test_tracked_with_entries_shows_progress(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_tracked_with_entries_shows_progress(self, app, auth_client, seed_user):
         """Tracked + projected + entries: the row shows '$X / $Y' format.
 
         Arithmetic: 150 + 80 debit + 100 on a card = 330 total on 500 budget.
         """
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -150,12 +150,11 @@ class TestDashboardEntryProgressDisplay:
             assert resp.status_code == 200
             assert "$330.00 / $500.00" in resp.data.decode()
 
-    def test_tracked_with_no_entries_shows_standard(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_tracked_with_no_entries_shows_standard(self, app, auth_client, seed_user):
         """Tracked txn with no entries: standard amount (no progress)."""
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             _create_tracked_txn_in_period(
                 seed_user, period, name="Groceries",
                 estimated=Decimal("500.00"),
@@ -170,12 +169,11 @@ class TestDashboardEntryProgressDisplay:
             # No slash progress format when entries are absent.
             assert " / $500.00" not in html
 
-    def test_non_tracked_shows_standard_regression(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_non_tracked_shows_standard_regression(self, app, auth_client, seed_user):
         """Non-tracked txn: standard amount unchanged (regression)."""
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             _create_plain_txn_in_period(
                 seed_user, period, name="Rent",
                 estimated=Decimal("1200.00"),
@@ -189,9 +187,8 @@ class TestDashboardEntryProgressDisplay:
             assert "$1,200.00" in html
             assert " / $1,200.00" not in html
 
-    def test_tracked_over_budget_shows_over_budget_dual_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_tracked_over_budget_shows_over_budget_dual_amount(self, app, auth_client, seed_user):
         """Tracked txn over budget: street event shows the over-budget figure.
 
         Arithmetic: 300 + 250 = 550 spent on 500 budget, 50 over.
@@ -204,7 +201,7 @@ class TestDashboardEntryProgressDisplay:
         via the dual amount ``$550.00 / $500.00`` (spent above budget).
         """
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -219,8 +216,9 @@ class TestDashboardEntryProgressDisplay:
             # the over-budget state on the street event.
             assert "$550.00 / $500.00" in html
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_tracked_under_budget_shows_under_budget_dual_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Tracked txn under budget: street event shows spent below budget.
 
@@ -234,7 +232,7 @@ class TestDashboardEntryProgressDisplay:
         dual amount ``$200.00 / $500.00`` (spent below budget).
         """
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -247,12 +245,11 @@ class TestDashboardEntryProgressDisplay:
             # Spent ($200) is below budget ($500).
             assert "$200.00 / $500.00" in html
 
-    def test_tracked_card_only_entries_show_progress(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_tracked_card_only_entries_show_progress(self, app, auth_client, seed_user):
         """Tracked txn with only purchases on a card: progress uses their sum."""
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -263,9 +260,8 @@ class TestDashboardEntryProgressDisplay:
             assert resp.status_code == 200
             assert "$75.00 / $500.00" in resp.data.decode()
 
-    def test_multiple_entries_sum_into_dual_amount(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_multiple_entries_sum_into_dual_amount(self, app, auth_client, seed_user):
         """Multiple entries sum into the street event's dual amount.
 
         Arithmetic: 125 + 75 = 200 spent on 500 budget.
@@ -278,7 +274,7 @@ class TestDashboardEntryProgressDisplay:
         via the dual amount ``$200.00 / $500.00`` (the two entries summed).
         """
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -299,9 +295,8 @@ class TestDashboardEntryProgressDisplay:
 class TestDashboardRegressionWithEntries:
     """The dashboard renders entry-capable rows without regression."""
 
-    def test_dashboard_loads_no_tracked_transactions(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_dashboard_loads_no_tracked_transactions(self, app, auth_client, seed_user):
         """Dashboard loads when only non-tracked transactions exist.
 
         Re-pointed off the removed "Due Soon" header (audit "Rebuild
@@ -309,7 +304,7 @@ class TestDashboardRegressionWithEntries:
         renders as a street event.
         """
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             _create_plain_txn_in_period(seed_user, period, name="Rent")
             db.session.commit()
 
@@ -318,12 +313,11 @@ class TestDashboardRegressionWithEntries:
             assert b"Rent" in resp.data
             assert b"This period, day by day" in resp.data
 
-    def test_dashboard_loads_tracked_with_no_entries(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_dashboard_loads_tracked_with_no_entries(self, app, auth_client, seed_user):
         """Dashboard loads when a tracked txn exists but has no entries."""
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -336,12 +330,11 @@ class TestDashboardRegressionWithEntries:
             assert "$500.00" in html
             assert " / $500.00" not in html
 
-    def test_dashboard_mixed_tracked_and_plain_bills(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_dashboard_mixed_tracked_and_plain_bills(self, app, auth_client, seed_user):
         """Dashboard renders tracked and plain rows side-by-side correctly."""
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             tracked, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -362,9 +355,8 @@ class TestDashboardRegressionWithEntries:
             assert "$1,200.00" in html
             assert " / $1,200.00" not in html
 
-    def test_pulse_refresh_shows_progress(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_pulse_refresh_shows_progress(self, app, auth_client, seed_user):
         """The balanceChanged swap target re-renders progress for tracked rows.
 
         ``GET /dashboard/pulse`` (HX-Request) is the pulse region swap
@@ -373,7 +365,7 @@ class TestDashboardRegressionWithEntries:
         anatomy item 3).
         """
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )
@@ -386,9 +378,8 @@ class TestDashboardRegressionWithEntries:
             assert resp.status_code == 200
             assert "$125.50 / $500.00" in resp.data.decode()
 
-    def test_dashboard_hero_present_with_tracked_entries(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_dashboard_hero_present_with_tracked_entries(self, app, auth_client, seed_user):
         """The hero balance still renders when tracked entries exist.
 
         Ensures the entry pipeline did not break the hero figure.  Does not
@@ -397,7 +388,7 @@ class TestDashboardRegressionWithEntries:
         control and its label render.
         """
         with app.app_context():
-            period = _current_period_for(seed_user["user"].id, seed_periods_today)
+            period = _current_period_for(seed_user["user"].id)
             txn, _ = _create_tracked_txn_in_period(
                 seed_user, period, estimated=Decimal("500.00"),
             )

@@ -70,7 +70,7 @@ def _plan(payments, *, rate="0.00", escrow="0.00"):
     )
 
 
-def _create_loan(seed_user, period, origination_date, *, name):
+def _create_loan(seed_user, origination_date, *, name):
     """Create a fixed mortgage originating on *origination_date*, anchored to *period*."""
     account = create_loan_account(
         seed_user, db.session,

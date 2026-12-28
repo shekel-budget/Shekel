@@ -65,7 +65,7 @@ def _match(seed_user, lines=(), transactions=(), entries=(), residual=None):
     )
 
 
-def _creation(seed_user, line, *, transaction_id=None, new_envelope=None):
+def _creation(line, *, transaction_id=None, new_envelope=None):
     """Return one creation item for *line*."""
     return PurchaseCreation(
         line_id=line.id,

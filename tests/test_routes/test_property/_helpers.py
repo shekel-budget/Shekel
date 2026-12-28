@@ -15,9 +15,7 @@ def _property_type_id():
     return db.session.query(AccountType).filter_by(name="Property").one().id
 
 
-def _make_property(
-    seed_user, periods, name="House", rate=None, anchor_balance=Decimal("400000.00"),
-):
+def _make_property(seed_user, name="House", rate=None, anchor_balance=Decimal("400000.00")):
     """Create a Property via the service (no params unless ``rate`` given).
 
     The default $400,000 anchor posts a Step-5 opening correction at create

@@ -16,7 +16,7 @@ from app.utils.account_validation import _validate_collateral_link
 from tests._test_helpers import create_loan_account, LoanSpec
 
 
-def _make_property(seed_user, periods, name="House"):
+def _make_property(seed_user, name="House"):
     """Create a Property (Asset) account for the seeded user."""
     property_type = (
         db.session.query(AccountType).filter_by(name="Property").one()
@@ -45,11 +45,12 @@ class TestValidateCollateralLink:
                 None, loan, seed_user["user"].id,
             ) is None
 
-    def test_valid_property_on_loan(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_valid_property_on_loan(self, app, seed_user):
         """A same-owner Property securing a loan validates."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
-            prop = _make_property(seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             assert _validate_collateral_link(
                 prop.id, loan, seed_user["user"].id,
             ) is None
@@ -94,11 +95,12 @@ class TestValidateCollateralLink:
                 other_loan.id, loan, seed_user["user"].id,
             ) == ("The securing account must be an asset.", "danger")
 
-    def test_non_amortizing_source_rejected(self, app, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_non_amortizing_source_rejected(self, app, seed_user):
         """Only an amortizing liability can be secured by an asset."""
         with app.app_context():
             checking = seed_user["account"]  # Checking: not amortizing
-            prop = _make_property(seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             assert _validate_collateral_link(
                 prop.id, checking, seed_user["user"].id,
             ) == ("Only a loan can be secured by an asset.", "danger")

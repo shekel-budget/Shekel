@@ -71,7 +71,7 @@ def _loan(seed_user, seed_periods, monkeypatch):
         db.session, account.id, "Property Tax", Decimal("7200.00"),
     )
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], account,
+        seed_user, seed_user["account"], account,
         seed_periods[3], amount=Decimal("2038.92"),
         settled_on=date(2026, 2, 13),
     )

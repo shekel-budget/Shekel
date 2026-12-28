@@ -124,7 +124,7 @@ class TestTheUpgrade:
                 seed_periods[0], amount=Decimal("100.00"),
             )
             paid = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             db.session.commit()
@@ -305,7 +305,7 @@ class TestTheUpgrade:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             paid = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("60.00"),
             )
             db.session.commit()

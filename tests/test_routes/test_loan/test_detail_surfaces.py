@@ -393,7 +393,7 @@ class TestLoanDetailMeasuredSurfaces:
             ), StatedBalance(Decimal("100000.00"), date(2026, 1, 1)),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             seed_periods[3], amount=Decimal("1000.00"),
             settled_on=date(2026, 3, 15),
         )
@@ -436,7 +436,7 @@ class TestLoanDetailMeasuredSurfaces:
             ), StatedBalance(Decimal("100000.00"), date(2026, 1, 1)),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             seed_periods[3], amount=Decimal("1000.00"),
             settled_on=date(2026, 3, 15),
         )
@@ -526,7 +526,7 @@ class TestLoanDetailMeasuredSurfaces:
             ), StatedBalance(Decimal("100000.00"), date(2026, 1, 1)),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             seed_periods[3], amount=Decimal("1000.00"),
             settled_on=date(2026, 3, 15),
         )

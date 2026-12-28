@@ -341,7 +341,7 @@ class TestDashboardReadinessContext:
 
         captured = []
 
-        def record(sender, template, context, **extra):
+        def record(_sender, template, context, **_extra):
             if template.name == "retirement/dashboard.html":
                 captured.append(context)
 

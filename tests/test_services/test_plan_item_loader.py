@@ -168,7 +168,7 @@ class TestEveryScopePartOnBothTables:
                     amount=Decimal("102.00"),
                 ),
                 "paid": create_settled_transfer(
-                    seed_user, db.session, checking, savings, here,
+                    seed_user, checking, savings, here,
                     amount=Decimal("103.00"),
                 ),
                 "cancelled": _cancelled_transfer(
@@ -561,7 +561,7 @@ class TestWhatTheLoaderIssues:
             )
             period = seed_periods[0]
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("250.00"),
             )
             db.session.commit()

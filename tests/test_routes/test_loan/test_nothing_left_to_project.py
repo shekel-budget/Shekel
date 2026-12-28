@@ -125,7 +125,7 @@ class TestALoanPastItsTerm:
         account = _loan(seed_user, date(2023, 3, 1))
         _state_balance(account, "900.00", date(2026, 2, 15))
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             next(p for p in reversed(seed_periods)
                  if p.start_date <= date(2026, 3, 1)),
             amount=Decimal("300.00"),

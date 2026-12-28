@@ -415,7 +415,7 @@ class TestResolveConflictsHandsARegularRowBack:
             db.session.flush()
             state_template_price(template, Decimal("100.00"))
             # The definition first, then the cadence onto it (plan step R-F6).
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
 
             created = recurrence_engine.generate_for_template(
                 template, GenerationSchedule.for_period_ids(

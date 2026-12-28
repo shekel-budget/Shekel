@@ -257,7 +257,7 @@ def _each_payday(seed_user, card, amount):
     db.session.add(template)
     db.session.flush()
     state_template_price(template, Decimal(amount))
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     db.session.flush()
     _generated(seed_user, transfer_recurrence.generate_for_template, template)
     for other in db.session.query(Transfer).filter(

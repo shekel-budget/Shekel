@@ -280,7 +280,7 @@ class TestBalanceAnomalies:
         )
         db.session.commit()
         transfer = create_settled_transfer(
-            seed_user, db.session, checking, savings, seed_periods[-1],
+            seed_user, checking, savings, seed_periods[-1],
             settled_on=beyond,
         )
         db.session.commit()
@@ -324,7 +324,7 @@ class TestBalanceAnomalies:
         beyond = horizon + timedelta(days=1)
         checking, card = seed_user["account"], add_card(seed_user)
         transfer = create_settled_transfer(
-            seed_user, db.session, checking, card, seed_periods[-1],
+            seed_user, checking, card, seed_periods[-1],
             settled_on=beyond, due_date=horizon,
         )
         db.session.commit()

@@ -103,7 +103,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
                     seed_user, lines=[matched_line], transactions=[envelope],
                 )],
                 creations=[_creation(
-                    seed_user, swipe, transaction_id=envelope.id,
+                    swipe, transaction_id=envelope.id,
                 )],
             )
             db.session.flush()

@@ -267,7 +267,7 @@ class TestTheDeriveArmBillsIt:
             # seed_periods[3] opens 2026-02-13, the paycheck the Feb 15
             # installment is paid from.
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[3], amount=Decimal("1508.34"),
                 settled_on=seed_periods[3].start_date,
                 due_date=date(2026, 2, 15),

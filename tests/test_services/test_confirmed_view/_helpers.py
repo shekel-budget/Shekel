@@ -92,7 +92,7 @@ def _settle(seed_user, loan, period, cash=Decimal("1000.00"), settled_on=None):
     period's own start so every payment in a shape is visible from a known day.
     """
     return create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=cash,
         settled_on=period.start_date if settled_on is None else settled_on,
     )

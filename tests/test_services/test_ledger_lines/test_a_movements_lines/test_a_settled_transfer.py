@@ -55,7 +55,7 @@ class TestASettledTransferBooksEachSideAgainstTransit:
             checking = seed_user["account"]
             period = seed_user["bootstrap_period"]
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 period, amount=Decimal("100.00"),
             )
             _db.session.commit()
@@ -98,7 +98,7 @@ class TestASettledTransferBooksEachSideAgainstTransit:
             )
             _db.session.commit()
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], mortgage,
+                seed_user, seed_user["account"], mortgage,
                 seed_user["bootstrap_period"], amount=Decimal("250.00"),
             )
             _db.session.commit()
@@ -122,7 +122,7 @@ class TestASettledTransferBooksEachSideAgainstTransit:
         """
         with app.app_context():
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_amount=Decimal("97.50"),
             )
@@ -178,7 +178,7 @@ class TestASettledTransfersDay:
         """
         with app.app_context():
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_on=_A_RECORDED_SETTLE_DAY,
             )
@@ -210,7 +210,7 @@ class TestARevertAndAReSettle:
         with app.app_context():
             user_id = seed_user["user"].id
             transfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()
@@ -267,7 +267,7 @@ class TestTheOracleAgreesWithTheRead:
         """
         with app.app_context():
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()
@@ -298,7 +298,7 @@ class TestTheOracleAgreesWithTheRead:
         with app.app_context():
             user_id = seed_user["user"].id
             transfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()
@@ -330,7 +330,7 @@ class TestTheOracleAgreesWithTheRead:
         """
         with app.app_context():
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_amount=Decimal("97.50"),
             )

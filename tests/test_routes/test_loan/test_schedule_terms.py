@@ -102,7 +102,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         # the resolver's replay, which this once fed, went at plan step
         # recurrence:R16-e.
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[4], amount=Decimal("1580.17"),
         )
         db.session.commit()
@@ -406,7 +406,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
 
         recorded = []
 
-        def _record(sender, template, context, **extra):  # noqa: ARG001
+        def _record(_sender, template, context, **_extra):
             recorded.append((template, context))
 
         template_rendered.connect(_record, app)
@@ -686,7 +686,7 @@ class TestTheLoanPageNamesAPaymentByItsInstallment:
         ))
         db_session.commit()
         create_settled_transfer(
-            seed_user, db_session, seed_user["account"], acct,
+            seed_user, seed_user["account"], acct,
             seed_periods[4], amount=Decimal("1299.10"),
             settled_on=date(2026, 3, 10), due_date=date(2026, 3, 10),
         )

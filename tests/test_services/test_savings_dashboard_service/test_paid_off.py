@@ -263,7 +263,7 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
             # on the current period's start (a past date), so it is visible today
             # under C2's settled-date clock regardless of the UTC/display offset.
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], acct,
+                seed_user, seed_user["account"], acct,
                 seed_periods_today[4], amount=Decimal("1100.00"),
                 settled_on=seed_periods_today[4].start_date,
             )
@@ -306,7 +306,7 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
             acct = _create_small_loan(seed_user, db.session, term=2)
             for idx in (3, 4):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], acct,
+                    seed_user, seed_user["account"], acct,
                     seed_periods_today[idx], amount=Decimal("100.00"),
                 )
             db.session.commit()

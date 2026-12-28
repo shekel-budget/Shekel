@@ -74,9 +74,8 @@ class TestGridBalanceView:
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
-            periods = all_periods(user_id)
             mortgage, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
 

@@ -84,7 +84,7 @@ def _generated_transfer(seed_user, seed_periods, series="500.00"):
     # balance:X-ch): derived, parent and both legs, on the definition's own
     # date.  A hand-built one owned its figure and was linked afterwards, a
     # shape no producer writes since X-au-f.
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return generate_transfer_of(template, seed_periods[0])
 
 

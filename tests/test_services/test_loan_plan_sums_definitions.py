@@ -270,7 +270,7 @@ class TestEveryDefinitionIsSummed:
         # rule's first occurrence is a payday, which the loan door never
         # writes, so it is stated here.
         clear_the_schedule(template)
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
         db.session.flush()
 
         plan = loan_plan(account, ctx)
@@ -732,7 +732,7 @@ class TestTheChargeCalendarIsTheContracts:
             PayPeriod, calendar.span_containing(date(2026, 4, 1)).period_id,
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account, april,
+            seed_user, seed_user["account"], account, april,
             amount=_LEVEL, settled_on=date(2026, 4, 1), due_date=date(2026, 4, 1),
         )
         create_transfer(

@@ -46,7 +46,7 @@ from tests._definition_price import newest_price
 # ── Helpers ──────────────────────────────────────────────────────────
 
 
-def _txn_template(seed_user, amount="165.30", name="Geico"):
+def _txn_template(seed_user, name="Geico"):
     """Create a bare (rule-less) transaction template with no amount series."""
     expense = db.session.query(TransactionType).filter_by(name="Expense").one()
     template = TransactionTemplate(
@@ -62,7 +62,7 @@ def _txn_template(seed_user, amount="165.30", name="Geico"):
     return template
 
 
-def _xfer_template(seed_user, savings_acct, amount="250.00"):
+def _xfer_template(seed_user, savings_acct):
     """Create a bare transfer template with no amount series."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
@@ -193,7 +193,7 @@ class TestSetAmount:
     def test_opens_the_series(self, app, seed_user):
         """A first statement writes the first price, which has no date."""
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
 
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
@@ -214,7 +214,7 @@ class TestSetAmount:
         for May.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
             )
@@ -303,7 +303,7 @@ class TestSetAmount:
         no version is written and the December rise stays in December.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
             )
@@ -339,7 +339,7 @@ class TestSetAmount:
         column did, before plan step X-bp dropped it.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("178.00"), effective_on=date(2026, 4, 1),
             )
@@ -459,7 +459,7 @@ class TestRestateInEffect:
         ``set_amount(effective_on=05-10)`` would append; this corrects the first price.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="162.25", name="Kayla's Kindle")
+            template = _txn_template(seed_user, name="Kayla's Kindle")
             tas.set_amount(
                 template, Decimal("162.25"), effective_on=date(2026, 5, 7),
             )
@@ -483,7 +483,7 @@ class TestRestateInEffect:
         a write.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="162.25")
+            template = _txn_template(seed_user)
             tas.set_amount(
                 template, Decimal("162.25"), effective_on=date(2026, 5, 7),
             )
@@ -584,7 +584,7 @@ class TestOpenNextSeries:
         bill had always cost $170.00.
         """
         with app.app_context():
-            template = _txn_template(seed_user, amount="165.30")
+            template = _txn_template(seed_user)
             tas.open_series(template, Decimal("165.30"))
             tas.amount_versions(template)[0].created_at = datetime(
                 2026, 1, 5, 17, tzinfo=timezone.utc,
@@ -668,7 +668,7 @@ class TestBuildAmountHistory:
             savings = create_savings_account(
                 seed_user, db.session, "Money Market", Decimal("0.00"),
             )
-            template = _xfer_template(seed_user, savings, amount="531.94")
+            template = _xfer_template(seed_user, savings)
             template.settings = LoanPaymentSettings(
                 derive_from_loan=False, extra_principal=Decimal("0.00"),
             )
@@ -758,7 +758,7 @@ class TestStorageConstraints:
     def test_a_zero_transaction_version_is_allowed(self, app, seed_user):
         """A transaction template's own CHECK floors at zero, not above it."""
         with app.app_context():
-            template = _txn_template(seed_user, amount="0.00")
+            template = _txn_template(seed_user)
             template.amount_versions.append(TemplateAmountVersion(
                 series_number=1, effective_date=date(2026, 4, 1), amount=Decimal("0.00"),
             ))

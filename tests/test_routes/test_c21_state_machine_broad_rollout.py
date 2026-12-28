@@ -223,9 +223,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
     ``balance:X-bi-6-4d-2``, and a transfer stores no leg row since
     migration 82f7 (ruling **R-BAL167** class 1)."""
 
-    def _create_transfer(
-        self, app, db_session, seed_user, seed_periods_today,
-    ):
+    def _create_transfer(self, db_session, seed_user, seed_periods_today):
         """Helper -- builds a savings account, the Transfers categories
         the service requires, and a Projected transfer.  Returns the
         transfer so tests can drive status changes through it.  Named
@@ -311,7 +309,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
         """
         with app.app_context():
             xfer = self._create_transfer(
-                app, db.session, seed_user, seed_periods_today,
+                db.session, seed_user, seed_periods_today,
             )
             from app.services import transfer_service
 
@@ -347,7 +345,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
         row it was reached through (ruling R-BAL167 class 1)."""
         with app.app_context():
             xfer = self._create_transfer(
-                app, db.session, seed_user, seed_periods_today,
+                db.session, seed_user, seed_periods_today,
             )
             from app.services import transfer_service
 
@@ -406,7 +404,7 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
         with app.test_request_context():
             login_user(seed_user["user"])
             xfer = self._create_transfer(
-                app, db.session, seed_user, seed_periods_today,
+                db.session, seed_user, seed_periods_today,
             )
             # The transfer STAYS Projected, and that is deliberate: the row
             # must be MUTABLE so the finalised-edit lock does not refuse the

@@ -170,7 +170,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 1, 6), due_date=date(2026, 1, 6),
             )

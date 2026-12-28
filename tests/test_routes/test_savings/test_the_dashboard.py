@@ -27,7 +27,7 @@ from tests._test_helpers import (
 from ._helpers import _create_savings_account, _create_goal
 
 
-def _create_investment_account_with_params(seed_user, seed_periods):
+def _create_investment_account_with_params(seed_user):
     """Create a 401k account with investment params (no anchor period, ruling R-EH).
 
     Returns:
@@ -181,7 +181,7 @@ class TestDashboard:
             # ~August 2026 (only 2 milestones would be displayed and
             # the assertion below would fail).
             start = date.today() - timedelta(days=14)
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=start,
                 num_periods=40,
@@ -190,7 +190,7 @@ class TestDashboard:
             db.session.flush()
 
             _create_investment_account_with_params(
-                seed_user, periods,
+                seed_user,
             )
 
             resp = auth_client.get("/savings")
@@ -715,7 +715,7 @@ class TestDashboardNetWorthContext:
 
         recorded = []
 
-        def _record(sender, template, context, **extra):
+        def _record(_sender, template, context, **_extra):
             recorded.append((template, context))
 
         template_rendered.connect(_record, app)

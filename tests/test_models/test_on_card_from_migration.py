@@ -51,7 +51,7 @@ def _has_column(table):
 
 def _generated(seed_user, engine, template):
     """*template*, repeating every paycheck, its rows written by *engine*."""
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     db.session.flush()
     engine.generate_for_template(
         template,

@@ -221,7 +221,7 @@ class TestBalanceMapLoan:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             mortgage, params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             # A true-up to a balance distinct from the $240,000 origination
@@ -294,7 +294,7 @@ class TestBalanceMapLoan:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan, params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             insert_trueup_event(params, Decimal("0.00"))
@@ -331,7 +331,7 @@ class TestBalanceMapLoan:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan, params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             # Trued up today -> schedule is today-forward, seed $200,000, so every
@@ -422,9 +422,8 @@ class TestTheLoanGateIsOneQuestion:
         """The ordinary case: a Mortgage with LoanParams takes the loan arm."""
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
-            periods = all_periods(seed_user["user"].id)
             loan, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             db.session.commit()
@@ -449,9 +448,8 @@ class TestTheLoanGateIsOneQuestion:
         """
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
-            periods = all_periods(seed_user["user"].id)
             loan, params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             insert_trueup_event(params, Decimal("0.00"))
@@ -523,9 +521,8 @@ class TestTheLoanGateIsOneQuestion:
         """
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
-            periods = all_periods(seed_user["user"].id)
             loan, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             db.session.commit()
@@ -563,9 +560,8 @@ class TestTheLoanGateIsOneQuestion:
         """
         with app.app_context():
             bctx = BalanceContext.build(seed_user["user"].id)
-            periods = all_periods(seed_user["user"].id)
             loan, params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             insert_trueup_event(params, Decimal("0.00"))
@@ -712,11 +708,11 @@ class TestMultiLoanIsolation:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             loan_a, params_a = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1), name="Mortgage A",
             )
             loan_b, params_b = _make_mortgage(
-                seed_user, periods[0], Decimal("180000.00"),
+                seed_user, Decimal("180000.00"),
                 date(2024, 1, 1), name="Mortgage B",
             )
             insert_trueup_event(

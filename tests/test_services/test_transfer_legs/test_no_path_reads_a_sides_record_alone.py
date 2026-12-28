@@ -221,7 +221,7 @@ def _a_savings_account(seed_user):
 def _paid(seed_user, from_account, to_account, period, amount, **kwargs):
     """Settle a transfer three days ago through the writer: each side holds its record."""
     return create_settled_transfer(
-        seed_user, db.session, from_account, to_account, period,
+        seed_user, from_account, to_account, period,
         amount=Decimal(amount),
         settled_on=kwargs.pop("settled_on", display_today() - timedelta(days=3)),
         **kwargs,

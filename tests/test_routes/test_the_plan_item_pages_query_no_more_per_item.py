@@ -90,7 +90,7 @@ def _add_kinds(seed_user, periods, savings, first, count):
         db.session.add(transfer_template)
         db.session.flush()
         state_template_price(transfer_template, Decimal("50.00"))
-        make_every_period_rule(db.session, transfer_template)
+        make_every_period_rule(transfer_template)
         for index, period in enumerate(periods):
             bought(
                 generate_row_of(envelope, period), Decimal("10.00"), min(period.start_date, today),

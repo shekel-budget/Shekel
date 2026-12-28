@@ -210,9 +210,7 @@ def _pair(seed_user, build):
 
 def _settled_pair(seed_user):
     """Two Paid transfers on two accounts, committed; returns ``(a, b)``."""
-    return _pair(
-        seed_user, partial(create_settled_transfer, seed_user, _db.session),
-    )
+    return _pair(seed_user, partial(create_settled_transfer, seed_user))
 
 
 def _settle_at_this_revision(seed_user, xfer, **figure):

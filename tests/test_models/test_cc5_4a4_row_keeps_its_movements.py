@@ -417,7 +417,7 @@ class TestTheMigration:
             )
             db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             db.session.commit()

@@ -166,7 +166,7 @@ class TestTheCurrentPaychecksMoneyIsInTheProjection:
             retires_on=_RETIRES_ON, annual_return="0",
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[3],
             amount=Decimal("1000.00"), settled_on=date(2026, 2, 28),
         )

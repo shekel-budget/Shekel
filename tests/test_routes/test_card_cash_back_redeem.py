@@ -668,7 +668,7 @@ class TestTwoPressesAtOnce:
             ]
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: one.post(_door(card_id), data=forms[0]),
                 lambda: two.post(_door(card_id), data=forms[1]),
             )
@@ -703,7 +703,7 @@ class TestTwoPressesAtOnce:
                 form["amount"] = "10.00"
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: one.post(_door(card_id), data=forms[0]),
                 lambda: two.post(_door(card_id), data=forms[1]),
             )

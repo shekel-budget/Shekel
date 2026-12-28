@@ -388,7 +388,7 @@ def _cash_detail_current_balance(app, auth_client, account_id):
 
     recorded = []
 
-    def _record(sender, template, context, **extra):
+    def _record(_sender, context, **_extra):
         recorded.append(context)
 
     template_rendered.connect(_record, app)

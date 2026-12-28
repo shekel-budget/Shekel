@@ -65,7 +65,7 @@ class TestATransferMovementIsReadUnderItsLeg:
         with app.app_context():
             checking = seed_user["account"]
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_on=display_today(),
             )
@@ -118,7 +118,7 @@ class TestATransferMovementIsReadUnderItsLeg:
             checking = seed_user["account"]
             scenario_id = _scenario_id(seed_user)
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_on=display_today(),
             )

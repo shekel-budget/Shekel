@@ -48,7 +48,7 @@ def _bought_and_paid_off(seed_user, seed_periods):
         account=card, due_date=_JAN_3, settled_on=_JAN_3,
     )
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], card, seed_periods[1],
+        seed_user, seed_user["account"], card, seed_periods[1],
         amount=Decimal("800.00"), name="Pay the Visa",
         due_date=_JAN_16, settled_on=_JAN_16,
     )
@@ -114,7 +114,7 @@ class TestATransferToAnotherAccountReadsAsItDid:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[1], amount=Decimal("200.00"), name="To savings",
             )
             db.session.commit()
@@ -130,7 +130,7 @@ class TestATransferToAnotherAccountReadsAsItDid:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[1], amount=Decimal("200.00"), name="To savings",
             )
             db.session.commit()

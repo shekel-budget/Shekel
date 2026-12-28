@@ -95,7 +95,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
 
@@ -137,7 +137,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
             )
             db.session.add(template)
             db.session.flush()
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
 
@@ -175,7 +175,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
 
@@ -214,7 +214,7 @@ class TestHardDeletingADefinitionDisposesOfItsRule:
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            rule_id = make_every_period_rule(db.session, template).id
+            rule_id = make_every_period_rule(template).id
             template_id = template.id
             db.session.commit()
             assert _audited_deletes(rule_id) == 0, "nothing deleted it yet"
@@ -323,7 +323,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
         """
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             db.session.flush()
 
             db.session.add(self._rule(transaction_template_id=template.id))
@@ -353,7 +353,7 @@ class TestTheOwningArcRefusesWhatItIsFor:
             )
             db.session.add(template)
             db.session.flush()
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             db.session.flush()
 
             db.session.add(self._rule(transfer_template_id=template.id))
@@ -395,7 +395,7 @@ class TestTheOwnerIsTheOneStatementOfWhoOwnsARule:
             expense = bare_expense_template(db.session, seed_user)
 
             for owner in (expense, transfer):
-                rule = make_every_period_rule(db.session, owner)
+                rule = make_every_period_rule(owner)
                 assert rule.user_id == owner.user_id
                 assert rule.user_id == seed_user["user"].id
 

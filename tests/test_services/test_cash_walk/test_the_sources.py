@@ -188,7 +188,7 @@ class TestSourceFactValuation:
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
         create_settled_transfer(
-            seed_user, db.session, account, savings, period,
+            seed_user, account, savings, period,
             amount=Decimal("300.00"), settled_on=date(2026, 2, 1),
         )
         db.session.commit()
@@ -339,7 +339,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
         xfer = create_settled_transfer(
-            seed_user, db.session, account, savings, period,
+            seed_user, account, savings, period,
             amount=Decimal("80.00"), settled_on=date(2026, 2, 1),
         )
         db.session.commit()

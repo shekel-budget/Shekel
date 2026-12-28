@@ -327,7 +327,7 @@ class TestASourceWhoseTransferWasDeleted:
             )
             _db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, _db.session, source, dest,
+                seed_user, source, dest,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()

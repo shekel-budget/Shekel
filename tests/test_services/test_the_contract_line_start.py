@@ -412,7 +412,7 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         )
         for period in (seed_periods[1], seed_periods[2]):
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan, period,
+                seed_user, seed_user["account"], loan, period,
                 amount=_PI, settled_on=period.start_date,
                 due_date=date(2026, 2, 1),
             )

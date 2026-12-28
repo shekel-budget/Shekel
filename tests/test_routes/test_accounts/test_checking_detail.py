@@ -38,7 +38,7 @@ class TestCheckingDetail:
     on the grid.
     """
 
-    def _create_checking_account(self, seed_user, periods, balance="5000.00"):
+    def _create_checking_account(self, seed_user, balance="5000.00"):
         """Create a new checking account with anchor set to period 0.
 
         Creates a fresh account (avoiding session identity map caching
@@ -59,12 +59,12 @@ class TestCheckingDetail:
     def test_checking_detail_page_renders(self, app, auth_client, seed_user):
         """GET /accounts/<id>/checking renders the detail page with account name and balance."""
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
@@ -90,7 +90,7 @@ class TestCheckingDetail:
                 first_payday=display_today(),
                 num_periods=27, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.flush()
 
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -155,7 +155,7 @@ class TestCheckingDetail:
                 first_payday=display_today(),
                 num_periods=27, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.flush()
 
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -232,12 +232,12 @@ class TestCheckingDetail:
     ):
         """Checking detail with no transactions shows flat balance at anchor amount."""
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=27, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
@@ -251,12 +251,12 @@ class TestCheckingDetail:
     ):
         """Short horizon: 3-month projection available, 12-month projection missing."""
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")
@@ -287,7 +287,7 @@ class TestCheckingDetail:
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.flush()
 
             cancelled_status = db.session.query(Status).filter_by(name="Cancelled").one()
@@ -338,12 +338,12 @@ class TestCheckingDetail:
         # test convention.
         from app.utils.dates import to_display_date  # pylint: disable=import-outside-toplevel
         with app.app_context():
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=display_today(),
                 num_periods=10, rhythm=rhythm_of(14),
             )
-            acct = self._create_checking_account(seed_user, periods)
+            acct = self._create_checking_account(seed_user)
             db.session.commit()
 
             resp = auth_client.get(f"/accounts/{acct.id}/details")

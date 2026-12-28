@@ -97,7 +97,7 @@ class TestTrackingStartOpening:
             # An explicit 2026 settle day so the Schedule-A year attribution does
             # not depend on the wall clock (CI runs in any year).
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 1),
             )

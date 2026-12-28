@@ -74,7 +74,7 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
         with app.app_context():
             loan = _loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=_CLOSED_ON,
                 due_date=_DUE,
@@ -117,7 +117,7 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
         with app.app_context():
             loan = _loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=_CLOSED_ON,
                 due_date=_DUE,
@@ -186,7 +186,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             due = date(2026, 3, 10)
             installment = date(2026, 2, 22)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=date(2026, 3, 12),
                 due_date=due,
@@ -246,7 +246,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             loan = _off_day_loan(seed_user)
             due = date(2026, 2, 10)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[2], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=date(2026, 2, 11),
                 due_date=due,
@@ -291,7 +291,7 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
         with app.app_context():
             loan = _loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=_CLOSED_ON,
             )

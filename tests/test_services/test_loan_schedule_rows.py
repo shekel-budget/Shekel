@@ -70,7 +70,7 @@ def _loan(seed_user, *, origination=date(2026, 1, 1), payment_day=1, escrow=None
 def _settled(seed_user, loan, period, due, cash):
     """Settle a payment of *cash* due *due*, its money moving that day."""
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=cash, settled_on=due, due_date=due,
     )
 

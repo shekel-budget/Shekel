@@ -51,10 +51,10 @@ def _loan(seed_user, db_session):
     )
 
 
-def _settle_a_payment(seed_user, db_session, loan, periods):
+def _settle_a_payment(seed_user, loan, periods):
     """A $100.00 payment for the 2026-03-01 installment, settled 2026-02-13 (period 3)."""
     create_settled_transfer(
-        seed_user, db_session, seed_user["account"], loan, periods[3],
+        seed_user, seed_user["account"], loan, periods[3],
         amount=Decimal("100.00"), settled_on=date(2026, 2, 13),
         due_date=date(2026, 3, 1),
     )
@@ -103,7 +103,7 @@ class TestIsPaidOffReadsTheRecord:
         """A payment settled 2026-02-13 is in the record: retired and paid off."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
-            _settle_a_payment(seed_user, db.session, loan, seed_periods)
+            _settle_a_payment(seed_user, loan, seed_periods)
             insert_trueup_event(loan.loan_params, Decimal("0.00"), _CLEARED_ON)
             db.session.commit()
 
@@ -176,7 +176,7 @@ class TestHasOwnPlan:
         """The record's payment answers alone: no definition and no planned row."""
         with app.app_context():
             loan = _loan(seed_user, db.session)
-            _settle_a_payment(seed_user, db.session, loan, seed_periods)
+            _settle_a_payment(seed_user, loan, seed_periods)
             db.session.commit()
 
             figures, recorded, definitions, planned = _read(seed_user, loan)

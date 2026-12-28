@@ -89,7 +89,7 @@ def _bill(seed_user):
 def _transfer(seed_user, **settled):
     """A $500.00 transfer from checking to savings, Paid pressed on day 2."""
     transfer = create_settled_transfer(
-        seed_user, db.session, seed_user["account"], savings_of(seed_user),
+        seed_user, seed_user["account"], savings_of(seed_user),
         seed_user["bootstrap_period"], amount=Decimal("500.00"), settled_on=day_of(seed_user, 2),
         **settled,
     )

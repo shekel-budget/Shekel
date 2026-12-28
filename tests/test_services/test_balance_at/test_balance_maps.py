@@ -141,7 +141,7 @@ class TestBuildMaps:
 
             _make_hysa(seed_user, periods[0], Decimal("5000.00"))
             _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             make_investment_account(seed_user, db.session, periods[2], Decimal("10000.00"))
@@ -363,7 +363,7 @@ class TestBalanceAt:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             mortgage, _params = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             make_loan_payment_template(
@@ -595,7 +595,7 @@ class TestOnlyALoanIsNotATransactionSum:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             mortgage, _p = _make_mortgage(
-                seed_user, periods[0], Decimal("240000.00"),
+                seed_user, Decimal("240000.00"),
                 date(2024, 1, 1),
             )
             inv = make_investment_account(

@@ -58,7 +58,7 @@ class TestLoanPayoffDateSeam:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Payoff Healthy",
+                seed_user, current.start_date, name="Payoff Healthy",
             )
             scenario_id = seed_user["scenario"].id
             _, contractual_payoff = _reference_payoffs(
@@ -82,7 +82,7 @@ class TestLoanPayoffDateSeam:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Payoff Extra",
+                seed_user, current.start_date, name="Payoff Extra",
             )
             _attach_derive_extra(seed_user, account, Decimal("500.00"))
             scenario_id = seed_user["scenario"].id
@@ -111,7 +111,7 @@ class TestLoanPayoffDateSeam:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Payoff Retired",
+                seed_user, current.start_date, name="Payoff Retired",
             )
             insert_trueup_event(loan_params, Decimal("0.00"))
             db.session.commit()
@@ -138,7 +138,7 @@ class TestLoanPayoffDateSeam:
                 if period.start_date > today
             )
             account, loan_params = _create_loan(
-                seed_user, future, future.start_date, name="Payoff Future",
+                seed_user, future.start_date, name="Payoff Future",
             )
             assert loan_params.origination_date > today
             expected = final_installment_date(
@@ -217,7 +217,7 @@ class TestPayoffTailExtension:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Payoff Underpaid",
+                seed_user, current.start_date, name="Payoff Underpaid",
             )
             _attach_stated_level_payment(seed_user, account)
             # $500 behind the contractual schedule -- the underpayment residue.
@@ -260,7 +260,7 @@ class TestPayoffTailExtension:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Payoff Balloon",
+                seed_user, current.start_date, name="Payoff Balloon",
             )
             insert_trueup_event(loan_params, _PRINCIPAL + Decimal("500.00"))
             db.session.commit()
@@ -292,7 +292,7 @@ class TestPayoffTailExtension:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Payoff Negam",
+                seed_user, current.start_date, name="Payoff Negam",
             )
             _attach_stated_level_payment(seed_user, account)
             insert_trueup_event(loan_params, Decimal("400000.00"))
@@ -316,7 +316,7 @@ class TestPayoffTailExtension:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Payoff Healthy2",
+                seed_user, current.start_date, name="Payoff Healthy2",
             )
             _attach_derive_extra(seed_user, account, Decimal("0.00"))
             scenario_id = seed_user["scenario"].id
@@ -349,7 +349,7 @@ class TestPayoffCutover:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, _ = _create_loan(
-                seed_user, current, current.start_date, name="Cutover Healthy",
+                seed_user, current.start_date, name="Cutover Healthy",
             )
 
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -378,7 +378,7 @@ class TestPayoffCutover:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Cutover Underpaid",
+                seed_user, current.start_date, name="Cutover Underpaid",
             )
             _attach_stated_level_payment(seed_user, account)
             insert_trueup_event(loan_params, _PRINCIPAL + Decimal("500.00"))
@@ -411,7 +411,7 @@ class TestPayoffCutover:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, loan_params = _create_loan(
-                seed_user, current, current.start_date, name="Cutover Retired",
+                seed_user, current.start_date, name="Cutover Retired",
             )
             insert_trueup_event(loan_params, Decimal("0.00"))
             db.session.commit()
@@ -438,7 +438,7 @@ class TestPayoffCutover:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, _ = _create_loan(
-                seed_user, current, current.start_date, name="Cutover Memo",
+                seed_user, current.start_date, name="Cutover Memo",
             )
 
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -470,7 +470,7 @@ class TestPayoffCutover:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, _ = _create_loan(
-                seed_user, current, current.start_date, name="Cutover Fresh",
+                seed_user, current.start_date, name="Cutover Fresh",
             )
 
             first_ctx = BalanceContext.build(seed_user["user"].id)
@@ -501,7 +501,7 @@ class TestPayoffCutover:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, _ = _create_loan(
-                seed_user, current, current.start_date, name="No Baseline Payoff",
+                seed_user, current.start_date, name="No Baseline Payoff",
             )
             no_baseline = BalanceContext(
                 user_id=seed_user["user"].id, scenario=None, as_of=today,

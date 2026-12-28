@@ -54,7 +54,6 @@ _FIRST_SAVE = {
 }
 
 
-@pytest.mark.usefixtures("on_dec_23")
 class TestTheFirstSave:
     """ruling#6321: no "Effective from", and the page says the next statement back."""
 

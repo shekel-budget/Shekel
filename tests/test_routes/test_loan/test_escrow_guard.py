@@ -77,7 +77,7 @@ def _add_version(loan, effective_date, annual="8400.00") -> int:
 def _pay(seed_user, loan, period, **paid) -> None:
     """Record a payment into the loan, $1,500.00 unless *paid* says otherwise."""
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         **{"amount": Decimal("1500.00"), **paid},
     )
     db.session.commit()

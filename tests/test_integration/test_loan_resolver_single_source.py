@@ -155,7 +155,7 @@ def _settle_one_payment(seed_user, loan_account, period):
     ``test_loan_principal_settles.py``.
     """
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan_account, period,
+        seed_user, seed_user["account"], loan_account, period,
         amount=FIXED_PI, settled_on=period.start_date,
     )
     # COMMITTED before the surfaces are read (plan step balance:X-i3).  The

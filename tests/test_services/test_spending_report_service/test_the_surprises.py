@@ -188,7 +188,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
                 Decimal("1000.00"),
             )
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
                 amount=Decimal("321.00"), settled_amount=Decimal("400.00"),
             )
@@ -230,7 +230,7 @@ class TestASettledRowWhosePlanIsDerivedIsPriced:
                 seed_user, db.session, "E2E Savings", Decimal("1000.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0],
                 amount=Decimal("321.00"), settled_amount=Decimal("400.00"),
             )

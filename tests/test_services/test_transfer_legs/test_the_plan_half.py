@@ -90,7 +90,7 @@ class TestTransferLegs:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[1],
+                seed_user, checking, savings, seed_periods[1],
                 amount=_AMOUNT,
             )
             _cancelled_transfer(seed_user, checking, savings, seed_periods[2])
@@ -300,7 +300,7 @@ class TestThePlanDoorOverLegs:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[1],
+                seed_user, checking, savings, seed_periods[1],
                 amount=_AMOUNT,
             )
             db.session.commit()
@@ -392,7 +392,7 @@ class TestTheContributionFeedsReadTheParent:
                 seed_user, db.session, period, Decimal("1000.00"), name="401k",
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account, period,
+                seed_user, seed_user["account"], account, period,
                 amount=_AMOUNT, settled_amount=moved,
             )
             db.session.commit()

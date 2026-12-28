@@ -227,7 +227,7 @@ class TestAnArchivedItemsRowSaysArchived:
             )
             db.session.add(template)
             db.session.flush()
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             # Through the shared builder, which gives the profile the dated pay
             # list plan step salary:X-av-3a replaced ``annual_salary`` with;
             # the figure is made up and nothing here reads it.

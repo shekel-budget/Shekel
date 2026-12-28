@@ -45,7 +45,7 @@ def _job(seed_user, *, pay="2000.00", line=None, name="Main Job"):
     profile = make_salary_profile(seed_user, db.session, name=name, pay=Decimal(pay))
     if line is not None:
         make_line_cadence_rule(
-            db.session, make_flat_paycheck_line(profile, "Twice a month", "120.00", line), 24,
+            make_flat_paycheck_line(profile, "Twice a month", "120.00", line), 24,
         )
     db.session.commit()
 

@@ -317,7 +317,7 @@ def sole_rule_owned_by(user_id):
     return rules[0]
 
 
-def make_every_period_rule(db_session, owner):  # pylint: disable=unused-argument
+def make_every_period_rule(owner):
     """Author an every-paycheck recurrence ONTO *owner*, and flush it.
 
     The shared rule builder for every fixture that needs a template to repeat,
@@ -343,10 +343,6 @@ def make_every_period_rule(db_session, owner):  # pylint: disable=unused-argumen
     fixture built on this generates into the same periods it always did.
 
     Args:
-        db_session: The test session.  Unused since the door flushes into it
-            through ``app.extensions.db``; kept because every caller passes it
-            and a signature change would touch two dozen call sites for no
-            behaviour.
         owner: The ``TransactionTemplate`` or ``TransferTemplate`` the
             recurrence belongs to.  Mutated: its ``recurrence_rule`` is set.
 
@@ -372,7 +368,7 @@ def make_every_period_rule(db_session, owner):  # pylint: disable=unused-argumen
     )
 
 
-def make_line_cadence_rule(db_session, deduction, per_year):  # pylint: disable=unused-argument
+def make_line_cadence_rule(deduction, per_year):
     """Author the rule migration ``542c61e48ee8`` writes for a 24 / 12 line.
 
     **The shared cadence builder for every fixture that gave a deduction a
@@ -383,8 +379,6 @@ def make_line_cadence_rule(db_session, deduction, per_year):  # pylint: disable=
     paydays the migrated production line is.
 
     Args:
-        db_session: The test session; unused for the reason
-            :func:`make_every_period_rule` gives.
         deduction: A flushed ``PaycheckLine`` on a profile whose owner
             has pay periods.  Mutated: its ``recurrence_rule`` is set.
         per_year: ``24`` -- every paycheck, at most 2 a month, from the

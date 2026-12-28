@@ -501,7 +501,7 @@ class TestTheSplitIsADateKeyedCorrection:
                 settled_on=day,
             )
             second_xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("800.00"), settled_on=day,
                 due_date=date(2026, 3, 1),
             )

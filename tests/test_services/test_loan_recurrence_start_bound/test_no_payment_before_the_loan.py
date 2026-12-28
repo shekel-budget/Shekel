@@ -32,9 +32,8 @@ from ._helpers import ORIGINATION, PRINCIPAL, _upcoming_mortgage
 class TestNoPaymentGeneratesBeforeTheLoan:
     """The behaviour the bound exists for, on the route that produced the defect."""
 
-    def test_the_route_generates_no_pre_origination_payment(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_the_route_generates_no_pre_origination_payment(self, auth_client, seed_user):
         """Every generated installment falls after the loan originates.
 
         Pre-C9a this generated 3 pre-origination payments out of 4 (due
@@ -47,7 +46,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         the first occurrence, so a pre-origination date is never emitted rather
         than emitted and dropped.)
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         db.session.commit()
 
@@ -77,7 +76,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         the checking projection read $3,220.92 low across the window (period 6
         went 1000.00 -> -2220.92) for a mortgage that had not closed.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         db.session.commit()
 
@@ -119,7 +118,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         NEGATIVE CONTROL: seed the occurrence walk at anything below
         ``resolved.starts_on`` and this goes red.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         db.session.commit()
 
@@ -149,9 +148,8 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         )
         assert [x.due_date for x in xfers] == [date(2026, 5, 1)]
 
-    def test_the_generic_transfers_route_bounds_a_loan_destination(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_the_generic_transfers_route_bounds_a_loan_destination(self, auth_client, seed_user):
         """A loan payment set up through /transfers is bounded too.
 
         The transfer form offers every active account as a destination, so a
@@ -184,7 +182,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         negative control that no longer fires is worse than none -- it
         reports a guard as tested.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         category = Category(
             user_id=seed_user["user"].id,
@@ -361,16 +359,15 @@ class TestTheCreateFormNeverAsksForADateItDiscards:
             **monthly,
         })
 
-    def test_a_loan_destination_derives_the_start_it_was_not_given(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_loan_destination_derives_the_start_it_was_not_given(self, auth_client, seed_user):
         """No ``starts_on`` posted, and the loan's own contract supplies it.
 
         NEGATIVE CONTROL: drop the ``params is not None`` branch from
         ``settle_first_occurrence`` and this fails on the refusal instead --
         the submission a locked control produces would be unsavable.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         db.session.commit()
 
         resp = self._post_a_monthly_transfer(

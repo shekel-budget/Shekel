@@ -102,7 +102,7 @@ def _pay_a_loan(seed_user, periods, world) -> _PaidLoan:
     savings = db.session.get(Account, world.savings)
     for amount in (Decimal("500.00"), Decimal("100.00")):
         create_settled_transfer(
-            seed_user, db.session, savings, loan, paycheck,
+            seed_user, savings, loan, paycheck,
             amount=amount, settled_on=day, due_date=day,
         )
     return _PaidLoan(car_loan=loan.id, day=day)

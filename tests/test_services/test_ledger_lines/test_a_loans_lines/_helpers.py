@@ -95,7 +95,7 @@ def _settle_payment(seed_user, loan, period, cash, actual=None, settled_on=None)
     if settled_on is not None:
         kwargs["settled_on"] = settled_on
     return create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], loan, period, **kwargs,
+        seed_user, seed_user["account"], loan, period, **kwargs,
     )
 
 

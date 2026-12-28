@@ -139,11 +139,11 @@ class TestPerLinkedAccountReconciliation:
             db.session.commit()
 
             create_settled_transfer(
-                seed_user, db.session, checking, savings, period,
+                seed_user, checking, savings, period,
                 amount=Decimal("100.00"),
             )
             create_settled_transfer(
-                seed_user, db.session, checking, mortgage, period,
+                seed_user, checking, mortgage, period,
                 amount=Decimal("250.00"),
             )
             create_settled_cash_transaction(
@@ -360,7 +360,7 @@ class TestTrialBalance:
             )
             db.session.commit()
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings, period,
+                seed_user, seed_user["account"], savings, period,
                 amount=Decimal("100.00"),
             )
             create_settled_cash_transaction(

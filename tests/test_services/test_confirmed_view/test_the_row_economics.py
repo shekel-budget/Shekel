@@ -224,7 +224,7 @@ class TestConfirmedViewRowEconomics:
             loan = _make_loan(seed_user)
             _settle(seed_user, loan, seed_periods[_P1], Decimal("1100.00"))
             reverted = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 20),
             )

@@ -99,7 +99,7 @@ def _paid_before_setup(seed_user, period, paid_on, name):
     """
     account = _unconfigured_loan(seed_user, name)
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], account, period,
+        seed_user, seed_user["account"], account, period,
         amount=Decimal("500.00"), settled_on=paid_on,
     )
     db.session.commit()
@@ -455,7 +455,7 @@ class TestTheSetupIsTheRemedyAMovementRefusalNames:
         account = _unconfigured_loan(seed_user, "Paid On Its Record")
         with pytest.raises(ValidationError, match=r"Paid On Its Record is not set up yet"):
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods[0], amount=Decimal("500.00"),
                 settled_on=_RECORD_OPENS,
             )
@@ -474,7 +474,7 @@ class TestTheSetupIsTheRemedyAMovementRefusalNames:
         )
 
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[0], amount=Decimal("500.00"),
             settled_on=_RECORD_OPENS,
         )

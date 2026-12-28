@@ -198,7 +198,7 @@ def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
         for after in _TYPED_ON
     ]
     first = create_settled_transfer(
-        seed_user, db.session, checking, card, paycheck,
+        seed_user, checking, card, paycheck,
         amount=Decimal("9999.00"), settled_on=opened_on + timedelta(days=2),
     ).id
     definition = TransferTemplate(

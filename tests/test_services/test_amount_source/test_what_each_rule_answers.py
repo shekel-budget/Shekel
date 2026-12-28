@@ -422,7 +422,7 @@ class TestEveryRefusalFires:
         template = _unpriced_transfer_template(seed_user)
         # A cadence and no price: the engine's transfer is derived and dated,
         # and nothing can then answer for it.
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
         xfer = generate_transfer_of(template, seed_periods[0])
         with pytest.raises(AmountUnresolvable, match="holds NO FIRST PRICE"):
             _resolve(seed_user, xfer)

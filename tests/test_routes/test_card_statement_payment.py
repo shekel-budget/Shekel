@@ -586,7 +586,7 @@ class TestTwoPressesAtOnce:
             pages = [_page(client, card) for client in (one, two)]
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: _post(one, card_id, _form(pages[0], card_id), "statement"),
                 lambda: _post(two, card_id, _form(pages[1], card_id), "statement"),
             )

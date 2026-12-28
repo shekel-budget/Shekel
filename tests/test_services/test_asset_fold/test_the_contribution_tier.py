@@ -101,7 +101,7 @@ class TestTheContributionTier:
         ctx = _ctx(seed_user)
 
         columns = _view(
-            account, ctx, seed_periods[:2], params=params,
+            account, ctx, params=params,
             feed=_feed_for(seed_user, account, params),
         )
         assert columns[seed_periods[0].id].contribution == Decimal("0.00")
@@ -134,7 +134,7 @@ class TestTheContributionTier:
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
         columns = _view(
-            account, ctx, seed_periods[:2], params=params,
+            account, ctx, params=params,
             feed=feed,
         )
         assert columns[seed_periods[1].id].contribution == Decimal("500.00")
@@ -171,7 +171,7 @@ class TestTheContributionTier:
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
         columns = _view(
-            account, ctx, seed_periods[:3], params=_params_for(account),
+            account, ctx, params=_params_for(account),
             feed=feed,
         )
         assert columns[seed_periods[1].id].contribution == Decimal("0.00")
@@ -200,7 +200,7 @@ class TestTheContributionTier:
         )
         _salaried_deduction(seed_user, account, "100.00")
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[1], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 20),
         )
@@ -216,8 +216,7 @@ class TestTheContributionTier:
         step = folded[date(2026, 1, 20)] - folded[date(2026, 1, 19)]
         assert Decimal("500.00") < step < Decimal("505.00")
         assert _view(
-            account, ctx, seed_periods[:2],
-            params=params, feed=feed,
+            account, ctx, params=params, feed=feed,
         )[seed_periods[1].id].contribution == Decimal("100.00")
 
     def test_a_withdrawal_gives_none_of_the_years_limit_back(self, seed_user, seed_periods):
@@ -282,7 +281,7 @@ class TestTheContributionTier:
         )
         _salaried_deduction(seed_user, account, "100.00")
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[1], amount=Decimal("300.00"),
             settled_on=date(2026, 1, 20),
         )
@@ -292,7 +291,7 @@ class TestTheContributionTier:
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
         columns = _view(
-            account, ctx, seed_periods[:2], params=_params_for(account),
+            account, ctx, params=_params_for(account),
             feed=feed,
         )
         assert columns[seed_periods[1].id].contribution == Decimal("190.58")
@@ -335,10 +334,10 @@ class TestTheContributionTier:
         periods = seed_periods[:3]
 
         linked_but_zero = _view(
-            account, ctx, periods, params=params,
+            account, ctx, params=params,
             feed=_flat_feed("0"),
         )
-        no_feed_at_all = _view(account, ctx, periods, params=params)
+        no_feed_at_all = _view(account, ctx, params=params)
         assert linked_but_zero == no_feed_at_all
 
         # Non-vacuity: the harness CAN tell two feeds apart, so the equality
@@ -350,7 +349,7 @@ class TestTheContributionTier:
         # ``$0.00``, an all-$500 map holds ``$500``) and is stated because a
         # reader would otherwise assume the fold is scoped to those three.
         paying = _view(
-            account, ctx, periods, params=params,
+            account, ctx, params=params,
             feed=_flat_feed("500.00"),
         )
         assert paying != no_feed_at_all
@@ -728,8 +727,7 @@ class TestTheContributionTierIsDecidedByTheKind:
         ctx = _ctx(seed_user)
 
         columns = _view(
-            house, ctx, seed_periods[:2],
-            params=_params_for(investment),
+            house, ctx, params=_params_for(investment),
             feed=_feed_for(seed_user, investment),
         )
         assert columns[seed_periods[0].id].accrual == Decimal("113.44")

@@ -32,7 +32,7 @@ class TestLoadActiveDeductionsHelpers:
         """Single-account loader filters by user, active profile, active deduction."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             result = load_active_deductions_for_account(
                 ctx["user_id"], ctx["acct_a_id"],
@@ -46,7 +46,7 @@ class TestLoadActiveDeductionsHelpers:
         """Single-account loader does not bleed across users."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             result = load_active_deductions_for_account(
                 ctx["user_id"], ctx["other_acct_id"],
@@ -57,7 +57,7 @@ class TestLoadActiveDeductionsHelpers:
         """Batch loader returns dict keyed by target_account_id."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             result = load_active_deductions_for_accounts(
                 ctx["user_id"], [ctx["acct_a_id"], ctx["acct_b_id"]],
@@ -78,7 +78,7 @@ class TestLoadActiveDeductionsHelpers:
         """Batch loader returns {} for empty account_ids without an IN () query."""
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             result = load_active_deductions_for_accounts(
                 ctx["user_id"], [],
@@ -93,7 +93,7 @@ class TestLoadActiveDeductionsHelpers:
         from app.models.account import Account
         with app.app_context():
             ctx = _seed_deductions_fixture(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             retire_type_id = ref_cache.acct_type_id(AcctTypeEnum.K401)
             bare_acct = Account(

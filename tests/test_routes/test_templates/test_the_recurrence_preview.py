@@ -602,7 +602,7 @@ class TestThePreviewHonoursTheClosingBound:
     instruments read a rule, and this defect lived in a query string.
     """
 
-    def _preview(self, auth_client, seed_user, **extra):
+    def _preview(self, auth_client, **extra):
         """GET the preview fragment for an every-paycheck cadence.
 
         ``starts_on`` rides with the cadence because the endpoint has nothing
@@ -612,7 +612,6 @@ class TestThePreviewHonoursTheClosingBound:
 
         Args:
             auth_client: The signed-in client.
-            seed_user: The seeded owner fixture.
             **extra: Additional query args, typically the bound's controls.
 
         Returns:
@@ -633,13 +632,13 @@ class TestThePreviewHonoursTheClosingBound:
         }).data.decode()
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_unbounded_preview_lists_occurrences(self, app, auth_client, seed_user):
+    def test_an_unbounded_preview_lists_occurrences(self, app, auth_client):
         """The control: without a bound there are periods to show."""
         with app.app_context():
-            assert "occurrences" in self._preview(auth_client, seed_user)
+            assert "occurrences" in self._preview(auth_client)
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_date_bound_narrows_the_preview(self, app, auth_client, seed_user):
+    def test_a_date_bound_narrows_the_preview(self, app, auth_client):
         """A bound BEFORE the schedule opens leaves nothing to show.
 
         The unbounded case above lists occurrences from the same schedule, so
@@ -647,15 +646,14 @@ class TestThePreviewHonoursTheClosingBound:
         """
         with app.app_context():
             body = self._preview(
-                auth_client, seed_user,
-                recurrence_end_mode="on_date",
+                auth_client, recurrence_end_mode="on_date",
                 end_date="2000-01-01",
             )
 
             assert "No matching periods found" in body
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_count_bound_narrows_the_preview(self, app, auth_client, seed_user):
+    def test_a_count_bound_narrows_the_preview(self, app, auth_client):
         """"After 1 occurrence" shows exactly one, where unbounded shows five.
 
         The count is applied from the rule's FIRST OCCURRENCE, which the query
@@ -674,14 +672,13 @@ class TestThePreviewHonoursTheClosingBound:
         """
         with app.app_context():
             body = self._preview(
-                auth_client, seed_user,
-                recurrence_end_mode="after_occurrences",
+                auth_client, recurrence_end_mode="after_occurrences",
                 max_occurrences="1",
             )
 
             assert "Next 1 occurrences" in body
             assert "Next 5 occurrences" in self._preview(
-                auth_client, seed_user,
+                auth_client,
             ), "the unbounded control must differ, or this measures nothing"
 
     @pytest.mark.usefixtures("seed_periods_today")

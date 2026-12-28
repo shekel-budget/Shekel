@@ -426,7 +426,7 @@ class TestTwoTabsRemovingTheLastTwoEntries:
                 return client.post(url, data=controls)
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: remove(first_id),
                 lambda: remove(second_id),
             )

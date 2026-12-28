@@ -193,11 +193,11 @@ def _build_asset_and_liability_books(seed_user) -> tuple:
     _db.session.commit()
 
     create_settled_transfer(
-        seed_user, _db.session, checking, savings, period,
+        seed_user, checking, savings, period,
         amount=Decimal("100.00"),
     )
     create_settled_transfer(
-        seed_user, _db.session, checking, mortgage, period,
+        seed_user, checking, mortgage, period,
         amount=Decimal("250.00"),
     )
     # An unsettled (Projected) transfer: it must post nothing and drop out of
@@ -287,7 +287,7 @@ class TestPerAccountReconciliation:
             )
             _db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()
@@ -342,7 +342,7 @@ class TestPerAccountReconciliation:
             )
             _db.session.commit()
             create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_amount=Decimal("97.50"),
             )
@@ -474,12 +474,12 @@ class TestMultiScenarioIsolation:
             _db.session.commit()
 
             create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 scenario=baseline,
             )
             create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("70.00"),
                 scenario=whatif,
             )
@@ -530,7 +530,7 @@ class TestOwnerIsolation:
             )
             _db.session.commit()
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings1,
+                seed_user, seed_user["account"], savings1,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()
@@ -541,8 +541,7 @@ class TestOwnerIsolation:
             )
             _db.session.commit()
             create_settled_transfer(
-                seed_second_user, _db.session,
-                seed_second_user["account"], savings2,
+                seed_second_user, seed_second_user["account"], savings2,
                 seed_second_user["bootstrap_period"], amount=Decimal("200.00"),
             )
             _db.session.commit()
@@ -602,7 +601,7 @@ class TestOracleIsNotVacuous:
             )
             _db.session.commit()
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()
@@ -629,7 +628,7 @@ class TestOracleIsNotVacuous:
             )
             _db.session.commit()
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             _db.session.commit()

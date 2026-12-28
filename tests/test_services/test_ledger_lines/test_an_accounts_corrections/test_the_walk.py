@@ -308,7 +308,7 @@ class TestTheAccountWalk:
             checking = make_its_typed_balance_set_it(seed_user["account"])
             origin = _origin_day(savings)
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("200.00"),
                 settled_on=origin + timedelta(days=1),
             )
@@ -415,12 +415,12 @@ class TestTheAccountWalk:
             account = _make_account(seed_user, "500.00")
             origin = _origin_day(account)
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_user["bootstrap_period"], amount=Decimal("50.00"),
                 settled_on=origin - timedelta(days=1),
             )
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_user["bootstrap_period"], amount=Decimal("150.00"),
                 settled_on=origin + timedelta(days=1), name="Post-anchor",
             )

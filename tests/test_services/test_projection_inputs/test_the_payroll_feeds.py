@@ -86,7 +86,7 @@ class TestLoadPayrollFeeds:
         populated so the two surfaces would agree and nothing ever read it.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             db.session.commit()
             calendar = calendar_for(ids["user_id"])
             pricing = pricing_over(calendar)
@@ -115,7 +115,7 @@ class TestLoadPayrollFeeds:
         second line on the same profile, so the account's payday is $750.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             profile = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["user_id"], name="Active")
@@ -167,7 +167,7 @@ class TestLoadPayrollFeeds:
         still grades something if feed and pricer were to move together.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             profile = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["user_id"], name="Active")
@@ -202,7 +202,7 @@ class TestLoadPayrollFeeds:
         of the developer's 12 live deductions carry this cadence.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             profile = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["user_id"], name="Active")
@@ -222,7 +222,7 @@ class TestLoadPayrollFeeds:
             db.session.flush()
             # The 24-per-year shape (plan step salary:R15-b): every paycheck,
             # at most 2 a month.
-            make_line_cadence_rule(db.session, twice_monthly, 24)
+            make_line_cadence_rule(twice_monthly, 24)
             db.session.commit()
             calendar = calendar_for(ids["user_id"])
             feed = load_payroll_feeds(
@@ -275,7 +275,7 @@ class TestLoadPayrollFeeds:
         at least one walked period prices a paycheck labelled with the raise.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             profile = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["user_id"], name="Active")
@@ -305,7 +305,7 @@ class TestLoadPayrollFeeds:
             )
             db.session.add(ruled)
             db.session.flush()
-            make_line_cadence_rule(db.session, ruled, 24)
+            make_line_cadence_rule(ruled, 24)
             db.session.commit()
             calendar = calendar_for(ids["user_id"])
             pricing = pricing_over(calendar)
@@ -365,7 +365,7 @@ class TestLoadPayrollFeeds:
         defect in ``salary:R14-a``'s backfill before its review caught it.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             db.session.commit()
             calendar = calendar_for(ids["user_id"])
             pricing = pricing_over(calendar)
@@ -390,7 +390,7 @@ class TestLoadPayrollFeeds:
         checking.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             profile = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["user_id"], name="Active")
@@ -447,7 +447,7 @@ class TestLoadPayrollFeeds:
         the line, and asserts the feed reads the base.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             profile = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["user_id"], name="Active")
@@ -487,7 +487,7 @@ class TestLoadPayrollFeeds:
         The read refuses it, which is the same answer a ``NULL`` gets.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             archived = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["user_id"], name="Inactive")
@@ -518,7 +518,7 @@ class TestLoadPayrollFeeds:
         value the door would have refused.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             stranger = (
                 db.session.query(SalaryProfile)
                 .filter_by(user_id=ids["other_user_id"], name="Other")
@@ -546,7 +546,7 @@ class TestLoadPayrollFeeds:
         ``ContributionInputs.absent`` keeps one tier up.
         """
         with app.app_context():
-            ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+            ids = _seed_deductions_fixture(seed_user, seed_second_user)
             db.session.commit()
             calendar = calendar_for(ids["user_id"])
             pricing = pricing_over(calendar)
@@ -602,7 +602,7 @@ class TestTheFeedIsBuiltOverTheWiring:
     """
 
     @staticmethod
-    def _wired(app, seed_user, seed_second_user):
+    def _wired(seed_user, seed_second_user):
         """Acct A funded by the Active profile, which carries a forever raise.
 
         A recurring 5% July raise from 2026 with no end year, so a 2028 payday
@@ -610,7 +610,7 @@ class TestTheFeedIsBuiltOverTheWiring:
         ``$100,000 x 1.05 / 26 = $4,038.46`` under terms believed through
         2026.
         """
-        ids = _seed_deductions_fixture(app, seed_user, seed_second_user)
+        ids = _seed_deductions_fixture(seed_user, seed_second_user)
         profile = (
             db.session.query(SalaryProfile)
             .filter_by(user_id=ids["user_id"], name="Active")
@@ -642,7 +642,7 @@ class TestTheFeedIsBuiltOverTheWiring:
         """What the callers still call answers what the halves answer."""
         with app.app_context():
             ids, profile, params_by_account, _ = self._wired(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             calendar = calendar_for(ids["user_id"])
             pricing = pricing_over(calendar)
@@ -690,7 +690,7 @@ class TestTheFeedIsBuiltOverTheWiring:
         """
         with app.app_context():
             ids, profile, params_by_account, terms = self._wired(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             calendar = calendar_for(ids["user_id"])
             pricing = pricing_over(calendar)
@@ -747,7 +747,7 @@ class TestTheFeedIsBuiltOverTheWiring:
         """
         with app.app_context():
             ids, active, params_by_account, terms = self._wired(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             second = SalaryProfile(
                 period_end_days_before_payday=6,
@@ -805,7 +805,7 @@ class TestTheFeedIsBuiltOverTheWiring:
         """
         with app.app_context():
             ids, profile, params_by_account, _ = self._wired(
-                app, seed_user, seed_second_user,
+                seed_user, seed_second_user,
             )
             wiring = load_payroll_wiring(
                 ids["user_id"], [ids["acct_a_id"]], params_by_account,

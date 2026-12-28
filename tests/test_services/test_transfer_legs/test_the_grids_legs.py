@@ -117,7 +117,7 @@ class TestALegsRecordIsItsCoveringMovement:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -159,7 +159,7 @@ class TestALegsRecordIsItsCoveringMovement:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             db.session.commit()
@@ -312,7 +312,7 @@ class TestTheLegMapProducers:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -408,7 +408,7 @@ class TestALegIsValuedAsItsParent:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -481,7 +481,7 @@ class TestALegsSettleDay:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
                 due_date=date(2026, 2, 6),
             )
@@ -504,7 +504,7 @@ class TestALegsSettleDay:
                 amount=_AMOUNT, due_date=date(2026, 2, 6),
             )
             undated = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
+                seed_user, checking, savings, seed_periods[3],
                 amount=_AMOUNT, settled_on=date(2026, 2, 17),
             )
             db.session.commit()

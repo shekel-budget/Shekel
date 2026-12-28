@@ -100,7 +100,7 @@ class TestLoanDashboard:
         )
         db.session.commit()
         create_settled_transfer(
-            seed_user, db.session, checking, acct, seed_periods[0],
+            seed_user, checking, acct, seed_periods[0],
             amount=Decimal("10000.00"),
             settled_on=seed_periods[0].start_date,
         )

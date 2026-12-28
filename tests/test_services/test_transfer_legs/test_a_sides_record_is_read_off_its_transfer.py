@@ -69,7 +69,7 @@ class TestThePreloadReadsEverySideInOneStatement:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             planned = create_transfer(
@@ -118,7 +118,7 @@ class TestThePreloadReadsEverySideInOneStatement:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             db.session.commit()
@@ -151,7 +151,7 @@ class TestALegBuiltFromItsMovementHoldsIt:
             savings = _savings(seed_user)
             for period in (seed_periods[2], seed_periods[3]):
                 create_settled_transfer(
-                    seed_user, db.session, checking, savings, period,
+                    seed_user, checking, savings, period,
                     amount=_AMOUNT, settled_on=period.start_date,
                 )
             db.session.commit()
@@ -186,7 +186,7 @@ class TestALegBuiltFromItsMovementHoldsIt:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             db.session.commit()

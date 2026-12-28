@@ -75,7 +75,7 @@ class TestPurchaseAgainstDelete:
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             delete, purchase = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _delete(one, row_id), _purchase(two, row_id),
             )
             assert delete.response.status_code == 200
@@ -97,7 +97,7 @@ class TestPurchaseAgainstDelete:
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             purchase, delete = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _purchase(one, row_id), _delete(two, row_id),
             )
             assert purchase.response.status_code == 200
@@ -118,7 +118,7 @@ class TestMarkPaidAgainstDelete:
             _template, row_id = _hotel(seed_user)
             one, two = signed_in_clients(app)
             delete, paid = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _delete(one, row_id), _mark_paid(two, row_id),
             )
             assert delete.response.status_code == 200
@@ -142,7 +142,7 @@ class TestMarkPaidAgainstDelete:
             _template, row_id = _hotel(seed_user)
             one, two = signed_in_clients(app)
             paid, delete = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _mark_paid(one, row_id), _delete(two, row_id),
             )
             # Drawn before the queued delete takes the row, or told there is none after it.
@@ -166,7 +166,7 @@ class TestPurchaseAgainstArchive:
             template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             archive, purchase = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _archive(one, template.id), _purchase(two, row_id),
             )
             assert archive.response.status_code == 302
@@ -181,7 +181,7 @@ class TestPurchaseAgainstArchive:
             template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             purchase, archive = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _purchase(one, row_id), _archive(two, template.id),
             )
             assert purchase.response.status_code == 200
@@ -199,7 +199,7 @@ class TestMarkPaidAgainstArchive:
             template, row_id = _hotel(seed_user)
             one, two = signed_in_clients(app)
             archive, paid = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _archive(one, template.id), _mark_paid(two, row_id),
             )
             assert archive.response.status_code == 302
@@ -218,7 +218,7 @@ class TestNoDoorPairDeadlocks:
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             first, second = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _purchase(one, row_id), _purchase(two, row_id),
             )
             assert first.response.status_code == 200
@@ -232,7 +232,7 @@ class TestNoDoorPairDeadlocks:
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             first, second = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _delete(one, row_id), _delete(two, row_id),
             )
             assert first.response.status_code == 200
@@ -259,7 +259,7 @@ class TestPurchaseAgainstMarkPaid:
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             purchase, paid = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _purchase(one, row_id), _mark_paid(two, row_id),
             )
             assert purchase.response.status_code == 200
@@ -274,7 +274,7 @@ class TestPurchaseAgainstMarkPaid:
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
             paid, purchase = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _mark_paid(one, row_id), _purchase(two, row_id),
             )
             assert paid.response.status_code == 200
@@ -302,7 +302,7 @@ class TestMarkCreditAgainstDelete:
             row_id = _dinner(seed_user, seed_periods)
             one, two = signed_in_clients(app)
             delete, credit = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _delete(one, row_id), _mark_credit(two, row_id),
             )
             assert delete.response.status_code == 200
@@ -331,7 +331,7 @@ class TestMarkCreditAgainstDelete:
             row_id = _dinner(seed_user, seed_periods)
             one, two = signed_in_clients(app)
             credit, delete = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 _mark_credit(one, row_id), _delete(two, row_id),
             )
             # Drawn before the queued delete takes the row, or told there is none after it.
@@ -357,7 +357,7 @@ class TestActualCorrectionAgainstDelete:
             one, two = signed_in_clients(app)
             correction = _save_an_actual(two, row_id, "125.00")
             delete, save = race_two_requests(
-                app, seed_user["user"].id, _delete(one, row_id), correction,
+                seed_user["user"].id, _delete(one, row_id), correction,
             )
             assert delete.response.status_code == 200
             assert save.waited
@@ -388,7 +388,7 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
             one, two = signed_in_clients(app)
 
             save, delete = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 lambda: one.patch(
                     f"/transfers/instance/{transfer_id}",
                     data={"notes": "April", "version_id": version},
@@ -414,7 +414,7 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
             delete_the_row = _delete(two, row_id)
 
             change, delete = race_two_requests(
-                app, seed_user["user"].id,
+                seed_user["user"].id,
                 lambda: one.patch(
                     f"/transactions/{row_id}/entries/{entry_id}",
                     data={"amount": "15.00", "direction": "charge"},

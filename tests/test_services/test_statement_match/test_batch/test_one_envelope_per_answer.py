@@ -91,8 +91,8 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
         answer = NewEnvelope(name="Home Improvement", category_id=category.id)
 
         outcome = _batch(seed_user, creations=[
-            _creation(seed_user, first, new_envelope=answer),
-            _creation(seed_user, second, new_envelope=answer),
+            _creation(first, new_envelope=answer),
+            _creation(second, new_envelope=answer),
         ])
         db.session.flush()
 
@@ -135,7 +135,7 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
         before = _balance(seed_user, measured_on)
 
         _batch(seed_user, creations=[
-            _creation(seed_user, line, new_envelope=answer) for line in lines
+            _creation(line, new_envelope=answer) for line in lines
         ])
         db.session.flush()
 
@@ -163,8 +163,8 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
         answer = NewEnvelope(name="Home Improvement", category_id=category.id)
 
         outcome = _batch(seed_user, creations=[
-            _creation(seed_user, one, new_envelope=answer),
-            _creation(seed_user, two, new_envelope=answer),
+            _creation(one, new_envelope=answer),
+            _creation(two, new_envelope=answer),
         ])
         db.session.flush()
 
@@ -199,10 +199,10 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
         )
 
         outcome = _batch(seed_user, creations=[
-            _creation(seed_user, one, new_envelope=NewEnvelope(
+            _creation(one, new_envelope=NewEnvelope(
                 name="Shared Name", category_id=groceries.id,
             )),
-            _creation(seed_user, two, new_envelope=NewEnvelope(
+            _creation(two, new_envelope=NewEnvelope(
                 name="Shared Name", category_id=other.id,
             )),
         ])
@@ -235,8 +235,8 @@ class TestOnePressMintsOneEnvelopePerAnswerPerPeriod:
         answer = NewEnvelope(name="Home Improvement", category_id=category.id)
 
         outcome = _batch(seed_user, creations=[
-            _creation(seed_user, made_later, new_envelope=answer),
-            _creation(seed_user, ordinary, new_envelope=answer),
+            _creation(made_later, new_envelope=answer),
+            _creation(ordinary, new_envelope=answer),
         ])
         db.session.flush()
 
@@ -282,7 +282,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
             for amount, day in days
         ]
         return _batch(seed_user, creations=[
-            _creation(seed_user, line, new_envelope=answer) for line in lines
+            _creation(line, new_envelope=answer) for line in lines
         ])
 
     def test_it_closes_on_the_LATEST_day_whichever_order_they_arrive(self, seed_user):
@@ -376,7 +376,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
         )
 
         _batch(seed_user, creations=[
-            _creation(seed_user, line, transaction_id=envelope.id),
+            _creation(line, transaction_id=envelope.id),
         ])
         db.session.flush()
 
@@ -435,7 +435,7 @@ class TestConvergingMovesTheSameMoneyAsNotConverging:
             ),
         ]
         creations = [
-            _creation(seed_user, line, new_envelope=answer) for line in lines
+            _creation(line, new_envelope=answer) for line in lines
         ]
         days = [day, later, later + timedelta(days=7)]
         db.session.flush()

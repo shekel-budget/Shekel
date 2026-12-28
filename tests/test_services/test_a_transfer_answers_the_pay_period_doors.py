@@ -56,7 +56,7 @@ def _savings(seed_user, periods):
 def _paid_500(seed_user, periods):
     """A $500.00 Checking -> Savings transfer in today's period, Paid today."""
     xfer = create_settled_transfer(
-        seed_user, db.session, seed_user["account"],
+        seed_user, seed_user["account"],
         _savings(seed_user, periods), periods[4],
         amount=Decimal("500.00"), settled_on=display_today(),
     )

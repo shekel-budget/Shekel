@@ -252,7 +252,7 @@ class TestTwoTabsRemovingBothVersions:
             one, two = signed_in_clients(app)
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: _remove(one, account_id, january),
                 lambda: _remove(two, account_id, march),
             )

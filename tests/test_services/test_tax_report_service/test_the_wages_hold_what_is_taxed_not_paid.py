@@ -54,7 +54,7 @@ def _owner(seed_user, pay):
     line = make_flat_paycheck_line(
         profile, "Group Life", "5.00", PaycheckLineKindEnum.IMPUTED_INCOME,
     )
-    make_line_cadence_rule(db.session, line, 24)
+    make_line_cadence_rule(line, 24)
     db.session.commit()
     return profile
 

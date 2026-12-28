@@ -228,7 +228,7 @@ class TestTransferTemplateHardDelete:
 
             received_status = db.session.query(Status).filter_by(name="Received").one()
             xfer_received = _received_transfer_of(
-                template, seed_periods_today[0], seed_user, "250.00",
+                template, seed_periods_today[0], "250.00",
             )
             db.session.commit()
 
@@ -305,7 +305,7 @@ class TestTransferTemplateHardDelete:
 
             # RECEIVED transfer in period 0 (must survive).
             xfer_received = _received_transfer_of(
-                template, seed_periods_today[0], seed_user, "250.00",
+                template, seed_periods_today[0], "250.00",
             )
             # PROJECTED transfer in period 1 (must be deleted): the engine's.
             xfer_projected = generate_transfer_of(template, seed_periods_today[1])

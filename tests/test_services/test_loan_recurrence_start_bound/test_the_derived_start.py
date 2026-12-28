@@ -124,13 +124,14 @@ class TestFirstInstallmentDate:
 class TestStartBoundIsSynced:
     """``sync_loan_payment_start`` writes the start bound from the loan."""
 
-    def test_creating_the_payment_bounds_the_rule(self, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_creating_the_payment_bounds_the_rule(self, auth_client, seed_user):
         """The create-transfer route leaves the rule's START bounded and its stop unwritten.
 
         Both ends were written here until plan step R7d-g; the closing bound
         is derived on every read now and the column stays NULL.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         db.session.commit()
 
@@ -180,7 +181,7 @@ class TestStartBoundIsSynced:
         ``recurrence._authoring._author`` and the regenerated due-date list
         goes empty.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         db.session.commit()
 
@@ -229,8 +230,9 @@ class TestStartBoundIsSynced:
         ]
         assert dues == [date(2026, 5, 20)]
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_a_re_pointed_rule_drops_a_weekday_reading_for_the_contract_day(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """The loan's coordinate is its contract day, whatever the rule read before.
 
@@ -244,7 +246,7 @@ class TestStartBoundIsSynced:
         ``loan_recurrence_sync.loan_cadence_spec`` and the row keeps
         ``'from_start'`` and schedules on no day of the month.
         """
-        acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+        acct = _upcoming_mortgage(seed_user, db.session)
         db.session.commit()
         auth_client.post(
             f"/accounts/{acct.id}/loan/create-transfer",
@@ -279,7 +281,8 @@ class TestStartBoundIsSynced:
         assert rule.newest.weekday_reading is None
         assert scheduling_day_of_month(rule) == 20
 
-    def test_a_day_less_rule_keeps_its_pay_period_cadence(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_less_rule_keeps_its_pay_period_cadence(self, app, seed_user):
         """An every-paycheck loan payment is bounded but NOT re-dayed.
 
         A rule that bills by PAYCHECK has no day-of-month coordinate, so it has
@@ -297,7 +300,7 @@ class TestStartBoundIsSynced:
         first, so nothing about generation moved.
         """
         with app.app_context():
-            acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+            acct = _upcoming_mortgage(seed_user, db.session)
             template = make_transfer_template(
                 db.session, seed_user, to_account=acct,
             )
@@ -310,9 +313,8 @@ class TestStartBoundIsSynced:
             assert template.recurrence_rule.newest.nominal_day is None
             assert scheduling_day_of_month(template.recurrence_rule) is None
 
-    def test_the_start_bound_survives_a_missing_baseline_scenario(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_start_bound_survives_a_missing_baseline_scenario(self, app, seed_user):
         """C8e's lesson: the start bound is not scenario-scoped, so it must not
         sit behind the scenario guard.
 
@@ -333,7 +335,7 @@ class TestStartBoundIsSynced:
         control named the old symbol for a step after it stopped existing.)
         """
         with app.app_context():
-            acct = _upcoming_mortgage(seed_user, db.session, seed_periods)
+            acct = _upcoming_mortgage(seed_user, db.session)
             template = make_transfer_template(
                 db.session, seed_user, to_account=acct,
             )

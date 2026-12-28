@@ -362,7 +362,7 @@ class TestThePressFromThePagesOwnBytes:
             ),
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan, seed_periods[1],
+            seed_user, seed_user["account"], loan, seed_periods[1],
             amount=Decimal("401.50"), settled_on=JANUARY, due_date=JANUARY,
         )
         line = a_line(seed_user, amount="-400.00", posted_on=BANK_DAY)

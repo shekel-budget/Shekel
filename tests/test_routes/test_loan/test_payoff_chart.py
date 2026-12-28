@@ -848,7 +848,7 @@ class TestTheLoanChartKeepsTheMonthsOfACorrectedLoan:
                 (5, date(2026, 3, 22)),
             ):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], loan,
+                    seed_user, seed_user["account"], loan,
                     seed_periods[period_index], amount=Decimal("2000.00"),
                     settled_on=paid_on, due_date=paid_on,
                 )

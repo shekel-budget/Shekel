@@ -208,7 +208,7 @@ class TestRecordLoanTrackingStart:
             account = _loan_with_open_books(seed_user)
             paid_on = seed_periods_today[1].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on,
             )
@@ -253,7 +253,7 @@ class TestRecordLoanTrackingStart:
         with app.app_context():
             account = _loan_with_open_books(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=seed_periods_today[1].start_date,
             )
@@ -279,12 +279,12 @@ class TestRecordLoanTrackingStart:
             closed_on = seed_periods_today[1].start_date
             paid_on = seed_periods_today[3].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_amount=Decimal("0.00"), settled_on=closed_on,
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[3], amount=Decimal("400.00"),
                 settled_on=paid_on,
             )
@@ -320,7 +320,7 @@ class TestRecordLoanTrackingStart:
             db.session.flush()
             paid_on = seed_periods_today[1].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on, scenario=whatif,
             )
@@ -353,7 +353,7 @@ class TestRecordLoanTrackingStart:
                 anchor_date=started_on,
             ) is AnchorTrueUpOutcome.COMMITTED
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=started_on,
             )
@@ -377,7 +377,7 @@ class TestRecordLoanTrackingStart:
             account = _loan_with_open_books(seed_user)
             paid_on = seed_periods_today[1].start_date
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], account,
+                seed_user, seed_user["account"], account,
                 seed_periods_today[1], amount=Decimal("400.00"),
                 settled_on=paid_on,
             )

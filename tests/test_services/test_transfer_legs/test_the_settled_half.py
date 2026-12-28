@@ -40,7 +40,7 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -76,7 +76,7 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             db.session.commit()
@@ -123,7 +123,7 @@ class TestAMovementsParentIsTheLeg:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             row = create_settled_cash_transaction(
@@ -171,11 +171,11 @@ class TestAMovementsParentIsTheLeg:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             first = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             second = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
+                seed_user, checking, savings, seed_periods[3],
                 amount=_AMOUNT, settled_on=date(2026, 2, 17),
             )
             db.session.commit()

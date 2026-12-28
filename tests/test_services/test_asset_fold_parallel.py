@@ -80,7 +80,7 @@ def _params_for(account):
     return load_investment_params_for_accounts([account])[account.id]
 
 
-def _replay(account, ctx, periods, params=None, feed=None):
+def _replay(account, ctx, params=None, feed=None):
     """Return the modelled per-period columns, with no feed unless one is given."""
     return _asset_fold.asset_period_view(
         account, ctx, ContributionInputs(
@@ -156,7 +156,7 @@ class TestTheGrainIsARegroupingNotADifferentModel:
         ctx = _ctx(seed_user)
         params = _params_for(account)
 
-        replayed = _replay(account, ctx, seed_periods, params)
+        replayed = _replay(account, ctx, params)
         _assert_within_a_cent(replayed, seed_periods, params)
 
     def test_a_contribution_on_its_payday_compounds_the_same_curve(self, seed_user, seed_periods):
@@ -190,7 +190,7 @@ class TestTheGrainIsARegroupingNotADifferentModel:
             {account.id: params},
         )[account.id]
 
-        replayed = _replay(account, ctx, seed_periods, params, feed)
+        replayed = _replay(account, ctx, params, feed)
         for period in seed_periods[1:]:
             assert replayed[period.id].contribution == Decimal("500.00")
         _assert_within_a_cent(
@@ -219,7 +219,7 @@ class TestTheGrainIsARegroupingNotADifferentModel:
         ctx = _ctx(seed_user)
         params = _params_for(account)
 
-        column = _replay(account, ctx, seed_periods, params)[
+        column = _replay(account, ctx, params)[
             seed_periods[0].id
         ]
         assert column.accrual == Decimal("3.71")
@@ -256,7 +256,7 @@ class TestTheTwoGrainsAreOneRunningTotal:
         daily = _asset_fold.fold_asset_balances(
             account, ctx, horizon, ContributionInputs(),
         )
-        columns = _replay(account, ctx, seed_periods)
+        columns = _replay(account, ctx)
         assert len(daily) == 140
         for period in seed_periods:
             assert daily[last_covered_day(period)] == columns[period.id].balance

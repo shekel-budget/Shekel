@@ -135,7 +135,7 @@ class TestLoanTermsAreScenarioIndependent:
     actually has is the fix; these pin both halves of it.
     """
 
-    def _loan(self, seed_user, periods):
+    def _loan(self, seed_user):
         """A resolvable 24-month $12,000 loan at 5%, originated 2026-01-01."""
         return create_loan_account(
             seed_user, db.session,
@@ -155,14 +155,15 @@ class TestLoanTermsAreScenarioIndependent:
         ).delete()
         db.session.commit()
 
-    def test_terms_answer_without_a_baseline_scenario(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_terms_answer_without_a_baseline_scenario(self, app, seed_user):
         """The payment and rate resolve with no scenario at all.
 
         Hand-checked: $12,000 over 24 months at 5%/12 amortizes to a level
         payment of $526.46, and the rate in effect is the origination rate.
         """
         with app.app_context():
-            account = self._loan(seed_user, seed_periods)
+            account = self._loan(seed_user)
             db.session.commit()
             self._drop_baseline(seed_user)
 
@@ -175,9 +176,8 @@ class TestLoanTermsAreScenarioIndependent:
             assert terms.is_originated is True
             assert terms.is_arm is False
 
-    def test_figures_still_fail_loud_without_a_baseline_scenario(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_figures_still_fail_loud_without_a_baseline_scenario(self, app, seed_user):
         """The scenario-scoped bundle still refuses to answer -- deliberately.
 
         The split narrows the dependency; it does not soften the guard.  A payoff
@@ -185,7 +185,7 @@ class TestLoanTermsAreScenarioIndependent:
         answer, so this raises rather than inventing one.
         """
         with app.app_context():
-            account = self._loan(seed_user, seed_periods)
+            account = self._loan(seed_user)
             db.session.commit()
             self._drop_baseline(seed_user)
 
@@ -207,7 +207,8 @@ class TestLoanTermsAreScenarioIndependent:
             assert balance_at.loan_terms(seed_user["account"], ctx) is None
             assert balance_at.loan_figures(seed_user["account"], ctx) is None
 
-    def test_figures_compose_the_same_terms(self, app, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_figures_compose_the_same_terms(self, app, seed_user):
         """The wider bundle carries the SAME terms value, not a copy of its fields.
 
         Composition is what keeps the two from drifting: a consumer reading the
@@ -215,7 +216,7 @@ class TestLoanTermsAreScenarioIndependent:
         reading one derivation.
         """
         with app.app_context():
-            account = self._loan(seed_user, seed_periods)
+            account = self._loan(seed_user)
             db.session.commit()
 
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -267,7 +268,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
                 date(2026, 3, 1),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[4], amount=Decimal("1798.65"),
                 settled_on=date(2026, 3, 10), due_date=date(2026, 3, 10),
             )
@@ -538,7 +539,7 @@ class TestNoPaymentMovesTheRecordedStart:
                 date(2026, 3, 1),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[period_index], amount=Decimal("1798.65"),
                 settled_amount=settled_amount,
                 settled_on=settled_on, due_date=due_date,
@@ -579,7 +580,7 @@ class TestNoPaymentMovesTheRecordedStart:
             (1, date(2026, 1, 22)), (3, date(2026, 2, 22)), (5, date(2026, 3, 22)),
         ):
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[period_index], amount=Decimal("2000.00"),
                 settled_on=paid_on, due_date=paid_on,
             )

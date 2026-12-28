@@ -85,7 +85,7 @@ class RaceAnswer:
     waited: bool = False
 
 
-def race_two_requests(app, owner_id, first, second):
+def race_two_requests(owner_id, first, second):
     """Race two REQUESTS: *first* held at its commit, *second* started, then both released.
 
     *first* and *second* are no-argument callables that each issue one
@@ -98,7 +98,6 @@ def race_two_requests(app, owner_id, first, second):
     the second runs to its answer.
 
     Args:
-        app: The application.
         owner_id: The owner whose write lock both requests take.
         first: The request that commits first.
         second: The request that arrives while the first is held.

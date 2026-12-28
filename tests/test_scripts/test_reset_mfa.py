@@ -397,7 +397,7 @@ class TestTheResetWaitsForASaveInFlight:
             (browser,) = signed_in_clients(app, count=1)
 
             save, reset = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: browser.post("/mfa/regenerate-backup-codes"),
                 lambda: _run_the_reset(app, email),
             )

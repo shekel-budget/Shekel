@@ -101,11 +101,11 @@ def _owner_with_records(seed_user, seed_periods):
         seed_user, period, Decimal("40.00"),
     )
     create_settled_transfer(
-        seed_user, _db.session, checking, savings, period,
+        seed_user, checking, savings, period,
         amount=Decimal("250.00"),
     )
     create_settled_transfer(
-        seed_user, _db.session, checking, loan, period,
+        seed_user, checking, loan, period,
         amount=Decimal("1000.00"),
     )
     _db.session.commit()

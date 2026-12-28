@@ -222,7 +222,7 @@ class TestPeriodAttribution:
             period = seed_periods[0]
             moved_to = seed_periods[5]
             transfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 period, amount=Decimal("100.00"),
             )
             _db.session.commit()

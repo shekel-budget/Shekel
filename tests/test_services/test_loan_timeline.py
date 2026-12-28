@@ -69,7 +69,7 @@ def _loan(seed_user, name="Delinquent"):
 def _settled(seed_user, loan, period, due, settled_on):
     """Settle a $1,500 payment on installment *due*, its cash moving *settled_on*."""
     create_settled_transfer(
-        seed_user, db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=_CASH, settled_on=settled_on, due_date=due,
     )
 
@@ -532,7 +532,7 @@ class TestAPaymentTheReadHasNotSeenIsPlanned:
             _settled(seed_user, loan, seed_periods[2], date(2026, 2, 1),
                      date(2026, 2, 1))
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[4], amount=_CASH, settled_amount=Decimal("0.00"),
                 settled_on=date(2026, 2, 15), due_date=date(2026, 3, 1),
             )

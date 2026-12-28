@@ -157,7 +157,7 @@ class TestTheMovementRuleNamesKeys:
                 seed_user, _db.session, "Savings", "Keys Savings",
             )
             xfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
 
@@ -245,7 +245,7 @@ class TestTheLoanRulesNameKeys:
                 ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
             )
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
@@ -306,7 +306,7 @@ class TestTheLoanRulesNameKeys:
                 ), StatedBalance(Decimal("100000.00"), date(2026, 1, 10)),
             )
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("150000.00"),
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
@@ -415,7 +415,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                 escrow_annual=Decimal("1200.00"),
             )
             xfer = create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
 

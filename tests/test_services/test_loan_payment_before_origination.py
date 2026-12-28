@@ -118,7 +118,7 @@ class TestTheBoundaryIsInclusive:
         acct, checking = loan_and_checking
         with app.app_context():
             create_settled_transfer(
-                seed_user, db.session, checking, acct, seed_periods[5],
+                seed_user, checking, acct, seed_periods[5],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 18),
             )
@@ -454,7 +454,7 @@ class TestTheMoneyItProtects:
         acct, checking = loan_and_checking
         with app.app_context():
             xfer = create_settled_transfer(
-                seed_user, db.session, checking, acct, seed_periods[8],
+                seed_user, checking, acct, seed_periods[8],
                 amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 10),
             )

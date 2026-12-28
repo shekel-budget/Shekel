@@ -349,7 +349,7 @@ class TestTheDowngradeRebuildsTheColumnAndRefusesWhatItCannotSay:
             _profile, ids = _seed_lines(seed_user, ["every", "twenty_four", "twelve"])
             for name, per_year in (("twenty_four", 24), ("twelve", 12)):
                 make_line_cadence_rule(
-                    db.session, db.session.get(PaycheckLine, ids[name]), per_year,
+                    db.session.get(PaycheckLine, ids[name]), per_year,
                 )
             db.session.commit()
 

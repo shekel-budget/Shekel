@@ -364,9 +364,6 @@ def seed_reference_data(session: Session, *, verbose: bool = False) -> None:
             by the deploy and ``scripts/seed_ref_tables.py`` to give
             the operator an audit trail.  Default False so test
             paths run silently.
-
-    Returns:
-        None.
     """
     _seed_account_type_categories(session, verbose=verbose)
     # Flush so the category PKs are visible to the AccountType FK in

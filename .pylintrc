@@ -36,7 +36,7 @@ load-plugins=pylint.extensions.docparams,shekel_checkers
 max-line-length=99
 
 [MESSAGES CONTROL]
-# The three rules still turned off, and each is to come on (step#7270, by Josh's word:
+# The two rules still turned off, and each is to come on (step#7270, by Josh's word:
 # "Remove every pylint disable").  No other may join them, and no setting in this file may
 # change, but by an edit of tools/pylint/tests/test_no_suppression.py too, which holds each
 # one's value.
@@ -46,9 +46,7 @@ disable=
     too-few-public-methods,
     # On at step#7305.  pylint takes a type hint in place of the docstring's type, so this
     # reports a parameter that has neither: 748 functions in app/ on 2026-12-27.
-    missing-type-doc,
-    # On at step#7299: a docstring that describes a return the function does not make.
-    redundant-returns-doc
+    missing-type-doc
 
 # Enabled above pylint's defaults to protect the suppression hygiene the cleanup
 # established. useless-suppression flags a disable that no longer silences

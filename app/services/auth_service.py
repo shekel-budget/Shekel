@@ -188,14 +188,9 @@ def _check_pwned_password(plain_password):
 
     Args:
         plain_password: The plaintext password to check.  Encoded as
-            UTF-8 before hashing; non-string input would surface as a
-            ``UnicodeDecodeError`` from ``encode`` and is the caller's
-            responsibility to avoid.
-
-    Returns:
-        None on accept (either the check ran and the password was not
-        breached, or the check was disabled, or HIBP was unreachable
-        and the call failed open).
+            UTF-8 before hashing; anything but a string would surface as
+            an ``AttributeError`` and is the caller's responsibility to
+            avoid.
 
     Raises:
         ValidationError: The password's SHA-1 hash matches a known
@@ -853,9 +848,6 @@ def change_password(
         device: This browser's record for *user*, or ``None`` for a stranger:
             whose attempt the current password is
             (:func:`check_signed_in_password`).
-
-    Returns:
-        None on success.
 
     Raises:
         AuthError: If the lock refuses this attempt, or current_password does

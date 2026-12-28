@@ -28,10 +28,10 @@ _LIST = REPO_ROOT / "tools/pylint/tests/not_yet_clean.txt"
 
 #: Every setting ``.pylintrc`` holds, with its value.  A limit raised, a name excused or a rule
 #: turned off there silences pylint with no comment to find, so each change to one is made here
-#: too, where a review sees it.  ``disable`` names the rules still to come on: step#7306,
-#: step#7305 and step#7299 take them off, in this order.
+#: too, where a review sees it.  ``disable`` names the rules still to come on: step#7306 and
+#: step#7305 take them off, in this order.
 _SETTINGS = [
-    ("disable", "too-few-public-methods, missing-type-doc, redundant-returns-doc"),
+    ("disable", "too-few-public-methods, missing-type-doc"),
     ("enable", "useless-suppression"),
     ("good-names", "do_GET,do_POST,do_CONNECT"),
     ("init-hook", (
@@ -133,7 +133,7 @@ def test_the_configuration_silences_no_more_than_it_does_today():
     ("[DESIGN]", "[DESIGN]\nmax-args=9"),
     ("[MAIN]", "[MAIN]\ndisable=too-many-instance-attributes"),
     ("=do_GET,do_POST,do_CONNECT", "=do_GET,do_POST,do_CONNECT,db"),
-    ("    redundant-returns-doc", "    redundant-returns-doc,\n    unused-import"),
+    ("    missing-type-doc", "    missing-type-doc,\n    unused-import"),
 ], ids=[
     "a limit raised", "a limit set", "a second disable", "a name excused", "a rule turned off",
 ])

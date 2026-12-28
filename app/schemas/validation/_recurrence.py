@@ -402,9 +402,6 @@ def require_end_bound_after_start(data):
     Args:
         data: The payload, AFTER :func:`compose_end_bound`.
 
-    Returns:
-        None.
-
     Raises:
         ValidationError: The stated end date precedes the first occurrence.
     """

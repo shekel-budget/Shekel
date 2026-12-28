@@ -710,17 +710,16 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
                 assert not re.search(r"\bsecrets\b", text), step["name"]
 
     def test_the_install_takes_the_landing_group_alone(self):
-        """The install step syncs pyproject.toml's ``landing`` group alone: exactly the two
-        packages the check imports (``requests``, and ``cryptography`` through quill's GitHub
-        client), with the indirect packages they need, at the lock's versions and hashes.  Each
-        is held to its range by its entry in the runtime ``dependencies``, so the group names
-        which packages and never a version."""
+        """The install step syncs pyproject.toml's ``landing`` group alone: exactly the one
+        package the check imports (``requests``), with the indirect packages it needs, at the
+        lock's versions and hashes.  It is held to its range by its entry in the runtime
+        ``dependencies``, so the group names which package and never a version."""
         assert _steps("landing")[INSTALL_STEP] == {
             "name": INSTALL_STEP, "uses": INSTALL_LOCK, "with": {"install": "landing"},
         }
         project = tomllib.loads((arcs.REPO / "pyproject.toml").read_text(encoding="utf-8"))
         group = project["dependency-groups"]["landing"]
-        assert group == ["requests", "cryptography"]
+        assert group == ["requests"]
         runtime = {re.match(r"[\w.-]+", entry)[0] for entry in project["project"]["dependencies"]}
         assert set(group) <= runtime, group
 

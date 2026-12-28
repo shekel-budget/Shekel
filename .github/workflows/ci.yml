@@ -161,11 +161,10 @@ jobs:
         uses: $/.github/actions/checkout
 
       # This job holds secrets, so it runs the least third-party code it can:
-      # the two packages the check imports (``requests``, and ``cryptography``
-      # through quill's GitHub client), pyproject.toml's ``landing`` group,
-      # with the indirect packages they need, at the lock's versions and
-      # hashes.  A package the check comes to import beyond these fails the
-      # job red.
+      # the one package the check imports (``requests``), pyproject.toml's
+      # ``landing`` group, with the indirect packages it needs, at the lock's
+      # versions and hashes.  A package the check comes to import beyond
+      # these fails the job red.
       - name: Install the lock
         uses: $/.github/actions/install-lock
         with:

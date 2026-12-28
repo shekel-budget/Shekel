@@ -183,7 +183,7 @@ class TestTheReadAndTheWriteAgree:
         pending = match_withdrawal.pending_for_rows([txn])
 
         assert pending.matches == 0
-        assert pending.lines == ()
+        assert not pending.lines
         assert pending.frees_a_line is False
 
     def test_the_pending_read_names_the_line_the_press_frees(
@@ -435,9 +435,7 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         assert events_of(rows[1]) and events_of(rows[2])
         assert line.id not in _matched_line_ids(seed_user)
 
-    def test_losing_EVERY_row_at_once_withdraws_the_act(
-        self, app, db, seed_user,
-    ):
+    def test_losing_EVERY_row_at_once_withdraws_the_act(self, seed_user):
         """One envelope's two purchases were the whole line, and the envelope is deleted."""
         day = seed_user["bootstrap_period"].start_date
         envelope = a_transaction(

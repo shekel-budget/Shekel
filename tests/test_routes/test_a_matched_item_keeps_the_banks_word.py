@@ -40,6 +40,8 @@ from tests._events import (
     side_on,
     unmatched,
 )
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._paid_items import save_page
 from tests.test_routes._statement_forms import with_the_banks_boxes_open
 from tests.test_routes.test_cc5_4a3_captions import (
@@ -58,15 +60,6 @@ from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _matched_kroger,
     _purchase,
     _x_press,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
 )
 
 _ITS_AMOUNT = "its amount comes from the bank. To change it, undo the match first."
@@ -93,22 +86,19 @@ def _later(day):
 class TestABillsPage:
     """Hotel, $120.00 on Checking, matched to its -$120.00 line."""
 
-    @pytest.mark.parametrize("box,typed,sentence", [
-        ("settled_amount", "119.00", _ITS_AMOUNT),
-        ("settled_on", None, _ITS_DAY),
+    @pytest.mark.parametrize("box,sentence", [
+        ("settled_amount", _ITS_AMOUNT), ("settled_on", _ITS_DAY),
     ], ids=["amount", "day"])
     def test_another_amount_or_day_is_refused(
-        self, app, auth_client, seed_user, box, typed, sentence,
+        self, app, auth_client, seed_user, box, sentence,
     ):
-        """What the bank said still stands, and so does the match."""
+        """$119.00, or the day after.  What the bank said still stands, and so does the match."""
         with app.app_context():
             hotel, _line = _hotel(seed_user)
             before = payment_of(hotel), matches()
+            another = {"settled_amount": "119.00", "settled_on": _later(_day(seed_user))}[box]
 
-            _refused(
-                save_page(auth_client, hotel, **{box: typed or _later(_day(seed_user))}),
-                sentence,
-            )
+            _refused(save_page(auth_client, hotel, **{box: another}), sentence)
 
             assert (payment_of(hotel), matches()) == before
 

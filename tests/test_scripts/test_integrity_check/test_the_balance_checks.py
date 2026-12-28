@@ -326,7 +326,7 @@ class TestBalanceAnomalies:
 
     @pytest.mark.parametrize("typed_for", ["checking", "card"])
     def test_ba06_lists_a_payment_into_a_card_by_the_days_somebody_gave(
-        self, db, seed_user, seed_periods, typed_for, monkeypatch,
+        self, seed_user, seed_periods, typed_for, monkeypatch,
     ):
         """Paid past the horizon, and due inside it: the card counts it from its due date.
 

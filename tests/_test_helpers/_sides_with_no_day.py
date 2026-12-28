@@ -6,7 +6,7 @@ each, which is written apart from the app's rule.
 """
 
 import json
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from itertools import product
 from typing import NamedTuple
@@ -18,9 +18,10 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 
+from tests._settle_days import settled_day_basis_id
+
 from ._accounts import create_account_via_service
 from ._anchors import append_balance_assertion
-from tests._settle_days import settled_day_basis_id
 from ._transfers import create_settled_transfer
 
 #: The days a balance is typed for the card, counted from the day its books open.  Two on
@@ -49,7 +50,6 @@ _DUE = (
     _Due(), _Due(0), _Due(3), _Due(5), _Due(9),
     _Due(is_placed=True), _Due(is_placed=True, came_on=4),
 )
-
 
 
 class _Left(NamedTuple):
@@ -114,6 +114,63 @@ def _record_id(link, transfer_id):
     ).scalar_one()
 
 
+class _Copied(NamedTuple):
+    """The rows each state is a copy of, by id, and the day its days are counted from.
+
+    Attributes:
+        transfer: A transfer the app paid.
+        left: Its record on checking.
+        reached: Its record on the card.
+        definition: The repeating transfer a placed one is made by.
+        opened_on: The day the card's books open.
+    """
+
+    transfer: int
+    left: int
+    reached: int
+    definition: int
+    opened_on: date
+
+    def day(self, after):
+        """The day *after* that many days, or ``None`` for ``None``."""
+        return None if after is None else self.opened_on + timedelta(days=after)
+
+    def plant(self, number, due, after_balance_id, left):
+        """Store the payment number *number* in one state, its amount too; return its id.
+
+        Args:
+            number: Which payment it is, from 1.
+            due: The :class:`_Due` it is due by.
+            after_balance_id: The balance typed for the card that it came after, or ``None``.
+            left: The :class:`_Left` checking says of it.
+        """
+        placed_by = {} if not due.is_placed else {
+            "transfer_template_id": _copy_of(
+                "transfer_templates", self.definition, name=f"Definition {number}",
+            ),
+            "series_number": 1,
+        }
+        planted = _copy_of(
+            "transfers", self.transfer, amount=number, name=f"State {number}",
+            after_balance_id=after_balance_id, due_date=self.day(due.given),
+            on_card_from=self.day(due.came_on), **placed_by,
+        )
+        bank_day = left.paid_on if left.on is None else left.on
+        _copy_of(
+            "transaction_entries", self.left, expense_transfer_id=planted,
+            purchased_on=self.day(left.paid_on),
+            settled_on=self.day(None if left.known is None else bank_day),
+            settled_day_basis_id=(
+                None if left.known is None else settled_day_basis_id(left.known)
+            ),
+        )
+        _copy_of(
+            "transaction_entries", self.reached, income_transfer_id=planted,
+            purchased_on=self.day(left.paid_on),
+        )
+        return planted
+
+
 def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
     """Store one paid transfer into a card for each state, and commit.
 
@@ -150,38 +207,14 @@ def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
     )
     db.session.add(definition)
     db.session.flush()
-    left, reached = (
-        _record_id(link, first) for link in ("expense_transfer_id", "income_transfer_id")
+    copied = _Copied(
+        transfer=first, left=_record_id("expense_transfer_id", first),
+        reached=_record_id("income_transfer_id", first), definition=definition.id,
+        opened_on=opened_on,
     )
-    planted = []
-    for amount, (due, after, left_on) in enumerate(
-        product(_DUE, (None, *balances), _LEFT), start=1,
-    ):
-        paid_on = opened_on + timedelta(days=left_on.paid_on)
-        bank_day = None if left_on.known is None else opened_on + timedelta(
-            days=left_on.paid_on if left_on.on is None else left_on.on,
-        )
-        planted.append(_copy_of(
-            "transfers", first, amount=amount, name=f"State {amount}", after_balance_id=after,
-            due_date=None if due.given is None else opened_on + timedelta(days=due.given),
-            on_card_from=None if due.came_on is None else opened_on + timedelta(days=due.came_on),
-            **({} if not due.is_placed else {
-                "transfer_template_id": _copy_of(
-                    "transfer_templates", definition.id, name=f"Definition {amount}",
-                ),
-                "series_number": 1,
-            }),
-        ))
-        _copy_of(
-            "transaction_entries", left, expense_transfer_id=planted[-1], purchased_on=paid_on,
-            settled_on=bank_day,
-            settled_day_basis_id=(
-                None if left_on.known is None else settled_day_basis_id(left_on.known)
-            ),
-        )
-        _copy_of(
-            "transaction_entries", reached, income_transfer_id=planted[-1],
-            purchased_on=paid_on,
-        )
+    planted = [
+        copied.plant(number, *state)
+        for number, state in enumerate(product(_DUE, (None, *balances), _LEFT), start=1)
+    ]
     db.session.commit()
     return SidesWithNoDay(checking, card, planted)

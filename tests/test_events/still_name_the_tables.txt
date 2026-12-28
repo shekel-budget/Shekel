@@ -10,7 +10,7 @@ tests/_events/_read.py: the package itself, whose one reader this is
 tests/_legacy_credit.py: plants the old Credit shapes, which nothing in the app writes any more
 tests/_settle_days.py: builds the settle-day columns for tests of those columns, where the settle-day helpers' old file moved
 tests/_test_helpers/__init__.py: hands on the names of the column builders and row readers its modules define
-tests/_test_helpers/_amount_bases_and_stubs.py: matches two bank lines no act could, for the books rule's own tests
+tests/_test_helpers/_matches.py: writes matches no act could, for the tests of the tables that hold them
 tests/_test_helpers/_settlements.py: plants the payment an old undo left, and a matched record that differs from its line, text split out of the settle-day helpers' old file
 tests/_test_helpers/_sides_with_no_day.py: plants a payment in every state its days can be worked out from, for the reader and its migration
 tests/_test_helpers/_step_downs.py: steps the schema down through a migration of the payments' rule

@@ -18,16 +18,13 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import money_writer
 from tests._events import event, matched, matches
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, an_observed_day, typed
 from tests.test_routes.test_cc5_4a3_captions import _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _groceries,
     _purchase,
 )
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line as the app does (``tests._matched_payment``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 
 @pytest.fixture(name="bought")

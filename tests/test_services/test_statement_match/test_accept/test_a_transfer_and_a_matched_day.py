@@ -270,9 +270,7 @@ class TestAnAcceptedMatchKeepsTheBanksDay:
     ``tests/test_services/test_a_matched_record_reads_its_line.py``.
     """
 
-    def test_a_hand_moved_day_is_refused_and_the_match_stands(
-        self, app, db, seed_user,
-    ):
+    def test_a_hand_moved_day_is_refused_and_the_match_stands(self, seed_user):
         """Salary $2,473.38 and an allowance of $100.00 on one $2,573.38 line."""
         bank_day = seed_user["bootstrap_period"].start_date
         line = a_bank_line(

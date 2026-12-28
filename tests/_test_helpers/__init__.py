@@ -287,15 +287,17 @@ from ._calendar import (
     rebuild_calendar_from_spans,
     pay_periods_hydrated,
 )
+from ._matches import (
+    _A_MATCHED_GROUP,
+    a_match_of,
+    a_match_of_one_purchase,
+    match_two_lines,
+)
 from ._amount_bases_and_stubs import (
     rendered_transfer_amount,
     rendered_due_date,
     amount_basis_for,
     count_amount_bases,
-    _A_MATCHED_GROUP,
-    a_match_of,
-    a_match_of_one_purchase,
-    match_two_lines,
     write_past_the_amount_seam,
     _figure_column_of,
     make_flat_paycheck_line,

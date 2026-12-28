@@ -8,6 +8,7 @@ from app.extensions import db
 from tests._settle_days import typed
 
 from ._prices_and_rules import priced_alone
+from ._step_downs import step_down_through_the_payment_rule
 
 
 def settlement_if_settling(txn, new_status_id, submitted=None):
@@ -114,7 +115,6 @@ def leave_a_kept_payment(item):
     from app import ref_cache
     from app.enums import StatusEnum
     from app.models.transfer import Transfer
-    from tests._test_helpers._step_downs import step_down_through_the_payment_rule
 
     step_down_through_the_payment_rule(db.session)
     db.session.flush()

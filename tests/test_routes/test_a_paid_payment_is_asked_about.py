@@ -20,10 +20,12 @@ Either way Jan 30's payoff asks $500.00 and checking ends at 1,000 - 300 - 500 =
 import re
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 import pytest
 
 from app.extensions import db
+from app.models.account import Account
 from app.services import cash_ledger, transfer_service
 from app.services.transfer_service import PaymentAnswer, SideDay
 from tests._events import event_of, shown, side_on
@@ -59,8 +61,40 @@ _FEB_27 = date(2026, 2, 27)
 #: ``(checking on Jan 30, what the card owes, what Jan 30's payoff asks)`` in the example.
 _RIGHT = (Decimal("200.00"), Decimal("500.00"), Decimal("500.00"))
 
+
+class _Typed(NamedTuple):
+    """A figure typed for Jan 19, and whether it has the payment."""
+
+    figure: str
+    already_in: bool
+
+
 #: Each figure typed for Jan 19, and the answer that is true of it.
-_BOTH = pytest.mark.parametrize("figure, already_in", [("500.00", True), ("800.00", False)])
+_BOTH = pytest.mark.parametrize(
+    "typed", [_Typed("500.00", True), _Typed("800.00", False)], ids=["Yes", "No"],
+)
+
+
+class _Books(NamedTuple):
+    """Checking and the card, read on Jan 21."""
+
+    seed_user: dict
+    card: Account
+
+    @property
+    def checking(self):
+        """The account the payment leaves."""
+        return self.seed_user["account"]
+
+    def owed(self, on=_JAN_21):
+        """What the card owes at the end of *on*."""
+        return -_balances(self.seed_user, self.card, _JAN_21, on)[1]
+
+    def end(self, row):
+        """``(checking on Jan 30, what the card owes today, what Jan 30's payoff asks)``."""
+        db.session.expire_all()
+        checking, _ = _balances(self.seed_user, self.card, _JAN_21, _JAN_30)
+        return checking, self.owed(), _reads(_row_of(row.template, _JAN_30), _JAN_21)
 
 
 @pytest.fixture(name="on_jan_21", autouse=True)
@@ -71,11 +105,9 @@ def _on_jan_21():
 
 
 @pytest.fixture(name="client")
-def _client(on_jan_21, request):  # pylint: disable=unused-argument
-    """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *on_jan_21* orders the clock before the sign-in.
-    """
+def _client(on_jan_21, request):
+    """The signed-in client."""
+    del on_jan_21  # Asked for so the clock is set before the sign-in.
     return request.getfixturevalue("auth_client")
 
 
@@ -85,6 +117,12 @@ def _the_card(seed_user, seed_periods):
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
+
+
+@pytest.fixture(name="books")
+def _the_books(seed_user, card):
+    """Checking and the card, as the app reads them on Jan 21."""
+    return _Books(seed_user, card)
 
 
 @pytest.fixture(name="payoff")
@@ -147,20 +185,6 @@ def _says_of(row, already_in, amount="300.00"):
     ).posted}
 
 
-def _ends_at(seed_user, card, row):
-    """``(checking on Jan 30, what the card owes today, what Jan 30's payoff asks)``."""
-    db.session.expire_all()
-    checking, _ = _balances(seed_user, card, _JAN_21, _JAN_30)
-    return checking, _owed(seed_user, card, _JAN_21), _reads(
-        _row_of(row.template, _JAN_30), _JAN_21,
-    )
-
-
-def _owed(seed_user, card, on):
-    """What the card owes at the end of *on*."""
-    return -_balances(seed_user, card, _JAN_21, on)[1]
-
-
 def _moved(row):
     """*row*'s amount and the two days it is recorded on."""
     event = event_of(row)
@@ -172,24 +196,26 @@ class TestHeIsAsked:
 
     @_BOTH
     def test_both_figures_end_the_same(
-        self, client, seed_user, card, payment, figure, already_in,
+        self, client, books, payment, typed,
     ):
         """The example, typed into the form and answered in the window."""
         _paid_on(_JAN_20, payment)
         recorded = _moved(payment)
 
-        window = _window(client, card, figure, _JAN_19)
-        response = _answered(client, window, **_says_of(payment, already_in))
+        window = _window(client, books.card, typed.figure, _JAN_19)
+        response = _answered(client, window, **_says_of(payment, typed.already_in))
 
         assert response.status_code == 200
-        assert _stored(card)[-1] == (_JAN_19, -Decimal(figure))
-        assert _ends_at(seed_user, card, payment) == _RIGHT
-        assert _owed(seed_user, card, _JAN_19) == Decimal(figure)
+        assert _stored(books.card)[-1] == (_JAN_19, -Decimal(typed.figure))
+        assert books.end(payment) == _RIGHT
+        assert books.owed(_JAN_19) == Decimal(typed.figure)
         assert _moved(payment) == recorded
 
-    @pytest.mark.parametrize("figure, already_in", [("0.00", True), ("800.00", False)])
+    @pytest.mark.parametrize("typed", [
+        _Typed("0.00", True), _Typed("800.00", False),
+    ], ids=["Yes", "No"])
     def test_a_payoff_the_card_works_out(
-        self, client, seed_user, card, payoff, figure, already_in,
+        self, client, books, payoff, typed,
     ):
         """All $800.00 sent, as the card asked: nothing owed, and Jan 30 asks nothing.
 
@@ -197,30 +223,30 @@ class TestHeIsAsked:
         app put it after that balance itself (ruling#4906).  Checking: 1,000 - 800 = $200.00.
         """
         _paid_on(_JAN_20, payoff)
-        window = _window(client, card, figure, _JAN_19)
-        assert ("$800.00 less than your records come to." in _says(window)) is already_in
+        window = _window(client, books.card, typed.figure, _JAN_19)
+        assert ("$800.00 less than your records come to." in _says(window)) is typed.already_in
         assert _answered(
-            client, window, **_says_of(payoff, already_in, "800.00"),
+            client, window, **_says_of(payoff, typed.already_in, "800.00"),
         ).status_code == 200
 
-        assert _ends_at(seed_user, card, payoff) == (
+        assert books.end(payoff) == (
             Decimal("200.00"), Decimal("0.00"), Decimal("0.00"),
         )
 
     @_BOTH
     def test_typed_before_he_presses_paid_they_end_there_too(
-        self, client, seed_user, card, payment, figure, already_in,
+        self, client, books, payment, typed,
     ):
         """The same three facts, the balance second: asked of an unpaid payment, as before."""
-        window = _window(client, card, figure, _JAN_19)
-        said = _says_of(payment, already_in)
-        if already_in:
+        window = _window(client, books.card, typed.figure, _JAN_19)
+        said = _says_of(payment, typed.already_in)
+        if typed.already_in:
             said[f"payment_sent_on-{payment.id}"] = _JAN_19.isoformat()
         assert _answered(client, window, **said).status_code == 200
-        if not already_in:
+        if not typed.already_in:
             _paid_on(_JAN_20, payment)
 
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        assert books.end(payment) == _RIGHT
 
     def test_the_window_asks_only_that(self, client, card, payment):
         """No day, no amount and nothing of checking: those are recorded.  Neither chosen."""
@@ -250,11 +276,11 @@ class TestHeIsAsked:
         assert " checked" not in _question(window, payment)
 
     @_BOTH
-    def test_the_same_save_sent_twice(self, client, card, payment, figure, already_in):
+    def test_the_same_save_sent_twice(self, client, card, payment, typed):
         """The second finds what the first stored, and writes nothing."""
         _paid_on(_JAN_20, payment)
-        window = _window(client, card, figure, _JAN_19)
-        said = _says_of(payment, already_in)
+        window = _window(client, card, typed.figure, _JAN_19)
+        said = _says_of(payment, typed.already_in)
         assert _answered(client, window, **said).status_code == 200
         after = payment.version_id, _stored(card), _moved(payment)
 
@@ -276,17 +302,17 @@ class TestHeIsAsked:
             "changed since."
         ) in _says(_refused(client, card, window, **said))
 
-    def test_put_off_and_then_paid(self, client, seed_user, card, payment):
+    def test_put_off_and_then_paid(self, client, books, payment):
         """Moved to Feb 27 while unpaid, then paid on Jan 20: it has gone, so it is asked about."""
         transfer_service.update_transfer(payment.id, payment.user_id, due_date=_FEB_27)
         db.session.commit()
         _paid_on(_JAN_20, payment)
 
-        window = _window(client, card, "500.00", _JAN_19)
+        window = _window(client, books.card, "500.00", _JAN_19)
         assert "This balance is $300.00 less than your records come to." in _says(window)
         assert _answered(client, window, **_says_of(payment, True)).status_code == 200
 
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        assert books.end(payment) == _RIGHT
 
 
 class TestWhatTheAnswerDoes:
@@ -295,28 +321,28 @@ class TestWhatTheAnswerDoes:
     @pytest.mark.parametrize("line_on", [_JAN_20, _JAN_21])
     @_BOTH
     def test_the_line_on_checking_comes_after(
-        self, client, seed_user, card, payment, figure, already_in, line_on,
+        self, client, books, payment, typed, line_on,
     ):
         """Checking's bank shows it on Jan 20 or Jan 21: what he said of the card stands."""
         _paid_on(_JAN_20, payment)
-        window = _window(client, card, figure, _JAN_19)
-        assert _answered(client, window, **_says_of(payment, already_in)).status_code == 200
+        window = _window(client, books.card, typed.figure, _JAN_19)
+        assert _answered(client, window, **_says_of(payment, typed.already_in)).status_code == 200
 
-        shown(payment, Decimal("-300.00"), line_on, account=seed_user["account"])
+        shown(payment, Decimal("-300.00"), line_on, account=books.checking)
         db.session.commit()
 
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        assert books.end(payment) == _RIGHT
 
     @_BOTH
-    def test_its_popup_shows_what_he_said(self, client, card, payment, figure, already_in):
+    def test_its_popup_shows_what_he_said(self, client, card, payment, typed):
         """The answer about the card's last balance, chosen."""
         _paid_on(_JAN_20, payment)
-        window = _window(client, card, figure, _JAN_19)
-        assert _answered(client, window, **_says_of(payment, already_in)).status_code == 200
+        window = _window(client, card, typed.figure, _JAN_19)
+        assert _answered(client, window, **_says_of(payment, typed.already_in)).status_code == 200
 
         popup = client.get(f"/transfers/{payment.id}/full-edit").get_data(as_text=True)
         chosen = re.findall(r'name="balance_answer"[^>]*value="([^"]+)"[^>]* checked', popup)
-        assert chosen == [_said(_last(card), already_in)]
+        assert chosen == [_said(_last(card), typed.already_in)]
 
     def test_the_cards_list_after_a_no(self, client, card, payment):
         """Drawn with the next balance's window: left out of this one, so not on its list."""
@@ -340,28 +366,28 @@ class TestADayBeforeTheLastBalance:
 
     @_BOTH
     def test_it_is_asked_of_that_day(
-        self, client, seed_user, card, payment, since, figure, already_in,
+        self, client, books, payment, since, typed,
     ):
         """Jan 19 reads what he typed, and Jan 20 and after are as they were."""
-        window = _window(client, card, figure, _JAN_19)
-        assert _answered(client, window, **_says_of(payment, already_in)).status_code == 200
+        window = _window(client, books.card, typed.figure, _JAN_19)
+        assert _answered(client, window, **_says_of(payment, typed.already_in)).status_code == 200
 
-        asked_of = _balance_for(card, _JAN_19)
-        assert asked_of != since == _last(card)
+        asked_of = _balance_for(books.card, _JAN_19)
+        assert asked_of != since == _last(books.card)
         db.session.expire_all()
-        side = side_on(event_of(payment), card)
+        side = side_on(event_of(payment), books.card)
         assert (side.in_balance_id == asked_of, side.after_balance_id == asked_of) == (
-            already_in, not already_in,
+            typed.already_in, not typed.already_in,
         )
-        assert _owed(seed_user, card, _JAN_19) == Decimal(figure)
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        assert books.owed(_JAN_19) == Decimal(typed.figure)
+        assert books.end(payment) == _RIGHT
 
 
 class TestTheAppKnows:
     """What says when it moved, so nothing is asked."""
 
     @pytest.mark.parametrize("line_first", [True, False])
-    def test_paid_by_the_balances_day(self, client, seed_user, card, payment, line_first):
+    def test_paid_by_the_balances_day(self, client, books, payment, line_first):
         """Paid on Jan 18, so the $500.00 for Jan 19 has it, and checking's bank shows it Jan 21.
 
         Counted from that line it came off the $500.00 a second time: $200.00 owed.
@@ -369,73 +395,73 @@ class TestTheAppKnows:
         _paid_on(_JAN_18, payment)
         acts = [
             lambda: shown(
-                payment, Decimal("-300.00"), _JAN_21, account=seed_user["account"],
+                payment, Decimal("-300.00"), _JAN_21, account=books.checking,
             ),
-            lambda: _asks_nothing_of_it(client, card, "500.00", _JAN_19),
+            lambda: _asks_nothing_of_it(client, books.card, "500.00", _JAN_19),
         ]
         for act in acts if line_first else reversed(acts):
             act()
             db.session.commit()
 
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        assert books.end(payment) == _RIGHT
 
-    def test_the_bank_took_it_from_checking_by_then(self, client, seed_user, card, payment):
+    def test_the_bank_took_it_from_checking_by_then(self, client, books, payment):
         """Paid pressed Jan 20, and checking's bank shows it Jan 18: the $500.00 has it."""
         _paid_on(_JAN_20, payment)
-        shown(payment, Decimal("-300.00"), _JAN_18, account=seed_user["account"])
+        shown(payment, Decimal("-300.00"), _JAN_18, account=books.checking)
         db.session.commit()
 
-        _asks_nothing_of_it(client, card, "500.00", _JAN_19)
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        _asks_nothing_of_it(client, books.card, "500.00", _JAN_19)
+        assert books.end(payment) == _RIGHT
 
     @pytest.mark.parametrize("typed_on", ["checking", "card"])
-    def test_he_typed_the_day_it_was_sent(self, client, seed_user, card, payment, typed_on):
+    def test_he_typed_the_day_it_was_sent(self, client, books, payment, typed_on):
         """Jan 20 typed for either account, so the $800.00 for Jan 19 has not got it."""
         _paid_on(_JAN_20, payment)
-        account = card if typed_on == "card" else seed_user["account"]
+        account = books.card if typed_on == "card" else books.checking
         transfer_service.update_transfer(payment.id, payment.user_id, side_days=(
             SideDay(account.id, an_entered_day(_JAN_20)),
         ))
         db.session.commit()
 
-        _asks_nothing_of_it(client, card, "800.00", _JAN_19)
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        _asks_nothing_of_it(client, books.card, "800.00", _JAN_19)
+        assert books.end(payment) == _RIGHT
 
     def test_the_day_he_typed_is_not_taken_back_by_the_press(
-        self, client, seed_user, card, payment,
+        self, client, books, payment,
     ):
         """Paid pressed Jan 18, sent Jan 20 by his word, and checking's bank shows Jan 20 too.
 
         Not in the $800.00 for Jan 19, though he pressed Paid before that day.
         """
-        checking = seed_user["account"]
+        checking = books.checking
         _paid_on(_JAN_18, payment)
         transfer_service.update_transfer(payment.id, payment.user_id, side_days=(
             SideDay(checking.id, an_entered_day(_JAN_20)),
         ))
         db.session.commit()
-        _asks_nothing_of_it(client, card, "800.00", _JAN_19)
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        _asks_nothing_of_it(client, books.card, "800.00", _JAN_19)
+        assert books.end(payment) == _RIGHT
 
         shown(payment, Decimal("-300.00"), _JAN_20, account=checking)
         db.session.commit()
 
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        assert books.end(payment) == _RIGHT
 
-    def test_the_cards_own_line_shows_it(self, client, seed_user, card, payment):
+    def test_the_cards_own_line_shows_it(self, client, books, payment):
         """Sent and posted Jan 20 by the card's bank: not in the $800.00 for Jan 19."""
         _paid_on(_JAN_20, payment)
-        shown(payment, Decimal("300.00"), _JAN_20, account=card)
+        shown(payment, Decimal("300.00"), _JAN_20, account=books.card)
         db.session.commit()
 
-        _asks_nothing_of_it(client, card, "800.00", _JAN_19)
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        _asks_nothing_of_it(client, books.card, "800.00", _JAN_19)
+        assert books.end(payment) == _RIGHT
 
-    def test_he_said_it_was_in_an_earlier_one(self, client, seed_user, card, payment):
+    def test_he_said_it_was_in_an_earlier_one(self, client, books, payment):
         """In Jan 18's $500.00 by his Yes, so in Jan 19's $500.00 too."""
         _paid_on(_JAN_20, payment)
-        window = _window(client, card, "500.00", _JAN_18)
+        window = _window(client, books.card, "500.00", _JAN_18)
         assert _answered(client, window, **_says_of(payment, True)).status_code == 200
 
-        _asks_nothing_of_it(client, card, "500.00", _JAN_19)
-        assert _ends_at(seed_user, card, payment) == _RIGHT
+        _asks_nothing_of_it(client, books.card, "500.00", _JAN_19)
+        assert books.end(payment) == _RIGHT

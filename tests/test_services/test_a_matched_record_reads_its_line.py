@@ -16,6 +16,7 @@ figure, so a sum with one sign wrong cannot come out right:
 Together, on one line of checking's: 500.00 + 30.00 + 20.00 - 25.00 - 40.00 - 50.00 = $435.00.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -35,22 +36,22 @@ from app.services.money_moved import (
 from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_legs import leg_of
 from tests import _events as events
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     capture_sql_statements,
+    create_account_of_type,
     create_settled_transfer,
     spoil_what_is_stored,
     typed,
 )
-from tests.test_events._plans import a_plan, day_of, savings_of
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_submission,
-    an_import,
-)
+
+def _day(seed_user, after=0):
+    """Day *after*: that many days from the first of the owner's bootstrap paycheck."""
+    return seed_user["bootstrap_period"].start_date + timedelta(days=after)
 
 
 class _Books:
@@ -59,8 +60,13 @@ class _Books:
     def __init__(self, seed_user):
         """Open Savings; Groceries is an envelope on checking."""
         self.seed_user = seed_user
-        self.checking, self.savings = seed_user["account"], savings_of(seed_user)
-        self.groceries = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
+        self.checking = seed_user["account"]
+        self.savings = create_account_of_type(seed_user, db.session, "Savings", "Savings")
+        self.groceries = self._plan("Groceries", "200.00", is_envelope=True)
+
+    def _plan(self, name, amount, **said):
+        """An open plan of day 0's paycheck, on checking unless *said* otherwise."""
+        return a_transaction(self.seed_user, name=name, amount=amount, template=False, **said)
 
     def make(self, kind):
         """Record one of *kind* on day 0; return ``(what a match names, its id on checking)``."""
@@ -70,34 +76,45 @@ class _Books:
         }[kind]()
 
     def _bill(self):
-        return self._paid(a_plan(self.seed_user, "Water", "25.00"))
+        """Water."""
+        return self._paid(self._plan("Water", "25.00"))
 
     def _paycheck(self):
-        return self._paid(a_plan(self.seed_user, "Paycheck", "500.00", is_income=True))
+        """The paycheck."""
+        return self._paid(self._plan("Paycheck", "500.00", income=True))
 
     def _paid(self, plan):
-        payment = events.paid(plan, on=day_of(self.seed_user))
+        """Press Paid or Received on *plan* for day 0."""
+        payment = events.paid(plan, on=_day(self.seed_user))
         return payment, payment.ref
 
     def _purchase(self, amount="40.00"):
-        day = day_of(self.seed_user)
+        """The purchase, or one of another *amount*."""
+        day = _day(self.seed_user)
         purchase = events.bought(self.groceries, Decimal(amount), day, bank_day=day)
         return purchase, purchase.ref
 
     def _refund(self):
+        """The refund."""
         return self._purchase("-30.00")
 
     def _sent(self):
+        """The transfer to Savings."""
         return self.moved(self.checking, self.savings, "50.00")
 
     def _received(self):
+        """The transfer from Savings."""
         return self.moved(self.savings, self.checking, "20.00")
+
+    def gift(self):
+        """A $30.00 gift received in Savings on day 0; return its payment."""
+        return self._paid(self._plan("Gift", "30.00", income=True, account=self.savings))[0]
 
     def moved(self, paying, receiving, amount):
         """Record a transfer of *amount* on day 0; return it and its id on checking."""
         transfer = create_settled_transfer(
             self.seed_user, db.session, paying, receiving, self.seed_user["bootstrap_period"],
-            amount=Decimal(amount), settled_on=day_of(self.seed_user),
+            amount=Decimal(amount), settled_on=_day(self.seed_user),
         )
         return transfer, self.record_of(transfer, self.checking)
 
@@ -110,7 +127,7 @@ class _Books:
         """Match *what* to a line of *account*'s for *amount*, posted *after* days from day 0."""
         line = a_bank_line(
             self.seed_user, an_import(self.seed_user, account), amount=amount,
-            posted_on=day_of(self.seed_user, after),
+            posted_on=_day(self.seed_user, after),
         )
         events.matched(line, *what)
         db.session.commit()
@@ -173,7 +190,7 @@ class TestAlone:
         books.match(books.checking, str(_CASH[kind]), what)
         spoil_what_is_stored([record])
 
-        assert books.read(books.checking) == {record: (_CASH[kind], day_of(seed_user, 2))}
+        assert books.read(books.checking) == {record: (_CASH[kind], _day(seed_user, 2))}
         assert spent_on(_plan_of(what)) == _SPENT[kind]
 
     def test_a_transfers_other_side_moved_the_same(self, books, seed_user):
@@ -187,10 +204,10 @@ class TestAlone:
         spoil_what_is_stored([record])
 
         assert books.read(books.checking) == {
-            record: (Decimal("-50.00"), day_of(seed_user, 2)),
+            record: (Decimal("-50.00"), _day(seed_user, 2)),
         }
         assert books.read(books.savings) == {
-            books.record_of(transfer, books.savings): (Decimal("50.00"), day_of(seed_user, 2)),
+            books.record_of(transfer, books.savings): (Decimal("50.00"), _day(seed_user, 2)),
         }
 
     def test_a_line_says_a_purchase_reached_the_bank_where_nothing_else_does(
@@ -202,7 +219,7 @@ class TestAlone:
         spoil_what_is_stored([record], day=None)
 
         assert books.read(books.checking) == {
-            record: (Decimal("-40.00"), day_of(seed_user, 2)),
+            record: (Decimal("-40.00"), _day(seed_user, 2)),
         }
         assert on_its_way(books.checking.id, seed_user["scenario"].id) == []
 
@@ -214,14 +231,14 @@ class TestAlone:
             BalanceContext.build(seed_user["user"].id), books.checking.id,
         )
         accept_match(a_submission(scope, entries=[purchase], lines=[
-            a_bank_line(seed_user, held, amount=amount, posted_on=day_of(seed_user, after))
+            a_bank_line(seed_user, held, amount=amount, posted_on=_day(seed_user, after))
             for amount, after in (("-25.00", 2), ("-15.00", 5))
         ]), scope)
         db.session.commit()
         spoil_what_is_stored([record])
 
         assert books.read(books.checking) == {
-            record: (Decimal("-40.00"), day_of(seed_user, 5)),
+            record: (Decimal("-40.00"), _day(seed_user, 5)),
         }
 
     def test_a_query_of_transfers_reads_the_line_too(self, books):
@@ -255,7 +272,7 @@ class TestAmongOthers:
         spoil_what_is_stored([records[one] for one in _CASH if one != last], amount=0)
 
         assert books.read(books.checking) == {
-            records[kind]: (cash, day_of(seed_user, 2)) for kind, cash in _CASH.items()
+            records[kind]: (cash, _day(seed_user, 2)) for kind, cash in _CASH.items()
         }
 
     def test_a_transfer_among_them_moved_what_its_other_line_says(self, books, seed_user):
@@ -265,16 +282,13 @@ class TestAmongOthers:
         """
         transfer, sent = books.make("sent")
         books.match(books.checking, "-50.00", transfer)
-        gift = events.paid(
-            a_plan(seed_user, "Gift", "30.00", is_income=True, account=books.savings),
-            on=day_of(seed_user),
-        )
+        gift = books.gift()
         books.match(books.savings, "80.00", transfer, gift, after=3)
         spoil_what_is_stored([sent, gift.ref])
 
         assert books.read(books.savings) == {
-            books.record_of(transfer, books.savings): (Decimal("50.00"), day_of(seed_user, 3)),
-            gift.ref: (Decimal("30.00"), day_of(seed_user, 3)),
+            books.record_of(transfer, books.savings): (Decimal("50.00"), _day(seed_user, 3)),
+            gift.ref: (Decimal("30.00"), _day(seed_user, 3)),
         }
 
     def test_a_transfer_sharing_both_its_lines_moved_what_it_stores(self, books, seed_user):
@@ -285,21 +299,18 @@ class TestAmongOthers:
         """
         transfer, sent = books.make("sent")
         water, paid = books.make("bill")
-        gift = events.paid(
-            a_plan(seed_user, "Gift", "30.00", is_income=True, account=books.savings),
-            on=day_of(seed_user),
-        )
+        gift = books.gift()
         books.match(books.checking, "-75.00", transfer, water)
         books.match(books.savings, "80.00", transfer, gift, after=3)
         spoil_what_is_stored([paid, gift.ref])
 
         assert books.read(books.checking) == {
-            sent: (Decimal("-50.00"), day_of(seed_user, 2)),
-            paid: (Decimal("-25.00"), day_of(seed_user, 2)),
+            sent: (Decimal("-50.00"), _day(seed_user, 2)),
+            paid: (Decimal("-25.00"), _day(seed_user, 2)),
         }
         assert books.read(books.savings) == {
-            books.record_of(transfer, books.savings): (Decimal("50.00"), day_of(seed_user, 3)),
-            gift.ref: (Decimal("30.00"), day_of(seed_user, 3)),
+            books.record_of(transfer, books.savings): (Decimal("50.00"), _day(seed_user, 3)),
+            gift.ref: (Decimal("30.00"), _day(seed_user, 3)),
         }
 
 
@@ -313,10 +324,10 @@ class TestWhatADoorComparesWith:
         spoil_what_is_stored([record])
 
         money_writer.edit(record, figure=typed(Decimal("40.00")))
-        money_writer.state_bank_day({record: an_entered_day(day_of(seed_user, 2))})
+        money_writer.state_bank_day({record: an_entered_day(_day(seed_user, 2))})
 
         assert books.read(books.checking) == {
-            record: (Decimal("-40.00"), day_of(seed_user, 2)),
+            record: (Decimal("-40.00"), _day(seed_user, 2)),
         }
 
     @pytest.mark.parametrize("kind", ["bill", "sent"])
@@ -348,7 +359,7 @@ class TestInTheSameRequest:
         events.unmatched(events.match_on(line.id))
 
         assert books.read(books.checking) == {
-            record: (_CASH[kind] - Decimal("1000.00"), day_of(seed_user, 11)),
+            record: (_CASH[kind] - Decimal("1000.00"), _day(seed_user, 11)),
         }
 
     def test_a_record_in_memory_reads_the_line_it_is_matched_to(self, books, seed_user):
@@ -362,12 +373,12 @@ class TestInTheSameRequest:
         (held,) = [one for one in db.session if hasattr(type(one), "line_day")]
         assert held.line_day is None
         line = a_bank_line(
-            seed_user, an_import(seed_user), amount="-25.00", posted_on=day_of(seed_user, 2),
+            seed_user, an_import(seed_user), amount="-25.00", posted_on=_day(seed_user, 2),
         )
 
         events.matched(line, what)
 
-        assert held.line_day == day_of(seed_user, 2)
+        assert held.line_day == _day(seed_user, 2)
 
 
 @pytest.mark.parametrize("pairs", [1, 4])

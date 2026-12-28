@@ -240,31 +240,3 @@ def _payroll(seed_user, bank="2573.43"):
         seed_user, name="Allowance", amount="100.00", income=True,
     )
     return line, salary, allowance
-
-
-def _bills_on_one_line(seed_user, amount, count, *, difference=None, lands_on=None):
-    """Match one bank line to *count* new $100.00 bills.
-
-    Args:
-        seed_user: The seeded user bundle.
-        amount: What the line says, signed.
-        count: How many bills.
-        difference: What the line says less what the bills come to, where they differ.
-        lands_on: Which bill takes *difference*, counted from 0; ``None`` for none of them.
-
-    Returns:
-        ``(line, bills)``, the bills oldest first.
-    """
-    line = a_bank_line(
-        seed_user, an_import(seed_user), amount=amount,
-        posted_on=seed_user["bootstrap_period"].start_date,
-    )
-    bills = [
-        a_transaction(seed_user, name=f"Bill {n}", amount="100.00", template=False)
-        for n in range(count)
-    ]
-    _submit(
-        seed_user, lines=[line], transactions=bills, residual=difference,
-        attributed=None if lands_on is None else (RowKind.TRANSACTION, bills[lands_on]),
-    )
-    return line, bills

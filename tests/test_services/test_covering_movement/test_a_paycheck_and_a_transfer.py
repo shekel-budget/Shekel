@@ -270,8 +270,9 @@ class TestATransferIsCoveredOnBothLegs:
             paid = event_of(expense.transfer)
             for leg, figure in expected.items():
                 account_id, scenario_id = leg.account_id, leg.scenario_id
-                with_movement = _per_day(moved_on(account_id, scenario_id))
-                assert with_movement[side_on(paid, account_id).bank_day.day] == figure
+                assert _per_day(moved_on(account_id, scenario_id))[
+                    side_on(paid, account_id).bank_day.day
+                ] == figure
                 movement = _only_movement(leg)
                 side_records = _side_records_of(leg)
                 # Deleted, THEN out of the list: the list no longer deletes (R-CC64;

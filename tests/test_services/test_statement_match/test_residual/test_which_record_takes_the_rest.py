@@ -10,14 +10,14 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import money_writer
 from app.services.money_writer import Joined
 
 from tests._events import event_of, match_on, payment_of, shown, takes_the_rest
+from tests._ledger_rows import a_transaction
+from tests._shared_lines import bills_on_one_line
 from tests._test_helpers import create_account_of_type, create_transfer
-from tests.test_services.test_statement_match._builders import a_transaction
-
-from ._helpers import _bills_on_one_line
 
 
 def _refs(bills):
@@ -28,7 +28,7 @@ def _refs(bills):
 class TestWhichOneItIs:
     """Every way a match is made names exactly one of its own records."""
 
-    def test_the_only_record_of_a_line(self, app, db, seed_user):
+    def test_the_only_record_of_a_line(self, seed_user):
         """One bill, one line: the line is the bill's whole amount."""
         bill = a_transaction(seed_user, name="Water", amount="25.00")
         match = shown(
@@ -38,12 +38,12 @@ class TestWhichOneItIs:
 
         assert takes_the_rest(line_id) == payment_of(bill)
 
-    def test_the_one_the_difference_landed_on(self, app, db, seed_user):
+    def test_the_one_the_difference_landed_on(self, seed_user):
         """$300.05 for three $100.00 bills, the five cents on the FIRST: $100.05 is its own.
 
         The first, so the newest cannot pass for it.
         """
-        line, bills = _bills_on_one_line(
+        line, bills = bills_on_one_line(
             seed_user, "-300.05", 3, difference="-0.05", lands_on=0,
         )
         first, *others = _refs(bills)
@@ -52,20 +52,20 @@ class TestWhichOneItIs:
         assert first < min(others)
         assert payment_of(bills[0]).amount == Decimal("100.05")
 
-    def test_the_newest_where_nothing_differed(self, app, db, seed_user):
+    def test_the_newest_where_nothing_differed(self, seed_user):
         """$300.00 for three $100.00 bills: whichever is named is $100.00 either way."""
-        line, bills = _bills_on_one_line(seed_user, "-300.00", 3)
+        line, bills = bills_on_one_line(seed_user, "-300.00", 3)
 
         assert takes_the_rest(line.id).ref == max(_refs(bills))
 
-    def test_the_row_made_for_a_difference_nobody_took(self, app, db, seed_user):
+    def test_the_row_made_for_a_difference_nobody_took(self, seed_user):
         """The five cents become a row of their own, which is what the bills leave."""
-        line, bills = _bills_on_one_line(seed_user, "-300.05", 3, difference="-0.05")
+        line, bills = bills_on_one_line(seed_user, "-300.05", 3, difference="-0.05")
         made = match_on(line.id).event_refs - set(_refs(bills))
 
         assert {takes_the_rest(line.id).ref} == made
 
-    def test_a_transfers_side(self, app, db, seed_user):
+    def test_a_transfers_side(self, seed_user):
         """The paying account's line is the transfer's whole amount."""
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "Savings", anchor_balance=Decimal("0.00"),
@@ -88,9 +88,9 @@ class TestAMatchAlwaysNamesItsOwnRecord:
     """No match is left naming a record it does not hold."""
 
     @pytest.mark.parametrize("leaving", [0, 1], ids=["the_one_that_takes_it", "another"])
-    def test_no_bill_leaves_the_others_behind(self, app, db, seed_user, leaving):
+    def test_no_bill_leaves_the_others_behind(self, seed_user, leaving):
         """$300.05 less two $100.00 bills is not what the first one was (ruling#563)."""
-        line, bills = _bills_on_one_line(
+        line, bills = bills_on_one_line(
             seed_user, "-300.05", 3, difference="-0.05", lands_on=0,
         )
         db.session.commit()

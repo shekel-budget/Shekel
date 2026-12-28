@@ -1,9 +1,9 @@
 """What two steps' modules say the page of a payment matched to a bank line says.
 
-step#6236's takes the 0.00 off the page of a bill ticked in a typed balance.  step#7250's locks the
-boxes of every matched payment.  Each is graded as the runner asks it (:mod:`tests.figures.expect`),
-on one set of made-up payments, step#7250's on what step#6236's made of them.  What it makes of
-that is then held to the page itself.
+step#6236's takes the 0.00 off the page of a bill ticked in a typed balance.  step#7250's
+locks the boxes of every matched payment.  Each is graded as the runner asks it
+(:mod:`tests.figures.expect`), on one set of made-up payments, step#7250's on what step#6236's
+made of them.  What it makes of that is then held to the page itself.
 """
 
 import json

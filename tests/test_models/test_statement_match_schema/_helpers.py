@@ -119,7 +119,7 @@ def _a_match(db, seed_user, account=None, *, holding=None):
     """
     del db
     if holding is not None:
-        return a_match_of(holding)
+        return a_match_of(holding.id)
     return a_match_of_one_purchase(seed_user, account)
 
 

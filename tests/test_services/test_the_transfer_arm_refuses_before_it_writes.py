@@ -384,7 +384,8 @@ class TestASettleStatesWhatMoved:
             ):
                 status_seam.sync_side_records(
                     legs, ref_cache.status_id(StatusEnum.DONE),
-                    days=status_seam.SideDays(paid_on=display_today()), settlement=None, press=None,
+                    days=status_seam.SideDays(paid_on=display_today()),
+                    settlement=None, press=None,
                 )
             staged = [
                 row for row in db.session.new if isinstance(row, TransactionEntry)
@@ -414,7 +415,8 @@ class TestAHiddenTransferIsToldByItsName:
         )
         with pytest.raises(ValidationError) as refused:
             status_seam.sync_side_records(
-                legs, ref_cache.status_id(StatusEnum.DONE), days=status_seam.SideDays(paid_on=display_today()),
+                legs, ref_cache.status_id(StatusEnum.DONE),
+                days=status_seam.SideDays(paid_on=display_today()),
                 settlement=status_seam.Settlement(
                     amount=_AMOUNT, source=MovementFigureSourceEnum.TYPED,
                 ),

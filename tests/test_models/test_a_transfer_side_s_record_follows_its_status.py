@@ -31,7 +31,6 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
 from app.side_band_infrastructure import (
-    ALL_ARMS,
     BAND_ARM,
     FIGURE_ARM,
     PAIR_ARM,

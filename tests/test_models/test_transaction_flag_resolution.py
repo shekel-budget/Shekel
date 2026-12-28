@@ -22,6 +22,7 @@ and wrote the cell are gone from the row too.
 class-level names still refuse to key a query rather than silently matching
 nothing.
 """
+import inspect
 import operator
 from decimal import Decimal
 
@@ -185,6 +186,17 @@ class TestTheRowCarriesNoFlag:
                 bool(getattr(Transaction, flag))
             with pytest.raises(TypeError, match="cannot key a query"):
                 db.session.query(Transaction).filter(getattr(Transaction, flag))
+
+    @pytest.mark.parametrize("flag", ["tracks_purchases", "visible_to_companion"])
+    def test_a_derived_flag_answers_pythons_own_names(self, flag):
+        """A flag has no ``__wrapped__`` and says so, where it refuses every other name.
+
+        ``pydoc`` unwraps each attribute of a class it describes, so a flag that refused
+        this name as it refuses a query would leave no model holding one describable.
+        """
+        on_the_class = getattr(Transaction, flag)
+
+        assert inspect.unwrap(on_the_class) is on_the_class
 
     def test_the_derived_flags_refuse_assignment(self, app, seed_user, seed_periods_today):
         """``tracks_purchases`` and ``visible_to_companion`` have no setter.

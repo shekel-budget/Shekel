@@ -5,8 +5,8 @@ Shekel Budget App -- Cash ledger: what a DERIVE-mode loan payment comes to.
 :class:`~._amount_basis.AmountBasis`.  The loan's terms are the pass's own
 (:attr:`~._amount_basis.AmountBasis.loans`), the memo its loan walk builds the loan's
 charges from, so a price and a charge read one calendar, loaded once however many
-payments ask (plan step recurrence:R25, ruling **R-R105**) and never by a pass that prices
-no loan payment.
+payments ask (plan step recurrence:R25, ruling **R-R105**).  Pricing loads none until a
+loan payment asks.
 
 **It reads no clock.**  A loan's contractual terms resolve on the installment they
 govern (ruling **R-IJ**), so there is no date to hand it but the payment's own.

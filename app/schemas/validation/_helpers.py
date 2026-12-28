@@ -485,6 +485,7 @@ class BaseSchema(Schema):
 
         Args:
             unknown: What marshmallow does with a field the schema does not declare.
+                Told here alone: a subclass's ``Meta.unknown`` is not read.
             **options: Marshmallow's other options, as :class:`marshmallow.Schema` takes them.
         """
         super().__init__(unknown=unknown, **options)

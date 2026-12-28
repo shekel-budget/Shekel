@@ -18,8 +18,8 @@ class NextDueFieldsMixin(RecurrenceFormFieldsMixin):
     Shared by the two forms that render the box, a bill's and a transfer's.  A payroll
     line's edit keeps "Starts on" and does not take it.
 
-    It extends the controls it adds to, so its :attr:`date_box_is_next_due` is read before
-    theirs in whatever order a schema lists its bases.
+    It extends the controls it adds to, so its :attr:`date_box_is_next_due` is always read
+    before theirs: Python refuses a schema that lists the two the other way round.
     """
 
     #: The place in the schedule's line the box opened on, posted by a hidden input so

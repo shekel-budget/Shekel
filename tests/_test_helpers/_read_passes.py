@@ -444,9 +444,9 @@ def planted_basis(*rows, overrides=None):
     The basis a producer would hand a valuation rule, with the live salary
     derivation planted (:class:`PlantedPricing`) so no test of a reduction needs
     a salary profile to reach the override seam.  The ``loans`` field is planted
-    with the same object, which answers nothing there: since plan step
-    X-au-g-2c-2 the only thing a caller asks it is ``derive_cash``, and a
-    reduction under test never does.
+    with the same object, which prices no loan: the first thing ``derive_cash``
+    asks it is :meth:`PlantedPricing.contract_of`, which refuses, and a
+    reduction under test never gets there.
 
     Args:
         rows: The rows this basis will price.  A basis was built OVER a row set

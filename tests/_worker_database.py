@@ -1,16 +1,16 @@
 """The per-worker test database: its bootstrap at import, and its drop and clone.
 
-Importing this module runs :func:`_bootstrap_worker_database`, which clones this worker's
+Importing this module runs :func:`bootstrap_worker_database`, which clones this worker's
 database from ``shekel_test_template`` and points ``TEST_DATABASE_URL`` at it, so it must be
 imported before any ``app`` module is: ``tests/conftest.py`` imports it with the
 profile harness and loads its fixture modules, which need ``app``, only later, and it imports
 nothing from ``app`` itself.  The ``own_database`` fixture
 (:mod:`tests._app_fixtures`) clones the database for every test with
-:func:`_clone_worker_database` and drops it with :func:`_drop_worker_database` when the test
+:func:`clone_worker_database` and drops it with :func:`drop_worker_database` when the test
 ends, so a test's database lives exactly as long as the test (ruling#3870).
 
 **Every clone, drop and catalog read goes over ONE admin connection per worker**
-(:data:`_ADMIN_CONNECTION`, ruling#3900), opened as this module is imported, before any
+(:data:`ADMIN_CONNECTION`, ruling#3900), opened as this module is imported, before any
 test runs.  libpq reads its settings from the environment (``PGHOSTADDR``, ``PGSERVICE``,
 ``PGOPTIONS`` and dozens more) only when a connection opens, and a test sets them with
 ``monkeypatch`` on purpose to test code that reads them
@@ -43,10 +43,10 @@ from psycopg import sql
 # run's worker databases, so there is nothing left to rename them away from
 # and the overrides were deleted rather than kept as a second spelling of a
 # constant.
-_TEST_TEMPLATE_DATABASE = "shekel_test_template"
+TEST_TEMPLATE_DATABASE = "shekel_test_template"
 # Prefix of the PER-WORKER database names.  See the note above: one cluster
 # per run, so one prefix.
-_TEST_DATABASE_PREFIX = "shekel_test"
+TEST_DATABASE_PREFIX = "shekel_test"
 # Default admin DSN (peer auth) -- overridable via env so CI and
 # developer laptops that need TCP + password can point at their own
 # admin DB without code change.  Must NOT be the template DB itself:
@@ -72,7 +72,7 @@ _HOLD_THE_APP_ROLE_FIRST = (
 #: frozen from (plan step balance:X-be-2).  One constant because two places
 #: depend on the split: the name is built with it, and the orphan sweep
 #: recovers a snapshot's OWNER with it.
-_SNAPSHOT_INFIX = "__world_"
+SNAPSHOT_INFIX = "__world_"
 
 
 def _like_escape(value):
@@ -94,7 +94,7 @@ def _like_escape(value):
     )
 
 
-def _database_url(admin_url, name):
+def database_url(admin_url, name):
     """The DSN of database *name*, reached as *admin_url* reaches its own.
 
     Only the path is replaced, so the scheme, the user, the password and the
@@ -110,7 +110,7 @@ def _database_url(admin_url, name):
     return urlunparse(urlparse(admin_url)._replace(path=f"/{name}"))
 
 
-def _bootstrap_worker_database():
+def bootstrap_worker_database():
     """Create a per-pytest-worker database cloned from the test template.
 
     Called once when this module is imported, which
@@ -197,7 +197,7 @@ def _bootstrap_worker_database():
     # database under it is new.  The PID-bearing form (legacy) leaked
     # into the cluster's DB list whenever a previous run crashed;
     # orphan cleanup below catches both forms.
-    db_name = f"{_TEST_DATABASE_PREFIX}_{worker_id}"
+    db_name = f"{TEST_DATABASE_PREFIX}_{worker_id}"
     admin_url = os.environ.get(
         "TEST_ADMIN_DATABASE_URL", _DEFAULT_ADMIN_URL
     )
@@ -265,7 +265,7 @@ def _bootstrap_worker_database():
                 )
                 active = {row[0] for row in cur.fetchall()}
                 for orphan in candidate_orphans:
-                    owner = orphan.split(_SNAPSHOT_INFIX)[0]
+                    owner = orphan.split(SNAPSHOT_INFIX)[0]
                     if orphan in active or owner in active:
                         continue
                     cur.execute(
@@ -277,12 +277,12 @@ def _bootstrap_worker_database():
             # Template existence -- fail fast with a recovery hint.
             cur.execute(
                 "SELECT 1 FROM pg_database WHERE datname = %s",
-                (_TEST_TEMPLATE_DATABASE,),
+                (TEST_TEMPLATE_DATABASE,),
             )
             if cur.fetchone() is None:
                 raise RuntimeError(
                     f"Test template database "
-                    f"{_TEST_TEMPLATE_DATABASE!r} not found.  Under "
+                    f"{TEST_TEMPLATE_DATABASE!r} not found.  Under "
                     "./scripts/test.sh this is unreachable -- the image is "
                     "verified before pytest starts -- so something else "
                     "supplied this cluster.  On a cluster you control, "
@@ -291,7 +291,7 @@ def _bootstrap_worker_database():
                 )
 
             # STRATEGY WAL_LOG, not FILE_COPY -- see the measurement
-            # table in _clone_worker_database below.  The one-per-
+            # table in clone_worker_database below.  The one-per-
             # session clone here is not itself expensive; it matches
             # the per-test helper so the two cannot drift into
             # producing databases by different mechanisms.
@@ -300,7 +300,7 @@ def _bootstrap_worker_database():
                     "CREATE DATABASE {} TEMPLATE {} STRATEGY WAL_LOG"
                 ).format(
                     sql.Identifier(db_name),
-                    sql.Identifier(_TEST_TEMPLATE_DATABASE),
+                    sql.Identifier(TEST_TEMPLATE_DATABASE),
                 )
             )
     finally:
@@ -310,7 +310,7 @@ def _bootstrap_worker_database():
     # bypasses any SQLAlchemy pool state from the admin connection
     # above.  A row count mismatch means the template itself was
     # corrupt; the message names the fix.
-    per_session_url = _database_url(admin_url, db_name)
+    per_session_url = database_url(admin_url, db_name)
     verify_conn = psycopg.connect(per_session_url)
     try:
         with verify_conn.cursor() as cur:
@@ -342,27 +342,27 @@ def _bootstrap_worker_database():
 # Execute the bootstrap at module load time.  ``None`` when the xdist
 # master skipped; ``pytest_sessionfinish`` keys off this to decide
 # whether to drop the per-session DB.
-_BOOTSTRAP_RESULT = _bootstrap_worker_database()
+BOOTSTRAP_RESULT = bootstrap_worker_database()
 
 
 # Pull the worker DB name and admin DSN into module-level constants so
 # the per-test ``own_database`` fixture (Phase 3b) can clone and drop without
-# unpacking ``_BOOTSTRAP_RESULT`` on every call, and open the worker's
+# unpacking ``BOOTSTRAP_RESULT`` on every call, and open the worker's
 # one admin connection (the module docstring says why it is one, and
-# why now).  ``_WORKER_ADMIN_URL`` stays for a DSN a test builds to
+# why now).  ``WORKER_ADMIN_URL`` stays for a DSN a test builds to
 # reach another database.  All ``None`` when the bootstrap was skipped
 # (xdist master), in which case the per-test fixture will refuse to
 # run -- the master never executes tests so this branch should be
 # unreachable in practice; the defensive check inside the fixture
 # surfaces a clear error if it ever fires.  ``pytest_sessionfinish``
 # (``tests/conftest.py``) closes the connection.
-if _BOOTSTRAP_RESULT is not None:
-    _WORKER_DB_NAME, _WORKER_ADMIN_URL = _BOOTSTRAP_RESULT
-    _ADMIN_CONNECTION = psycopg.connect(_WORKER_ADMIN_URL, autocommit=True)
+if BOOTSTRAP_RESULT is not None:
+    WORKER_DB_NAME, WORKER_ADMIN_URL = BOOTSTRAP_RESULT
+    ADMIN_CONNECTION = psycopg.connect(WORKER_ADMIN_URL, autocommit=True)
 else:
-    _WORKER_DB_NAME = None
-    _WORKER_ADMIN_URL = None
-    _ADMIN_CONNECTION = None
+    WORKER_DB_NAME = None
+    WORKER_ADMIN_URL = None
+    ADMIN_CONNECTION = None
 
 
 def database_exists(name):
@@ -377,14 +377,14 @@ def database_exists(name):
     Returns:
         ``True`` when it exists.
     """
-    with _ADMIN_CONNECTION.cursor() as cur:
+    with ADMIN_CONNECTION.cursor() as cur:
         cur.execute(
             "SELECT 1 FROM pg_database WHERE datname = %s", (name,),
         )
         return cur.fetchone() is not None
 
 
-def _drop_worker_database(db_name):
+def drop_worker_database(db_name):
     """Drop the per-worker test database on the worker's admin connection.
 
     Phase 3b helper.  The ``own_database`` fixture calls it as each test ends,
@@ -411,7 +411,7 @@ def _drop_worker_database(db_name):
             database the connection is on: ``DROP DATABASE`` cannot run
             against the connection's own database.
     """
-    with _ADMIN_CONNECTION.cursor() as cur:
+    with ADMIN_CONNECTION.cursor() as cur:
         cur.execute(
             sql.SQL(
                 "DROP DATABASE IF EXISTS {} WITH (FORCE)"
@@ -419,7 +419,7 @@ def _drop_worker_database(db_name):
         )
 
 
-def _clone_worker_database(db_name, template=None):
+def clone_worker_database(db_name, template=None):
     """Create the per-worker test DB by cloning ``shekel_test_template``.
 
     Phase 3b helper.  Called once per test by the ``own_database`` fixture, under
@@ -471,7 +471,7 @@ def _clone_worker_database(db_name, template=None):
     ``ref.account_types`` count the bootstrap verifies are therefore
     unchanged.
 
-    Issued on the worker's admin connection (:data:`_ADMIN_CONNECTION`).
+    Issued on the worker's admin connection (:data:`ADMIN_CONNECTION`).
 
     Args:
         db_name: Name of the per-worker DB to create.
@@ -483,12 +483,12 @@ def _clone_worker_database(db_name, template=None):
             way, a private database per test; only the content it starts with
             differs.
     """
-    with _ADMIN_CONNECTION.cursor() as cur:
+    with ADMIN_CONNECTION.cursor() as cur:
         cur.execute(
             sql.SQL(
                 "CREATE DATABASE {} TEMPLATE {} STRATEGY WAL_LOG"
             ).format(
                 sql.Identifier(db_name),
-                sql.Identifier(template or _TEST_TEMPLATE_DATABASE),
+                sql.Identifier(template or TEST_TEMPLATE_DATABASE),
             )
         )

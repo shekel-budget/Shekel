@@ -3,7 +3,7 @@
 A test declares a world with ``@pytest.mark.seeded_start_state("name")``, and the ``own_database``
 fixture (:mod:`tests._app_fixtures`) clones its database from that world's snapshot,
 which :func:`built_worlds` made with every other world the run declares.  The module
-also holds :func:`_refresh_ref_cache_and_jinja_globals`, which a build, the ``own_database``
+also holds :func:`refresh_ref_cache_and_jinja_globals`, which a build, the ``own_database``
 fixture and ``setup_database`` each call: this is the lowest module all three reach.
 """
 
@@ -17,11 +17,11 @@ from app import ref_loader
 from app.extensions import db
 from app.jinja_globals import register_ref_id_globals
 from tests._worker_database import (
-    _ADMIN_CONNECTION,
-    _SNAPSHOT_INFIX,
-    _WORKER_DB_NAME,
-    _clone_worker_database,
-    _drop_worker_database,
+    ADMIN_CONNECTION,
+    SNAPSHOT_INFIX,
+    WORKER_DB_NAME,
+    clone_worker_database,
+    drop_worker_database,
 )
 
 
@@ -159,7 +159,7 @@ from tests._worker_database import (
 # the build, and a caller would get a detached row rather than an error.  Row
 # ids are safe because ``CREATE DATABASE ... TEMPLATE`` preserves them, which
 # is the same property the per-test clone already depends on for ``ref.*``.
-_SEEDED_STATE_BUILDERS = {}
+SEEDED_STATE_BUILDERS = {}
 
 
 def register_seeded_state(name, builder):
@@ -186,7 +186,7 @@ def register_seeded_state(name, builder):
     Raises:
         ValueError: The name is already registered to a different builder.
     """
-    existing = _SEEDED_STATE_BUILDERS.get(name)
+    existing = SEEDED_STATE_BUILDERS.get(name)
     if existing is not None and existing is not builder:
         raise ValueError(
             f"seeded start state {name!r} is already registered to "
@@ -194,15 +194,15 @@ def register_seeded_state(name, builder):
             f"one name would share one snapshot database and each would serve "
             f"the other's tests."
         )
-    _SEEDED_STATE_BUILDERS[name] = builder
+    SEEDED_STATE_BUILDERS[name] = builder
     return name
 
 
-def _seeded_snapshot_name(name):
+def seeded_snapshot_name(name):
     """The snapshot database a world is built into on THIS worker.
 
     Prefixed with the worker database's own name, which is what lets the
-    orphan sweep in :func:`_bootstrap_worker_database` recover a snapshot's
+    orphan sweep in :func:`bootstrap_worker_database` recover a snapshot's
     OWNER and answer "is this in use?" by asking about the owner instead.  A
     snapshot can never answer that for itself: no one can connect to one.
 
@@ -212,7 +212,7 @@ def _seeded_snapshot_name(name):
     Returns:
         The snapshot database name.
     """
-    return f"{_WORKER_DB_NAME}{_SNAPSHOT_INFIX}{name}"
+    return f"{WORKER_DB_NAME}{SNAPSHOT_INFIX}{name}"
 
 
 #: What a builder may put in the dict it returns.  Not a style preference:
@@ -223,7 +223,7 @@ def _seeded_snapshot_name(name):
 _PLAIN_DATA_TYPES = (int, str, float, bool, Decimal, date, datetime, type(None))
 
 
-def _plain_data_or_raise(name, ids):
+def plain_data_or_raise(name, ids):
     """Refuse a builder's return value unless it is a flat dict of scalars.
 
     **Enforced rather than documented**, because the failure it prevents is
@@ -263,7 +263,7 @@ def _plain_data_or_raise(name, ids):
     return ids
 
 
-def _build_seeded_snapshot(name, app):
+def build_seeded_snapshot(name, app):
     """Build a world once and freeze it into a snapshot database.
 
     Called by :func:`built_worlds`, once for each world the run declares, under
@@ -305,16 +305,16 @@ def _build_seeded_snapshot(name, app):
             worker's name, or under the snapshot's.
     """
     try:
-        builder = _SEEDED_STATE_BUILDERS[name]
+        builder = SEEDED_STATE_BUILDERS[name]
     except KeyError:
         raise KeyError(
             f"no seeded start state named {name!r} is registered. The module "
             f"defining the world must call register_seeded_state({name!r}, ...) "
-            f"at import time; known worlds: {sorted(_SEEDED_STATE_BUILDERS)}"
+            f"at import time; known worlds: {sorted(SEEDED_STATE_BUILDERS)}"
         ) from None
 
-    snapshot = _seeded_snapshot_name(name)
-    _clone_worker_database(_WORKER_DB_NAME)
+    snapshot = seeded_snapshot_name(name)
+    clone_worker_database(WORKER_DB_NAME)
     try:
         with app.app_context():
             # ``try``/``finally`` so a builder that RAISES still releases this
@@ -325,8 +325,8 @@ def _build_seeded_snapshot(name, app):
             # connection it holds is exactly what the freeze below is refused
             # for.
             try:
-                _refresh_ref_cache_and_jinja_globals(app)
-                ids = _plain_data_or_raise(name, builder())
+                refresh_ref_cache_and_jinja_globals(app)
+                ids = plain_data_or_raise(name, builder())
                 # The seed's own audit rows are not a test's to see -- same
                 # contract, and same reason, as the template builder's
                 # post-seed TRUNCATE.
@@ -340,18 +340,18 @@ def _build_seeded_snapshot(name, app):
                 db.session.remove()
                 db.engine.dispose()
 
-        with _ADMIN_CONNECTION.cursor() as cur:
+        with ADMIN_CONNECTION.cursor() as cur:
             cur.execute(
                 sql.SQL(
                     "CREATE DATABASE {} TEMPLATE {} STRATEGY WAL_LOG "
                     "ALLOW_CONNECTIONS false"
                 ).format(
                     sql.Identifier(snapshot),
-                    sql.Identifier(_WORKER_DB_NAME),
+                    sql.Identifier(WORKER_DB_NAME),
                 )
             )
     finally:
-        _drop_worker_database(_WORKER_DB_NAME)
+        drop_worker_database(WORKER_DB_NAME)
     return snapshot, ids
 
 
@@ -382,7 +382,7 @@ def declared_seeded_state(node):
             f"{node.nodeid} carries @pytest.mark.seeded_start_state "
             f"with no world named. Pass one: "
             f"@pytest.mark.seeded_start_state(\"<name>\"); known worlds: "
-            f"{sorted(_SEEDED_STATE_BUILDERS)}"
+            f"{sorted(SEEDED_STATE_BUILDERS)}"
         )
     return marker.args[0]
 
@@ -416,7 +416,7 @@ def built_worlds(items, app):
     ``_seeded_snapshots`` fixture runs it once per worker, under the first test
     whose ``own_database`` fixture asks for a world.  It must run there, before that
     test's clone holds the worker's database name, with the worker's engine
-    released; see :func:`_build_seeded_snapshot`.
+    released; see :func:`build_seeded_snapshot`.
 
     A build that raises leaves no snapshot behind: the ones built before it are
     dropped as the error leaves.
@@ -431,7 +431,7 @@ def built_worlds(items, app):
     worlds = {}
     try:
         for name in declared_worlds(items):
-            worlds[name] = _build_seeded_snapshot(name, app)
+            worlds[name] = build_seeded_snapshot(name, app)
         yield worlds
     finally:
         _drop_seeded_snapshots(worlds)
@@ -448,13 +448,13 @@ def _drop_seeded_snapshots(worlds):
             :func:`built_worlds` yields it.
     """
     for snapshot, _ids in worlds.values():
-        _drop_worker_database(snapshot)
+        drop_worker_database(snapshot)
 
 
 # --- Helpers --------------------------------------------------------------
 
 
-def _refresh_ref_cache_and_jinja_globals(app):
+def refresh_ref_cache_and_jinja_globals(app):
     """Load ``ref_cache`` again and rewrite all ID-derived Jinja globals.
 
     Called from three places, each against a database just cloned from the
@@ -463,7 +463,7 @@ def _refresh_ref_cache_and_jinja_globals(app):
       1. ``setup_database`` at session start, against the bootstrap's
          start-up database.
       2. The ``own_database`` fixture, against each test's clone.
-      3. :func:`_build_seeded_snapshot`, against a world's scratch
+      3. :func:`build_seeded_snapshot`, against a world's scratch
          database before its builder runs.
 
     A clone keeps the template's ref ids (``CREATE DATABASE ... TEMPLATE``

@@ -1,6 +1,6 @@
 """Architecture test: a worker's start-up sweep drops only the databases named for it.
 
-**task#3639**, **ruling#3660**.  ``_bootstrap_worker_database``
+**task#3639**, **ruling#3660**.  ``bootstrap_worker_database``
 (``tests/_worker_database.py``) runs as each worker starts and drops leftovers it can
 name as its own: its database and that database's world snapshots.  Every run has a
 cluster of its own, so any other worker's database or snapshot on it is a LIVE one; and
@@ -27,26 +27,26 @@ from tests import _worker_database as worker_database
 _PROBE_WORKER = "sweepprobe"
 
 #: The probe's own database, which the bootstrap creates.
-_PROBE_DATABASE = f"{worker_database._TEST_DATABASE_PREFIX}_{_PROBE_WORKER}"
+_PROBE_DATABASE = f"{worker_database.TEST_DATABASE_PREFIX}_{_PROBE_WORKER}"
 
 #: A world snapshot the probe's id left behind: the sweep's to drop.
-_OWN_LEFTOVER = f"{_PROBE_DATABASE}{worker_database._SNAPSHOT_INFIX}probe"
+_OWN_LEFTOVER = f"{_PROBE_DATABASE}{worker_database.SNAPSHOT_INFIX}probe"
 
 #: A sibling worker whose id the probe's is a prefix of, and that sibling's snapshot.
 #: An unescaped ``_`` in the sweep's pattern would match the sibling, and a pattern over
 #: every snapshot would match its snapshot.
 _SIBLING_DATABASE = f"{_PROBE_DATABASE}1"
-_SIBLING_SNAPSHOT = f"{_SIBLING_DATABASE}{worker_database._SNAPSHOT_INFIX}probe"
+_SIBLING_SNAPSHOT = f"{_SIBLING_DATABASE}{worker_database.SNAPSHOT_INFIX}probe"
 
 
 @pytest.fixture()
 def laid_out_cluster():
     """Create the leftover and the sibling's two databases; drop every probe name after."""
     for name in (_OWN_LEFTOVER, _SIBLING_DATABASE, _SIBLING_SNAPSHOT):
-        worker_database._clone_worker_database(name)
+        worker_database.clone_worker_database(name)
     yield
     for name in (_OWN_LEFTOVER, _SIBLING_DATABASE, _SIBLING_SNAPSHOT, _PROBE_DATABASE):
-        worker_database._drop_worker_database(name)
+        worker_database.drop_worker_database(name)
 
 
 @pytest.mark.usefixtures("laid_out_cluster")
@@ -59,8 +59,8 @@ def test_the_sweep_drops_its_own_leftover_and_no_one_elses(monkeypatch):
     monkeypatch.setenv("TEST_DATABASE_URL", os.environ["TEST_DATABASE_URL"])
     monkeypatch.setenv("PYTEST_XDIST_WORKER", _PROBE_WORKER)
 
-    assert worker_database._bootstrap_worker_database() == (
-        _PROBE_DATABASE, worker_database._WORKER_ADMIN_URL,
+    assert worker_database.bootstrap_worker_database() == (
+        _PROBE_DATABASE, worker_database.WORKER_ADMIN_URL,
     )
 
     assert not worker_database.database_exists(_OWN_LEFTOVER), (

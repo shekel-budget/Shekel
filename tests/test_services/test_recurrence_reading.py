@@ -388,7 +388,7 @@ class TestTheReadingKnowsHowFarItReached:
                 range(6, 6 + len(reading.placements)),
             )
 
-    def test_has_ended_judges_the_readings_OWN_horizon(self, app):
+    def test_has_ended_judges_the_readings_own_horizon(self, app):
         """Same placements, two horizons, two answers -- the field is read.
 
         A date bound still ahead with no occurrence left inside the walk is

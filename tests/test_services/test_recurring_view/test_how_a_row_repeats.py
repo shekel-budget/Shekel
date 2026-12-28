@@ -166,7 +166,7 @@ class TestTheRecurrenceDescription:
         assert view.transfers.rows[0].recurrence.cadence == "Every paycheck"
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_each_rule_is_RESOLVED_exactly_once_per_build(self, seed_user, monkeypatch):
+    def test_each_rule_is_resolved_exactly_once_per_build(self, seed_user, monkeypatch):
         """The phrase and the next date are two questions about ONE read.
 
         ``read_rule`` returns the resolved meaning and the placements

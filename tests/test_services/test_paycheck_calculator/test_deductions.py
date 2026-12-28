@@ -363,7 +363,7 @@ class TestDeductionAnnualCap:
             Decimal("600"), Decimal("400"), Decimal("600"),
         ]
 
-    def test_a_STATED_history_exhausts_the_cap_BEFORE_the_record_opens(self):
+    def test_a_stated_history_exhausts_the_cap_before_the_record_opens(self):
         """What the backward rhythm changes for a cap, stated as money.
 
         Plan step **balance:X-bh-2**.  The same three periods for an owner who

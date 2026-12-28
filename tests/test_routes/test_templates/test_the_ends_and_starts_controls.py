@@ -809,7 +809,7 @@ class TestTheBoundsRefusalsReachTheUser:
             assert GENERIC_VALIDATION_FLASH not in body
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_zero_count_gets_the_SHAPES_own_message(self, app, auth_client, seed_user):
+    def test_a_zero_count_gets_the_shapes_own_message(self, app, auth_client, seed_user):
         """The type's refusal, not marshmallow's "Must be greater than...".
 
         The schema carries no lower bound on the count precisely so this

@@ -152,7 +152,7 @@ class TestASettledTransfersDay:
     asked :class:`~app.services.transfer_service.SideDay` to refuse ``None``
     and wrote nothing, the refusal
     ``test_the_due_date_and_settle_day.py``'s
-    ``test_a_settled_transfer_refuses_to_have_its_day_CLEARED`` asks.
+    ``test_a_settled_transfer_refuses_to_have_its_day_cleared`` asks.
     """
 
     def test_entry_date_is_the_rows_recorded_settle_day(self, app, seed_user, savings):

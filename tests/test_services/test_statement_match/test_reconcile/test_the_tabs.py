@@ -40,7 +40,7 @@ class TestTheTabsPartitionWhatTheAccountHolds:
         assert _page(seed_user, Tab.SKIPPED).sections == ()
         assert _page(seed_user, Tab.TRANSFERS).sections == ()
 
-    def test_the_inbox_groups_by_what_SUGGESTED_the_verb(self, seed_user):
+    def test_the_inbox_groups_by_what_suggested_the_verb(self, seed_user):
         """Ruling **R-HP** replaced **R-HB**'s visible evidence grouping.
 
         A swipe no rule reaches has nothing suggesting a verb for it, so it
@@ -71,7 +71,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
     silent.
     """
 
-    def test_narrowing_happens_BEFORE_the_bound_and_in_SQL(self, seed_user):
+    def test_narrowing_happens_before_the_bound_and_in_sql(self, seed_user):
         """Each half is loaded and bounded on its own, and the other is not.
 
         Asserted over STAGED acts rather than an empty account, where every
@@ -143,7 +143,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
         db.session.commit()
         return filed_by(seed_user, line, envelope, by_rule=by_rule)
 
-    def test_each_settled_tab_renders_its_OWN_half_and_counts_it(self, seed_user):
+    def test_each_settled_tab_renders_its_own_half_and_counts_it(self, seed_user):
         """The partition is real on both sides, not merely arithmetic.
 
         Two acts, one performed by a rule and one ticked by a person: each tab
@@ -181,7 +181,7 @@ class TestASettledActSaysWhichVerbItWas:
     2026-08-29.
     """
 
-    def test_a_payroll_group_with_a_residual_is_MATCHED_not_added(self, seed_user):
+    def test_a_payroll_group_with_a_residual_is_matched_not_added(self, seed_user):
         """It re-dates two rows that already existed; that is a match."""
         statement = an_import(seed_user)
         line = a_bank_line(
@@ -212,7 +212,7 @@ class TestASettledActSaysWhichVerbItWas:
         assert said.startswith(Verb.MATCH.past)
         assert not said.startswith(Verb.ADD.past)
 
-    def test_a_purchase_the_act_created_is_ADDED(self, seed_user):
+    def test_a_purchase_the_act_created_is_added(self, seed_user):
         """The mirror: nothing pre-existed, so the act recorded new spending."""
         envelope = an_envelope(seed_user)
         line = an_unexplained_outflow(
@@ -260,7 +260,7 @@ class TestADoorThatWouldRefuseIsNeverOFFERED:
         )
         db.session.commit()
 
-    def test_add_is_SHUT_and_says_why(self, seed_user):
+    def test_add_is_shut_and_says_why(self, seed_user):
         """The door's own sentence, before the press rather than after it."""
         self._a_swipe_made_before_the_calendar_opens(seed_user)
 
@@ -271,7 +271,7 @@ class TestADoorThatWouldRefuseIsNeverOFFERED:
         assert offer.is_open is False
         assert "No pay period covers" in offer.waiting_for
 
-    def test_the_screen_and_the_DOOR_say_the_same_thing(self, seed_user):
+    def test_the_screen_and_the_door_say_the_same_thing(self, seed_user):
         """One spelling: the withheld sentence IS the refusal's own words.
 
         A screen and a door with two wordings for one rule is this project's
@@ -289,7 +289,7 @@ class TestADoorThatWouldRefuseIsNeverOFFERED:
 class TestOnlyTheInboxSweeps:
     """Ruling **R-FZ(c)**, and where it does NOT reach."""
 
-    def _a_clean_line_and_a_WITHHELD_one(self, seed_user):
+    def _a_clean_line_and_a_withheld_one(self, seed_user):
         """Stage one sweepable card and one the pass would not file.
 
         Both in ONE pass, so the assertion runs against a NON-EMPTY swept set
@@ -334,13 +334,13 @@ class TestOnlyTheInboxSweeps:
         a_rule(seed_user, "Shell", template_id=clean.template_id)
         db.session.commit()
 
-    def test_the_inbox_OFFERS_a_sweep_and_it_reaches_a_card(self, seed_user):
+    def test_the_inbox_offers_a_sweep_and_it_reaches_a_card(self, seed_user):
         """The whole control, through the real producer rather than by hand.
 
         Without this, ``_sweeps`` returning ``()`` unconditionally passes the
         suite: every other sweep assertion in this package is ``== ()``.
         """
-        self._a_clean_line_and_a_WITHHELD_one(seed_user)
+        self._a_clean_line_and_a_withheld_one(seed_user)
 
         page = _page(seed_user, Tab.TO_EXPLAIN)
 
@@ -348,14 +348,14 @@ class TestOnlyTheInboxSweeps:
         assert sum(sweep.count for sweep in page.sweeps) >= 1
         assert all(sweep.label for sweep in page.sweeps)
 
-    def test_no_SWEPT_card_carries_a_sentence(self, seed_user):
+    def test_no_swept_card_carries_a_sentence(self, seed_user):
         """The coupling, not the property in isolation.
 
         ``_queue`` kept this by giving sweeps to one evidence group; ruling
         **R-HP** replaced that grouping, so the guard has to be re-pinned
         against the producer that replaced it.
         """
-        self._a_clean_line_and_a_WITHHELD_one(seed_user)
+        self._a_clean_line_and_a_withheld_one(seed_user)
 
         page = _page(seed_user, Tab.TO_EXPLAIN)
         cards = _cards(page)
@@ -377,13 +377,13 @@ class TestOnlyTheInboxSweeps:
         )
         assert [card for card in swept if card.panel.notes] == []
 
-    def test_the_sweep_COUNT_is_what_the_control_would_reach(self, seed_user):
+    def test_the_sweep_count_is_what_the_control_would_reach(self, seed_user):
         """A caption may not promise a number the click does not deliver.
 
         Counted in the service for exactly this reason: the review screen it
         replaces computed these in Jinja with ``selectattr | length``.
         """
-        self._a_clean_line_and_a_WITHHELD_one(seed_user)
+        self._a_clean_line_and_a_withheld_one(seed_user)
 
         page = _page(seed_user, Tab.TO_EXPLAIN)
         reachable = {}

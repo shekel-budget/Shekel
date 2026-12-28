@@ -163,7 +163,7 @@ class TestAReImportPairsOnWhatTheBankWrote:
         assert pairing.restates is False
         assert sorted(pairing.held) == [(0, 1), (1, 0)]
 
-    def test_a_new_line_inserted_FIRST_is_the_only_fresh_one(self):
+    def test_a_new_line_inserted_first_is_the_only_fresh_one(self):
         """FIRING CONTROL: a swipe finalizes onto an already-recorded day.
 
         The bank INSERTS it into that day's block rather than appending, so the
@@ -294,7 +294,7 @@ class TestTheOrdinalIsMintedAndNeverReused:
         """A new line the bank listed FIRST is still the group's NEXT member."""
         assert fresh_ordinals([0, 1], 1) == [2]
 
-    def test_it_does_NOT_fill_an_INTERIOR_gap_a_deleted_line_left(self):
+    def test_it_does_not_fill_an_interior_gap_a_deleted_line_left(self):
         """Counting above the maximum leaves a hole in the middle alone.
 
         Plan step X-f6a-4 gives an import a delete door, so a group can hold
@@ -302,7 +302,7 @@ class TestTheOrdinalIsMintedAndNeverReused:
         """
         assert fresh_ordinals([0, 2], 2) == [3, 4]
 
-    def test_it_DOES_reuse_a_gap_at_the_TOP_of_the_range(self):
+    def test_it_does_reuse_a_gap_at_the_top_of_the_range(self):
         """The honest bound: an ordinal free of every SURVIVING member.
 
         **This pins what the code does, and a first version claimed the
@@ -324,6 +324,6 @@ class TestTheOrdinalIsMintedAndNeverReused:
         """A whole group already held mints no ordinal at all."""
         assert fresh_ordinals([0, 1], 0) == []
 
-    def test_it_reads_an_ITERATOR_rather_than_requiring_a_sequence(self):
+    def test_it_reads_an_iterator_rather_than_requiring_a_sequence(self):
         """The caller passes a generator over the recorded rows."""
         assert fresh_ordinals((n for n in [4, 2]), 1) == [5]

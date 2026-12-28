@@ -171,7 +171,7 @@ class TestDeltas:
                 "a tied group ranking must be a function of the data"
             )
 
-    def test_tied_surprises_order_by_id_so_the_CAP_is_deterministic(
+    def test_tied_surprises_order_by_id_so_the_cap_is_deterministic(
         self, app, seed_user, seed_periods,
     ):
         """The five shown surprises are chosen by the data, not the plan (**P74**).
@@ -294,7 +294,7 @@ class TestNewMeansTheCategoryWasNotThereBefore:
         assert len(changes) == 1
         assert changes[0].is_new is False
 
-    def test_a_change_row_that_breaks_even_NOW_is_still_new(self):
+    def test_a_change_row_that_breaks_even_now_is_still_new(self):
         """The half the old spelling got wrong in the other direction.
 
         ``prior_amount == ZERO and current_amount > ZERO`` withheld the badge

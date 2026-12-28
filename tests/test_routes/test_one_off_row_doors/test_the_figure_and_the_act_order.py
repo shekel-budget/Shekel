@@ -130,7 +130,7 @@ class TestTheRestate:
             assert resolved_amount(row) == Decimal("180.00")
             assert row.template.version_id == definition_version + 1
 
-    def test_a_row_of_a_MANY_row_definition_takes_the_figure_as_its_own(
+    def test_a_row_of_a_many_row_definition_takes_the_figure_as_its_own(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """R-BAL43 (developer 2026-09-16, leaf 7b-3): one occurrence among many.

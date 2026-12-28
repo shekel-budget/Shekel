@@ -172,7 +172,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "very act this tier exists to offer"
         )
 
-    def test_OK_on_a_proposed_card_REPRICES_the_row(self, auth_client, seed_user):
+    def test_ok_on_a_proposed_card_reprices_the_row(self, auth_client, seed_user):
         """Scrape the page, press OK, and check the money moved.
 
         The loop the file's own header asks for: the page's bytes go back to
@@ -197,7 +197,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the row must book what the BANK took"
         )
 
-    def test_the_page_emits_the_line_AS_THE_SCREEN_SHOWED_IT(self, auth_client, seed_user):
+    def test_the_page_emits_the_line_as_the_screen_showed_it(self, auth_client, seed_user):
         """Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**.
 
         The card carries its bank line as one token -- the id and the day the
@@ -215,7 +215,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the card did not carry the line as the screen showed it"
         )
 
-    def test_an_OPENED_card_carries_the_token_once(self, auth_client, seed_user):
+    def test_an_opened_card_carries_the_token_once(self, auth_client, seed_user):
         """The include arm: ``?open=<line>`` renders the pane in the document.
 
         The card's header carries the one token and the pane adds none
@@ -229,7 +229,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         assert f'id="rec-match-{line.id}"' in page, "the pane did not open"
         assert _line_token(page, line.id) == f"{line.id}:{line.posted_on}"
 
-    def test_OK_after_the_bank_RESTATED_the_day_is_refused_on_the_page(
+    def test_ok_after_the_bank_restated_the_day_is_refused_on_the_page(
         self, auth_client, seed_user,
     ):
         """Finding **N-338** through the screen: the stale press is refused.
@@ -269,7 +269,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the refused press re-priced the row"
         )
 
-    def test_the_MATCH_pane_LOADS_for_a_proposed_card(self, auth_client, seed_user):
+    def test_the_match_pane_loads_for_a_proposed_card(self, auth_client, seed_user):
         """The pane a proposal card asks for on its first open.
 
         **It answered 404 for every proposal until plan step
@@ -293,7 +293,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the pane rendered none of the proposal's own rows"
         )
 
-    def test_the_TRIGGER_does_not_contain_the_control_it_replaces(self, auth_client, seed_user):
+    def test_the_trigger_does_not_contain_the_control_it_replaces(self, auth_client, seed_user):
         """The consent box may not sit inside the element that re-renders it.
 
         **The workbench carries this control and this pane shipped without
@@ -523,7 +523,7 @@ class TestTheLiveFragmentShowsTheDatesAHumanVerifiesBy(
             _match_url(seed_user["account"].id, line.id), data=data,
         ).get_data(as_text=True)
 
-    def test_the_CANDIDATE_list_prints_the_same_labels_as_the_proposed_one(
+    def test_the_candidate_list_prints_the_same_labels_as_the_proposed_one(
         self, auth_client, seed_user,
     ):
         """The copy a change forgets is the candidates' (the searched list).

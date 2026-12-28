@@ -539,7 +539,7 @@ class TestTheBalanceHistoryCard:
             assert hidden.count("<tr>") == 3
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_rows_shown_are_the_most_recently_RECORDED(self, app, auth_client, seed_user):
+    def test_the_rows_shown_are_the_most_recently_recorded(self, app, auth_client, seed_user):
         """A back-dated write is visible without expanding the disclosure.
 
         The card's whole job is giving that write a retrieval path (**N-205**),

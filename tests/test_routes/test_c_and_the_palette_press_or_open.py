@@ -356,7 +356,7 @@ class TestTheGridPageSaysTheSame:
 class TestTheMapIsRequired:
     """``credit_opens_popover`` is a REQUIRED map of the cell partial, as ``due_captions`` is."""
 
-    def test_a_render_without_the_map_FAILS(self, app):
+    def test_a_render_without_the_map_fails(self, app):
         """``credit_opens_popover[key]`` on an absent map raises ``UndefinedError``.
 
         A surface that forgot to publish it must raise rather than stamp no

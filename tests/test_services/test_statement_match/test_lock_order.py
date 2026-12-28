@@ -273,7 +273,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
             for _, statement, later in locking[1:]:
                 assert _line_ids_bound(later) <= batch.line_ids, statement
 
-    def test_the_mode_is_FOR_NO_KEY_UPDATE_at_every_site(self, app, seed_user):
+    def test_the_mode_is_for_no_key_update_at_every_site(self, app, seed_user):
         """Ruling **bank_import:R-BI5**, graded off the emitted text.
 
         Six locking reads -- the pass's own, four doors through

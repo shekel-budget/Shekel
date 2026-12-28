@@ -799,7 +799,7 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
         This case deleted the row as well, so it measured the owner who has
         stated NOTHING -- for whom ``PayCalendar.cadence`` then refused.  That
         owner has no calendar at all now and is refused at ``calendar_for``,
-        which is :meth:`test_an_owner_with_NO_SCHEDULE_ROW_is_refused` below.
+        which is :meth:`test_an_owner_with_no_schedule_row_is_refused` below.
         What is left here is the state the guard is actually for: paydays gone,
         rhythm stated, nothing to publish a horizon over.
         """
@@ -838,7 +838,7 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
 
             assert cell.projected == {}
 
-    def test_an_owner_with_NO_SCHEDULE_ROW_is_refused(self, app, seed_user):
+    def test_an_owner_with_no_schedule_row_is_refused(self, app, seed_user):
         """The other half of "no paydays", and it is a refusal (plan step C4-d).
 
         The owner above states a rhythm and has recorded no payday under it.

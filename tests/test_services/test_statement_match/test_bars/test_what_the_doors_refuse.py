@@ -57,7 +57,7 @@ class TestTheDoorRefusesABarredLine:
         """Call the create door for *line*, with this pass's real bars."""
         return add_purchase(seed_user, self._creation(seed_user, line))
 
-    def test_a_NEVER_line_is_refused_and_NOTHING_is_written(self, seed_user):
+    def test_a_never_line_is_refused_and_nothing_is_written(self, seed_user):
         """The refusal that would have stopped `$7,412.94`.
 
         The screen renders no control for this line at all, so the only way
@@ -80,7 +80,7 @@ class TestTheDoorRefusesABarredLine:
         assert db.session.query(Transaction).count() == before
         assert not matches()
 
-    def test_a_line_that_PAYS_AN_ACCOUNT_is_refused_at_the_door_too(self, seed_user):
+    def test_a_line_that_pays_an_account_is_refused_at_the_door_too(self, seed_user):
         """The second bar reaches the door, not only the screen.
 
         A guard that lived only in the reader would be a rendered control
@@ -97,7 +97,7 @@ class TestTheDoorRefusesABarredLine:
         assert "payment to an account you hold" in str(refusal.value)
         assert not all_events()
 
-    def test_an_ORDINARY_swipe_still_records_through_the_same_door(self, seed_user):
+    def test_an_ordinary_swipe_still_records_through_the_same_door(self, seed_user):
         """THE FIRING CONTROL for both refusals above.
 
         Same door, same submission shape, and it succeeds -- because an
@@ -118,7 +118,7 @@ class TestTheDoorRefusesABarredLine:
         assert recorded.amount == Decimal("25.00")
         assert recorded.envelope_created is True
 
-    def test_the_refusal_fires_BEFORE_the_destination_is_resolved(self, seed_user):
+    def test_the_refusal_fires_before_the_destination_is_resolved(self, seed_user):
         """The order of refusals, which is what the sentence depends on.
 
         A barred line has no legal destination, so answering it with "that
@@ -198,7 +198,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
             account_id=seed_user["account"].id,
         )
 
-    def test_a_TEMPLATE_answer_is_refused(self, seed_user):
+    def test_a_template_answer_is_refused(self, seed_user):
         """The answer that would name a recurring envelope.
 
         A merchant whose money paid an account the owner holds cannot be filed
@@ -221,7 +221,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
         assert "payment to an account you hold" in outcome.refused[0]
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_a_NEW_ENVELOPE_answer_is_refused(self, seed_user):
+    def test_a_new_envelope_answer_is_refused(self, seed_user):
         """The exact answer the developer had saved, and what it cost.
 
         ``Capital One Credit Card -> a new envelope`` is what booked
@@ -243,7 +243,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
         assert len(outcome.refused) == 1
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_NEVER_is_the_ONLY_answer_such_a_merchant_takes(self, seed_user):
+    def test_never_is_the_only_answer_such_a_merchant_takes(self, seed_user):
         """THE FIRING CONTROL: the door refuses three answers and takes one.
 
         Ruling **R-GJ**: *no answer lifts it*, and *never a purchase* is the
@@ -283,7 +283,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
         # refusal at all.
         assert db.session.query(MerchantRule).one().never_a_purchase is True
 
-    def test_an_ORDINARY_merchant_may_still_be_given_an_envelope(self, seed_user):
+    def test_an_ordinary_merchant_may_still_be_given_an_envelope(self, seed_user):
         """The other firing control: the refusal is scoped to the flagged set.
 
         74 of the developer's 91 unexplained outflows are ordinary swipes, and
@@ -307,7 +307,7 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
         assert outcome.refused == ()
         assert db.session.query(MerchantRule).count() == 1
 
-    def test_a_STORED_answer_that_became_illegal_is_refused_not_ignored(self, seed_user):
+    def test_a_stored_answer_that_became_illegal_is_refused_not_ignored(self, seed_user):
         """A bank may start filing a merchant as an account payment LATER.
 
         The answer was legal when it was given.  Refusing a restatement is what
@@ -389,7 +389,7 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 
-    def test_the_SCREEN_parks_the_credit_rather_than_offering_it(self, seed_user):
+    def test_the_screen_parks_the_credit_rather_than_offering_it(self, seed_user):
         """The half that decides whether a RULE files it with no press.
 
         A line in ``creatable`` carrying a resolvable placement is filed by
@@ -409,7 +409,7 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
         )
         assert credit.id in [item.line.line_id for item in offered.parked]
 
-    def test_the_DOOR_refuses_the_credit_and_writes_NOTHING(self, seed_user):
+    def test_the_door_refuses_the_credit_and_writes_nothing(self, seed_user):
         """The stale-page half, because a refusal a browser walks around is not
         one."""
         credit = self._a_claimed_card_merchant(seed_user)
@@ -430,7 +430,7 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
         assert "payment to an account you hold" in str(refusal.value)
         assert all_events() == before
 
-    def test_an_ORDINARY_merchants_credit_is_STILL_offered(self, seed_user):
+    def test_an_ordinary_merchants_credit_is_still_offered(self, seed_user):
         """The control: the bar is the merchant's, not the direction's.
 
         Without this the three cases above would pass against a door that had

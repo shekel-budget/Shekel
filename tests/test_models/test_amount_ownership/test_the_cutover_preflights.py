@@ -127,7 +127,7 @@ class TestTheTemplateCutoverRefusesRatherThanStrandingARow:
                 db.session.connection(),
             ) == []
 
-    def test_a_row_whose_FIGURE_DISAGREES_with_the_series_is_named(
+    def test_a_row_whose_figure_disagrees_with_the_series_is_named(
         self, app, seed_user, seed_periods,
     ):
         """The cutover deletes a COPY; a disagreeing row would lose a FACT.
@@ -225,7 +225,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
                 db.session.connection(),
             ) == []
 
-    def test_a_transfer_whose_figure_DISAGREES_is_named(self, app, seed_full_user_data):
+    def test_a_transfer_whose_figure_disagrees_is_named(self, app, seed_full_user_data):
         """The cutover deletes a COPY; a row where the two differ holds a FACT.
 
         Its figure is ``$250.00`` against a definition stating ``$100.00``, so
@@ -247,7 +247,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             assert [row[0] for row in stranded] == [xfer.id]
             assert "disagrees" in stranded[0][3]
 
-    def test_a_MANUAL_payment_stores_the_BASE_and_is_graded_against_it(
+    def test_a_manual_payment_stores_the_base_and_is_graded_against_it(
         self, app, seed_full_user_data,
     ):
         """The standing extra is not in the stored figure, so it is not in the test.
@@ -293,7 +293,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
                 db.session.connection(),
             ) == []
 
-    def test_a_DERIVE_payment_is_asked_for_a_LOAN_and_not_for_agreement(
+    def test_a_derive_payment_is_asked_for_a_loan_and_not_for_agreement(
         self, app, seed_full_user_data,
     ):
         """Its stored figure is a snapshot, so a difference is the point.
@@ -326,7 +326,7 @@ class TestTheTransferCutoverRefusesRatherThanStrandingARow:
             assert [row[0] for row in stranded] == [xfer.id]
             assert "LoanParams" in stranded[0][3]
 
-    def test_an_OVERRIDDEN_transfer_is_not_in_the_population_at_all(
+    def test_an_overridden_transfer_is_not_in_the_population_at_all(
         self, app, seed_full_user_data,
     ):
         """The owner's figure is kept, so it is neither declared nor graded.

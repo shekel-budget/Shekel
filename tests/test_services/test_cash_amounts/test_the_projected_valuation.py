@@ -43,7 +43,7 @@ class TestTheProjectedValuation:
     door's loader leaves it alone and the valuation reads what the case set.
     """
 
-    def test_a_declared_paycheck_contributes_its_PROFILES_net(self, app):
+    def test_a_declared_paycheck_contributes_its_profiles_net(self, app):
         """A salary row is worth what its profile pays for that period.
 
         The valuation reaches amount rule 2, which asks the pass's salary
@@ -61,7 +61,7 @@ class TestTheProjectedValuation:
             assert row.estimated_amount is None
             assert priced_alone(contributions_by_key, row, basis) == Decimal("2473.38")
 
-    def test_a_row_that_OWNS_its_figure_contributes_that_figure(self):
+    def test_a_row_that_owns_its_figure_contributes_that_figure(self):
         """Rule 1, and the non-vacuity partner for the case above.
 
         Without it, a valuation that answered the salary derivation for EVERY
@@ -72,7 +72,7 @@ class TestTheProjectedValuation:
 
         assert priced_alone(contributions_by_key, row, basis) == Decimal("2000.00")
 
-    def test_a_paycheck_the_projection_does_not_cover_is_REFUSED(self, app):
+    def test_a_paycheck_the_projection_does_not_cover_is_refused(self, app):
         """There is no fallback left, and that is plan step X-au-d's point.
 
         The derivation answers for ``(999, 7)`` and this row is ``(101, 7)``.

@@ -471,7 +471,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
             for i in range(6)
         ]
 
-    def test_a_payday_OFF_the_rhythm_is_refused_not_priced(
+    def test_a_payday_off_the_rhythm_is_refused_not_priced(
         self, simple_tax_configs,
     ):
         """A period built by hand, one day out of phase, raises.
@@ -495,7 +495,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         with pytest.raises(PayCalendarError, match="is not paid on"):
             calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), unheld)
 
-    def test_a_payday_below_a_STATED_opening_is_refused_not_priced(
+    def test_a_payday_below_a_stated_opening_is_refused_not_priced(
         self, simple_tax_configs,
     ):
         """On the rhythm, below the floor: the owner says they were not paid then.
@@ -542,7 +542,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         assert "2026-03-13" in message
         assert "user 1" in message
 
-    def test_a_payday_the_calendar_DOES_hold_is_priced(
+    def test_a_payday_the_calendar_does_hold_is_priced(
         self, simple_tax_configs,
     ):
         """THE CONTROL: the refusal fires on the mismatch, not on every call.
@@ -562,7 +562,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         # $78,500 / 26 = $3,019.23 (made up), the rate ruling balance:R-HW fixed.
         assert result.earnings.gross_biweekly == Decimal("3019.23")
 
-    def test_the_owners_real_unrecorded_payday_is_PRICED_once_he_STATES_it(
+    def test_the_owners_real_unrecorded_payday_is_priced_once_he_states_it(
         self, simple_tax_configs,
     ):
         """THE SECOND CONTROL, and it is what plan step balance:X-bh-2 bought.
@@ -594,7 +594,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         assert result.earnings.gross_biweekly == Decimal("3019.23")
         assert _month_ordinal(basis.calendar, unrecorded.start_date) == 1
 
-    def test_the_same_day_still_RAISES_for_an_owner_who_stated_nothing(
+    def test_the_same_day_still_raises_for_an_owner_who_stated_nothing(
         self, simple_tax_configs,
     ):
         """The amendment, graded at the door a caller meets.

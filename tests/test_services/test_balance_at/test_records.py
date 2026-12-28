@@ -309,7 +309,7 @@ class TestCashAnchorHistory:
             assert history.opening.declared is True
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_opening_is_a_RECORD_and_the_assertions_publish_the_pair(self, app, seed_user):
+    def test_the_opening_is_a_record_and_the_assertions_publish_the_pair(self, app, seed_user):
         """The books are their own record; the ASSERTIONS carry the pair.
 
         **Two changes, one after the other, and the name of this case follows

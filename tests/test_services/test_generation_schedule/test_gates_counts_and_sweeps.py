@@ -302,7 +302,7 @@ class TestTheSweepDomainIsTheWINDOWAndNotABoundOnIt:
     grading it rather than trusting it.
     """
 
-    def test_a_window_with_a_HOLE_sweeps_neither_side_of_the_hole(
+    def test_a_window_with_a_hole_sweeps_neither_side_of_the_hole(
         self, app, seed_user, seed_periods,
     ):
         """Periods 2 and 6 are the window; 3, 4 and 5 keep their rows."""

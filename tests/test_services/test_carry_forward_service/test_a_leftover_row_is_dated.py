@@ -490,7 +490,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert resolved_amount(handed_back) == Decimal("200.00")
             assert handed_back.due_date is not None
 
-    def test_the_EARLIEST_occurrence_dates_the_row_where_the_rule_fires_twice(
+    def test_the_earliest_occurrence_dates_the_row_where_the_rule_fires_twice(
         self, app, seed_user, seed_periods,
     ):
         """R-R97's tie-break: two occurrences in one paycheck, the first one dates it.

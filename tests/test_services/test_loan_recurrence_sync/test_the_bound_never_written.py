@@ -75,7 +75,7 @@ class TestTheClosingBoundIsNeverWritten:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_current_loan_leaves_the_column_NULL_and_the_resolver_answers_the_payoff(
+    def test_a_current_loan_leaves_the_column_null_and_the_resolver_answers_the_payoff(
         self, app, seed_user,
     ):
         """The control that used to read ``end_date == 2028-07-01`` off the column.
@@ -141,7 +141,7 @@ class TestTheClosingBoundIsNeverWritten:
             assert rule.max_occurrences == max_occurrences
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_start_that_would_pass_an_authored_stop_is_REFUSED_not_written(self, app, seed_user):
+    def test_a_start_that_would_pass_an_authored_stop_is_refused_not_written(self, app, seed_user):
         """The one pair ``ck_recurrence_rules_valid_window`` refuses that a loan edit can reach.
 
         The standing payment carries an owner's stop (ruling **R-R82**) two
@@ -192,7 +192,7 @@ class TestTheClosingBoundIsNeverWritten:
             assert rule.end_date == date(2026, 8, 15)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_refusal_is_graded_on_the_STORED_start_of_a_paycheck_rule(self, app, seed_user):
+    def test_the_refusal_is_graded_on_the_stored_start_of_a_paycheck_rule(self, app, seed_user):
         """An every-paycheck payment stores its installment's PAYDAY, and that is what is graded.
 
         The contract's first installment 2026-08-15 (``payment_day`` 15) is
@@ -340,7 +340,7 @@ class TestIsStandingLoanPayment:
             assert balance_at.is_standing_loan_payment(template, self._ctx(seed_user)) is True
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_transfer_into_a_NON_loan_owns_nothing(self, app, seed_user):
+    def test_a_transfer_into_a_non_loan_owns_nothing(self, app, seed_user):
         """The destination must be a CONFIGURED loan (``LoanParams``).
 
         Mirrors the sync's ``load_loan_params(...) is None`` return: a savings
@@ -357,7 +357,7 @@ class TestIsStandingLoanPayment:
             assert balance_at.is_standing_loan_payment(template, self._ctx(seed_user)) is False
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_SECOND_recurring_payment_into_one_loan_owns_nothing(self, app, seed_user):
+    def test_a_second_recurring_payment_into_one_loan_owns_nothing(self, app, seed_user):
         """Only the template the lookup RETURNS is the one written for.
 
         ``active_recurring_transfer_template`` answers ONE active recurring

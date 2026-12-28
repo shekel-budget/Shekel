@@ -262,7 +262,7 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
     whose own purchases it did not reverse.
     """
 
-    def test_a_refunded_envelope_rolls_MORE_than_its_budget(self, app, seed_user, seed_periods):
+    def test_a_refunded_envelope_rolls_more_than_its_budget(self, app, seed_user, seed_periods):
         """`$100.00` budget, one `-$50.00` refund: `$150.00` rolls, source `-$50.00`."""
         with app.app_context():
             template = _create_envelope_template(
@@ -295,7 +295,7 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
                 settled_figure(source) + _plan_of(target)
             ) == Decimal("200.00")
 
-    def test_a_PARTLY_refunded_envelope_still_rolls_its_net_leftover(
+    def test_a_partly_refunded_envelope_still_rolls_its_net_leftover(
         self, app, seed_user, seed_periods,
     ):
         """The control between this class and the overspend one.

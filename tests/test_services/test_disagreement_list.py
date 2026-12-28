@@ -127,7 +127,7 @@ class TestTheRulingsWorkedExample:
         window.  Without them Feb 2-9 and Mar 8-31 would lie in no window and
         read as no statement yet, a different list.  A source DECLARING
         Jan 1 - Mar 31 needs neither (**finding#1516**), which
-        :meth:`test_a_statement_that_DECLARES_its_days_needs_no_edge_lines`
+        :meth:`test_a_statement_that_declares_its_days_needs_no_edge_lines`
         builds.
 
         Between them: the bank's ``-400.00`` card payment on Feb 10 and its
@@ -190,7 +190,7 @@ class TestTheRulingsWorkedExample:
             assert listing.books.reconciles is False
             _assert_partition(listing)
 
-    def test_a_statement_that_DECLARES_its_days_needs_no_edge_lines(
+    def test_a_statement_that_declares_its_days_needs_no_edge_lines(
         self, app, seed_user, seed_periods,
     ):
         """The ruling's example from a card's file: the same stretches, quiet edges.
@@ -275,7 +275,7 @@ class TestTheRulingsWorkedExample:
                 "120.00",
             )
 
-    def test_only_a_DISAGREEING_stretch_carries_days_here(self, app, seed_user, seed_periods):
+    def test_only_a_disagreeing_stretch_carries_days_here(self, app, seed_user, seed_periods):
         """Every day of a disagreeing stretch is named; no agreeing day is."""
         with app.app_context():
             listing = _listed(
@@ -288,7 +288,7 @@ class TestTheRulingsWorkedExample:
                 else:
                     assert stretch.days == ()
 
-    def test_after_the_reconcile_s_acts_the_books_span_RECONCILES(
+    def test_after_the_reconcile_s_acts_the_books_span_reconciles(
         self, app, seed_user, seed_periods,
     ):
         """The completion test is reachable: one agreeing stretch, 58 days.
@@ -349,7 +349,7 @@ class TestTheRulingsWorkedExample:
 class TestDaysNoStatementCovers:
     """A gap between two imports, and the tail after the last one."""
 
-    def test_a_GAP_and_a_TAIL_are_no_statement_yet(self, app, seed_user, seed_periods):
+    def test_a_gap_and_a_tail_are_no_statement_yet(self, app, seed_user, seed_periods):
         """Books open 2026-02-28; the latest balance is dated 2026-03-08.
 
         One import's lines run Mar 1-2 and the next's Mar 5-6, each with a
@@ -432,7 +432,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
     case below is the fixture that used to read as 76 days not compared.
     """
 
-    def test_a_books_day_before_the_first_entry_DISAGREES_rather_than_going_unread(
+    def test_a_books_day_before_the_first_entry_disagrees_rather_than_going_unread(
         self, app, seed_user, seed_periods,
     ):
         """Books open 2026-01-01; nothing is recorded until Mar 19.
@@ -484,7 +484,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
             assert listing.before_books is None
             _assert_partition(listing)
 
-    def test_QUIET_books_days_before_the_first_entry_let_the_span_RECONCILE(
+    def test_quiet_books_days_before_the_first_entry_let_the_span_reconcile(
         self, app, seed_user, seed_periods,
     ):
         """A statement starting BEFORE the books, and nothing moving Jan 2-9.
@@ -541,7 +541,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
             assert before.disagreeing == 0
             _assert_partition(listing)
 
-    def test_a_line_ON_the_opening_day_is_set_apart_and_never_disagrees(
+    def test_a_line_on_the_opening_day_is_set_apart_and_never_disagrees(
         self, app, seed_user, seed_periods,
     ):
         """Books open 2026-02-02 and the bank posts ``-25.00`` that day.
@@ -592,7 +592,7 @@ class TestDaysTheComparisonCannotTake:
     """Imported days that were never compared, and why each was not."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_days_past_the_TWO_YEAR_drawing_bound_are_cut_at_a_window(self, app, seed_user):
+    def test_days_past_the_two_year_drawing_bound_are_cut_at_a_window(self, app, seed_user):
         """The seeded account: books from 2024-01-05, a 789-day span.
 
         One import's lines run 2024-02-01 to 2026-03-03, so the comparison
@@ -637,7 +637,7 @@ class TestDaysTheComparisonCannotTake:
 
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_old_window_ENDING_among_undrawn_days_is_cut_on_its_last_day(self, app, seed_user):
+    def test_an_old_window_ending_among_undrawn_days_is_cut_on_its_last_day(self, app, seed_user):
         """A firing control on the window's END edge -- found by review.
 
         The seeded account's books run from 2024-01-05.  An old statement's
@@ -679,7 +679,7 @@ class TestTheDaysAfterTheLatestBalance:
     """Imported days past the books span are graded, and kept out of it."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_EMPTY_span_lists_nothing_and_sets_the_statement_apart(self, app, seed_user):
+    def test_an_empty_span_lists_nothing_and_sets_the_statement_apart(self, app, seed_user):
         """A brand-new account: books and its only balance on one day.
 
         The books open 2026-03-01 and the statement's lines run Mar 2-4 with
@@ -715,7 +715,7 @@ class TestTheDaysAfterTheLatestBalance:
 class TestNoListWhereThereIsNoVerdict:
     """Each ``None`` the card answers, the list answers too."""
 
-    def test_an_account_with_NO_statement_has_NO_list(self, app, seed_user, seed_periods):
+    def test_an_account_with_no_statement_has_no_list(self, app, seed_user, seed_periods):
         """Nobody imported a statement: an absence, not an empty list."""
         with app.app_context():
             a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
@@ -725,7 +725,7 @@ class TestNoListWhereThereIsNoVerdict:
             assert _listed(seed_user) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_MODELLED_account_has_NO_list(self, app, seed_user):
+    def test_a_modelled_account_has_no_list(self, app, seed_user):
         """Ruling R-FO: an HYSA's balance is not a check against cash."""
         with app.app_context():
             hysa = create_account_of_type(
@@ -737,7 +737,7 @@ class TestNoListWhereThereIsNoVerdict:
             assert _listed(seed_user, hysa) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_account_that_has_ASSERTED_NOTHING_has_NO_list(self, app, seed_user):
+    def test_an_account_that_has_asserted_nothing_has_no_list(self, app, seed_user):
         """No declaration, so no span to list."""
         with app.app_context():
             orphan = account_never_asserted(

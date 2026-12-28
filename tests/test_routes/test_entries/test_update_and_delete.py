@@ -268,7 +268,7 @@ class TestTheDerivedPostedIndicator:
         assert self._OUTSTANDING in body
         assert self._INSIDE not in body
 
-    def test_a_purchase_posted_after_the_statement_reads_posted_TOO(
+    def test_a_purchase_posted_after_the_statement_reads_posted_too(
         self, app, auth_client, seed_user, seed_entry_template,
     ):
         """settled_on AFTER the asserted day -> posted, exactly the same.
@@ -406,7 +406,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
                 self._MADE_ON, self._ASSERTED_FOR,
             )
 
-    def test_a_day_the_owner_really_MOVED_is_their_own(
+    def test_a_day_the_owner_really_moved_is_their_own(
         self, app, auth_client, seed_user, seed_entry_template,
     ):
         """The firing half: a genuine correction still records ``entered``.

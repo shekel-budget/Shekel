@@ -120,7 +120,7 @@ class TestResolveObservationDay:
             ).civil_day == display_today()
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_default_day_is_the_DISPLAY_clock_not_the_process_clock(
+    def test_the_default_day_is_the_display_clock_not_the_process_clock(
         self, app, monkeypatch, seed_user,
     ):
         """The default is ``display_today()``, and this is what proves it.
@@ -157,7 +157,7 @@ class TestResolveObservationDay:
             ).civil_day == split_day - timedelta(days=1)
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_future_day_is_judged_on_the_DISPLAY_clock(self, app, monkeypatch, seed_user):
+    def test_a_future_day_is_judged_on_the_display_clock(self, app, monkeypatch, seed_user):
         """The future bound uses the user's civil day too, not the server's.
 
         The refusal half of the case above, and the one with the sharper

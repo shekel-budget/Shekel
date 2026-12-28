@@ -159,7 +159,7 @@ class TestWithNoOtherLineItGoes:
         )
         assert released.kept_transfers == 0
 
-    def test_the_money_comes_back_on_BOTH_accounts(self, seed_user):
+    def test_the_money_comes_back_on_both_accounts(self, seed_user):
         """Checking +$500.00 and Savings -$500.00 against the pressed books."""
         savings = a_savings(seed_user)
         db.session.commit()
@@ -180,7 +180,7 @@ class TestWithNoOtherLineItGoes:
 
         assert _balances(seed_user, savings) == before
 
-    def test_the_screen_says_what_the_undo_removes_BEFORE_it(self, seed_user):
+    def test_the_screen_says_what_the_undo_removes_before_it(self, seed_user):
         """The act's band and the import page both name the transfer at -$500.00."""
         _, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -202,7 +202,7 @@ class TestWithNoOtherLineItGoes:
 class TestItGoesWithTheLastLine:
     """ruling#5259: Savings' line matched too, the transfer goes with the last of the two."""
 
-    def test_undoing_the_PRESSED_line_keeps_it_and_hands_the_record_on(self, seed_user):
+    def test_undoing_the_pressed_line_keeps_it_and_hands_the_record_on(self, seed_user):
         """Checking's line comes free; the transfer stays; Savings' act holds the record."""
         savings, _, made = _pressed(seed_user)
         _matched_on_savings(seed_user, savings)
@@ -223,7 +223,7 @@ class TestItGoesWithTheLastLine:
         # Nothing left the books: both sides still record the $500.00.
         assert _balances(seed_user, savings) == before
 
-    def test_then_undoing_the_OTHER_line_removes_it(self, seed_user):
+    def test_then_undoing_the_other_line_removes_it(self, seed_user):
         """Savings' act now holds the record, so its undo is the last: +$500.00 leaves Savings."""
         savings, _, made = _pressed(seed_user)
         accepted, _ = _matched_on_savings(seed_user, savings)
@@ -237,7 +237,7 @@ class TestItGoesWithTheLastLine:
             1, Decimal("500.00"),
         )
 
-    def test_the_other_order_removes_it_with_the_PRESSED_line(self, seed_user):
+    def test_the_other_order_removes_it_with_the_pressed_line(self, seed_user):
         """Savings undone first takes nothing back; Checking's undo then removes it."""
         savings, _, made = _pressed(seed_user)
         accepted, _ = _matched_on_savings(seed_user, savings)
@@ -270,7 +270,7 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         assert transfer.version_id != pressed_at
         assert _record().version == transfer.version_id
 
-    def test_the_match_never_writes_the_DEFINITION(self, seed_user):
+    def test_the_match_never_writes_the_definition(self, seed_user):
         """task#5699: its revision stands, so the record's needs no restamp.
 
         The premise ``money_writer.attach`` rests on (``Joined.still_unedited``);
@@ -288,7 +288,7 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         assert definition.version_id == pressed_at
         assert _record().definition_version == pressed_at
 
-    def test_an_edit_made_BEFORE_the_match_is_not_restamped(self, seed_user):
+    def test_an_edit_made_before_the_match_is_not_restamped(self, seed_user):
         """Renamed, then matched: the record keeps the revision the press left."""
         savings, _, _ = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -301,7 +301,7 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         assert _record().version == pressed_at
         assert transfer.version_id != pressed_at
 
-    def test_so_the_last_undo_after_an_EARLIER_edit_keeps_it(self, seed_user):
+    def test_so_the_last_undo_after_an_earlier_edit_keeps_it(self, seed_user):
         """Renamed, matched, both undone: the rename made it the owner's, so it stays."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -419,7 +419,7 @@ class TestOneMatchOverTwoMadeTransfers:
 class TestAnEditedTransferIsTheOwners:
     """ruling#5423: the undo frees the line and keeps a transfer the owner has made theirs."""
 
-    def test_a_RENAMED_transfer_stays_and_only_the_line_comes_free(self, seed_user):
+    def test_a_renamed_transfer_stays_and_only_the_line_comes_free(self, seed_user):
         """No refusal: the act and its record go, the transfer and its definition stay."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -440,7 +440,7 @@ class TestAnEditedTransferIsTheOwners:
         assert (released.removed_rows, released.kept_transfers) == (0, 1)
         assert _balances(seed_user, savings) == before
 
-    def test_a_definition_given_a_CADENCE_keeps_its_transfer(self, seed_user):
+    def test_a_definition_given_a_cadence_keeps_its_transfer(self, seed_user):
         """A recurring definition's occurrence is not the one-time transfer the act made."""
         _, _, _ = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -485,7 +485,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
         assert _balances(seed_user, savings) == before
         return definition
 
-    def test_a_RENAME_there_keeps_the_transfer(self, seed_user, auth_client):
+    def test_a_rename_there_keeps_the_transfer(self, seed_user, auth_client):
         """The settled transfer's revision stands; the definition's moved, which the undo reads."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -499,7 +499,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
             "Rainy day savings",
         ]
 
-    def test_a_CATEGORY_there_keeps_the_transfer(self, seed_user, auth_client):
+    def test_a_category_there_keeps_the_transfer(self, seed_user, auth_client):
         """The button gave it none; the owner files it under Groceries."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -510,7 +510,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
         definition = self._undone_and_kept(seed_user, savings, made, transfer)
         assert definition.category_id == groceries
 
-    def test_a_PRICE_there_keeps_the_transfer(self, seed_user, auth_client):
+    def test_a_price_there_keeps_the_transfer(self, seed_user, auth_client):
         """$450.00 stated on the definition; the books keep the bank's $500.00 on both sides.
 
         The category stays the none the button left.  That a price alone
@@ -531,7 +531,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
         definition = self._undone_and_kept(seed_user, savings, made, transfer)
         assert amount_versions(definition)[-1].amount == Decimal("450.00")
 
-    def test_one_made_BEFORE_the_other_sides_match_survives_it(self, seed_user, auth_client):
+    def test_one_made_before_the_other_sides_match_survives_it(self, seed_user, auth_client):
         """Renamed there, then Savings matched, both undone: the last undo keeps it."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -603,7 +603,7 @@ class TestDeletingTheImportsInEitherOrder:
 class TestTheReceipt:
     """The undo's flash says a transfer it made was kept."""
 
-    def test_a_kept_transfer_is_SAID(self):
+    def test_a_kept_transfer_is_said(self):
         """One kept transfer adds its sentence; none adds nothing."""
         kept = ReleasedMatch(
             released_count=2, removed_rows=0, removed_cash=Decimal("0.00"),

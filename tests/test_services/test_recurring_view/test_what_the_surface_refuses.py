@@ -154,7 +154,7 @@ class TestAnAbsentCadenceIsRefused:
     """
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_archived_drawer_does_NOT_need_a_cadence(self, seed_user, monkeypatch):
+    def test_the_archived_drawer_does_not_need_a_cadence(self, seed_user, monkeypatch):
         """The drawer has no money columns, so it must not read the cadence.
 
         **The asymmetry cannot be shown with a fixture, and an earlier draft of

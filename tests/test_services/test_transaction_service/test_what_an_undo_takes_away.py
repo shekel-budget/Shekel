@@ -112,7 +112,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             # correction count does not count it (finding N-231).
             assert booked_a_human_figure is False
 
-    def test_the_panel_OFFERS_exactly_what_the_re_settle_BOOKS(self, app, seed_user, seed_periods):
+    def test_the_panel_offers_exactly_what_the_re_settle_books(self, app, seed_user, seed_periods):
         """Finding C1, pinned: the offer and the booking are one expression.
 
         Both are the ``$500.00`` plan after an undo.  Measured at X-au-c3, the
@@ -161,7 +161,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
                 Decimal("610.00"), MovementFigureSourceEnum.RESOLVED,
             )
 
-    def test_a_reverted_PURCHASES_row_re_sums_its_entries(self, app, seed_user, seed_periods):
+    def test_a_reverted_purchases_row_re_sums_its_entries(self, app, seed_user, seed_periods):
         """An undo leaves an envelope its purchases, and the next close sums them.
 
         ``$40.00`` bought and closed, undone, ``$12.50`` more bought: it closes
@@ -204,7 +204,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
                 None, None,
             )
 
-    def test_a_reverted_row_that_is_then_CANCELLED_counts_nothing(
+    def test_a_reverted_row_that_is_then_cancelled_counts_nothing(
         self, app, seed_user, seed_periods,
     ):
         """Undone, then cancelled: the row holds no payment and is worth ``0``."""
@@ -238,7 +238,7 @@ class TestAReplayedSettleIsANoOp:
     user has done nothing wrong and nothing needs doing.
     """
 
-    def test_a_replayed_close_on_an_ENVELOPE_is_a_no_op_not_a_400(
+    def test_a_replayed_close_on_an_envelope_is_a_no_op_not_a_400(
         self, app, seed_user, seed_periods,
     ):
         """The identity move this guard exists for, and the only one that needs it.
@@ -264,7 +264,7 @@ class TestAReplayedSettleIsANoOp:
             assert settled_figure(txn) == recorded
             assert txn.closed_on == day
 
-    def test_it_is_NARROWER_than_the_settled_band(self, app, seed_user, seed_periods):
+    def test_it_is_narrower_than_the_settled_band(self, app, seed_user, seed_periods):
         """``Paid -> Received`` still owes the state machine an answer.
 
         A first version of this guard asked ``status_id in settled_status_ids()``

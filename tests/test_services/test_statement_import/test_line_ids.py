@@ -133,7 +133,7 @@ class TestTheWriterRecordsEachIdOnce:
         assert db.session.query(StatementLineSighting).count() == 2
         assert _ids() == [("TRN-881", _OCT_8)]
 
-    def test_a_new_id_paired_by_WORDING_gives_the_line_a_second_id(self, seed_user, monkeypatch):
+    def test_a_new_id_paired_by_wording_gives_the_line_a_second_id(self, seed_user, monkeypatch):
         """The held half paired by wording records the id the file states for it."""
         _record(monkeypatch, seed_user, [_line("TRN-881")], name="one.dat")
         _record(monkeypatch, seed_user, [_line("TRN-999")], name="two.dat")
@@ -145,7 +145,7 @@ class TestTheWriterRecordsEachIdOnce:
 class TestTheIdStaysWithItsLine:
     """**ruling#2233**: undoing one import does not free an id another import's line keeps."""
 
-    def test_a_re_dated_id_is_REFUSED_after_its_import_is_undone(self, seed_user, monkeypatch):
+    def test_a_re_dated_id_is_refused_after_its_import_is_undone(self, seed_user, monkeypatch):
         """The ruling's own example, end to end.
 
         One source records a $42.17 coffee on Oct 8 as ``TRN-881``; ANOTHER
@@ -199,7 +199,7 @@ class TestTheIdStaysWithItsLine:
         assert record.moved_on(_OCT_8) == Decimal("-42.17")
         assert _lines() == [(_OCT_8, Decimal(_COFFEE))]
 
-    def test_the_id_is_FREE_once_every_import_showing_its_line_is_undone(
+    def test_the_id_is_free_once_every_import_showing_its_line_is_undone(
         self, seed_user, monkeypatch,
     ):
         """When no other import shows the line, the undo frees the id with it.
@@ -256,7 +256,7 @@ def _lines_only_another_source_shows(seed_user):
 class TestStepOnePairsByTheKey:
     """``_plan._pair_by_id`` reads the key, whether or not this source still shows the line."""
 
-    def test_a_held_id_meets_ITS_line_where_count_would_pick_another(self, seed_user):
+    def test_a_held_id_meets_its_line_where_count_would_pick_another(self, seed_user):
         """No sighting of this source shows either coffee; the key still knows which.
 
         This source holds ``TRN-882`` on the SECOND coffee (its own imports of

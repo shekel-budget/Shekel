@@ -40,7 +40,7 @@ class TestDefinitionsNoLoanBounds:
     """A destination that is not a loan, and a definition with no destination."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_transfer_into_a_SAVINGS_account_is_untouched(self, app, seed_user):
+    def test_a_transfer_into_a_savings_account_is_untouched(self, app, seed_user):
         """No derived stop, so the plan is the rule's own answer."""
         with app.app_context():
             savings = create_account_of_type(
@@ -62,7 +62,7 @@ class TestDefinitionsNoLoanBounds:
             assert walked, "precondition: the every-paycheck rule fires at all"
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_TRANSACTION_template_costs_the_door_NO_QUERY(self, app, seed_user):
+    def test_a_transaction_template_costs_the_door_no_query(self, app, seed_user):
         """An expense pays into no account, so the door asks nothing of the seam.
 
         Measured, not argued: on a pass whose calendar is already memoised, the
@@ -142,7 +142,7 @@ class TestTheMaintainPassRetiresWhatTheLoanNoLongerJustifies:
     """The retire direction, through the pass that can retire."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_true_up_that_moves_the_payoff_EARLIER_retires_the_rows_past_it(
+    def test_a_true_up_that_moves_the_payoff_earlier_retires_the_rows_past_it(
         self, app, seed_user,
     ):
         """Rows generated to April; the loan cleared in February; March and April go.

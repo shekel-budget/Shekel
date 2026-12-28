@@ -77,7 +77,7 @@ class TestDegenerateShapes:
         assert dated_deltas(walk) == []
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_opening_that_agrees_with_the_books_corrects_NOTHING(self, seed_user):
+    def test_an_opening_that_agrees_with_the_books_corrects_nothing(self, seed_user):
         """The first assertion's ``balance_before`` is the account's OPENING EQUITY.
 
         With no activity at all, the books read exactly what they opened with,

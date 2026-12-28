@@ -388,7 +388,7 @@ class TestTheProjectionAxisIsTheOwnersOwnCalendar:
             assert all(period.period_id is not None for period in axis)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_retirement_date_already_past_gives_an_EMPTY_axis(self, app, seed_user):
+    def test_a_retirement_date_already_past_gives_an_empty_axis(self, app, seed_user):
         """The lever page's ``past_horizon`` state, and it must not raise.
 
         A stored plan date ages; the settings schema refuses a new past date

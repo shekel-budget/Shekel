@@ -101,7 +101,7 @@ class TestTheDowngradeRefusesWhatItCannotRebuild:
                 "upgraded database has nothing a downgrade would destroy"
             )
 
-    def test_it_FIRES_on_a_row_whose_two_clocks_disagreed(
+    def test_it_fires_on_a_row_whose_two_clocks_disagreed(
         self, app, seed_user,
     ):
         """The row the column exists for must stop a downgrade.
@@ -165,7 +165,7 @@ class TestTheUpgradePreFlightsBothBinds:
             "nullable=False"
         ), "the count must precede the ALTER it protects"
 
-    def test_the_downgrade_refuses_before_it_touches_any_DDL(self):
+    def test_the_downgrade_refuses_before_it_touches_any_ddl(self):
         """A refused downgrade must not have half-applied."""
         source = _migration_source()
         down = source[source.index("def downgrade("):]

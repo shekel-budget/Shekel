@@ -41,7 +41,7 @@ What is left is the half that was never about the columns:
   fence with a subject, and the subject went when the producer landed.  The
   candidate window, the end rule and the selector are still what is graded,
   rather than the arithmetic estimate alone.  Their control is
-  ``test_the_OLD_end_rule_would_NOT_have_tiled``: the deleted
+  ``test_the_old_end_rule_would_not_have_tiled``: the deleted
   ``start + cadence - 1`` agrees with the surviving rule everywhere no payday
   moves, so a suite that never displaced one would pass against the defect --
   which is what made ``C2-a``'s first ``P14`` test vacuous.

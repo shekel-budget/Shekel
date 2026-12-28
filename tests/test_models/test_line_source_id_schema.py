@@ -72,7 +72,7 @@ class TestASourceNamesOneLinePerId:
 
         assert "uq_line_source_ids_account_source_external" in str(caught.value)
 
-    def test_ANOTHER_sources_id_of_the_same_string_is_its_own(self, seed_user):
+    def test_another_sources_id_of_the_same_string_is_its_own(self, seed_user):
         """Ids are per source: the same string from two adapters is two ids."""
         statement = an_import(seed_user)
         first = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-1.00")
@@ -86,7 +86,7 @@ class TestASourceNamesOneLinePerId:
             (_secu(), "TRN-881", first.id), (other, "TRN-881", second.id),
         ])
 
-    def test_one_line_MAY_hold_two_ids_from_one_source(self, seed_user):
+    def test_one_line_may_hold_two_ids_from_one_source(self, seed_user):
         """The converse is not the rule: a wording pairing can give a line a second id.
 
         The model's docstring claims this, and the line-sharing refusal
@@ -106,7 +106,7 @@ class TestASourceNamesOneLinePerId:
 class TestTheIdFollowsItsLine:
     """``fk_line_source_ids_line_account`` -- **ruling#2233**'s lifetime."""
 
-    def test_the_id_OUTLIVES_its_imports_while_another_import_shows_the_line(self, seed_user):
+    def test_the_id_outlives_its_imports_while_another_import_shows_the_line(self, seed_user):
         """Deleting the import that recorded the line leaves the line, and the id.
 
         The import that first showed the line goes; a second import still
@@ -128,7 +128,7 @@ class TestTheIdFollowsItsLine:
         assert db.session.get(BankStatementLine, line_id) is not None
         assert _ids() == [(_secu(), "TRN-881", line_id)]
 
-    def test_the_id_GOES_with_its_line(self, seed_user):
+    def test_the_id_goes_with_its_line(self, seed_user):
         """Deleting the last import that shows a line takes the line and its id."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-42.17")
@@ -142,7 +142,7 @@ class TestTheIdFollowsItsLine:
         assert db.session.get(BankStatementLine, line_id) is None
         assert _ids() == []
 
-    def test_an_id_on_ANOTHER_accounts_line_is_refused(self, seed_user):
+    def test_an_id_on_another_accounts_line_is_refused(self, seed_user):
         """The id's account IS its line's: the composite key, not a copy."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-42.17")

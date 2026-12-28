@@ -91,7 +91,7 @@ _THE_PASS_WOULD_DELETE_IT = (
 class TestTheOldAccountsRestatement:
     """The books of the account a row was left on hold it (R-PC99)."""
 
-    def test_is_refused_over_ORPHANS_left_there(self, app, seed_user, seed_periods):
+    def test_is_refused_over_orphans_left_there(self, app, seed_user, seed_periods):
         """The review's probe P6: orphans on a moved-off account, restated onto the second."""
         with app.app_context():
             old, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -111,7 +111,7 @@ class TestTheOldAccountsRestatement:
                 "the END of its day, so that unpaid item would sit inside it."
             ) in str(refused.value)
 
-    def test_the_NEW_accounts_restatement_says_the_pass_would_delete_them(
+    def test_the_new_accounts_restatement_says_the_pass_would_delete_them(
         self, app, seed_user, seed_periods,
     ):
         """Its walk drops the rows, which sit on the OLD account: never "inside" these books."""
@@ -489,7 +489,7 @@ class TestEachArmOfTheDoors:
 
             assert resp.status_code == 400
 
-    def test_an_UNDATED_paid_transfer_may_be_reverted(
+    def test_an_undated_paid_transfer_may_be_reverted(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Probe P5: ruling R-PC96 judges an undated row at the unarchive alone."""
@@ -568,7 +568,7 @@ class TestEachArmOfTheDoors:
                 ordered[0].id: BooksDay(ordered[0].due_date, ends_a_paycheck=False),
             }
 
-    def test_an_UNDATED_planned_row_does_not_bound_the_restatement(
+    def test_an_undated_planned_row_does_not_bound_the_restatement(
         self, app, seed_user, seed_periods,
     ):
         """R-PC96's carve-out at the opening door: the books move stays allowed."""

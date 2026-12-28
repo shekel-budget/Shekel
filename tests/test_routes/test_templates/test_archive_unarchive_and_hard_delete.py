@@ -230,7 +230,7 @@ class TestTemplateHardDelete:
             assert db.session.get(TransactionTemplate, template_id) is None
 
     @_EITHER_STATEMENT
-    def test_MOVING_a_template_a_merchant_rule_names_is_refused(
+    def test_moving_a_template_a_merchant_rule_names_is_refused(
         self, app, auth_client, seed_user, on_a_card,
     ):
         """The move would switch a stated answer off with nothing said.
@@ -287,7 +287,7 @@ class TestTemplateHardDelete:
                 TransactionTemplate, template_id,
             ).newest_account_id == origin
 
-    def test_MOVING_a_template_NO_rule_names_still_works(
+    def test_moving_a_template_no_rule_names_still_works(
         self, app, auth_client, seed_user,
     ):
         """The firing control: the guard refuses a move, it does not forbid one.
@@ -320,7 +320,7 @@ class TestTemplateHardDelete:
             ).newest_account_id == target
 
     @_EITHER_STATEMENT
-    def test_hard_delete_template_a_MERCHANT_RULE_names_is_archived(
+    def test_hard_delete_template_a_merchant_rule_names_is_archived(
         self, app, auth_client, seed_user, on_a_card,
     ):
         """A stated answer is not collateral of deleting the row it names.

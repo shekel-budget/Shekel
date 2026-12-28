@@ -199,7 +199,7 @@ class TestSourceFactValuation:
 class TestAttributionIsOneKey:
     """One STORED day per fact; nothing here derives it (ruling R-EC)."""
 
-    def test_a_settled_row_with_no_day_is_INVISIBLE_to_the_walk_and_named_by_DC11(
+    def test_a_settled_row_with_no_day_is_invisible_to_the_walk_and_named_by_dc11(
         self, seed_user, seed_periods,
     ):
         """The walk reads nothing for a broken row; the integrity check names it.
@@ -483,7 +483,7 @@ class TestASourceCannotPredateTheBooks:
     cause 1.
     """
 
-    def test_the_fixture_the_old_contract_rested_on_is_REFUSED(self, seed_user, seed_periods):
+    def test_the_fixture_the_old_contract_rested_on_is_refused(self, seed_user, seed_periods):
         """Books opened 2026-02-01; a $500.00 expense settling 2026-01-15 raises.
 
         The exact shape ``TestPreOpeningSources`` built, refused at the one
@@ -505,7 +505,7 @@ class TestASourceCannotPredateTheBooks:
         assert "2026-01-15" in str(exc.value)
         db.session.rollback()
 
-    def test_the_walk_yields_each_source_at_its_OWN_day_and_adds_none(
+    def test_the_walk_yields_each_source_at_its_own_day_and_adds_none(
         self, seed_user, seed_periods,
     ):
         """The whole source list, by day and amount, hand-computed.

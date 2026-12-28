@@ -157,7 +157,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         assert figures.book_vs_bank == Decimal("0.00")
         assert figures.balance == Decimal("880.00")
 
-    def test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts(
+    def test_a_row_counts_on_its_type_row_even_when_its_cash_leg_inverts(
         self, seed_user, seed_periods,
     ):
         """The one shape where the leg's SIGN and the row's TYPE disagree.
@@ -362,7 +362,7 @@ class TestTheRemainderHoldsWhatTheSubtotalsCannot:
         assert figures.book_vs_bank == Decimal("500.00")
         assert figures.balance == Decimal("1500.00")
 
-    def test_the_OPENING_EQUITY_books_nothing_but_a_correction_to_it_does(
+    def test_the_opening_equity_books_nothing_but_a_correction_to_it_does(
         self, seed_user, seed_periods,
     ):
         """Plan step X-f3c-2a: the SEED is level; the assertion is movement.

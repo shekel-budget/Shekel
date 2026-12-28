@@ -176,7 +176,7 @@ class TestApplyStatusChangeSettleDay:
             db.session.refresh(txn)
             assert _settled_day(txn) == explicit
 
-    def test_an_instant_never_REACHES_this_seam(self, app, seed_user, seed_periods):
+    def test_an_instant_never_reaches_this_seam(self, app, seed_user, seed_periods):
         """A ``datetime`` is refused one layer out, so no call is ever made.
 
         Finding **N-179**, and it is a refusal rather than a conversion because
@@ -612,7 +612,7 @@ class TestRejectFutureSettleDay:
                 )
                 assert _settled_day(txn) == day
 
-    def test_the_refusal_reads_the_DISPLAY_clock(self, app, monkeypatch, seed_user, seed_periods):
+    def test_the_refusal_reads_the_display_clock(self, app, monkeypatch, seed_user, seed_periods):
         """The bound is the USER's today, not the process's UTC day.
 
         Ruling R-DH (b), one layer down.  Frozen at 01:00 UTC -- 20:00 EST /

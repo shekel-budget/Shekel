@@ -23,7 +23,7 @@ class TestItRefusesTheSummaryRowAsATransaction:
 
         assert len(lines) == 3
 
-    def test_a_summary_row_CARRYING_A_DATE_is_still_not_a_line(self):
+    def test_a_summary_row_carrying_a_date_is_still_not_a_line(self):
         """The control that actually grades the guard, and it had to be found.
 
         The first version of this test fed a summary with an EMPTY date, which
@@ -103,7 +103,7 @@ class TestItGradesTheParseAgainstTheFilesOwnSummary:
         with pytest.raises(StatementParseError, match="went out"):
             parse_statement(_SOURCE, payload)
 
-    def test_a_file_with_no_summary_is_REFUSED(self):
+    def test_a_file_with_no_summary_is_refused(self):
         """The summary is REQUIRED, and a truncated download is why.
 
         It is the only cross-check that survives when the running-balance
@@ -117,7 +117,7 @@ class TestItGradesTheParseAgainstTheFilesOwnSummary:
         with pytest.raises(StatementParseError, match="no 'Totals:' summary"):
             parse_statement(_SOURCE, build.build(rows, with_totals=False))
 
-    def test_a_TRUNCATED_file_is_refused_by_the_missing_summary(self):
+    def test_a_truncated_file_is_refused_by_the_missing_summary(self):
         """The shape the requirement exists for, end to end.
 
         A download cut short loses its trailing rows AND its summary; without
@@ -144,7 +144,7 @@ class TestItGradesTheParseAgainstTheFilesOwnSummary:
 class TestItRefusesWhatIsNotAFiniteAmount:
     """``Decimal("NaN")`` does not raise on its own, and that is the hole."""
 
-    def test_NaN_is_refused(self):
+    def test_nan_is_refused(self):
         """The measured critical defect: NaN passed every arm and committed.
 
         ``Decimal("NaN")`` constructs without raising AND survives
@@ -169,7 +169,7 @@ class TestItRefusesWhatIsNotAFiniteAmount:
         with pytest.raises(StatementParseError):
             parse_statement(_SOURCE, build.build([bad]))
 
-    def test_a_sub_cent_amount_rounds_HALF_UP(self):
+    def test_a_sub_cent_amount_rounds_half_up(self):
         """The whole reason ``_money`` calls ``round_money``, finally graded.
 
         SECU's OFX writes six decimal places (``-165.220000``), so a sub-cent
@@ -234,7 +234,7 @@ class TestItRefusesAFileItCannotTrust:
         with pytest.raises(StatementParseError, match="mixes 2 accounts"):
             parse_statement(_SOURCE, build.build(rows))
 
-    def test_a_file_out_of_DATE_ORDER_is_refused(self):
+    def test_a_file_out_of_date_order_is_refused(self):
         """Chronological order is a precondition of three separate things.
 
         The chain is a prefix sum, the identity ordinal is positional, and the
@@ -262,7 +262,7 @@ class TestItRefusesAFileItCannotTrust:
         with pytest.raises(StatementParseError, match="which account"):
             parse_statement(_SOURCE, build.build(rows))
 
-    def test_a_NUL_byte_is_refused_as_a_sentence_not_a_500(self):
+    def test_a_nul_byte_is_refused_as_a_sentence_not_a_500(self):
         """It survives decode and csv, then fails deep inside the driver.
 
         psycopg2 raised a ``ValueError``, which is not a ``SQLAlchemyError``,
@@ -326,7 +326,7 @@ class TestTheBalanceTheFileClaimsAboutItself:
         assert parsed.stated_balance == Decimal("2501.31")
         assert parsed.stated_balance_on == date(2026, 8, 16)
 
-    def test_a_file_stating_no_balance_states_NEITHER_half(self):
+    def test_a_file_stating_no_balance_states_neither_half(self):
         """An absent header is not an error; it is the absence of a claim.
 
         Both halves go together or neither does -- a figure with no day
@@ -347,7 +347,7 @@ class TestTheBalanceTheFileClaimsAboutItself:
         assert len(parsed.lines) == 1
 
     @pytest.mark.parametrize("day", ["13/45/2026", "02/30/2026", "00/00/0000"])
-    def test_a_day_that_is_not_a_date_REFUSES_the_file(self, day):
+    def test_a_day_that_is_not_a_date_refuses_the_file(self, day):
         """``strptime`` raises a bare ValueError the door does not catch.
 
         So each of these reached the 500 handler rather than the importer's own
@@ -358,7 +358,7 @@ class TestTheBalanceTheFileClaimsAboutItself:
         with pytest.raises(StatementParseError, match="not a date"):
             parse_statement(_SOURCE, build.build(rows, balance_as_of=day))
 
-    def test_a_SINGLE_DIGIT_day_is_read_rather_than_dropped(self):
+    def test_a_single_digit_day_is_read_rather_than_dropped(self):
         """``strptime`` accepts ``8/2/2026`` everywhere else in this adapter.
 
         A strict two-digit pattern made a stated header indistinguishable from
@@ -372,7 +372,7 @@ class TestTheBalanceTheFileClaimsAboutItself:
 
         assert parsed.stated_balance_on == date(2026, 8, 2)
 
-    def test_a_figure_with_a_THOUSANDS_SEPARATOR_is_read(self):
+    def test_a_figure_with_a_thousands_separator_is_read(self):
         """``$2,501.31`` is what a bank writes; it refused the whole file."""
         rows = [build.row(date(2026, 8, 16), "-25.00", "POS COFFEE")]
 
@@ -382,7 +382,7 @@ class TestTheBalanceTheFileClaimsAboutItself:
 
         assert parsed.stated_balance == Decimal("2501.31")
 
-    def test_a_figure_too_large_to_store_REFUSES_the_file(self):
+    def test_a_figure_too_large_to_store_refuses_the_file(self):
         """``round_money``'s quantize raised outside every handler here.
 
         ``1E+30`` is finite, so the NaN guard passes it through to a
@@ -396,7 +396,7 @@ class TestTheBalanceTheFileClaimsAboutItself:
                 _SOURCE, build.build(rows, stated_balance="1E+30"),
             )
 
-    def test_a_file_stating_its_balance_TWICE_is_refused(self):
+    def test_a_file_stating_its_balance_twice_is_refused(self):
         """Taking the first would be a coin toss about money.
 
         The module's own measurement is that one of these can lag the file, so
@@ -413,7 +413,7 @@ class TestTheBalanceTheFileClaimsAboutItself:
         with pytest.raises(StatementParseError, match="states its balance"):
             parse_statement(_SOURCE, doubled)
 
-    def test_a_balance_line_BELOW_the_header_is_a_transaction_and_not_a_claim(
+    def test_a_balance_line_below_the_header_is_a_transaction_and_not_a_claim(
         self,
     ):
         """The search is bounded ABOVE the header on purpose.

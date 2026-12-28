@@ -466,7 +466,7 @@ class TestScalarTail:
                 (date(2026, 6, 15), Decimal("180.00")),
             ]
 
-    def test_the_scalar_lands_after_the_LAST_row_of_the_final_run(
+    def test_the_scalar_lands_after_the_last_row_of_the_final_run(
         self, app, seed_user, seed_periods,
     ):
         """The ordering guard reads the run's END, not its start.
@@ -536,7 +536,7 @@ class TestContradictoryEvidence:
                 _run_backfill()
             db.session.rollback()
 
-    def test_two_rows_on_one_date_at_ONE_amount_are_fine(self, app, seed_user, seed_periods):
+    def test_two_rows_on_one_date_at_one_amount_are_fine(self, app, seed_user, seed_periods):
         """The guard is about contradiction, not about a repeated date.
 
         A paycheck cadence of 30 days or more legitimately lands one definition

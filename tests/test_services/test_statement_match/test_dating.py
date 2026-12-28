@@ -111,7 +111,7 @@ class TestThePurchaseTheFindingIsAbout:
         ],
         ids=["unsettled", "asserted", "observed", "entered"],
     )
-    def test_the_settle_state_changes_NOTHING_it_prints(self, settled_on, basis):
+    def test_the_settle_state_changes_nothing_it_prints(self, settled_on, basis):
         """A settled row and an unsettled one print alike, whatever the basis.
 
         The ruling's literal reading: whatever the app recorded on the cash
@@ -124,7 +124,7 @@ class TestThePurchaseTheFindingIsAbout:
 
         assert days == row_days(_purchase(), _line(date(2026, 7, 14)))
 
-    def test_the_gap_is_from_the_PURCHASE_DAY_and_not_from_the_window(self):
+    def test_the_gap_is_from_the_purchase_day_and_not_from_the_window(self):
         """An asserted purchase's window spans 07-13 .. 08-18, inside which the
         bank's 07-14 is "0 days outside" -- and 1 day after the purchase, which
         is what the reviewer asked for."""
@@ -136,7 +136,7 @@ class TestThePurchaseTheFindingIsAbout:
             "the bank posted it 1 day after the purchase"
         )
 
-    def test_the_gap_is_measured_from_the_POSTED_day_not_the_made_day(self):
+    def test_the_gap_is_measured_from_the_posted_day_not_the_made_day(self):
         """The matcher bounds by ``posted_on`` and the match writes it; a
         stated transaction day on the line changes the sentence not at all."""
         stated = _line(date(2026, 7, 14), transaction_on=date(2026, 7, 13))
@@ -228,7 +228,7 @@ class TestARowTheOfferSetCannotProduce:
         assert days.facts == (DayFact(label=PURCHASED, text="07/13"),)
         assert days.gap == "the bank posted it 1 day after the purchase"
 
-    def test_a_transaction_with_no_paycheck_is_UNDATED_and_prints_nothing(self):
+    def test_a_transaction_with_no_paycheck_is_undated_and_prints_nothing(self):
         """Unconstructible through the constructor, which declines the row."""
         days = row_days(_bill(period=None), _line(date(2026, 7, 14)))
 

@@ -30,9 +30,9 @@ class TestWhetherAStatementReconcilesTheSPAN:
 
     **Two are FIRING CONTROLS over the two zero-counts**, and each exists
     because the other cannot see its case.
-    ``test_a_GAP_between_two_imports_is_not_reconciliation`` builds a span
+    ``test_a_gap_between_two_imports_is_not_reconciliation`` builds a span
     compared in full, agreeing on every day, whose middle two days no import
-    covers.  ``test_imported_days_past_the_TWO_YEAR_drawing_bound_are_not_reconciliation``
+    covers.  ``test_imported_days_past_the_two_year_drawing_bound_are_not_reconciliation``
     builds the mirror -- every day imported and every drawn day agreeing,
     while the comparison draws only the last two years.  *The mirror was built
     on days before the account's first cash fact until plan step
@@ -43,7 +43,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
     instead.*
     """
 
-    def test_every_day_imported_compared_and_agreeing_RECONCILES(
+    def test_every_day_imported_compared_and_agreeing_reconciles(
         self, app, seed_user, seed_periods,
     ):
         """Books open 2026-03-01; two lines, two rows that match them.
@@ -130,7 +130,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.disagreeing == 1
             assert over.reconciles is False
 
-    def test_a_GAP_between_two_imports_is_not_reconciliation(self, app, seed_user, seed_periods):
+    def test_a_gap_between_two_imports_is_not_reconciliation(self, app, seed_user, seed_periods):
         """A day between two imports is NOT COMPARED, and ``unimported`` says why.
 
         Books open 2026-02-28.  One import's lines run 2026-03-01..2026-03-02
@@ -199,7 +199,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.imported_unchecked == 0
             assert over.reconciles is False
 
-    def test_a_books_day_before_the_first_entry_is_COMPARED_not_unchecked(
+    def test_a_books_day_before_the_first_entry_is_compared_not_unchecked(
         self, app, seed_user, seed_periods,
     ):
         """The fixture the mirror control used to stand on, and its answer now.
@@ -247,7 +247,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.disagreeing == 1
             assert over.reconciles is False
 
-    def test_imported_days_past_the_TWO_YEAR_drawing_bound_are_not_reconciliation(
+    def test_imported_days_past_the_two_year_drawing_bound_are_not_reconciliation(
         self, app, seed_user, seed_periods,
     ):
         """A FIRING control over the ``unchecked`` term.
@@ -311,7 +311,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.reconciles is False
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_EMPTY_span_reconciles_NOTHING(self, app, seed_user):
+    def test_an_empty_span_reconciles_nothing(self, app, seed_user):
         """A span with no day in it satisfies "nothing disagreed" for free.
 
         The state every account is CREATED in: the books open and the
@@ -338,7 +338,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert resolved.reconciliation.disagreeing == 0
             assert resolved.reconciliation.reconciles is False
 
-    def test_an_account_with_NO_statement_has_NO_verdict(self, app, seed_user, seed_periods):
+    def test_an_account_with_no_statement_has_no_verdict(self, app, seed_user, seed_periods):
         """An absence, never an empty comparison.
 
         "Nobody has imported a statement" and "the statements say nothing
@@ -362,7 +362,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
     """Four shapes the code reaches that its first build left ungraded."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_BACK_DATED_assertion_BELOW_the_books_never_governs(self, app, seed_user):
+    def test_a_back_dated_assertion_below_the_books_never_governs(self, app, seed_user):
         """Finding N-400's state reaches this figure at all -- and it does not.
 
         Nothing bounds an assertion at its account's ``opened_on``
@@ -403,7 +403,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             # which is the only way this state is reachable.
             assert difference.span.is_empty is True
 
-    def test_TWO_assertions_on_ONE_day_take_the_LAST(self, app, seed_user, seed_periods):
+    def test_two_assertions_on_one_day_take_the_last(self, app, seed_user, seed_periods):
         """The governing declaration is the last one TYPED, not the first.
 
         The shape this arc measured on production Checking 2026-04-15 -- three
@@ -435,7 +435,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             assert difference.books == Decimal("850.00")
             assert difference.amount == Decimal("150.00")
 
-    def test_a_CREDIT_CARD_is_served_and_its_signs_are_LEDGER_NATIVE(
+    def test_a_credit_card_is_served_and_its_signs_are_ledger_native(
         self, app, seed_user, seed_periods,
     ):
         """A liability the cash detail page serves, and nothing else covered.
@@ -480,7 +480,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             assert difference.amount == Decimal("-50.00")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_span_of_TWO_YEARS_costs_no_day_list(self, app, seed_user):
+    def test_a_span_of_two_years_costs_no_day_list(self, app, seed_user):
         """The seeded account's own span is 789 days, and that is the ordinary case.
 
         Its books open 2024-01-04 and a declaration lands 2026-03-03, so the

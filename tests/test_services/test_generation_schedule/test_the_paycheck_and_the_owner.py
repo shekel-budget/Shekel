@@ -373,7 +373,7 @@ class TestAWindowMustBelongToTheOwner:
     # CONSTRUCTIBLE.  The ordinal is a row's position in payday order now, and
     # ``derive_periods`` is the one thing that computes it.
 
-    def test_a_narrowed_WINDOW_still_resolves_against_the_whole_schedule(
+    def test_a_narrowed_window_still_resolves_against_the_whole_schedule(
         self, app, seed_user, seed_periods,
     ):
         """Defect **D22**, graded BEHAVIOURALLY because the type cannot grade it.

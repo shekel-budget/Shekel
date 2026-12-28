@@ -182,7 +182,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert event_of(transfer).amount == PLANNED
         assert len(matches()) == 1
 
-    def test_UNDONE_after_the_cards_match_it_takes_the_banks_figure_again(self, seed_user):
+    def test_undone_after_the_cards_match_it_takes_the_banks_figure_again(self, seed_user):
         """The undo takes the card's match with the payment, so nothing disagrees any more.
 
         Undone, the transfer is planned at $450.00 with no statement showing

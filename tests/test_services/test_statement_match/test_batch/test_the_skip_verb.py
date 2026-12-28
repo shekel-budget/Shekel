@@ -40,7 +40,7 @@ class TestAPassCarriesTheSKIPVerb:
         assert outcome.refused_count == 0
         assert db.session.query(StatementLineSkip).count() == 1
 
-    def test_a_skip_only_pass_does_NOT_render_nothing_moved(self, seed_user):
+    def test_a_skip_only_pass_does_not_render_nothing_moved(self, seed_user):
         """FIRING CONTROL for :attr:`BatchOutcome.moved_nothing`.
 
         Drop ``skipped_count`` from that predicate and this fails: the receipt
@@ -64,7 +64,7 @@ class TestAPassCarriesTheSKIPVerb:
         assert outcome.deposited_count == 0
         assert outcome.residual_total == Decimal("0.00")
 
-    def test_the_receipt_names_the_figure_the_day_and_what_it_did_NOT_do(self, seed_user):
+    def test_the_receipt_names_the_figure_the_day_and_what_it_did_not_do(self, seed_user):
         """Ruling **R-GD(a)**: a consent naming a count and no figure is a
         consent to an amount nobody stated.
 
@@ -91,7 +91,7 @@ class TestAPassCarriesTheSKIPVerb:
         # amount to convert from.
         assert item.amount == Decimal("-41.18")
 
-    def test_a_REPEAT_is_applied_reports_itself_and_counts_NOTHING(self, seed_user):
+    def test_a_repeat_is_applied_reports_itself_and_counts_nothing(self, seed_user):
         """``was_already_skipped`` is a fact about a PRESS, not about a row.
 
         A second press states the same decision, so it is an outcome rather
@@ -119,7 +119,7 @@ class TestAPassCarriesTheSKIPVerb:
         # confirmed a day you already had"* over an act that confirmed no day.
         assert not again.moved_nothing
 
-    def test_a_line_the_door_refuses_is_ONE_refusal_and_the_rest_land(self, seed_user):
+    def test_a_line_the_door_refuses_is_one_refusal_and_the_rest_land(self, seed_user):
         """The savepoint policy, on the fourth act class.
 
         A card payment (**R-JI**) and an ordinary line in one press: the first
@@ -156,7 +156,7 @@ class TestARuleConsentedPassMayNotSkip:
     """
 
     @pytest.mark.usefixtures("seed_user")
-    def test_it_is_refused_at_the_VALUE(self):
+    def test_it_is_refused_at_the_value(self):
         """A programming error, so a ``ValueError`` and not a refusal
         sentence: no wire value reaches the consent field."""
         with pytest.raises(ValueError) as caught:
@@ -170,7 +170,7 @@ class TestARuleConsentedPassMayNotSkip:
         assert "filed_at_import" in str(caught.value)
 
     @pytest.mark.usefixtures("seed_user")
-    def test_a_TICKED_pass_carrying_the_same_skip_is_legal(self):
+    def test_a_ticked_pass_carrying_the_same_skip_is_legal(self):
         """FIRING CONTROL: the refusal is keyed on the CONSENT and not on the
         act class, so the identical batch under a tick constructs."""
         batch = ReviewedBatch(

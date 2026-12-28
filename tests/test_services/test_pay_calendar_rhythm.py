@@ -102,7 +102,7 @@ class TestPaydaysInMonthThrough:
             _calendar(26), date(2026, 2, 28),
         ) == (date(2026, 2, 13), date(2026, 2, 27))
 
-    def test_a_month_below_the_record_is_counted_from_the_RHYTHM(self):
+    def test_a_month_below_the_record_is_counted_from_the_rhythm(self):
         """Below the opening payday the rhythm continues, and this is X-bh-2.
 
         The schedule opens 2026-01-02, so December 2025 holds no recorded
@@ -125,7 +125,7 @@ class TestPaydaysInMonthThrough:
             date(2025, 12, 31),
         ) == (date(2025, 12, 5), date(2025, 12, 19))
 
-    def test_an_UNSTATED_history_counts_only_the_RECORD(self):
+    def test_an_unstated_history_counts_only_the_record(self):
         """THE CONTROL, and the default every owner starts at.
 
         The same calendar and the same month for an owner nobody has asked.
@@ -297,7 +297,7 @@ class TestTheBackwardRhythmAndItsFloor:
             date(2025, 12, 31),
         ) == (date(2025, 12, 19),)
 
-    def test_a_floor_ON_the_opening_payday_counts_nothing_below_the_record(self):
+    def test_a_floor_on_the_opening_payday_counts_nothing_below_the_record(self):
         """The owner whose first payday is the first one they were ever paid.
 
         ``pay_calendar:R-PC14`` calls that an ordinary state -- the Generate
@@ -311,7 +311,7 @@ class TestTheBackwardRhythmAndItsFloor:
             date(2025, 12, 31),
         ) == ()
 
-    def test_a_floor_ON_a_rhythm_payday_KEEPS_that_payday(self):
+    def test_a_floor_on_a_rhythm_payday_keeps_that_payday(self):
         """The floor is INCLUSIVE, and this is the arm nothing measured.
 
         An adversarial review of plan step balance:X-bh-2 mutated
@@ -340,7 +340,7 @@ class TestTheBackwardRhythmAndItsFloor:
             exact, date(2025, 12, 31),
         )
 
-    def test_a_backdated_payday_ON_new_years_day_is_counted(self):
+    def test_a_backdated_payday_on_new_years_day_is_counted(self):
         """The same boundary where a calendar YEAR opens, which is the costly one.
 
         A year-to-date span opens on 1 January, so a backdated payday landing
@@ -362,7 +362,7 @@ class TestTheBackwardRhythmAndItsFloor:
             date(2026, 1, 1),
         )
 
-    def test_the_floor_is_not_an_ANCHOR(self):
+    def test_the_floor_is_not_an_anchor(self):
         """A floor off the rhythm truncates it; it does not re-phase it.
 
         2025-11-30 is not a payday of a biweekly rhythm anchored on
@@ -409,7 +409,7 @@ class TestTheBackwardRhythmAndItsFloor:
             date(2025, 12, 31),
         ) == ()
 
-    def test_the_floor_bounds_the_PROJECTION_and_never_the_RECORD(self):
+    def test_the_floor_bounds_the_projection_and_never_the_record(self):
         """A SAVED payday below a stated floor is still counted.
 
         The state the case above describes, from the other side.  After a reset
@@ -476,7 +476,7 @@ class TestTheBackwardRhythmAndItsFloor:
             for earlier, later in zip(days, days[1:])
         )
 
-    def test_ALL_THREE_segments_answer_one_span(self):
+    def test_all_three_segments_answer_one_span(self):
         """Backward, saved and projected in one question -- the untested path.
 
         A short record priced late in its year opens the span below the record
@@ -501,7 +501,7 @@ class TestTheBackwardRhythmAndItsFloor:
             for earlier, later in zip(days, days[1:])
         )
 
-    def test_an_IRREGULAR_record_anchors_the_backward_half_on_its_FIRST_payday(
+    def test_an_irregular_record_anchors_the_backward_half_on_its_first_payday(
         self,
     ):
         """A saved set need not be an arithmetic progression, and this one is not.
@@ -599,7 +599,7 @@ class TestProjectionPaydaysInMonthThrough:
             calendar, date(2026, 2, 28),
         )[0] == date(2026, 2, 13)
 
-    def test_the_only_payday_of_a_month_holding_ONE(self):
+    def test_the_only_payday_of_a_month_holding_one(self):
         """The fifth case ``earliest_start_in_month`` used to carry.
 
         An adversarial review of plan step balance:X-bh-2 found this shape was
@@ -796,7 +796,7 @@ class TestTheBackwardRhythmDISPLACES:
             self._NOMINAL_NEW_YEAR, BusinessDayShiftEnum.PRIOR,
         ) == date(2025, 12, 31)
 
-    def test_a_holiday_payday_is_counted_in_the_YEAR_IT_WAS_PAID(self):
+    def test_a_holiday_payday_is_counted_in_the_year_it_was_paid(self):
         """N-398, worked: nine 2026 paychecks under ``prior``, ten under ``none``.
 
         The year-to-date at 2026-05-21 spans ``[2026-01-01, 2026-05-20]``.
@@ -828,7 +828,7 @@ class TestTheBackwardRhythmDISPLACES:
         assert len(spans[BusinessDayShiftEnum.NEXT]) == 10
         assert spans[BusinessDayShiftEnum.NEXT][0] == date(2026, 1, 2)
 
-    def test_a_grid_day_ABOVE_the_span_is_counted_when_it_is_PAID_inside(self):
+    def test_a_grid_day_above_the_span_is_counted_when_it_is_paid_inside(self):
         """December 2025 holds THREE paydays under ``prior``, and one is January's.
 
         The walk's upper widening, which is the half that is necessary: the
@@ -848,7 +848,7 @@ class TestTheBackwardRhythmDISPLACES:
             self._developer(BusinessDayShiftEnum.NONE), date(2025, 12, 31),
         ) == (date(2025, 12, 4), date(2025, 12, 18))
 
-    def test_a_grid_day_BELOW_the_span_is_counted_when_it_is_PAID_inside(self):
+    def test_a_grid_day_below_the_span_is_counted_when_it_is_paid_inside(self):
         """``next`` pushes the 2026-01-01 grid day onto a floor of 2026-01-02.
 
         The other direction, reached through the stated history floor rather
@@ -865,7 +865,7 @@ class TestTheBackwardRhythmDISPLACES:
 
         assert counted == (date(2026, 1, 2), date(2026, 1, 15), date(2026, 1, 29))
 
-    def test_the_backward_half_still_MEETS_the_record_exactly(self):
+    def test_the_backward_half_still_meets_the_record_exactly(self):
         """No day is counted twice and none is skipped at the seam.
 
         The saved half is authoritative from ``periods[0].start_date`` up, and
@@ -888,7 +888,7 @@ class TestTheBackwardRhythmDISPLACES:
             assert (span[1] - span[0]).days == _CADENCE, shift
             assert span[0] not in recorded and span[1] in recorded, shift
 
-    def test_the_walk_matches_a_BRUTE_FORCE_reference_over_randomised_spans(
+    def test_the_walk_matches_a_brute_force_reference_over_randomised_spans(
         self,
     ):
         """The bound is exhaustive AND minimal, swept rather than argued.

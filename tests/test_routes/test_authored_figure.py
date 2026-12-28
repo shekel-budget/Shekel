@@ -77,7 +77,7 @@ class TestWhetherAHumanAuthoredTheFigure:
         data = {"amount": Decimal("400.00"), "amount_as_rendered": Decimal("250.00")}
         assert figure_was_authored(data, "amount") is True
 
-    def test_a_figure_with_NO_companion_claims_no_authorship(self):
+    def test_a_figure_with_no_companion_claims_no_authorship(self):
         """The residual, and it is unreachable through any door.
 
         **This case pinned the opposite answer until an adversarial review.**
@@ -99,7 +99,7 @@ class TestWhetherAHumanAuthoredTheFigure:
         """
         assert figure_was_authored({"amount": Decimal("400.00")}, "amount") is False
 
-    def test_the_two_doors_ask_about_their_OWN_field(self):
+    def test_the_two_doors_ask_about_their_own_field(self):
         """One producer, two field names, no shared mutable state.
 
         The transaction door asks about ``estimated_amount`` and the transfer
@@ -135,7 +135,7 @@ class TestTheSchemasRefuseAFigureWithNoCompanion:
         errors = TransferUpdateSchema().validate({"amount": "400.00"})
         assert "amount_as_rendered" in errors, errors
 
-    def test_a_payload_with_NO_figure_is_not_refused(self):
+    def test_a_payload_with_no_figure_is_not_refused(self):
         """The refusal is about the PAIR, not about demanding a companion.
 
         A notes-only save on a row whose amount box is disabled posts neither,

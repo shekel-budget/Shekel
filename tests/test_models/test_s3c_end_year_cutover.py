@@ -324,7 +324,7 @@ class TestTheBackfillCarriesEachOwnersHorizon:
 
             assert _terminal_year_of(row.id) is None
 
-    def test_each_owner_takes_their_OWN_horizon(
+    def test_each_owner_takes_their_own_horizon(
         self, app, seed_user, seed_second_user,
     ):
         """Two owners, two horizons, and neither raise takes the other's.

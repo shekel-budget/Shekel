@@ -112,7 +112,7 @@ class TestTheDevelopersJuly:
 class TestAHolidayPayday:
     """A payday a convention moves keeps the period it was scheduled for."""
 
-    def test_paid_EARLY_it_pays_the_scheduled_period(self):
+    def test_paid_early_it_pays_the_scheduled_period(self):
         """Thanksgiving 2030 under ``prior``: paid Wed 11-27, pays Sat 11-09 .. Fri 11-22.
 
         Scheduled 11-28: 11-28 - 6 = 11-22, and the day after 11-14 - 6.  Read
@@ -136,7 +136,7 @@ class TestAHolidayPayday:
             calendar, _paycheck(calendar, date(2030, 12, 12)).start_date, GAP,
         ) == PaidDays(first=date(2030, 11, 23), last=date(2030, 12, 6))
 
-    def test_paid_LATE_it_pays_the_scheduled_period(self):
+    def test_paid_late_it_pays_the_scheduled_period(self):
         """Under ``next`` Thanksgiving is paid Fri 11-29, and still pays 11-09 .. 11-22."""
         calendar = _calendar(
             _fortnights(date(2030, 1, 10), 2), (era_of(date(2030, 1, 10), 14, NEXT),),

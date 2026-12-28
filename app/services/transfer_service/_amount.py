@@ -66,8 +66,8 @@ def apply_amount_ownership(transfer: Transfer, ownership) -> None:
     DERIVE-mode loan payment, where handing a leg back reverted the owner's
     ``$1,325.00`` to the contract's ``$1,499.10`` -- once through the FORM's
     period move and once through an UNRELATED-FIELD save, and both are graded by
-    ``test_the_FORMs_period_move_does_not_HAND_BACK_a_taken_leg`` and
-    ``test_an_UNRELATED_field_save_does_not_HAND_BACK_a_taken_leg``.  Those
+    ``test_the_forms_period_move_does_not_hand_back_a_taken_leg`` and
+    ``test_an_unrelated_field_save_does_not_hand_back_a_taken_leg``.  Those
     tests now describe a door that cannot reach this function without meaning
     to.
 

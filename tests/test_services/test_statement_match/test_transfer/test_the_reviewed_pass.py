@@ -105,7 +105,7 @@ class TestThePassReportsIt:
         ) in html
         assert "Nothing moved" not in html
 
-    def test_a_REFUSED_transfer_does_not_cost_the_others(self, seed_user):
+    def test_a_refused_transfer_does_not_cost_the_others(self, seed_user):
         """The ruled policy: a refusal leaves nothing behind and the rest land."""
         savings = a_savings(seed_user)
         archived = a_savings(seed_user, name="Old Jar")
@@ -144,7 +144,7 @@ class TestTheBatchCarriesIt:
         assert batch.line_ids == frozenset({first.id, second.id})
         assert batch.item_count == 2
 
-    def test_a_STANDING_RULE_may_not_carry_one(self, seed_user):
+    def test_a_standing_rule_may_not_carry_one(self, seed_user):
         """No standing answer says a line is a transfer, so a rule pass carrying one is a bug."""
         savings = a_savings(seed_user)
         line = a_line(seed_user)

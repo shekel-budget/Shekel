@@ -147,7 +147,7 @@ class TestTheDaysAPlacementWasWorkedOutOver:
 class TestAnImportWithdrawsOnlyWhatItUndercuts:
     """Through the upload door."""
 
-    def test_an_OLDER_file_across_a_GAP_keeps_the_newer_balance(self, seed_user):
+    def test_an_older_file_across_a_gap_keeps_the_newer_balance(self, seed_user):
         """The ruling's example: both files prove themselves, 1,985.00 on
         08-21 and then 470.00 on 03-05 (500.00 - 20.00 - 10.00).  Both stand,
         and August is still priced."""
@@ -169,7 +169,7 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
             seed_user["account"].id, [date(2026, 8, 3)],
         ).balances == {date(2026, 8, 3): Decimal("1990.00")}
 
-    def test_an_older_file_ending_the_day_BEFORE_keeps_it_too(self, seed_user):
+    def test_an_older_file_ending_the_day_before_keeps_it_too(self, seed_user):
         """No gap, and still no line in the stretch: 03-01..03-04 joins the
         run 03-05..03-10, whose 965.00 was worked out over its own lines.
         The older file's 980.00 is that run's opening, so the two agree."""
@@ -190,7 +190,7 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
             date(2026, 3, 10): Decimal("965.00"),
         }
 
-    def test_a_LONGER_file_keeps_the_balance_it_was_worked_back_from(self, seed_user):
+    def test_a_longer_file_keeps_the_balance_it_was_worked_back_from(self, seed_user):
         """**ruling#4859**'s example: 03-01 and 03-12 are new and neither
         is in 03-05..03-10, so the 965.00 stands beside the 962.00 -- and the
         one run they now share checks one against the other, 962.00 + 3.00."""
@@ -214,7 +214,7 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
         )
         assert checked.agrees
 
-    def test_a_line_added_INSIDE_the_stretch_withdraws_it_and_names_that_day(self, seed_user):
+    def test_a_line_added_inside_the_stretch_withdraws_it_and_names_that_day(self, seed_user):
         """The control, and why every new day is passed: the same file with
         -6.00 on 03-08.  The earliest new day is 03-01, which undercuts
         nothing; the release names 03-08, the line the 965.00 was worked out
@@ -251,7 +251,7 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
             (8, {14: "961.00"}),
         ],
     )
-    def test_a_late_line_withdraws_only_balances_BUILT_over_its_day(
+    def test_a_late_line_withdraws_only_balances_built_over_its_day(
         self, seed_user, late_day, standing,
     ):
         """**ruling#4890**: the days imported when it was worked out.
@@ -291,7 +291,7 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
 class TestADeleteWithdrawsByTheSameRule:
     """Through the delete door, against the confirmation it previews with."""
 
-    def test_deleting_an_older_file_across_a_GAP_keeps_the_newer_balance(self, seed_user):
+    def test_deleting_an_older_file_across_a_gap_keeps_the_newer_balance(self, seed_user):
         """March goes and August's 1,985.00 stands; the confirmation had
         promised that nothing else would be withdrawn."""
         user_id, account_id = seed_user["user"].id, seed_user["account"].id
@@ -317,7 +317,7 @@ class TestADeleteWithdrawsByTheSameRule:
             date(2026, 8, 21): Decimal("1985.00"),
         }
 
-    def test_deleting_lines_INSIDE_the_stretch_still_withdraws_it(self, seed_user):
+    def test_deleting_lines_inside_the_stretch_still_withdraws_it(self, seed_user):
         """The control: 03-01..03-10 and then 03-11..03-20 are one stretch, so
         the later file's 955.00 rests on the lines the delete removes, and
         the confirmation says one placement goes."""
@@ -347,7 +347,7 @@ class TestADeleteWithdrawsByTheSameRule:
         assert removal.anchors_released == 1
         assert _standing(seed_user) == {}
 
-    def test_importing_a_file_and_DELETING_it_leaves_every_other_balance(self, seed_user):
+    def test_importing_a_file_and_deleting_it_leaves_every_other_balance(self, seed_user):
         """**ruling#4890**'s example: 965.00 over 03-05..03-10, then a
         longer 03-01..03-12 imported and deleted.  The record is the first
         file's again, and so is the balance it proved."""
@@ -376,7 +376,7 @@ class TestADeleteWithdrawsByTheSameRule:
             account_id, [date(2026, 3, 5)],
         ).balances == {date(2026, 3, 5): Decimal("970.00")}
 
-    def test_EVERY_deleted_day_is_asked_about_not_the_earliest_alone(self, seed_user):
+    def test_every_deleted_day_is_asked_about_not_the_earliest_alone(self, seed_user):
         """The lines that go are on 03-01 and 03-08, and only the second is
         in the days the 982.00 was worked out over, 03-05..03-12.
 

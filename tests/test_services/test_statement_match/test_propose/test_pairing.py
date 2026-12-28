@@ -23,14 +23,14 @@ class TestTheWindowAccessorItself:
     green.
     """
 
-    def test_an_OBSERVED_day_is_a_point_and_beats_the_period(self):
+    def test_an_observed_day_is_a_point_and_beats_the_period(self):
         """A settled row's window is the day it settled, whatever it budgets."""
         row = _row(1, "-25.00", settled_on=date(2026, 5, 20),
                    period=(date(2026, 5, 1), date(2026, 5, 14)))
 
         assert row.expected_window == (date(2026, 5, 20), date(2026, 5, 20))
 
-    def test_a_PURCHASE_day_is_a_point(self):
+    def test_a_purchase_day_is_a_point(self):
         """``transaction_entries.purchased_on`` is NOT NULL, so every purchase
         has one and "undated" is true only of its cash clock."""
         purchase = CandidateRow(
@@ -42,11 +42,11 @@ class TestTheWindowAccessorItself:
 
         assert purchase.expected_window == (_DAY, _DAY)
 
-    def test_a_BILL_is_its_whole_pay_period(self):
+    def test_a_bill_is_its_whole_pay_period(self):
         """Both ends, because the period is the whole of what the app says."""
         assert _bill(1, "-25.00").expected_window == _PERIOD
 
-    def test_a_PURCHASE_window_is_its_day_and_NEVER_its_paycheck(self):
+    def test_a_purchase_window_is_its_day_and_never_its_paycheck(self):
         """The period a purchase carries is where it is BUDGETED, not when.
 
         Plan step ``bank_import:X-gz`` put the envelope's period on every
@@ -69,7 +69,7 @@ class TestTheWindowAccessorItself:
 
         assert early.expected_window == (date(2026, 7, 13), date(2026, 7, 13))
 
-    def test_a_row_with_NO_window_is_NOT_OFFERABLE(self):
+    def test_a_row_with_no_window_is_not_offerable(self):
         """The other reading of "no window" is finding N-312 itself.
 
         Unconstructible through either candidate arm -- a purchase's day is a
@@ -126,7 +126,7 @@ class TestOneLineToOneRow:
         assert len(proposals) == 1
         assert proposals[0].day_gap == DAY_WINDOW
 
-    def test_a_SETTLED_row_is_bounded_by_its_settle_day_not_its_period(self):
+    def test_a_settled_row_is_bounded_by_its_settle_day_not_its_period(self):
         """An OBSERVATION beats a belief, and the branch order is the rule.
 
         ``_candidates`` fills a pay period on every row, settled ones
@@ -159,7 +159,7 @@ class TestOneLineToOneRow:
         assert len(proposals) == 1
         assert proposals[0].day_gap is None
 
-    def test_an_undated_proposal_does_not_CONFIRM_a_day(self):
+    def test_an_undated_proposal_does_not_confirm_a_day(self):
         """``None`` is not zero, and reading it as zero told the user a lie.
 
         **This test asserted ``day_gap == 0`` until an adversarial design
@@ -329,7 +329,7 @@ class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
             parent_id=900, purchased_on=made_on,
         )
 
-    def test_it_is_paired_with_the_line_it_is_LEGAL_against(self):
+    def test_it_is_paired_with_the_line_it_is_legal_against(self):
         """Two ordinary lines share an amount; only one is near the purchase.
 
         The illegal line posts EARLIER, so a loop taking lines in day order
@@ -346,7 +346,7 @@ class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
         assert len(proposals) == 1
         assert proposals[0].lines[0].line_id == near.line_id
 
-    def test_a_purchase_near_NEITHER_line_is_not_offered(self):
+    def test_a_purchase_near_neither_line_is_not_offered(self):
         """No line in the group is legal, so no proposal survives.
 
         **It is NOT a control for the ``any()`` group filter**, and a first
@@ -376,7 +376,7 @@ class TestAProposalSaysWhichOfThreeThingsItWouldDO:
     test-quality review 2026-08-19.
     """
 
-    def test_no_gap_at_all_is_SETTLE_and_not_confirm(self):
+    def test_no_gap_at_all_is_settle_and_not_confirm(self):
         """``None`` is not zero, and reading it as falsy is the whole risk."""
         proposal = _offers(
             [_line(1, "-25.00", _DAY)], [_bill(10, "-25.00")],
@@ -386,7 +386,7 @@ class TestAProposalSaysWhichOfThreeThingsItWouldDO:
         assert proposal.review_class == "settle"
         assert proposal.confirms is False
 
-    def test_a_zero_gap_is_CONFIRM(self):
+    def test_a_zero_gap_is_confirm(self):
         """The class it must not be collapsed into."""
         proposal = _offers(
             [_line(1, "-25.00", _DAY)], [_row(10, "-25.00", _DAY)],
@@ -395,7 +395,7 @@ class TestAProposalSaysWhichOfThreeThingsItWouldDO:
         assert proposal.day_gap == 0
         assert proposal.review_class == "confirm"
 
-    def test_a_real_gap_is_CORRECT(self):
+    def test_a_real_gap_is_correct(self):
         """The third, so the partition is exercised in all three arms."""
         proposal = _offers(
             [_line(1, "-25.00", _DAY)],
@@ -405,7 +405,7 @@ class TestAProposalSaysWhichOfThreeThingsItWouldDO:
         assert proposal.day_gap == 3
         assert proposal.review_class == "correct"
 
-    def test_the_three_classes_PARTITION_a_mixed_pass(self):
+    def test_the_three_classes_partition_a_mixed_pass(self):
         """Every proposal has exactly one class, and the three cover them all.
 
         The property the screen's captions rely on: they count by class and

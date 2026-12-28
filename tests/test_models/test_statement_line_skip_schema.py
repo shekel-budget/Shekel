@@ -328,7 +328,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
             "created_at",
         }
 
-    def test_every_column_is_NOT_NULL_in_the_DATABASE(self):
+    def test_every_column_is_not_null_in_the_database(self):
         """The premise :func:`~._undisposed.skipped` rests on, asked of the DB.
 
         **That reader carries no ``IS NOT NULL`` guard**, which is only safe

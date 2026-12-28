@@ -259,7 +259,7 @@ class TestACheckingExportsFirstBalanceIsACentOut:
 class TestTheBalanceItDisagreedWithIsNotInDoubt:
     """The way out deletes an import, so it is offered only where it is one."""
 
-    def test_a_PROVED_balance_is_named_and_no_delete_is_offered(self, auth_client, seed_user):
+    def test_a_proved_balance_is_named_and_no_delete_is_offered(self, auth_client, seed_user):
         """965.00 is proved by its own file's lines.  962.01 on 03-12 is a cent
         from the 962.00 it comes to, and it is not the 965.00 that is wrong."""
         account_id = seed_user["account"].id
@@ -296,7 +296,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         assert "delete that import" not in message
         assert "may be the one that is wrong" not in message
 
-    def test_one_this_import_WITHDREW_is_said_to_be_gone(self, auth_client, seed_user):
+    def test_one_this_import_withdrew_is_said_to_be_gone(self, auth_client, seed_user):
         """The second file adds -9.00 on 03-02, a day the first's 97.00 was
         worked out over, so that balance goes with this very import.  Telling
         the owner to delete the file would be an act with nothing to gain."""

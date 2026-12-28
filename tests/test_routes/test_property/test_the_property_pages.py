@@ -87,7 +87,7 @@ class TestPropertyDetailPage:
         assert b"400,000" in body
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_the_page_REFUSES_a_missing_params_row_rather_than_creating_one(
+    def test_the_page_refuses_a_missing_params_row_rather_than_creating_one(
         self, app, auth_client, seed_user,
     ):
         """The appreciation twin of the interest refusal (plan step X-i3).
@@ -123,7 +123,7 @@ class TestPropertyDetailPage:
             ).first() is None, "the render manufactured a row on its way out"
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_reclassing_INTO_a_property_type_seeds_its_params_row(
+    def test_reclassing_into_a_property_type_seeds_its_params_row(
         self, app, auth_client, seed_user,
     ):
         """The APPRECIATING arm of the shared seeder, at the re-class door.

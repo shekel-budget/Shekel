@@ -60,7 +60,7 @@ class TestUndoingASkip:
         with pytest.raises(ValidationError):
             unskip_line(recorded.skip_id, owner_id, account_id)
 
-    def test_ANOTHER_owners_skip_is_refused(self, seed_user, seed_second_user):
+    def test_another_owners_skip_is_refused(self, seed_user, seed_second_user):
         """FIRING CONTROL: the ownership filter on the undo door.
 
         Drop either term of the filter and this deletes a decision belonging to
@@ -81,10 +81,10 @@ class TestUndoingASkip:
 
         assert db.session.get(StatementLineSkip, recorded.skip_id) is not None
 
-    def test_the_CALLERS_OWN_OTHER_ACCOUNT_cannot_undo_this_ones_skip(self, seed_user):
+    def test_the_callers_own_other_account_cannot_undo_this_ones_skip(self, seed_user):
         """FIRING CONTROL for the ACCOUNT term, isolated from the owner term.
 
-        :meth:`test_ANOTHER_owners_skip_is_refused` cannot do this: its two
+        :meth:`test_another_owners_skip_is_refused` cannot do this: its two
         users differ in BOTH ``account_id`` and ``user_id``, so dropping either
         filter alone still refuses and only dropping both fails the case.  One
         owner holding two accounts separates them -- drop
@@ -203,7 +203,7 @@ class TestTheReviewPassStopsAsking:
     # header carries the predicate count.  Named by adversarial design review
     # 2026-09-02.
 
-    def test_the_reconcile_pages_TO_EXPLAIN_count_drops(self, seed_user):
+    def test_the_reconcile_pages_to_explain_count_drops(self, seed_user):
         """The hero's own figure, which is what the owner reads.
 
         The Skipped TAB is plan step ``bank_import:X-gj-4c``'s, so this
@@ -224,7 +224,7 @@ class TestTheReviewPassStopsAsking:
             a_scope(seed_user), None, Tab.TO_EXPLAIN,
         ).hero.to_explain == 0
 
-    def test_ANOTHER_accounts_skip_does_not_hide_this_accounts_line(
+    def test_another_accounts_skip_does_not_hide_this_accounts_line(
         self, seed_user, seed_second_user,
     ):
         """One owner's answer may not narrow another's pass.

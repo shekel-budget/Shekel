@@ -309,7 +309,7 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
             "every arm in this class is grading an empty set"
         )
 
-    def test_no_CLASS_hides_them_any_more(self, auth_client, seed_user):
+    def test_no_class_hides_them_any_more(self, auth_client, seed_user):
         """The defect itself: the server emitted ``d-none`` and a script lifted it.
 
         Asserted on the rendered page rather than on the macro, because what
@@ -351,7 +351,7 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
         )
 
     @pytest.mark.usefixtures("auth_client")
-    def test_the_HIDE_never_ships_outside_the_guard(self):
+    def test_the_hide_never_ships_outside_the_guard(self):
         """The arrangement the comment calls load-bearing, graded.
 
         A browser that cannot read a select's chosen option applies NEITHER
@@ -371,7 +371,7 @@ class TestTheNewEnvelopeFieldsHaveARuleThatShowsThem:
             "guard, so a browser that cannot reveal them still hides them"
         )
 
-    def test_both_selectors_name_what_the_PAGE_emits(self, auth_client, seed_user):
+    def test_both_selectors_name_what_the_page_emits(self, auth_client, seed_user):
         """A rename on either side, caught from whichever side moved.
 
         The reveal pairs three things the template emits -- the row wrapper,

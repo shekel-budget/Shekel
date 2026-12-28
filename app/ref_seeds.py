@@ -474,7 +474,7 @@ def _seed_other_ref_tables(session: Session, *, verbose: bool = False) -> None:
     dual-seed pattern -- a migration for the databases that exist, this
     file for the ones yet to be born) and
     ``tests/test_services/test_statement_import/test_reads.py::
-    test_the_SEEDER_and_the_DATABASE_agree_about_that_label`` compares
+    test_the_seeder_and_the_database_agree_about_that_label`` compares
     them.  Migration ``a1f4c7e0b839`` is the worked example.
 
     Args:

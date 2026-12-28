@@ -77,7 +77,7 @@ class TestTheOutstandingSet:
             for purchase in group.purchases
         ]
 
-    def test_a_tick_records_WHICH_statement_showed_the_purchase(
+    def test_a_tick_records_which_statement_showed_the_purchase(
         self, app, seed_user, seed_entry_template,
     ):
         """The purchase arm writes the clearing fact, not just the day.
@@ -167,7 +167,7 @@ class TestTheOutstandingSet:
 
             assert event(entry.ref).side.bank_day is None
 
-    def test_a_purchase_on_a_settled_parent_IS_offered(self, app, seed_user, seed_entry_template):
+    def test_a_purchase_on_a_settled_parent_is_offered(self, app, seed_user, seed_entry_template):
         """A CLOSED envelope's purchase still owes the bank's day.
 
         **This asserted the exact opposite until the developer's 2026-08-17
@@ -272,7 +272,7 @@ class TestTheOutstandingSet:
 
             assert event(entry_b.ref).side.bank_day is None
 
-    def test_a_card_swipe_in_a_checking_envelope_is_offered_on_the_CARDs_statement(
+    def test_a_card_swipe_in_a_checking_envelope_is_offered_on_the_cards_statement(
         self, app, seed_user, seed_periods, seed_entry_template,
     ):
         """The scope asks the PURCHASE's account, not its row's (plan step CC-5-2).
@@ -382,7 +382,7 @@ class TestTheOutstandingSet:
     # ``TestTheScopeIsTheCALENDARsNotTheTables`` below grades both arms of it
     # through a short calendar, an input the composite keys still permit.
     # Measured 2026-09-02: deleting ``_purchases.py``'s clause fails
-    # ``test_the_PURCHASE_arm_is_scoped_the_same_way``.  So the clause is
+    # ``test_the_purchase_arm_is_scoped_the_same_way``.  So the clause is
     # live, graded, and load-bearing for ``_block_headings``' totality, and
     # ``C13-b`` must not treat it as one of finding **P75**'s nineteen: those
     # are reads that REFUSE, and this one SCOPES.
@@ -472,7 +472,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
     that sentence has already been corrected for once, by `$488.16`.
     """
 
-    def test_a_negative_purchase_is_OFFERED_and_the_total_nets(
+    def test_a_negative_purchase_is_offered_and_the_total_nets(
         self, app, seed_user, seed_entry_template,
     ):
         """`$120.00` out and `-$45.00` back: two rows, `$75.00` net."""
@@ -495,7 +495,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
                 "held back -- a magnitude sum would read 165.00"
             )
 
-    def test_a_refund_the_BANK_DOOR_filed_is_not_offered(
+    def test_a_refund_the_bank_door_filed_is_not_offered(
         self, app, seed_user, seed_entry_template,
     ):
         """The control: a recorded posting day is what takes a row OUT.
@@ -649,7 +649,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
             assert inside.id in offered
             assert outside.id not in offered
 
-    def test_the_WHOLE_calendar_offers_the_row_the_short_one_dropped(
+    def test_the_whole_calendar_offers_the_row_the_short_one_dropped(
         self, app, seed_user, seed_periods,
     ):
         """The firing control for the case above.
@@ -675,7 +675,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
             assert outside.id in offered
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_the_PURCHASE_arm_is_scoped_the_same_way(self, app, seed_user, seed_periods):
+    def test_the_purchase_arm_is_scoped_the_same_way(self, app, seed_user, seed_periods):
         """The third arm, which is what keeps the block HEADING total.
 
         ``_block_headings`` labels the parents every arm produced, so a purchase

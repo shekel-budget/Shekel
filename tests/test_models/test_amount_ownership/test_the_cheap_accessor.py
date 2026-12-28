@@ -77,7 +77,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             ):
                 _ = settled_contribution(txn)
 
-    def test_a_projected_row_that_OWNS_its_figure_refuses_too(self, app, seed_user, seed_periods):
+    def test_a_projected_row_that_owns_its_figure_refuses_too(self, app, seed_user, seed_periods):
         """The case plan step X-bx added, and the one that was silently WRONG.
 
         This row carries ``estimated_amount`` of ``$100.00``, so the deleted

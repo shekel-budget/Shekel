@@ -133,7 +133,7 @@ class TestResolveAnchor:
 
     # ── C4-2 -----------------------------------------------------------
 
-    def test_the_latest_assertion_is_the_latest_BUSINESS_day(self, app, seed_user):
+    def test_the_latest_assertion_is_the_latest_business_day(self, app, seed_user):
         """C4-2: an assertion observed EARLIER but RECORDED later is NOT current.
 
         The rule the whole anchor/settle partition turns on, and which nothing

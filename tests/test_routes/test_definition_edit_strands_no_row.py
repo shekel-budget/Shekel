@@ -85,7 +85,7 @@ class TestATransactionDefinitionsEditIsRefused:
             assert saved.name == "Rent"
             assert len(_live_rows(saved)) == rows_before
 
-    def test_a_move_onto_books_opening_BEFORE_every_row_is_saved(
+    def test_a_move_onto_books_opening_before_every_row_is_saved(
         self, app, auth_client, seed_user,
     ):
         """The other side: books opening the day before the first row strand nothing.
@@ -176,7 +176,7 @@ class TestATransactionDefinitionsEditIsRefused:
             assert resp.headers["Location"].endswith("/templates")
             assert _reload(TransactionTemplate, template.id).name == "Food"
 
-    def test_a_RENAME_alone_is_refused_over_a_row_already_below_the_books(
+    def test_a_rename_alone_is_refused_over_a_row_already_below_the_books(
         self, app, auth_client, seed_user,
     ):
         """R-PC91's 'whatever field changed': no account, no envelope box moves.
@@ -204,7 +204,7 @@ class TestATransactionDefinitionsEditIsRefused:
             assert saved.name == "Rent"
             assert _first_due(saved) == first_due
 
-    def test_funding_a_CURRENT_row_from_its_own_paycheck_inside_the_books_is_refused(
+    def test_funding_a_current_row_from_its_own_paycheck_inside_the_books_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """H1: the save re-dates the row by the NEW rule; the refusal reads that walk.
@@ -312,7 +312,7 @@ class TestATransferDefinitionsEditIsRefused:
             assert saved.newest_to_account_id == savings.id
             assert saved.name == "Sweep to savings"
 
-    def test_a_destination_move_onto_EARLIER_books_is_saved(
+    def test_a_destination_move_onto_earlier_books_is_saved(
         self, app, auth_client, seed_user,
     ):
         """The other side, so the transfer door's refusal is not unconditional."""

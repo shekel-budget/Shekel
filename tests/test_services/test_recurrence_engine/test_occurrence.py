@@ -332,7 +332,7 @@ class TestARowRecordsItsOccurrence:
                 template, schedule, seed_user["scenario"].id,
             ) == [], "an overridden row stopped claiming its occurrence"
 
-    def test_a_maintained_row_is_derived_from_its_OWN_occurrence(
+    def test_a_maintained_row_is_derived_from_its_own_occurrence(
         self, app, seed_user, seed_periods,
     ):
         """A row selected by occurrence must be derived by occurrence.
@@ -456,7 +456,7 @@ class TestARowRecordsItsOccurrence:
                 row_in[5]: date(2026, 5, 7),
             }
 
-    def test_a_row_moved_OUT_OF_THE_WINDOW_still_answers_its_occurrence(
+    def test_a_row_moved_out_of_the_window_still_answers_its_occurrence(
         self, app, seed_user, seed_periods,
     ):
         """**D57 on the REGENERATE path**, which the generate fix did not close.

@@ -473,7 +473,7 @@ class TestTrueUpStatementDay:
         ids=["future-day", "below-the-schedule"],
     )
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_out_of_bounds_day_is_refused_and_RENDERED(
+    def test_an_out_of_bounds_day_is_refused_and_rendered(
         self, app, auth_client, seed_user, offset_days, expected_phrase,
     ):
         """Both bounds refuse with a 400 the browser will actually swap.

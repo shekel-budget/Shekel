@@ -106,7 +106,7 @@ class TestRecurrenceEngineLogging:
         assert record.count == 3
         assert record.user_id == seed_user["user"].id
 
-    def test_regenerate_emits_THIS_engines_event_and_not_the_other(
+    def test_regenerate_emits_this_engines_event_and_not_the_other(
         self, app, seed_user, _recurrence_setup, seed_periods,
     ):
         """regenerate_for_template emits ``recurrence_regenerated``.

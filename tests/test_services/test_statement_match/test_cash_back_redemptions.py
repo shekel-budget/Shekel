@@ -145,7 +145,7 @@ class TestTheImportRecordsARedemption:
     """$15.00 of cash back on a card owing $800.00."""
 
     @pytest.mark.parametrize("name", _CASH_BACK)
-    def test_it_is_an_entry_under_the_cards_Cash_back_item(self, seed_user, card, name):
+    def test_it_is_an_entry_under_the_cards_cash_back_item(self, seed_user, card, name):
         """-$15.00 the bank showed that day, in a Paid spending row of the item."""
         checking = seed_user["account"]
         line = _money_in(seed_user, card, name, "15.00")
@@ -323,7 +323,7 @@ class TestNoAnswerDivertsIt:
         assert held_cash_back_item(card.id) is None
 
     @pytest.mark.usefixtures("card")
-    def test_the_same_words_on_CHECKING_are_an_income_one_off(self, seed_user):
+    def test_the_same_words_on_checking_are_an_income_one_off(self, seed_user):
         """Only a card holds cash back: on checking the line is what it was."""
         checking = seed_user["account"]
         line = _money_in(seed_user, checking, _CASH_BACK[0], "15.00")

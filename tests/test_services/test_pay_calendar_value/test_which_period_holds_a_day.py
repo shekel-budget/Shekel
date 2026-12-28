@@ -146,7 +146,7 @@ class TestTheThreeQuestionsAnswerDifferently:
         assert span.start_date == date(2026, 4, 1)
         assert span.end_date == date(2026, 4, 30)
 
-    def test_containment_SKIPS_an_unsaved_candidate(self):
+    def test_containment_skips_an_unsaved_candidate(self):
         """The materialisation filter on the containment search itself.
 
         ``period_containing`` said "the SAVED period" in its first line and
@@ -539,7 +539,7 @@ class TestPeriodStartingAfter:
         assert cal.period_starting_on_or_before(payday) is cal.periods[1]
         assert cal.period_starting_before(payday) is cal.periods[0]
 
-    def test_they_SKIP_an_unsaved_candidate(self):
+    def test_they_skip_an_unsaved_candidate(self):
         """The materialisation filter, which is what makes the answer's id safe to use.
 
         ``create_cc_payback_transaction`` wrote this answer's ``period_id``

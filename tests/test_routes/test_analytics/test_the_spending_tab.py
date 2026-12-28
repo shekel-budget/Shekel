@@ -503,7 +503,7 @@ class TestARefundedCategoryDrawsNoBar:
             ],
         )
 
-    def test_an_ITEM_bar_cannot_exceed_its_own_track(self):
+    def test_an_item_bar_cannot_exceed_its_own_track(self):
         """A mixed-sign group holds an item BIGGER than any group total.
 
         Plan step ``bank_import:X-gj-2b-3``, found by adversarial financial
@@ -589,7 +589,7 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
         txn.category_id = seed_user["categories"][category_key].id
         return txn
 
-    def test_a_refunded_month_states_what_MOVED_beside_the_net(
+    def test_a_refunded_month_states_what_moved_beside_the_net(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """`$600.00` out and `$500.00` back: hero `$100.00`, moved `$1,100.00`."""
@@ -614,7 +614,7 @@ class TestTheHeroStatesBOTHBasesWhenTheyDiffer:
             assert "$1,100.00 moved" in said
             assert "net of refunds above" in said
 
-    def test_an_ORDINARY_month_states_ONE_figure(self, app, auth_client, seed_user, seed_periods):
+    def test_an_ordinary_month_states_one_figure(self, app, auth_client, seed_user, seed_periods):
         """The control: the two bases are the same figure without a refund.
 
         Printing one number twice would be noise, and this is what makes the
@@ -664,7 +664,7 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
             total=None if total is None else Decimal(total),
         )
 
-    def test_a_leading_REFUNDED_month_is_where_history_begins(self):
+    def test_a_leading_refunded_month_is_where_history_begins(self):
         """A negative first bar is history, so there is no note to make.
 
         Under ``total > 0`` this returned a note that history begins Feb 2026
@@ -675,7 +675,7 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
             self._point(2026, 2, "100.00"),
         ]) is None
 
-    def test_a_leading_EMPTY_month_still_makes_the_note(self):
+    def test_a_leading_empty_month_still_makes_the_note(self):
         """The control: a zero month really is an empty bar.
 
         Without this case the class above would pass on a function that never
@@ -686,7 +686,7 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
             self._point(2026, 2, "100.00"),
         ]) == "spending history begins Feb 2026"
 
-    def test_a_leading_PRE_HISTORY_month_still_makes_the_note(self):
+    def test_a_leading_pre_history_month_still_makes_the_note(self):
         """``None`` is a window before the owner's pay periods, not a zero."""
         assert _history_note([
             self._point(2025, 12, None),
@@ -700,7 +700,7 @@ class TestTheHistoryNoteAgreesWithTheBarsBesideIt:
             self._point(2026, 2, None),
         ]) is None
 
-    def test_a_REFUNDED_month_after_a_zero_one_dates_the_note_to_itself(self):
+    def test_a_refunded_month_after_a_zero_one_dates_the_note_to_itself(self):
         """The two halves together: zero is not history and negative is.
 
         January ``0.00`` then February ``-50.00`` -- the note must name

@@ -138,7 +138,7 @@ class TestTheUpgradeRePointsBeforeItDeletes:
     deploy, and this is the code that would have to handle it.
     """
 
-    def test_an_archived_EXPENSE_becomes_paid(self, app, seed_user, seed_periods_today):
+    def test_an_archived_expense_becomes_paid(self, app, seed_user, seed_periods_today):
         """Type-aware, arm one."""
         with app.app_context():
             archive = _restore_the_archive()
@@ -154,7 +154,7 @@ class TestTheUpgradeRePointsBeforeItDeletes:
                 ref_cache.status_id(StatusEnum.DONE)
             )
 
-    def test_an_archived_INCOME_becomes_received(self, app, seed_user, seed_periods_today):
+    def test_an_archived_income_becomes_received(self, app, seed_user, seed_periods_today):
         """Type-aware, arm two -- and the arm a blanket UPDATE would fail.
 
         Written as its own case rather than a second assertion beside the
@@ -175,7 +175,7 @@ class TestTheUpgradeRePointsBeforeItDeletes:
                 ref_cache.status_id(StatusEnum.RECEIVED)
             )
 
-    def test_a_row_that_was_NOT_archived_is_untouched(self, app, seed_user, seed_periods_today):
+    def test_a_row_that_was_not_archived_is_untouched(self, app, seed_user, seed_periods_today):
         """The other half of the narrowing: the UPDATE has a WHERE clause.
 
         Without this the two cases above would pass on a statement that
@@ -194,7 +194,7 @@ class TestTheUpgradeRePointsBeforeItDeletes:
             db.session.expire_all()
             assert db.session.get(Transaction, txn.id).status_id == cancelled_id
 
-    def test_an_archived_TRANSFER_becomes_paid(self, app, seed_user, seed_periods_today):
+    def test_an_archived_transfer_becomes_paid(self, app, seed_user, seed_periods_today):
         """A transfer has ONE settled target whatever direction it runs.
 
         The income/expense split is meaningless for a pair whose whole point is
@@ -258,7 +258,7 @@ class TestTheForeignKeyIsWhatMakesTheDeleteSafe:
                 )
                 db.session.flush()
 
-    def test_a_TRANSFER_alone_also_refuses_the_delete(self, app, seed_user, seed_periods_today):
+    def test_a_transfer_alone_also_refuses_the_delete(self, app, seed_user, seed_periods_today):
         """The SECOND foreign key, graded separately from the first.
 
         This class's argument names ``transactions_status_id_fkey`` AND

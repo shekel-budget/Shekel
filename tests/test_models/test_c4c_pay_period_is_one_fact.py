@@ -272,7 +272,7 @@ class TestTheUpgradeLeftTheTableOneFact:
                     f"deleting its subject"
                 )
 
-    def test_the_tables_remaining_key_and_its_schedule_key_SURVIVE(self, app):
+    def test_the_tables_remaining_key_and_its_schedule_key_survive(self, app):
         """The drop is narrow, and this is the case that says so.
 
         ``uq_pay_periods_user_start`` is the payday model's exact key -- one
@@ -340,7 +340,7 @@ class TestTheDowngradeRebuildsTheDerivation:
             # stated so the inequality above is not read as covering it.
             assert rebuilt[-1][1] == projection[-1]
 
-    def test_a_SINGLE_payday_owner_is_ordinal_zero_and_a_projected_end(self, app):
+    def test_a_single_payday_owner_is_ordinal_zero_and_a_projected_end(self, app):
         """One row is both the first and the last, and the branches meet on it.
 
         The registration bootstrap's own shape: ``registration_service.register_user``
@@ -366,7 +366,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 (date(2026, 4, 3), date(2026, 4, 11), 0),
             ]
 
-    def test_the_ordinal_is_dense_from_zero_in_PAYDAY_order(self, app):
+    def test_the_ordinal_is_dense_from_zero_in_payday_order(self, app):
         """``row_number() over (order by start_date) - 1``, read back."""
         user = _owner("ordinal@shekel.local")
         _off_cadence_calendar(user.id)
@@ -378,7 +378,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 0, 1, 2,
             ]
 
-    def test_every_REBUILT_COLUMN_is_partitioned_by_owner(self, app):
+    def test_every_rebuilt_column_is_partitioned_by_owner(self, app):
         """Two owners at DIFFERENT cadences, and neither leaks into the other.
 
         **This case is the file's only grade of the schedule JOIN and of the
@@ -427,7 +427,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 (date(2026, 7, 3), date(2026, 7, 16), 2),
             ]
 
-    def test_the_rebuild_agrees_with_the_APPLICATION_derivation(self, app):
+    def test_the_rebuild_agrees_with_the_application_derivation(self, app):
         """The rebuilt triples equal what every screen answers for the same day.
 
         **Two independently written implementations of one specification.**
@@ -485,7 +485,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                     f"what the app renders"
                 )
 
-    def test_the_rebuilt_columns_are_APPENDED_not_restored_in_place(self, app):
+    def test_the_rebuilt_columns_are_appended_not_restored_in_place(self, app):
         """The module docstring's third stated loss, observed rather than hoped.
 
         ``ADD COLUMN`` appends, so the pair comes back after ``created_at``
@@ -506,7 +506,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 "end_date", "period_index",
             ]
 
-    def test_the_downgrade_re_adds_the_three_constraints_and_both_NOT_NULLs(self, app):
+    def test_the_downgrade_re_adds_the_three_constraints_and_both_not_nulls(self, app):
         """Exactly five constraint objects come back, and no sixth.
 
         Three are the ones the upgrade named.  The other two are the columns'
@@ -541,7 +541,7 @@ class TestTheDowngradeRebuildsTheDerivation:
                 f"the downgrade REMOVED {sorted(before - after)}"
             )
 
-    def test_the_re_added_constraints_have_the_right_DEFINITIONS(self, app):
+    def test_the_re_added_constraints_have_the_right_definitions(self, app):
         """Names are not definitions, and an adversarial review measured that.
 
         The case above compares ``pg_constraint.conname`` sets, and PostgreSQL
@@ -595,7 +595,7 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
     after it.
     """
 
-    def test_a_disagreeing_row_is_REPORTED_and_dropped_anyway(self, app, caplog):
+    def test_a_disagreeing_row_is_reported_and_dropped_anyway(self, app, caplog):
         """The warning names both values, and the drop still happens.
 
         Refusing would leave an owner whose schedule was already wrong stuck
@@ -634,7 +634,7 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
                 "id", "user_id", "start_date", "created_at",
             ]
 
-    def test_an_agreeing_schedule_is_NOT_reported(self, app, caplog):
+    def test_an_agreeing_schedule_is_not_reported(self, app, caplog):
         """THE CONTROL: a consistent owner produces no warning.
 
         Without it the case above passes for a report that fires on every row,
@@ -661,7 +661,7 @@ class TestTheUpgradeWritesDownWhatItDISCARDS:
 class TestTheDowngradeIsNotUnconditionallyLossless:
     """The one-day period, which this revision legalises and the CHECK forbids."""
 
-    def test_a_ONE_DAY_period_makes_the_downgrade_REFUSE(self, app):
+    def test_a_one_day_period_makes_the_downgrade_refuse(self, app):
         """``ck_pay_periods_date_order`` cannot hold what C4-c legalises.
 
         Two paydays a day apart define a one-day paycheck, which is an ordinary
@@ -690,7 +690,7 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
             assert "ck_pay_periods_date_order" in str(excinfo.value)
             db.session.rollback()
 
-    def test_a_TWO_payday_one_day_schedule_refuses_on_BOTH_branches(self, app):
+    def test_a_two_payday_one_day_schedule_refuses_on_both_branches(self, app):
         """Both arms of the rebuild produce the violating row, not just one.
 
         The case above records three paydays at cadence 1, so the violation
@@ -720,7 +720,7 @@ class TestTheDowngradeIsNotUnconditionallyLossless:
                 user_id=user.id,
             ).count() == 2
 
-    def test_the_refused_downgrade_rolls_back_WHOLE(self, app):
+    def test_the_refused_downgrade_rolls_back_whole(self, app):
         """PostgreSQL's DDL is transactional, so the abort leaves head standing.
 
         The half that makes the refusal above a refusal rather than a
@@ -825,7 +825,7 @@ class TestTheChainOrderBelowThisRevisionHolds:
                 "it names must have been missing when it ran"
             )
 
-    def test_the_checks_revision_finds_both_of_its_pay_period_CHECKs(self, app):
+    def test_the_checks_revision_finds_both_of_its_pay_period_checks(self, app):
         """``e5f6a7b8c9d0.downgrade()`` names two CHECKs this one re-adds.
 
         Its ``downgrade`` calls ``drop_constraint`` on

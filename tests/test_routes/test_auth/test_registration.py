@@ -131,7 +131,7 @@ class TestRegistration:
                 user.id,
             ).history_opens_on.isoformat() == opening
 
-    def test_register_with_the_history_box_untouched_stores_NULL(self, app, client):
+    def test_register_with_the_history_box_untouched_stores_null(self, app, client):
         """THE CONTROL, and the commonest sign-up.
 
         ``register_form_data`` posts ``history_opens_on=""`` because that is

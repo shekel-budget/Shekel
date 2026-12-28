@@ -597,7 +597,7 @@ def monthly_or_none(
     line and its next date, and its monthly column is a third question about
     that same reading rather than a second resolution of the rule
     (``CLAUDE.md`` rule 14, ONE WALK -- and the second resolution this deletes
-    is the one ``test_a_loan_payment_is_RESOLVED_exactly_once_per_build`` had
+    is the one ``test_a_loan_payment_is_resolved_exactly_once_per_build`` had
     to scope itself around).  **It takes the PRICE for the same reason since
     plan step X-bp**: that surface shows the price in the row's Amount column
     too, and the price is now a derivation (:func:`todays_price`) rather than

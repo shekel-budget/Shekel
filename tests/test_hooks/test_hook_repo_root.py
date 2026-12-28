@@ -217,7 +217,7 @@ class TestTheRootResolvesToTheSessionsCheckout:
         root = _bash("hook_repo_root", checkout.parent, f"{primary}/")
         assert root == str(primary)
 
-    def test_it_FALLS_BACK_outside_a_git_checkout(
+    def test_it_falls_back_outside_a_git_checkout(
         self, tmp_path: Path, primary: Path,
     ):
         """Outside a repository the old answer is still the right one.
@@ -234,7 +234,7 @@ class TestTheRootResolvesToTheSessionsCheckout:
 class TestTheShapeTheFixExistsFor:
     """A LINKED worktree, which is the only shape that ever had the bug."""
 
-    def test_a_linked_worktree_resolves_to_ITSELF(
+    def test_a_linked_worktree_resolves_to_itself(
         self, linked_worktree: Path, primary: Path,
     ):
         """``git worktree add``, not ``git init`` -- the production shape.
@@ -251,7 +251,7 @@ class TestTheShapeTheFixExistsFor:
             "hook_repo_root", linked_worktree, primary,
         ) == str(linked_worktree)
 
-    def test_a_SUBDIRECTORY_resolves_to_the_worktree_root(
+    def test_a_subdirectory_resolves_to_the_worktree_root(
         self, linked_worktree: Path, primary: Path,
     ):
         """Hooks do not necessarily run at the top of the tree.
@@ -367,7 +367,7 @@ class TestTheToolchainRootIsTheMainCheckout:
             "hook_toolchain_root", main, primary, library=_library(main),
         ) == str(main)
 
-    def test_the_two_roots_DISAGREE_from_a_worktree(
+    def test_the_two_roots_disagree_from_a_worktree(
         self, hooked: tuple[Path, Path],
     ):
         """They must not collapse back into one answer.
@@ -383,7 +383,7 @@ class TestTheToolchainRootIsTheMainCheckout:
         ).split("\n")
         assert both == [str(linked), str(main)]
 
-    def test_the_PATH_prefix_is_the_main_checkouts_venv(
+    def test_the_path_prefix_is_the_main_checkouts_venv(
         self, hooked: tuple[Path, Path],
     ):
         """The consequence the resolver exists for, read off PATH itself.
@@ -422,7 +422,7 @@ class TestTheToolchainRootIsTheMainCheckout:
 class TestTheEditedFileNormalizesAgainstThatRoot:
     """The consequence: an absolute path here is a SKIPPED gate."""
 
-    def test_an_app_file_normalizes_RELATIVE_from_a_worktree(
+    def test_an_app_file_normalizes_relative_from_a_worktree(
         self, checkout: Path, primary: Path,
     ):
         """``app/foo.py``, not ``/abs/path/app/foo.py``.
@@ -440,7 +440,7 @@ class TestTheEditedFileNormalizesAgainstThatRoot:
             "hook_target_relpath", checkout, primary, stdin=payload,
         ) == "app/foo.py"
 
-    def test_a_file_OUTSIDE_the_checkout_stays_absolute(
+    def test_a_file_outside_the_checkout_stays_absolute(
         self, checkout: Path, primary: Path, tmp_path: Path,
     ):
         """The skip that IS correct, so the fix does not over-reach.

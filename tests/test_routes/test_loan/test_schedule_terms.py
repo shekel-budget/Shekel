@@ -240,7 +240,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert stop.on > date.today()
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_true_up_to_zero_leaves_the_column_alone_and_the_stop_is_PAST(
+    def test_a_true_up_to_zero_leaves_the_column_alone_and_the_stop_is_past(
         self, auth_client, seed_user,
     ):
         """Trueing a loan up to $0 retires it: the derived stop is past, the column NULL.
@@ -547,7 +547,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         assert ">Escrow</th>" not in html
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_whose_escrow_STARTS_mid_schedule_shows_the_column(
+    def test_a_loan_whose_escrow_starts_mid_schedule_shows_the_column(
         self, app, auth_client, seed_user,
     ):
         """The case the OLD predicate got wrong, and the one it was changed for.

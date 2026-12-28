@@ -24,7 +24,7 @@ class TestTheAnswerDoor:
         assert response.status_code == 200
         assert _rule_of(merchant.id).template_id == envelope.template_id
 
-    def test_its_answer_IS_the_screen_and_carries_the_receipt(self, auth_client, seed_user):
+    def test_its_answer_is_the_screen_and_carries_the_receipt(self, auth_client, seed_user):
         """The POST re-renders the body, so a swap cannot drift from a reload."""
         envelope = _the_groceries(seed_user)
         merchant, page, payload = _opened(auth_client, seed_user)
@@ -37,7 +37,7 @@ class TestTheAnswerDoor:
         assert "Walmart goes in Groceries." in body
         assert 'id="statement-merchants-body"' in body
 
-    def test_a_recorded_answer_CLOSES_the_row(self, auth_client, seed_user):
+    def test_a_recorded_answer_closes_the_row(self, auth_client, seed_user):
         """The control is done with, and the row states what it now says.
 
         **The firing control for the fresh derivation**: re-rendering from the
@@ -54,7 +54,7 @@ class TestTheAnswerDoor:
         assert rule_form_controls(body) == {}
         assert "Never a purchase" in body
 
-    def test_the_counts_MOVE_with_the_answer(self, auth_client, seed_user):
+    def test_the_counts_move_with_the_answer(self, auth_client, seed_user):
         """The filter bar is re-derived, not carried over from the render.
 
         **The firing control for re-deriving after the write.**  A pass that
@@ -73,7 +73,7 @@ class TestTheAnswerDoor:
         assert before == {"All": 1, "You have not said": 1, "Answered": 0}
         assert after == {"All": 1, "You have not said": 0, "Answered": 1}
 
-    def test_a_REFUSED_answer_is_a_designed_400_that_keeps_the_row_open(
+    def test_a_refused_answer_is_a_designed_400_that_keeps_the_row_open(
         self, auth_client, seed_user,
     ):
         """A refusal is fixed in the control that was being used.
@@ -97,7 +97,7 @@ class TestTheAnswerDoor:
         assert rule_form_controls(body) != {}
         assert _rule_of(merchant.id) is None
 
-    def test_an_answer_is_RESTATED_and_never_withdrawn(self, auth_client, seed_user):
+    def test_an_answer_is_restated_and_never_withdrawn(self, auth_client, seed_user):
         """Ruling **R-GS**: this door cannot empty the directory.
 
         The control renders no *I have not said* option for an answered
@@ -250,7 +250,7 @@ class TestTheSaveFormCarriesWhereItCameFrom:
         assert f"rule-{merchant.id}" in rule_form_controls(body)
         assert "needs both a name and a category" in body
 
-    def test_an_answered_merchant_LEAVES_the_unanswered_filter(self, auth_client, seed_user):
+    def test_an_answered_merchant_leaves_the_unanswered_filter(self, auth_client, seed_user):
         """What the save's own filter is FOR, asserted as absence.
 
         The case that named this claim asserted the receipt sentence and a
@@ -280,7 +280,7 @@ class TestTheSaveFormCarriesWhereItCameFrom:
 class TestTheDoorRefusesWhatItCannotAnswerFor:
     """The write door's own refusals, at the door rather than one tier down."""
 
-    def test_a_merchant_of_ANOTHER_account_is_refused_not_500(self, auth_client, seed_user):
+    def test_a_merchant_of_another_account_is_refused_not_500(self, auth_client, seed_user):
         """A crafted body naming a merchant this account has never seen.
 
         Covered at the service and at a sibling door; this door's own
@@ -310,7 +310,7 @@ class TestTheDoorRefusesWhatItCannotAnswerFor:
         assert response.status_code == 400
         assert _rule_of(elsewhere.id) is None
 
-    def test_a_submission_naming_NO_merchant_prints_no_receipt(self, auth_client, seed_user):
+    def test_a_submission_naming_no_merchant_prints_no_receipt(self, auth_client, seed_user):
         """``StatedRules((), (), 0)`` is truthy, so the card rendered anyway.
 
         It fell into the no-op arm and told the owner *"that was already your

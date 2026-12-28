@@ -205,7 +205,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
         )
         return txn
 
-    def test_a_correction_with_a_status_IN_HAND_does_BOTH(
+    def test_a_correction_with_a_status_in_hand_does_both(
         self, app, seed_user, seed_periods,
     ):
         """The identity case: the figure lands, the status stays, the ledger moves.
@@ -247,7 +247,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
                 db.session, txn.scenario_id,
             ) == {day: Decimal("87.10")}
 
-    def test_a_REVERT_carrying_a_figure_is_refused_and_changes_nothing(
+    def test_a_revert_carrying_a_figure_is_refused_and_changes_nothing(
         self, app, seed_user, seed_periods,
     ):
         """Two contradictory facts in one call is a programming error, not a save.
@@ -283,7 +283,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
                 "a refused request posted to the ledger anyway"
             )
 
-    def test_an_ECHO_leaves_the_derived_basis_standing(self, app, seed_user, seed_periods):
+    def test_an_echo_leaves_the_derived_basis_standing(self, app, seed_user, seed_periods):
         """Re-posting the prefilled figure must not manufacture a correction.
 
         The echo rule's firing control at this tier: the movement's source is
@@ -340,7 +340,7 @@ class TestTheDeleteDoorReconcilesItsOwnerArgument:
             assert str(txn.id) in str(exc.value)
             assert not txn.is_deleted
 
-    def test_the_owner_is_refused_BEFORE_the_deletion_rules(
+    def test_the_owner_is_refused_before_the_deletion_rules(
         self, app, seed_user, seed_periods, second_user,
     ):
         """The ownership arm runs ahead of ``deletion_refusal``.

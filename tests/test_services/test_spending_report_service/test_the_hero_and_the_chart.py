@@ -728,7 +728,7 @@ class TestComparison:
         assert cmp.delta == Decimal("100.00")
         assert cmp.pct is None
 
-    def test_of_NEGATIVE_baseline_reports_no_percent(self):
+    def test_of_negative_baseline_reports_no_percent(self):
         """A refund-dominated prior window has no percent CHANGE to state.
 
         Ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b``.  A
@@ -750,7 +750,7 @@ class TestComparison:
         assert cmp.delta == Decimal("150.00")
         assert cmp.pct is None
 
-    def test_of_POSITIVE_baseline_still_reports_its_percent(self):
+    def test_of_positive_baseline_still_reports_its_percent(self):
         """The control, without which the case above grades a chip that never
         computes a percent at all."""
         cmp = Comparison.of(Decimal("150.00"), Decimal("100.00"))

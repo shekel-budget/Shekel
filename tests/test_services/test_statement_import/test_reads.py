@@ -200,7 +200,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
     account alone -- the scoping this file exists for.
     """
 
-    def test_lines_by_import_keys_each_imports_COUNT_and_DAYS(self, seed_user):
+    def test_lines_by_import_keys_each_imports_count_and_days(self, seed_user):
         """Three facts per import: it is keyed, counted and dated from its lines.
 
         **A line two imports sighted is neither's to lose** (plan step
@@ -235,7 +235,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         assert first.import_id not in owned
         assert again.import_id not in owned
 
-    def test_lines_by_import_reads_only_ITS_OWN_account(self, seed_user, two_accounts):
+    def test_lines_by_import_reads_only_its_own_account(self, seed_user, two_accounts):
         """Another account's import is not in this account's map."""
         mine, theirs = two_accounts
         _record(seed_user, mine, _ENTRIES, file_name="mine.csv")
@@ -248,7 +248,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
 
         assert elsewhere.import_id not in lines_by_import(mine.id)
 
-    def test_orphan_merchants_attribute_a_merchant_to_its_SOLE_namer(self, seed_user):
+    def test_orphan_merchants_attribute_a_merchant_to_its_sole_namer(self, seed_user):
         """A merchant two imports name is nobody's to orphan.
 
         Deleting either import leaves the other's line naming it, so it is
@@ -272,7 +272,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         assert orphans == {first.import_id: [big_cheese.id]}
         assert second.import_id not in orphans
 
-    def test_a_merchant_only_ONE_imports_sighting_names_is_that_imports_even_where_the_line_survives(
+    def test_a_merchant_only_one_imports_sighting_names_is_that_imports_even_where_the_line_survives(
         self, seed_user,
     ):
         """The read is over the SIGHTINGS, not the lines' derived merchant.
@@ -303,7 +303,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         assert orphans == {first.id: [coffee.id], second.id: [coffee_shop.id]}
         assert lines_by_import(account.id) == {}
 
-    def test_an_ANSWERED_merchant_is_attributed_to_NO_import(self, seed_user):
+    def test_an_answered_merchant_is_attributed_to_no_import(self, seed_user):
         """A stated rule keeps its merchant, so the delete would not forget it."""
         account = seed_user["account"]
         first = _record(seed_user, account, _NAMED)
@@ -325,7 +325,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
             first.import_id: [big_cheese.id],
         }
 
-    def test_orphan_merchants_reads_only_ITS_OWN_account(self, seed_user, two_accounts):
+    def test_orphan_merchants_reads_only_its_own_account(self, seed_user, two_accounts):
         """Another account's import, naming its own merchant, is not in this map."""
         mine, theirs = two_accounts
         _record(seed_user, mine, _ENTRIES, file_name="mine.csv")
@@ -341,7 +341,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
 
         assert elsewhere.import_id not in orphan_merchants_by_import(mine.id)
 
-    def test_import_history_previews_BOTH_figures_from_those_reads(self, seed_user):
+    def test_import_history_previews_both_figures_from_those_reads(self, seed_user):
         """The page's row carries what deleting it would release and forget.
 
         Two imports: the first names two merchants and is placed at 03-04;
@@ -398,7 +398,7 @@ class TestTheImportRowCarriesWhatTheBankSaid:
         assert balance.evidence is StatementBalanceEvidenceEnum.FILE_CHAIN
         assert balance.is_anchored
 
-    def test_a_file_stating_NO_balance_carries_none(self, seed_user, two_accounts):
+    def test_a_file_stating_no_balance_carries_none(self, seed_user, two_accounts):
         """The absence is a value the page branches on, so it is asserted."""
         mine, _ = two_accounts
         payload = build.build(build.chained("100.00", _ENTRIES))
@@ -418,7 +418,7 @@ class TestTheImportRowCarriesWhatTheBankSaid:
 class TestTheSpanIsArithmeticallyTrue:
     """``net_amount`` is a money figure the page renders."""
 
-    def test_the_net_is_the_SIGNED_sum(self, seed_user):
+    def test_the_net_is_the_signed_sum(self, seed_user):
         """Signed, not absolute: -25.00 + 1500.00 - 40.81 = 1434.19.
 
         Summing magnitudes instead would give 1565.81 and read as a windfall.
@@ -449,7 +449,7 @@ class TestTheSpanIsArithmeticallyTrue:
 class TestTheLineListIsOrderedAndBounded:
     """What the page shows, and how much of it."""
 
-    def test_lines_come_back_newest_POSTED_day_first(self, seed_user):
+    def test_lines_come_back_newest_posted_day_first(self, seed_user):
         """Ordered by the bank's own day, not by when they were recorded.
 
         An import backfilling an older span must not push newer lines down the
@@ -477,7 +477,7 @@ class TestTheLineListIsOrderedAndBounded:
         assert [row.file_name for row in
                 _history(seed_user["user"].id, seed_user["account"].id)][0] == "two.csv"
 
-    def test_the_counts_and_the_window_are_DERIVED_per_import(self, seed_user):
+    def test_the_counts_and_the_window_are_derived_per_import(self, seed_user):
         """What a file held, what it added, and the window it declared.
 
         Plan step ``bank_import:X-f6b-1``, ruling **R-IY**: the two counts
@@ -506,7 +506,7 @@ class TestTheLineListIsOrderedAndBounded:
             ("first.csv", 3, 3, date(2026, 3, 2), date(2026, 3, 4)),
         ]
 
-    def test_a_match_on_a_line_TWO_imports_hold_is_neither_imports_to_release(self, seed_user):
+    def test_a_match_on_a_line_two_imports_hold_is_neither_imports_to_release(self, seed_user):
         """The delete preview and the act read one derivation (**R-BI10**).
 
         A re-import re-sighted the matched line, so deleting either import
@@ -534,7 +534,7 @@ class TestTheOfferedSourcesAreTheUSABLEOnes:
     """The form's options are the intersection of the ref table, the adapter
     registry and the account's kind."""
 
-    def test_each_KIND_of_account_is_offered_its_own_source(self, seed_user):
+    def test_each_kind_of_account_is_offered_its_own_source(self, seed_user):
         """A choice the door refuses every file of is not a choice.
 
         And every member is offered to some account, so none is unreachable: a
@@ -558,7 +558,7 @@ class TestTheOfferedSourcesAreTheUSABLEOnes:
             member.value for member in StatementSourceEnum
         }
 
-    def test_a_debt_that_is_NOT_a_card_is_offered_nothing(self, seed_user):
+    def test_a_debt_that_is_not_a_card_is_offered_nothing(self, seed_user):
         """No reader answers for the sign its bank would state a balance in."""
         debt = create_custom_debt(seed_user, db.session)
 
@@ -582,7 +582,7 @@ class TestTheOfferedSourcesAreTheUSABLEOnes:
             "SECU checking -- CSV export"
         )
 
-    def test_the_SEEDER_and_the_DATABASE_agree_about_that_label(self):
+    def test_the_seeder_and_the_database_agree_about_that_label(self):
         """Leg 3 of the dual seed, for the one ref row that carries a LABEL.
 
         A ref value lives in three places -- the enum, the introducing

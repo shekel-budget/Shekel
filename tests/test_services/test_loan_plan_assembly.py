@@ -495,7 +495,7 @@ def test_a_planned_record_keys_its_rate_and_escrow_on_the_due_date(seed_user, se
     assert june_charge.escrow == Decimal("500.00")
 
 
-def test_two_payments_in_one_month_produce_ONE_charge_at_the_INSTALLMENT(seed_user, seed_periods):
+def test_two_payments_in_one_month_produce_one_charge_at_the_installment(seed_user, seed_periods):
     """The firing control for the charge calendar a real plan is charged on.
 
     That calendar is :func:`app.services.loan_ledger.with_contract_charges`
@@ -881,7 +881,7 @@ def test_the_primitive_refuses_an_account_the_pass_does_not_own():
     assert str(_OWNED_ACCOUNT_ID) in message
 
 
-def test_the_refusal_survives_a_WARM_cache():
+def test_the_refusal_survives_a_warm_cache():
     """A foreign account is refused on a cache HIT, not only on a miss.
 
     The order inside ``_memoize_once`` is load-bearing: the binding is checked

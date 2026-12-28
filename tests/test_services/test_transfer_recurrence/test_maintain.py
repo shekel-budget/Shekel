@@ -449,7 +449,7 @@ class TestTransferMaintain:
                     PayPeriod, xfer.pay_period_id,
                 ).start_date
 
-    def test_a_SOURCE_move_is_retained_on_a_row_holding_a_note(self, app, seed_user, seed_periods):
+    def test_a_source_move_is_retained_on_a_row_holding_a_note(self, app, seed_user, seed_periods):
         """Reattribution is a question about the PAIR, not the destination.
 
         **Found missing by an adversarial review of plan step R10-b**: every
@@ -488,7 +488,7 @@ class TestTransferMaintain:
             assert len(moved) == 9
             assert all(x.from_account_id == new_source.id for x in moved)
 
-    def test_a_NAMED_row_holding_a_note_still_takes_the_new_amount(
+    def test_a_named_row_holding_a_note_still_takes_the_new_amount(
         self, app, seed_user, seed_periods,
     ):
         """Records retain a row from a RE-ATTRIBUTION, not from every edit.
@@ -549,7 +549,7 @@ class TestTransferMaintain:
             for xfer_id, version in versions.items():
                 assert db.session.get(Transfer, xfer_id).version_id == version
 
-    def test_the_SECOND_pass_after_a_real_change_writes_nothing(
+    def test_the_second_pass_after_a_real_change_writes_nothing(
         self, app, seed_user, seed_periods,
     ):
         """A pass that applied a change is a no-op when re-run immediately.

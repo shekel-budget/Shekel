@@ -99,7 +99,7 @@ class TestPulseStillDue:
             )
             assert result["still_due"]["current_period"] == Decimal("0.00")
 
-    def test_a_REFUNDED_envelope_contributes_MORE_than_its_budget(
+    def test_a_refunded_envelope_contributes_more_than_its_budget(
         self, app, seed_user, seed_periods,
     ):
         """The floor is BELOW, and there is deliberately none above.

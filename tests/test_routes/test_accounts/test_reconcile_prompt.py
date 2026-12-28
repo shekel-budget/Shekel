@@ -291,7 +291,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 "toast beside it says the same thing twice"
             )
 
-    def test_a_blank_date_box_is_acknowledged_for_TODAY(self, app, auth_client, balance_it_sets):
+    def test_a_blank_date_box_is_acknowledged_for_today(self, app, auth_client, balance_it_sets):
         """The acknowledgement names the resolved day, not a guess.
 
         The one arm of the day the suite did not grade.  A blank date box
@@ -459,7 +459,7 @@ class TestTheTransferArmThroughItsROUTE:
         db.session.commit()
         return transfer
 
-    def test_the_panel_prints_the_section_and_says_a_SECOND_account_moves(
+    def test_the_panel_prints_the_section_and_says_a_second_account_moves(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The TRANSFER section renders its heading AND its note.
@@ -488,7 +488,7 @@ class TestTheTransferArmThroughItsROUTE:
             assert "settles both sides" in body
             assert "the matching row on the other account" in body
 
-    def test_a_posted_tick_settles_the_parent_and_BOTH_legs(
+    def test_a_posted_tick_settles_the_parent_and_both_legs(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The arm end to end: one form POST settles the transfer and both its sides.
@@ -534,7 +534,7 @@ class TestTheTransferArmThroughItsROUTE:
             # than in the figure's NULL-ness.
             assert share_for(moved, parent).said_by is WhoSaid.PLAN
 
-    def test_a_correction_typed_on_a_transfer_lands_on_BOTH_legs(
+    def test_a_correction_typed_on_a_transfer_lands_on_both_legs(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A figure read off the statement is a fact about the whole act.
@@ -571,7 +571,7 @@ class TestTheTransferArmThroughItsROUTE:
                     parent_of(leg_of(parent, account_id)),
                 ) == Decimal("80.25")
 
-    def test_an_ECHOED_prefill_on_a_transfer_records_no_correction(
+    def test_an_echoed_prefill_on_a_transfer_records_no_correction(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The negative control for the case above, at the ROUTE.

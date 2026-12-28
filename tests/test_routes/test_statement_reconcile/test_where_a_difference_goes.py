@@ -99,7 +99,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
     control is what ruling **R-FZ(b)** removed from this screen.
     """
 
-    def test_a_GROUP_with_a_difference_is_offered_the_choice(self, auth_client, seed_user):
+    def test_a_group_with_a_difference_is_offered_the_choice(self, auth_client, seed_user):
         """One option per ticked row, plus R-FN's ordinary row first.
 
         **Each option's VALUE carries the figure and the member together**
@@ -131,7 +131,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             rf'type="radio"[^>]*name="consent-{line.id}"', pane,
         ), "alternatives must be a radio group, so picking one unpicks the rest"
 
-    def test_NOTHING_is_pre_selected(self, auth_client, seed_user):
+    def test_nothing_is_pre_selected(self, auth_client, seed_user):
         """The developer's ruling of 2026-09-01, read off the rendered control.
 
         A browser submits a radio only when it is checked, so the control:
@@ -155,7 +155,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             if name == f"consent-{line.id}"
         ], "an option is pre-selected"
 
-    def test_a_LONE_row_is_offered_ONE_act_and_no_choice(self, auth_client, seed_user):
+    def test_a_lone_row_is_offered_one_act_and_no_choice(self, auth_client, seed_user):
         """Ruling **R-GD(a)**'s determinacy: there is nothing to pick.
 
         A match naming one row is an assertion about that row, so the one
@@ -191,7 +191,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             pane,
         ), "one act is a box the owner can untick, not a lone radio"
 
-    def test_a_group_that_ADDS_UP_is_offered_NO_choice(self, auth_client, seed_user):
+    def test_a_group_that_adds_up_is_offered_no_choice(self, auth_client, seed_user):
         """Nothing would be written wherever it landed.
 
         The figure still travels, as a HIDDEN ``0.00`` naming no member.
@@ -209,7 +209,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
         )
         assert (f"consent-{line.id}", "0.00") in reconcile_form_fields(pane)
 
-    def test_choosing_a_member_states_THAT_ROWS_two_figures(self, auth_client, seed_user):
+    def test_choosing_a_member_states_that_rows_two_figures(self, auth_client, seed_user):
         """`$2,473.43` in place of `$2,473.38`, not the deposit's own total.
 
         **The sums would name the wrong figure by `$100.00` here.**  A lone
@@ -242,7 +242,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             "the salary row, which is wrong by $100.00"
         )
 
-    def test_what_the_PANE_emitted_is_what_APPLY_writes(self, auth_client, seed_user):
+    def test_what_the_pane_emitted_is_what_apply_writes(self, auth_client, seed_user):
         """The whole loop, on the act this step exists for.
 
         The page's bytes and the pane's bytes go back to the door together,
@@ -289,7 +289,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             "nothing may be minted when a member carries the difference"
         )
 
-    def test_the_ORDINARY_row_option_mints_and_moves_no_member(self, auth_client, seed_user):
+    def test_the_ordinary_row_option_mints_and_moves_no_member(self, auth_client, seed_user):
         """The other act, from the same pane, through its own option.
 
         **The control for the case above and the whole of R-BI2**: the two
@@ -326,7 +326,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             f"R-FN's ordinary row was not minted at the difference: {minted}"
         )
 
-    def test_a_member_the_door_cannot_write_to_is_DISABLED_and_says_why(
+    def test_a_member_the_door_cannot_write_to_is_disabled_and_says_why(
         self, auth_client, seed_user,
     ):
         """Ruling **R-HW**'s shape one control down (X-gp).
@@ -382,7 +382,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             "the options the door would accept are not live"
         )
 
-    def test_UNTICKING_the_named_member_does_not_refuse_the_owner(self, auth_client, seed_user):
+    def test_unticking_the_named_member_does_not_refuse_the_owner(self, auth_client, seed_user):
         """The transition an owner actually performs, found by design review.
 
         Tick the option naming a member, then untick that member.  The change
@@ -430,7 +430,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
         )
         assert "row with no category" in _option_label(pane, options[0])
 
-    def test_APPLY_refuses_an_attribution_naming_a_row_it_does_not_carry(
+    def test_apply_refuses_an_attribution_naming_a_row_it_does_not_carry(
         self, auth_client, seed_user, seed_second_user,
     ):
         """The ownership question asked of the NEW field, at the MONEY door.

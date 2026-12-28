@@ -357,7 +357,7 @@ class TestTransferInstance:
                 "the box and its companion must render from ONE expression"
             )
 
-    def test_finalised_lock_still_speaks_for_an_ECHOED_amount(
+    def test_finalised_lock_still_speaks_for_an_echoed_amount(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """The lock grades what was SUBMITTED, not what survived authorship.
@@ -419,7 +419,7 @@ class TestTransferInstance:
             assert xfer.status_id == projected_id
             assert transfer_amount(xfer) == Decimal("250.00")
 
-    def test_a_LEG_patch_retyping_the_amount_reprices_the_whole_pair(
+    def test_a_leg_patch_retyping_the_amount_reprices_the_whole_pair(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """The grid door onto a transfer's amount re-prices the whole pair.

@@ -111,7 +111,7 @@ class CashPeriodFigures:
             minus ``expense``.  **A magnitude in the ordinary case and NOT a
             bound**: an expense whose cash leg inverts contributes NEGATIVELY
             here, which :func:`_budget_legs` derives and
-            ``test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts``
+            ``test_a_row_counts_on_its_type_row_even_when_its_cash_leg_inverts``
             pins.  A settled envelope whose refunds exceeded its purchases is a
             second way in since ruling **bank_import:R-II**; the word
             *(positive)* stood here until plan step ``bank_import:X-gj-2b-3``
@@ -396,7 +396,7 @@ def _budget_legs(
     way, which is exactly why the shape is pinned -- it is the only one that can
     tell the two rules apart, and without it this classification would be an
     untested claim (``test_cash_period_view/test_the_subtotals.py``:
-    ``test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts``).
+    ``test_a_row_counts_on_its_type_row_even_when_its_cash_leg_inverts``).
 
     Args:
         folded: The account's assembled fold: its settled facts carry both

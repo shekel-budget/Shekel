@@ -230,7 +230,7 @@ class TestTheDowngradeRefusesANegativePurchase:
                 db.session.connection(),
             ) is None
 
-    def test_it_REFUSES_while_a_refund_is_stored_and_NAMES_it(self, app, seed_user, seed_periods):
+    def test_it_refuses_while_a_refund_is_stored_and_names_it(self, app, seed_user, seed_periods):
         """The arm that keeps *no such rows exist* measured rather than assumed.
 
         Asserts the row's OWN id is in the message, not merely that something

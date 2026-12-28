@@ -706,7 +706,7 @@ class TestPeriodNavigationMovedToTheCalendar:
             assert view.previous is not None
             assert view.previous.period_id == seed_periods_today[-2].id
 
-    def test_it_reads_the_LINKED_OWNERS_calendar(
+    def test_it_reads_the_linked_owners_calendar(
         self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """The schedule the page navigates is the linked OWNER's, not the requester's.

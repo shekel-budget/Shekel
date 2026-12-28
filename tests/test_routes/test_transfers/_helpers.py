@@ -292,7 +292,7 @@ def _create_second_user_transfer(second_user_data):
     return xfer
 
 
-def _THREE_DAYS_AGO():
+def _three_days_ago():
     """A settle day that is NOT the user's today.
 
     Every "a figure correction did not move the settle day" assertion needs a

@@ -391,7 +391,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
             "repair those rows cannot take."
         )
 
-    def test_it_REFUSES_the_archive_shape(self, app):
+    def test_it_refuses_the_archive_shape(self, app):
         """The predicate fires on the map ``Settled`` actually had.
 
         Reconstructed rather than described: ``done -> settled`` and
@@ -413,7 +413,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
                 archive,
             ]
 
-    def test_it_ADMITS_a_retired_vocabulary_item(self, app):
+    def test_it_admits_a_retired_vocabulary_item(self, app):
         """The predicate passes the shape ``credit_card`` CC3b was to build.
 
         ``credit: {credit}`` terminal WITH ``projected`` losing its edge to it,

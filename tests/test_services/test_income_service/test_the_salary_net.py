@@ -76,7 +76,7 @@ class TestSalaryNetFor:
             assert overrides[txn.id] != Decimal("1.00")
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_a_period_this_owners_calendar_does_NOT_hold_is_refused(
+    def test_a_period_this_owners_calendar_does_not_hold_is_refused(
         self, app, seed_user, seed_second_user,
     ):
         """A ``pay_period_id`` off this owner's calendar answers ``None``.
@@ -118,7 +118,7 @@ class TestSalaryNetFor:
             ) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_prices_by_the_DEFINITION_and_never_by_the_rows_status(self, app, seed_user):
+    def test_prices_by_the_definition_and_never_by_the_rows_status(self, app, seed_user):
         """What a paycheck is WORTH does not depend on whether it still counts.
 
         **This case asserted the opposite until plan step X-au-d**, and the
@@ -243,7 +243,7 @@ class TestLiveIncomeThroughBalanceResolver:
     """
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_declared_salary_row_reaches_the_grid_and_the_BALANCE(self, app, seed_user, tax_law):
+    def test_a_declared_salary_row_reaches_the_grid_and_the_balance(self, app, seed_user, tax_law):
         """A declared salary income row contributes its profile's net to both.
 
         $104,000 profile, no deductions, no tax configs seeded -> net = gross =

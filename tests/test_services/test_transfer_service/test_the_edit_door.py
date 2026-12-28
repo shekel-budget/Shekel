@@ -173,7 +173,7 @@ class TestUpdateTransfer:
             row = _reread(xfer_id)
             assert (row.notes, row.amount) == ("Updated notes", Decimal("250.00"))
 
-    def test_a_figure_on_an_UNSETTLED_transfer_is_REFUSED(self, app, transfer_data):
+    def test_a_figure_on_an_unsettled_transfer_is_refused(self, app, transfer_data):
         """A figure records a settle, so an unsettled pair cannot be handed one.
 
         **This asserted the opposite until plan step X-au-c3** -- an

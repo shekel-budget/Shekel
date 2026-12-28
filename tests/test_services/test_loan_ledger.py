@@ -354,7 +354,7 @@ class TestFoldValue:
                 Decimal("100000.00")
             )
 
-    def test_one_payment_folds_off_its_REAL_principal(self, app, seed_user, seed_periods):
+    def test_one_payment_folds_off_its_real_principal(self, app, seed_user, seed_periods):
         """A $1,000.00 payment on a $100,000.00 balance at 6% pays down $500.00.
 
         Hand-computed, and the whole point of folding CASH rather than a schedule:
@@ -454,7 +454,7 @@ class TestFoldCountsAnEventOnTheDayItHappened:
     ``loan_ledger/_visible.py``.
     """
 
-    def test_a_payment_counts_from_its_SETTLED_date(self, app, seed_user, seed_periods):
+    def test_a_payment_counts_from_its_settled_date(self, app, seed_user, seed_periods):
         """Payment visibility is the SETTLED date -- not the period start, not the due date.
 
         A $1,000 payment budgeted to period 1 (2026-01-16..01-29) satisfies the
@@ -616,7 +616,7 @@ class TestFoldNegativeControls:
     ):
         """Forcing the split's principal moves the fold by exactly that much.
 
-        The teeth check.  ``test_one_payment_folds_off_its_REAL_principal``
+        The teeth check.  ``test_one_payment_folds_off_its_real_principal``
         asserts $99,500.00; if the fold ignored the outcome's ``principal`` that
         assertion could pass for the wrong reason.  Here the replay's outcome is
         replaced by one carrying a chosen principal, and the fold tracks it:
@@ -681,7 +681,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
     been evidence of anything.
     """
 
-    def test_two_payments_in_one_month_charge_ONE_interest_and_ONE_escrow(
+    def test_two_payments_in_one_month_charge_one_interest_and_one_escrow(
         self, app, seed_user, seed_periods,
     ):
         """Two $1,000 payments due 2026-02-01: one $500 accrual, one $100 escrow.

@@ -155,7 +155,7 @@ class TestTheCardComesBackAsItWasLeft:
         assert question.loan_month is None
         assert question.month_chosen is None
 
-    def test_a_card_payment_on_the_Transfers_tab_comes_back_there(self, seed_user):
+    def test_a_card_payment_on_the_transfers_tab_comes_back_there(self, seed_user):
         """Checking's line the bank files as paying the card, $450.00 planned to it.
 
         A different builder draws it (``parked_card``), and it is handed its
@@ -265,7 +265,7 @@ class TestALoansMonth:
 class TestWhatComesBackWithNothingPicked:
     """A press that can no longer stand as it was left."""
 
-    def test_an_account_archived_since_opens_on_TRANSFER_and_on_none(self, seed_user):
+    def test_an_account_archived_since_opens_on_transfer_and_on_none(self, seed_user):
         """The picker offers Savings no longer, so it opens on no account."""
         savings = a_savings(seed_user)
         a_savings(seed_user, name="House Fund")
@@ -286,7 +286,7 @@ class TestWhatComesBackWithNothingPicked:
             end.account_id for end in card.panel.transfer.accounts
         }
 
-    def test_a_line_whose_TRANSFER_is_shut_is_drawn_as_a_fresh_page_draws_it(self, seed_user):
+    def test_a_line_whose_transfer_is_shut_is_drawn_as_a_fresh_page_draws_it(self, seed_user):
         """$50.00 leaving the card is a purchase on it: no transfer may leave a card.
 
         The press is crafted, since the pane offers no TRANSFER there.  Asked

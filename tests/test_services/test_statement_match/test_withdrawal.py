@@ -419,7 +419,7 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         assert events_of(rows[1]) and events_of(rows[2])
         assert line.id not in _matched_line_ids(seed_user)
 
-    def test_losing_EVERY_row_at_once_withdraws_the_act(self, seed_user):
+    def test_losing_every_row_at_once_withdraws_the_act(self, seed_user):
         """One envelope's two purchases were the whole line, and the envelope is deleted."""
         day = seed_user["bootstrap_period"].start_date
         envelope = a_transaction(
@@ -476,7 +476,7 @@ class TestKeptRowsCountsWhatSURVIVES:
     books"* while the press destroyed both.
     """
 
-    def test_a_created_row_the_press_destroys_is_NOT_reported_as_kept(self, seed_user):
+    def test_a_created_row_the_press_destroys_is_not_reported_as_kept(self, seed_user):
         """Deleting the envelope takes its purchase too, so nothing stays."""
         _, created = a_purchase_in_a_minted_envelope(seed_user)
         envelope = db.session.get(Transaction, created.transaction_id)
@@ -492,7 +492,7 @@ class TestKeptRowsCountsWhatSURVIVES:
             "the purchase the delete takes off through the one removal act"
         )
 
-    def test_a_created_row_that_SURVIVES_is_reported_and_STAYS(self, seed_user):
+    def test_a_created_row_that_survives_is_reported_and_stays(self, seed_user):
         """The positive control: the container outlives its purchase.
 
         Without it the arm above could pass on a ``kept_rows`` hard-wired to
@@ -603,7 +603,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
     2026-08-25).  The act below CREATES a container, so the removal path runs.
     """
 
-    def test_a_release_that_REMOVES_A_ROW_reaches_the_shared_verb(self, seed_user):
+    def test_a_release_that_removes_a_row_reaches_the_shared_verb(self, seed_user):
         """The act minted an envelope, so releasing it takes that row back."""
         line, created = a_purchase_in_a_minted_envelope(seed_user)
 
@@ -621,7 +621,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         assert not matches()
         assert line.id not in _matched_line_ids(seed_user)
 
-    def test_a_purchase_ANOTHER_act_matched_keeps_the_container_and_that_act(self, seed_user):
+    def test_a_purchase_another_act_matched_keeps_the_container_and_that_act(self, seed_user):
         """Ledger row CC-359, measured (plan step ``credit_card:CC-5-4a-3``).
 
         The act mints an envelope and records its -$25.00 purchase in it; the

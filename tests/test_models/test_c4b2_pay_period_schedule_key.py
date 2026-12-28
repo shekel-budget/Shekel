@@ -144,7 +144,7 @@ def _stored_cadence(session, user_id):
 class TestTheKeyIsShapedTheWayTheRulingSays:
     """The DDL itself, read from the catalog rather than from the model."""
 
-    def test_the_key_exists_and_is_ON_DELETE_RESTRICT(self, app):
+    def test_the_key_exists_and_is_on_delete_restrict(self, app):
         """Ruling **R-PC41**, asserted against ``pg_constraint``.
 
         The action is the whole of what the developer ruled on 2026-09-01, and
@@ -281,7 +281,7 @@ class TestTheForbiddenOwnerIsUnstorable:
                 user_id=user.id,
             ).count() == 3
 
-    def test_the_ORDER_is_the_whole_difference(self, app):
+    def test_the_order_is_the_whole_difference(self, app):
         """The same two statements, two orders, two outcomes.
 
         Children-then-parent succeeds; parent-then-children is refused.  Both
@@ -457,7 +457,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
                 user_id=user.id,
             ).count() == 1
 
-    def test_the_backfill_reads_the_PAYDAYS_not_the_stored_span(self, app):
+    def test_the_backfill_reads_the_paydays_not_the_stored_span(self, app):
         """The two derivations are made to DISAGREE, and the paydays win.
 
         This is the case the migration's own argument turns on, and no case
@@ -546,7 +546,7 @@ class TestTheRevisionRoundTripsAndTheChainOrderHolds:
 
             assert _stored_cadence(db.session, user.id) == 9
 
-    def test_an_uninferable_cadence_ABORTS_rather_than_inventing_one(self, app):
+    def test_an_uninferable_cadence_aborts_rather_than_inventing_one(self, app):
         """The migration's stated failure mode, graded rather than described.
 
         Its docstring says an owner whose inferred cadence falls outside

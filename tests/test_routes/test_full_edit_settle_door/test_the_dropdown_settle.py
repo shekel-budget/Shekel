@@ -460,7 +460,7 @@ class TestASettledStatusMustMatchTheRowsType:
             assert status_seam.recorded_settlement(reloaded) is None
 
     @pytest.mark.usefixtures("auth_client")
-    def test_the_narrowing_removes_EXACTLY_the_type_mismatch(
+    def test_the_narrowing_removes_exactly_the_type_mismatch(
         self, app, seed_user, seed_periods_today,
     ):
         """The offer set is the state machine's answer minus ONE status.

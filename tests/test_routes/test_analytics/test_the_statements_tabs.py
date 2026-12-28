@@ -266,7 +266,7 @@ class TestTheWindowIsAnsweredByTheDerivation:
     # container's clock, and that the selected option and the report heading
     # render one label rule.
 
-    def test_the_default_window_follows_the_OWNERS_day_not_the_containers(
+    def test_the_default_window_follows_the_owners_day_not_the_containers(
         self, app, auth_client, seed_periods, monkeypatch,
     ):
         """Midnight UTC on a payday is the PREVIOUS paycheck for the owner.

@@ -34,7 +34,7 @@ from ._helpers import CARD_MERCHANT, _a_card_payment, _a_swipe
 class TestWhatTheScreenShowsInstead:
     """The parked card, and the arm ruling R-GJ leaves open."""
 
-    def test_a_barred_line_is_PARKED_with_the_reason(self, seed_user):
+    def test_a_barred_line_is_parked_with_the_reason(self, seed_user):
         """Not hidden, and not a create row with its control removed.
 
         A line that vanished from the screen would read as disposed of while
@@ -55,7 +55,7 @@ class TestWhatTheScreenShowsInstead:
         assert CARD_MERCHANT in parked.reason
         assert "never a purchase" in parked.reason
 
-    def test_the_two_bars_say_DIFFERENT_things_about_who_decided(self, seed_user):
+    def test_the_two_bars_say_different_things_about_who_decided(self, seed_user):
         """Why the sentence is derived per bar rather than written once.
 
         One is a decision the owner made and the other is an observation about
@@ -74,7 +74,7 @@ class TestWhatTheScreenShowsInstead:
         assert "payment to an account you hold" in parked.reason
         assert "You have said" not in parked.reason
 
-    def test_a_barred_line_is_still_offered_to_the_HAND_MATCH_form(self, seed_user):
+    def test_a_barred_line_is_still_offered_to_the_hand_match_form(self, seed_user):
         """The arm ruling R-GJ leaves open, which is the whole remedy.
 
         A card payment meets the rows it covers by being ticked beside
@@ -95,7 +95,7 @@ class TestWhatTheScreenShowsInstead:
 
         assert [row.line_id for row in review.unmatched] == [line.id]
 
-    def test_the_group_match_arm_ACTUALLY_WORKS_on_a_barred_line(self, seed_user):
+    def test_the_group_match_arm_actually_works_on_a_barred_line(self, seed_user):
         """The remedy, PERFORMED rather than advertised.
 
         Every other case here stops at *the checkbox is rendered*.  Ruling
@@ -155,7 +155,7 @@ class TestWhatTheScreenShowsInstead:
             payment_of(row).side.bank_day.day for row in (first, second)
         } == {line.posted_on}
 
-    def test_the_rule_control_says_WHY_it_is_asking(self, seed_user):
+    def test_the_rule_control_says_why_it_is_asking(self, seed_user):
         """The row where the bar is lifted has to be findable.
 
         An unanswered card-payment merchant has no create arm, and this control
@@ -178,7 +178,7 @@ class TestWhatTheScreenShowsInstead:
         assert rows[CARD_MERCHANT].total == Decimal("-793.23")
         assert rows["Food Lion"].summary.pays_an_account is False
 
-    def test_the_flag_is_carried_WHATEVER_the_owner_has_said(self, seed_user):
+    def test_the_flag_is_carried_whatever_the_owner_has_said(self, seed_user):
         """THE FIRING CONTROL for *carried whatever they have already said*.
 
         Narrow the flag to ``merchant not in answered`` and the whole suite
@@ -233,7 +233,7 @@ class TestWhereABarredLineSAnswerIsCHANGED:
     beside.
     """
 
-    def test_an_answer_the_owner_could_CHANGE_names_where_to_change_it(self, seed_user):
+    def test_an_answer_the_owner_could_change_names_where_to_change_it(self, seed_user):
         """An ordinary swipe merchant answered *never a purchase*.
 
         Nothing but the owner's own answer parks this line, so a different
@@ -256,7 +256,7 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         assert barred.also_pays_an_account is False
         assert barred.answer_door == "Change what you have said about Food Lion"
 
-    def test_an_answer_that_would_change_NOTHING_names_no_door(self, seed_user):
+    def test_an_answer_that_would_change_nothing_names_no_door(self, seed_user):
         """THE FIRING CONTROL, and the case that is 9 of the developer's 9.
 
         Both bars hold.  The owner's answer is asked first and is what the
@@ -278,7 +278,7 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         assert parked.also_pays_an_account is True
         assert parked.answer_door is None
 
-    def test_a_bar_the_owner_never_STATED_names_no_door_either(self, seed_user):
+    def test_a_bar_the_owner_never_stated_names_no_door_either(self, seed_user):
         """There is no answer to change: they never gave one.
 
         Distinct from the case above rather than a repeat of it -- that one has
@@ -294,7 +294,7 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         assert parked.barred_by is CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         assert parked.answer_door is None
 
-    def test_the_reason_says_the_SECOND_bar_where_it_also_holds(self, seed_user):
+    def test_the_reason_says_the_second_bar_where_it_also_holds(self, seed_user):
         """The sentence stops implying that unsaying the answer would help.
 
         ``bar_for`` asks the owner's own answer first, which is right and is
@@ -313,7 +313,7 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         assert reason.index("You have said") < reason.index("Your bank also")
         assert "which no answer lifts" in reason
 
-    def test_a_bar_the_owner_ALONE_states_says_only_that(self, seed_user):
+    def test_a_bar_the_owner_alone_states_says_only_that(self, seed_user):
         """...and the clause is not printed where it would be false.
 
         Without this the composed sentence would tell an owner who answered
@@ -331,7 +331,7 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         assert "You have said" in reason
         assert "Your bank also" not in reason
 
-    def test_the_DOOR_says_what_the_screen_says_about_both_bars(self, seed_user):
+    def test_the_door_says_what_the_screen_says_about_both_bars(self, seed_user):
         """One wording, two registers -- extended to the second clause.
 
         A screen saying *no answer would open this* over a door saying only

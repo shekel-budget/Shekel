@@ -45,7 +45,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
             parent_id=900, purchased_on=purchased_on,
         )
 
-    def test_a_line_before_the_purchase_day_is_OFFERED_and_corrects_it(self):
+    def test_a_line_before_the_purchase_day_is_offered_and_corrects_it(self):
         """The app's day is refuted by the owner's own assertion, so it moves.
 
         Ruling **R-FW**.  Accepting says *this line IS this purchase*, which
@@ -62,7 +62,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
         assert proposals[0].made_on == date(2026, 5, 1)
         assert [row.row_id for row in proposals[0].redated_purchases] == [10]
 
-    def test_it_corrects_to_the_day_the_bank_STATED(self):
+    def test_it_corrects_to_the_day_the_bank_stated(self):
         """Not to the day it cleared -- the two are different facts.
 
         Where the source states a transaction day, that is the day the purchase
@@ -108,7 +108,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
         assert len(proposals) == 1
         assert proposals[0].redated_purchases == ()
 
-    def test_a_line_ON_the_purchase_day_is_offered(self):
+    def test_a_line_on_the_purchase_day_is_offered(self):
         """The control: the floor is inclusive, as the door's own check is."""
         proposals = _offers(
             [_line(1, "-25.00", date(2026, 5, 8))],
@@ -117,7 +117,7 @@ class TestAPurchaseIsNotOfferedBeforeItWasMade:
 
         assert len(proposals) == 1
 
-    def test_a_TRANSACTION_has_no_such_floor(self):
+    def test_a_transaction_has_no_such_floor(self):
         """Only a purchase carries one; a bill may settle before its period.
 
         Recording money that moved before you started budgeting is a real
@@ -213,7 +213,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
     through the unsettled arm are purchases 1 to 3 days before their line.
     """
 
-    def test_a_TRANSACTION_is_bounded_by_its_PAY_PERIOD(self):
+    def test_a_transaction_is_bounded_by_its_pay_period(self):
         """**This assertion is INVERTED from what it said before X-f6a-3c**,
         on the developer's ruling of 2026-08-19, because the behaviour it
         pinned is finding **N-312**.
@@ -269,7 +269,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
             "than zero"
         )
 
-    def test_the_line_takes_the_NEAREST_legal_bill_not_the_lowest_id(self):
+    def test_the_line_takes_the_nearest_legal_bill_not_the_lowest_id(self):
         """A monthly commitment has an instance in every paycheck.
 
         The bound widened by :data:`DAY_WINDOW` legitimately admits two
@@ -302,7 +302,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
             "paycheck covers the bank's day is the one the money belongs to"
         )
 
-    def test_it_maximises_PAIRS_before_it_minimises_distance(self):
+    def test_it_maximises_pairs_before_it_minimises_distance(self):
         """A proposal the owner never sees cannot be reviewed.
 
         The unsettled arm was a greedy loop -- first by ``row_id``, then
@@ -356,7 +356,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
         assert len(proposals) == 1
         assert proposals[0].rows[0].row_id == legal.row_id
 
-    def test_the_bound_runs_to_the_period_END_and_not_its_START(self):
+    def test_the_bound_runs_to_the_period_end_and_not_its_start(self):
         """The firing control for ``expected_through``.
 
         A bill budgeted 2026-05-01..2026-05-14 and paid on 2026-05-24 is ten
@@ -438,7 +438,7 @@ class TestReconciledRowsArePairedByTheirWINDOW:
         for posted_on, made_on in self._pass([10, 20, 30]):
             assert posted_on.month == made_on.month
 
-    def test_the_answer_does_not_depend_on_the_rows_own_IDS(self):
+    def test_the_answer_does_not_depend_on_the_rows_own_ids(self):
         """The property the ordering defect broke.
 
         ``_least_cost_pairing`` requires its rows ASCENDING by the window they
@@ -456,7 +456,7 @@ class TestReconciledRowsArePairedByTheirWINDOW:
         assert ascending == descending
         assert len(ascending) == 3
 
-    def test_a_ticked_purchase_pairs_BEYOND_the_window_from_its_settle_day(
+    def test_a_ticked_purchase_pairs_beyond_the_window_from_its_settle_day(
         self,
     ):
         """The headline claim, asserted at the proposer rather than below it.
@@ -473,7 +473,7 @@ class TestReconciledRowsArePairedByTheirWINDOW:
         assert len(proposals) == 1
         assert abs((self._ASSERTED - line.posted_on).days) > DAY_WINDOW
 
-    def test_a_ticked_purchase_can_be_GROUPED_as_well_as_paired(self):
+    def test_a_ticked_purchase_can_be_grouped_as_well_as_paired(self):
         """The group pass must honour the same window the pair pass does.
 
         ``_day_buckets`` filed every settled row under its settle day alone,

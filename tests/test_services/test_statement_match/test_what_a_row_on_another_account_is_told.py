@@ -100,7 +100,7 @@ class TestWhatToDoAboutIt:
             f"that money, do not add it too.  {_CHANGE_IT}"
         )
 
-    def test_rows_on_BOTH_accounts_are_each_told_their_own_act(self, seed_user, card, groceries):
+    def test_rows_on_both_accounts_are_each_told_their_own_act(self, seed_user, card, groceries):
         """$12.00 on the card can be matched; $50.00 on Checking cannot."""
         _a_shop(seed_user, groceries, amount="12.00", account=card)
         _a_shop(seed_user, groceries)
@@ -136,7 +136,7 @@ class TestWhatToDoAboutIt:
         )
         assert said.count("If this line is") == 1
 
-    def test_a_bill_paid_from_ANOTHER_account_is_on_that_account(self, seed_user, card):
+    def test_a_bill_paid_from_another_account_is_on_that_account(self, seed_user, card):
         """Planned on Rainy Day, paid from Checking: its money is on Checking.
 
         "On Rainy Day" would name the wrong account for the money, and the
@@ -158,7 +158,7 @@ class TestWhatToDoAboutIt:
             "Food Lion club (budgeted on Rainy Day) ($30.00) is on Checking.  ",
         )
 
-    def test_a_row_here_SUGGESTED_for_another_line_still_says_which(
+    def test_a_row_here_suggested_for_another_line_still_says_which(
         self, seed_user, card, groceries,
     ):
         """$50.00 on the card is suggested for Shell; $51.00 is on Checking."""
@@ -213,7 +213,7 @@ class TestTheWarningMarksTitle:
 class TestARefusal:
     """ADD and TRANSFER: which row, on which account, and how to answer."""
 
-    def test_ADD_names_the_row_and_says_what_to_do(self, seed_user, card, groceries):
+    def test_add_names_the_row_and_says_what_to_do(self, seed_user, card, groceries):
         """The whole refusal, for the shop on Checking."""
         _a_shop(seed_user, groceries)
         line = a_line(seed_user, card)
@@ -230,7 +230,7 @@ class TestARefusal:
             "separate, say so, then add it again."
         )
 
-    def test_TRANSFER_says_not_to_make_a_transfer_of_it_too(self, seed_user, card):
+    def test_transfer_says_not_to_make_a_transfer_of_it_too(self, seed_user, card):
         """$480.00 "Capital One payment" on Rainy Day, $500.00 leaving Checking."""
         a_transaction(
             seed_user, name="Capital One payment", amount="480.00",
@@ -316,7 +316,7 @@ class TestARuleThatWaits:
         )
         assert second.startswith("If a line is money on another account, ")
 
-    def test_a_DEPOSITS_rule_hands_the_receipt_the_same_advice(self, seed_user):
+    def test_a_deposits_rule_hands_the_receipt_the_same_advice(self, seed_user):
         """$300.00 received on Checking, and Rainy Day's $312.00 from the same payer.
 
         A deposit's rule is answered by a function of its own, which could

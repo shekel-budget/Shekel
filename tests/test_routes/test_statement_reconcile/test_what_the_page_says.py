@@ -95,7 +95,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
             "1 filed at import - receipt"
         ), said
 
-    def test_the_day_is_the_owner_s_and_not_UTC_s(self, auth_client, seed_user):
+    def test_the_day_is_the_owner_s_and_not_utc_s(self, auth_client, seed_user):
         """An evening import may not be reported as tomorrow's work.
 
         ``created_at`` is a stored UTC instant and the owner reads Eastern, so
@@ -115,7 +115,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         assert "Aug 30, 2026" in said, said
         assert "Aug 31, 2026" not in said, said
 
-    def test_an_account_nobody_has_imported_into_prints_NO_line(self, auth_client, seed_user):
+    def test_an_account_nobody_has_imported_into_prints_no_line(self, auth_client, seed_user):
         """The whole line or none of it.
 
         *Last import -- 0 lines recorded* over an account that has never been
@@ -130,7 +130,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         assert "rec-provenance" not in page
         assert _provenance(page) is None
 
-    def test_the_receipt_LINK_names_an_anchor_the_statements_page_HAS(
+    def test_the_receipt_link_names_an_anchor_the_statements_page_has(
         self, auth_client, seed_user,
     ):
         """The link and its target are asserted as a PAIR.
@@ -214,7 +214,7 @@ class TestTheCardCarriesTheBanksOwnWords:
         )
         return found[0].strip() if found else None
 
-    def test_the_two_facts_are_in_ONE_element_in_the_direction_s_order(
+    def test_the_two_facts_are_in_one_element_in_the_direction_s_order(
         self, auth_client, seed_user,
     ):
         """Description first, then what the bank filed it under."""
@@ -235,7 +235,7 @@ class TestTheCardCarriesTheBanksOwnWords:
             f"the raw description went with it; the two are one line: {raw!r}"
         )
 
-    def test_a_source_that_files_NOTHING_leaves_the_line_at_the_description(
+    def test_a_source_that_files_nothing_leaves_the_line_at_the_description(
         self, auth_client, seed_user,
     ):
         """An absent fact renders as nothing, not as a separator or a gap.
@@ -387,7 +387,7 @@ class TestTheADDSentenceSaysWhichWayTheMoneyWENT:
         db.session.commit()
         return _page(auth_client, seed_user)
 
-    def test_a_REFUND_card_says_it_lowers_what_a_budget_line_has_cost(
+    def test_a_refund_card_says_it_lowers_what_a_budget_line_has_cost(
         self, app, auth_client, seed_user,
     ):
         """Money ARRIVING that the owner's own rule claims."""
@@ -399,7 +399,7 @@ class TestTheADDSentenceSaysWhichWayTheMoneyWENT:
             assert self._REFUND_WORDS in page
             assert self._CHARGE_WORDS not in page
 
-    def test_an_ORDINARY_swipe_card_still_says_it_is_spending(self, app, auth_client, seed_user):
+    def test_an_ordinary_swipe_card_still_says_it_is_spending(self, app, auth_client, seed_user):
         """The control, so the sentence is chosen and not hard-coded."""
         with app.app_context():
             page = self._rendered(
@@ -484,7 +484,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
 
             assert "Your records already hold" not in page
 
-    def test_an_OUTFLOW_card_prints_the_LEAVING_sentence_through_the_same_macro(
+    def test_an_outflow_card_prints_the_leaving_sentence_through_the_same_macro(
         self, app, auth_client, seed_user,
     ):
         """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.
@@ -567,7 +567,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 "Hotel (budgeted on Amazon Savings)",
             ]
 
-    def test_a_row_SUGGESTED_for_another_line_says_which_line(self, app, auth_client, seed_user):
+    def test_a_row_suggested_for_another_line_says_which_line(self, app, auth_client, seed_user):
         """Ruling#5151, on the card the owner reads.
 
         The `$50.00` written down for Food Lion is suggested for a `$50.00`
@@ -601,7 +601,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 "match it against them instead of recording it here."
             ) in page
 
-    def test_a_REFUND_card_prints_the_ARRIVING_sentence_whole_on_the_purchase_side(
+    def test_a_refund_card_prints_the_arriving_sentence_whole_on_the_purchase_side(
         self, app, auth_client, seed_user,
     ):
         """Plan step ``bank_import:X-f6b-2``: the fact rides on the LINE now.
@@ -651,7 +651,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
 
     On the books and statement ruling **R-BAL286**'s service test reaches
     Done with (``test_reconcile.test_the_hero``'s
-    ``test_the_statement_the_opening_was_TYPED_FROM_can_be_done``): an
+    ``test_the_statement_the_opening_was_typed_from_can_be_done``): an
     account opened Feb 2 at ``$500.00`` from a statement stating ``$500.00``
     that day, both its lines inside the opening, so nothing is off and
     nothing waits to be explained.  A row settled after the statement is
@@ -692,7 +692,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
         )
         return response.get_data(as_text=True)
 
-    def test_with_no_record_past_the_statement_the_page_reads_DONE(
+    def test_with_no_record_past_the_statement_the_page_reads_done(
         self, auth_client, seed_user, seed_periods,
     ):
         """The control: the same books and statement, nothing after Feb 2."""
@@ -701,7 +701,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
         assert self._DONE in body
         assert "This comparison is priced through" not in body
 
-    def test_records_past_the_last_statement_refuse_DONE_and_are_named(
+    def test_records_past_the_last_statement_refuse_done_and_are_named(
         self, auth_client, seed_user, seed_periods,
     ):
         """The page says how far it is priced and how far the records run.

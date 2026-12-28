@@ -86,7 +86,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert txn is not None, "the row the purchase hangs off was destroyed"
             assert resolved_amount(txn) == Decimal("200.00")
 
-    def test_a_row_the_rule_STOPPED_naming_is_retired_though_the_rule_remains(
+    def test_a_row_the_rule_stopped_naming_is_retired_though_the_rule_remains(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The RETIRE branch fires for a LIVE rule, not only a cleared one.

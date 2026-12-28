@@ -113,7 +113,7 @@ class TestTheDispatchIsTotal:
         """
         assert set(_RELATION_RULES) == set(AmountSourceEnum)
 
-    def test_every_relation_a_TRANSFER_can_declare_has_a_rule(self):
+    def test_every_relation_a_transfer_can_declare_has_a_rule(self):
         """The transfer classifier's half, added with its table at X-au-f-2.
 
         A transfer may declare TEMPLATE, the one member, so its refinement
@@ -256,7 +256,7 @@ class TestWhichRulePricesARow:
         assert amount_rule(txn) is AmountRule.SALARY
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_payment_TRANSFER_beats_the_series_rule(self, seed_user):
+    def test_a_loan_payment_transfer_beats_the_series_rule(self, seed_user):
         """LOAN_PAYMENT is tested first, because a loan payment HAS a series.
 
         The precedence control R-BAL10 moved here from the shadow, and its
@@ -404,7 +404,7 @@ class TestThePinsAreTheContractNow:
     where the membership set was only ever as good as the caller's row list.
     """
 
-    def test_a_row_from_another_scenario_is_REFUSED(self, seed_user, seed_periods):
+    def test_a_row_from_another_scenario_is_refused(self, seed_user, seed_periods):
         """The pins are checked, and the refusal names both scenarios.
 
         Asked of ``amounts_by_key`` with the row a set of one since

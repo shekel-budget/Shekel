@@ -106,7 +106,7 @@ class TestTheDaysPage:
             )
             assert response.status_code == 404, query
 
-    def test_the_KIND_gate_answers_404_for_a_loan(self, auth_client, seed_user):
+    def test_the_kind_gate_answers_404_for_a_loan(self, auth_client, seed_user):
         """A loan has no bank statement: no page, and no door."""
         loan = _a_loan_account(seed_user)
         db.session.commit()
@@ -117,7 +117,7 @@ class TestTheDaysPage:
             data={"line_id": "1"},
         ).status_code == 404
 
-    def test_ANOTHER_users_account_answers_404_and_their_line_stays(
+    def test_another_users_account_answers_404_and_their_line_stays(
         self, auth_client, second_auth_client, seed_second_user,
     ):
         """FIRING CONTROL against an IDOR on the read and on the destroy.
@@ -149,7 +149,7 @@ class TestTheDaysPage:
         db.session.expire_all()
         assert db.session.get(BankStatementLine, their_line) is None
 
-    def test_ANOTHER_users_line_through_ones_OWN_account_is_refused_as_missing(
+    def test_another_users_line_through_ones_own_account_is_refused_as_missing(
         self, auth_client, second_auth_client, seed_user, seed_second_user,
     ):
         """The stranger's line id, posted through the caller's own account.
@@ -231,7 +231,7 @@ class TestTheRemoveDoor:
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(StatementImport).count() == 2
 
-    def test_the_EVENT_names_the_line_by_id_and_day_and_every_figure(
+    def test_the_event_names_the_line_by_id_and_day_and_every_figure(
         self, auth_client, seed_user, caplog,
     ):
         """Emitted after the commit, with the act's own counts.
@@ -268,7 +268,7 @@ class TestTheRemoveDoor:
         assert not hasattr(event, "description")
         assert not hasattr(event, "amount")
 
-    def test_it_DESTROYS_what_the_review_created_and_both_say_so(self, auth_client, seed_user):
+    def test_it_destroys_what_the_review_created_and_both_say_so(self, auth_client, seed_user):
         """Ruling R-GG: the confirmation first, then the receipt.
 
         The `-$25.00` coffee line is recorded as a purchase in a new
@@ -313,7 +313,7 @@ class TestTheRemoveDoor:
         assert not all_events()
         assert db.session.query(BankStatementLine).count() == 0
 
-    def test_a_BLOCKED_removal_shows_the_refusal_in_the_buttons_place(
+    def test_a_blocked_removal_shows_the_refusal_in_the_buttons_place(
         self, auth_client, seed_user,
     ):
         """A created row the owner has edited since refuses the whole act.
@@ -357,7 +357,7 @@ class TestTheRemoveDoor:
         assert db.session.get(BankStatementLine, line_id) is not None
         assert len(all_events()) == 1
 
-    def test_a_line_on_ANOTHER_of_the_owners_accounts_is_refused(self, auth_client, seed_user):
+    def test_a_line_on_another_of_the_owners_accounts_is_refused(self, auth_client, seed_user):
         """Ownership of the ACCOUNT is not ownership of the LINE.
 
         The route proves the account in the URL; only the service can say
@@ -389,7 +389,7 @@ class TestTheRemoveDoor:
         assert "That bank line is no longer there." in toasts[0][1]
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_a_missing_or_NON_ROW_id_is_refused_by_the_schema(self, auth_client, seed_user):
+    def test_a_missing_or_non_row_id_is_refused_by_the_schema(self, auth_client, seed_user):
         """``RowId``: a padded id is the REAL one, refused rather than read."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))

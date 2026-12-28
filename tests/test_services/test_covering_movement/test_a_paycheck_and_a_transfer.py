@@ -81,7 +81,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
     ``-2572.78`` for a ``$2,572.78`` paycheck -- wrong by twice the figure.
     """
 
-    def test_a_paycheck_settles_with_a_movement_reading_PLUS_figure(
+    def test_a_paycheck_settles_with_a_movement_reading_plus_figure(
         self, app, seed_user, seed_periods,
     ):
         """A ``$2,572.78`` paycheck, received, is one movement of ``+$2,572.78``."""
@@ -126,7 +126,7 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             assert paid_on(txn, txn.account_id) == Decimal("0")
             assert _per_day(moved_on(account_id, scenario_id)) == {}
 
-    def test_the_posted_ledger_books_the_family_as_INCOME(
+    def test_the_posted_ledger_books_the_family_as_income(
         self, app, seed_user, seed_periods,
     ):
         """The cash net rises by the figure; the movement's legs are income.

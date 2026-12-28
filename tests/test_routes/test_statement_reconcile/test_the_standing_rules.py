@@ -145,7 +145,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         ).one()
         assert rule.template_id == envelope.template_id
 
-    def test_the_offer_OPENS_on_not_now_and_writes_nothing_unpressed(self, auth_client, seed_user):
+    def test_the_offer_opens_on_not_now_and_writes_nothing_unpressed(self, auth_client, seed_user):
         """Nothing is pre-selected: the owner has not said it yet.
 
         The destination they picked is a fact about THIS purchase; whether it
@@ -177,7 +177,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         assert response.status_code == 200
         assert db.session.query(MerchantRule).count() == 0
 
-    def test_ONE_offer_however_many_lines_that_merchant_has(self, auth_client, seed_user):
+    def test_one_offer_however_many_lines_that_merchant_has(self, auth_client, seed_user):
         """The grain the ruling corrects, at the smallest size that shows it.
 
         Two Lowe's swipes filed into the same envelope are ONE answer, not
@@ -241,7 +241,7 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
     offer is the narrowing this class is about.
     """
 
-    def test_a_line_the_door_REFUSED_is_not_in_the_receipts_offer(self, auth_client, seed_user):
+    def test_a_line_the_door_refused_is_not_in_the_receipts_offer(self, auth_client, seed_user):
         """One merchant lands, one is refused; only the lander is offered."""
         envelope, lands = _a_swipe_a_rule_files(seed_user)
         db.session.query(MerchantRule).delete()
@@ -326,7 +326,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         db.session.commit()
         return line
 
-    def test_the_card_is_on_TO_EXPLAIN_under_nothing_suggested(self, auth_client, seed_user):
+    def test_the_card_is_on_to_explain_under_nothing_suggested(self, auth_client, seed_user):
         """The tab bar counts it as work, and the section heading says so."""
         self._a_never_answered_swipe(seed_user)
 
@@ -335,7 +335,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         assert "Foundation Donation" in page
         assert "Nothing suggested" in page
 
-    def test_it_is_on_NEITHER_holding_tab(self, auth_client, seed_user):
+    def test_it_is_on_neither_holding_tab(self, auth_client, seed_user):
         """Both halves, and the TRANSFERS half is the one that renders money.
 
         Leaving the line in ``parked`` and merely dropping the tab arm would
@@ -352,7 +352,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         assert "Foundation Donation" not in skipped
         assert "waiting for the account they paid" not in transfers
 
-    def test_ADD_renders_the_owner_s_own_reason_and_NO_destination_chooser(
+    def test_add_renders_the_owner_s_own_reason_and_no_destination_chooser(
         self, auth_client, seed_user,
     ):
         """Ruling **R-GJ**'s bar, one tab over from where it used to render.
@@ -371,7 +371,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
             "a barred line must render no destination chooser, on any tab"
         )
 
-    def test_it_keeps_the_CONSENT_and_the_door_that_changes_the_answer(
+    def test_it_keeps_the_consent_and_the_door_that_changes_the_answer(
         self, auth_client, seed_user,
     ):
         """**Why R-HQ is not breached by putting this line in the inbox.**

@@ -289,7 +289,7 @@ class TestNothingOffersItAsAPurchase:
         assert not all_events()
 
     @pytest.mark.usefixtures("card")
-    def test_the_same_words_on_CHECKING_are_an_ordinary_outflow(self, seed_user):
+    def test_the_same_words_on_checking_are_an_ordinary_outflow(self, seed_user):
         """Only a card holds cash back."""
         checking = seed_user["account"]
         _, (line,) = _import(

@@ -88,7 +88,7 @@ class TestTheBoundaryItself:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_account_with_no_opening_record_RAISES_rather_than_permitting(self, app, seed_user):
+    def test_an_account_with_no_opening_record_raises_rather_than_permitting(self, app, seed_user):
         """A broken invariant fails loud instead of reading as "anything goes".
 
         The alternative -- treating a missing record as an unbounded account --
@@ -221,7 +221,7 @@ class TestReconcileAsksFirst:
     would stamp every ticked purchase inside the opening equity.
     """
 
-    def test_a_statement_dated_inside_the_opening_stamps_NOTHING(
+    def test_a_statement_dated_inside_the_opening_stamps_nothing(
         self, app, seed_user, seed_periods,
     ):
         """The whole act is refused, and no entry is written.

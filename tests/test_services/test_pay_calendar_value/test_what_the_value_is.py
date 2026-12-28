@@ -148,7 +148,7 @@ class TestTheHistoryBoundIsAFactOfTheCALENDAR:
         assert PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=stated,
         ).history_opens_on == stated
 
-    def test_two_calendars_differing_only_in_it_are_NOT_equal(self):
+    def test_two_calendars_differing_only_in_it_are_not_equal(self):
         """It is a FACT, so it is compared, and the derivation is not.
 
         ``periods`` is excluded from equality because it is derived; this is
@@ -164,7 +164,7 @@ class TestTheHistoryBoundIsAFactOfTheCALENDAR:
         assert unbounded != bounded
         assert unbounded.periods == bounded.periods
 
-    def test_the_constructor_REQUIRES_it(self):
+    def test_the_constructor_requires_it(self):
         """No default, because ``None`` is a real answer as well as an easy one.
 
         A defaulted argument would let a calendar claim an unbounded rhythm

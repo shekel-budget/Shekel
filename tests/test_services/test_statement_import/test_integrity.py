@@ -103,7 +103,7 @@ class TestABrokenChainIsRefused:
         with pytest.raises(StatementIntegrityError):
             verify_running_balance(lines)
 
-    def test_lines_in_the_WRONG_ORDER_are_caught(self):
+    def test_lines_in_the_wrong_order_are_caught(self):
         """The chain is a prefix sum, so a newest-first file fails on it.
 
         This is the arm that makes the adapter's reversal load-bearing rather
@@ -116,7 +116,7 @@ class TestABrokenChainIsRefused:
         with pytest.raises(StatementIntegrityError):
             verify_running_balance(lines)
 
-    def test_it_reports_how_many_broke_and_names_the_EARLIEST(self):
+    def test_it_reports_how_many_broke_and_names_the_earliest(self):
         """Two separated breaks, so the count and the choice both matter.
 
         ``break_count >= 1`` -- which is what this asserted first -- is

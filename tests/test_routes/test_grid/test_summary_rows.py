@@ -271,7 +271,7 @@ class TestTheTwoRemainderRows:
         assert "Timing" not in html
         assert "Bank" not in html
 
-    def test_the_mobile_card_reads_its_OWN_period_not_the_grid_window(
+    def test_the_mobile_card_reads_its_own_period_not_the_grid_window(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The mobile card's conditional bars are scoped to the period it shows.

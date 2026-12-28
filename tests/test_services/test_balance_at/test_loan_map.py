@@ -283,7 +283,7 @@ class TestBalanceMapLoan:
 
         This is one half of the pair that makes plan step X-g3b-0's gate change
         safe (the other is
-        ``TestBrokenLoanFailsLoud.test_an_amortizing_account_with_no_loan_params_does_NOT_raise``):
+        ``TestBrokenLoanFailsLoud.test_an_amortizing_account_with_no_loan_params_does_not_raise``):
         the retired gate tested MEMBERSHIP in a ``debt_schedules`` map, and a
         loan whose schedule is EMPTY is exactly the shape a careless
         reimplementation drops to cash.  ``TestTheLoanGateIsOneQuestion`` below

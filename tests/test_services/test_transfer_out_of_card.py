@@ -205,7 +205,7 @@ class TestTheEndpointMoveDoor:
     ):
         """The refusal is asked about a source MOVE, not about every edit.
 
-        The loan's twin (``test_a_legacy_loan_SOURCE_row_can_still_move_its
+        The loan's twin (``test_a_legacy_loan_source_row_can_still_move_its
         _destination``) pins the R10-b narrowing for the loan arm; this pins
         it for the card arm, so lifting the composed call out of the
         ``vacated_source`` gate is caught whichever arm a test reaches for.

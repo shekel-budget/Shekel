@@ -115,7 +115,7 @@ class TestTheGeneratePassTakesTheReadPass:
                 "the stale one was refused for"
             )
 
-    def test_a_stale_pass_through_for_pass_is_NOT_refused(self, app, seed_user, seed_periods):
+    def test_a_stale_pass_through_for_pass_is_not_refused(self, app, seed_user, seed_periods):
         """The refusal above does NOT cover :meth:`for_pass`, and here is what does.
 
         **An adversarial review of plan step R7d-c-1 measured this after the

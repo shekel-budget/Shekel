@@ -144,7 +144,7 @@ class TestTheTwoChoices:
         assert "item:" not in drawn
 
     @pytest.mark.parametrize("kind,name", ((_INTEREST, "Interest"), (_FEE, "Fees")))
-    def test_picking_one_and_pressing_Apply_records_it(
+    def test_picking_one_and_pressing_apply_records_it(
         self, auth_client, seed_user, card, kind, name,
     ):
         """The page's own bytes: $19.94 under the card's item, said once on the receipt."""
@@ -351,7 +351,7 @@ class TestTheMerchantsList:
         assert rule_form_controls(page)[f"rule-{rule.merchant_id}"] == item_token(_FEE)
         assert "Fee -- this account is not a credit card any more" in _said(page)
 
-    def test_a_stored_NEW_envelope_still_fills_its_own_fields(self, auth_client, seed_user, card):
+    def test_a_stored_new_envelope_still_fills_its_own_fields(self, auth_client, seed_user, card):
         """Its name and category come from the one value the rule carries now."""
         category = seed_user["categories"]["Groceries"]
         rule = a_rule(

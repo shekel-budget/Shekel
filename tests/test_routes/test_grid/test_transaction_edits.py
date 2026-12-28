@@ -198,7 +198,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             db.session.refresh(txn)
             assert txn.due_date == date(2026, 2, 20)
 
-    def test_clearing_a_GENERATED_rows_due_date_is_refused(
+    def test_clearing_a_generated_rows_due_date_is_refused(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """A generated row's due date is its definition's (**R-JD**'s sibling).
@@ -238,7 +238,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             # And the grid still renders, which is what the refusal protects.
             assert auth_client.get("/grid").status_code == 200
 
-    def test_moving_a_GENERATED_rows_due_date_is_refused_too(
+    def test_moving_a_generated_rows_due_date_is_refused_too(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """Keyed on the FIELD, not on emptiness.
@@ -264,7 +264,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             db.session.refresh(row)
             assert row.due_date == was
 
-    def test_a_NOTES_only_save_does_not_take_a_GENERATED_rows_amount(
+    def test_a_notes_only_save_does_not_take_a_generated_rows_amount(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """Finding **N-248**, closed by ruling **R-JR** (plan step X-au-h).
@@ -334,7 +334,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             )
             assert row.estimated_amount is None
 
-    def test_a_RETYPED_amount_on_a_generated_row_still_takes_it(
+    def test_a_retyped_amount_on_a_generated_row_still_takes_it(
         self, app, auth_client, seed_user, seed_periods_today
     ):
         """The control for the case above, and its fail set must be disjoint.

@@ -101,7 +101,7 @@ def _said(page):
 class TestWhatEachKindOfLineIsOffered:
     """One pane each, and none of them is income."""
 
-    def test_a_PAYMENT_opens_its_TRANSFER_pane_and_offers_no_ADD(
+    def test_a_payment_opens_its_transfer_pane_and_offers_no_add(
         self, auth_client, seed_user, card,
     ):
         """No ADD control could record it; its Transfer pane picks Checking.
@@ -125,7 +125,7 @@ class TestWhatEachKindOfLineIsOffered:
         assert _INCOME_WORDS not in page
         assert f'name="destination-{line.id}"' not in page
 
-    def test_CASH_BACK_is_a_redemption_the_pages_own_bytes_record(
+    def test_cash_back_is_a_redemption_the_pages_own_bytes_record(
         self, auth_client, seed_user, card,
     ):
         """The page is read and posted back as a browser would.
@@ -152,7 +152,7 @@ class TestWhatEachKindOfLineIsOffered:
         assert row.status.is_settled
         assert row.category_id is None
 
-    def test_a_TICKED_redemption_s_receipt_line_names_the_item(self, auth_client, seed_user, card):
+    def test_a_ticked_redemption_s_receipt_line_names_the_item(self, auth_client, seed_user, card):
         """What the press did says cash back, under the item, and never a deposit.
 
         step#1038, task#5697: the deposit line's caption (money "your records
@@ -208,7 +208,7 @@ class TestWhatEachKindOfLineIsOffered:
     @pytest.mark.parametrize(
         "ruled, clause", [(False, ", 1 of them with no category yet"), (True, "")],
     )
-    def test_a_TICKED_deposit_s_receipt_line_counts_what_has_no_category(
+    def test_a_ticked_deposit_s_receipt_line_counts_what_has_no_category(
         self, auth_client, seed_user, ruled, clause,
     ):
         """The deposit line says it of the ones that have none, and of no other.
@@ -242,7 +242,7 @@ class TestWhatEachKindOfLineIsOffered:
             f"records did not hold{clause}.</li>"
         ) in _said(answered.get_data(as_text=True))
 
-    def test_a_REDEMPTION_pane_says_the_items_category_and_never_a_rules(
+    def test_a_redemption_pane_says_the_items_category_and_never_a_rules(
         self, auth_client, seed_user, card,
     ):
         """A rule naming a category for cash back changes neither the pane nor the row.
@@ -277,7 +277,7 @@ class TestWhatEachKindOfLineIsOffered:
         assert row.template_id == held_cash_back_item(card.id).id
         assert row.category_id is None
 
-    def test_cash_back_TAKEN_BACK_raises_what_is_owed_and_picks_no_envelope(
+    def test_cash_back_taken_back_raises_what_is_owed_and_picks_no_envelope(
         self, auth_client, seed_user, card,
     ):
         """task#5679: the pane says which way it goes, and its bytes record it.
@@ -313,7 +313,7 @@ class TestWhatEachKindOfLineIsOffered:
         assert redeemed.amount == Decimal("15.00")
 
     @pytest.mark.usefixtures("auth_client", "card")
-    def test_the_pane_says_which_CATEGORY_the_press_files_it_under(self, auth_client, seed_user):
+    def test_the_pane_says_which_category_the_press_files_it_under(self, auth_client, seed_user):
         """None until the owner's rule names one, and then that one.
 
         Interest on Checking.  The income pane said *no category* over a rule
@@ -351,7 +351,7 @@ class TestWhatEachKindOfLineIsOffered:
         (row,) = db.session.query(Transaction).all()
         assert row.category_id == category.id
 
-    def test_a_REFUND_goes_into_the_envelope_the_owner_picks(self, auth_client, seed_user, card):
+    def test_a_refund_goes_into_the_envelope_the_owner_picks(self, auth_client, seed_user, card):
         """Checking's envelope, offered and taken with no rule stated."""
         envelope = a_transaction(
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
@@ -440,7 +440,7 @@ class TestACashBackLinesOtherPanes:
         assert answered.status_code == 200
         return answered.get_data(as_text=True)
 
-    def test_MATCH_lists_the_redemption_and_not_the_income_beside_it(
+    def test_match_lists_the_redemption_and_not_the_income_beside_it(
         self, auth_client, seed_user, card,
     ):
         """$12.00 redeemed by hand and $14.00 of income, for a $15.00 line.
@@ -485,7 +485,7 @@ class TestACashBackLinesOtherPanes:
             "item. Put it on one of the rows you ticked."
         ) in unescape(_said(pane))
 
-    def test_with_no_redemption_the_card_says_why_MATCH_and_TRANSFER_are_shut(
+    def test_with_no_redemption_the_card_says_why_match_and_transfer_are_shut(
         self, auth_client, seed_user, card,
     ):
         """An income row waits on the card, so "no unexplained row" would be false."""
@@ -509,7 +509,7 @@ class TestACashBackLinesOtherPanes:
         ) in said
         assert "Change that row on the grid" not in said
 
-    def test_the_question_a_TRANSFER_pane_asks_is_not_answered_for_one(
+    def test_the_question_a_transfer_pane_asks_is_not_answered_for_one(
         self, auth_client, seed_user, card,
     ):
         """No pane is drawn, so its own route answers as for any line without one."""
@@ -543,7 +543,7 @@ class TestACashBackLinesOtherPanes:
         ) in _said(page)
         assert "Nothing on this account is still unexplained" not in page
 
-    def test_a_pane_whose_form_was_REFUSED_still_says_what_it_lists(
+    def test_a_pane_whose_form_was_refused_still_says_what_it_lists(
         self, auth_client, seed_user, card,
     ):
         """A tick no page could send: the pane comes back with the refusal in it."""

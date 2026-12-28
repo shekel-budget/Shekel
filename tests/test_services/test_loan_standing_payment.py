@@ -352,7 +352,7 @@ class TestEstimatedTierPricing:
         expected = contractual_pi + Decimal("616.99") + Decimal("100.00")
         assert estimated[0].cash == expected
 
-    def test_a_stated_price_is_resolved_AS_OF_each_occurrence(self, seed_user):
+    def test_a_stated_price_is_resolved_as_of_each_occurrence(self, seed_user):
         """A price stated for a FUTURE date must not reach earlier occurrences.
 
         **The defect an adversarial review of plan step R7d-a found**, kept

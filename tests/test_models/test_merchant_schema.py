@@ -41,7 +41,7 @@ from tests.test_services.test_statement_match._builders import (
 class TestTheIdentity:
     """One row per name per account, and the account is half of it."""
 
-    def test_the_SAME_name_twice_on_ONE_account_is_unwritable(self, seed_user):
+    def test_the_same_name_twice_on_one_account_is_unwritable(self, seed_user):
         """``uq_merchants_account_name``, which is what makes resolving an upsert.
 
         Without it a second import would mint a second ``Food Lion`` beside the
@@ -57,7 +57,7 @@ class TestTheIdentity:
 
         assert "uq_merchants_account_name" in str(caught.value)
 
-    def test_the_same_name_on_ANOTHER_account_is_a_DIFFERENT_merchant(
+    def test_the_same_name_on_another_account_is_a_different_merchant(
         self, seed_user, seed_second_user,
     ):
         """The other side of the key, so the refusal above is not a blanket one.
@@ -77,7 +77,7 @@ class TestTheIdentity:
 
         assert mine.id != theirs.id
 
-    def test_a_BLANK_name_is_unwritable(self, seed_user):
+    def test_a_blank_name_is_unwritable(self, seed_user):
         """``ck_merchants_name_not_blank``, the ONE place the rule now lives.
 
         It was stated twice -- once on each table holding a copy of the string
@@ -104,7 +104,7 @@ class TestASightingNamesAMerchantOfItsOwnAccount:
     sighting's to the sighting's now.
     """
 
-    def test_ANOTHER_ACCOUNTS_merchant_is_unwritable_on_a_sighting(
+    def test_another_accounts_merchant_is_unwritable_on_a_sighting(
         self, seed_user, seed_second_user,
     ):
         """Composite, for the reason the line key beside it is composite.
@@ -131,7 +131,7 @@ class TestASightingNamesAMerchantOfItsOwnAccount:
             caught.value,
         )
 
-    def test_a_sighting_naming_NO_merchant_satisfies_the_key(self, seed_user):
+    def test_a_sighting_naming_no_merchant_satisfies_the_key(self, seed_user):
         """``MATCH SIMPLE`` is what lets the composite sit on a nullable column.
 
         A NULL means *this source names none*, which is the direction a missing
@@ -156,7 +156,7 @@ class TestALinesMerchantIsAReadOverItsSightings:
     SQL and on a loaded row alike, and nothing can put a key on a line.
     """
 
-    def test_the_EARLIEST_naming_sighting_answers_not_the_latest_or_the_lowest_id(self, seed_user):
+    def test_the_earliest_naming_sighting_answers_not_the_latest_or_the_lowest_id(self, seed_user):
         """The three orders that could be confused, told apart in one case.
 
         The EARLIEST import by act order names ``Food Lion``; the LATEST
@@ -252,7 +252,7 @@ class TestWhatDeletingOneCosts:
     merchants and its lines are removed by the same statement.
     """
 
-    def test_a_merchant_a_SIGHTING_names_may_not_be_deleted(self, seed_user):
+    def test_a_merchant_a_sighting_names_may_not_be_deleted(self, seed_user):
         """A line's merchant is not a thing that can vanish under it.
 
         ``CASCADE`` here would have declared the opposite -- that deleting a
@@ -277,7 +277,7 @@ class TestWhatDeletingOneCosts:
         )
 
     @pytest.mark.usefixtures("seed_user")
-    def test_deleting_the_ACCOUNT_still_succeeds(self, seed_second_user):
+    def test_deleting_the_account_still_succeeds(self, seed_second_user):
         """THE control for the choice of ``NO ACTION`` over ``RESTRICT``.
 
         ``RESTRICT`` forbids the deferral that makes this work: an account's
@@ -319,7 +319,7 @@ class TestWhatDeletingOneCosts:
             Merchant.account_id == account.id,
         ).count() == 0
 
-    def test_a_merchant_OUTLIVES_the_lines_that_named_it(self, seed_user):
+    def test_a_merchant_outlives_the_lines_that_named_it(self, seed_user):
         """The property that retired the scope check's second half.
 
         *Which merchants may be asked about* was the UNION of a DISTINCT over
@@ -345,7 +345,7 @@ class TestWhatDeletingOneCosts:
 class TestARuleIsAboutAMerchantOfItsOwnAccount:
     """``fk_merchant_rules_merchant_account``: the retired fence."""
 
-    def test_a_rule_naming_ANOTHER_ACCOUNTS_merchant_is_unwritable(
+    def test_a_rule_naming_another_accounts_merchant_is_unwritable(
         self, seed_user, seed_second_user,
     ):
         """THE guard ``_refuse_unknown_merchants`` used to be, alone.
@@ -387,7 +387,7 @@ class TestReadingALinesMerchantCostsNoSecondStatement:
     grades the same claim: make it ``deferred`` and each read loads it.
     """
 
-    def test_reading_every_lines_merchant_is_ONE_statement(self, seed_user):
+    def test_reading_every_lines_merchant_is_one_statement(self, seed_user):
         """The firing control the eagerness never had.
 
         **The lines are read INSIDE the capture and the merchants are not
@@ -437,7 +437,7 @@ class TestResolvingWordsToRows:
         assert set(both) == {"Food Lion", "Walmart"}
         assert both["Food Lion"] == first["Food Lion"]
 
-    def test_asking_TWICE_creates_nothing_the_second_time(self, seed_user):
+    def test_asking_twice_creates_nothing_the_second_time(self, seed_user):
         """Idempotent at the DATABASE, not by looking first.
 
         ``ON CONFLICT DO NOTHING`` against ``uq_merchants_account_name`` is
@@ -456,7 +456,7 @@ class TestResolvingWordsToRows:
             Merchant.account_id == account_id,
         ).count() == 1
 
-    def test_it_answers_for_THIS_account_alone(self, seed_user, seed_second_user):
+    def test_it_answers_for_this_account_alone(self, seed_user, seed_second_user):
         """The account is half the identity, so it is half the lookup.
 
         Drop ``Merchant.account_id == account_id`` from the read and this
@@ -490,7 +490,7 @@ class TestResolvingWordsToRows:
             Merchant, theirs["Food Lion"],
         ).account_id == theirs_account
 
-    def test_asking_about_NOTHING_issues_no_statement(self, seed_user):
+    def test_asking_about_nothing_issues_no_statement(self, seed_user):
         """An import of lines that name no merchant asks the database nothing.
 
         An INSERT of no rows is a syntax error and an ``IN ()`` is a statement
@@ -509,7 +509,7 @@ class TestResolvingWordsToRows:
 
         assert statements == []
 
-    def test_a_whole_pass_costs_ONE_insert_and_ONE_select(self, seed_user):
+    def test_a_whole_pass_costs_one_insert_and_one_select(self, seed_user):
         """Set-shaped, because the alternative is an N+1 this arc has paid for.
 
         The developer's own dev database holds 378 recorded lines naming 62
@@ -529,7 +529,7 @@ class TestResolvingWordsToRows:
         assert emitted[0].lstrip().upper().startswith("INSERT")
         assert emitted[1].lstrip().upper().startswith("SELECT")
 
-    def test_a_name_at_the_COLUMN_WIDTH_is_stored_whole(self, seed_user):
+    def test_a_name_at_the_column_width_is_stored_whole(self, seed_user):
         """100 characters, stated once now rather than on two columns.
 
         The two copies were one edit from disagreeing, and a key stored

@@ -180,7 +180,7 @@ def _offers(seed_user, card, line):
 class TestTheMoney:
     """The four ways to end the $25.00 line, each read off the card's own walk."""
 
-    def test_ADD_leaves_five_dollars_of_cash_back(self, seed_user, card):
+    def test_add_leaves_five_dollars_of_cash_back(self, seed_user, card):
         """$0.00 owed - $25.00 = $25.00 in credit; $30.00 - $25.00 = $5.00 left."""
         line = _line(seed_user, card)
 
@@ -189,7 +189,7 @@ class TestTheMoney:
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
-    def test_MATCH_to_an_income_row_is_refused(self, seed_user, card):
+    def test_match_to_an_income_row_is_refused(self, seed_user, card):
         """It left the card $25.00 in credit and still holding $30.00 of cash back.
 
         The page suggested this very match.  The row is the owner's record and
@@ -223,7 +223,7 @@ class TestTheMoney:
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
-    def test_what_is_LEFT_OVER_may_not_become_a_row_outside_the_item(
+    def test_what_is_left_over_may_not_become_a_row_outside_the_item(
         self, seed_user, card,
     ):
         """Two $10.00 redemptions and a $25.00 line leave $5.00.
@@ -269,7 +269,7 @@ class TestTheMoney:
         assert "Put it on one of the rows you ticked." in str(refused.value)
         assert "no category" not in str(refused.value)
 
-    def test_two_redemptions_that_ADD_UP_are_matched_with_nothing_asked(
+    def test_two_redemptions_that_add_up_are_matched_with_nothing_asked(
         self, seed_user, card,
     ):
         """$10.00 + $15.00 = $25.00, so no row is made and none is refused."""
@@ -283,7 +283,7 @@ class TestTheMoney:
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
-    def test_the_pane_shows_that_choice_SHUT_with_the_doors_words(
+    def test_the_pane_shows_that_choice_shut_with_the_doors_words(
         self, seed_user, card,
     ):
         """Three choices for the $5.00: the new row shut, each redemption open."""
@@ -322,7 +322,7 @@ class TestTheMoney:
         assert totals.options == ()
         assert '"Rewards" is not' in totals.refusal
 
-    def test_TRANSFER_is_shut_and_its_door_refuses(self, seed_user, card):
+    def test_transfer_is_shut_and_its_door_refuses(self, seed_user, card):
         """It took $25.00 out of Checking that never left it, and kept the $30.00."""
         line = _line(seed_user, card)
 
@@ -407,7 +407,7 @@ class TestARedemptionIsStillItsMatch:
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
-    def test_cash_back_TAKEN_BACK_is_matched_to_its_own_entry_and_not_to_a_bill(
+    def test_cash_back_taken_back_is_matched_to_its_own_entry_and_not_to_a_bill(
         self, seed_user, card,
     ):
         """$25.00 out: an entry above zero under the item, never a $25.00 bill."""
@@ -427,7 +427,7 @@ class TestARedemptionIsStillItsMatch:
             (RowKind.PURCHASE, entry.ref),
         ]
 
-    def test_ONE_cash_back_line_holds_a_match_of_several_to_the_rule(
+    def test_one_cash_back_line_holds_a_match_of_several_to_the_rule(
         self, seed_user, card,
     ):
         """$25.00 of cash back and a $15.00 refund are not one $40.00 income row."""
@@ -488,7 +488,7 @@ class TestWhatTheMatchTabSays:
 class TestWhatTheOwnerIsTold:
     """Any row but a redemption is one to delete, wherever it is."""
 
-    def test_income_on_CHECKING_is_deleted_and_never_moved_to_the_card(
+    def test_income_on_checking_is_deleted_and_never_moved_to_the_card(
         self, seed_user, card,
     ):
         """The card's text: moving it and matching it left the money in the cash back."""
@@ -540,7 +540,7 @@ class TestWhatTheOwnerIsTold:
         )
         assert held.said_once == ()
 
-    def test_the_ADD_refusal_says_the_same_and_how_to_say_it_is_separate(
+    def test_the_add_refusal_says_the_same_and_how_to_say_it_is_separate(
         self, seed_user, card,
     ):
         """An ADD that answered for nothing is told what the card said."""
@@ -575,7 +575,7 @@ class TestNothingHeldBackIsFiledInstead:
         [withheld] = filing.withheld
         return withheld
 
-    def test_income_the_page_USED_to_suggest_is_named_and_waits(
+    def test_income_the_page_used_to_suggest_is_named_and_waits(
         self, seed_user, card,
     ):
         """The receipt says what to do once, after the line, and never to match it."""
@@ -598,7 +598,7 @@ class TestNothingHeldBackIsFiledInstead:
             "item.  If it is separate, say so when you add it.",
         )
 
-    def test_income_PLANNED_in_a_paycheck_no_line_reaches_is_named_too(
+    def test_income_planned_in_a_paycheck_no_line_reaches_is_named_too(
         self, seed_user, card,
     ):
         """$25.00 planned for the paycheck after the statement's newest line.
@@ -645,7 +645,7 @@ class TestNothingHeldBackIsFiledInstead:
         assert (filing.filed_count, filing.withheld) == (1, ())
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
-    def test_the_REDEMPTION_a_search_declined_is_what_the_line_is_told_of(
+    def test_the_redemption_a_search_declined_is_what_the_line_is_told_of(
         self, seed_user, card,
     ):
         """$25.00 redeemed 20 days on, and $25.10 of income on the day.
@@ -724,7 +724,7 @@ class TestAnotherLineDoesNotClearTheWay:
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("30.00"))
 
     @pytest.mark.parametrize("row_name", ["Rewards", "Cash back"])
-    def test_a_GROUP_two_lines_could_each_be_is_named_once(
+    def test_a_group_two_lines_could_each_be_is_named_once(
         self, seed_user, card, row_name,
     ):
         """$20.00 + $30.00 = $50.00, and both $50.00 lines come to it.
@@ -746,7 +746,7 @@ class TestAnotherLineDoesNotClearTheWay:
         assert (len(held.rows), held.total) == (2, Decimal("50.00"))
         assert len(_suggested(seed_user, card, refund)) == 2
 
-    def test_a_REDEMPTION_suggested_for_a_refund_is_still_the_cash_backs(
+    def test_a_redemption_suggested_for_a_refund_is_still_the_cash_backs(
         self, seed_user, card,
     ):
         """$20.00 redeemed by hand, a $20.00 refund, and $25.00 of cash back.
@@ -774,7 +774,7 @@ class TestAnotherLineDoesNotClearTheWay:
         )
         assert _reads(seed_user, card) == (Decimal("20.00"), Decimal("10.00"))
 
-    def test_one_suggested_for_ANOTHER_cash_back_line_stays_that_ones(
+    def test_one_suggested_for_another_cash_back_line_stays_that_ones(
         self, seed_user, card,
     ):
         """Both lines are cash back, so the $20.00 one keeps the $20.00 redemption.

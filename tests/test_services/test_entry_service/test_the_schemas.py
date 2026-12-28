@@ -208,7 +208,7 @@ class TestNeitherHandDoorTakesATypedSign:
                 })
             assert "amount" in exc_info.value.messages
 
-    def test_update_schema_ALSO_refuses_a_typed_negative(self, app):
+    def test_update_schema_also_refuses_a_typed_negative(self, app):
         """The EDIT door's bound, restored on the developer's 2026-09-01 ruling.
 
         It is the same rule as the create door's now, and stating BOTH in one
@@ -221,7 +221,7 @@ class TestNeitherHandDoorTakesATypedSign:
                 schema.load({"amount": "-28.29"})
             assert "amount" in exc_info.value.messages
 
-    def test_a_refund_is_stated_by_the_DIRECTION_on_both_doors(self, app):
+    def test_a_refund_is_stated_by_the_direction_on_both_doors(self, app):
         """The control the two refusals above must not have deleted.
 
         A refund is still recordable -- that is ruling **R-II** -- and this is

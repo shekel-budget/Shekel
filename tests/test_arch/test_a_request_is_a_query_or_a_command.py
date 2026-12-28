@@ -458,7 +458,7 @@ class TestWriteTransaction:
             f"committed: {observed_modes}"
         )
 
-    def test_a_write_it_commits_still_names_the_ACTOR_in_the_audit_log(
+    def test_a_write_it_commits_still_names_the_actor_in_the_audit_log(
         self, auth_client, seed_user, seed_periods,
     ):
         """The regression this block introduced, and the reason it is here.
@@ -510,7 +510,7 @@ class TestWriteTransaction:
                 with db_transaction.write_transaction():
                     pass
 
-    def test_it_refuses_a_COMMAND_transaction(self, app):
+    def test_it_refuses_a_command_transaction(self, app):
         """The second refusal: a mutation route is writable end to end.
 
         Covers both spellings of the same state -- a POST, and a block already

@@ -716,7 +716,7 @@ class TestBalanceMapEdgeCases:
             assert not asked
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_owner_with_no_periods_gets_an_empty_map_not_None(self, app, seed_user):
+    def test_an_owner_with_no_periods_gets_an_empty_map_not_none(self, app, seed_user):
         """An anchored account whose owner has NO pay periods maps to nothing.
 
         **This graded a caller passing ``periods=[]`` until plan step C2-c**,

@@ -222,7 +222,7 @@ class TestTheDerivedHorizonFollowsTheStoredCadence:
                 (date(2026, 1, 16), date(2026, 1, 29), 1),
             ]
 
-    def test_the_last_end_follows_the_STORED_cadence(self, app, bare_user):
+    def test_the_last_end_follows_the_stored_cadence(self, app, bare_user):
         """Finding **P28** closed at the root: one cadence, not two.
 
         Here the batch records nothing new -- every payday already exists -- so
@@ -308,7 +308,7 @@ class TestTheCadenceRule:
             assert created == []
             assert pay_schedule_service.resolve_cadence(user_id) == FixedDays(14)
 
-    def test_a_REFUSED_batch_leaves_the_cadence_alone(self, app, bare_user):
+    def test_a_refused_batch_leaves_the_cadence_alone(self, app, bare_user):
         """A batch that does not get written does not move the forecast either.
 
         The control the retired ``TestEstablishSchedule`` carried, restored
@@ -385,7 +385,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
     it, closing pay-calendar findings **P9** and **P33**.
     """
 
-    def test_a_one_day_cadence_is_ACCEPTED(self, app, bare_user):
+    def test_a_one_day_cadence_is_accepted(self, app, bare_user):
         """Finding **P9**, closed: two paydays a day apart are two paychecks.
 
         This case asserted a ``ValidationError`` until plan step
@@ -481,7 +481,7 @@ class TestTheWriterBoundsWhatOneCallMayCreate:
                 bare_user["user"].id,
             ) == []
 
-    def test_the_form_bound_and_the_writer_bound_accept_the_SAME_cadence(self, app, bare_user):
+    def test_the_form_bound_and_the_writer_bound_accept_the_same_cadence(self, app, bare_user):
         """What the generate form admits is exactly what the writer materialises.
 
         There were TWO cadence floors between plan steps X-ad-a and

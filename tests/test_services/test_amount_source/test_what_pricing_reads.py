@@ -265,7 +265,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         # ``test_the_door_loads_what_it_prices`` grades as one row against
         # forty rather than as a cap on a cost the design permits.
 
-    def test_the_salary_projection_runs_ONCE_however_many_row_sets_ask(
+    def test_the_salary_projection_runs_once_however_many_row_sets_ask(
         self, seed_user, seed_periods,
     ):
         """Two row sets, one basis, one paycheck engine run.
@@ -315,7 +315,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         assert _first[first.id] == _second[second.id] > Decimal("0")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_loan_resolve_runs_ONCE_however_many_legs_ask(self, seed_user):
+    def test_the_loan_resolve_runs_once_however_many_legs_ask(self, seed_user):
         """Both legs of one payment, one basis, one loan resolve.
 
         The direct control on **N-269**: the transfer settle door re-queried the
@@ -373,7 +373,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         assert _first == _second == Decimal("1499.10")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_settle_freeze_and_the_display_ask_ONE_rule(self, seed_user):
+    def test_the_settle_freeze_and_the_display_ask_one_rule(self, seed_user):
         """The AMOUNT MODEL is the single rule, where there were two functions.
 
         ``live_loan_transfer_amounts`` (the display) and
@@ -416,7 +416,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         assert booked == displayed == Decimal("1499.10")
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_one_read_pass_hands_out_the_SAME_basis(self, seed_user):
+    def test_one_read_pass_hands_out_the_same_basis(self, seed_user):
         """``BalanceContext.amounts()`` memoizes, so a render holds one.
 
         Identity, not equality: two bases with the same pins ARE equal (the

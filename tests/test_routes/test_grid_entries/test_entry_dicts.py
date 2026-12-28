@@ -216,7 +216,7 @@ class TestBuildEntryListsDict:
             # out of period and a shape check read as coverage.
             assert _out_of_period(data) == set()
 
-    def test_out_of_period_purchases_are_named_EXACTLY(
+    def test_out_of_period_purchases_are_named_exactly(
         self, app, seed_user, seed_periods_today,
     ):
         """One purchase inside the paycheck, one outside; only the outside one.
@@ -260,7 +260,7 @@ class TestBuildEntryListsDict:
             assert _out_of_period(data) == {outside.ref}
             assert inside.ref not in _out_of_period(data)
 
-    def test_a_row_whose_paycheck_the_map_omits_RAISES(
+    def test_a_row_whose_paycheck_the_map_omits_raises(
         self, app, seed_user, seed_periods_today,
     ):
         """An uncovered paycheck is a KeyError, never a silently absent warning.

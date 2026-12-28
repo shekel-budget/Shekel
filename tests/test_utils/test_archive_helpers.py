@@ -206,7 +206,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
             )
             assert template_has_paid_history(template.id) is False
 
-    def test_soft_deleted_settled_BLOCKS_deletion(self, app, seed_user, seed_periods_today):
+    def test_soft_deleted_settled_blocks_deletion(self, app, seed_user, seed_periods_today):
         """A soft-deleted settled row is payment history (**R-JE**).
 
         **This assertion was ``is False`` until plan step balance:X-au-e**, on
@@ -242,7 +242,7 @@ class TestTemplateHasPaidHistorySemanticIsSettled:
             db.session.commit()
             assert template_has_paid_history(template.id) is True
 
-    def test_soft_deleted_PROJECTED_still_does_not_block(self, app, seed_user, seed_periods_today):
+    def test_soft_deleted_projected_still_does_not_block(self, app, seed_user, seed_periods_today):
         """The negative control for the case above: it is SETTLED that counts.
 
         Without this, ``template_has_paid_history`` returning ``True`` for
@@ -340,12 +340,12 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
             )
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
-    def test_soft_deleted_settled_BLOCKS_deletion(self, app, seed_user, seed_periods_today):
+    def test_soft_deleted_settled_blocks_deletion(self, app, seed_user, seed_periods_today):
         """A soft-deleted settled transfer is payment history (**R-JE**).
 
         **This assertion was ``is False`` until plan step balance:X-au-f**, and
         the transaction twin's took the identical turn one step earlier -- see
-        :meth:`TestTemplateHasPaidHistory.test_soft_deleted_settled_BLOCKS_deletion`
+        :meth:`TestTemplateHasPaidHistory.test_soft_deleted_settled_blocks_deletion`
         for the developer's 2026-09-03 ruling and the argument, which applies
         here unchanged now that the second half of it is true one table over.
 
@@ -398,7 +398,7 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
             assert xfer.is_deleted is True and not xfer.status.is_settled
             assert transfer_template_has_paid_history(xfer_template.id) is False
 
-    def test_soft_deleted_PROJECTED_still_does_not_block(self, app, seed_user, seed_periods_today):
+    def test_soft_deleted_projected_still_does_not_block(self, app, seed_user, seed_periods_today):
         """The negative control for the case above: it is SETTLED that counts.
 
         Without this, a predicate that had dropped the STATUS test rather than

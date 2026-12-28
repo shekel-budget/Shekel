@@ -115,7 +115,7 @@ class TestApplyConflictDecisions:
         assert 999 not in update["ids"]
         assert 999 not in keep["ids"]
 
-    def test_USE_carries_no_figure_for_either_kind(self):
+    def test_use_carries_no_figure_for_either_kind(self):
         """"Use" hands a row BACK to its definition and states no figure.
 
         **This replaces ``test_the_kind_decides_whether_use_carries_a_figure``,

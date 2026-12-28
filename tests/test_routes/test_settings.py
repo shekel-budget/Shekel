@@ -43,7 +43,7 @@ class TestSettingsShow:
             assert b'name="grid_default_periods"' in resp.data
             assert b'name="default_inflation_rate"' in resp.data
 
-    def test_settings_REFUSES_a_missing_row_rather_than_creating_one(
+    def test_settings_refuses_a_missing_row_rather_than_creating_one(
         self, app, auth_client, seed_user,
     ):
         """The render does not repair the owner's settings row.
@@ -75,7 +75,7 @@ class TestSettingsShow:
                 user_id=seed_user["user"].id,
             ).first() is None
 
-    def test_the_settings_POST_still_creates_a_missing_row(
+    def test_the_settings_post_still_creates_a_missing_row(
         self, app, auth_client, seed_user,
     ):
         """The other half: a WRITE door may author what it writes.

@@ -790,7 +790,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
         assert created, "the fixture generated no rows to assert about"
         return created[0]
 
-    def test_a_salary_linked_definition_gives_its_rows_a_DECLARATION(
+    def test_a_salary_linked_definition_gives_its_rows_a_declaration(
         self, app, seed_user, seed_periods,
     ):
         """A definition an ACTIVE profile names prices its rows by computing.
@@ -838,7 +838,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
                 AmountSourceEnum.TEMPLATE,
             )
 
-    def test_a_definition_that_STATES_its_price_ALSO_gives_a_DECLARATION(
+    def test_a_definition_that_states_its_price_also_gives_a_declaration(
         self, app, seed_user, seed_periods,
     ):
         """The partner case, and the one plan step X-au-e inverted.

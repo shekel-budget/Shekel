@@ -605,7 +605,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 carry_forward_service.BLOCK_AMBIGUOUS_TARGETS
             )
 
-    def test_two_targets_answering_the_SAME_occurrence_still_block(
+    def test_two_targets_answering_the_same_occurrence_still_block(
         self, app, seed_user, seed_periods,
     ):
         """The corrupt state the guard was actually written for still refuses.

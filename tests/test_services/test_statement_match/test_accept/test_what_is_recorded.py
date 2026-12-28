@@ -113,7 +113,7 @@ class TestABalancedMatchIsRecorded:
         assert not match.transfer_ids
         assert payment.side.bank_day.day == line.posted_on
 
-    def test_a_reviewed_act_is_recorded_as_a_TICK_and_not_as_a_rule(self, seed_user):
+    def test_a_reviewed_act_is_recorded_as_a_tick_and_not_as_a_rule(self, seed_user):
         """Ruling **R-GT**, at the door rather than at the column.
 
         This is the reviewed-pass door: a row here exists because a person read
@@ -201,7 +201,7 @@ class TestTheGroupMustSum:
         assert payment_of(salary).side.bank_day.day == bank_day
         assert payment_of(allowance).side.bank_day.day == bank_day
 
-    def test_every_member_takes_the_LATEST_bank_day(self, seed_user):
+    def test_every_member_takes_the_latest_bank_day(self, seed_user):
         """N lines, one row: the row is not wholly moved until the last posts.
 
         Taking the earliest would let a balance asserted between the two absorb
@@ -291,7 +291,7 @@ class TestReleasingAMatch:
         # the release removes what the act CREATED, never what it named.
         assert db.session.get(Transaction, txn.id) is not None
 
-    def test_it_does_NOT_put_the_day_back(self, seed_user):
+    def test_it_does_not_put_the_day_back(self, seed_user):
         """The bank is still the best record of when that money moved.
 
         Reverting the correction to tidy a relation would throw away the fact

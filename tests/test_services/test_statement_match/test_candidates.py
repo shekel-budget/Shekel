@@ -98,7 +98,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
     ``tests/test_routes/test_cc5_4a5c2_statement_screen.py``.
     """
 
-    def test_an_ENVELOPE_HOLDING_PURCHASES_is_not_offered(self, seed_user):
+    def test_an_envelope_holding_purchases_is_not_offered(self, seed_user):
         """Its figure IS its purchases, so the ROW is not a candidate at all.
 
         Through plan step ``balance:X-bi-4a``'s first cut the row was offered
@@ -120,7 +120,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
         assert offered is not None
         assert offered.cash_amount == Decimal("-25.00")
 
-    def test_an_EMPTY_envelope_is_offered_at_its_own_figure(self, seed_user):
+    def test_an_empty_envelope_is_offered_at_its_own_figure(self, seed_user):
         """Production's ``Kayla's Spending Money``: envelope-tracked, 0 entries.
 
         ``tracks_purchases`` alone would claim it and price it at `$0.00`,
@@ -141,7 +141,7 @@ class TestARowWorthItsPurchasesIsNeverOffered:
 class TestTheWindowEachRowCarries:
     """Every candidate says which days the app believes its money moved."""
 
-    def test_an_unsettled_transaction_carries_its_WHOLE_pay_period(
+    def test_an_unsettled_transaction_carries_its_whole_pay_period(
         self, app, seed_user,
     ):
         """Both ends, from the DERIVED calendar rather than the stored columns.
@@ -160,7 +160,7 @@ class TestTheWindowEachRowCarries:
             assert row is not None
             assert row.expected_window == (period.start_date, last_covered_day(period))
 
-    def test_a_settled_transaction_carries_the_day_it_SETTLED(
+    def test_a_settled_transaction_carries_the_day_it_settled(
         self, app, seed_user,
     ):
         """An observation beats a belief, and the row still has both."""
@@ -177,7 +177,7 @@ class TestTheWindowEachRowCarries:
             assert row is not None
             assert row.expected_window == (settled_on, settled_on)
 
-    def test_an_unsettled_purchase_carries_the_day_it_was_MADE(
+    def test_an_unsettled_purchase_carries_the_day_it_was_made(
         self, app, seed_user,
     ):
         """A purchase's budget clock is ONE day, so both ends are that day."""
@@ -208,7 +208,7 @@ class TestEveryRowCarriesThePaycheckItIsBUDGETEDIn:
     field from the wrong parent, or not at all.
     """
 
-    def test_a_transaction_carries_its_OWN_period(self, app, seed_user):
+    def test_a_transaction_carries_its_own_period(self, app, seed_user):
         """The same period its window is read from, whole."""
         with app.app_context():
             period = seed_user["bootstrap_period"]
@@ -226,7 +226,7 @@ class TestEveryRowCarriesThePaycheckItIsBUDGETEDIn:
                 row.period.start_date, row.period.end_date,
             )
 
-    def test_a_purchase_carries_its_ENVELOPE_s_period_and_its_own_day(
+    def test_a_purchase_carries_its_envelope_s_period_and_its_own_day(
         self, app, seed_user,
     ):
         """The worked case: bought BEFORE the paycheck it is budgeted in opened.
@@ -277,7 +277,7 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
     above states.
     """
 
-    def test_purchases_in_TWO_paychecks_of_one_envelope_name_ONE_definition(self, seed_user):
+    def test_purchases_in_two_paychecks_of_one_envelope_name_one_definition(self, seed_user):
         """Two rows of Groceries, one definition; Gas is another.
 
         The two Groceries rows differ and their definition does not, so a
@@ -310,7 +310,7 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
         ]
         assert groceries.template_id != gas.template_id
 
-    def test_a_row_and_a_PAYMENT_are_in_no_envelope(self, seed_user):
+    def test_a_row_and_a_payment_are_in_no_envelope(self, seed_user):
         """A bill's own definition is not an envelope it is in.
 
         The safeguard's container half counts PURCHASES, and this field is the
@@ -342,7 +342,7 @@ class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
     A transfer's side is graded in ``test_leg_candidates``.
     """
 
-    def test_a_row_its_PAYMENT_and_a_PURCHASE_each_name_the_books_answer(self, seed_user):
+    def test_a_row_its_payment_and_a_purchase_each_name_the_books_answer(self, seed_user):
         """A planned bill's own, a paid one's row's, a purchase's envelope's."""
         categories = seed_user["categories"]
         planned = a_transaction(
@@ -369,7 +369,7 @@ class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
             categories[name].id for name in ("Rent", "Salary", "Car Payment")
         ]
 
-    def test_an_UNCATEGORIZED_row_says_None(self, seed_user):
+    def test_an_uncategorized_row_says_none(self, seed_user):
         """Income recorded from a bank line with no rule carries none."""
         row = a_transaction(
             seed_user, name="Deposit", income=True, template=False,
@@ -402,7 +402,7 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
     between a span and a point.
     """
 
-    def test_a_reconciled_PURCHASE_opens_its_window_at_the_day_it_was_made(
+    def test_a_reconciled_purchase_opens_its_window_at_the_day_it_was_made(
         self, app, seed_user,
     ):
         """The defect itself: 30 days of bound, not a point 30 days out.
@@ -432,7 +432,7 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             # in those 30 days and the app cannot say where.
             assert row.expected_window == (made_on, asserted_for)
 
-    def test_a_reconciled_TRANSACTION_still_carries_only_its_settle_day(
+    def test_a_reconciled_transaction_still_carries_only_its_settle_day(
         self, app, seed_user,
     ):
         """A BILL ticked on the panel keeps its point -- developer decision.
@@ -471,7 +471,7 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             would_have_spanned = (asserted_for - period.start_date).days
             assert would_have_spanned > 2 * DAY_WINDOW
 
-    def test_a_row_settled_WITHOUT_a_tick_still_carries_the_point(
+    def test_a_row_settled_without_a_tick_still_carries_the_point(
         self, app, seed_user,
     ):
         """The other half of the partition, so the span is not the default.
@@ -511,7 +511,7 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
             assert row.bank_day.basis is SettledDayBasisEnum.OBSERVED
             assert row.expected_window == (settled_on, settled_on)
 
-    def test_a_tick_EARLIER_than_the_row_s_own_period_keeps_the_point(
+    def test_a_tick_earlier_than_the_row_s_own_period_keeps_the_point(
         self, app, seed_user,
     ):
         """A bound below the floor bounds nothing, so the tighter answer wins.
@@ -656,7 +656,7 @@ class TestTheCalendarIsTheOwnershipSCOPE:
             assert rows
             assert all(row.expected_window is not None for row in rows)
 
-    def test_a_row_in_ANOTHER_owner_s_period_cannot_EXIST_to_be_offered(
+    def test_a_row_in_another_owner_s_period_cannot_exist_to_be_offered(
         self, app, seed_user, second_user,
     ):
         """The shape this class used to scope with is now UNSTORABLE.
@@ -666,7 +666,7 @@ class TestTheCalendarIsTheOwnershipSCOPE:
         unstorable -- the builder states this owner, the period is somebody
         else's, and ``fk_transactions_owner_period`` refuses the INSERT -- so
         what it can still grade is the refusal.  The SCOPE is graded by
-        :func:`test_a_row_in_a_period_the_CALENDAR_LACKS_is_not_offered`
+        :func:`test_a_row_in_a_period_the_calendar_lacks_is_not_offered`
         below, which this step added for exactly that reason: without it,
         deleting either arm's filter leaves this suite green.
 
@@ -695,7 +695,7 @@ class TestTheCalendarIsTheOwnershipSCOPE:
                 pay_period_id=theirs.id,
             ).count() == 0
 
-    def test_a_row_in_a_period_the_CALENDAR_LACKS_is_not_offered(
+    def test_a_row_in_a_period_the_calendar_lacks_is_not_offered(
         self, app, seed_user,
     ):
         """Neither a bill nor a purchase is offered in a paycheck the calendar lacks.

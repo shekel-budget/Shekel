@@ -317,7 +317,7 @@ class TestGenerateRoute:
         row **P80** was.  ``bare_user`` holds none, so this is the ESTABLISH
         path the case always meant to cover.  That an owner WITH a rhythm no
         longer moves the cadence here is pinned in
-        ``test_pay_periods.py::test_generate_can_only_WIDEN_the_covered_interval``.
+        ``test_pay_periods.py::test_generate_can_only_widen_the_covered_interval``.
         """
         with app.app_context():
             resp = bare_auth_client.post(

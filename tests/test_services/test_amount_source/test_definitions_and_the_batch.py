@@ -264,7 +264,7 @@ class TestTheBatchTier:
         )
         assert priced_alone(amounts_by_key, other, stale) == Decimal("60.00")
 
-    def test_ONE_map_prices_a_paycheck_a_loan_payment_and_an_owner_together(
+    def test_one_map_prices_a_paycheck_a_loan_payment_and_an_owner_together(
         self, seed_user, seed_periods,
     ):
         """The map a screen reads covers every row, each by its own rule.
@@ -387,7 +387,7 @@ class TestABudgetIsNotAContribution:
         assert settled_contribution(txn) == Decimal("81.40")
         assert amounts_by_key([txn], basis) == {txn.id: Decimal("60.00")}
 
-    def test_a_derived_rows_budget_is_ANSWERED_rather_than_refused(self, seed_user, seed_periods):
+    def test_a_derived_rows_budget_is_answered_rather_than_refused(self, seed_user, seed_periods):
         """A row carrying no figure of its own still has a budget.
 
         **This test asserted the opposite until plan step X-bu, and the
@@ -465,7 +465,7 @@ class TestOneRowHasOneDisplayedFigure:
         assert paycheck.estimated_amount is None
         assert displayed > Decimal("0")
 
-    def test_a_paycheck_a_HUMAN_repriced_displays_the_typed_figure(self, seed_user, seed_periods):
+    def test_a_paycheck_a_human_repriced_displays_the_typed_figure(self, seed_user, seed_periods):
         """Ownership decides, not the template's kind (finding **N-262**).
 
         The partner the case above needs: without it, a resolver answering

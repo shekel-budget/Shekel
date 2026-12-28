@@ -481,7 +481,7 @@ class TestTheKindMigrationBothWays:
                 assert name not in live
 
     @pytest.mark.parametrize("cadence", [Monthly(15), SemiMonthly((1, 15))])
-    def test_the_downgrade_REFUSES_a_day_of_month_era(self, app, cadence):
+    def test_the_downgrade_refuses_a_day_of_month_era(self, app, cadence):
         """The old schema has no home for a month rhythm, and none is invented."""
         user = _owner("d2-refuses@shekel.local")
         pay_period_write.record_paydays(
@@ -533,7 +533,7 @@ class TestTheMigrationBothWays:
     (ledger row **balance:P79** owns the general shape).
     """
 
-    def test_the_downgrade_restores_the_LATEST_eras_rhythm_onto_the_row(self, app):
+    def test_the_downgrade_restores_the_latest_eras_rhythm_onto_the_row(self, app):
         """A piecewise owner's row reads back the era their last batch stated.
 
         Two eras -- 14 days from 2026-01-02, then 7 from 2026-02-20 -- and
@@ -570,7 +570,7 @@ class TestTheMigrationBothWays:
             assert _OLD_CK_CADENCE in live
             assert _OLD_FK_SHIFT in live
 
-    def test_the_downgrade_REFUSES_a_row_holding_no_era(self, app, bare_user):
+    def test_the_downgrade_refuses_a_row_holding_no_era(self, app, bare_user):
         """The old schema needs a cadence there and this revision has none to write."""
         user_id = bare_user["user"].id
         with app.app_context():
@@ -586,7 +586,7 @@ class TestTheMigrationBothWays:
             assert "cadence_days" not in _columns(db.session, "pay_schedule")
             _run(_M_C17D2.upgrade, db.session)
 
-    def test_the_round_trip_backfills_ONE_era_from_the_rows_opening(self, app):
+    def test_the_round_trip_backfills_one_era_from_the_rows_opening(self, app):
         """Down, then up: the era comes back phased on the record's opening.
 
         The rewound row holds ``nominal_anchor = 2026-01-30`` (the extend's
@@ -617,7 +617,7 @@ class TestTheMigrationBothWays:
             assert "cadence_days" not in _columns(db.session, "pay_schedule")
             assert pay_schedule_service.resolve_cadence(user.id) == FixedDays(14)
 
-    def test_the_upgrade_states_the_ROWS_rhythm_for_a_piecewise_owner(self, app):
+    def test_the_upgrade_states_the_rows_rhythm_for_a_piecewise_owner(self, app):
         """One era at the row's cadence from the opening -- the row's own claim.
 
         Eras 14 days from 01-02 then 7 from 02-20.  The rewound row holds
@@ -651,7 +651,7 @@ class TestTheMigrationBothWays:
 
             assert _era_rows(db.session, user.id) == [(date(2026, 1, 2), 7)]
 
-    def test_a_recorded_payday_OFF_the_grid_does_not_stop_the_upgrade(self, app):
+    def test_a_recorded_payday_off_the_grid_does_not_stop_the_upgrade(self, app):
         """Ruling **R-PC47**: an off-cadence payday is a fact, warned about and kept.
 
         Paydays 01-02 and 01-16 at 14 days, and 01-30 moved by hand to 01-31
@@ -688,7 +688,7 @@ class TestTheMigrationBothWays:
                 date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 31),
             ]
 
-    def test_the_upgrade_REFUSES_an_owner_with_paydays_and_no_anchor(self, app):
+    def test_the_upgrade_refuses_an_owner_with_paydays_and_no_anchor(self, app):
         """No anchor, no grid to phase on: the one refusal the upgrade keeps.
 
         Built by clearing the rewound row's anchor by SQL -- the state paydays

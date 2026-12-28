@@ -148,7 +148,7 @@ class TestResolveConflicts:
             # the $999.99 the owner had typed.
             assert resolved_amount(txn) == Decimal("100.00")
 
-    def test_resolve_update_prices_a_past_row_from_ITS_date_not_todays(
+    def test_resolve_update_prices_a_past_row_from_its_date_not_todays(
         self, app, seed_user, seed_periods,
     ):
         """A handed-back row takes the price in force on its OWN due date.

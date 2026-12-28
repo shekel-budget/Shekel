@@ -249,7 +249,7 @@ class TestExtendPayPeriods:
     # ``test_stored_schedule_cadence_used_when_unspecified`` directly above,
     # which is the only source there is now.
 
-    def test_the_door_leaves_the_new_periods_EMPTY(self, app, seed_user):
+    def test_the_door_leaves_the_new_periods_empty(self, app, seed_user):
         """The door RECORDS and stops; nothing recurring is generated.
 
         The other half of ruling **R-R38**, and the reason it is asserted

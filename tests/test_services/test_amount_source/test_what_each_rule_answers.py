@@ -67,7 +67,7 @@ class TestWhatEachRuleAnswers:
         txn = add_txn(db.session, seed_user, seed_periods[0], "Haircut", "35.00")
         assert _resolve(seed_user, txn) == Decimal("35.00")
 
-    def test_an_own_row_answers_the_ESTIMATE_not_an_entered_actual(self, seed_user, seed_periods):
+    def test_an_own_row_answers_the_estimate_not_an_entered_actual(self, seed_user, seed_periods):
         """The resolver answers the estimate half; a typed actual is a separate fact.
 
         ``effective_amount`` is ``actual ?? estimated``, and returning THAT here
@@ -153,7 +153,7 @@ class TestWhatEachRuleAnswers:
         assert txn.due_date < _PRICE_ROSE_ON
         assert _resolve(seed_user, txn) == _OLD_PRICE
 
-    def test_a_salary_row_answers_its_PROFILE_and_stores_no_figure(
+    def test_a_salary_row_answers_its_profile_and_stores_no_figure(
         self, seed_user, seed_periods, tax_law,
     ):
         """The SALARY rule routes to the profile, and the row holds nothing.
@@ -209,7 +209,7 @@ class TestWhatEachRuleAnswers:
             f"rule reading anything else would still answer {before}"
         )
 
-    def test_a_transfer_leg_answers_its_parents_RULE_not_its_column(self, seed_user, seed_periods):
+    def test_a_transfer_leg_answers_its_parents_rule_not_its_column(self, seed_user, seed_periods):
         """A leg answers its transfer's RULE: one row holds what both sides read.
 
         Neither column can hold a rival figure any more -- the declaration empties

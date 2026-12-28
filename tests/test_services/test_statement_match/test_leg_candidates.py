@@ -481,7 +481,7 @@ class TestAcceptingALeg:
         assert group.labels == (f"Transfer to {savings.name}",)
         assert group.amount == -_AMOUNT
 
-    def test_the_act_names_the_transfer_by_its_LEG(self, seed_user):
+    def test_the_act_names_the_transfer_by_its_leg(self, seed_user):
         """A side's payment member names its leg, ``(transfer id, account id)``.
 
         Plan step ``balance:X-bi-6-4d-2``: the record hangs off the transfer,

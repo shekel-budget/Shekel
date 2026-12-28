@@ -32,7 +32,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
     already grades.
     """
 
-    def test_a_bulk_update_onto_the_opening_day_aborts_at_COMMIT(
+    def test_a_bulk_update_onto_the_opening_day_aborts_at_commit(
         self, app, seed_user, seed_periods,
     ):
         """``query.update()`` bypasses every Python guard and is still refused."""
@@ -55,7 +55,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
                 db.session.commit()
             db.session.rollback()
 
-    def test_an_opening_cannot_be_restated_FORWARD_past_a_movement(
+    def test_an_opening_cannot_be_restated_forward_past_a_movement(
         self, app, seed_user, seed_periods,
     ):
         """The OTHER direction, which no write-door refusal can see.
@@ -83,7 +83,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             db.session.rollback()
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_opening_restated_BACKWARD_is_accepted(self, app, seed_user):
+    def test_an_opening_restated_backward_is_accepted(self, app, seed_user):
         """Which is the repair the refusal's own message tells an owner to make."""
         with app.app_context():
             account = seed_user["account"]
@@ -92,7 +92,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             db.session.commit()
             assert _books_open_on(account) == earlier
 
-    def test_the_check_is_DEFERRED_so_one_transaction_may_do_both(
+    def test_the_check_is_deferred_so_one_transaction_may_do_both(
         self, app, seed_user, seed_periods,
     ):
         """Re-date the movements and move the books forward in ONE commit.
@@ -143,7 +143,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             db.session.commit()
             assert _books_open_on(account) == later
 
-    def test_a_SUPERSEDED_restatement_is_history_and_not_a_violation(
+    def test_a_superseded_restatement_is_history_and_not_a_violation(
         self, app, seed_user, seed_periods,
     ):
         """Only the GOVERNING row constrains anything.
@@ -221,7 +221,7 @@ class TestAMovementWithNoDayDoesNotRESERVETheTable:
             "WHERE transaction_id = :t"
         ), {"d": bank_day, "t": envelope.id})
 
-    def test_a_write_naming_no_bank_day_leaves_DDL_on_the_table_legal(
+    def test_a_write_naming_no_bank_day_leaves_ddl_on_the_table_legal(
         self, app, seed_user, seed_periods,
     ):
         """A purchase the bank has not shown queues no event: the table stays alterable."""

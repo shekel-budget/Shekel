@@ -285,7 +285,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             # No purchase landed; the covering movement is not one (X-bi-3a).
             assert not purchases_of(txn)
 
-    def test_the_BANK_POSTING_DAY_is_still_recordable(self, app, seed_user, seed_entry_template):
+    def test_the_bank_posting_day_is_still_recordable(self, app, seed_user, seed_entry_template):
         """The day the BANK took a purchase changes nothing about what the row COST.
 
         Recording it changes no total: a purchase is a movement of its own
@@ -334,7 +334,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert event(entry.ref).side.bank_day is None
             assert settled_figure(txn) == recorded_before
 
-    def test_a_posting_day_edit_that_also_RE_PRICES_lands_whole(
+    def test_a_posting_day_edit_that_also_re_prices_lands_whole(
         self, app, seed_user, seed_entry_template,
     ):
         """The edit form sends the day and the amount together, and both land.
@@ -362,7 +362,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert corrected.side.bank_day.day == posted_on
             assert settled_figure(txn) == Decimal("55.00")
 
-    def test_the_PURCHASE_DAY_is_recordable_on_a_closed_row(
+    def test_the_purchase_day_is_recordable_on_a_closed_row(
         self, app, seed_user, seed_entry_template,
     ):
         """The day a purchase was MADE is the BUDGET clock, and prices nothing.
@@ -392,7 +392,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             # What the row COST is untouched.
             assert settled_figure(txn) == recorded_before
 
-    def test_the_DESCRIPTION_is_editable_on_a_closed_row(
+    def test_the_description_is_editable_on_a_closed_row(
         self, app, seed_user, seed_entry_template,
     ):
         """Renaming a purchase changes no figure and no derivation."""

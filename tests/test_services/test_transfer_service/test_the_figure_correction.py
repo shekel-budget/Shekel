@@ -110,7 +110,7 @@ class TestTheFigureCorrectionDoorOnAPair:
                 "the correction moved the pair's status"
             )
 
-    def test_a_figure_on_an_UNSETTLED_transfer_is_refused_untouched(self, app, transfer_data):
+    def test_a_figure_on_an_unsettled_transfer_is_refused_untouched(self, app, transfer_data):
         """An amount states what MOVED, and a Projected pair's money has not.
 
         Refused BEFORE any field is written, which is why the gate sits at the

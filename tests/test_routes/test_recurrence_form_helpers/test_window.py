@@ -335,7 +335,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             assert rule.end_date == date(2026, 1, 18)
 
     @pytest.mark.usefixtures("auth_client", "seed_periods")
-    def test_moving_the_start_PAST_a_stored_end_is_refused(self, app, seed_user):
+    def test_moving_the_start_past_a_stored_end_is_refused(self, app, seed_user):
         """The direction no reviewer listed, and the schema cannot see it AT ALL.
 
         The form states a new "Starts on" and says nothing about the "Ends"
@@ -370,7 +370,7 @@ class TestAnUpdateMayNotInvertTheWindow:
             )
 
     @pytest.mark.usefixtures("auth_client", "seed_periods")
-    def test_an_end_ON_the_new_start_is_ALLOWED(self, app, seed_user):
+    def test_an_end_on_the_new_start_is_allowed(self, app, seed_user):
         """The boundary, and the control for both cases above.
 
         A rule whose closing bound is its own first occurrence fires exactly

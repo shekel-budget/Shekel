@@ -349,7 +349,7 @@ class TestAnUndo:
         )
         assert placement.kind is PlacementKind.CARD_ITEM
 
-    def test_an_answer_asking_for_an_ENVELOPE_of_that_name_still_asks_for_one(
+    def test_an_answer_asking_for_an_envelope_of_that_name_still_asks_for_one(
         self, seed_user, card,
     ):
         """One line filed under Interest is no word on where the merchant's others go.
@@ -608,7 +608,7 @@ class TestOneTheOwnerRecordedByHand:
             entry.ref for entry in purchases_of(by_hand)
         ]
 
-    def test_ADD_at_another_figure_is_asked_whether_it_is_the_same(
+    def test_add_at_another_figure_is_asked_whether_it_is_the_same(
         self, seed_user, card, by_hand,
     ):
         """$20.10 on the statement: the entry under the item is what it might double.
@@ -627,7 +627,7 @@ class TestOneTheOwnerRecordedByHand:
         assert (inside.row_id, inside.cash_amount) == (entry.ref, Decimal("-19.94"))
 
     @pytest.mark.usefixtures("by_hand")
-    def test_ADD_as_a_FEE_is_not_asked_about_interest(self, seed_user, card):
+    def test_add_as_a_fee_is_not_asked_about_interest(self, seed_user, card):
         """Another item's entries are not this one's."""
         line = _line(seed_user, card, _LATE, "-29.00")
 

@@ -376,7 +376,7 @@ class TestTopUpDeficitPath:
                 f"stored cadence is {SEED_USER_CADENCE_DAYS}"
             )
 
-    def test_the_top_up_leaves_the_new_periods_EMPTY(self, app, seed_user):
+    def test_the_top_up_leaves_the_new_periods_empty(self, app, seed_user):
         """The top-up appends and generates nothing into what it appended.
 
         The door's half of ruling **R-R38**.  The case below runs both halves
@@ -617,7 +617,7 @@ class TestTheCadenceThreadedIsTheOWNERSStoredOne:
                 self._PROBE_DAY,
             ) == 1
 
-    def test_the_door_threads_the_STORED_cadence(self, app, seed_user, monkeypatch):
+    def test_the_door_threads_the_stored_cadence(self, app, seed_user, monkeypatch):
         """Target 1: the stored cadence 3 is one short, so exactly one is added.
 
         With the owner's own cadence the window holds ZERO current-and-future

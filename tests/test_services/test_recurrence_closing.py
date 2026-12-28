@@ -177,7 +177,7 @@ class TestTheDerivedShapesAnswerHasClosed:
             on=_CLOSES, reading=_reading(*_INSTALLMENTS),
         ) is False
 
-    def test_closes_on_ends_the_day_after_the_LAST_owed_occurrence(self):
+    def test_closes_on_ends_the_day_after_the_last_owed_occurrence(self):
         """**Ruling R-R57**: R-R45's reading, where the two readings part.
 
         A loan whose payment falls on the 22nd is trued to zero on
@@ -208,7 +208,7 @@ class TestTheDerivedShapesAnswerHasClosed:
             on=cleared + timedelta(days=1), reading=walk,
         ) is True
 
-    def test_a_schedule_short_of_the_closing_date_leaves_it_LIVE(self):
+    def test_a_schedule_short_of_the_closing_date_leaves_it_live(self):
         """The guard against dropping a live commitment on an unextended schedule.
 
         A walk that stopped at the horizon proves nothing about what the
@@ -420,7 +420,7 @@ class TestTheHorizonBetweenTheTwoStops:
         assert closing.derived.has_closed(on=date(2028, 6, 25), reading=walk) is False
         assert closing.has_closed(on=date(2028, 6, 25), reading=walk) is True
 
-    def test_a_schedule_short_of_BOTH_stops_leaves_it_live(self):
+    def test_a_schedule_short_of_both_stops_leaves_it_live(self):
         """Neither stop can say the definition is finished: it is not.
 
         Walk ``(2028-06-22,)``, horizon 2028-08-01, both stops later than that

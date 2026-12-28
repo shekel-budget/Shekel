@@ -149,7 +149,7 @@ class TestTheTables:
 class TestTheRevisionGoesWithATransfer:
     """``ck_statement_match_creations_transfer_definition_version`` and its positive twin."""
 
-    def test_a_record_of_a_TRANSFER_carrying_it_is_admitted(self, seed_user):
+    def test_a_record_of_a_transfer_carrying_it_is_admitted(self, seed_user):
         """The Transfer button's record: the transfer, and its definition at revision 1."""
         record = _a_record(
             _an_act(seed_user), transfer_id=_a_transfer(seed_user).id,
@@ -158,7 +158,7 @@ class TestTheRevisionGoesWithATransfer:
 
         assert record.created_definition_version_id == 1
 
-    def test_a_record_of_a_TRANSFER_without_it_is_refused(self, seed_user):
+    def test_a_record_of_a_transfer_without_it_is_refused(self, seed_user):
         """Every transfer the button makes has its definition, so its record keeps the revision."""
         match = _an_act(seed_user)
 
@@ -166,7 +166,7 @@ class TestTheRevisionGoesWithATransfer:
             _a_record(match, transfer_id=_a_transfer(seed_user).id)
         db.session.rollback()
 
-    def test_a_record_of_a_ROW_carrying_it_is_refused(self, seed_user):
+    def test_a_record_of_a_row_carrying_it_is_refused(self, seed_user):
         """A row's record names no transfer definition, so it holds no such revision."""
         match = _an_act(seed_user)
 
@@ -177,7 +177,7 @@ class TestTheRevisionGoesWithATransfer:
             )
         db.session.rollback()
 
-    def test_a_revision_of_ZERO_is_refused(self, seed_user):
+    def test_a_revision_of_zero_is_refused(self, seed_user):
         """A revision is positive, as the subject's own is."""
         match = _an_act(seed_user)
 

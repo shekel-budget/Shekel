@@ -498,7 +498,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
         than inside ``DerivedRowFields``, because a maintain pass ``setattr``s
         every derived field onto an EXISTING row and a row does not change
         hands because its template was edited.  This case grades the VALUE;
-        :func:`test_the_owner_is_not_a_DERIVED_field` grades the placement.
+        :func:`test_the_owner_is_not_a_derived_field` grades the placement.
 
         **The template belongs to the SECOND owner**, and that is what makes
         the case able to fail for the reason it names.  On the seeded owner's
@@ -595,7 +595,7 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
             assert row.user_id == seed_user["user"].id
             assert row.template.user_id == seed_user["user"].id
 
-    def test_the_owner_is_not_a_DERIVED_field(self):
+    def test_the_owner_is_not_a_derived_field(self):
         """``user_id`` is not in ``DerivedRowFields``, and that is placement.
 
         The maintain loop ``setattr``s every member of that record onto rows

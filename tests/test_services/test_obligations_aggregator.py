@@ -747,7 +747,7 @@ class TestASpentCountLeavesTheObligationsTotal:
             )[template] is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_the_date_shape_answers_from_OCCURRENCES_not_from_the_date(self, app, seed_user):
+    def test_the_date_shape_answers_from_occurrences_not_from_the_date(self, app, seed_user):
         """The ruled change (developer 2026-08-13, plan ledger row **D33**).
 
         A date bound used to keep a commitment counted until the bound date
@@ -777,7 +777,7 @@ class TestASpentCountLeavesTheObligationsTotal:
             )[template] is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_bound_between_occurrences_stops_at_the_LAST_one(self, app, seed_user):
+    def test_a_bound_between_occurrences_stops_at_the_last_one(self, app, seed_user):
         """What ruling D33 moved, stated as the case that moves.
 
         A rule bounded the day BEFORE its next payday owes nothing from the

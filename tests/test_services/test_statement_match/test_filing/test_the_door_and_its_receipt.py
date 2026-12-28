@@ -94,7 +94,7 @@ class TestTheDoorCannotReachAnotherOwner:
     feeds the receipt shows nothing.
     """
 
-    def test_a_FOREIGN_import_id_files_nothing(self, app, seed_user, seed_second_user):
+    def test_a_foreign_import_id_files_nothing(self, app, seed_user, seed_second_user):
         """The scope's account is the ONE statement of whose lines are reached.
 
         The second owner's import carries a swipe whose merchant name the FIRST
@@ -178,7 +178,7 @@ class TestAnImportWithNothingToDoDerivesNothing:
     asserted against the state it claims to be equivalent to.
     """
 
-    def test_an_account_with_NO_container_rule_files_nothing(self, app, seed_user):
+    def test_an_account_with_no_container_rule_files_nothing(self, app, seed_user):
         """Only a template or new-envelope answer can place a line.
 
         The account here holds a *never a purchase* rule and an *ask me every
@@ -202,7 +202,7 @@ class TestAnImportWithNothingToDoDerivesNothing:
             assert filing.says_nothing is True
             assert _purchases_in(envelope) == []
 
-    def test_an_import_that_recorded_NO_fresh_line_files_nothing(self, app, seed_user):
+    def test_an_import_that_recorded_no_fresh_line_files_nothing(self, app, seed_user):
         """A re-import records no line, so no rule can reach one.
 
         The import row here owns no line at all, which is what an overlapping
@@ -227,7 +227,7 @@ class TestAnImportWithNothingToDoDerivesNothing:
 class TestARuleMayNotModifyAHandMadeRow:
     """The boundary R-GH draws, made unrepresentable rather than maintained."""
 
-    def test_a_rule_consented_batch_carrying_a_MATCH_is_unconstructible(self):
+    def test_a_rule_consented_batch_carrying_a_match_is_unconstructible(self):
         """``ReviewedBatch.__post_init__``, at the value rather than the door.
 
         A standing rule is consent for CREATING a row from a new swipe.  Every
@@ -253,7 +253,7 @@ class TestARuleMayNotModifyAHandMadeRow:
 
         assert "R-GH" in str(refused.value)
 
-    def test_a_TICKED_batch_may_carry_matches(self):
+    def test_a_ticked_batch_may_carry_matches(self):
         """The control that stops the guard above refusing everything.
 
         Without it, a ``__post_init__`` raising unconditionally would pass the
@@ -276,7 +276,7 @@ class TestARuleMayNotModifyAHandMadeRow:
         assert batch.item_count == 1
         assert batch.consent.filed_at_import is False
 
-    def test_a_rule_consented_batch_of_CREATIONS_is_legal(self):
+    def test_a_rule_consented_batch_of_creations_is_legal(self):
         """...and the arm the filing door actually builds is not refused."""
         batch = ReviewedBatch(
             transfers=(),
@@ -294,7 +294,7 @@ class TestARuleMayNotModifyAHandMadeRow:
 class TestTheReceiptCarriesTheUndo:
     """Ruling **R-GH**: every application is receipted, and undoable."""
 
-    def test_the_receipt_lists_only_the_acts_a_RULE_performed(self, app, seed_user):
+    def test_the_receipt_lists_only_the_acts_a_rule_performed(self, app, seed_user):
         """The receipt is a READ over ``filed_at_import``, not a flash.
 
         A ticked creation sits beside a rule-filed one; only the second is on
@@ -428,7 +428,7 @@ class TestTheRuleAndTheSweepAgreeAboutWhereMoneyGoes:
 
             assert len(seen) == 2, "both container kinds were exercised"
 
-    def test_a_line_naming_NO_merchant_keys_no_rule(self, app, seed_user):
+    def test_a_line_naming_no_merchant_keys_no_rule(self, app, seed_user):
         """The rule's key is a merchant ROW held to this account (**R-GR**).
 
         A line naming no merchant at all keys no rule, which is the direction a

@@ -225,7 +225,7 @@ class TestTheRateAndSpanConversions:
             Decimal("7800"),
         ) == Decimal("150")
 
-    def test_months_to_paychecks_converts_a_SPAN_not_a_rate(self):
+    def test_months_to_paychecks_converts_a_span_not_a_rate(self):
         """6 months of runway is 13 paychecks biweekly, 26 weekly.
 
         Hand-computed: 6 * 26 / 12 = 13 and 6 * 52 / 12 = 26.  It shares its
@@ -483,7 +483,7 @@ class TestAHorizonNamedInMonthsResolvesToPaychecks:
         for cadence_days in range(MIN_CADENCE_DAYS, MAX_CADENCE_DAYS + 1):
             assert PayCadence(FixedDays(cadence_days)).paychecks_within(12) >= 1
 
-    def test_a_year_of_paychecks_is_NOT_the_rounded_annual_count(self):
+    def test_a_year_of_paychecks_is_not_the_rounded_annual_count(self):
         """``paychecks_within(12)`` is not :attr:`periods_per_year`, by design.
 
         The first implementation derived the count THROUGH that attribute --
@@ -583,7 +583,7 @@ class TestAnAbsentCadenceIsRefusedRatherThanDefaulted:
     owner is refused, never defaulted.
     """
 
-    def test_an_EMPTY_calendar_still_answers_its_cadence(self):
+    def test_an_empty_calendar_still_answers_its_cadence(self):
         """The case that inverted at plan step C4-d, kept so the inversion is graded.
 
         This asserted ``PayCalendar.cadence`` REFUSED an empty calendar, which
@@ -628,7 +628,7 @@ class TestAnAbsentCadenceIsRefusedRatherThanDefaulted:
             with pytest.raises(PayCalendarError, match="no pay calendar"):
                 cadence_for(user_id)
 
-    def test_the_CALENDAR_door_refuses_that_owner_TOO(
+    def test_the_calendar_door_refuses_that_owner_too(
         self, app, bare_user,
     ):
         """The other door, and the disagreement plan step C4-d closed.

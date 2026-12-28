@@ -125,7 +125,7 @@ class TestTheUpgradeKeepsEveryBar:
     """A container-less rule MEANT never a purchase, and still does."""
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_a_container_less_rule_is_claimed_as_NEVER(self, seed_user):
+    def test_a_container_less_rule_is_claimed_as_never(self, seed_user):
         """THE arm that loses money silently if it is skipped.
 
         Measured on a clone of the developer's own database, 2026-08-26: of 29
@@ -154,7 +154,7 @@ class TestTheUpgradeKeepsEveryBar:
         assert RuleAnswer.of(row) is RuleAnswer.NEVER
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_a_rule_naming_a_CONTAINER_keeps_the_flag_FALSE(self, seed_user):
+    def test_a_rule_naming_a_container_keeps_the_flag_false(self, seed_user):
         """The firing control: the predicate narrows, it does not sweep.
 
         Without it the case above would be satisfied by an UPDATE with no WHERE
@@ -211,7 +211,7 @@ class TestTheDowngradeInventsNoBar:
     """The answer the older schema cannot hold LEAVES rather than changing."""
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_an_ALWAYS_ASK_rule_is_forgotten(self, seed_user):
+    def test_an_always_ask_rule_is_forgotten(self, seed_user):
         """Keeping it would republish it as a bar the owner never set.
 
         The older schema reads a container-less row as *never a purchase* full
@@ -232,7 +232,7 @@ class TestTheDowngradeInventsNoBar:
         ).count() == 0
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_a_NEVER_rule_SURVIVES_the_downgrade(self, seed_user):
+    def test_a_never_rule_survives_the_downgrade(self, seed_user):
         """The first firing control: the delete is scoped by the FLAG.
 
         Without the ``never_a_purchase IS FALSE`` term the case above would be
@@ -253,7 +253,7 @@ class TestTheDowngradeInventsNoBar:
         ).one().never_a_purchase is True
 
     @pytest.mark.usefixtures("seed_user", "pre_migration_shape")
-    def test_a_rule_naming_a_CONTAINER_survives_the_downgrade(self, seed_user):
+    def test_a_rule_naming_a_container_survives_the_downgrade(self, seed_user):
         """The second firing control, and the DESTRUCTIVE statement's own.
 
         **The upgrade had a container control and the downgrade had none**,

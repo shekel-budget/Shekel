@@ -178,7 +178,7 @@ class TestTheDoorIsOnTheGrid:
             assert b"Import statements" in response.data
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_it_renders_with_NOTHING_recorded(self, app, auth_client):
+    def test_it_renders_with_nothing_recorded(self, app, auth_client):
         """FIRING CONTROL: the state the developer was actually in.
 
         Zero imports, zero lines.  A door gated on ``awaiting`` being
@@ -192,7 +192,7 @@ class TestTheDoorIsOnTheGrid:
             assert _BADGE.search(response.data) is None
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_door_actually_OPENS(self, app, auth_client):
+    def test_the_door_actually_opens(self, app, auth_client):
         """Every call to action goes somewhere useful (design principle 4).
 
         Follows the rendered href rather than asserting a hardcoded path, so
@@ -223,7 +223,7 @@ class TestTheBadgeCountsWhatIsWaiting:
     """The figure, and its agreement with the screen it links to."""
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_recorded_line_puts_a_COUNT_on_the_door(self, app, auth_client, seed_user):
+    def test_a_recorded_line_puts_a_count_on_the_door(self, app, auth_client, seed_user):
         """One unmatched line inside the calendar reads 1."""
         with app.app_context():
             _a_recorded_line(seed_user, display_today())
@@ -233,7 +233,7 @@ class TestTheBadgeCountsWhatIsWaiting:
             assert badge is not None
             assert badge.group(1) == b"1"
 
-    def test_a_line_BEFORE_the_calendar_opens_does_not_count(
+    def test_a_line_before_the_calendar_opens_does_not_count(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The predicate that keeps the badge meaningful, at the route.
@@ -268,10 +268,10 @@ class TestTheBadgeAndThePageItOPENSAgree:
     """
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_the_door_opens_the_RECONCILE_page(self, app, auth_client, seed_user):
+    def test_the_door_opens_the_reconcile_page(self, app, auth_client, seed_user):
         """The destination itself, asserted rather than only followed.
 
-        ``test_the_door_actually_OPENS`` follows the href and asserts 200,
+        ``test_the_door_actually_opens`` follows the href and asserts 200,
         which a link to the retiring queue also satisfies.  This names WHICH
         page, because the count the badge carries is that page's and no
         other's.
@@ -376,7 +376,7 @@ class TestTheGateOnWhichAccountsGetADoor:
             assert _DOOR.search(response.data) is None
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
-    def test_and_the_statements_page_really_DOES_refuse_it(self, app, auth_client, seed_user):
+    def test_and_the_statements_page_really_does_refuse_it(self, app, auth_client, seed_user):
         """The other half: proves the gate above is load-bearing, not cosmetic.
 
         Without this, a later change making the statements page serve every

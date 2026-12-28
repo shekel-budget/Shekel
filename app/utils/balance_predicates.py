@@ -199,7 +199,7 @@ def is_identity_move(row: Transaction | Transfer, new_status_id: int) -> bool:
     precondition, so a double-clicked Mark Paid on an
     already-Paid envelope would answer 400 where the user has done nothing wrong
     and nothing needs doing.  That is the case
-    ``TestAReplayedSettleIsANoOp.test_a_replayed_close_on_an_ENVELOPE_is_a_no_op_not_a_400``
+    ``TestAReplayedSettleIsANoOp.test_a_replayed_close_on_an_envelope_is_a_no_op_not_a_400``
     pins -- and it is pinned because the guard had NO firing control at all
     until then: the full 9,611-test suite passed with the early return disabled,
     measured 2026-08-17.

@@ -37,7 +37,7 @@ class TestTheDoorsAreLogged:
         assert emitted[0].line_id == line.id
         assert emitted[0].skip_id == recorded.skip_id
 
-    def test_a_repeat_emits_NOTHING(self, seed_user, caplog):
+    def test_a_repeat_emits_nothing(self, seed_user, caplog):
         """It wrote nothing, so it says nothing.
 
         An event asserting a skip was recorded, emitted for a call that
@@ -100,7 +100,7 @@ class TestSkippedAmongAnswersAnEmptySubmission:
         assert skipped == frozenset()
         assert not asked
 
-    def test_it_answers_only_the_ids_it_was_ASKED_about(self, seed_user):
+    def test_it_answers_only_the_ids_it_was_asked_about(self, seed_user):
         """The narrowing, which the empty case cannot see.
 
         Two lines, one skipped: asking about the OTHER must come back empty,

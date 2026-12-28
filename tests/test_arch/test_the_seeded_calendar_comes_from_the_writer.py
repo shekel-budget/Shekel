@@ -103,7 +103,7 @@ class TestEverySeededOwnerHasARecordedCadence:
             schedule,
         ).rhythm.cadence.days == SEED_USER_CADENCE_DAYS
 
-    def test_the_cadence_is_READ_rather_than_inferred(self, seed_user):
+    def test_the_cadence_is_read_rather_than_inferred(self, seed_user):
         """``resolve_schedule`` answers from the stored row, not the fallback.
 
         The distinction is the whole point of the step: ``resolve_schedule``
@@ -187,7 +187,7 @@ class TestTheResetLeavesTheWritersDerivation:
             user_id=seed_user["user"].id,
         ).count() == 10
 
-    def test_the_fixture_returns_its_periods_in_PAYDAY_order(self, seed_periods):
+    def test_the_fixture_returns_its_periods_in_payday_order(self, seed_periods):
         """The list a fixture hands a test is sorted by payday.
 
         Every case that indexes ``seed_periods[3]`` means "the fourth

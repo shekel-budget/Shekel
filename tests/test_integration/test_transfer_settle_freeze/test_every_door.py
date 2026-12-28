@@ -150,7 +150,7 @@ class TestEveryDoorReachesTheSameFigure:
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
 
-    def test_a_transfer_PATCH_from_a_grid_leg_freezes(
+    def test_a_transfer_patch_from_a_grid_leg_freezes(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The transfer PATCH asked from a grid LEG -- the FOURTH door.
@@ -194,7 +194,7 @@ class TestEveryDoorReachesTheSameFigure:
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
 
-    def test_the_reconcile_panels_tick_freezes_and_dates_by_the_STATEMENT(
+    def test_the_reconcile_panels_tick_freezes_and_dates_by_the_statement(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """The FIFTH door, which plan step X-f2-c3 opens.

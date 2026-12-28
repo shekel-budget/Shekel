@@ -125,7 +125,7 @@ class TestARowLoggedWhileThePageWasOpen:
         assert f"Food Lion, $54.12 on {line.posted_on}, was not added" in said
         assert "your records already hold $50.00 leaving" in said
 
-    def test_the_card_comes_back_OPEN_on_ADD_as_it_was_left(
+    def test_the_card_comes_back_open_on_add_as_it_was_left(
         self, groceries, line, answered,
     ):
         """The envelope picked, the row listed, its box and its OK unticked."""
@@ -139,7 +139,7 @@ class TestARowLoggedWhileThePageWasOpen:
         assert f"separate-{line.id}" not in dict(fields)
         assert "ok" not in dict(fields)
 
-    def test_ticking_its_box_and_pressing_again_adds_it_ONCE(
+    def test_ticking_its_box_and_pressing_again_adds_it_once(
         self, auth_client, seed_user, line, answered,
     ):
         """From the page that answered, with nothing picked again."""
@@ -156,7 +156,7 @@ class TestARowLoggedWhileThePageWasOpen:
         assert _amounts() == [Decimal("50.00"), Decimal("54.12")]
         assert f'id="rec-card-{line.id}"' not in after
 
-    def test_pressing_again_WITHOUT_the_box_is_refused_again(
+    def test_pressing_again_without_the_box_is_refused_again(
         self, auth_client, seed_user, line, answered,
     ):
         """The control: the box is what the second press turned on."""
@@ -172,7 +172,7 @@ class TestARowLoggedWhileThePageWasOpen:
 class TestWhatElseComesBack:
     """What was typed and ticked, wherever it is still on offer."""
 
-    def test_a_NEW_envelopes_name_and_category(self, auth_client, seed_user, groceries, line):
+    def test_a_new_envelopes_name_and_category(self, auth_client, seed_user, groceries, line):
         """Neither is the page's own default for this line."""
         a_purchase(
             seed_user, groceries, amount="50.00", description=MERCHANT,
@@ -221,7 +221,7 @@ class TestWhatElseComesBack:
         assert ticked in fields
         assert (f"line-{line.id}", f"{line.id}:{line.posted_on}") in fields
 
-    def test_a_DEPOSIT_with_its_rows(self, auth_client, seed_user):
+    def test_a_deposit_with_its_rows(self, auth_client, seed_user):
         """`$2,473.38` written down, `$2,400.00` paid in."""
         deposit = a_bank_line(
             seed_user, an_import(seed_user), amount="2400.00",
@@ -288,7 +288,7 @@ class TestAPageDrawnBeforeThis:
 class TestACardTheLinkHadOpened:
     """``?open=`` draws a card on MATCH; its owner has since pressed ADD."""
 
-    def test_a_refused_ADD_opens_it_on_ADD(self, auth_client, seed_user, groceries, line):
+    def test_a_refused_add_opens_it_on_add(self, auth_client, seed_user, groceries, line):
         """Drawn by the link it opens on MATCH, which is the control."""
         page = auth_client.get(
             f"{_url(seed_user['account'].id)}?open={line.id}",

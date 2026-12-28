@@ -112,7 +112,7 @@ class TestMoneyDatedInsideTheHead:
         db.session.commit()
         return xfer
 
-    def test_a_transfer_side_paid_inside_is_refused_by_ITS_day(self, app, seed_user, seed_periods):
+    def test_a_transfer_side_paid_inside_is_refused_by_its_day(self, app, seed_user, seed_periods):
         """Each side's own day is money dated: the gate names the side that is inside.
 
         Plan step ``balance:X-bi-6-4c-3``: a transfer's sides keep their own

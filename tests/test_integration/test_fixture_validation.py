@@ -531,7 +531,7 @@ class TestGenerateRowOf:
                 template_id=template.id,
             ).count() == 2
 
-    def test_the_pinned_definition_fires_ONCE_in_the_paycheck_before(self, app, seed_user):
+    def test_the_pinned_definition_fires_once_in_the_paycheck_before(self, app, seed_user):
         """The same definition's first paycheck holds exactly one occurrence.
 
         The other half of :func:`definition_firing_twice_in_a_paycheck`'s

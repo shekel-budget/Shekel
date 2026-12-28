@@ -78,7 +78,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
             False, True,
         ]
 
-    def test_the_preview_and_the_door_remove_the_SAME_rows(self, seed_user):
+    def test_the_preview_and_the_door_remove_the_same_rows(self, seed_user):
         """Two derivations would let the screen promise what the button does not.
 
         The panel is rendered, then the door is run, and the ids the panel
@@ -104,7 +104,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
                 f"the panel promised {kind} {row_id} would go and it did not"
             )
 
-    def test_a_match_whose_row_was_EDITED_names_the_REFUSAL_not_a_removal(self, seed_user):
+    def test_a_match_whose_row_was_edited_names_the_refusal_not_a_removal(self, seed_user):
         """The disagreement one derivation exists to prevent.
 
         A created purchase the owner has edited stops the undo, so a panel
@@ -139,7 +139,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
             _release(seed_user, created.match_id)
         assert str(caught.value) == group.removes.refusal
 
-    def test_a_container_cannot_be_put_BEYOND_the_purchase_door(self, seed_user):
+    def test_a_container_cannot_be_put_beyond_the_purchase_door(self, seed_user):
         """The state this case once drove is unrepresentable since ruling R-BAL78.
 
         Through plan step ``X-bi-3e`` the owner could put the budget line this
@@ -232,7 +232,7 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         dialog's wording is what varies
         (``test_statement_reconcile.test_the_settled_tabs
         .TestTheSettledTabsAreWhereAnActIsFoundAndUndone
-        .test_an_undo_the_door_would_REFUSE_says_so_and_offers_no_dialog``,
+        .test_an_undo_the_door_would_refuse_says_so_and_offers_no_dialog``,
         where that coverage sits now that plan step ``bank_import:X-gi-2`` has
         deleted the register).  What is asserted here is the
         DERIVATION under it -- this undo would take back no row and move no
@@ -294,7 +294,7 @@ class TestTheBulkPreviewDoesNotScaleWithTheAccount:
             seed_user["user"].id, seed_user["account"].id, match_ids,
         ))
 
-    def test_the_query_count_is_FLAT_in_the_number_of_acts(self, seed_user):
+    def test_the_query_count_is_flat_in_the_number_of_acts(self, seed_user):
         """Two acts and eight acts cost the same handful of statements.
 
         A count asserted against a constant would drift with any unrelated
@@ -360,7 +360,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
             seed_user["user"].id, seed_user["account"].id, None,
         ))
 
-    def test_the_query_count_is_FLAT_in_the_number_of_acts(self, seed_user):
+    def test_the_query_count_is_flat_in_the_number_of_acts(self, seed_user):
         """Two acts and eight acts cost the same handful of statements.
 
         **Shown to fire**: dropping the member-subject chains from
@@ -492,7 +492,7 @@ class TestTheRegisterBoundsWhatItRenders:
         db.session.flush()
         return act, txn
 
-    def test_it_renders_the_LIMIT_and_says_what_it_withheld(self, seed_user):
+    def test_it_renders_the_limit_and_says_what_it_withheld(self, seed_user):
         """Three acts, a bound of one: the newest rendered, two counted.
 
         The limit is a PARAMETER here rather than the shipped 50, because what
@@ -521,7 +521,7 @@ class TestTheRegisterBoundsWhatItRenders:
 
         assert shown.labels == ("Water and sewer",)
 
-    def test_NO_bound_renders_the_whole_record(self, seed_user):
+    def test_no_bound_renders_the_whole_record(self, seed_user):
         """What the *show everything* link asks for."""
         for ordinal in range(3):
             self._an_act(seed_user, ordinal)

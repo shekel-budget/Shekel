@@ -103,7 +103,7 @@ class TestTheObjectLayerNamesTheRefusal:
                 db.session.flush()
             db.session.rollback()
 
-    def test_each_table_raises_its_OWN_type_under_one_base(self, app, seed_user):
+    def test_each_table_raises_its_own_type_under_one_base(self, app, seed_user):
         """A caller may catch one table or all three.
 
         The shared installer would be a regression if it collapsed the three

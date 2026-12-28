@@ -64,7 +64,7 @@ class TestGridCells:
         ],
         ids=["cell", "quick-edit", "full-edit"],
     )
-    def test_a_DERIVED_transfer_renders_its_definitions_price_not_its_column(
+    def test_a_derived_transfer_renders_its_definitions_price_not_its_column(
         self, app, auth_client, seed_user, seed_periods_today,
         url_template, expects_a_money_box,
     ):

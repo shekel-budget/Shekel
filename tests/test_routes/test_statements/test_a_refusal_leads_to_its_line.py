@@ -115,7 +115,7 @@ class TestARestatementLeadsToItsLine:
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(StatementImport).count() == 2
 
-    def test_a_line_shown_by_three_imports_is_one_Remove(self, auth_client, seed_user):
+    def test_a_line_shown_by_three_imports_is_one_remove(self, auth_client, seed_user):
         """Three imports show the coffee: one Remove clears the way.
 
         Deleting imports cleared it only with the last of the three, taking
@@ -221,7 +221,7 @@ class TestARestatementLeadsToItsLine:
 class TestAMovedIdLeadsToTheLineHoldingIt:
     """``StatementLineIdMoved``: a source's id now names another day."""
 
-    def test_refused_onto_the_HELD_day_then_removed_and_imported_again(
+    def test_refused_onto_the_held_day_then_removed_and_imported_again(
         self, auth_client, seed_user,
     ):
         """The card's id ``TRN-881`` on 03-04, then the same id on 03-09.

@@ -254,7 +254,7 @@ class TestRegistrationBuildsARealPayCalendar:
             db.session.rollback()
             assert db.session.query(User).count() == before
 
-    def test_a_ONE_DAY_cadence_registers_and_records_its_paydays(self, app):
+    def test_a_one_day_cadence_registers_and_records_its_paydays(self, app):
         """Finding **P9**, closed at the door that could not express it.
 
         Registration refused ``cadence_days=1`` with "at least 2" because a
@@ -289,7 +289,7 @@ class TestRegistrationBuildsARealPayCalendar:
                 period.start_date for period in all_periods(user.id)
             ] == [today, today + timedelta(days=1), today + timedelta(days=2)]
 
-    def test_the_window_follows_the_DERIVATION_under_a_displacing_convention(
+    def test_the_window_follows_the_derivation_under_a_displacing_convention(
         self, app, monkeypatch,
     ):
         """Plan step **pay_calendar:C14-e-3**: the bound is the real paycheck's end.
@@ -498,7 +498,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 user.id,
             ).history_opens_on == signup_day - timedelta(days=200)
 
-    def test_saying_nothing_stores_NULL_and_that_is_an_ANSWER(self, app):
+    def test_saying_nothing_stores_null_and_that_is_an_answer(self, app):
         """The commonest sign-up, and the value every existing owner holds.
 
         NULL is not "unknown": the rhythm runs back to
@@ -520,7 +520,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 user.id,
             ).history_opens_on is None
 
-    def test_an_opening_ON_the_stated_payday_is_accepted(self, app):
+    def test_an_opening_on_the_stated_payday_is_accepted(self, app):
         """The owner whose first paycheck is the one they just entered.
 
         ``pay_calendar:R-PC14`` calls this an ordinary state, and it is the
@@ -541,7 +541,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 user.id,
             ).history_opens_on == signup_day
 
-    def test_an_opening_after_the_stated_payday_creates_NO_user(self, app):
+    def test_an_opening_after_the_stated_payday_creates_no_user(self, app):
         """Refused in the up-front block, before the ``User`` row is added.
 
         That placement is ``register_user``'s standing property and it is what
@@ -565,7 +565,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 email="history-late@example.com",
             ).first() is None
 
-    def test_an_opening_outside_the_apps_calendar_creates_NO_user(self, app):
+    def test_an_opening_outside_the_apps_calendar_creates_no_user(self, app):
         """The storage bound, refused as a message rather than a 500.
 
         ``ck_pay_schedule_history_opens_range`` would raise an
@@ -584,7 +584,7 @@ class TestRegistrationAsksHowFarBackThePaychecksGo:
                 email="history-absurd@example.com",
             ).first() is None
 
-    def test_the_stated_opening_reaches_the_owners_CALENDAR(self, app):
+    def test_the_stated_opening_reaches_the_owners_calendar(self, app):
         """End to end: the column the form writes is the bound the rhythm reads.
 
         The point of the whole step is that this number changes what the

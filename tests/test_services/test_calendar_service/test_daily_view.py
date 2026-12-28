@@ -181,7 +181,7 @@ class TestARefundedDayOnTheRealCalendar:
     is the hazard a fold tested only on hand-built records always has.
     """
 
-    def test_a_refund_dominated_envelope_reaches_the_fold_NEGATIVE(
+    def test_a_refund_dominated_envelope_reaches_the_fold_negative(
         self, app, seed_user, seed_periods,
     ):
         """The entry, the fold and the month headline, in one pass.
@@ -218,7 +218,7 @@ class TestARefundedDayOnTheRealCalendar:
             assert result.total_expenses == Decimal("-86.67")
             assert result.net == Decimal("86.67")
 
-    def test_a_partly_refunded_envelope_NETS(self, app, seed_user, seed_periods):
+    def test_a_partly_refunded_envelope_nets(self, app, seed_user, seed_periods):
         """The ordinary shape, which nets correctly either way.
 
         Staged beside the case above deliberately: only the refund-DOMINATED

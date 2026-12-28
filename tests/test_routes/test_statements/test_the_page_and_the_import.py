@@ -89,7 +89,7 @@ class TestThePageReadsForItsOwner:
 
         assert b"secu_checking_csv" in response.data
 
-    def test_a_CARDS_page_offers_the_cards_file_and_no_other(self, auth_client, seed_user):
+    def test_a_cards_page_offers_the_cards_file_and_no_other(self, auth_client, seed_user):
         """The choice, the picker and the words under it are all the card's.
 
         ``.ofx`` is what lets the owner pick the file at all, and the note is
@@ -112,7 +112,7 @@ class TestThePageReadsForItsOwner:
         assert "from Capital One as OFX, not CSV" in page
         assert "running-balance" not in page
 
-    def test_a_CHECKING_page_offers_the_csv_and_not_the_cards_file(
+    def test_a_checking_page_offers_the_csv_and_not_the_cards_file(
         self, auth_client, seed_user,
     ):
         """The other direction, with the picker the page has always had."""
@@ -127,7 +127,7 @@ class TestThePageReadsForItsOwner:
         assert "Export your transactions as CSV" in page
         assert "Capital One" not in page
 
-    def test_a_debt_that_is_no_card_has_NO_upload_form(self, auth_client, seed_user):
+    def test_a_debt_that_is_no_card_has_no_upload_form(self, auth_client, seed_user):
         """Every file would be refused, so the page says so instead of asking."""
         debt = create_custom_debt(seed_user, db.session)
         db.session.commit()
@@ -213,7 +213,7 @@ class TestItRefusesAnotherUsersAccount:
 class TestTheImportPost:
     """The write door, end to end through HTTP."""
 
-    def test_a_CARDS_file_is_recorded_on_the_card(self, auth_client, seed_user):
+    def test_a_cards_file_is_recorded_on_the_card(self, auth_client, seed_user):
         """The second source through the real request path.
 
         Two charges, 12.50 and 7.50, on a card that held 0.00: it holds -20.00,
@@ -261,14 +261,14 @@ class TestTheImportPost:
         assert b"Nothing new" in response.data
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_the_import_is_COMMITTED_not_merely_staged(self, auth_client, seed_user):
+    def test_the_import_is_committed_not_merely_staged(self, auth_client, seed_user):
         """The route owns the unit of work, so the rows survive the request."""
         _upload(auth_client, seed_user["account"].id, _payload())
 
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 1
 
-    def test_a_rule_covered_swipe_is_FILED_by_the_import_itself(self, auth_client, seed_user):
+    def test_a_rule_covered_swipe_is_filed_by_the_import_itself(self, auth_client, seed_user):
         """Ruling **R-GH** through the real door, and it MOVES MONEY.
 
         The whole point of the step: the owner stated once where Food Lion
@@ -311,7 +311,7 @@ class TestTheImportPost:
             in response.data
         assert b"match_id" in response.data
 
-    def test_the_receipt_SENDS_the_owner_where_the_acts_actually_are(self, auth_client, seed_user):
+    def test_the_receipt_sends_the_owner_where_the_acts_actually_are(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gf-2`` moved them; this sentence follows.
 
         The receipt is bounded at ``RECEIPT_LIMIT``, so it names the place
@@ -384,7 +384,7 @@ class TestTheImportPost:
         assert f'href="{merchants}#merchant-rules"' in page
         assert f'href="/accounts/{account_id}/statements/register"' not in page
 
-    def test_undoing_a_filed_act_LEAVES_THE_OWNER_HERE(self, auth_client, seed_user):
+    def test_undoing_a_filed_act_leaves_the_owner_here(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gf-2``: a door returns you where you were.
 
         This receipt lists up to twenty acts a standing rule performed, and an
@@ -432,7 +432,7 @@ class TestTheImportPost:
         db.session.expire_all()
         assert not matches()
 
-    def test_an_import_whose_rules_file_NOTHING_says_nothing_about_them(
+    def test_an_import_whose_rules_file_nothing_says_nothing_about_them(
         self, auth_client, seed_user,
     ):
         """The control that stops the receipt sentence appearing always.
@@ -455,7 +455,7 @@ class TestTheImportPost:
             not in response.data
         assert not all_events()
 
-    def test_the_filing_is_COMMITTED_with_the_import(self, auth_client, seed_user):
+    def test_the_filing_is_committed_with_the_import(self, auth_client, seed_user):
         """ONE unit of work: the lines and the purchases land together.
 
         The route commits once, so an import whose filing died outside a
@@ -483,7 +483,7 @@ class TestTheImportPost:
         assert len(all_events()) == 1
         assert [match.filed_at_import for match in matches()].count(True) == 1
 
-    def test_a_BUDGET_the_app_cannot_derive_still_records_the_bank_s_lines(
+    def test_a_budget_the_app_cannot_derive_still_records_the_bank_s_lines(
         self, auth_client, seed_user,
     ):
         """Found by adversarial security review 2026-08-26.
@@ -648,7 +648,7 @@ class TestWhichDaysThePageSaysAreCovered:
             source="capital_one_card_ofx", filename=name,
         ).get_data(as_text=True)
 
-    def test_a_file_with_NO_line_is_recorded_and_says_so(self, auth_client, card_id):
+    def test_a_file_with_no_line_is_recorded_and_says_so(self, auth_client, card_id):
         """Its days and its balance are what it brought, and both are said."""
         page = self._send(
             auth_client, card_id, "quiet.ofx", [],
@@ -678,7 +678,7 @@ class TestWhichDaysThePageSaysAreCovered:
 
         assert _covering(page) == [("2026-03-01", "2026-03-19")]
 
-    def test_days_between_two_files_are_NOT_called_covered(
+    def test_days_between_two_files_are_not_called_covered(
         self, auth_client, card_id,
     ):
         """Nobody imported 02-11 to 02-28, so the page may not claim them."""

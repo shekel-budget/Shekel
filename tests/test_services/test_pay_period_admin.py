@@ -564,7 +564,7 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
     * no schedule row at all -- the companion, whom ``calendar_for`` refuses
       outright, so a door that builds a calendar raises ``PayCalendarError``
       before it reaches its own empty branch.  That is
-      :meth:`test_a_row_less_owner_is_REFUSED_before_any_empty_branch` below
+      :meth:`test_a_row_less_owner_is_refused_before_any_empty_branch` below
       rather than a silent change of what these four grade.
 
     *The class docstring also said the state was ordinary "since plan step
@@ -630,7 +630,7 @@ class TestAnOwnerWithNoPaydaysReachesEveryDoor:
             assert locks == {}
             assert not statements
 
-    def test_a_row_less_owner_is_REFUSED_before_any_empty_branch(
+    def test_a_row_less_owner_is_refused_before_any_empty_branch(
         self, app, bare_user,
     ):
         """The OTHER half of "no paydays", and it is a refusal (plan step C4-d).

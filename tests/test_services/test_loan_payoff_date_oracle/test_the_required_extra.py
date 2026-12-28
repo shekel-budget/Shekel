@@ -129,7 +129,7 @@ class TestPlanRequiredExtraEdges:
     worst failure mode for a number a user acts on.
     """
 
-    def test_the_answer_rounds_UP_so_it_cannot_miss_by_a_fraction(self):
+    def test_the_answer_rounds_up_so_it_cannot_miss_by_a_fraction(self):
         """A threshold between cents must round UP, never to nearest.
 
         $1,000 against four $300 payments at 0%: the plan pays $900 by the third

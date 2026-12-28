@@ -338,7 +338,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
             db.session.expire_all()
             assert event(swipe.ref).side.account_id == card.id
 
-    def test_a_row_ON_the_card_holding_its_own_swipe_is_not_another_rows(
+    def test_a_row_on_the_card_holding_its_own_swipe_is_not_another_rows(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """CONTROL for the arm's first exclusion: a movement under the card's OWN row.

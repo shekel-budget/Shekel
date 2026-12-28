@@ -292,7 +292,7 @@ class TestTheUpgradeABORTSOnADisagreement:
         assert "fk_transactions_owner_account" in str(exc.value)
         db.session.rollback()
 
-    def test_the_same_upgrade_SUCCEEDS_once_the_row_agrees(
+    def test_the_same_upgrade_succeeds_once_the_row_agrees(
         self, seed_user, seed_second_user, seed_periods,
     ):
         """THE CONTROL for the abort above.

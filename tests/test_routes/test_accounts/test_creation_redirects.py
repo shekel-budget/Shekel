@@ -449,7 +449,7 @@ class TestInterestDispatch:
             ).first() is None
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_editing_the_TYPE_into_an_interest_kind_seeds_every_account_on_it(
+    def test_editing_the_type_into_an_interest_kind_seeds_every_account_on_it(
         self, app, auth_client, seed_user,
     ):
         """The THIRD door, and the one the step's own first draft missed.

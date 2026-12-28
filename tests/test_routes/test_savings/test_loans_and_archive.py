@@ -328,7 +328,7 @@ class TestAccountArchivalDashboard:
             assert "unarchive" in archived_section
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_each_archived_card_links_to_its_OWN_edit_page(self, app, auth_client, seed_user):
+    def test_each_archived_card_links_to_its_own_edit_page(self, app, auth_client, seed_user):
         """Finding **N-430**, closed by plan step ``balance:X-f3c-2b-2d``.
 
         The archived card emitted no ``href`` naming its account at all, so the
@@ -386,7 +386,7 @@ class TestAccountArchivalDashboard:
             assert archived_section.count("</i> Edit") == 2
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_archived_LOANS_card_links_to_its_edit_page_TOO(self, app, auth_client, seed_user):
+    def test_an_archived_loans_card_links_to_its_edit_page_too(self, app, auth_client, seed_user):
         """The link is UNGATED, and a loan is the kind that proves it.
 
         A version of this link that carried the ``#books-opening`` fragment
@@ -400,7 +400,7 @@ class TestAccountArchivalDashboard:
         Its destination is graded where it belongs: that a loan's edit page
         carries no books-opening card is
         ``test_books_opening.py::TestTheCardIsRendered::
-        test_a_LOAN_edit_page_carries_no_card``, and that the page itself
+        test_a_loan_edit_page_carries_no_card``, and that the page itself
         answers is asserted here.
         """
         with app.app_context():

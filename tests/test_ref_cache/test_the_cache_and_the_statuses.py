@@ -437,7 +437,7 @@ class TestThePackageReExportsItsWholeSurface:
         assert hasattr(ref_cache, "acct_type_icon")
         assert hasattr(ref_cache, "acct_type_max_term")
 
-    def test_the_package_INTERNAL_seam_is_not_re_exported(self):
+    def test_the_package_internal_seam_is_not_re_exported(self):
         """``cache`` and ``require_init`` are public to the package only.
 
         They are public names in a PRIVATE module: that is what lets

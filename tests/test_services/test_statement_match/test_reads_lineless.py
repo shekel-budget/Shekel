@@ -102,7 +102,7 @@ class TestALinelessActDoesNotBreakTheScreen:
             seed_user["user"].id, seed_user["account"].id,
         ) == []
 
-    def test_it_is_LOGGED_at_error_by_the_read_that_COUNTS_them(self, seed_user, caplog):
+    def test_it_is_logged_at_error_by_the_read_that_counts_them(self, seed_user, caplog):
         """Skipping silently was the original defect; this is what replaces it.
 
         The operator is told, because the act still holds its transactions out
@@ -136,7 +136,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         # alone, which tells an operator how many rows they cannot find.
         assert raised[0].__dict__.get("match_ids") == [match_id]
 
-    def test_the_FOLD_no_longer_needs_a_guard_of_its_own(self, seed_user):
+    def test_the_fold_no_longer_needs_a_guard_of_its_own(self, seed_user):
         """The loader's clause is what makes the fold's arm unnecessary.
 
         A bare ``max()`` over an act's empty bank side raised, and a Python

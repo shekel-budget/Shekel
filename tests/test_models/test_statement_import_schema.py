@@ -157,7 +157,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert "uq_bank_statement_lines_identity" in str(caught.value)
 
-    def test_a_different_ORDINAL_is_accepted(self, seed_user):
+    def test_a_different_ordinal_is_accepted(self, seed_user):
         """Two genuinely distinct charges sharing a day and an amount.
 
         The key must admit this: refusing it would silently drop real money,
@@ -170,7 +170,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_different_DAY_is_accepted(self, seed_user):
+    def test_a_different_day_is_accepted(self, seed_user):
         """Same amount, different day, ordinal 0 on both."""
         statement = _an_import(seed_user)
         _a_line(statement, posted_on=date(2026, 3, 2))
@@ -179,7 +179,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_different_AMOUNT_is_accepted(self, seed_user):
+    def test_a_different_amount_is_accepted(self, seed_user):
         """Same day, different amount."""
         statement = _an_import(seed_user)
         _a_line(statement, amount=Decimal("-25.00"))
@@ -188,7 +188,7 @@ class TestALineIsUniqueByItsIdentity:
 
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_the_same_identity_under_ANOTHER_account_is_accepted(self, seed_user):
+    def test_the_same_identity_under_another_account_is_accepted(self, seed_user):
         """Two accounts may each show a $25 debit on one day.
 
         The key is per account, and a key that was not would make one
@@ -407,7 +407,7 @@ class TestTheImportsOwnCheckConstraints:
 
         assert "ck_statement_imports_declared_ordered" in str(caught.value)
 
-    def test_an_import_that_sighted_no_line_is_ACCEPTED(self, seed_user):
+    def test_an_import_that_sighted_no_line_is_accepted(self, seed_user):
         """A zero-line window is an observation (ruling **R-BAL71**).
 
         *``ck_statement_imports_line_count_positive`` refused this until
@@ -444,7 +444,7 @@ class TestALineMustMoveMoney:
 
         assert "ck_bank_statement_lines_amount_real_nonzero" in str(caught.value)
 
-    def test_a_NaN_amount_is_refused_by_the_DATABASE(self, seed_user):
+    def test_a_nan_amount_is_refused_by_the_database(self, seed_user):
         """The second barrier behind the parser's finiteness check.
 
         PostgreSQL's ``numeric`` accepts ``NaN`` happily and orders it ABOVE
@@ -494,7 +494,7 @@ class TestTheAccountMappingIsUniqueBothWays:
             caught.value
         )
 
-    def test_ANOTHER_OWNER_may_hold_the_same_masked_number(self, seed_user):
+    def test_another_owner_may_hold_the_same_masked_number(self, seed_user):
         """The scope is per owner, and a global key would be a lockout.
 
         This adapter's identifier is SECU's MASK, a 10,000-value space, so two
@@ -571,7 +571,7 @@ class TestTheSeededAdapterCatalogue:
     """The ref row the migration writes, asserted against the migration's own
     SQL rather than a hand-copied twin."""
 
-    def test_the_migration_seeds_the_ENUM_MEMBERS_own_value(self):
+    def test_the_migration_seeds_the_enum_members_own_value(self):
         """The invariant, not a literal compared to a literal in one repo.
 
         ``available_sources`` looks the label up by ``member.value`` and

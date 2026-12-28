@@ -160,7 +160,7 @@ class TestTheAmountModelsOwnEagerLoad:
             )
             assert set(priced.values()) == {_CONTRACT}
 
-    def test_without_the_options_the_set_door_loads_them_ONCE(
+    def test_without_the_options_the_set_door_loads_them_once(
         self, app, seed_user, seed_periods,
     ):
         """The negative control: without the options, the door loads them, once.

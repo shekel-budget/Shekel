@@ -259,7 +259,7 @@ class TestADatedPayList:
         assert _pay(basis, date(2026, 2, 12)) == Decimal("2000.00")
         assert _pay(basis, date(2026, 3, 26)) == Decimal("2000.00")
 
-    def test_a_raise_landing_ON_the_day_the_entry_opens_is_inside_it(self):
+    def test_a_raise_landing_on_the_day_the_entry_opens_is_inside_it(self):
         """Entry from 01-29, which opens Saturday 01-10, and 3% landing 01-10: the entry holds it.
 
         "On or before the first day its paycheck pays for"

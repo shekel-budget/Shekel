@@ -138,7 +138,7 @@ class TestReferentialIntegrity:
             "SET session_replication_role = 'origin'"
         ))
 
-    def test_fk10_accepts_a_template_with_NO_category(self, seed_user):
+    def test_fk10_accepts_a_template_with_no_category(self, seed_user):
         """A category-less definition is legal, so FK-10 passes it.
 
         Finding **BAL-574** (fixed at plan step ``balance:X-bi-6-4c-4``,
@@ -164,7 +164,7 @@ class TestReferentialIntegrity:
         fk10 = next(r for r in results if r.check_id == "FK-10")
         assert fk10.passed, fk10.details
 
-    def test_fk14_to_16_grade_a_transfers_OWN_keys(self, seed_user, seed_periods):
+    def test_fk14_to_16_grade_a_transfers_own_keys(self, seed_user, seed_periods):
         """FK-14..16 read ``budget.transfers``; FK-05..07 never answer for one.
 
         Plan step ``balance:X-bi-6-4c-4`` (ruling **R-BAL160**): a transfer's

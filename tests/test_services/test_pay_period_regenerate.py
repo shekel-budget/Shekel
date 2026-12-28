@@ -217,7 +217,7 @@ class TestRegenerateHappyPath:
             assert all(r.passed for r in check_balance_anomalies(db.session))
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_the_door_leaves_the_rebuilt_tail_EMPTY(self, app, seed_user):
+    def test_the_door_leaves_the_rebuilt_tail_empty(self, app, seed_user):
         """The door rebuilds the tail and generates nothing into it.
 
         The door's half of ruling **R-R38**.  The case below runs both halves
@@ -762,7 +762,7 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
                 )
             db.session.rollback()
 
-    def test_a_re_phase_of_a_few_days_is_NEVER_refused(self, app, seed_user):
+    def test_a_re_phase_of_a_few_days_is_never_refused(self, app, seed_user):
         """The window is exactly one paycheck wide, and its floor day is accepted.
 
         The floor is the first projected payday past the last kept one and

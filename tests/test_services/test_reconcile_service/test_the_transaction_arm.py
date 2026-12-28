@@ -257,7 +257,7 @@ class TestTheSetIsGroupedByItsParent:
             assert result.settles == {}
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_empty_is_read_off_the_COUNTS_not_off_the_purchase_count(self, app, seed_user):
+    def test_empty_is_read_off_the_counts_not_off_the_purchase_count(self, app, seed_user):
         """A panel offering only a BILL is not empty.
 
         ``is_empty`` was ``purchase_count == 0`` until plan step X-f2-c2, and
@@ -346,7 +346,7 @@ class TestTheTransactionArm:
             assert payment_of(reloaded).side.bank_day.day == _OBSERVED_ON
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_a_tick_records_WHICH_statement_showed_the_row(
+    def test_a_tick_records_which_statement_showed_the_row(
         self, app, seed_user, seed_entry_template,
     ):
         """The transaction arm writes the clearing fact beside the settle.
@@ -391,7 +391,7 @@ class TestTheTransactionArm:
             db.session.expire_all()
             assert not db.session.get(Transaction, txn.id).status.is_settled
 
-    def test_the_bound_is_the_DUE_DATE_when_the_row_carries_one(
+    def test_the_bound_is_the_due_date_when_the_row_carries_one(
         self, app, seed_user, seed_periods,
     ):
         """The landing day is ``attribution_day``, not the period's start.
@@ -572,7 +572,7 @@ class TestTheTransactionArm:
             assert not reloaded.status.is_settled
             assert status_seam.recorded_settlement(reloaded) is None
 
-    def test_an_envelope_spent_only_BEFORE_the_statement_is_still_offered(
+    def test_an_envelope_spent_only_before_the_statement_is_still_offered(
         self, app, seed_user, seed_entry_template,
     ):
         """The negative control for the refusal above.

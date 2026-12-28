@@ -69,7 +69,7 @@ class TestARefusedReconcilePressIsLogged:
     """The door that answers with the re-rendered screen."""
 
     @pytest.mark.usefixtures("auth_client", "seed_periods")
-    def test_a_refusal_raised_OUTSIDE_an_item_still_answers_with_the_screen(
+    def test_a_refusal_raised_outside_an_item_still_answers_with_the_screen(
         self, auth_client, seed_user, monkeypatch, caplog,
     ):
         """The whole pass refused: the sentence is on the screen, its class in the log.

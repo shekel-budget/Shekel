@@ -92,7 +92,7 @@ class TestScheduleRebuildRepoint:
         assert_reauthoring_changes_nothing(rule)
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_reset_keeps_a_bound_that_falls_INSIDE_the_new_schedule(self, seed_user):
+    def test_a_reset_keeps_a_bound_that_falls_inside_the_new_schedule(self, seed_user):
         """The half the re-point got wrong, and the reason it is gone.
 
         The re-point moved EVERY captured rule to the new first period,
@@ -170,7 +170,7 @@ class TestScheduleRebuildRepoint:
         db.session.flush()
         assert walked_phase(resolved_for(rule), calendar_for(user_id)) == 0
 
-    def test_a_rule_with_NO_start_period_follows_the_reset_without_a_write(
+    def test_a_rule_with_no_start_period_follows_the_reset_without_a_write(
         self, seed_user, seed_periods,
     ):
         """Its anchor moves because it is COMPUTED, not because it is rewritten.

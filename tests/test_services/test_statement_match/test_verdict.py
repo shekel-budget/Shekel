@@ -211,11 +211,11 @@ class TestARuleThatReachesNothingProducesNoVerdict:
     never gave.
     """
 
-    def test_a_line_with_NO_placement_has_no_verdict(self):
+    def test_a_line_with_no_placement_has_no_verdict(self):
         """The owner has said nothing about this merchant."""
         assert _verdicts((_creatable(None),)) == {}
 
-    def test_a_line_whose_rule_does_NOT_REACH_it_has_no_verdict(self):
+    def test_a_line_whose_rule_does_not_reach_it_has_no_verdict(self):
         """A rule exists and resolves to nothing in this line's own period.
 
         ``UNRESOLVED`` names no destination, so there is no act to perform and
@@ -234,7 +234,7 @@ class TestARuleThatReachesNothingProducesNoVerdict:
 class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
     """The two halves of the value, each shown against the other."""
 
-    def test_a_clean_line_is_NOT_withheld_and_names_the_rule_s_act(self):
+    def test_a_clean_line_is_not_withheld_and_names_the_rule_s_act(self):
         """The control the withholding cases are read against.
 
         Without it every case below would pass against a producer that
@@ -247,7 +247,7 @@ class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
             withheld=None,
         )
 
-    def test_a_NEW_ENVELOPE_answer_carries_that_arm_of_the_act(self):
+    def test_a_new_envelope_answer_carries_that_arm_of_the_act(self):
         """The other arm of ``PurchaseCreation``, so neither is assumed.
 
         A new-envelope answer is the developer's own largest rule (Amazon, 26
@@ -268,7 +268,7 @@ class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
             line_id=7, new_envelope=NewEnvelope(name="Groceries", category_id=3),
         )
 
-    def test_a_line_a_TIER_declined_is_withheld_in_that_tier_s_words(self):
+    def test_a_line_a_tier_declined_is_withheld_in_that_tier_s_words(self):
         """The measured arm: the pass admitted a candidate and would not pick.
 
         12 of the developer's own 80 rule-reachable lines, `$391.77`, on the
@@ -284,7 +284,7 @@ class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
         assert verdict.withheld == "one of your own rows is close enough to this"
 
     @pytest.mark.parametrize("offset", [0, DAY_WINDOW, -DAY_WINDOW])
-    def test_a_CROWDED_day_inside_the_pairing_window_withholds(self, offset):
+    def test_a_crowded_day_inside_the_pairing_window_withholds(self, offset):
         """A day the group search skipped is a search that was not run.
 
         All three edges of the window, because the arm is the one
@@ -300,7 +300,7 @@ class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
         assert verdict.withheld is not None
         assert str(crowded) in verdict.withheld
 
-    def test_a_CROWDED_day_beyond_the_window_withholds_NOTHING(self):
+    def test_a_crowded_day_beyond_the_window_withholds_nothing(self):
         """...and the bound stays a bound.
 
         Without this the arm would withhold every line on the account the
@@ -314,7 +314,7 @@ class TestAVerdictNamesTheActAndWhetherThePassWouldPerformIt:
 
         assert verdict.withheld is None
 
-    def test_an_UNPRICEABLE_row_withholds_the_whole_account(self):
+    def test_an_unpriceable_row_withholds_the_whole_account(self):
         """Account-wide blindness withholds account-wide.
 
         The worst of the three arms: one row the amount model cannot value
@@ -339,7 +339,7 @@ class TestAProposalOverTheRuleSDestination:
     withhold the whole case the auto-apply door exists for.
     """
 
-    def test_a_proposal_naming_the_ENVELOPE_withholds_the_rule(self):
+    def test_a_proposal_naming_the_envelope_withholds_the_rule(self):
         """The rule's destination is a row this statement explains on its own.
 
         **The sentence says what it COSTS, and the cost is not a double
@@ -370,7 +370,7 @@ class TestAProposalOverTheRuleSDestination:
         assert "makes that match impossible to accept" in verdict.withheld
         assert "count that money twice" not in verdict.withheld
 
-    def test_a_proposal_naming_the_envelopes_PAYMENT_withholds_it_too(self):
+    def test_a_proposal_naming_the_envelopes_payment_withholds_it_too(self):
         """A SETTLEMENT is the row named WHOLE, through its payment.
 
         Plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**: a settled row
@@ -392,7 +392,7 @@ class TestAProposalOverTheRuleSDestination:
         assert verdict.withheld is not None
         assert "makes that match impossible to accept" in verdict.withheld
 
-    def test_a_proposal_naming_a_PURCHASE_INSIDE_it_does_not(self):
+    def test_a_proposal_naming_a_purchase_inside_it_does_not(self):
         """Two acts naming neither a parent nor its own child."""
         verdict = _verdicts(
             (_creatable(_records_in()),),
@@ -405,7 +405,7 @@ class TestAProposalOverTheRuleSDestination:
 
         assert verdict.withheld is None
 
-    def test_a_proposal_over_a_DIFFERENT_envelope_does_not(self):
+    def test_a_proposal_over_a_different_envelope_does_not(self):
         """The bound is the destination's id and not the existence of a
         proposal.
 
@@ -430,7 +430,7 @@ class TestTheGapIsAskedBeforeTheCollision:
     it is graded on the case where BOTH hold.
     """
 
-    def test_a_line_with_a_gap_AND_a_collision_reports_the_gap(self):
+    def test_a_line_with_a_gap_and_a_collision_reports_the_gap(self):
         """A pass that did not finish looking has concluded nothing.
 
         Naming the collision first would report a conclusion this pass never
@@ -489,7 +489,7 @@ class TestTheAutomaticDoorReadsTheVerdictRatherThanDerivingOne:
     file every one of them.
     """
 
-    def test_a_verdict_carrying_a_reason_WITHHOLDS_despite_a_clean_pass(self):
+    def test_a_verdict_carrying_a_reason_withholds_despite_a_clean_pass(self):
         """The mutation: withheld under bounds that withhold nothing."""
         review = _review((replace(
             _creatable(_records_in()),
@@ -508,7 +508,7 @@ class TestTheAutomaticDoorReadsTheVerdictRatherThanDerivingOne:
             "a reason no bound on this pass could have produced",
         ]
 
-    def test_a_CLEAN_verdict_files_the_act_the_verdict_names(self):
+    def test_a_clean_verdict_files_the_act_the_verdict_names(self):
         """...and the same door files the same line when the verdict is clean.
 
         Paired with the case above rather than standing alone: *nothing was
@@ -531,7 +531,7 @@ class TestTheAutomaticDoorReadsTheVerdictRatherThanDerivingOne:
         assert creations == [PurchaseCreation(line_id=7, transaction_id=777)]
         assert withheld == []
 
-    def test_a_line_that_is_not_a_FRESH_swipe_is_neither_filed_nor_withheld(
+    def test_a_line_that_is_not_a_fresh_swipe_is_neither_filed_nor_withheld(
         self,
     ):
         """The one narrowing that stays in the door (ruling **R-GI**).
@@ -584,7 +584,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
     composition, because the template no longer can.
     """
 
-    def test_a_gap_WITHHELD_from_a_rule_reads_as_the_rule_s(self):
+    def test_a_gap_withheld_from_a_rule_reads_as_the_rule_s(self):
         """The rule is named, the pass's own words are quoted, and the advice
         is to go and look."""
         gap = "one of your own rows is close enough to this"
@@ -610,7 +610,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
             "Match it against rows you already hold before recording it.",
         )
 
-    def test_a_COLLISION_advises_the_match_rather_than_the_match_form(self):
+    def test_a_collision_advises_the_match_rather_than_the_match_form(self):
         """Different reason, different act -- and that is why the advice is
         composed beside the reason rather than fixed in one template string.
 
@@ -628,7 +628,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
             "Accept that match first, or file this line somewhere else.",
         )
 
-    def test_the_warning_QUOTES_the_receipt_s_own_sentence(self):
+    def test_the_warning_quotes_the_receipt_s_own_sentence(self):
         """One wording, two registers -- asserted rather than assumed.
 
         The receipt says why the door withheld; the screen says the same thing
@@ -643,7 +643,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
 
         assert item.verdict.withheld in item.warning
 
-    def test_a_line_NO_rule_reaches_still_gets_the_pass_s_own_reason(self):
+    def test_a_line_no_rule_reaches_still_gets_the_pass_s_own_reason(self):
         """The warning is a WIDER set than the verdict.
 
         A line nobody has answered for can still be one the pass never
@@ -664,7 +664,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
         # went false in one commit.
         # It named no DIRECTION either since plan step
         # ``bank_import:X-gj-2b-3``, for the reason
-        # :meth:`test_a_gap_WITHHELD_from_a_rule_reads_as_the_rule_s` states --
+        # :meth:`test_a_gap_withheld_from_a_rule_reads_as_the_rule_s` states --
         # and this exact string is what the retired queue's ``_notes_for``
         # composed for a parked line and an inflow, through the same function
         # since that step; the sentence outlived it at
@@ -674,7 +674,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
             f"you already hold: {gap}."
         )
 
-    def test_a_clean_line_is_told_NOTHING(self):
+    def test_a_clean_line_is_told_nothing(self):
         """THE FIRING CONTROL for every case above.
 
         A producer that warned unconditionally would satisfy all of them, and
@@ -703,7 +703,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
     figure. A line can pass either and fail the other.
     """
 
-    def test_a_refund_whose_period_HOLDS_unexplained_income_is_withheld(self):
+    def test_a_refund_whose_period_holds_unexplained_income_is_withheld(self):
         """The money property: a rule does not file it by itself."""
         [line] = _lines(
             (_creatable(_records_in()),),
@@ -726,7 +726,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         assert "Match it against those rows" in line.warning
         assert "reconcile screen" not in line.warning
 
-    def test_a_refund_whose_period_holds_NOTHING_still_files(self):
+    def test_a_refund_whose_period_holds_nothing_still_files(self):
         """The control, without which the case above grades a door that
         withheld everything."""
         [line] = _lines((_creatable(_records_in()),), already_held={})
@@ -735,7 +735,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         assert line.verdict.withheld is None
         assert line.warning is None
 
-    def test_the_GAP_is_reported_FIRST_when_both_hold(self):
+    def test_the_gap_is_reported_first_when_both_hold(self):
         """Ordering, which is the sentence the owner reads.
 
         A line the pass never finished looking at has not been SHOWN to
@@ -756,7 +756,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         assert "a day too crowded to search" in line.verdict.withheld
         assert "count the same money twice" not in line.verdict.withheld
 
-    def test_a_COLLISION_is_reported_before_the_double_count(self):
+    def test_a_collision_is_reported_before_the_double_count(self):
         """The middle rung of the ladder, which NO case reached.
 
         Plan step ``bank_import:X-gj-2b-3``.  :func:`ruled` chooses one
@@ -791,7 +791,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
             "Accept that match first, or file this line somewhere else.",
         )
 
-    def test_the_double_count_is_reported_when_NO_proposal_collides(self):
+    def test_the_double_count_is_reported_when_no_proposal_collides(self):
         """The control for the case above, on the same two facts.
 
         Identical staging with the proposal removed: the line is still
@@ -823,7 +823,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
     the card whether or not a rule reaches it.
     """
 
-    def test_a_hand_logged_row_NAMED_for_the_merchant_withholds(self):
+    def test_a_hand_logged_row_named_for_the_merchant_withholds(self):
         """`$50.00` logged for a `$54.12` swipe: the clause says *named for*."""
         row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
         held = _spending_held(named=(row,))
@@ -844,7 +844,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
         )
         assert line.already_held is held
 
-    def test_a_row_INSIDE_the_rule_s_envelope_withholds_whatever_it_is_called(
+    def test_a_row_inside_the_rule_s_envelope_withholds_whatever_it_is_called(
         self,
     ):
         """A ``weekly shop`` entry in Groceries: the clause says *inside*."""
@@ -861,7 +861,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
             "could count the same money twice"
         )
 
-    def test_a_row_found_BOTH_ways_is_named_once_and_the_clause_says_both(
+    def test_a_row_found_both_ways_is_named_once_and_the_clause_says_both(
         self,
     ):
         """One row, two shapes: the total counts it once."""
@@ -874,7 +874,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
             held.why_it_could_double_count
         )
 
-    def test_a_line_NO_rule_reaches_still_carries_the_fact_for_the_card(self):
+    def test_a_line_no_rule_reaches_still_carries_the_fact_for_the_card(self):
         """The screen's positive signal is owed to a bill nobody ruled on.
 
         Finding **N-381** measured it missing on exactly this line: nothing
@@ -891,7 +891,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
         assert line.warning is None
         assert line.already_held is held
 
-    def test_the_GAP_is_still_reported_first(self):
+    def test_the_gap_is_still_reported_first(self):
         """A pass that never finished looking says so before the double count."""
         row = _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID)
 
@@ -907,7 +907,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
             "whichever sentence the door gave"
         )
 
-    def test_a_line_with_NOTHING_held_still_files(self):
+    def test_a_line_with_nothing_held_still_files(self):
         """The control: an empty map withholds no outflow."""
         [line] = _lines((_creatable(_records_in()),), already_held={})
 

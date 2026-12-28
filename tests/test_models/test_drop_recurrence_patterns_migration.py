@@ -260,7 +260,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
             "SELECT name FROM ref.recurrence_patterns"
         )).scalars().all())
 
-    def test_it_restores_every_pattern_the_previous_revision_LOOKS_UP(self, app):
+    def test_it_restores_every_pattern_the_previous_revision_looks_up(self, app):
         """``d9f5c1a48b73``'s downgrade cannot find a name this omits.
 
         That revision re-seats every rule on ``pattern_id`` by NAME, so a name

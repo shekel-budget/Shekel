@@ -579,7 +579,7 @@ class TestTheRhythmIsAPairAndIsJudgedAsOne:
 
         ``pay_calendar:C4-c`` deliberately made two paydays a day apart an
         ordinary schedule, and registration's own
-        ``test_a_ONE_DAY_cadence_registers_and_records_its_paydays`` pins it.
+        ``test_a_one_day_cadence_registers_and_records_its_paydays`` pins it.
         The floor introduced here must not reach that owner: ``none``
         displaces nothing, so nothing can collide.
         """

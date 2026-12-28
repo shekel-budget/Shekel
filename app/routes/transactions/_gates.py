@@ -329,18 +329,14 @@ def _stale_form_conflict(txn, data):
     """
     submitted_version = data.pop("version_id", None)
     submitted_definition_version = data.pop("template_version_id", None)
-    if submitted_version is not None and submitted_version != txn.version_id:
+    if txn.changed_since(submitted_version):
         logger.info(
             "Stale-form conflict on update_transaction id=%d "
             "(submitted=%d, current=%d)",
             txn.id, submitted_version, txn.version_id,
         )
         return _stale_transaction_response(txn.id)
-    if (
-        submitted_definition_version is not None
-        and txn.is_placed
-        and submitted_definition_version != txn.template.version_id
-    ):
+    if txn.is_placed and txn.template.changed_since(submitted_definition_version):
         logger.info(
             "Stale-form conflict on update_transaction id=%d "
             "(definition submitted=%d, current=%d)",

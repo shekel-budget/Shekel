@@ -4,8 +4,9 @@ Shekel Budget App -- What more than one kind of row can do
 :class:`ArchivedOnMixin`, a definition put away and brought back, and
 :class:`OptimisticLockMixin`, a row that can be open in two forms at once, each hold a
 column and what is done with it.  A column alone is a type, not a mixin
-(:mod:`app.models.columns`).  :func:`reject_settle_instant` is the one rule
-of a day money moved on.
+(:mod:`app.models.columns`).  :func:`is_out_of_date` is the one test of a form
+drawn before a later save, and :func:`reject_settle_instant` the one rule of a
+day money moved on.
 """
 
 from datetime import date, datetime
@@ -64,6 +65,26 @@ class ArchivedOnMixin:
         return since
 
 
+def is_out_of_date(drawn_at: int | None, version: int) -> bool:
+    """Whether something was saved again after the form now being saved was drawn.
+
+    A form carries the version its row had when the page was drawn, and each save advances the
+    row's.  Any difference is out of date, a version ahead of the row's too: a restored database
+    holds an older one, and the form was not drawn from it.
+
+    Args:
+        drawn_at: The version the form sent, or ``None`` where it sent none.
+        version: The version held now.
+
+    Returns:
+        ``True`` where they differ.  ``False`` where the form sent none: nothing says when it was
+        drawn, and a save that lands meanwhile is still refused as the row is written
+        (:class:`OptimisticLockMixin`).  A door that must have a version refuses a form without
+        one before it asks.
+    """
+    return drawn_at is not None and drawn_at != version
+
+
 class OptimisticLockMixin:
     """Optimistic-locking version counter for concurrently-edited rows.
 
@@ -108,6 +129,13 @@ class OptimisticLockMixin:
     def __mapper_args__(cls):
         """Map the version counter so each subclass locks on its own copy."""
         return {"version_id_col": cls.version_id}
+
+    def changed_since(self, drawn_at: int | None) -> bool:
+        """Whether this row was saved again after a form was drawn at *drawn_at*.
+
+        :func:`is_out_of_date`, asked of this row's version.  What a page then says is the page's.
+        """
+        return is_out_of_date(drawn_at, self.version_id)
 
     def bump_for_its_rows(self) -> None:
         """Advance the counter for a change held in ANOTHER table's rows.

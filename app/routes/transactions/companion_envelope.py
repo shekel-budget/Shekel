@@ -161,7 +161,7 @@ def reopen(txn, target):
         return _error_transaction_response(
             txn_id, flatten_schema_errors(exc.messages), card, status=422,
         )
-    if posted["version_id"] != txn.version_id:
+    if txn.changed_since(posted["version_id"]):
         return _error_transaction_response(txn_id, out_of_date, card, status=409)
     try:
         transaction_service.reopen_for_a_companion(txn)

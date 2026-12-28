@@ -32,6 +32,7 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.transfer_service import BalanceAnswer, SideDay
 from app.utils.balance_predicates import is_projected
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -39,7 +40,6 @@ from tests._test_helpers import (
     create_transfer,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_an_opening_asks import as_paid_before_it_asked
 
 _JAN_16, _JAN_17, _JAN_19 = date(2026, 1, 16), date(2026, 1, 17), date(2026, 1, 19)
 
@@ -452,6 +452,7 @@ class TestWhatShowsAfterwards:
         """Paid before the app asked, it still asks, and that day needs to know."""
         into.pays(_said(into.savings, False))
         as_paid_before_it_asked(into.row, into.savings)
+        db.session.commit()
         assert _INTO in into.says()
 
         response = into.press("Save", settled_on_from=_JAN_17.isoformat())

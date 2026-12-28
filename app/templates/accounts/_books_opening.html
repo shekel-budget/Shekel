@@ -200,7 +200,13 @@
          ON CHECKING NOTHING IS BOOKED (ruling#5020): the balances typed since only
          check the records, so the change stated here is a change in the balance. #}
       <div class="alert alert-secondary small mt-3 mb-3" role="note">
-        {% if books_opening.only_checks -%}
+        {% if books_opening.only_checks and books_opening.asked -%}
+        {# His answers move the balance too, so the change is not the figure's alone. #}
+        This account's balance is this figure, with everything you have
+        recorded since and each transfer you say it does not count. Balances
+        you typed after this day are left exactly as they are, and each is
+        checked against the new figure.
+        {%- elif books_opening.only_checks -%}
         This account's balance is this figure plus everything you have recorded
         since, so <strong>changing it changes your balance by the same
         amount</strong>. Balances you typed after this day are left exactly as

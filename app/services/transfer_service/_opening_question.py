@@ -3,9 +3,9 @@ Shekel Budget App -- Transfer Service: WAS THIS MONEY IN THE BALANCE HE OPENED T
 
 An account starts from the balance its owner typed when he added it.  Money moved into it or
 out of it around that day was in that balance or was not, and no date says which: it is a
-fact only he has (step#7251).  So the app asks, and never guesses:
+fact only he has (step#7251).  So the app asks, and never guesses (**ruling#7408**):
 
-    "You opened Savings with $1,000.00 on Oct 20.  Was this $200.00 already in that balance?"
+    "Is this transfer already in the $1,000.00 you opened Savings with on Oct 20?"
 
 **What guessing cost** (measured at 7d5274fa8).  The $200.00 was in the $1,000.00.  Paid
 pressed that day was refused; pressed three days later, or matched to checking's line of the

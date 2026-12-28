@@ -48,9 +48,10 @@ from app.services.transfer_service import (
 from app.utils.balance_predicates import is_projected
 from tests._events import event_of, matches, side_on
 from tests._match_submission import a_submission
+from tests._settle_days import as_paid_before_it_asked
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, an_observed_day
-from tests.test_services.test_an_opening_asks import _Asked, as_paid_before_it_asked
+from tests.test_services.test_an_opening_asks import _Asked
 
 _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
 
@@ -365,6 +366,7 @@ class TestATransferAlreadyPaid:
             SideDay(bank.checking.id, an_entered_day(bank.day(2))),
         ))
         as_paid_before_it_asked(bank.transfer, savings)
+        db.session.commit()
         line = bank.line(1)
 
         with pytest.raises(ValidationError, match="Nothing was changed"):
@@ -381,6 +383,7 @@ class TestATransferAlreadyPaid:
         bank.plan(savings)
         bank.pay(20, (savings, False))
         as_paid_before_it_asked(bank.transfer, savings)
+        db.session.commit()
         left = (SideDay(bank.checking.id, an_observed_day(bank.day(0))),)
 
         with pytest.raises(OpeningUnanswered) as refused:
@@ -412,6 +415,7 @@ class TestATransferAlreadyPaid:
         bank.plan(savings)
         bank.pay(3, (savings, False))
         as_paid_before_it_asked(bank.transfer, savings)
+        db.session.commit()
 
         bank.save(3, notes="moved for the car")
 

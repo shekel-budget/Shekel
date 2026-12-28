@@ -112,6 +112,13 @@ _CHECKED_AFTER = (
     "Balances you typed are unchanged, and each is checked against it."
 )
 
+#: That one, where he said the figure does not count a transfer (step#7251).
+_CHECKED_AFTER_A_NO = (
+    "Your balance is now that figure, with everything you have recorded since and each "
+    "transfer you said it does not count. Balances you typed are unchanged, and each is "
+    "checked against it."
+)
+
 #: The refusal a credit card's restatement gets when its form never asked for
 #: the cash back (step#1038, ruling#5567): a form rendered while the account
 #: was another kind, or before the box existed.  Appending what it sent would
@@ -541,6 +548,23 @@ def _cash_back_said(account: Account, rewards: "Decimal | None") -> str:
     return f", with ${rewards} of cash back"
 
 
+def _what_it_did(account: Account, answers: dict[int, RetypeAnswer]) -> str:
+    """Return the sentences saying what a restated opening did to the balance.
+
+    Args:
+        account: The account.
+        answers: What he said of each transfer the new figure could have counted.
+
+    Returns:
+        The sentences.
+    """
+    if typed_balance_sets_it(account):
+        return _RESET_AFTER
+    if all(answer.already_in for answer in answers.values()):
+        return _CHECKED_AFTER
+    return _CHECKED_AFTER_A_NO
+
+
 def _added_said(added: int) -> str:
     """Return the sentence naming what an earlier opening added, or nothing for none.
 
@@ -704,7 +728,7 @@ def restate_opening(account_id):
             f"{data['opened_on'].isoformat()} "
             f"{'owing' if asks_owed else 'holding'} "
             f"${data['opening_equity']}{_cash_back_said(account, rewards)}. "
-            + (_RESET_AFTER if typed_balance_sets_it(account) else _CHECKED_AFTER)
+            + _what_it_did(account, answers)
             + _added_said(added),
             "success",
         )

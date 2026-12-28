@@ -32,6 +32,7 @@ from app.services import transfer_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.transfer_service import BalanceAnswer
+from tests._settle_days import press_paid_on_transfer
 from tests._test_helpers import create_account_via_service, create_transfer
 from tests.test_routes._statement_forms import form_fields, reconcile_offerable
 from tests.test_routes.test_card_row_with_no_date import _held_at
@@ -60,15 +61,15 @@ class _EditPage:
     def open(self, kind="Savings", figure="1000.00"):
         """Add the account as the app adds one."""
         self.account = create_account_via_service(
-            self.seed_user, db.session, kind, kind, Decimal(figure), _JAN_16,
+            self.seed_user, db.session, kind, f"The {kind}", Decimal(figure), _JAN_16,
         )
         db.session.commit()
 
     def moved(self, had=None, *, out=False, amount="200.00", on=_JAN_16):
         """Plan money into the account, or out of it, and mark it Paid; its id.
 
-        *had* is what he said as he marked it Paid, or ``None`` for one marked by a door that
-        asks nobody.
+        *had* is what he said as he marked it Paid, or ``None`` for one marked before the app
+        asked.
         """
         ends = (self.account, self.checking) if out else (self.checking, self.account)
         transfer = create_transfer(
@@ -77,10 +78,13 @@ class _EditPage:
         )
         db.session.commit()
         opened_with = account_opening_fact(self.account.id).balance_id
-        transfer_service.update_transfer(
-            transfer.id, transfer.user_id, status_id=ref_cache.status_id(StatusEnum.DONE),
-            **{} if had is None else {"opening_answers": (BalanceAnswer(opened_with, had),)},
-        )
+        if had is None:
+            press_paid_on_transfer(transfer)
+        else:
+            transfer_service.update_transfer(
+                transfer.id, transfer.user_id, status_id=ref_cache.status_id(StatusEnum.DONE),
+                opening_answers=(BalanceAnswer(opened_with, had),),
+            )
         db.session.commit()
         return transfer.id
 
@@ -282,6 +286,36 @@ def test_a_figure_below_zero(savings):
 
     assert savings.saves(**{f"opening_answer__{moved}": choices[0]}).status_code == 302
     assert savings.reads() == Decimal("-50.00")
+
+
+@pytest.mark.parametrize("answer, reads, says", [
+    (0, "800.00", "that figure plus everything you have recorded since."),
+    (1, "1000.00", "that figure, with everything you have recorded since and each transfer "
+     "you said it does not count."),
+], ids=["Yes", "No"])
+def test_what_it_says_the_balance_is(edit, answer, reads, says):
+    """A second checking account at $1,000.00 with the $200.00 in it, typed again as $800.00.
+
+    A No leaves it at 800 + 200 = $1,000.00, so nothing may say that it moved by the change.
+    """
+    edit.open("Checking")
+    moved = edit.moved(True)
+    edit.visit()
+    assert "changing it changes your balance by the same amount" in _words(edit.page)
+
+    edit.saves(opening_equity="800.00")
+    asking = _words(edit.page)
+    _, choices = edit.asked(moved)
+    edit.saves(**{f"opening_answer__{moved}": choices[answer]})
+    edit.visit()
+
+    assert "changes your balance" not in asking
+    assert (
+        "This account's balance is this figure, with everything you have recorded since and "
+        "each transfer you say it does not count."
+    ) in asking
+    assert f"Your balance is now {says}" in _words(edit.page)
+    assert edit.reads() == Decimal(reads)
 
 
 def test_nothing_to_ask_saves_at_once(savings):

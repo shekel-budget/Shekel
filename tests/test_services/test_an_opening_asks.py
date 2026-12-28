@@ -23,7 +23,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
-from app.services import money_writer, opening_service, transfer_service
+from app.services import opening_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening
@@ -38,6 +38,7 @@ from app.services.transfer_service import (
 )
 from app.utils.balance_predicates import is_projected
 from tests._events import event_of, side_on
+from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
     create_account_via_service,
@@ -49,15 +50,6 @@ from tests._test_helpers import (
 
 _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
 _LESS_IT = Decimal("800.00")
-
-
-def as_paid_before_it_asked(transfer, account):
-    """Take back what was said of *account*'s opening, as a transfer paid before step#7251 is."""
-    [side] = [
-        leg for leg in transfer_sides(transfer) if leg.record.account_id == account.id
-    ]
-    money_writer.not_in_balance(side.record.id, None)
-    db.session.commit()
 
 
 class _Asked:
@@ -623,6 +615,7 @@ class TestWhatItRefuses:
         asked.plan(savings)
         asked.pay(3, (savings, False))
         as_paid_before_it_asked(asked.transfer, savings)
+        db.session.commit()
 
         with asked.held(4), pytest.raises(OpeningUnanswered):
             transfer_service.update_transfer(

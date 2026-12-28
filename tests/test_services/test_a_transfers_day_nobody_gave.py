@@ -235,14 +235,17 @@ class TestEveryStoredState:
 
 
 def _to_savings(seed_user, *, opened_on, settled_on=None):
-    """A $500.00 transfer from checking, Paid, to savings whose books open on *opened_on*."""
+    """A $500.00 transfer from checking, Paid, to savings whose books open on *opened_on*.
+
+    Planned for the day after, so nobody is asked what savings was opened with (ruling#7410).
+    """
     savings = create_account_via_service(
         seed_user, db.session, "Savings", "Rainy day",
         anchor_balance=Decimal("2000.00"), observed_on=opened_on,
     )
     transfer = create_settled_transfer(
         seed_user, seed_user["account"], savings, seed_user["bootstrap_period"],
-        amount=Decimal("500.00"), settled_on=settled_on,
+        amount=Decimal("500.00"), settled_on=settled_on, due_date=opened_on + timedelta(days=1),
     )
     db.session.commit()
     return savings, transfer
@@ -258,7 +261,9 @@ class TestTheOpeningOfTheAccountItReached:
         savings, transfer = _to_savings(seed_user, opened_on=opened_on)
         before = event_of(transfer)
 
-        with pytest.raises(ValidationError, match=opened_on.isoformat()):
+        with pytest.raises(
+            ValidationError, match=f"was opened with .* on {opened_on:%b} {opened_on.day}",
+        ):
             transfer_service.update_transfer(
                 transfer.id, seed_user["user"].id, side_days=(SideDay(
                     seed_user["account"].id, an_entered_day(opened_on),

@@ -1,6 +1,6 @@
 """The passkey origin reaches the production app by the deploy's own files (task#3488).
 
-``ProdConfig`` refuses to start without ``PASSKEY_ORIGIN``, or with one no
+Production refuses to start without ``PASSKEY_ORIGIN``, or with one no
 browser writes (``tests/test_config/test_production_config.py``), so the files
 that start production must hand the app one: the shared-mode override names
 production's own, and the base file passes a bundled install's from its
@@ -32,7 +32,7 @@ def test_the_base_file_passes_a_bundled_install_s_origin_with_no_default():
     """The base file hands the app ``.env``'s value, and none when it names none.
 
     ``${PASSKEY_ORIGIN:-}``: an install whose ``.env`` names no origin
-    reaches the app with the empty string, which ``ProdConfig`` refuses by
+    reaches the app with the empty string, which production refuses by
     name.  No default, since no address is every install's; and not
     ``${PASSKEY_ORIGIN:?...}``, which compose evaluates in the base file
     before the override replaces the value, so it would fail the parse of

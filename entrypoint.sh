@@ -35,7 +35,7 @@ _refuse_database_credentials
 # rate-limit store's password is read from the file the valkey service's
 # deploy/valkey/start.sh reads first too, so the two read one source
 # (ruling#2633); the app's configuration refuses to build without it
-# (app/config.py, _ValkeyStore).
+# (app/config.py, _valkey_store).
 _load_secret SECRET_KEY secret_key
 _load_secret APP_ROLE_PASSWORD app_role_password
 _load_secret TOTP_ENCRYPTION_KEY totp_encryption_key
@@ -43,8 +43,8 @@ _load_secret TOTP_ENCRYPTION_KEY_OLD totp_encryption_key_old
 _load_secret VALKEY_PASSWORD valkey_password
 
 # ── 0a. Validate SECRET_KEY shape ─────────────────────────────────
-# Flask's ProdConfig.__init__ also validates SECRET_KEY, but only once the
-# server builds the app, and the dev stack's DevContainerConfig never does.
+# The app's production configuration also validates SECRET_KEY, but only once
+# the server builds the app, and the dev stack's configuration never does.
 # Checking here stops the container before the server starts, with the
 # Docker-secret hint below.  The placeholder list below
 # must stay in sync with _KNOWN_DEFAULT_SECRETS in app/config.py.

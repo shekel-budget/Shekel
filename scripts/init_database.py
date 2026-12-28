@@ -52,7 +52,7 @@ Database role policy:
     application's request-time path -- so it runs as the owner role,
     under the deploy's configuration (``FLASK_ENV=deploy``, which the
     deploy's start sets; ruling#3451).  That configuration
-    (:class:`app.config.DeployConfig`) connects by ``DATABASE_URL``
+    (``app/config.py``, ``_deploy``) connects by ``DATABASE_URL``
     alone and never reads ``DATABASE_URL_APP``, the web login's URL,
     so nothing in the environment or a ``.env`` line can move this
     script onto the least-privilege app role, which cannot run DDL.

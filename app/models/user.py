@@ -25,7 +25,8 @@ class User(UserMixin, TimestampMixin, db.Model):
     email need not cost more than one at a made-up email.  A known browser's
     guesses count on its own record (``KnownDevice.failed_login_count``,
     step#2772).  Both thresholds and the lock's length are
-    ``LOCKOUT_THRESHOLD`` and ``LOCKOUT_DURATION_MINUTES`` (``BaseConfig``).
+    ``LOCKOUT_THRESHOLD`` and ``LOCKOUT_DURATION_MINUTES``
+    (``app.services.auth_service``).
     """
 
     __tablename__ = "users"

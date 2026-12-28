@@ -57,20 +57,17 @@ Four steps, in order:
    to what every clone copies; ``CREATE DATABASE ... TEMPLATE`` still
    copies it (ruling#3870).  Last, because the verify connects.
 
-Environment variables (read at module load before app import):
+Environment variable (read when this module is loaded):
 
 * ``TEST_ADMIN_DATABASE_URL`` (default ``postgresql:///postgres``):
   DSN with permission to ``CREATE DATABASE`` / ``DROP DATABASE``.
   Must point at a database OTHER THAN the template -- DROP DATABASE
   cannot run against the connection's own database.
-* ``SECRET_KEY``: Used by ``create_app('testing')``.  Defaults to a
-  non-production sentinel value if unset; the template database is
-  never reachable through Gunicorn so the value is purely a
-  placeholder needed for app construction.
-* ``DATABASE_URL_APP``: Overridden to the empty string (= unset, per
-  the config resolver's documented contract) -- the script needs DDL
-  privileges (the owner role, ``DATABASE_URL``), not the
-  least-privilege app role.  Matches ``scripts/audit_cleanup.py``.
+
+The app is built on the template's own address (``create_app``'s
+``database_url``), the admin DSN's with the template's name, so it
+logs in as the role that may run DDL, whatever address the
+environment names for the web login.
 
 Usage::
 
@@ -90,12 +87,6 @@ from urllib.parse import urlparse, urlunparse
 # Defaults
 # ---------------------------------------------------------------------------
 _DEFAULT_ADMIN_URL: str = "postgresql:///postgres"
-# Non-production placeholder.  The template database is never reachable
-# through Gunicorn, so the value is purely scaffolding to satisfy the
-# Flask config's ``_reject_sentinel`` and 32-character minimum.  Set
-# only if the caller did not pre-populate SECRET_KEY (an operator who
-# already exports a value should keep theirs).
-_DEFAULT_SECRET_KEY: str = "build-test-template-key-32-characters-long-not-prod"
 _REQUIRED_SCHEMAS: tuple[str, ...] = ("ref", "auth", "budget", "salary", "system")
 # Sourced from ``app.ref_seeds.ACCT_TYPE_SEEDS`` -- the seed currently
 # defines 19 account types (the 18 financial types plus the Property
@@ -116,15 +107,7 @@ _ID_RANGED_SCHEMAS: tuple[str, ...] = tuple(
 
 
 # ---------------------------------------------------------------------------
-# Resolve configuration from environment and prepare the import path.
-#
-# These statements MUST run before ``from app import create_app`` below:
-# ``app.config.TestConfig.SQLALCHEMY_DATABASE_URI`` reads
-# ``TEST_DATABASE_URL`` at class-body evaluation time, which happens
-# during the first ``app`` import.  Setting the variable after that
-# import would leave the app pointed at whatever DSN was in the
-# environment when the module was first loaded -- which is never the
-# template DB this script just created.
+# The two addresses the build works through.
 # ---------------------------------------------------------------------------
 ADMIN_URL: str = os.environ.get("TEST_ADMIN_DATABASE_URL", _DEFAULT_ADMIN_URL)
 # THE TEMPLATE'S NAME IS A CONSTANT, NOT A KNOB (plan step
@@ -146,27 +129,11 @@ TEMPLATE_DB: str = "shekel_test_template"
 _parsed_admin = urlparse(ADMIN_URL)
 TEMPLATE_URL: str = urlunparse(_parsed_admin._replace(path=f"/{TEMPLATE_DB}"))
 
-os.environ["TEST_DATABASE_URL"] = TEMPLATE_URL
-os.environ.setdefault("SECRET_KEY", _DEFAULT_SECRET_KEY)
-# Force the owner role -- the script needs DDL privileges (CREATE
-# TABLE, CREATE TRIGGER, ...).  ``app/config.py`` prefers
-# ``DATABASE_URL_APP`` over ``DATABASE_URL`` when both are set, which
-# is correct for the runtime app (least privilege) but wrong here.
-# Empty string rather than ``pop``: config.py's ``load_dotenv()``
-# (override=False) re-inserts a ``.env`` ``DATABASE_URL_APP`` line
-# into an absent key, defeating the override; an existing-but-empty
-# key survives dotenv and the config resolver documents
-# empty-as-unset (falls through to DATABASE_URL).  See the matching
-# block in scripts/audit_cleanup.py.  The assignment is
-# process-local; the parent shell's env is untouched.
-os.environ["DATABASE_URL_APP"] = ""
-
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Pylint: wrong-import-position -- the environment setup (TEST_DATABASE_URL,
-# SECRET_KEY, the DATABASE_URL_APP override) and the sys.path bootstrap
-# above must run before these imports: the app config reads the environment
-# at import time, and ``app`` only resolves once the repo root is on sys.path.
+# Pylint: wrong-import-position -- ``app`` only resolves once the sys.path
+# line above has put the repo root on the path (sys.path[0] is scripts/ when
+# invoked as ``python scripts/build_test_template.py``).
 # pylint: disable=wrong-import-position
 import psycopg
 from psycopg import sql
@@ -614,7 +581,7 @@ def main() -> int:
     _recreate_template_database()
     print("  Step 1/4: dropped and recreated empty database.")
 
-    app = create_app("testing")
+    app = create_app("testing", database_url=TEMPLATE_URL)
     _populate_template(app)
     print("  Step 2/4: migrated to head, applied audit, seeded reference data.")
 

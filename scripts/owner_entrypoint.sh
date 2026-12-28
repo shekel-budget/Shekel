@@ -27,7 +27,7 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
-# The deploy's configuration (app/config.py, DeployConfig): this container
+# The deploy's configuration (app/config.py, _deploy): this container
 # decides it, once, here, so every script run here builds it, and a script
 # that needs a web secret refuses here because it belongs in the web
 # container (ruling#3451).

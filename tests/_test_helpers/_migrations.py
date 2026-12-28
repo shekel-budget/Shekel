@@ -924,7 +924,7 @@ def load_init_database_module():
     test can run its one-transaction deploy (``initialise_database``) or one of
     its pieces directly.  Loading it changes nothing in the environment: the
     owner-role override it once made at import went with the deploy's own
-    configuration (:class:`app.config.DeployConfig`, which never reads
+    configuration (``deploy`` in ``app/config.py``, which never reads
     ``DATABASE_URL_APP``).  Shared so the importlib boilerplate lives in one
     place (a duplicate-code finding otherwise); the loan and account backfill
     suites it was first written for are gone.

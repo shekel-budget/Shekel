@@ -18,7 +18,7 @@ Usage:
     python scripts/integrity_check.py [--database-url URL] [--verbose] [--category CAT]
 
 Options:
-    --database-url URL   Override the database URL (for verify_backup.sh)
+    --database-url URL   Check this database, whatever the environment names
     --verbose            Print details for each check, not just failures
     --category CAT       Run only checks in this category
                          (referential, orphan, balance, consistency)
@@ -176,7 +176,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--database-url",
         default=None,
-        help="Override DATABASE_URL (for verify_backup.sh).",
+        help="The database to check, whatever DATABASE_URL_APP and DATABASE_URL say.",
     )
     parser.add_argument(
         "--verbose",
@@ -199,11 +199,12 @@ def run_cli(
 ) -> int:
     """CLI entry point: create app, run checks, print results, exit.
 
-    If database_url is provided, it overrides the Flask config.
-    This allows verify_backup.sh to point at a temporary database.
+    If database_url is provided, it is the database checked, whatever
+    the environment names.
 
     Args:
-        database_url: Optional override for DATABASE_URL.
+        database_url: Optional database to check instead of the
+            environment's.
         categories: Optional list of categories to check.
         verbose: Print details for passing checks.
 
@@ -221,9 +222,9 @@ def run_cli(
         )
     # The exit-code-3 contract covers script errors: bad configuration
     # (ValueError from create_app / config validation), a missing or
-    # broken app package (ImportError), Flask context problems
-    # (RuntimeError), filesystem/socket failures (OSError), and any
-    # database connection or query failure (SQLAlchemyError).
+    # broken module of those create_app loads itself (ImportError), Flask
+    # context problems (RuntimeError), filesystem/socket failures (OSError),
+    # and any database connection or query failure (SQLAlchemyError).
     except (ImportError, OSError, RuntimeError, ValueError, SQLAlchemyError) as exc:
         logger.error("Integrity check failed: %s", exc)
         return 3

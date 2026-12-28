@@ -99,9 +99,9 @@ docker restart shekel-prod-db
 
 The Postgres process re-reads `ssl_cert_file` / `ssl_key_file` on restart, so a restart is enough --
 no full container recreate is required. The app does NOT need to be restarted as part of cert
-rotation: the db restart closes the app's pooled connections, and `ProdConfig`'s `pool_pre_ping`
-tests each one at checkout and replaces a closed one, so the first request after the restart
-reconnects under the new cert.
+rotation: the db restart closes the app's pooled connections, and production's `pool_pre_ping` tests
+each one at checkout and replaces a closed one, so the first request after the restart reconnects
+under the new cert.
 
 See `docs/runbook/4_security_operations.md` §4.12.4 for the full rotation procedure including the
 failure-mode walkthrough.

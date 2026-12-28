@@ -61,11 +61,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Pylint: wrong-import-position -- this import must follow the sys.path
 # bootstrap above; 'scripts' is only importable once the project root
 # is on the path.
-from scripts._script_lib import (  # pylint: disable=wrong-import-position
+# pylint: disable=wrong-import-position
+from app.models.user import MfaConfig
+from app.services import mfa_service
+from app.utils.log_events import AUTH, log_event
+from scripts._script_lib import (
     confirm_gate,
     parse_confirm_args,
     run_in_app_context,
 )
+# pylint: enable=wrong-import-position
 
 
 # Per-row outcome sentinels.  Returned by ``_rotate_one_config`` and
@@ -182,18 +187,6 @@ def execute_rotation(db_session) -> tuple[int, int, int]:
         - Emits a structured log event ``totp_key_rotated`` at
           ``WARNING`` level with the three counts.
     """
-    # Pylint: import-outside-toplevel -- importing anything under
-    # ``app`` executes ``app.config``, which reads ``os.environ`` at
-    # import time; deferring to call time keeps this module import
-    # side-effect-free (``--help`` and a missing ``--confirm`` never
-    # load app config) and preserves run_in_app_context's pre-import
-    # DATABASE_URL override contract.
-    # pylint: disable=import-outside-toplevel
-    from app.models.user import MfaConfig
-    from app.services import mfa_service
-    from app.utils.log_events import AUTH, log_event
-    # pylint: enable=import-outside-toplevel
-
     logger = logging.getLogger(__name__)
 
     # The primary-only Fernet is the idempotency probe.  We deliberately

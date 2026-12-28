@@ -1,33 +1,30 @@
 """
 Shekel Budget App -- The Deploy's Configuration
 
-Tests for :class:`app.config.DeployConfig`, the configuration the deploy builds
+Tests for ``app.config``'s ``deploy``, the configuration the deploy builds
 (``FLASK_ENV=deploy``, ruling#3451): the migrations, the reference rows,
 the first user's seed and the owner-login maintenance scripts.  It connects by
 the owner's ``DATABASE_URL`` alone, never ``DATABASE_URL_APP``, and asks for no
 web secret, so the deploy container can hold one password, the owner's
 (ruling#3413, ruling#3450).
 
-Kept out of ``tests/test_config.py``, which is past the 1,000-line ceiling.
 Every app built here is built with ``init_ref_cache=False``, as
 ``scripts/init_database.py`` builds its own, so nothing here opens a database
 connection: the URLs below name no reachable server.
 """
 
 import logging
-import secrets
 
 import pytest
 
 from app import create_app
 from app.config import (
-    BaseConfig,
-    CONFIG_MAP,
-    DeployConfig,
-    ProdConfig,
+    DEPLOY,
     _DATABASE_URL_SENTINEL,
+    configuration,
     configuration_name,
 )
+from tests._configurations import production_environment, set_environment
 
 
 #: The owner's URL the deploy is given.  Port 1 on loopback: nothing listens,
@@ -43,14 +40,7 @@ _TOTP_WARNING = "TOTP_ENCRYPTION_KEY is not set"
 
 @pytest.fixture(name="no_web_secret")
 def _no_web_secret(monkeypatch):
-    """Strip every web secret from the configuration and the environment.
-
-    ``BaseConfig`` reads ``SECRET_KEY`` and the TOTP key when the module is
-    imported, so the class attributes are cleared beside the variables.
-    """
-    monkeypatch.setattr(BaseConfig, "SECRET_KEY", None)
-    monkeypatch.setattr(BaseConfig, "TOTP_ENCRYPTION_KEY", None)
-    monkeypatch.setattr(BaseConfig, "TOTP_ENCRYPTION_KEY_OLD", None)
+    """Strip every web secret from the environment."""
     for name in ("SECRET_KEY", "VALKEY_PASSWORD", "TOTP_ENCRYPTION_KEY",
                  "TOTP_ENCRYPTION_KEY_OLD", "DATABASE_URL_APP"):
         monkeypatch.delenv(name, raising=False)
@@ -91,25 +81,24 @@ class TestTheDeployConfigurationNeedsTheOwnerAlone:
 
     def test_it_is_the_deploy_name(self):
         """``FLASK_ENV=deploy`` names it, the name the deploy's start sets."""
-        assert CONFIG_MAP["deploy"] is DeployConfig
+        assert DEPLOY == "deploy"
 
     def test_it_builds_with_no_web_secret(self, monkeypatch):
         """No ``SECRET_KEY``, no store password, no TOTP key: it builds.
 
-        ``ProdConfig`` refuses this environment by name, so the deploy could
+        Production refuses this environment by name, so the deploy could
         not run under it; that refusal is the control.
         """
         monkeypatch.setenv("DATABASE_URL", _OWNER_URL)
 
-        config = DeployConfig()
+        config = configuration("deploy")
 
-        assert config.SQLALCHEMY_DATABASE_URI == _OWNER_URL
-        assert config.SECRET_KEY is None
-        assert config.TOTP_ENCRYPTION_KEY is None
-        assert not hasattr(config, "RATELIMIT_STORAGE_OPTIONS")
-        monkeypatch.setattr(ProdConfig, "SQLALCHEMY_DATABASE_URI", _OWNER_URL)
+        assert config["SQLALCHEMY_DATABASE_URI"] == _OWNER_URL
+        assert config["SECRET_KEY"] is None
+        assert config["TOTP_ENCRYPTION_KEY"] is None
+        assert "RATELIMIT_STORAGE_OPTIONS" not in config
         with pytest.raises(ValueError, match="SECRET_KEY is required"):
-            ProdConfig()
+            configuration("production")
 
     def test_it_reads_the_owners_url_never_the_web_logins(self, monkeypatch):
         """With both URLs set it connects by ``DATABASE_URL``.
@@ -121,7 +110,7 @@ class TestTheDeployConfigurationNeedsTheOwnerAlone:
         monkeypatch.setenv("DATABASE_URL", _OWNER_URL)
         monkeypatch.setenv("DATABASE_URL_APP", _APP_URL)
 
-        assert DeployConfig().SQLALCHEMY_DATABASE_URI == _OWNER_URL
+        assert configuration("deploy")["SQLALCHEMY_DATABASE_URI"] == _OWNER_URL
 
     def test_the_web_logins_url_alone_is_refused(self, monkeypatch):
         """``DATABASE_URL_APP`` set and ``DATABASE_URL`` not: no fallback to it."""
@@ -129,18 +118,15 @@ class TestTheDeployConfigurationNeedsTheOwnerAlone:
         monkeypatch.setenv("DATABASE_URL_APP", _APP_URL)
 
         with pytest.raises(ValueError, match=r"^DATABASE_URL is not set"):
-            DeployConfig()
+            configuration("deploy")
 
     @pytest.mark.parametrize("given", [None, ""])
     def test_a_missing_owner_url_is_refused_by_name(self, monkeypatch, given):
         """Unset or empty, the refusal names ``DATABASE_URL``."""
-        if given is None:
-            monkeypatch.delenv("DATABASE_URL", raising=False)
-        else:
-            monkeypatch.setenv("DATABASE_URL", given)
+        set_environment(monkeypatch, DATABASE_URL=given)
 
         with pytest.raises(ValueError, match=r"^DATABASE_URL is not set"):
-            DeployConfig()
+            configuration("deploy")
 
     def test_the_example_files_sentinel_password_is_refused(self, monkeypatch):
         """A ``DATABASE_URL`` still holding ``.env.example``'s sentinel is named."""
@@ -150,19 +136,15 @@ class TestTheDeployConfigurationNeedsTheOwnerAlone:
         )
 
         with pytest.raises(ValueError, match=r"^DATABASE_URL still embeds"):
-            DeployConfig()
+            configuration("deploy")
 
     def test_the_url_is_read_when_built_not_when_imported(self, monkeypatch):
-        """A URL set after the module loaded is the one the configuration takes.
-
-        The deploy's scripts and ``scripts/_script_lib``'s ``--database-url``
-        set the variable after ``app.config`` may already be imported.
-        """
+        """A URL set after the module loaded is the one the configuration takes."""
         monkeypatch.setenv("DATABASE_URL", _OWNER_URL)
-        first = DeployConfig().SQLALCHEMY_DATABASE_URI
+        first = configuration("deploy")["SQLALCHEMY_DATABASE_URI"]
         monkeypatch.setenv("DATABASE_URL", _APP_URL)
 
-        assert (first, DeployConfig().SQLALCHEMY_DATABASE_URI) == (
+        assert (first, configuration("deploy")["SQLALCHEMY_DATABASE_URI"]) == (
             _OWNER_URL, _APP_URL,
         )
 
@@ -170,14 +152,17 @@ class TestTheDeployConfigurationNeedsTheOwnerAlone:
 class TestTheDeployServesNoRequest:
     """The limiter is off, so the deploy needs no store."""
 
-    def test_the_limiter_is_off(self):
+    def test_the_limiter_is_off(self, monkeypatch):
         """``RATELIMIT_ENABLED`` is False, on the in-memory store it never uses."""
-        assert DeployConfig.RATELIMIT_ENABLED is False
-        assert DeployConfig.RATELIMIT_STORAGE_URI == "memory://"
+        monkeypatch.setenv("DATABASE_URL", _OWNER_URL)
+        config = configuration("deploy")
+        assert config["RATELIMIT_ENABLED"] is False
+        assert config["RATELIMIT_STORAGE_URI"] == "memory://"
 
-    def test_it_connects_as_every_configuration_does(self):
+    def test_it_connects_as_every_configuration_does(self, monkeypatch):
         """The driver arguments every configuration carries (plan step balance:X-dj)."""
-        assert DeployConfig.SQLALCHEMY_ENGINE_OPTIONS["connect_args"] == {
+        monkeypatch.setenv("DATABASE_URL", _OWNER_URL)
+        assert configuration("deploy")["SQLALCHEMY_ENGINE_OPTIONS"]["connect_args"] == {
             "connect_timeout": 5,
             "prepare_threshold": None,
         }
@@ -224,10 +209,7 @@ class TestCreateAppBuildsTheDeploy:
         So the absence above is a measurement and not a handler that cannot see
         the warning at all.
         """
-        monkeypatch.setattr(BaseConfig, "SECRET_KEY", secrets.token_hex(32))
-        monkeypatch.setattr(ProdConfig, "SQLALCHEMY_DATABASE_URI", _APP_URL)
-        monkeypatch.setenv("VALKEY_PASSWORD", "a-store-password")
-        monkeypatch.setattr(ProdConfig, "PASSKEY_ORIGIN", "https://budget.example.com")
+        production_environment(monkeypatch, DATABASE_URL_APP=_APP_URL)
 
         create_app("production", init_ref_cache=False)
 

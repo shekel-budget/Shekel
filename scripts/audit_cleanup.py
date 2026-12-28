@@ -43,26 +43,12 @@ from sqlalchemy.orm import Session
 # Ensure the project root is on sys.path so 'app' is importable.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Force the owner role.  DELETE on system.audit_log is deliberately
-# not granted to the least-privilege ``shekel_app`` role (the audit
-# log is tamper-resistant from the runtime app; init_db_role.sql
-# grants it SELECT/INSERT only), so this script must connect as the
-# owner.  In the migrate service, the production timer path, the
-# deploy's configuration reads DATABASE_URL alone (app/config.py,
-# DeployConfig), so this line changes nothing there.  It is for a host
-# run, whose configuration prefers DATABASE_URL_APP when the
-# environment or a ``.env`` line sets it.  Empty string rather than
-# ``pop`` for the dotenv-resurrection reason documented in
-# scripts/init_database.py: config.py's ``load_dotenv()`` re-inserts
-# a ``.env`` value into an absent key, while an existing-but-empty
-# key survives and the config resolver documents empty-as-unset.
-os.environ["DATABASE_URL_APP"] = ""
-
 # Pylint: wrong-import-position -- the sys.path bootstrap above must run
 # first so ``scripts`` resolves when invoked as
 # ``python scripts/audit_cleanup.py`` (sys.path[0] is scripts/, not the
 # repo root, in that mode).
 # pylint: disable=wrong-import-position
+from app.config import DEPLOY
 from scripts._script_lib import run_in_app_context
 # pylint: enable=wrong-import-position
 
@@ -163,7 +149,16 @@ def execute_cleanup(db_session: Session, days: int, dry_run: bool = False) -> in
 
 
 def run_cleanup(days: int, dry_run: bool = False) -> int:
-    """Create the app and execute the audit log cleanup.
+    """Create the app and execute the audit log cleanup, as the owner role.
+
+    DELETE on ``system.audit_log`` is deliberately not granted to the
+    least-privilege ``shekel_app`` role (the audit log is tamper-resistant
+    from the runtime app; ``init_db_role.sql`` grants it SELECT/INSERT
+    only), so this builds the app under the deploy's configuration, which
+    connects by ``DATABASE_URL``, the owner's, and never by
+    ``DATABASE_URL_APP``.  The migrate service, the production timer's
+    path, names that configuration itself; a host run is built under it
+    whatever ``FLASK_ENV`` says.
 
     Convenience wrapper for CLI use.  Tests should call
     ``execute_cleanup()`` directly with the test db session.
@@ -177,7 +172,8 @@ def run_cleanup(days: int, dry_run: bool = False) -> int:
         The number of rows deleted (or that would be deleted in dry-run mode).
     """
     return run_in_app_context(
-        lambda session: execute_cleanup(session, days, dry_run=dry_run)
+        lambda session: execute_cleanup(session, days, dry_run=dry_run),
+        config_name=DEPLOY,
     )
 
 

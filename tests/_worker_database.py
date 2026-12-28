@@ -164,9 +164,8 @@ def _bootstrap_worker_database():
 
     Side effects:
         Sets ``os.environ["TEST_DATABASE_URL"]`` to the per-
-        session DSN.  ``app.config.TestConfig`` reads this at
-        class-body evaluation time during the next ``from app
-        import ...``; the env var write must precede that import.
+        session DSN, which the suite's configuration reads when a
+        fixture builds the app.
         The database it clones serves no test: ``setup_database``
         (:mod:`tests._app_fixtures`) drops it once the ref cache has
         read it, so the first test's clone finds the name free.
@@ -332,9 +331,8 @@ def _bootstrap_worker_database():
     finally:
         verify_conn.close()
 
-    # Point the app's TestConfig at the per-session DB.  Must
-    # precede the first ``from app import ...``, which
-    # ``tests/conftest.py`` makes only after importing this module.
+    # Point the suite's configuration at the per-session DB, before any
+    # fixture builds the app.
     os.environ["TEST_DATABASE_URL"] = per_session_url
 
     return (db_name, admin_url)

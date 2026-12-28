@@ -84,7 +84,7 @@ class TestLogin:
         shape #1 for the full failure mode.
         """
         with app.app_context():
-            # Create a fresh app with rate limiting enabled (TestConfig disables it).
+            # Create a fresh app with rate limiting enabled (the suite disables it).
             rate_app = create_app("testing")
             rate_app.config["RATELIMIT_ENABLED"] = True
 
@@ -495,7 +495,7 @@ class TestLoginLockoutIntegration:
 
         Uses a low threshold (3) to avoid running into the @limiter
         rate limit (5/15min) that fires before the lockout would.
-        Rate limiting is disabled in TestConfig so the limit is not
+        Rate limiting is disabled in the suite so the limit is not
         actually enforced; the explicit threshold reduction keeps
         the test future-proof if rate limiting is enabled.
         """

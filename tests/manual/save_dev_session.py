@@ -48,7 +48,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # Pylint: ``wrong-import-position`` -- this import must FOLLOW the ``sys.path``
 # line above, which is what makes this checkout's ``tools`` the one imported.
 # pylint: disable=wrong-import-position
-from tools.dev_two_factor import (  # noqa: E402
+from tools.dev_sign_in import (  # noqa: E402
     sign_in_with_dev_key, why_not_signed_in,
 )
 # pylint: enable=wrong-import-position

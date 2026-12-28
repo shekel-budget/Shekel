@@ -33,10 +33,10 @@ import time_machine
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
-from app import CONFIG_MAP, create_app
 from app.extensions import db
 from app.models.known_device import KnownDevice
 from app.models.user import User
+from tests._configurations import suite_app_with
 from tests._form_controls import rendered_form_controls
 from tests._guess_records import record_of, set_record
 from tests._limited_app import limited_app, through_nginx
@@ -549,7 +549,7 @@ class TestTheFormToken:
     """With the form token checked, as production checks it: what passkey.js sends is enough."""
 
     @pytest.fixture(name="guarded")
-    def _guarded(self, app, monkeypatch):
+    def _guarded(self, app):
         """A fresh app that checks the form token.
 
         Yields:
@@ -558,8 +558,7 @@ class TestTheFormToken:
         # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
         # built first, as ``tests/_limited_app.py`` says each fresh app needs.
         # pylint: disable=unused-argument
-        monkeypatch.setattr(CONFIG_MAP["testing"], "WTF_CSRF_ENABLED", True)
-        guarded = create_app("testing")
+        guarded = suite_app_with(WTF_CSRF_ENABLED=True)
         try:
             yield guarded
         finally:
@@ -600,7 +599,7 @@ class TestTheLimit:
     """The sign-in is limited per internet address as ``/login`` is (ruling#3469)."""
 
     @pytest.fixture(name="rate_app")
-    def _rate_app(self, app, monkeypatch):
+    def _rate_app(self, app):
         """A fresh app with the limiter on from the start, as in production.
 
         Yields:
@@ -609,7 +608,7 @@ class TestTheLimit:
         # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
         # built first: the last app built decides whether the one limiter is on.
         # pylint: disable=unused-argument
-        with limited_app(monkeypatch) as limited:
+        with limited_app() as limited:
             yield limited
 
     def test_an_address_gets_five_tries_and_another_its_own(self, rate_app, owner):

@@ -85,7 +85,7 @@ _SEED_SECRET_ENV_VARS: tuple[str, ...] = (
 #: published in this file, ``.env.example`` and the README, so known to anyone.
 _DEFAULT_PASSWORD = "ChangeMe!2026"
 
-#: The configurations (``app.config.CONFIG_MAP`` keys) under which the seed may
+#: The configurations (of ``app.config.CONFIGURATION_NAMES``) under which the seed may
 #: use :data:`_DEFAULT_PASSWORD` (ruling#3448): a host run and the suite,
 #: the two that never deploy.  Named by what is ALLOWED, so every other name,
 #: ``deploy`` and ``production`` among them and any added later, refuses.
@@ -103,7 +103,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # root, in that mode).
 # pylint: disable=wrong-import-position
 from app import create_app
-from app.config import BaseConfig, configuration_name
+from app.config import (
+    DEFAULT_PAY_CADENCE_DAYS,
+    DEFAULT_PAY_PERIOD_HORIZON,
+    configuration_name,
+)
 from app.enums import BusinessDayShiftEnum
 from app.exceptions import ConflictError, ValidationError
 from app.extensions import db
@@ -262,14 +266,14 @@ def seed_user():
                 rhythm=pay_rhythm.Rhythm(
                     cadence=pay_rhythm.FixedDays(_read_int_env(
                         "SEED_USER_CADENCE_DAYS",
-                        BaseConfig.DEFAULT_PAY_CADENCE_DAYS,
+                        DEFAULT_PAY_CADENCE_DAYS,
                         unit="days",
                     )),
                     shift=BusinessDayShiftEnum.NONE,
                 ),
                 num_periods=_read_int_env(
                     "SEED_USER_NUM_PERIODS",
-                    BaseConfig.DEFAULT_PAY_PERIOD_HORIZON,
+                    DEFAULT_PAY_PERIOD_HORIZON,
                     unit="pay periods",
                 ),
                 # No env var, and that is the answer rather than an omission (plan

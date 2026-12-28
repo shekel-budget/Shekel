@@ -12,7 +12,7 @@ of the 2026-04-15 security remediation plan:
 
   * F-035 (CWE-613): ``PERMANENT_SESSION_LIFETIME`` defaulted to
     Flask's 31-day fallback.  Closed by an explicit 12-hour default
-    in ``BaseConfig`` (env-overridable via ``SESSION_LIFETIME_HOURS``),
+    in ``app/config.py`` (env-overridable via ``SESSION_LIFETIME_HOURS``),
     which Flask applies to every session cookie, permanent or not: the
     activity hook re-signs the cookie on each signed-in request, so it
     was a second 12-hour idle rule beside F-006's.  Since

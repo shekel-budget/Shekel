@@ -42,7 +42,7 @@ from marshmallow import (
     validate,
 )
 
-from app.config import BaseConfig
+from app.config import DEFAULT_PAY_PERIOD_HORIZON
 from app.schemas.validation._helpers import (
     BaseSchema,
     RowId,
@@ -173,7 +173,7 @@ class PayPeriodGenerateSchema(DefaultedRhythmFields, BaseSchema):
 
     start_date = payday_field(required=True)
     num_periods = num_periods_field(
-        load_default=BaseConfig.DEFAULT_PAY_PERIOD_HORIZON,
+        load_default=DEFAULT_PAY_PERIOD_HORIZON,
     )
 
 

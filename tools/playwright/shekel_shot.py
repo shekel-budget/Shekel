@@ -25,9 +25,9 @@ Credentials
 -----------
 Every account signs in with its password and then a two-factor code (step#3452).
 The dev copy's account has the dev key as its two-factor, written by
-``tools/dev_two_factor.py``, and this helper signs in through that module's
-one sign-in, which types that key's current code at ``/mfa/verify``
-(``SHEKEL_DEV_TOTP_SECRET``, that module's docstring).  The
+``tools/dev_two_factor.py``, and this helper signs in through
+``tools/dev_sign_in.py``'s one sign-in, which types that key's current code at
+``/mfa/verify`` (``SHEKEL_DEV_TOTP_SECRET``, that module's docstring).  The
 email and password are resolved, in order, from:
 
 1. ``SHEKEL_DEV_LOGIN_EMAIL`` / ``SHEKEL_DEV_LOGIN_PASSWORD`` in the process env;
@@ -76,7 +76,7 @@ sys.path.insert(0, str(REPO_ROOT))
 # Pylint: ``wrong-import-position`` -- this import must FOLLOW the ``sys.path``
 # line above, which is what makes ``tools`` importable when run as a script.
 # pylint: disable=wrong-import-position
-from tools.dev_two_factor import (  # noqa: E402
+from tools.dev_sign_in import (  # noqa: E402
     LOGIN_PATH, read_env_file, sign_in_with_dev_key, signed_in, why_not_signed_in,
 )
 # pylint: enable=wrong-import-position

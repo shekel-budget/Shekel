@@ -5,10 +5,9 @@ window, with each one's environment override.
 
 import pytest
 
-from app.config import CONFIG_MAP
+from app.config import CONFIGURATION_NAMES, configuration
 from app.utils.sign_in_lifetimes import KNOWN_LIFETIME
-
-from ._helpers import _C10_ENV_VARS, _reload_config_with_clean_env, _restore_config_module
+from tests._configurations import production_environment, set_environment
 
 
 # ---------------------------------------------------------------------------
@@ -19,8 +18,8 @@ from ._helpers import _C10_ENV_VARS, _reload_config_with_clean_env, _restore_con
 class TestFlasksCookieAge:
     """Flask's cookie age is the thirty days a session lasts (ruling#3926)."""
 
-    @pytest.mark.parametrize("config_name", sorted(CONFIG_MAP))
-    def test_every_config_sets_it_from_known_lifetime(self, config_name):
+    @pytest.mark.parametrize("config_name", sorted(CONFIGURATION_NAMES))
+    def test_every_config_sets_it_from_known_lifetime(self, monkeypatch, config_name):
         """``PERMANENT_SESSION_LIFETIME`` is ``KNOWN_LIFETIME`` itself, in every configuration.
 
         The same object, not an equal one: a second spelling of thirty days
@@ -30,23 +29,20 @@ class TestFlasksCookieAge:
         ``IDLE_TIMEOUT_MINUTES``, as its old 12-hour default was.  No
         environment variable sets it, so there is no override to clear.
         """
-        assert CONFIG_MAP[config_name].PERMANENT_SESSION_LIFETIME is KNOWN_LIFETIME
+        production_environment(monkeypatch)
+        settings = configuration(config_name)
+        assert settings["PERMANENT_SESSION_LIFETIME"] is KNOWN_LIFETIME
 
 
 class TestC10ConfigDefaults:
-    """The two C-10 config defaults the environment can move are baked into ``BaseConfig``.
+    """The built-in defaults of the two C-10 settings the environment can move.
 
-    Each test stubs ``load_dotenv`` and clears the matching env var
-    before reloading ``app.config``, so the assertion measures the
+    Each test unsets the variable first, so the assertion measures the
     BUILT-IN default rather than whatever the developer happens to
     have in their local .env.  Without this isolation a developer
     whose .env sets ``IDLE_TIMEOUT_MINUTES=30`` (the original
     value) would see a green test that hides a real regression.
-
-    A teardown ``_restore_config_module`` call reloads the module
-    after monkeypatch undoes its changes, so sibling tests that
-    import BaseConfig directly see the env-driven values they
-    expect.
+    Development's are read, as the suite pins its own idle window.
     """
 
     def test_idle_timeout_default_is_12_hours(self, monkeypatch):
@@ -61,11 +57,8 @@ class TestC10ConfigDefaults:
         and the entire idle-timeout check would degrade to "always
         allow".
         """
-        try:
-            reloaded = _reload_config_with_clean_env(monkeypatch)
-            assert reloaded.BaseConfig.IDLE_TIMEOUT_MINUTES == 720
-        finally:
-            _restore_config_module()
+        set_environment(monkeypatch, IDLE_TIMEOUT_MINUTES=None)
+        assert configuration("development")["IDLE_TIMEOUT_MINUTES"] == 720
 
     def test_fresh_login_max_age_default_is_5_minutes(self, monkeypatch):
         """``FRESH_LOGIN_MAX_AGE_MINUTES`` defaults to 5 (F-045).
@@ -74,46 +67,19 @@ class TestC10ConfigDefaults:
         ``fresh_login_required`` decorator would have no threshold
         and would either always reject or always accept.
         """
-        try:
-            reloaded = _reload_config_with_clean_env(monkeypatch)
-            assert reloaded.BaseConfig.FRESH_LOGIN_MAX_AGE_MINUTES == 5
-        finally:
-            _restore_config_module()
+        set_environment(monkeypatch, FRESH_LOGIN_MAX_AGE_MINUTES=None)
+        assert configuration("development")["FRESH_LOGIN_MAX_AGE_MINUTES"] == 5
 
 
 class TestC10ConfigEnvOverride:
-    """Env vars override the C-10 defaults at module import time."""
+    """Env vars override the C-10 defaults when the configuration is built."""
 
     def test_idle_timeout_minutes_env_override(self, monkeypatch):
         """``IDLE_TIMEOUT_MINUTES=N`` is honoured."""
-        try:
-            # pylint: disable=import-outside-toplevel
-            import importlib
-            import dotenv
-            from app import config as config_module
-            monkeypatch.setattr(dotenv, "load_dotenv", lambda *_a, **_k: None)
-            monkeypatch.setenv("IDLE_TIMEOUT_MINUTES", "15")
-            for var in _C10_ENV_VARS:
-                if var != "IDLE_TIMEOUT_MINUTES":
-                    monkeypatch.delenv(var, raising=False)
-            reloaded = importlib.reload(config_module)
-            assert reloaded.BaseConfig.IDLE_TIMEOUT_MINUTES == 15
-        finally:
-            _restore_config_module()
+        monkeypatch.setenv("IDLE_TIMEOUT_MINUTES", "15")
+        assert configuration("development")["IDLE_TIMEOUT_MINUTES"] == 15
 
     def test_fresh_login_max_age_env_override(self, monkeypatch):
         """``FRESH_LOGIN_MAX_AGE_MINUTES=N`` is honoured."""
-        try:
-            # pylint: disable=import-outside-toplevel
-            import importlib
-            import dotenv
-            from app import config as config_module
-            monkeypatch.setattr(dotenv, "load_dotenv", lambda *_a, **_k: None)
-            monkeypatch.setenv("FRESH_LOGIN_MAX_AGE_MINUTES", "10")
-            for var in _C10_ENV_VARS:
-                if var != "FRESH_LOGIN_MAX_AGE_MINUTES":
-                    monkeypatch.delenv(var, raising=False)
-            reloaded = importlib.reload(config_module)
-            assert reloaded.BaseConfig.FRESH_LOGIN_MAX_AGE_MINUTES == 10
-        finally:
-            _restore_config_module()
+        monkeypatch.setenv("FRESH_LOGIN_MAX_AGE_MINUTES", "10")
+        assert configuration("development")["FRESH_LOGIN_MAX_AGE_MINUTES"] == 10

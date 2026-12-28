@@ -419,7 +419,7 @@ services:
       # false; the registration link is hidden on /login.  Operators
       # who want to enable registration must set REGISTRATION_ENABLED=true
       # in .env explicitly -- the docker-compose default is the safe
-      # posture, and ProdConfig at app/config.py defaults to False
+      # posture, and production in app/config.py defaults to False
       # too (defense-in-depth against this docker default being
       # removed).
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
@@ -428,7 +428,7 @@ services:
       # passkey is bound to (step#2538).  Required, and with no default:
       # the app's production configuration refuses to start without one,
       # or with one no browser writes, naming it (app/config.py,
-      # ProdConfig).  Not ``${PASSKEY_ORIGIN:?...}``, which would fail the
+      # _production).  Not ``${PASSKEY_ORIGIN:?...}``, which would fail the
       # parse of shared-mode production too, whose override names its
       # origin in place of the host's ``.env`` (deploy/docker-compose.prod.yml).
       PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-}

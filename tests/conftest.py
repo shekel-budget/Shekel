@@ -36,28 +36,26 @@ and the failures that decision produced; do not restore
 ``FILE_COPY`` without re-measuring against a durable cluster.
 """
 
-# Pylint: wrong-import-position, wrong-import-order -- SECRET_KEY and the
-# two-factor key must be set, and the per-worker database cloned, before any
-# ``app`` module is imported; the comment below says why.
+# Pylint: wrong-import-position, wrong-import-order -- SECRET_KEY must be set
+# before any ``app`` module is imported; the comment below says why.
 # pylint: disable=wrong-import-position,wrong-import-order
 # Imports below are intentionally ordered so the SECRET_KEY and
 # TOTP_ENCRYPTION_KEY env vars are set AND the per-pytest-worker
 # database is cloned from ``shekel_test_template`` BEFORE any ``app``
-# module is imported.  Three class-body reads at first-app-import time
-# depend on this:
+# module is imported.  Importing ``app`` loads the checkout's ``.env``
+# (``app/config.py``), which fills whatever the environment lacks, so a
+# SECRET_KEY set after it would find the developer's own key there and
+# keep it.  The configuration itself reads the environment when an app is
+# built, by a fixture, and takes from it:
 #
-# * ``app.config.TestConfig.SQLALCHEMY_DATABASE_URI`` reads
-#   ``TEST_DATABASE_URL`` -- ``_bootstrap_worker_database``, which
+# * ``TEST_DATABASE_URL`` -- ``_bootstrap_worker_database``, which
 #   runs when ``tests._worker_database`` is imported below, sets it to
 #   the per-session DSN.
-# * Production / ``_reject_sentinel`` defends read ``SECRET_KEY``
-#   with no fallback (audit finding F-016).
-# * ``app.config.BaseConfig.TOTP_ENCRYPTION_KEY`` reads the suite's
-#   one two-factor key (ruling#3890).
+# * ``SECRET_KEY``, which has no fallback (audit finding F-016).
+# * ``TOTP_ENCRYPTION_KEY``, the suite's one two-factor key
+#   (ruling#3890).
 #
-# Setting any of these env vars after the first ``from app import ...``
-# would leave the app pointed at a stale value.  So the two modules
-# imported first, ``tests._fixture_profile`` and
+# So the two modules imported first, ``tests._fixture_profile`` and
 # ``tests._worker_database``, import nothing from ``app``, and every
 # fixture module after them may.
 
@@ -67,22 +65,20 @@ import os
 import pytest
 
 # IMPORTANT: SECRET_KEY must be set in the environment BEFORE the
-# ``app`` package is imported, because ``app/config.py`` reads it at
-# class-definition time via ``os.getenv("SECRET_KEY")``.  Production
-# config has no fallback default (audit finding F-016), so without
+# ``app`` package is imported, which loads ``.env``.  The
+# configuration has no fallback default (audit finding F-016), so without
 # this setdefault Flask sessions in the test suite would fail to
 # sign or verify.  ``setdefault`` so that a developer running pytest
 # with their own real key in the environment is not overridden.
 # The value is intentionally distinct from any placeholder rejected
-# by ProdConfig and is at least 32 characters.
+# in production and is at least 32 characters.
 os.environ.setdefault(
     "SECRET_KEY",
     "test-suite-fixed-key-not-used-in-production-do-not-deploy",
 )
 
-# The suite's ONE two-factor encryption key (ruling#3890), written here
-# for the reason SECRET_KEY is: ``app/config.py`` reads it at class-definition
-# time, as production's config does.  ``app.services.mfa_service`` reads the
+# The suite's ONE two-factor encryption key (ruling#3890), written here,
+# before any app is built.  ``app.services.mfa_service`` reads the
 # environment at each call, so every build, test, worker and run holds this one
 # key, and a seeded world's owner, whose secret is encrypted once when the
 # worker builds the world, decrypts in every test that clones it.  Written

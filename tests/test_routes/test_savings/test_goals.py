@@ -12,6 +12,7 @@ from app.models.scenario import Scenario
 from app.models.user import User, UserSettings
 from app.services import account_service
 from app.services.auth_service import hash_password
+from tests._csrf_tokens import without_csrf_tokens
 
 from ._helpers import _create_savings_account, _create_goal
 
@@ -754,7 +755,7 @@ class TestSavingsGoalRegression:
             missing = auth_client.get("/savings/goals/999999/edit")
             assert theirs.status_code == 404
             assert missing.status_code == 404
-            assert theirs.data == missing.data
+            assert without_csrf_tokens(theirs.text) == without_csrf_tokens(missing.text)
 
             # User A tries to update User B's goal.
             submitted = {
@@ -766,7 +767,7 @@ class TestSavingsGoalRegression:
             missing = auth_client.post("/savings/goals/999999", data=submitted)
             assert theirs.status_code == 404
             assert missing.status_code == 404
-            assert theirs.data == missing.data
+            assert without_csrf_tokens(theirs.text) == without_csrf_tokens(missing.text)
 
             # Goal must be unchanged.
             db.session.refresh(other_goal)

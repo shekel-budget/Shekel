@@ -9,6 +9,7 @@ from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
+from tests._csrf_tokens import without_csrf_tokens
 
 from ._helpers import _login_as
 
@@ -108,7 +109,9 @@ class TestAccountTypeMultiTenantOwnership:
             follow_redirects=True,
         )
         assert ghost_response.status_code == 404
-        assert response.data == ghost_response.data
+        assert without_csrf_tokens(response.text) == without_csrf_tokens(
+            ghost_response.text,
+        )
 
         # The original row is unchanged.
         with app.app_context():
@@ -149,7 +152,9 @@ class TestAccountTypeMultiTenantOwnership:
 
         assert response.status_code == 404
         assert ghost_response.status_code == 404
-        assert response.data == ghost_response.data
+        assert without_csrf_tokens(response.text) == without_csrf_tokens(
+            ghost_response.text,
+        )
 
         with app.app_context():
             assert db.session.get(AccountType, type_id) is not None

@@ -36,9 +36,6 @@ from app.services.statement_match import (
     RuleVerdict,
     TransferEnds,
 )
-# Pylint: ``shekel-private-module-import`` -- a test of a service's INTERNALS
-# reaches for them by name, the convention this package's test modules keep.
-# pylint: disable=shekel-private-module-import
 from app.services.statement_match._already_held import (
     AlreadyHeld,
     HeldRows,

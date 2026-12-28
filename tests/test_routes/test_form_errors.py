@@ -53,9 +53,7 @@ from marshmallow.exceptions import SCHEMA
 
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-# Pylint: ``shekel-private-module-import`` -- the module under test: which refusal
-# its owner hears is what these grade, and the routes package publishes none of it.
-from app.routes._form_errors import (  # pylint: disable=shekel-private-module-import
+from app.routes._form_errors import (
     ACTIONABLE_FLASH_FIELDS,
     GENERIC_VALIDATION_FLASH,
     flash_message_for_errors,

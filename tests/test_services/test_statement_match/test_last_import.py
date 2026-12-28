@@ -14,11 +14,6 @@ history.
 
 from datetime import datetime, timezone
 
-# Pylint: ``shekel-private-module-import`` -- a test of a service's
-# INTERNALS reaches for them by name, which is the convention this
-# package's own test modules already keep (``test_bars``,
-# ``test_candidates``, ``test_reconcile``).
-# pylint: disable=shekel-private-module-import
 from app.extensions import db
 from app.services.statement_match._last_import import last_import
 

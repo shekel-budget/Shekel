@@ -45,9 +45,7 @@ from app.services.statement_match import (
     place_token,
     review_set,
 )
-# pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._placement import placements_for
-# pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
 from app.utils.dates import display_today
 from tests._events import events_of

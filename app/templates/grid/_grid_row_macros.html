@@ -588,7 +588,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     today (default none): a `datetime.date` (or ISO string) used
     by `_transaction_entries.html` as the date pickers' `max` and the
     popup form's default day (a phone's add form leaves the day empty,
-    ruling#7345).  It MUST be the user's civil day (`display_today()`),
+    step#7082's Decision).  It MUST be the user's civil day (`display_today()`),
     never `date.today()`: entry_service refuses a future purchase
     date on the display clock (ruling R-M), so a process not pinned
     to that zone would default the form to a value its own server
@@ -670,6 +670,8 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
         {% set purchase_list = entry_lists.get(txn.id) %}
         {% if purchase_list is not none %}
           {% set editing_id = none %}
+          {# Said once, over the card: the list below would say it again. #}
+          {% set error = none %}
           {% set entry_list_host = id_prefix %}
           {% set entry_list_host_id = "entry-list-" ~ (id_prefix ~ "-" if id_prefix else "") ~ txn.id %}
           {% include "grid/_transaction_entries.html" %}

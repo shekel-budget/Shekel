@@ -6,8 +6,10 @@
    Nothing bought is another act with another answer: the whole plan is recorded as
    spent, so it has words of its own.
 
-   Posts what the owner's Mark Paid posts (`_mobile_card_actions.html` includes this
-   in its place and says how the answer swaps in).
+   `_mobile_card_actions.html` includes this in Mark Paid's place, and says how the
+   answer swaps in.  The form posts the two figures the question is worded from, and
+   the door closes only while both hold (`transactions.close_envelope`): a purchase
+   recorded since the page was opened is not closed over unseen.
 
    Reads `txn`, `id_prefix`, `entry_sums` and `budgets`, as the card does.
 #}
@@ -30,12 +32,13 @@
       Close {{ txn.name }}? Nothing is left in it.
       {%- endif -%}
     </p>
-    <form class="row g-2" hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
+    <form class="row g-2" hx-post="{{ url_for('transactions.close_envelope', txn_id=txn.id) }}"
           hx-target="#{{ card_dom_id(txn, _prefix) }}" hx-swap="outerHTML"
           hx-disabled-elt="find button[type=submit]">
       <input type="hidden" name="render" value="mobile_card">
       <input type="hidden" name="card_prefix" value="{{ _prefix }}">
-      <input type="hidden" name="can_edit" value="0">
+      <input type="hidden" name="plan" value="{{ budgets[cell_key(txn)] }}">
+      <input type="hidden" name="spent" value="{{ es.total if es is not none else '' }}">
       <div class="col-6 d-grid">
         <button type="button" class="btn btn-outline-secondary text-body btn-touch-44" data-bs-toggle="collapse"
                 data-bs-target="#{{ _close_id }}" aria-controls="{{ _close_id }}">Keep it open</button>

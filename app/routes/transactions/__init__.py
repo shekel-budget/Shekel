@@ -36,8 +36,8 @@ Module map:
   :func:`~app.routes.transactions._helpers._get_owned_transaction`.
 * :mod:`app.routes.transactions.credit` -- Credit's own door, the C key's and
   the palette's (moved out of ``mutations`` at task#3056).
-* :mod:`app.routes.transactions.reopen` -- a companion's Undo on an envelope
-  closed by mistake (step#7082).
+* :mod:`app.routes.transactions.companion_envelope` -- a companion closes an
+  envelope, or opens again one closed by mistake (step#7082).
 * :mod:`app.routes.transactions.carry_forward` -- carry-forward routes.
 """
 
@@ -54,7 +54,7 @@ from app.routes.transactions import forms  # noqa: F401, E402
 from app.routes.transactions import create  # noqa: F401, E402
 from app.routes.transactions import mutations  # noqa: F401, E402
 from app.routes.transactions import credit  # noqa: F401, E402
-from app.routes.transactions import reopen  # noqa: F401, E402
+from app.routes.transactions import companion_envelope  # noqa: F401, E402
 from app.routes.transactions import carry_forward  # noqa: F401, E402
 
 

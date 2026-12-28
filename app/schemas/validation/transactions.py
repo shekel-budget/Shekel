@@ -410,6 +410,25 @@ class MarkDoneSchema(BaseSchema):
     )
 
 
+class EnvelopeCloseSchema(BaseSchema):
+    """What a companion's "Close this envelope" posts: the figures its question named.
+
+    Both are compared with what is true now and nothing else is done with either
+    (``routes.transactions.companion_envelope.close_envelope``), so no range is asked
+    of them.  Both are required, as :class:`TransactionReopenSchema`'s version is:
+    the card is the one page that posts here (step#7082).
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Read a blank *spent* as ``None``: nothing was bought, which is an answer."""
+        return _normalize_empty_inputs(self, data)
+
+    plan = fields.Decimal(required=True)
+    #: Blank where nothing was bought: the question is then whether to record it all.
+    spent = fields.Decimal(required=True, allow_none=True)
+
+
 class TransactionReopenSchema(BaseSchema):
     """What a companion's Undo posts: the version of the row its card was drawn at.
 

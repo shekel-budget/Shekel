@@ -57,7 +57,9 @@ Picked from mockups on 2026-12-27 by the two people who use it (ruling#7345, rul
 - No heading is drawn over the envelopes, and no Income section unless an income item is visible.
 - A warning that an envelope is running low was offered and declined.
 
-The owner's phone page took the add form alone.
+The owner's phone page took the add form and what goes with it: "Bought so far" over the purchases,
+room round them, and the form behind "Add a purchase to it" once an envelope is closed. Its figures,
+its "Mark Paid" and its "Remaining" row are as they were.
 
 ## Surface 1: What is coming
 

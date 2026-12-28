@@ -361,8 +361,9 @@ def _admitted(
 
     Raises:
         NotFoundError: The account does not exist or is not the ROW's owner's.
-        ValidationError: The account is archived, or is not listed; a credit
-            card that is not is told which control puts money on one.
+        ValidationError: The account is archived, or is not listed; a payment
+            naming a credit card is told which control puts money on one (a
+            purchase's list holds every card).
     """
     if account_id == txn.account_id:
         return txn.account_id

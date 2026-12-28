@@ -8,7 +8,7 @@ reopens one.
 
 **The rule is one sentence: a row closed the way their own press closes one.**
 Who closed a row is not stored, and need not be, because what a close leaves on
-the row says which act it was.  Their Mark Paid links the row to no other,
+the row says which act it was.  Their close links the row to no other,
 books on the row's own account the figure the app prices, and books nothing
 beside purchases.  A row that says anything else was closed by an act they do not
 have, and closed again by them it would not come out as it was.  Worked, for the
@@ -50,9 +50,11 @@ def companion_reopen_refusal(txn: Transaction) -> str | None:
     * a bill, which is no envelope: its payment is the owner's to undo;
     * a row linked to the next paycheck's, which Carry Forward alone writes
       (``carry_forward_service._execute``);
-    * a row closed with neither a payment nor a purchase, which is what Carry
-      Forward leaves of an envelope nobody spent from, and what an amount of $0.00
-      typed by the owner does.  A companion's press would book its whole plan;
+    * a row holding neither a payment nor a purchase, which is what Carry Forward
+      leaves of an envelope nobody spent from, and what an amount of $0.00 typed by
+      the owner does.  A companion's press would book its whole plan.  One they
+      closed from its purchases and then emptied is the same row, no fact on it
+      tells the three apart, and a purchase added to it makes it theirs again;
     * a payment a companion's press could not have made
       (:func:`_payment_refusal`);
     * what the owner's own undo is refused for (``status_seam.undo_refusal``).
@@ -82,7 +84,7 @@ def companion_reopen_refusal(txn: Transaction) -> str | None:
             f"{txn.name} was closed when its paycheck was carried forward, {theirs}"
         )
     if not txn.entries:
-        return f"{txn.name} was closed with nothing spent, {theirs}"
+        return f"Nothing is spent in {txn.name}, {theirs}"
     reason = _payment_refusal(txn)
     if reason is not None:
         return f"{txn.name} {reason}, {theirs}"

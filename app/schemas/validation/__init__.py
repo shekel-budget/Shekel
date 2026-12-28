@@ -189,6 +189,7 @@ from app.schemas.validation.templates import (
 )
 from app.schemas.validation.transactions import (
     InlineTransactionCreateSchema,
+    EnvelopeCloseSchema,
     MarkDoneSchema,
     TransactionCreateSchema,
     TransactionDeleteSchema,
@@ -234,6 +235,7 @@ __all__ = [
     "CompanionEditSchema",
     "CreditCardTermsSchema",
     "DebtStrategyCalculateSchema",
+    "EnvelopeCloseSchema",
     "PaycheckLineCreateSchema",
     "PaycheckLineUpdateSchema",
     "PayStubFigureSchema",

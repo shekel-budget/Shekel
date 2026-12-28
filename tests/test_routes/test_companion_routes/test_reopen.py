@@ -17,12 +17,13 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.orm.exc import StaleDataError
 
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import carry_forward_service
+from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._cards import add_savings
@@ -33,7 +34,7 @@ from tests._ledger_rows import an_assertion
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import current_pay_period, generate_row_of, resolved_amount
 
-from ._helpers import _make_template, checking_after, gas_with
+from ._helpers import _make_template, checking_after, foot_of, gas_with, press_yes
 
 PLANNED, SPENT, LEFT = Decimal("80.00"), Decimal("57.75"), Decimal("22.25")
 
@@ -50,11 +51,8 @@ def _press(browser, row, **posted):
 
 
 def _close(browser, row):
-    """Press the companion's own Mark Paid on *row*."""
-    answer = browser.post(
-        f"/transactions/{row.id}/mark-done",
-        data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "0"},
-    )
+    """Close *row* as the companion does, by the form its card draws."""
+    answer = press_yes(browser, foot_of(browser, row))
     assert answer.status_code == 200
     db.session.expire_all()
     return answer.get_data(as_text=True)
@@ -67,7 +65,7 @@ def _is(row, status):
 
 
 class TestACloseOfTheirOwn:
-    """What the companion's Mark Paid closed, their Undo opens."""
+    """What the companion's own press closed, their Undo opens."""
 
     def test_an_envelope_with_purchases_comes_back_whole(self, companion_client, seed_user, now):
         """Closed, undone and closed again: each figure is the one it was, to the cent."""
@@ -129,7 +127,7 @@ class TestTheCard:
     """The card says the act before the press, and stays open after it."""
 
     def test_the_close_answers_open_with_its_undo(self, companion_client, seed_user, now):
-        """The card swapped in by Mark Paid is open, so the Undo is seen at once."""
+        """The card their close is answered with is open, so the Undo is seen at once."""
         gas = gas_with(seed_user, BOUGHT, period=now)
         card = _close(companion_client, gas)
         assert re.search(r'class="collapse mobile-card-expansion show"', card)
@@ -146,7 +144,7 @@ class TestTheCard:
         assert f'id="card-tp-{gas.id}"' in card
         assert 'mobile-card-expansion show"' in card
         assert f"/transactions/{gas.id}/entries" in card
-        assert f"/transactions/{gas.id}/mark-done" in card
+        assert f"/transactions/{gas.id}/close" in card
         assert "/reopen" not in card
         assert "Open Full" not in card
         assert "HX-Trigger" not in answer.headers
@@ -241,7 +239,7 @@ class TestWhatIsTheOwners:
         (_at_a_typed_amount,
          "Gas was closed at an amount somebody entered, so only the account owner can reopen it."),
         (_at_nothing,
-         "Gas was closed with nothing spent, so only the account owner can reopen it."),
+         "Nothing is spent in Gas, so only the account owner can reopen it."),
         (_in_a_typed_balance,
          "Gas is counted in a bank balance the account owner typed, so only the account owner "
          "can reopen it."),
@@ -262,6 +260,7 @@ class TestWhatIsTheOwners:
         page = companion_client.get("/companion/").get_data(as_text=True)
         assert says in page
         assert "/reopen" not in page
+        assert "press Undo first" not in page
 
         answer = _press(companion_client, gas)
         assert answer.status_code == 400
@@ -313,6 +312,59 @@ class TestWhatIsTheOwners:
         assert resolved_amount(todays) == next_one
 
 
+    def test_one_emptied_after_its_close_is_theirs_again_with_a_purchase(
+        self, companion_client, seed_user, now,
+    ):
+        """Closed from $12.35 and then emptied, it is the row Carry Forward leaves: refused.
+
+        The sentence is true of it, and its card still takes a purchase, which opens
+        the way back.
+        """
+        gas = gas_with(seed_user, ("12.35",), period=now)
+        _close(companion_client, gas)
+        [only] = purchases_of(gas)
+        assert companion_client.delete(
+            f"/transactions/{gas.id}/entries/{only.ref}?host=tp",
+        ).status_code == 200
+        db.session.expire_all()
+
+        refused = _press(companion_client, gas)
+        assert refused.status_code == 400
+        said = refused.get_data(as_text=True)
+        assert said.count("Nothing is spent in Gas, so only the account owner can") == 2
+        assert f"/transactions/{gas.id}/entries" in said
+
+        assert companion_client.post(f"/transactions/{gas.id}/entries?host=tp", data={
+            "amount": "12.35", "description": "Shell",
+        }).status_code == 200
+        db.session.expire_all()
+        assert _press(companion_client, gas).status_code == 200
+        assert _is(gas, StatusEnum.PROJECTED)
+
+    def test_what_the_owners_own_undo_refuses_is_said_without_his_reason(
+        self, companion_client, seed_user, now, monkeypatch,
+    ):
+        """Its sentences name the owner's accounts and tell them what to do.
+
+        The refusal is stood in for: no envelope a companion closes was found that
+        reaches one, and the card and the door must hold if one does.
+        """
+        gas = gas_with(seed_user, BOUGHT, period=now)
+        _close(companion_client, gas)
+        monkeypatch.setattr(
+            "app.services.transaction_service._reopen.undo_refusal",
+            lambda row: "SAVINGS OPENED JAN 2",
+        )
+
+        answer = _press(companion_client, gas)
+
+        assert answer.status_code == 400
+        said = answer.get_data(as_text=True)
+        assert "Only the account owner can reopen Gas." in said
+        assert "SAVINGS" not in said
+        assert _is(gas, StatusEnum.DONE)
+
+
 class TestWhoMayPress:
     """The companion of the owner whose row it is, on a row they can see, once."""
 
@@ -357,3 +409,38 @@ class TestWhoMayPress:
         db.session.expire_all()
         assert _press(companion_client, gas).status_code == 400
         assert _is(gas, StatusEnum.PROJECTED)
+
+    def test_a_save_that_lands_in_between_undoes_nothing(
+        self, companion_client, seed_user, now, monkeypatch,
+    ):
+        """The version-pinned UPDATE refuses it: 409 in the same words, said once."""
+        def _beaten(txn):
+            raise StaleDataError(f"row {txn.id} moved")
+
+        gas = gas_with(seed_user, BOUGHT, period=now)
+        _close(companion_client, gas)
+        monkeypatch.setattr(transaction_service, "reopen_for_a_companion", _beaten)
+
+        answer = _press(companion_client, gas)
+
+        assert answer.status_code == 409
+        assert answer.get_data(as_text=True).count("Gas was changed somewhere else") == 1
+        assert _is(gas, StatusEnum.DONE)
+
+    def test_a_deleted_envelope_is_said_to_be(
+        self, companion_client, auth_client, seed_user, now,
+    ):
+        """The card itself says so, where the grid's cell would say only "Deleted"."""
+        gas = gas_with(seed_user, period=now)
+        _close(companion_client, gas)
+        page = companion_client.get("/companion/").get_data(as_text=True)
+        form = page[page.index(f'hx-post="/transactions/{gas.id}/reopen"'):]
+        posted = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', form))
+        assert auth_client.delete(f"/transactions/{gas.id}").status_code == 200
+
+        answer = companion_client.post(f"/transactions/{gas.id}/reopen", data=posted)
+
+        assert answer.status_code == 404
+        said = answer.get_data(as_text=True)
+        assert f'id="card-tp-{gas.id}"' in said
+        assert "This transaction no longer exists.  Reload the page." in said

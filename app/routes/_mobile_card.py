@@ -216,10 +216,11 @@ def render_mobile_card(
     # an inconsistent picture rather than an answer.
     #
     # **The READ ORDER, stated here because ``require_period`` requires every
-    # caller to state its own**: the ROW is read first (the refresh after Mark
-    # Paid's commit, or the re-fetch after its rollback), the paydays second,
+    # caller to state its own**: the ROW is read first (the refresh after a
+    # save's commit, or the re-fetch after its rollback), the paydays second,
     # and both in ONE transaction holding the owner's write lock.  Every
-    # caller is Mark Paid's answer, drawn in the command transaction its
+    # caller is a save's answer (Mark Paid, and a companion's close, Undo and
+    # changes to a purchase), drawn in the command transaction its
     # commit or rollback opens, which takes that lock before its first read
     # (plan step ``balance:X-bn``, ``app.db_transaction``); a door that
     # DELETES paydays -- reset, regenerate and truncate among them -- is a

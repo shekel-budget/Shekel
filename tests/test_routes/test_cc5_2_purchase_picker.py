@@ -452,8 +452,8 @@ class TestThePickerRendersOnEverySurface:
 
         The companion owns no account, so a form resolved for the requester
         would be empty and the control would vanish; it is resolved for the
-        row's owner.  Rainy Day is the owner's alone to pick: "She and I only
-        pay from Checking or Credit Card" (ruling#7345).
+        row's owner.  Rainy Day is the owner's alone to pick (step#7082, Josh's
+        words of 2026-12-27: "She and I only pay from Checking or Credit Card").
         """
         with app.app_context():
             checking = seed_user["account"]

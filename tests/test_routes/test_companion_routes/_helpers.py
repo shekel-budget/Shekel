@@ -2,6 +2,7 @@
 ``tests/test_routes/test_companion_routes.py``, moved verbatim by ``tools/split``.
 """
 
+import re
 from decimal import Decimal
 
 from app.extensions import db
@@ -11,6 +12,7 @@ from tests._events import bought
 from tests._test_helpers import (
     current_pay_period, generate_row_of, make_expense_template, seam_cash_balance_at,
 )
+from tests.test_routes._statement_forms import ReconcileFormReader
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -79,3 +81,17 @@ def checking_after(seed_user, period):
     db.session.expire_all()
     ends = calendar_for(seed_user["user"].id).period_by_id(period.id).end_date
     return seam_cash_balance_at(seed_user["account"], seed_user["scenario"].id, ends)
+
+
+def foot_of(browser, row):
+    """The part of *row*'s card that closes it, on the companion's page."""
+    page = browser.get("/companion/").get_data(as_text=True)
+    start = page.index('<div class="close-envelope', page.index(f'id="card-tp-{row.id}"'))
+    return page[start:page.index("</form>", start)]
+
+
+def press_yes(browser, foot):
+    """Send the question's own form, every control as the page drew it."""
+    reader = ReconcileFormReader()
+    reader.feed(foot[foot.index("<form"):])
+    return browser.post(re.search(r'hx-post="([^"]+)"', foot)[1], data=dict(reader.fields))

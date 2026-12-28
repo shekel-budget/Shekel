@@ -413,13 +413,19 @@ class TestWhatIsRefused:
         db.session.rollback()
         assert _payment(row.id) is None
 
-    def test_a_purchase_under_a_paid_envelope_may_not_name_a_card(
+
+class TestAPurchaseNamesACard:
+    """The list a purchase may name is not the one its row's payment may."""
+
+    def test_under_a_paid_envelope_it_is_filed_as_the_tick_files_it(
         self, seed_user, seed_periods,
     ):
-        """An envelope paid from its $30.00 purchase still takes one, but not onto a card.
+        """An envelope paid from its $30.00 purchase takes $20.00 on the card, named or ticked.
 
-        The row is paid, so the list cannot be read off the row for every act: a
-        purchase goes on a card by CC.
+        The row is paid, so the list cannot be read off the row for every act.  A
+        purchase naming a card was refused, and told to use CC, until step#7082's
+        Decision made one group of buttons of the phone's form.  $80.00 is planned, so
+        checking is out the $30.00 and the Visa owes $20.00 twice, $40.00.
         """
         card = _card(seed_user)
         template = make_expense_template(
@@ -435,15 +441,18 @@ class TestWhatIsRefused:
         create_entry(row.id, owner_id, bought)
         transaction_service.settle_transaction(row)
         db.session.commit()
+        twenty = replace(bought, figure=typed(Decimal("20.00")))
 
-        with pytest.raises(ValidationError) as refused:
-            create_entry(row.id, owner_id, replace(bought, account_id=card.id))
+        create_entry(row.id, owner_id, replace(twenty, account_id=card.id))
+        create_entry(row.id, owner_id, replace(twenty, on_card=True))
+        db.session.commit()
 
-        assert "'Visa' is a credit card" in str(refused.value)
-        db.session.rollback()
-        assert [one.side.account_id for one in events_of(_fresh(row.id))] == [
-            seed_user["account"].id,
-        ]
+        assert sorted(
+            (one.side.account_id, one.amount) for one in events_of(_fresh(row.id))
+        ) == sorted([
+            (seed_user["account"].id, Decimal("30.00")),
+            (card.id, Decimal("20.00")), (card.id, Decimal("20.00")),
+        ])
 
 
 class TestADayTheCardsOpeningHolds:

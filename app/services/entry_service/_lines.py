@@ -98,10 +98,9 @@ class PurchaseList:
         remaining: What was planned less everything recorded under it, a payment as well
             as a purchase (**ruling#6878**), below zero where more was spent than planned.
         accounts: The accounts "Paid from" offers a NEW purchase, the row's own first
-            (:func:`~app.services.movement_account.purchase_choices`).  With
-            *tick_cards*, all the purchase door admits.  The popup's form draws its
-            picker for two or more; a phone's offers the first beside the cards, and the
-            owner the rest behind a link (ruling#7345).
+            (:func:`~app.services.movement_account.purchase_choices`).  The
+            popup's form draws its picker for two or more; a phone's offers the first
+            beside the cards, and the owner the rest behind a link (ruling#7345).
         tick_cards: The cards the CC tick offers: none draws no tick, and two or more draw
             a "Which card" pick beside it (ruling#2888).  A row of a card's own item
             (*card_item*) offers none whatever cards the owner has: its entries are money

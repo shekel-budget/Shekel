@@ -5,11 +5,18 @@
    opened for, and below them in the popup.
 
    The sentence of a list that takes none is the doors' own (ruling#4901), which
-   says what to do instead.  Nothing above asks it: a row that settled at one
+   says what the owner does instead: undo the payment, and mark it paid again.  A
+   companion's card has neither of those by name, so it points to its own Undo, and
+   says nothing where the card's foot already says the envelope is not theirs to open
+   (step#7082).  Nothing above asks it: a row that settled at one
    fixed figure holds no purchase (ruling R-BAL78), and a paid envelope whose
    purchases are its figure is as open as an unpaid one.
 #}
-{% if purchase_list.closed %}
+{% if purchase_list.closed and not owner_viewing %}
+{% if reopen_refusals and txn.id in reopen_refusals and not reopen_refusals[txn.id] %}
+<div class="txn-card-meta mt-2">To add a purchase, press Undo first.</div>
+{% endif %}
+{% elif purchase_list.closed %}
 <div class="txn-card-meta mt-2">
   <i class="bi bi-lock-fill" aria-hidden="true"></i> {{ purchase_list.closed }}
 </div>

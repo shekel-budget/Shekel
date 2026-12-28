@@ -33,7 +33,7 @@
        first (``_close_envelope.html``, ruling#7349): this one-press button
        was pressed by accident on the way to adding a purchase.
      - **Undo, open it again** -- a companion's, on an envelope closed the
-       way their own Mark Paid closes one (step#7082): posts to
+       way their own close does it (step#7082): posts to
        ``transactions.reopen`` with the version the card was drawn at.  On
        a closed row that is not theirs to reopen its place says why.
      - **Open Full** -- triggers the existing bottom-sheet popover via
@@ -115,6 +115,7 @@
           hx-swap="outerHTML"
           hx-disabled-elt="find button[type=submit]"
           class="d-inline flex-fill">
+      <input type="hidden" name="render" value="mobile_card">
       <input type="hidden" name="card_prefix" value="{{ id_prefix or '' }}">
       <input type="hidden" name="version_id" value="{{ txn.version_id }}">
       <button type="submit" class="btn btn-outline-secondary btn-sm text-body w-100 btn-touch-44"

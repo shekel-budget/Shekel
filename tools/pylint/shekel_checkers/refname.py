@@ -3,7 +3,13 @@
 Flags comparing a ``.name`` attribute against a string literal. Reference-table
 ``name`` columns are for display only (CLAUDE.md: "IDs for logic, strings for
 display only"); logic must key off the ``*_id`` column or an enum constant.
+
+A migration is let be.  It writes the reference rows, so the enums and the cache that hand
+out their ids stand on it and cannot serve it, and an id differs from one database to the
+next: the name is all it has to find a row by.
 """
+
+from pathlib import Path
 
 from astroid import nodes
 
@@ -19,6 +25,8 @@ _MEMBERSHIP_OPS = frozenset({"in", "not in"})
 # Attribute name of the reference-table display column. IDs are the logic key;
 # this column is display-only (CLAUDE.md: "IDs for logic, strings for display").
 _DISPLAY_COLUMN = "name"
+#: The checkout's migrations.  They are no package, so a file is known for one by its path.
+_MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 
 
 def _is_display_name_attr(node: nodes.NodeNG) -> bool:
@@ -59,7 +67,10 @@ class ShekelRefNameChecker(BaseChecker):
         comparisons such as ``a == b == c`` produce several pairs); each adjacent
         operand pair is inspected. Only string-literal operands trigger a report,
         so ``AccountType.name == data["name"]`` (a non-literal right side) passes.
+        Nothing in a migration does (see the module's docstring).
         """
+        if Path(node.root().file or "").resolve().is_relative_to(_MIGRATIONS):
+            return
         operands = [node.left] + [operand for _, operand in node.ops]
         operators = [operator for operator, _ in node.ops]
         for index, operator in enumerate(operators):

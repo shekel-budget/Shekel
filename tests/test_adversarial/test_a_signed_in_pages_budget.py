@@ -65,7 +65,7 @@ _INVALID_PASSWORD = b"Invalid password."
 
 
 @pytest.fixture(name="rate_app")
-def _rate_app(app, monkeypatch):
+def _rate_app(app):
     """A fresh app with the limiter on from the start, as in production.
 
     Yields:
@@ -74,7 +74,7 @@ def _rate_app(app, monkeypatch):
     # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
     # built first: the last app built decides whether the one limiter is on.
     # pylint: disable=unused-argument
-    with limited_app(monkeypatch) as limited:
+    with limited_app() as limited:
         yield limited
 
 

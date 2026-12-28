@@ -18,7 +18,7 @@ from tools.rehearsal import bench, sides
 
 
 _DOCKERFILE = ('FROM python\nENV PATH="/opt/venv/bin:$PATH"\nRUN true\nENV PSYCOPG_IMPL=c\n'
-               "ENV LC_ALL=C.UTF-8\nENV TZ=America/New_York\n")
+               "ENV PYTHONPATH=/home/shekel/app\nENV LC_ALL=C.UTF-8\nENV TZ=America/New_York\n")
 _PROD_COMPOSE = ("services:\n  app:\n    environment:\n"
                  "      PASSKEY_ORIGIN: https://shekel.example.com\n")
 
@@ -43,7 +43,8 @@ _PROBE = Path(sides.__file__).resolve().parent / "side" / "deploy.py"
 
 
 def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monkeypatch):
-    """Production's variables from the side's own Dockerfile (not PATH; TZ among them), the
+    """Production's variables from the side's own Dockerfile (TZ among them; not PATH, nor
+    PYTHONPATH, which name folders of the image that this machine lacks), the
     configuration, URL, key, a store password no store holds, and the seed, and the side's
     venv first: nothing else, so a variable of the shell that runs the kit never reaches the
     side, the store's password among them, and no store address, which the app names in its
@@ -162,8 +163,8 @@ with open("seen.json", "w", encoding="utf-8") as seen:
 
 def test_the_side_s_step_runs_as_the_image_runs_it_with_its_clock_pinned(tmp_path):
     """``side/deploy.py`` runs the tree's ``scripts/init_database.py`` as ``__main__``, its
-    ``__file__`` and only argument its absolute path, ``sys.path[0]`` the tree's ``scripts/``
-    (never the kit's ``side/``), and every wall clock frozen at the instant: local time noon
+    ``__file__`` and only argument its absolute path, ``sys.path[0]`` the tree (never the kit's
+    ``side/``), and every wall clock frozen at the instant: local time noon
     in the zone the side's image pins."""
     tree = _side(tmp_path / "tree", _DOCKERFILE)
     (tree / "scripts").mkdir()
@@ -173,8 +174,26 @@ def test_the_side_s_step_runs_as_the_image_runs_it_with_its_clock_pinned(tmp_pat
                         _MOMENT) is None
     assert json.loads((tree / "seen.json").read_text(encoding="utf-8")) == {
         "now": "2026-10-20T12:00:00", "today": "2026-10-20", "time": _MOMENT.timestamp(),
-        "argv": [str(step)], "path": str(tree / "scripts"), "name": "__main__",
+        "argv": [str(step)], "path": str(tree), "name": "__main__",
         "file": str(step)}
+
+
+@pytest.mark.parametrize("step", [
+    "import app\nprint(app.WHOSE)\n",
+    "import os, sys\nsys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath("
+    "__file__))))\nimport app\nprint(app.WHOSE)\n",
+], ids=["one started as a module", "one from before step#7298, started by its path"])
+def test_a_side_s_step_imports_its_own_app_from_either_side_of_the_change(tmp_path, step):
+    """A release is rehearsed from the version production runs to the one it would: the older
+    step puts its tree on Python's path itself, the newer one relies on how it is started, and
+    each reads the ``app`` of its own tree."""
+    tree = _side(tmp_path / "tree", _DOCKERFILE)
+    for name, text in {"scripts/init_database.py": f"{step}raise SystemExit(app.WHOSE)\n",
+                       "app/__init__.py": "WHOSE = 'the side itself'\n"}.items():
+        (tree / name).parent.mkdir()
+        (tree / name).write_text(text, encoding="utf-8")
+    assert sides.deploy(_state(tree, Path(sys.executable)), "postgresql:///copy", "k" * 64,
+                        _MOMENT) == "exit 1:\nthe side itself"
 
 
 _DOTENV_STEP = """import json, os
@@ -209,27 +228,12 @@ def test_the_pinned_instant_is_noon_of_the_dump_s_day_in_base_s_zone(tmp_path):
     assert sides.pinned_instant(made).isoformat() == "2026-10-19T12:00:00-04:00"
 
 
-#: A planted ``app`` package: what ``side/boot.py`` imports, recording what it was given and
-#: read, and when, into ``seen.json`` once the query is answered.
+#: A planted tree's ``run.py`` and the ``app`` it starts, which ``side/boot.py`` boots: it records
+#: what it was given and read, and when, into ``seen.json`` once the query is answered.
 _PLANTED_APP = {
-    "__init__.py": """import contextlib, datetime, sys
+    "run.py": "from app import create_app\n\napp = create_app()\n",
+    "app/__init__.py": """import contextlib, datetime, json, sys
 seen = {"imported": datetime.datetime.now().isoformat()}
-
-
-class _App:
-    @contextlib.contextmanager
-    def app_context(self):
-        seen["context"] = True
-        yield
-        seen["context"] = False
-
-
-def create_app(**given):
-    seen.update(given=given, now=datetime.datetime.now().isoformat(), path=sys.path[0])
-    return _App()
-""",
-    "extensions.py": """import json
-from app import seen
 
 
 class _Answer:
@@ -241,37 +245,46 @@ class _Answer:
 
 class _Session:
     def execute(self, statement):
-        seen.update(query=statement, in_context=seen.get("context", False))
+        seen.update(query=str(statement), in_context=seen.get("context", False))
         return _Answer()
 
 
 class _Db:
     session = _Session()
 
-    def text(self, query):
-        return "text: " + query
+
+class _App:
+    extensions = {"sqlalchemy": _Db()}
+
+    @contextlib.contextmanager
+    def app_context(self):
+        seen["context"] = True
+        yield
+        seen["context"] = False
 
 
-db = _Db()
+def create_app(**given):
+    seen.update(given=given, now=datetime.datetime.now().isoformat(), path=sys.path[0])
+    return _App()
 """,
 }
 
 
 def test_the_boot_imports_the_side_s_app_and_boots_it_as_gunicorn_does_under_the_pin(tmp_path):
-    """``side/boot.py`` imports the tree's own ``app`` (``sys.path[0]`` the tree, never the
-    kit's ``side/``) with the clock already pinned, calls ``create_app()`` with nothing (the
-    reference cache loaded eagerly, as ``run.py`` has it), and answers its one query inside
-    the app's context."""
+    """``side/boot.py`` runs the tree's own ``run.py`` (``sys.path[0]`` the tree, never the
+    kit's ``side/``) with the clock already pinned, so ``create_app()`` is given what that file
+    gives it (nothing, the reference cache loaded eagerly), and answers its one query on that
+    app's session inside its context."""
     tree = _side(tmp_path / "tree", _DOCKERFILE)
     (tree / "app").mkdir()
     for name, source in _PLANTED_APP.items():
-        (tree / "app" / name).write_text(source, encoding="utf-8")
+        (tree / name).write_text(source, encoding="utf-8")
     assert sides.boot(_state(tree, Path(sys.executable)), "postgresql:///copy", "k" * 64,
                       _MOMENT) is None
     assert json.loads((tree / "seen.json").read_text(encoding="utf-8")) == {
         "imported": "2026-10-20T12:00:00", "given": {}, "now": "2026-10-20T12:00:00",
         "path": str(tree), "context": True,
-        "query": "text: SELECT count(*) FROM salary.pay_stubs", "in_context": True}
+        "query": "SELECT count(*) FROM salary.pay_stubs", "in_context": True}
 
 
 _PLANTED_SCRIPT = """import datetime, json, os, sys

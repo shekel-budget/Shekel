@@ -25,7 +25,7 @@ import pytest
 from tools.ci import scratch
 from tools.ci.arcs import REPO
 from tools.update import workflow_audit
-from tools.update.stand_in_plan import Plan
+from tools.update.stand_in_plan import quill_alert
 from tools.update.teller import WORKFLOW_AUDIT, Untaken
 
 #: When the stand-in audit runs, and as the alerts say it.
@@ -159,7 +159,7 @@ class _Zizmor:
 
 #: ``quill alert`` as :func:`tools.update.host_teller.told` returns its answer: each teller and
 #: alert kept, answered :data:`_FILED`, or the refusal it is given raised where it says.
-_Plan = partial(Plan, _FILED)
+_plan = partial(quill_alert, _FILED)
 
 
 @pytest.fixture(name="checkout")
@@ -197,14 +197,15 @@ def test_zizmor_runs_online_on_the_tree_with_the_token_alone(checkout, handed, c
     failure's, its cache the unit's; its environment the token and nothing more, so the
     run's offline switch and another token never reach it."""
     root, revision, zizmor = checkout
-    plan = _Plan()
+    sent = []
+    plan = _plan(sent)
     assert _main(root, handed, plan) == 0
     ran = zizmor.ran()
     assert ran["args"] == ["--format", "json", "--no-progress", "--no-exit-codes",
                            "--cache-dir", handed["CACHE_DIRECTORY"], ".github/"]
     assert ran["cwd"] == str(root)
     assert ran["env"] == {"ZIZMOR_GITHUB_TOKEN": _TOKEN}
-    assert not plan.sent
+    assert not sent
     assert capsys.readouterr() == (f"workflow audit: .github/ at {revision}: 0 found\n", "")
 
 
@@ -221,7 +222,7 @@ def test_with_no_token_zizmor_never_runs(checkout, handed, token, capsys):
         with open(credential, "w", encoding="utf-8") as held:
             held.write(token)
         why = f"{credential} holds no token"
-    assert _main(root, handed, _Plan()) == 1
+    assert _main(root, handed, _plan([])) == 1
     assert zizmor.ran() is None
     assert capsys.readouterr() == ("", f"workflow audit: nothing was told: {why}\n")
 
@@ -230,9 +231,10 @@ def test_a_failure_of_zizmors_tells_nothing_and_exits_1(checkout, handed, capsys
     """What zizmor said is written through, then why nothing was told, last."""
     root, _, zizmor = checkout
     zizmor.answer([], status=1, err="Error: HTTP status client error (401 Unauthorized)\n")
-    plan = _Plan()
+    sent = []
+    plan = _plan(sent)
     assert _main(root, handed, plan) == 1
-    assert not plan.sent
+    assert not sent
     assert capsys.readouterr() == (
         "", "Error: HTTP status client error (401 Unauthorized)\n"
             "workflow audit: nothing was told: zizmor exited 1, as it says above\n")
@@ -246,12 +248,13 @@ def test_each_check_is_one_alert_the_most_severe_first(checkout, handed, capsys)
     worst is High, by name, then ref-version-mismatch, whose worst is Medium."""
     root, revision, zizmor = checkout
     zizmor.answer([_IMPOSTOR, _MISMATCH, _ADVISORY, _IMPOSTOR_IN_ACTION, _ADVISORY_TOO])
-    plan = _Plan()
+    sent = []
+    plan = _plan(sent)
     assert _main(root, handed, plan) == 0
     body = ("The daily workflow audit on this computer found these at 2026-12-22T14:00:00Z by "
             "zizmor's online check `{0}`, in `.github/` at `dev`'s commit `" + revision
             + "`: what {0} finds (https://docs.zizmor.sh/#{0}).")
-    assert plan.sent == [
+    assert sent == [
         (WORKFLOW_AUDIT, {
             "kind": "found", "place": "zizmor impostor-commit", "marks": [_CHECKOUT, _CHECKOUT],
             "lines": [f"{_WORKFLOW_PATH}:9: {_CHECKOUT}: uses a commit that doesn't belong to "
@@ -284,9 +287,10 @@ def test_a_mark_and_line_found_twice_is_told_once(checkout, handed):
     """The plan refuses a mark with the same line twice, so a repeat of zizmor's is one."""
     root, _, zizmor = checkout
     zizmor.answer([_IMPOSTOR, _IMPOSTOR])
-    plan = _Plan()
+    sent = []
+    plan = _plan(sent)
     assert _main(root, handed, plan) == 0
-    assert [(alert["marks"], len(alert["lines"])) for _, alert in plan.sent] == [([_CHECKOUT], 1)]
+    assert [(alert["marks"], len(alert["lines"])) for _, alert in sent] == [([_CHECKOUT], 1)]
 
 
 def test_an_ignored_finding_is_not_told(checkout, handed):
@@ -296,9 +300,10 @@ def test_an_ignored_finding_is_not_told(checkout, handed):
         _WORKFLOW_PATH, _route("jobs", "build", "steps", 0, "uses"), "ignored", 8, _CHECKOUT),
         ignored=True)
     zizmor.answer([ignored])
-    plan = _Plan()
+    sent = []
+    plan = _plan(sent)
     assert _main(root, handed, plan) == 0
-    assert not plan.sent
+    assert not sent
 
 
 @pytest.mark.parametrize(("route", "why"), [
@@ -312,9 +317,10 @@ def test_a_finding_that_names_no_uses_fails_the_run(checkout, handed, route, why
     root, _, zizmor = checkout
     zizmor.answer([_IMPOSTOR, _finding("new-check", "High", (_WORKFLOW_PATH, route, "new", 8,
                                                              "x"))])
-    plan = _Plan()
+    sent = []
+    plan = _plan(sent)
     assert _main(root, handed, plan) == 1
-    assert not plan.sent
+    assert not sent
     err = capsys.readouterr().err
     assert err.startswith("workflow audit: nothing was told: ") and why in err
 
@@ -326,9 +332,10 @@ def test_an_answer_it_cannot_read_fails_the_run(checkout, handed, said, capsys):
     """zizmor's JSON in another shape tells nothing: exit 1, saying so."""
     root, _, zizmor = checkout
     (zizmor.folder / "said.json").write_text(said, encoding="utf-8")
-    plan = _Plan()
+    sent = []
+    plan = _plan(sent)
     assert _main(root, handed, plan) == 1
-    assert not plan.sent
+    assert not sent
     assert capsys.readouterr().err.startswith("workflow audit: nothing was told: zizmor answered ")
 
 
@@ -336,11 +343,12 @@ def test_an_alert_the_plan_took_nothing_of_leaves_the_others_told(checkout, hand
     """Each alert is told; one refused is said, and named again last; exit 1."""
     root, _, zizmor = checkout
     zizmor.answer([_IMPOSTOR, _MISMATCH])
-    plan = _Plan(Untaken("quill alert exited 1: refused: its title"),
+    sent = []
+    plan = _plan(sent, Untaken("quill alert exited 1: refused: its title"),
                  ["zizmor impostor-commit"])
     assert _main(root, handed, plan) == 1
-    assert [alert["place"] for _, alert in plan.sent] == ["zizmor impostor-commit",
-                                                          "zizmor ref-version-mismatch"]
+    assert [alert["place"] for _, alert in sent] == ["zizmor impostor-commit",
+                                                     "zizmor ref-version-mismatch"]
     assert capsys.readouterr().err == (
         "workflow audit: zizmor impostor-commit: nothing was told: quill alert exited 1: "
         "refused: its title\n"

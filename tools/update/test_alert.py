@@ -21,20 +21,17 @@ _RUN = "https://github.com/owner/shekel/actions/runs/7"
 _FILED = "filed task#4401 for 1 thing told at the weekly update (ruling#3788)"
 
 
-class _Door:
+def _door(sent, status=200, payload=None):
     """The door as the client returns its answers: each request kept in ``sent``, answered
-    with ``status`` and the JSON ``payload``."""
+    with ``status`` and the JSON ``payload``, the plan's own where None."""
+    said = {"answer": {"text": _FILED}} if payload is None else payload
 
-    def __init__(self, status=200, payload=None):
-        """Hold the answer to give."""
-        self.status = status
-        self.payload = {"answer": {"text": _FILED}} if payload is None else payload
-        self.sent = []
-
-    def __call__(self, route, body):
+    def answer(route, body):
         """Keep the request; answer it."""
-        self.sent.append((route, body))
-        return Answer(route, self.status, json.dumps(self.payload).encode(), 1, CLOUDFLARE)
+        sent.append((route, body))
+        return Answer(route, status, json.dumps(said).encode(), 1, CLOUDFLARE)
+
+    return answer
 
 
 @pytest.mark.parametrize(("teller", "place", "title"), [
@@ -62,18 +59,19 @@ def test_no_two_tellers_share_a_place():
 def test_main_tells_the_plan_as_the_teller_it_names_and_prints_its_answer(capsys):
     """One request to the door's alert route, the teller the command line names as its
     writer, the inputs :func:`alert.inputs` makes; the plan's answer printed; exit 0."""
-    door = _Door()
+    sent = []
+    door = _door(sent)
     assert alert.main(["image-build", _RUN, "tax-law=success", "build-and-push=failure"],
                       door) == 0
-    assert door.sent == [(ALERT, {"teller": "image-build", "inputs": alert.inputs(
+    assert sent == [(ALERT, {"teller": "image-build", "inputs": alert.inputs(
         "image-build", _RUN, [("tax-law", "success"), ("build-and-push", "failure")])})]
     assert capsys.readouterr() == (f"update alert: {_FILED}\n", "")
 
 
 @pytest.mark.parametrize(("door", "why"), [
-    (_Door(409, {"refused": "its title is a short name", "detail": {}}),
+    (_door([], 409, {"refused": "its title is a short name", "detail": {}}),
      "the plan refused it: its title is a short name"),
-    (_Door(401, {"error": "a ci door request carries no key it admits"}),
+    (_door([], 401, {"error": "a ci door request carries no key it admits"}),
      'POST https://plan.saltyreformed.com/ci/alert -> 401: {"error": "a ci door request '
      'carries no key it admits"}'),
 ], ids=["refused", "a wrong key"])
@@ -115,9 +113,10 @@ def test_the_module_runs_with_no_package_installed():
 def test_a_teller_or_result_the_alert_does_not_take_is_refused(given, said, capsys):
     """The teller is one of :data:`alert.FAILURES`, and each result ``<job>=<result>``, both
     named; nothing is sent."""
-    door = _Door()
+    sent = []
+    door = _door(sent)
     with pytest.raises(SystemExit) as raised:
         alert.main(given, door)
     assert raised.value.code == 2
-    assert not door.sent
+    assert not sent
     assert said in capsys.readouterr().err

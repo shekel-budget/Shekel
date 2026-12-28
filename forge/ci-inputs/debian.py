@@ -28,6 +28,7 @@ import sys
 import tarfile
 import threading
 import time
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from itertools import groupby
@@ -93,7 +94,9 @@ class DebianPackages:
         last ones left as they are, when anything cannot be downloaded or checked.
         """
         ready = self._ready(steps)
-        downloads = _Downloads(self._stock)
+        downloads = _Downloads(self._stock, {
+            address: file for address, file in self._stock.debian().items()
+            if any(part in address for part in _LASTING)})
         refused: dict[Pin, str] = {}
         for digest, ours in groupby(sorted(ready, key=attrgetter("fingerprint")),
                                     key=attrgetter("fingerprint")):
@@ -118,32 +121,36 @@ class DebianPackages:
         return {step for step in steps if self._stock.holds(_image(step.fingerprint))}
 
 
+@dataclass
 class _Downloads:
-    """What one refresh has downloaded, by the address apt asked for it by."""
+    """What one refresh has downloaded into ``stock``: ``files``, by the address apt asked for each
+    by; ``lasting``, what the store held before at addresses that never change, taken as it is; and
+    ``failure``, the first download to fail, after which apt is given nothing more.
+    """
 
-    def __init__(self, stock: Stock) -> None:
-        """Nothing yet.  What ``stock`` holds at an address that never changes is taken as is."""
-        self._stock = stock
-        self._held = {address: file for address, file in stock.debian().items()
-                      if any(part in address for part in _LASTING)}
-        self.files: dict[str, StoredFile] = {}
-        self.failure: FetchError | None = None
+    stock: Stock
+    lasting: dict[str, StoredFile]
+    files: dict[str, StoredFile] = field(default_factory=dict)
+    failure: FetchError | None = None
 
-    def file_for(self, address: str) -> StoredFile | None:
-        """The file at ``address``, the same one however often it is asked for; None once any
-        download has failed.
-        """
-        if self.failure is None and address not in self.files:
-            try:
-                self.files[address] = self._held.get(address) or self._fetch(address)
-            except FetchError as error:
-                self.failure = error
-        return None if self.failure else self.files[address]
 
-    def _fetch(self, address: str) -> StoredFile:
-        """Download ``address``, over TLS though apt asks without, and store it."""
-        secure = f"https://{address.removeprefix('http://')}"
-        return self._stock.take(self._stock.download(secure), BYTES)
+def _file_for(downloads: _Downloads, address: str) -> StoredFile | None:
+    """The file at ``address``, the same one however often it is asked for; None once any
+    download has failed.
+    """
+    if downloads.failure is None and address not in downloads.files:
+        try:
+            downloads.files[address] = (downloads.lasting.get(address)
+                                        or _fetch(downloads.stock, address))
+        except FetchError as error:
+            downloads.failure = error
+    return None if downloads.failure else downloads.files[address]
+
+
+def _fetch(stock: Stock, address: str) -> StoredFile:
+    """Download ``address`` into ``stock``, over TLS though apt asks without."""
+    secure = f"https://{address.removeprefix('http://')}"
+    return stock.take(stock.download(secure), BYTES)
 
 
 class _Proxy(HTTPServer):
@@ -162,12 +169,9 @@ class _Request(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
-    def do_GET(self) -> None:  # pylint: disable=invalid-name
-        """Answer with the file at the address asked for.
-
-        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
-        """
-        file = self.server.downloads.file_for(self.path)
+    def do_GET(self) -> None:
+        """Answer with the file at the address asked for."""
+        file = _file_for(self.server.downloads, self.path)
         if file is None:
             self.send_error(HTTPStatus.BAD_GATEWAY)
             return

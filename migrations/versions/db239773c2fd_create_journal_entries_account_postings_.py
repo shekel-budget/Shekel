@@ -296,7 +296,7 @@ _INSERT_POSTING_SQL = (
 )
 
 
-def _backfill_settled_transfers(connection):
+def _backfill_settled_transfers(connection: sa.Connection):
     """Post one balanced journal entry per historical settled transfer.
 
     For every settled (``status.is_settled``), non-deleted transfer that has

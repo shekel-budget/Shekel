@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from tools.update import alert, gitea_access, scheduled_alert
 from tools.update.gitea_access import CREDENTIAL, CREDENTIALS_VARIABLE
 from tools.update.scheduled_alert import (CHECKS, REPOSITORY_VARIABLE, STATE, STATE_VARIABLE,
                                           Unread, main, reader)
-from tools.update.stand_in_plan import Plan
+from tools.update.stand_in_plan import quill_alert
 from tools.update.teller import CALENDAR_SWEEP, TAX_LAW, Untaken
 
 #: The two checks' workflow files.
@@ -35,40 +36,37 @@ _FILED = "filed step#5501 for 1 thing told at the calendar sweep"
 _SWEPT = [("sweep (2028-02-29)", "failure"), ("sweep (2026-12-31)", "success")]
 
 
-class _Gitea:
+def _gitea(asked: list[tuple[str, dict]], runs: dict[str, int],
+           jobs: dict[int, list[tuple[str, str]]], broken: frozenset[str] = frozenset()
+           ) -> Callable[[str, dict], object]:
     """Gitea's answers as :func:`scheduled_alert.reader` reads them: for each workflow its
     newest scheduled run that ended, if any (``runs``), and each run's jobs (``jobs``), paged as
     Gitea pages them, each request kept in ``asked``; ``broken``, the workflows whose listing
     cannot be read."""
-
-    def __init__(self, runs: dict[str, int], jobs: dict[int, list[tuple[str, str]]],
-                 broken: frozenset[str] = frozenset()) -> None:
-        """Hold what Gitea holds."""
-        self.runs, self.jobs, self.broken = runs, jobs, broken
-        self.asked: list[tuple[str, dict]] = []
-
-    def __call__(self, path: str, query: dict) -> object:
+    def answer(path: str, query: dict) -> object:
         """Answer one read as Gitea does."""
-        self.asked.append((path, dict(query)))
+        asked.append((path, dict(query)))
         if path.startswith("/actions/workflows/"):
             workflow = path.split("/")[3]
-            if workflow in self.broken:
+            if workflow in broken:
                 raise Unread(f"GET {path} -> 500: broken")
-            number = self.runs.get(workflow)
+            number = runs.get(workflow)
             found = [] if number is None else [{"id": number, "event": "schedule",
                                                  "status": "completed",
                                                  "html_url": _PAGE.format(number)}]
             return {"total_count": len(found), "workflow_runs": found}
         number = int(path.split("/")[3])
         page, size = query["page"], query["limit"]
-        listed = self.jobs[number][(page - 1) * size:page * size]
-        return {"total_count": len(self.jobs[number]),
+        listed = jobs[number][(page - 1) * size:page * size]
+        return {"total_count": len(jobs[number]),
                 "jobs": [{"name": name, "conclusion": ended} for name, ended in listed]}
+
+    return answer
 
 
 #: ``quill alert`` as :func:`tools.update.host_teller.told` returns its answer: each teller and
 #: alert kept, answered :data:`_FILED`, or the refusal it is given raised.
-_Quill = partial(Plan, _FILED)
+_quill = partial(quill_alert, _FILED)
 
 
 @pytest.fixture(name="state")
@@ -86,16 +84,17 @@ def test_a_failed_run_is_told_once_as_its_check_s_teller(state, capsys):
     """A sweep run with a red date is told as the sweep's teller at its place: its page and each
     job's result (:func:`alert.inputs`); a watch run all green tells nothing.  Both are kept as
     read, so the next run of the command tells neither again, whatever became of the card."""
-    gitea = _Gitea({SWEEP: 41, WATCH: 40}, {41: _SWEPT, 40: [("watch", "success")]})
-    quill = _Quill()
+    gitea = _gitea([], {SWEEP: 41, WATCH: 40}, {41: _SWEPT, 40: [("watch", "success")]})
+    sent = []
+    quill = _quill(sent)
     assert main([], state, quill, gitea) == 0
-    assert quill.sent == [(CALENDAR_SWEEP, alert.inputs(CALENDAR_SWEEP, _PAGE.format(41), _SWEPT))]
+    assert sent == [(CALENDAR_SWEEP, alert.inputs(CALENDAR_SWEEP, _PAGE.format(41), _SWEPT))]
     assert _kept(state) == {SWEEP: 41, WATCH: 40}
     assert capsys.readouterr().out == (
         f"scheduled alert: {SWEEP}: run 41 failed: {_FILED}\n"
         f"scheduled alert: {WATCH}: run 40 had no failed job, so nothing was told\n")
     assert main([], state, quill, gitea) == 0
-    assert len(quill.sent) == 1
+    assert len(sent) == 1
     assert capsys.readouterr().out == (f"scheduled alert: {SWEEP}: run 41 was read before\n"
                                        f"scheduled alert: {WATCH}: run 40 was read before\n")
 
@@ -103,10 +102,11 @@ def test_a_failed_run_is_told_once_as_its_check_s_teller(state, capsys):
 def test_it_asks_for_each_check_s_newest_scheduled_run_that_ended(state):
     """The listing is GitHub's, which Gitea 28.4.0 filters by event and status (measured
     2026-12-21); a run's jobs are read page by page to the first empty one."""
-    gitea = _Gitea({SWEEP: 41, WATCH: 40}, {41: _SWEPT, 40: [("watch", "success")]})
-    main([], state, _Quill(), gitea)
+    asked = []
+    gitea = _gitea(asked, {SWEEP: 41, WATCH: 40}, {41: _SWEPT, 40: [("watch", "success")]})
+    main([], state, _quill([]), gitea)
     schedule = {"event": "schedule", "status": "completed", "limit": 1}
-    assert gitea.asked == [
+    assert asked == [
         (f"/actions/workflows/{SWEEP}/runs", schedule),
         ("/actions/runs/41/jobs", {"page": 1, "limit": 50}),
         ("/actions/runs/41/jobs", {"page": 2, "limit": 50}),
@@ -120,9 +120,10 @@ def test_every_page_of_a_run_s_jobs_is_read(state, monkeypatch):
     monkeypatch.setattr(gitea_access, "PAGE", 2)
     jobs = [("sweep (2028-02-29)", "success"), ("sweep (2026-12-31)", "success"),
             ("sweep (2027-01-01)", "failure")]
-    quill = _Quill()
-    assert main([], state, quill, _Gitea({SWEEP: 41}, {41: jobs})) == 0
-    assert quill.sent == [(CALENDAR_SWEEP, alert.inputs(CALENDAR_SWEEP, _PAGE.format(41), jobs))]
+    sent = []
+    quill = _quill(sent)
+    assert main([], state, quill, _gitea([], {SWEEP: 41}, {41: jobs})) == 0
+    assert sent == [(CALENDAR_SWEEP, alert.inputs(CALENDAR_SWEEP, _PAGE.format(41), jobs))]
 
 
 @pytest.mark.parametrize("jobs", [
@@ -132,18 +133,20 @@ def test_every_page_of_a_run_s_jobs_is_read(state, monkeypatch):
 def test_a_run_whose_jobs_were_cancelled_tells_nothing(state, jobs):
     """A job cancelled, by hand or at its own limit, is no failure (ruling#5417); the run is
     kept as read."""
-    quill = _Quill()
-    assert main([], state, quill, _Gitea({WATCH: 40}, {40: jobs})) == 0
-    assert not quill.sent
+    sent = []
+    quill = _quill(sent)
+    assert main([], state, quill, _gitea([], {WATCH: 40}, {40: jobs})) == 0
+    assert not sent
     assert _kept(state) == {WATCH: 40}
 
 
 def test_a_failed_job_beside_a_cancelled_one_is_told(state):
     """A job failed: the run is told, the cancelled job's result among the rest."""
     jobs = [("sweep (2028-02-29)", "failure"), ("sweep (2026-12-31)", "cancelled")]
-    quill = _Quill()
-    assert main([], state, quill, _Gitea({SWEEP: 41}, {41: jobs})) == 0
-    assert quill.sent == [(CALENDAR_SWEEP, alert.inputs(CALENDAR_SWEEP, _PAGE.format(41), jobs))]
+    sent = []
+    quill = _quill(sent)
+    assert main([], state, quill, _gitea([], {SWEEP: 41}, {41: jobs})) == 0
+    assert sent == [(CALENDAR_SWEEP, alert.inputs(CALENDAR_SWEEP, _PAGE.format(41), jobs))]
 
 
 def test_a_newer_run_is_read_and_an_older_never(state):
@@ -151,16 +154,17 @@ def test_a_newer_run_is_read_and_an_older_never(state):
     kept is not."""
     (Path(state[STATE_VARIABLE]) / STATE).write_text(
         json.dumps({SWEEP: 41, WATCH: 44}), encoding="utf-8")
-    quill = _Quill()
-    gitea = _Gitea({SWEEP: 47, WATCH: 43}, {47: _SWEPT, 43: [("watch", "failure")]})
+    sent = []
+    quill = _quill(sent)
+    gitea = _gitea([], {SWEEP: 47, WATCH: 43}, {47: _SWEPT, 43: [("watch", "failure")]})
     assert main([], state, quill, gitea) == 0
-    assert [teller for teller, _ in quill.sent] == [CALENDAR_SWEEP]
+    assert [teller for teller, _ in sent] == [CALENDAR_SWEEP]
     assert _kept(state) == {SWEEP: 47, WATCH: 44}
 
 
 def test_with_no_run_ended_nothing_is_told_or_kept(state, capsys):
     """A check with no scheduled run that has ended yet: nothing told, nothing kept for it."""
-    assert main([], state, _Quill(), _Gitea({}, {})) == 0
+    assert main([], state, _quill([]), _gitea([], {}, {})) == 0
     assert _kept(state) == {}
     assert capsys.readouterr().out == (
         f"scheduled alert: {SWEEP}: no scheduled run has ended\n"
@@ -170,23 +174,25 @@ def test_with_no_run_ended_nothing_is_told_or_kept(state, capsys):
 def test_a_failure_the_plan_took_nothing_of_is_read_again(state, capsys):
     """The plan took nothing: the run is not kept, the command exits 1 saying why, and the
     other check is still read; the next run of the command tells the failure."""
-    gitea = _Gitea({SWEEP: 41, WATCH: 40}, {41: _SWEPT, 40: [("watch", "success")]})
-    assert main([], state, _Quill(Untaken("quill alert exited 1: down")), gitea) == 1
+    gitea = _gitea([], {SWEEP: 41, WATCH: 40}, {41: _SWEPT, 40: [("watch", "success")]})
+    assert main([], state, _quill([], Untaken("quill alert exited 1: down")), gitea) == 1
     assert _kept(state) == {WATCH: 40}
     assert capsys.readouterr().err == (
         f"scheduled alert: {SWEEP}: nothing was told: quill alert exited 1: down\n")
-    quill = _Quill()
+    sent = []
+    quill = _quill(sent)
     assert main([], state, quill, gitea) == 0
-    assert [teller for teller, _ in quill.sent] == [CALENDAR_SWEEP]
+    assert [teller for teller, _ in sent] == [CALENDAR_SWEEP]
     assert _kept(state) == {SWEEP: 41, WATCH: 40}
 
 
 def test_a_check_gitea_cannot_read_leaves_the_other_told(state, capsys):
     """The sweep's listing cannot be read: exit 1 saying so, and the watch's failure is told."""
-    quill = _Quill()
-    gitea = _Gitea({SWEEP: 41, WATCH: 40}, {40: [("watch", "failure")]}, frozenset({SWEEP}))
+    sent = []
+    quill = _quill(sent)
+    gitea = _gitea([], {SWEEP: 41, WATCH: 40}, {40: [("watch", "failure")]}, frozenset({SWEEP}))
     assert main([], state, quill, gitea) == 1
-    assert [teller for teller, _ in quill.sent] == [TAX_LAW]
+    assert [teller for teller, _ in sent] == [TAX_LAW]
     assert _kept(state) == {WATCH: 40}
     assert capsys.readouterr().err == (
         f"scheduled alert: {SWEEP}: nothing was told: GET /actions/workflows/{SWEEP}/runs -> "
@@ -202,9 +208,10 @@ def test_a_check_gitea_cannot_read_leaves_the_other_told(state, capsys):
 def test_a_state_that_cannot_be_read_reads_nothing(state, capsys, held, said):
     """What was read before cannot be read: nothing is read or told, and it exits 1."""
     (Path(state[STATE_VARIABLE]) / STATE).write_text(held, encoding="utf-8")
-    quill = _Quill()
-    assert main([], state, quill, _Gitea({SWEEP: 41}, {41: _SWEPT})) == 1
-    assert not quill.sent
+    sent = []
+    quill = _quill(sent)
+    assert main([], state, quill, _gitea([], {SWEEP: 41}, {41: _SWEPT})) == 1
+    assert not sent
     err = capsys.readouterr().err
     assert err.startswith("scheduled alert: nothing was read: ") and said in err
 
@@ -216,7 +223,7 @@ def test_without_what_its_unit_hands_it_nothing_is_read(tmp_path, capsys, unset)
     environment = {STATE_VARIABLE: str(tmp_path), CREDENTIALS_VARIABLE: str(tmp_path),
                    REPOSITORY_VARIABLE: "http://127.0.0.1:3000/shekel-budget/Shekel.git"}
     del environment[unset]
-    assert main([], environment, _Quill()) == 1
+    assert main([], environment, _quill([])) == 1
     assert capsys.readouterr().err == f"scheduled alert: nothing was read: {unset} is not set\n"
 
 
@@ -224,10 +231,8 @@ class _Forge(http.server.BaseHTTPRequestHandler):
     """Gitea on this machine's loopback: each request kept in the server's ``asked``, answered
     with the server's ``answer``, a status, its headers and a body."""
 
-    def do_GET(self):  # pylint: disable=invalid-name
-        """Keep the request; answer it.
-
-        Pylint: invalid-name -- ``http.server`` calls a handler's method by this name."""
+    def do_GET(self):
+        """Keep the request; answer it."""
         self.server.asked.append((self.path, self.headers["Authorization"]))
         status, headers, body = self.server.answer
         self.send_response(status)

@@ -233,7 +233,7 @@ _RESTORE_PURCHASES_BASIS_SQL = (
 )
 
 
-def _refuse_if_any(bind, sql: str, sentence: str) -> None:
+def _refuse_if_any(bind: sa.Connection, sql: str, sentence: str) -> None:
     """Refuse with the count and *sentence* when *sql* counts anything.
 
     Args:
@@ -247,7 +247,7 @@ def _refuse_if_any(bind, sql: str, sentence: str) -> None:
         raise RuntimeError(f"{count} {sentence}  Diagnose with: {sql}")
 
 
-def refuse_lossy_rows(bind) -> None:
+def refuse_lossy_rows(bind: sa.Connection) -> None:
     """Refuse the drop while any row's columns say what its movements do not.
 
     **Module-level so a test can DRIVE each refusal** (the chain's own

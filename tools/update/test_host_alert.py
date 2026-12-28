@@ -16,7 +16,7 @@ import pytest
 
 from tools.ci.arcs import REPO
 from tools.update import alert, host_alert
-from tools.update.stand_in_plan import Plan
+from tools.update.stand_in_plan import quill_alert
 from tools.update.teller import UPDATE, WORKFLOW_AUDIT, Untaken
 
 #: What systemd hands a unit ``OnFailure=`` started for one that exited 1 (systemd.exec(5)'s
@@ -34,7 +34,7 @@ _FILED = "filed finding#5101 for 1 thing told at the weekly update on this compu
 
 #: ``quill alert`` as :func:`tools.update.host_teller.told` returns its answer: each teller and
 #: alert kept, answered :data:`_FILED`, or the refusal it is given raised.
-_Quill = partial(Plan, _FILED)
+_quill = partial(quill_alert, _FILED)
 
 
 def test_a_failure_is_told_at_its_own_place_under_the_one_mark():
@@ -75,9 +75,10 @@ def test_a_unit_whose_process_never_ran_is_told_without_one():
 def test_main_tells_the_plan_and_prints_its_answer(capsys):
     """One alert, what :func:`host_alert.inputs` makes of what systemd set, as the teller the
     command line names; exit 0."""
-    quill = _Quill()
+    sent = []
+    quill = _quill(sent)
     assert host_alert.main([WORKFLOW_AUDIT], _FAILED, quill) == 0
-    assert quill.sent == [(WORKFLOW_AUDIT, host_alert.inputs(WORKFLOW_AUDIT, _FAILED))]
+    assert sent == [(WORKFLOW_AUDIT, host_alert.inputs(WORKFLOW_AUDIT, _FAILED))]
     assert capsys.readouterr() == (f"update alert: {_FILED}\n", "")
 
 
@@ -98,7 +99,7 @@ def test_main_tells_through_the_installed_quill_as_the_named_teller(tmp_path, mo
 
 def test_an_alert_the_plan_took_nothing_of_exits_1_saying_why(capsys):
     """The plan's refusal, or a ``quill alert`` that could not run, quoted."""
-    quill = _Quill(Untaken("quill alert exited 1: refused: its title"))
+    quill = _quill([], Untaken("quill alert exited 1: refused: its title"))
     assert host_alert.main([UPDATE], _FAILED, quill) == 1
     assert capsys.readouterr() == (
         "", "update alert: nothing was told: quill alert exited 1: refused: its title\n")
@@ -109,10 +110,11 @@ def test_an_alert_the_plan_took_nothing_of_exits_1_saying_why(capsys):
 def test_with_no_failed_unit_named_nothing_is_told_and_it_exits_2(unset, capsys):
     """Run by hand, from a unit started for more than one, or for a unit that never started and
     never ran before, systemd names no run that failed."""
-    quill = _Quill()
+    sent = []
+    quill = _quill(sent)
     handed = {name: value for name, value in _FAILED.items() if name != unset}
     assert host_alert.main([UPDATE], handed, quill) == 2
-    assert not quill.sent
+    assert not sent
     assert capsys.readouterr().err == (
         f"update alert: nothing was told: systemd set no {unset}, which it sets only in a unit "
         "OnFailure= starts for one unit that ran\n")
@@ -131,9 +133,10 @@ def test_the_module_runs_with_no_package_installed():
 def test_a_teller_it_tells_no_failure_of_is_refused(capsys):
     """Only a service of :data:`host_alert.FAILURES`: a unit naming another tells nothing, so no
     failure is told at a place no test holds apart from the others."""
-    quill = _Quill()
+    sent = []
+    quill = _quill(sent)
     with pytest.raises(SystemExit) as ended:
         host_alert.main(["image-scan"], _FAILED, quill)
     assert ended.value.code == 2
-    assert not quill.sent
+    assert not sent
     assert "invalid choice: 'image-scan'" in capsys.readouterr().err

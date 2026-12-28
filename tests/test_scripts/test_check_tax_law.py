@@ -24,8 +24,6 @@ from scripts.check_tax_law import main, report
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import EMPTY_TAX_LAW, made_up_law
 
-_SCRIPT = REPO_ROOT / "scripts" / "check_tax_law.py"
-
 _THROUGH_2026 = made_up_law((2025, {"NC": "0.0425"}), (2026, {"NC": "0.0399"}))
 
 _HOW_TO_ADD = (
@@ -158,14 +156,14 @@ class TestTheCommandLine:
         assert "invalid choice: 'someday'" in capsys.readouterr().err
 
     def test_it_runs_as_the_workflows_run_it(self):
-        """``python scripts/check_tax_law.py`` imports the app from any working directory.
+        """``python -m scripts.check_tax_law`` answers from the root, where they start it.
 
         ``--help`` exits before the clock is read, so this is the one run of
         the real file that no calendar can move.
         """
         completed = subprocess.run(
-            [sys.executable, str(_SCRIPT), "--help"],
-            capture_output=True, text=True, check=False, cwd=_SCRIPT.parents[1] / "docs",
+            [sys.executable, "-m", "scripts.check_tax_law", "--help"],
+            capture_output=True, text=True, check=False, cwd=REPO_ROOT,
         )
 
         assert completed.returncode == 0, completed.stderr

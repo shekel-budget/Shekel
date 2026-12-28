@@ -360,6 +360,29 @@ def test_each_file_the_publish_workflow_names_outside_a_comment_runs_production(
                                       _production.PUBLISH)) == reaches
 
 
+@pytest.mark.parametrize(("line", "runs"), [
+    ("python -m scripts.run refuse", ["scripts/run.py"]),
+    ('epoch="$(python -m scripts.run refuse)"', ["scripts/run.py"]),
+    ("python3 -Im scripts.run", ["scripts/run.py"]),
+    ("python -mscripts.run", ["scripts/run.py"]),
+    ("python -m tools.pkg", ["tools/pkg/__main__.py"]),
+    ("python -m scripts.missing", []),
+    ("python --from scripts.run", []),
+    ("echo ok  # python -m scripts.run", []),
+], ids=["a module", "in a substitution", "options joined", "no space", "a package",
+        "one the tree lacks", "another option", "in a comment"])
+def test_a_module_the_publish_workflow_starts_by_name_runs_production(repo, line, runs):
+    """``python -m`` names a file as a path does (step#7298): the module's own, or the one Python
+    runs for a package.  An edit to a script the workflow starts so would else reach production
+    with no card counted."""
+    held = {_production.PUBLISH: f"jobs:\n  t:\n    steps:\n      - run: {line}\n",
+            ".dockerignore": "**\n", "scripts/run.py": "r\n", "tools/pkg/__main__.py": "m\n",
+            "tools/pkg/__init__.py": "i\n"}
+    sha = _files(repo, _commit(repo, "root"), "base", held)
+    assert sorted(_production.reached(repo, _production.tree(repo, sha),
+                                      _production.PUBLISH)) == runs
+
+
 def test_a_named_file_changes_production_while_the_publish_workflow_names_it(repo):
     """An edit to a file the publish workflow or its action names changes production; one to
     a file named only in a comment, only by another workflow or only by a named file changes

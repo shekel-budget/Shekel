@@ -6,8 +6,9 @@ import pytest
 from flask import abort
 
 from app import create_app
-from app.config import BaseConfig, ProdConfig
+from app.config import configuration
 from app.utils.log_events import ACCESS, EVT_RATE_LIMIT_EXCEEDED
+from tests._configurations import production_environment
 
 
 class TestErrorPages:
@@ -51,7 +52,7 @@ class TestErrorPages:
         """
         with app.app_context():
             # Create a fresh app with rate limiting enabled
-            # (TestConfig disables it).
+            # (the suite's configuration disables it).
             rate_app = create_app("testing")
             rate_app.config["RATELIMIT_ENABLED"] = True
 
@@ -239,7 +240,7 @@ class TestErrorPages:
         """400 error returns the custom error template, not Werkzeug default.
 
         Uses a temporary route that calls abort(400) to trigger the
-        handler, because TestConfig disables CSRF validation (the most
+        handler, because the suite disables CSRF validation (the most
         common real-world source of 400 errors).
         """
         error_app = create_app("testing")
@@ -419,30 +420,14 @@ class TestErrorPages:
             _db.engine.dispose()
 
     def test_production_debug_false(self, monkeypatch):
-        """ProdConfig has DEBUG=False."""
-        # Class attributes are set at import time; patch them directly.
-        # 64-char hex key passes the new minimum-length and
-        # placeholder-rejection checks added by F-016/F-110.
-        monkeypatch.setattr(
-            BaseConfig, "SECRET_KEY", "0123456789abcdef" * 4
-        )
-        monkeypatch.setattr(
-            ProdConfig, "SQLALCHEMY_DATABASE_URI", "postgresql://localhost/shekel"
-        )
-        # A built ProdConfig needs its rate-limit store's password too
-        # (ruling#2633), and its passkey origin (task#3488).
-        monkeypatch.setenv("VALKEY_PASSWORD", "a-store-password")
-        monkeypatch.setattr(ProdConfig, "PASSKEY_ORIGIN", "https://budget.example.com")
-        config = ProdConfig()
-        assert config.DEBUG is False
+        """Production has DEBUG=False."""
+        production_environment(monkeypatch)
+        assert configuration("production")["DEBUG"] is False
 
     def test_production_validates_secret_key(self, monkeypatch):
-        """ProdConfig raises ValueError for default secret key."""
-        monkeypatch.setattr(
-            BaseConfig, "SECRET_KEY", "dev-only-change-me-in-production"
-        )
-        monkeypatch.setattr(
-            ProdConfig, "SQLALCHEMY_DATABASE_URI", "postgresql://localhost/shekel"
+        """Production raises ValueError for the default secret key."""
+        production_environment(
+            monkeypatch, SECRET_KEY="dev-only-change-me-in-production",
         )
         with pytest.raises(ValueError, match="SECRET_KEY"):
-            ProdConfig()
+            configuration("production")

@@ -20,17 +20,16 @@ cannot read, and storing a copy on the goal would be a derivable column
 one goal door (``app/services/savings_goal_door.py``) refuses ``$0.00`` on a
 savings goal.
 
-**Ruling R-CC91 (refining R-CC71 and R-CC88)** -- "A card or other non-loan debt goal SAVES its start when
-created ... Loans keep re-reading their start from the books (R-CC71)."  A new
-nullable ``start_owed`` holds what a NON-LOAN debt's /savings tile showed it
-owing when the goal was created.  It cannot be re-read: that tile values the
-debt at the END of the pay period, so a start re-read later with today's books
-takes in every payment or purchase recorded in the rest of that period (a
-$300 payment made two days after the goal would never count).  A loan's tile
-reads the day, which the books reproduce, so a loan goal stores nothing and
-re-reads -- which is also why the column is not derivable where it is set.
-NULL for a savings goal and for a loan goal; ``> 0`` when set, because the door
-refuses a debt goal on a debt that owes nothing.
+**Ruling R-CC91 (refining R-CC71 and R-CC88)** -- "A card or other non-loan debt goal
+SAVES its start when created ... Loans keep re-reading their start from the books
+(R-CC71)."  A new nullable ``start_owed`` holds what a NON-LOAN debt's /savings tile
+showed it owing when the goal was created.  It cannot be re-read: that tile values the
+debt at the END of the pay period, so a start re-read later with today's books takes in
+every payment or purchase recorded in the rest of that period (a $300 payment made two
+days after the goal would never count).  A loan's tile reads the day, which the books
+reproduce, so a loan goal stores nothing and re-reads -- which is also why the column is
+not derivable where it is set. NULL for a savings goal and for a loan goal; ``> 0`` when
+set, because the door refuses a debt goal on a debt that owes nothing.
 
 Review: Josh, 2026-09-23 -- APPROVED by rulings credit_card:R-CC72 ("The
 database check changes to allow $0") and credit_card:R-CC91 ("Needs a saved
@@ -85,6 +84,12 @@ _UNRECORDED_CARD_GOALS = sa.text(
 
 
 def upgrade():
+    """Let a debt goal aim at zero, and record what a card goal started owing.
+
+    Raises:
+        RuntimeError: Naming each active goal on a debt that the debt-goal
+            rules would not admit, before anything is written.
+    """
     unrecorded = op.get_bind().execute(_UNRECORDED_CARD_GOALS).fetchall()
     if unrecorded:
         raise RuntimeError(
@@ -124,6 +129,12 @@ def upgrade():
 
 
 def downgrade():
+    """Drop a card goal's start and ask every goal for a target above zero.
+
+    Raises:
+        RuntimeError: Naming each goal that aims at zero, which only a debt
+            goal may do, before anything is written.
+    """
     zero_targets = op.get_bind().execute(sa.text(
         "SELECT id, user_id, account_id, name FROM budget.savings_goals "
         "WHERE target_amount = 0 ORDER BY id"

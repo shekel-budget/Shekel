@@ -42,8 +42,8 @@ module said what moves; ``differences_<day>.txt``, a line a figure, where any di
 ``planted_<change>_must.json``, what it says, with ``planted_<change>.txt``, a line a figure,
 where they part; each process's log; and the words of a deploy that refused.
 
-Exit status: 0 every figure as it must be; 1 a figure differs; 2 nothing was measured, whatever
-the run failed at.
+Exit status: 0 every figure as it must be; 3 a figure differs; 2 nothing was measured, each cause
+named.  1 is Python's own, a crash, and says nothing of any figure (``exit_status``).
 """
 from __future__ import annotations
 
@@ -59,18 +59,10 @@ from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-# Pylint: ``wrong-import-position``, ``wrong-import-order`` -- the exit status is armed before
-# every other import, a third party's too, so an import that fails exits 2, never the 1 that
-# says figures differ (``exit_status``).
-# pylint: disable=wrong-import-position,wrong-import-order
-from tools.ci import exit_status
-
-exit_status.arm(__name__)
-
-from tools.rehearsal import bench, counts, differences, planted, readings, sides
-
 import psycopg
-# pylint: enable=wrong-import-position,wrong-import-order
+
+from tools.ci.exit_status import DIFFERS, NOTHING_MEASURED
+from tools.rehearsal import bench, counts, differences, planted, readings, sides
 
 _EXPECT = readings.FIGURES / "expect.py"
 #: Where a step says what it means to move, one module a step (its own docstring).
@@ -247,7 +239,7 @@ def compare(must: dict[str, dict[str, str]], taken: dict[tuple[str, str], readin
         found = differences.parted(figures, taken["head", word].figures)
         print(f"{word} day: {len(found)} of {len(figures)} figures differ")
         if found:
-            status = 1
+            status = DIFFERS
             differences.write(found, out / f"differences_{word}.txt")
     return status
 
@@ -314,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
             status = rehearse(made, out)
     except (bench.BenchError, OSError, psycopg.Error) as exc:
         print(f"[rehearsal] {exc}", file=sys.stderr)
-        return exit_status.NOTHING_MEASURED
+        return NOTHING_MEASURED
     print(f"exit {status}: {time.monotonic() - began:.0f} s in all; the readings are in {out}")
     return status
 

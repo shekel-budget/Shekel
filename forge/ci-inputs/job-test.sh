@@ -107,7 +107,7 @@ render_workflow() {
       - name: The tests' database image
         env:
           LC_ALL: C.UTF-8
-        run: python scripts/build_test_db_image.py
+        run: python -m scripts.build_test_db_image
       - name: The app's image
         uses: \$/.github/actions/build-image
         with:

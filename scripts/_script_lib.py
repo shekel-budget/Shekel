@@ -2,56 +2,53 @@
 Shekel Budget App -- Shared helpers for the operational scripts.
 
 The single home for the CLI boilerplate every ``scripts/*.py`` entry
-point repeated: the optional ``--database-url`` environment override,
-the deferred ``create_app`` bootstrap, the app-context execution of a
-session-taking runner, and the operator-facing logging setup.  Extracted
+point repeated: the app-context execution of a session-taking runner,
+on a database and under a configuration the script may choose, the
+operator-facing logging setup and the ``--confirm`` gate.  Extracted
 during the Phase 5 step 5 ``scripts/`` pylint cleanup to dissolve the
 cross-file ``duplicate-code`` clusters at the root instead of disabling
 them.
 
-Importable as ``scripts._script_lib`` once a script's sys.path
-bootstrap has put the repo root on the path -- the same mechanism that
-makes ``app`` importable (``scripts/`` is a namespace package; the test
-suite imports script modules the same way).
+A script starts as a module, ``python -m scripts.<name>`` from the repo
+root, which puts the root on Python's path, so ``app`` and
+``scripts._script_lib`` both import (``scripts/`` is a namespace package;
+the test suite imports script modules the same way).  In the image,
+``PYTHONPATH`` names the root too, so ``python scripts/<name>.py``, as the
+timer and the runbooks start one there, works as well.
 """
 
 import argparse
 import logging
-import os
 import sys
+from collections.abc import Callable
+
+from sqlalchemy.orm import Session, scoped_session
+
+from app import create_app
+from app.extensions import db
 
 
-def run_in_app_context(runner, database_url=None):
+def run_in_app_context[Answer](
+    runner: Callable[[scoped_session[Session]], Answer],
+    *,
+    config_name: str | None = None,
+    database_url: str | None = None,
+) -> Answer:
     """Run ``runner(db.session)`` inside a freshly built app context.
-
-    Owns the deferred-import dance every script entry point needs: an
-    operator-supplied ``--database-url`` must land in the environment
-    BEFORE the app config is imported (the config classes read
-    ``os.environ`` at import time), so the ``app`` imports happen here,
-    after the override, never at this module's import time.
 
     Args:
         runner: Callable taking the SQLAlchemy session
             (``db.session``); its return value is passed through.
-        database_url: Optional database URL override for this run.
-            ``None`` leaves the environment untouched.
+        config_name: The configuration to build the app under, for a
+            script that runs under one whatever the environment says.
+            ``None`` builds the one the environment names.
+        database_url: The database to run against, whatever address the
+            environment names.  ``None`` uses the environment's.
 
     Returns:
         Whatever ``runner`` returns.
     """
-    if database_url:
-        os.environ["DATABASE_URL"] = database_url
-
-    # Pylint: import-outside-toplevel -- create_app must be imported
-    # AFTER the DATABASE_URL override above; the app config reads the
-    # environment at import time, so a module-level import would bind
-    # the default URL and silently ignore the operator's override.
-    from app import create_app  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel -- same deferred-bootstrap reason
-    # as create_app directly above.
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
-
-    app = create_app()
+    app = create_app(config_name, database_url=database_url)
     with app.app_context():
         return runner(db.session)
 
@@ -116,7 +113,8 @@ def confirm_gate(args: argparse.Namespace, script_name: str) -> int | None:
 
     Args:
         args: Parsed namespace carrying the ``confirm`` flag.
-        script_name: The script's file name, used in the re-run hint.
+        script_name: The script's module name in ``scripts``, for the re-run hint.
+            Started so, it runs in a checkout and in the image alike.
 
     Returns:
         ``None`` when ``--confirm`` was supplied (caller proceeds), or
@@ -126,7 +124,7 @@ def confirm_gate(args: argparse.Namespace, script_name: str) -> int | None:
         return None
     print(
         "Refusing to run without --confirm.  Re-run as:\n"
-        f"    python scripts/{script_name} --confirm",
+        f"    python -m scripts.{script_name} --confirm",
         file=sys.stderr,
     )
     return 1

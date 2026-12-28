@@ -83,7 +83,7 @@ _TARGET_COLUMN = "id"
 _SCHEMA = "budget"
 
 
-def _anchor_fk_state(bind) -> tuple[str | None, bool | None]:
+def _anchor_fk_state(bind: sa.Connection) -> tuple[str | None, bool | None]:
     """Return ``(confdeltype, condeferrable)`` for the anchor FK.
 
     Reads ``pg_constraint`` for the ``budget.accounts`` foreign key named

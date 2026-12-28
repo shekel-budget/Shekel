@@ -82,7 +82,7 @@ _POSITIVE = "amount > 0"
 _NONZERO = "amount <> 0"
 
 
-def refuse_negative_purchases(bind) -> None:
+def refuse_negative_purchases(bind: sa.Connection) -> None:
     """Refuse the downgrade while any purchase carries a negative amount.
 
     **Module-level so a test can drive it**, which is the pattern this chain's

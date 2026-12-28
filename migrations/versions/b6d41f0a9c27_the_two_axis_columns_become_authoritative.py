@@ -270,7 +270,7 @@ ORDER BY id
 """
 
 
-def refuse_inconsistent_nominal_days(bind) -> None:
+def refuse_inconsistent_nominal_days(bind: sa.Connection) -> None:
     """Raise when any rule's nominal day disagrees with its first occurrence.
 
     Named rather than inline for the reason
@@ -304,7 +304,7 @@ def refuse_inconsistent_nominal_days(bind) -> None:
     )
 
 
-def refuse_out_of_range_starts(bind) -> None:
+def refuse_out_of_range_starts(bind: sa.Connection) -> None:
     """Raise when any rule's first occurrence falls outside the app's calendar.
 
     Args:

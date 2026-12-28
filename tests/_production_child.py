@@ -8,7 +8,7 @@ import secrets
 def production_env(database_url: str) -> dict:
     """Build the child's environment: the production config, on *database_url*.
 
-    Only what Python needs to run is inherited.  ``ProdConfig`` refuses to
+    Only what Python needs to run is inherited.  Production refuses to
     start without a SECRET_KEY of real length, its passkey origin (task#3488)
     and its rate-limit store's password; a child that only reads and writes
     its database uses none of them.

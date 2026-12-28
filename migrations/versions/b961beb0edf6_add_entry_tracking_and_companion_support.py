@@ -85,7 +85,7 @@ def upgrade():
 
 
 def downgrade():
-    """Remove transaction_entries table, user role columns, template flags, and user_roles ref table."""
+    """Drop the entries table, the users' role columns, the template flags and the roles table."""
     op.execute("DROP TABLE budget.transaction_entries")
     op.execute("ALTER TABLE auth.users DROP CONSTRAINT IF EXISTS fk_users_linked_owner")
     op.execute("ALTER TABLE auth.users DROP COLUMN IF EXISTS linked_owner_id")

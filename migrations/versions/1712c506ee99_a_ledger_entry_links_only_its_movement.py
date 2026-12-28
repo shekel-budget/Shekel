@@ -164,7 +164,7 @@ def _sources_bound(statement: str) -> sa.TextClause:
     )
 
 
-def refuse_what_the_delete_would_move(bind) -> None:
+def refuse_what_the_delete_would_move(bind: sa.Connection) -> None:
     """Refuse the upgrade while the delete or the drop would lose a fact a reader reads.
 
     Asked before any write, so a refusal keeps nothing.  Module-level so a

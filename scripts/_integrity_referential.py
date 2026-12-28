@@ -6,13 +6,15 @@ along its ``--category`` values at plan step ``balance:X-bi-6-4c-4`` (ruling
 **R-BAL161**); ``scripts/_integrity_core.py`` says why.
 """
 
-from scripts._integrity_core import CheckSpec, run_check
+from sqlalchemy.orm import Session, scoped_session
+
+from scripts._integrity_core import CheckResult, CheckSpec, run_check
 
 
 # ── Category 1: Referential Integrity ────────────────────────────
 
 
-def check_referential_integrity(session):
+def check_referential_integrity(session: scoped_session[Session]) -> list[CheckResult]:
     """Run all FK-* referential integrity checks.
 
     Verifies that foreign key references point to existing rows.

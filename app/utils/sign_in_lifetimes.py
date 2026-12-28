@@ -9,11 +9,11 @@ one statement of those lengths.
 
 **A leaf, importing nothing of the app's**, so every layer can read it.  The
 configuration reads it: Flask's cookie age is set from :data:`KNOWN_LIFETIME`
-(``app.config.BaseConfig.PERMANENT_SESSION_LIFETIME``, ruling#3926).  The
+(``PERMANENT_SESSION_LIFETIME`` in ``app.config``, ruling#3926).  The
 lengths lived in ``app.models.known_device`` until then, out of the
 configuration's reach: importing a model loads the whole ``app.models``
 package, which imports ``app.config`` (``app.models.pay_schedule`` reads
-``BaseConfig``), so the configuration could not import it back.
+its schedule's horizon from it), so the configuration could not import it back.
 """
 
 from datetime import timedelta

@@ -5,7 +5,7 @@ What an origin is, as a browser writes one, and the relying party id it gives
 (step#2538): :func:`relying_party_id`, the one statement of both.
 
 Two layers read it.  The passkey service binds every ceremony to the origin
-configuration names (``app.services.passkey_service``), and ``ProdConfig``
+configuration names (``app.services.passkey_service``), and production's
 refuses to build on an origin no browser writes, which every ceremony would
 then refuse (task#3488).  An IP address passes, though no browser makes a
 passkey for one: an install opened at one signs in by password, and refusing it

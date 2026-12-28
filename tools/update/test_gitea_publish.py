@@ -9,10 +9,16 @@ API is faked (:class:`_Forge`) over the pull requests it holds, reading their br
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+
 import pytest
 
 from tools.ci.scratch import commit, commit_files, elsewhere, repository, run, with_origin
 from tools.quill.door import LOCK
+from tools.quill.stand_in_session import answered, session_of, untouched
 from tools.update import folder, gitea_publish
 from tools.update.folder import WEEK, Change
 from tools.update.gitea import Gitea
@@ -30,70 +36,59 @@ _WEEK = Change(WEEK, {LOCK: "version = 1\n# the week\n"},
                "chore(deps): the Monday lock refresh moves 2 packages", "The week's moves.\n")
 
 
-class _Response:
-    """The slice of ``requests.Response`` the client reads."""
-
-    def __init__(self, status, body):
-        """One answer."""
-        self.status_code, self._body, self.text = status, body, str(body)
-
-    def json(self):
-        """The body."""
-        return self._body
-
-
+@dataclass
 class _Forge:
-    """Gitea's API over ``pulls`` (each as Gitea lists one) and ``timelines`` by number, as a
-    ``requests`` session, two entries a page whatever is asked for.  A pull request opened must
-    name a branch ``origin`` (beside ``work``) holds, as Gitea refuses one that names none.
-    ``before_listing``, where given, runs before the first listing of pull requests is
-    answered, as another writer might, and a write ``refuse`` says yes to (given its method and
-    body) is answered 422.  Each write is kept in ``writes``."""
+    """What Gitea's API holds: the ``pulls`` (each as Gitea lists one) of the repository beside
+    ``work``, and their ``timelines`` by number.  ``before_listing``, where given, runs before the
+    first listing of pull requests is answered, as another writer might; a write ``refuse`` says
+    yes to (given its method and body) is answered 422; and each write is kept in ``writes``."""
 
-    def __init__(self, work, pulls=(), timelines=None, before_listing=None,
-                 refuse=lambda method, body: False):
-        """Hold what Gitea answers."""
-        self.work, self.pulls = work, list(pulls)
-        self.timelines = timelines or {}
-        self.before_listing, self.refuse = before_listing, refuse
-        self.writes = []
+    work: Path
+    pulls: list[dict] = field(default_factory=list)
+    timelines: dict[int, list[dict]] = field(default_factory=dict)
+    before_listing: Callable[[], object] | None = None
+    refuse: Callable[[str, dict], bool] = lambda method, body: False
+    writes: list[tuple[str, str, dict]] = field(default_factory=list)
 
-    def request(self, method, url, **sent):
-        """Answer one request as Gitea would."""
-        assert sent["headers"]["Authorization"] == "token secret"
-        path = url.removeprefix(_API)
-        if method != "GET":
-            self.writes.append((method, path, sent["json"]))
-            if self.refuse(method, sent["json"]):
-                return _Response(422, {"message": "refused"})
-            return self._written(method, path, sent["json"])
-        query = sent["params"]
-        start = (query["page"] - 1) * 2
-        if path.endswith("/timeline"):
-            events = self.timelines.get(int(path.split("/")[2]), [])
-            return _Response(200, events[start:start + 2] or None)
-        assert path == "/pulls"
-        assert query["base_branch"] == "dev"
-        if self.before_listing is not None:
-            self.before_listing()
-            self.before_listing = None
-        listed = [pull for pull in self.pulls if pull["state"] == query["state"]]
-        return _Response(200, listed[start:start + 2])
 
-    def _written(self, method, path, body):
-        """Open a pull request, or edit one."""
-        if method == "POST":
-            assert path == "/pulls" and body["base"] == "dev"
-            if not run(self.work, "ls-remote", "origin", f"refs/heads/{body['head']}"):
-                return _Response(404, {"message": "branch does not exist"})
-            number = 100 + len(self.pulls)
-            self.pulls.append(_pull(number, body["head"], title=body["title"], body=body["body"]))
-            return _Response(201, {"number": number})
-        assert method == "PATCH"
-        number = int(path.removeprefix("/pulls/"))
-        pull = next(pull for pull in self.pulls if pull["number"] == number)
-        pull |= {"title": body["title"], "body": body["body"]}
-        return _Response(201, {"number": number})
+def _asked(forge, method, url, **sent):
+    """Answer one request as Gitea would, two entries a page whatever is asked for."""
+    assert sent["headers"]["Authorization"] == "token secret"
+    path = url.removeprefix(_API)
+    if method != "GET":
+        forge.writes.append((method, path, sent["json"]))
+        if forge.refuse(method, sent["json"]):
+            return answered(422, {"message": "refused"})
+        return _written(forge, method, path, sent["json"])
+    query = sent["params"]
+    start = (query["page"] - 1) * 2
+    if path.endswith("/timeline"):
+        events = forge.timelines.get(int(path.split("/")[2]), [])
+        return answered(200, events[start:start + 2] or None)
+    assert path == "/pulls"
+    assert query["base_branch"] == "dev"
+    if forge.before_listing is not None:
+        forge.before_listing()
+        forge.before_listing = None
+    listed = [pull for pull in forge.pulls if pull["state"] == query["state"]]
+    return answered(200, listed[start:start + 2])
+
+
+def _written(forge, method, path, body):
+    """Open a pull request, or edit one.  One opened must name a branch the repository holds, as
+    Gitea refuses one that names none."""
+    if method == "POST":
+        assert path == "/pulls" and body["base"] == "dev"
+        if not run(forge.work, "ls-remote", "origin", f"refs/heads/{body['head']}"):
+            return answered(404, {"message": "branch does not exist"})
+        number = 100 + len(forge.pulls)
+        forge.pulls.append(_pull(number, body["head"], title=body["title"], body=body["body"]))
+        return answered(201, {"number": number})
+    assert method == "PATCH"
+    number = int(path.removeprefix("/pulls/"))
+    pull = next(pull for pull in forge.pulls if pull["number"] == number)
+    pull |= {"title": body["title"], "body": body["body"]}
+    return answered(201, {"number": number})
 
 
 def _pull(number, branch, /, **fields):
@@ -134,8 +129,9 @@ class _World:
         folder.write_summary(out, "The report.\n")
         for change in changes:
             folder.write(out, change)
-        return gitea_publish.run(Gitea(_ADDRESS, "owner/shekel", "secret", session=forge),
-                                 _ACCOUNT, self.work, out, base or self.base)
+        gitea = Gitea(_ADDRESS, "owner/shekel", "secret",
+                      session=session_of(partial(_asked, forge)))
+        return gitea_publish.run(gitea, _ACCOUNT, self.work, out, base or self.base)
 
     def branch(self, name):
         """The commit ``origin``'s branch ``name`` holds; None where it holds none."""
@@ -290,20 +286,9 @@ def test_a_commit_off_devs_history_publishes_nothing(world, capsys):
 
 def test_a_folder_outside_its_layout_publishes_nothing_and_asks_nothing(world, capsys):
     """The folder is refused before Gitea or git is asked anything."""
-
-    class _Untouched:  # pylint: disable=too-few-public-methods
-        """A session no request may reach.
-
-        Pylint: too-few-public-methods (1/2) -- **one because a session is one method**.
-        """
-
-        def request(self, method, url, **_sent):
-            """Fail the test."""
-            raise AssertionError(f"{method} {url}")
-
     out = world.tmp_path / "bad"
     out.mkdir()
-    assert gitea_publish.run(Gitea(_ADDRESS, "owner/shekel", "secret", session=_Untouched()),
+    assert gitea_publish.run(Gitea(_ADDRESS, "owner/shekel", "secret", session=untouched()),
                              _ACCOUNT, world.work, out, world.base) == 1
     assert "nothing was published: " in capsys.readouterr().err
     assert not run(world.work, "for-each-ref", "refs/remotes/origin/update")

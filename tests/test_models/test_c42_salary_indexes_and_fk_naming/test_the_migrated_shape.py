@@ -35,7 +35,7 @@ class TestPostUpgradeDbShape:
     template-state precondition for the rest of the suite -- if any
     fail, the template was built without the C-42 migration and
     needs to be rebuilt with
-    ``python scripts/build_test_template.py``.
+    ``python -m scripts.build_test_template``.
     """
 
     @pytest.mark.parametrize(
@@ -49,7 +49,7 @@ class TestPostUpgradeDbShape:
             assert _index_exists(db.session, schema, name), (
                 f"Test template precondition broken: "
                 f"{schema}.{name} is missing.  Rebuild the template "
-                f"via `python scripts/build_test_template.py`."
+                f"via `python -m scripts.build_test_template`."
             )
 
     @pytest.mark.parametrize(
@@ -73,7 +73,7 @@ class TestPostUpgradeDbShape:
                 f"Post-upgrade constraint {schema}.{new_name} is "
                 f"missing -- the C-42 rename did not run.  Rebuild "
                 f"the template via "
-                f"`python scripts/build_test_template.py`."
+                f"`python -m scripts.build_test_template`."
             )
             assert not old_present, (
                 f"Legacy constraint {schema}.{old_name} is still "

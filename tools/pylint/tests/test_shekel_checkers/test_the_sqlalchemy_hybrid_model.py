@@ -206,46 +206,44 @@ def test_the_plugins_register_installs_the_model() -> None:
     assert after == [util.Uninferable]
 
 
-class _ReportedSymbols:
-    """What a :class:`~pylint.testutils.CheckerTestCase`'s checker reports over a module."""
+def _symbols(case: CheckerTestCase, source: str) -> list[str]:
+    """Return the symbols *case*'s checker reports walking *source*.
 
-    def _symbols(self, source: str) -> list[str]:
-        """Return the symbols the checker reports walking *source*.
+    Args:
+        case: The test, whose class names the checker.
+        source: A whole module.
 
-        Args:
-            source: A whole module.
-
-        Returns:
-            Each message's symbol, in order.
-        """
-        self.walk(astroid.parse(source))
-        return [message.msg_id for message in self.linter.release_messages()]
+    Returns:
+        Each message's symbol, in order.
+    """
+    case.walk(astroid.parse(source))
+    return [message.msg_id for message in case.linter.release_messages()]
 
 
 @pytest.mark.usefixtures("hybrid_model")
-class TestNoMemberOnAHybrid(_ReportedSymbols, CheckerTestCase):
+class TestNoMemberOnAHybrid(CheckerTestCase):
     """``no-member`` is silent on a hybrid's SQL operator, and still speaks on a lookalike's."""
 
     CHECKER_CLASS = TypeChecker
 
     def test_a_hybrids_operator_through_its_class_is_not_flagged(self) -> None:
         """``Model.figure.is_(None)`` is the query every hybrid exists for."""
-        assert not self._symbols(HYBRID_MODEL + "Model.figure.is_(None)\n")
+        assert not _symbols(self, HYBRID_MODEL + "Model.figure.is_(None)\n")
 
     def test_a_lookalikes_operator_through_its_class_is_flagged(self) -> None:
         """The false positive the model removes, on what it does not model."""
-        assert self._symbols(LOOKALIKE_MODEL + "Model.figure.is_(None)\n") == ["no-member"]
+        assert _symbols(self, LOOKALIKE_MODEL + "Model.figure.is_(None)\n") == ["no-member"]
 
 
 @pytest.mark.usefixtures("hybrid_model")
-class TestComparingAHybrid(_ReportedSymbols, CheckerTestCase):
+class TestComparingAHybrid(CheckerTestCase):
     """A hybrid compared through its class is no callable, where a plain property is one."""
 
     CHECKER_CLASS = ComparisonChecker
 
     def test_a_hybrid_compared_through_its_class_is_not_a_callable(self) -> None:
         """``Model.figure == 1`` is a SQL comparison, as ``Transfer.amount == x`` is."""
-        assert not self._symbols(HYBRID_MODEL + "print(Model.figure == 1)\n")
+        assert not _symbols(self, HYBRID_MODEL + "print(Model.figure == 1)\n")
 
     def test_a_plain_property_compared_through_its_class_is_one(self) -> None:
         """Why the model answers "unknown" and not "a property".
@@ -255,6 +253,6 @@ class TestComparingAHybrid(_ReportedSymbols, CheckerTestCase):
         ``Transfer.amount == data["amount"]`` (``app/routes/transfers/mutations.py``).
         """
         source = HYBRID_MODEL.replace("@hybrid_property", "@property")
-        assert self._symbols(source + "print(Model.figure == 1)\n") == [
+        assert _symbols(self, source + "print(Model.figure == 1)\n") == [
             "comparison-with-callable",
         ]

@@ -17,7 +17,7 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main
 from tools.quill._git import marker
-from tools.quill._histories import Door, claim, judging, landed, merge, never, sent, start
+from tools.quill._histories import answering, claim, judging, landed, merge, never, sent, start
 from tools.quill._histories import undone, verdict
 
 #: The base's ignore file: what the image leaves out, as the repository's own leaves it out.
@@ -130,9 +130,10 @@ def test_the_cards_own_claim_changing_production_lands(check, image):
     root, base = image
     _, tip = claim(root, base, 212)
     work = commit_files(root, tip, "the fix", {"app.py": "a money fix\n"})
-    door = Door()
+    asked = []
+    door = answering(asked)
     assert check(base, work, "card/212", door=door)[:2] == (0, verdict("card/212", 1, 0) + "\n")
-    assert door.asked == [sent("card/212", {212})]
+    assert asked == [sent("card/212", {212})]
 
 
 def test_a_revert_deleting_the_marker_with_its_code_lands(check, image):

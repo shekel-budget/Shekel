@@ -11,7 +11,7 @@ must-knows; a fact lives in one tier and the other tiers point at it.
 
 ## Test Infrastructure
 
-- Tests use a real PostgreSQL database (`TEST_DATABASE_URL` or TestConfig defaults).
+- Tests use a real PostgreSQL database (`TEST_DATABASE_URL`, or the default in `app/config.py`).
 - `conftest.py` builds the app once per worker, and the `db` fixture (`tests/_app_fixtures.py`)
   clones each test's database from the template and drops it when the test ends, so nothing is
   truncated.

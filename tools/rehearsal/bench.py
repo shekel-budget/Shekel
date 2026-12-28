@@ -98,7 +98,8 @@ from psycopg import sql
 from tools.ci import arcs, gitcmd
 
 _CLUSTER = arcs.REPO / "scripts" / "private_cluster.py"
-_IMAGE_BUILDER = arcs.REPO / "scripts" / "build_test_db_image.py"
+#: The image builder, run as a module from this checkout, whose ``app`` it imports.
+_IMAGE_BUILDER = "scripts.build_test_db_image"
 #: The postgres pin's one reader, run on a revision's compose file (the module says why).
 _PIN_READER = arcs.REPO / "scripts" / "postgres_pin.py"
 #: The compose file a revision pins its postgres build in, relative to its tree.
@@ -360,8 +361,8 @@ def image_tag() -> str:
             be prepared.
     """
     chosen = cluster("daemon").strip()
-    done = run([sys.executable, str(_IMAGE_BUILDER), "--json"],
-                env=builder_environment(arcs.REPO, chosen))
+    done = run([sys.executable, "-m", _IMAGE_BUILDER, "--json"],
+                env=builder_environment(arcs.REPO, chosen), cwd=arcs.REPO)
     if done.returncode:
         raise BenchError(f"build_test_db_image.py exited {done.returncode}: "
                          f"{(done.stderr or done.stdout).strip()}")

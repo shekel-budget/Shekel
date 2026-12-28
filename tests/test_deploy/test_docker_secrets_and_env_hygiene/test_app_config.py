@@ -1,31 +1,26 @@
-"""The app's configuration: ProdConfig refuses the Docker-secret placeholder as its SECRET_KEY, and
-DevConfig states its cookie posture (audit findings F-112, F-148).
+"""The app's configuration: production refuses the Docker-secret placeholder as its SECRET_KEY, and
+development states its cookie posture (audit findings F-112, F-148).
 """
 
 from __future__ import annotations
 
-import re
-from importlib import reload
+import ast
 
 import pytest
 
-from app import config as config_module
+from app.config import configuration
+from tests._configurations import production_environment
 
 from ._helpers import APP_CONFIG
 
 
-# ──────────────────────────────────────────────────────────────────
-# F-112: DevConfig pragma comment for HTTP-localhost cookie posture
-# ──────────────────────────────────────────────────────────────────
-
-
-class TestProdConfigRejectsDockerSecretPlaceholder:
-    """ProdConfig rejects ``replaced_by_docker_secret`` as a SECRET_KEY value.
+class TestProductionRejectsDockerSecretPlaceholder:
+    """Production rejects ``replaced_by_docker_secret`` as a SECRET_KEY value.
 
     Defense-in-depth complement to the entrypoint.sh case statement:
     the entrypoint catches the placeholder before the server starts;
-    this Python-side check catches it again at Flask config
-    load time.  Both fire at different layers of the boot sequence so
+    this Python-side check catches it again when the configuration is
+    built.  Both fire at different layers of the boot sequence so
     a regression in either one is caught by the other.
     """
 
@@ -40,10 +35,10 @@ class TestProdConfigRejectsDockerSecretPlaceholder:
         ],
         ids=["exact-match", "padded-long"],
     )
-    def test_prodconfig_rejects_docker_secret_placeholder(
+    def test_production_rejects_docker_secret_placeholder(
         self, placeholder_value: str, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """ProdConfig refuses to load when SECRET_KEY is the documented placeholder.
+        """Production refuses to build when SECRET_KEY is the documented placeholder.
 
         Both the exact placeholder and longer ``startswith`` variants
         must surface the ``known placeholder`` error.  Without these
@@ -52,73 +47,52 @@ class TestProdConfigRejectsDockerSecretPlaceholder:
         placeholder value -- exactly the F-148 weakness Commit C-38
         is closing.
         """
-        # ProdConfig reads SECRET_KEY at class-attribute time
-        # (BaseConfig.SECRET_KEY = os.getenv(...)) so we must set the
-        # env var BEFORE the module reload.  Use monkeypatch so any
-        # exception in the test body still rolls the env back.
-        monkeypatch.setenv("SECRET_KEY", placeholder_value)
-        monkeypatch.setenv("DATABASE_URL", "postgresql://x:x@x:5432/x")
-        try:
-            reload(config_module)
-            with pytest.raises(ValueError, match="known placeholder"):
-                config_module.ProdConfig()
-        finally:
-            # Reload once more after the test so the next test that
-            # touches config_module sees the original env-driven
-            # class attributes.
-            reload(config_module)
+        production_environment(monkeypatch, SECRET_KEY=placeholder_value)
+        with pytest.raises(ValueError, match="known placeholder"):
+            configuration("production")
 
 
-class TestDevConfigPragma:
-    """``DevConfig`` carries an explicit pragma for its cookie posture.
+# ──────────────────────────────────────────────────────────────────
+# F-112: development's pragma for its HTTP-localhost cookie posture
+# ──────────────────────────────────────────────────────────────────
 
-    The audit-verified gap: DevConfig inherits Flask's defaults for
+
+class TestDevelopmentsPragma:
+    """Development's configuration carries an explicit pragma for its cookie posture.
+
+    The audit-verified gap: development keeps Flask's defaults for
     ``SESSION_COOKIE_SECURE`` (False), ``SESSION_COOKIE_SAMESITE``
-    (None), and ``SESSION_COOKIE_HTTPONLY`` (True), but does not
-    document why it diverges from ProdConfig's hardened defaults.  An
-    operator skim-reading config.py would see DevConfig as a hole.
+    (None), and ``SESSION_COOKIE_HTTPONLY`` (True), but did not
+    document why it diverges from production's hardened settings.  An
+    operator skim-reading config.py would see it as a hole.
     The C-38 pragma makes the rationale explicit so a future reader
     -- or a future audit -- understands the divergence is deliberate.
     """
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def config_text(cls) -> str:
-        """Return the full app/config.py source as a string."""
-        return APP_CONFIG.read_text(encoding="utf-8")
+    def test_developments_docstring_covers_the_cookie_flags(self) -> None:
+        """The docstring of the function that builds it covers the cookie-flag pragma.
 
-    def test_devconfig_class_has_substantive_docstring(
-        self, config_text: str,
-    ) -> None:
-        """DevConfig's docstring covers the cookie-flag pragma.
-
-        Match the DevConfig class header and isolate its body before
-        the next class or end-of-file.  The docstring must mention
-        the specific cookie flags that are NOT set, not just a
-        generic "dev mode" line.
+        It must mention the specific cookie flags that are NOT set, not
+        just a generic "dev mode" line.
         """
-        # Capture from "class DevConfig" up to the next "class " or
-        # end of file.  ``re.DOTALL`` lets ``.`` cross newlines.
-        match = re.search(
-            r"class DevConfig\(BaseConfig\):(.+?)(?=\nclass |\Z)",
-            config_text,
-            re.DOTALL,
-        )
-        assert match is not None, "DevConfig class not found in app/config.py"
-        body = match.group(1)
+        module = ast.parse(APP_CONFIG.read_text(encoding="utf-8"))
+        builders = {
+            node.name: node for node in module.body if isinstance(node, ast.FunctionDef)
+        }
+        pragma = ast.get_docstring(builders["_development"])
         # Must mention the specific finding ID so a future audit
         # reviewer can match the pragma to the audit catalog.
-        assert "F-112" in body, (
-            "DevConfig docstring does not reference audit finding F-112; "
+        assert "F-112" in pragma, (
+            "development's docstring does not reference audit finding F-112; "
             "future audit reviewers cannot match the pragma to the "
             "audit catalog."
         )
         # Must mention the load-bearing cookie flag the pragma is
         # explaining.  ``SESSION_COOKIE_SECURE`` is the flag that
-        # would silently break dev if DevConfig adopted ProdConfig's
+        # would silently break dev if development adopted production's
         # posture, so it is the one that matters most.
-        assert "SESSION_COOKIE_SECURE" in body, (
-            "DevConfig docstring does not mention SESSION_COOKIE_SECURE; "
+        assert "SESSION_COOKIE_SECURE" in pragma, (
+            "development's docstring does not mention SESSION_COOKIE_SECURE; "
             "the pragma is supposed to explain why dev does NOT set "
-            "this flag (Flask's default is False; ProdConfig sets True)."
+            "this flag (Flask's default is False; production sets True)."
         )

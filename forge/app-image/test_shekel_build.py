@@ -17,7 +17,7 @@ from builds import ARCHIVE, Record, image_name
 from refusal import Refusal
 from shekel_build import GITEA, MAIN, Host, build, main
 from sources import REACHABLE, Branch, Source
-from stand_ins import FakeDocker, FakeMachine, Image, fake_machine, saved
+from stand_ins import FakeDocker, FakeMachine, fake_machine, image, saved
 from throwaway import Repository
 
 STAMP = "20261223T170000Z"
@@ -118,7 +118,7 @@ def test_another_commit_s_image_is_refused(
         host: Host, machine: FakeMachine, docker: FakeDocker) -> None:
     """A machine that leaves an image of the right name, built from another commit, has nothing
     loaded and nothing recorded."""
-    (machine.state / "left").write_bytes(saved(Image(NAME, "f" * 40).files))
+    (machine.state / "left").write_bytes(saved(image(NAME, "f" * 40).files))
     with pytest.raises(Refusal, match="was built from 'ffffffff.*', not "):
         build(host, STAMP)
     _nothing_is_left(host, docker)
@@ -133,7 +133,7 @@ def test_a_second_image_is_refused(
             "io.containerd.image.name": "shekel.invalid/app:other"}})
 
     commit = shekel.git("rev-parse", "HEAD").strip()
-    (machine.state / "left").write_bytes(saved(Image(NAME, commit, named=second).files))
+    (machine.state / "left").write_bytes(saved(image(NAME, commit, named=second).files))
     with pytest.raises(Refusal, match="names 2 images, not the one"):
         build(host, STAMP)
     _nothing_is_left(host, docker)

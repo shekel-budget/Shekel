@@ -220,7 +220,7 @@ _DECLARED_OPENINGS_IN_THE_WAY = _ACCOUNTS_TO_RESTATE.replace(
 )
 
 
-def _reject_declared_openings(bind) -> None:
+def _reject_declared_openings(bind: sa.Connection) -> None:
     """Refuse to restate an opening figure a human stated.
 
     **This migration carries every equity forward verbatim, and that is only
@@ -287,7 +287,7 @@ def _reject_declared_openings(bind) -> None:
     )
 
 
-def _restate(bind) -> list:
+def _restate(bind: sa.Connection) -> list:
     """Append one opening restatement per account whose records reach into it.
 
     The figure and its provenance are carried forward verbatim: this migration
@@ -417,7 +417,7 @@ _RESTATEMENTS_STANDING = f"""
 """
 
 
-def _report_restatements_standing(bind) -> None:
+def _report_restatements_standing(bind: sa.Connection) -> None:
     """Print every opening restatement this downgrade is leaving in place.
 
     The downgrade removes the CONSTRAINT and no data, so this is the whole of

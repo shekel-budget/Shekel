@@ -144,6 +144,8 @@ Revision ID: b4b588a49a0c
 Revises: c42b1d9a4e8f
 Create Date: 2026-05-12
 """
+from typing import NamedTuple
+
 from alembic import op
 import sqlalchemy as sa
 
@@ -155,13 +157,53 @@ branch_labels = None
 depends_on = None
 
 
-# Ref-FK recreation specifications (F-073).  Each tuple is the data
-# required to ``DROP CONSTRAINT <old>`` and ``ADD CONSTRAINT <new>``
-# on the referencing table:
-#
-#   (source_schema, source_table, source_column,
-#    target_schema, target_table, target_column,
-#    legacy_name, new_name, new_ondelete)
+class ForeignKeySpec(NamedTuple):
+    """What it takes to drop one foreign key and add it again under a new rule.
+
+    Attributes:
+        source_schema: Schema of the referencing table.
+        source_table: Referencing table name.
+        source_column: Referencing column name (single-column FKs
+            only -- the Shekel schema has no composite ref FKs).
+        target_schema: Schema of the referenced table.
+        target_table: Referenced table name.
+        target_column: Referenced column name (always ``id`` in
+            practice; the field is here for symmetry).
+        legacy_name: Current constraint name in pg_constraint.
+        new_name: Constraint name to install after the rename.  May
+            equal ``legacy_name`` when only the ondelete changes
+            (the savings_goals FKs).
+        new_ondelete: SQL keyword for the new ondelete clause --
+            ``"RESTRICT"`` for the nine ref-FKs, ``"CASCADE"`` for
+            the transfers.pay_period_id realignment.
+    """
+
+    source_schema: str
+    source_table: str
+    source_column: str
+    target_schema: str
+    target_table: str
+    target_column: str
+    legacy_name: str
+    new_name: str
+    new_ondelete: str
+
+    def undone(self, old_ondelete: str) -> "ForeignKeySpec":
+        """Return the spec that puts this foreign key back as it was.
+
+        Args:
+            old_ondelete: The ondelete clause it had before this revision.
+
+        Returns:
+            The same columns, the two names swapped, *old_ondelete*.
+        """
+        return self._replace(
+            legacy_name=self.new_name, new_name=self.legacy_name,
+            new_ondelete=old_ondelete,
+        )
+
+
+# Ref-FK recreation specifications (F-073).
 #
 # The two ``fk_savings_goals_*`` entries reuse the same name as the
 # legacy because migration ``4f2d894216ad`` already created them
@@ -169,64 +211,64 @@ depends_on = None
 # Every other entry advances the name from the Alembic-default
 # ``<table>_<column>_fkey`` pattern to the convention-matching
 # ``fk_<table>_<column_0_name>`` pattern.
-REF_FK_SPECS: tuple[tuple[str, str, str, str, str, str, str, str, str], ...] = (
-    (
+REF_FK_SPECS: tuple[ForeignKeySpec, ...] = (
+    ForeignKeySpec(
         "ref", "account_types", "category_id",
         "ref", "account_type_categories", "id",
         "account_types_category_id_fkey",
         "fk_account_types_category_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "budget", "savings_goals", "goal_mode_id",
         "ref", "goal_modes", "id",
         "fk_savings_goals_goal_mode_id",
         "fk_savings_goals_goal_mode_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "budget", "savings_goals", "income_unit_id",
         "ref", "income_units", "id",
         "fk_savings_goals_income_unit_id",
         "fk_savings_goals_income_unit_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "salary", "paycheck_deductions", "calc_method_id",
         "ref", "calc_methods", "id",
         "paycheck_deductions_calc_method_id_fkey",
         "fk_paycheck_deductions_calc_method_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "salary", "paycheck_deductions", "deduction_timing_id",
         "ref", "deduction_timings", "id",
         "paycheck_deductions_deduction_timing_id_fkey",
         "fk_paycheck_deductions_deduction_timing_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "salary", "salary_profiles", "filing_status_id",
         "ref", "filing_statuses", "id",
         "salary_profiles_filing_status_id_fkey",
         "fk_salary_profiles_filing_status_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "salary", "salary_raises", "raise_type_id",
         "ref", "raise_types", "id",
         "salary_raises_raise_type_id_fkey",
         "fk_salary_raises_raise_type_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "salary", "state_tax_configs", "tax_type_id",
         "ref", "tax_types", "id",
         "state_tax_configs_tax_type_id_fkey",
         "fk_state_tax_configs_tax_type_id",
         "RESTRICT",
     ),
-    (
+    ForeignKeySpec(
         "salary", "tax_bracket_sets", "filing_status_id",
         "ref", "filing_statuses", "id",
         "tax_bracket_sets_filing_status_id_fkey",
@@ -238,11 +280,9 @@ REF_FK_SPECS: tuple[tuple[str, str, str, str, str, str, str, str, str], ...] = (
 
 # transfers.pay_period_id realignment (F-136).  The constraint is
 # dropped from RESTRICT and recreated as CASCADE under the
-# convention-matching name.  Standalone tuple because the downgrade
+# convention-matching name.  Standalone because the downgrade
 # must restore RESTRICT (not NO ACTION) here.
-TRANSFERS_PAY_PERIOD_SPEC: tuple[
-    str, str, str, str, str, str, str, str, str
-] = (
+TRANSFERS_PAY_PERIOD_SPEC = ForeignKeySpec(
     "budget", "transfers", "pay_period_id",
     "budget", "pay_periods", "id",
     "transfers_pay_period_id_fkey",
@@ -263,7 +303,7 @@ _CONFDELTYPE_TO_LABEL: dict[str, str] = {
 }
 
 
-def _constraint_exists(bind, schema: str, name: str) -> bool:
+def _constraint_exists(bind: sa.Connection, schema: str, name: str) -> bool:
     """Return True iff ``schema.name`` is a constraint in ``pg_constraint``.
 
     Uses the schema-qualified ``pg_constraint`` lookup pattern
@@ -297,7 +337,7 @@ def _constraint_exists(bind, schema: str, name: str) -> bool:
     ).scalar())
 
 
-def _fk_ondelete(bind, schema: str, name: str) -> str | None:
+def _fk_ondelete(bind: sa.Connection, schema: str, name: str) -> str | None:
     """Return the human-readable ondelete clause of an FK, or None.
 
     Reads ``pg_constraint.confdeltype`` and maps the single-character
@@ -336,18 +376,7 @@ def _fk_ondelete(bind, schema: str, name: str) -> str | None:
     return _CONFDELTYPE_TO_LABEL[code]
 
 
-def drop_and_recreate_fk(
-    bind,
-    source_schema: str,
-    source_table: str,
-    source_column: str,
-    target_schema: str,
-    target_table: str,
-    target_column: str,
-    legacy_name: str,
-    new_name: str,
-    new_ondelete: str,
-) -> bool:
+def drop_and_recreate_fk(bind: sa.Connection, spec: ForeignKeySpec) -> bool:
     """Drop the legacy FK constraint and recreate with new ondelete + name.
 
     The single-character return drives the idempotency contract:
@@ -369,41 +398,27 @@ def drop_and_recreate_fk(
     Args:
         bind: SQLAlchemy ``Connection``-like object exposing
             ``execute``.
-        source_schema: Schema of the referencing table.
-        source_table: Referencing table name.
-        source_column: Referencing column name (single-column FKs
-            only -- the Shekel schema has no composite ref FKs).
-        target_schema: Schema of the referenced table.
-        target_table: Referenced table name.
-        target_column: Referenced column name (always ``id`` in
-            practice; the parameter is here for symmetry).
-        legacy_name: Current constraint name in pg_constraint.
-        new_name: Constraint name to install after the rename.  May
-            equal ``legacy_name`` when only the ondelete changes
-            (the savings_goals FKs).
-        new_ondelete: SQL keyword for the new ondelete clause --
-            ``"RESTRICT"`` for the nine ref-FKs, ``"CASCADE"`` for
-            the transfers.pay_period_id realignment.
+        spec: The foreign key, and what it becomes.
 
     Returns:
         True iff DDL ran on this call.
     """
     # Idempotency: short-circuit when the new state is already in place.
-    current_ondelete = _fk_ondelete(bind, source_schema, new_name)
-    if current_ondelete == new_ondelete:
+    current_ondelete = _fk_ondelete(bind, spec.source_schema, spec.new_name)
+    if current_ondelete == spec.new_ondelete:
         return False
     # Drop the legacy constraint when it still exists.  The check
     # tolerates the partial-application state where the new
     # constraint was already created out-of-band but the old one
     # remains (this is unusual but produces a clean error path
     # rather than a Postgres "constraint does not exist" exception).
-    if _constraint_exists(bind, source_schema, legacy_name):
+    if _constraint_exists(bind, spec.source_schema, spec.legacy_name):
         # Safe to interpolate: every value in REF_FK_SPECS and
         # TRANSFERS_PAY_PERIOD_SPEC is a module-level literal that
         # cannot contain SQL injection characters.
         op.execute(
-            f"ALTER TABLE {source_schema}.{source_table} "
-            f"DROP CONSTRAINT {legacy_name}"
+            f"ALTER TABLE {spec.source_schema}.{spec.source_table} "
+            f"DROP CONSTRAINT {spec.legacy_name}"
         )
     # Create the new constraint.  ``op.create_foreign_key`` would
     # accept this through its Python API but emits the same ALTER
@@ -411,17 +426,17 @@ def drop_and_recreate_fk(
     # constraint spec reads identically to a ``\d+`` PostgreSQL
     # rendering.
     op.execute(
-        f"ALTER TABLE {source_schema}.{source_table} "
-        f"ADD CONSTRAINT {new_name} "
-        f"FOREIGN KEY ({source_column}) "
-        f"REFERENCES {target_schema}.{target_table} ({target_column}) "
-        f"ON DELETE {new_ondelete}"
+        f"ALTER TABLE {spec.source_schema}.{spec.source_table} "
+        f"ADD CONSTRAINT {spec.new_name} "
+        f"FOREIGN KEY ({spec.source_column}) "
+        f"REFERENCES {spec.target_schema}.{spec.target_table} ({spec.target_column}) "
+        f"ON DELETE {spec.new_ondelete}"
     )
     return True
 
 
 def assert_fk_ondelete(
-    bind, schema: str, name: str, expected_ondelete: str,
+    bind: sa.Connection, schema: str, name: str, expected_ondelete: str,
 ) -> None:
     """Verify the FK has the expected ondelete clause after DDL.
 
@@ -475,33 +490,10 @@ def upgrade():
     """
     bind = op.get_bind()
 
-    # Group 1: Ref-FK ondelete sweep.
-    for (
-        source_schema, source_table, source_column,
-        target_schema, target_table, target_column,
-        legacy_name, new_name, new_ondelete,
-    ) in REF_FK_SPECS:
-        drop_and_recreate_fk(
-            bind,
-            source_schema, source_table, source_column,
-            target_schema, target_table, target_column,
-            legacy_name, new_name, new_ondelete,
-        )
-        assert_fk_ondelete(bind, source_schema, new_name, new_ondelete)
-
-    # Group 2: transfers.pay_period_id realignment.
-    (
-        src_schema, src_table, src_col,
-        tgt_schema, tgt_table, tgt_col,
-        legacy, new, new_action,
-    ) = TRANSFERS_PAY_PERIOD_SPEC
-    drop_and_recreate_fk(
-        bind,
-        src_schema, src_table, src_col,
-        tgt_schema, tgt_table, tgt_col,
-        legacy, new, new_action,
-    )
-    assert_fk_ondelete(bind, src_schema, new, new_action)
+    # Group 1: Ref-FK ondelete sweep.  Group 2: transfers.pay_period_id realignment.
+    for spec in (*REF_FK_SPECS, TRANSFERS_PAY_PERIOD_SPEC):
+        drop_and_recreate_fk(bind, spec)
+        assert_fk_ondelete(bind, spec.source_schema, spec.new_name, spec.new_ondelete)
 
 
 def downgrade():
@@ -526,35 +518,11 @@ def downgrade():
     """
     bind = op.get_bind()
 
-    # Reverse group 2: transfers.pay_period_id ondelete RESTORE to RESTRICT.
-    (
-        src_schema, src_table, src_col,
-        tgt_schema, tgt_table, tgt_col,
-        legacy, new, _new_action,
-    ) = TRANSFERS_PAY_PERIOD_SPEC
-    # Swap legacy <-> new and use the pre-C-43 ondelete (RESTRICT).
-    drop_and_recreate_fk(
-        bind,
-        src_schema, src_table, src_col,
-        tgt_schema, tgt_table, tgt_col,
-        legacy_name=new,
-        new_name=legacy,
-        new_ondelete="RESTRICT",
-    )
+    # Reverse group 2: transfers.pay_period_id was RESTRICT before C-43.
+    drop_and_recreate_fk(bind, TRANSFERS_PAY_PERIOD_SPEC.undone("RESTRICT"))
 
     # Reverse group 1: ref-FK ondelete restoration.  All nine FKs
     # had no explicit ondelete pre-C-43 (PostgreSQL implicit NO
-    # ACTION).  Swap legacy <-> new and use NO ACTION.
-    for (
-        source_schema, source_table, source_column,
-        target_schema, target_table, target_column,
-        legacy_name, new_name, _new_ondelete,
-    ) in REF_FK_SPECS:
-        drop_and_recreate_fk(
-            bind,
-            source_schema, source_table, source_column,
-            target_schema, target_table, target_column,
-            legacy_name=new_name,
-            new_name=legacy_name,
-            new_ondelete="NO ACTION",
-        )
+    # ACTION).
+    for spec in REF_FK_SPECS:
+        drop_and_recreate_fk(bind, spec.undone("NO ACTION"))

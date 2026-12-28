@@ -57,118 +57,33 @@ Four steps, in order:
    to what every clone copies; ``CREATE DATABASE ... TEMPLATE`` still
    copies it (ruling#3870).  Last, because the verify connects.
 
-Environment variables (read at module load before app import):
+Environment variable (read when this module is loaded):
 
 * ``TEST_ADMIN_DATABASE_URL`` (default ``postgresql:///postgres``):
   DSN with permission to ``CREATE DATABASE`` / ``DROP DATABASE``.
   Must point at a database OTHER THAN the template -- DROP DATABASE
   cannot run against the connection's own database.
-* ``SECRET_KEY``: Used by ``create_app('testing')``.  Defaults to a
-  non-production sentinel value if unset; the template database is
-  never reachable through Gunicorn so the value is purely a
-  placeholder needed for app construction.
-* ``DATABASE_URL_APP``: Overridden to the empty string (= unset, per
-  the config resolver's documented contract) -- the script needs DDL
-  privileges (the owner role, ``DATABASE_URL``), not the
-  least-privilege app role.  Matches ``scripts/audit_cleanup.py``.
+
+The app is built on the template's own address (``create_app``'s
+``database_url``), the admin DSN's with the template's name, so it
+logs in as the role that may run DDL, whatever address the
+environment names for the web login.
 
 Usage::
 
-    python scripts/build_test_template.py
+    python -m scripts.build_test_template
 
     # With an explicit admin DSN (TCP + password) ----
     TEST_ADMIN_DATABASE_URL=postgresql://shekel_user:shekel_pass@localhost:5433/postgres \\
-        python scripts/build_test_template.py
+        python -m scripts.build_test_template
 """
 
 import os
 import sys
 from urllib.parse import urlparse, urlunparse
 
-
-# ---------------------------------------------------------------------------
-# Defaults
-# ---------------------------------------------------------------------------
-_DEFAULT_ADMIN_URL: str = "postgresql:///postgres"
-# Non-production placeholder.  The template database is never reachable
-# through Gunicorn, so the value is purely scaffolding to satisfy the
-# Flask config's ``_reject_sentinel`` and 32-character minimum.  Set
-# only if the caller did not pre-populate SECRET_KEY (an operator who
-# already exports a value should keep theirs).
-_DEFAULT_SECRET_KEY: str = "build-test-template-key-32-characters-long-not-prod"
-_REQUIRED_SCHEMAS: tuple[str, ...] = ("ref", "auth", "budget", "salary", "system")
-# Sourced from ``app.ref_seeds.ACCT_TYPE_SEEDS`` -- the seed currently
-# defines 19 account types (the 18 financial types plus the Property
-# physical-asset type added by the home-equity mini-sprint).  The
-# verification step asserts the count round-trips through the seed call
-# so an accidental edit to the seed list (e.g. a deleted row) surfaces
-# here, not in test failures.
-_EXPECTED_ACCOUNT_TYPE_COUNT: int = 19
-# How many ids each table's range holds; see
-# :func:`_start_each_table_in_an_id_range_of_its_own`.
-_ID_RANGE_WIDTH: int = 1_000_000
-# The schemas whose tables are given ranges: every required schema but
-# ``ref``, whose rows carry literal ids production shares (the function says
-# why that excludes them).
-_ID_RANGED_SCHEMAS: tuple[str, ...] = tuple(
-    schema for schema in _REQUIRED_SCHEMAS if schema != "ref"
-)
-
-
-# ---------------------------------------------------------------------------
-# Resolve configuration from environment and prepare the import path.
-#
-# These statements MUST run before ``from app import create_app`` below:
-# ``app.config.TestConfig.SQLALCHEMY_DATABASE_URI`` reads
-# ``TEST_DATABASE_URL`` at class-body evaluation time, which happens
-# during the first ``app`` import.  Setting the variable after that
-# import would leave the app pointed at whatever DSN was in the
-# environment when the module was first loaded -- which is never the
-# template DB this script just created.
-# ---------------------------------------------------------------------------
-ADMIN_URL: str = os.environ.get("TEST_ADMIN_DATABASE_URL", _DEFAULT_ADMIN_URL)
-# THE TEMPLATE'S NAME IS A CONSTANT, NOT A KNOB (plan step
-# ``balance:X-br-4``).  It was resolved from ``TEST_TEMPLATE_DATABASE`` --
-# environment, then the repo ``.env`` -- so that two checkouts sharing ONE
-# postmaster could each build a template at their own migration head without
-# overwriting the other's.  ``scripts/test.sh`` now gives every run a private
-# cluster, so there is one template per cluster and nothing to name it apart
-# from.  ``tests/_worker_database.py`` and ``scripts/build_test_db_image.py``
-# (``_TEMPLATE_DATABASE``, which its verifier reads) spell the same constant;
-# all THREE must agree or the suite clones a template nobody built.
-TEMPLATE_DB: str = "shekel_test_template"
-
-# Build the template DSN by replacing the database name (the URL's
-# path component) in the admin DSN.  Preserves scheme, host, port,
-# user, password, query, and fragment so an admin DSN like
-# ``postgresql://shekel_user:shekel_pass@localhost:5433/postgres`` becomes
-# ``postgresql://shekel_user:shekel_pass@localhost:5433/shekel_test_template``.
-_parsed_admin = urlparse(ADMIN_URL)
-TEMPLATE_URL: str = urlunparse(_parsed_admin._replace(path=f"/{TEMPLATE_DB}"))
-
-os.environ["TEST_DATABASE_URL"] = TEMPLATE_URL
-os.environ.setdefault("SECRET_KEY", _DEFAULT_SECRET_KEY)
-# Force the owner role -- the script needs DDL privileges (CREATE
-# TABLE, CREATE TRIGGER, ...).  ``app/config.py`` prefers
-# ``DATABASE_URL_APP`` over ``DATABASE_URL`` when both are set, which
-# is correct for the runtime app (least privilege) but wrong here.
-# Empty string rather than ``pop``: config.py's ``load_dotenv()``
-# (override=False) re-inserts a ``.env`` ``DATABASE_URL_APP`` line
-# into an absent key, defeating the override; an existing-but-empty
-# key survives dotenv and the config resolver documents
-# empty-as-unset (falls through to DATABASE_URL).  See the matching
-# block in scripts/audit_cleanup.py.  The assignment is
-# process-local; the parent shell's env is untouched.
-os.environ["DATABASE_URL_APP"] = ""
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- the environment setup (TEST_DATABASE_URL,
-# SECRET_KEY, the DATABASE_URL_APP override) and the sys.path bootstrap
-# above must run before these imports: the app config reads the environment
-# at import time, and ``app`` only resolves once the repo root is on sys.path.
-# pylint: disable=wrong-import-position
 import psycopg
+from flask import Flask
 from psycopg import sql
 
 from app import create_app
@@ -196,6 +111,53 @@ from app.extensions import db
 from app.opening_infrastructure import ALL_ARMS, apply_opening_infrastructure
 from app.ref_seeds import seed_reference_data
 from scripts.schema_parity import refuse_schema_drift
+
+
+# ---------------------------------------------------------------------------
+# Defaults
+# ---------------------------------------------------------------------------
+_DEFAULT_ADMIN_URL: str = "postgresql:///postgres"
+_REQUIRED_SCHEMAS: tuple[str, ...] = ("ref", "auth", "budget", "salary", "system")
+# Sourced from ``app.ref_seeds.ACCT_TYPE_SEEDS`` -- the seed currently
+# defines 19 account types (the 18 financial types plus the Property
+# physical-asset type added by the home-equity mini-sprint).  The
+# verification step asserts the count round-trips through the seed call
+# so an accidental edit to the seed list (e.g. a deleted row) surfaces
+# here, not in test failures.
+_EXPECTED_ACCOUNT_TYPE_COUNT: int = 19
+# How many ids each table's range holds; see
+# :func:`_start_each_table_in_an_id_range_of_its_own`.
+_ID_RANGE_WIDTH: int = 1_000_000
+# The schemas whose tables are given ranges: every required schema but
+# ``ref``, whose rows carry literal ids production shares (the function says
+# why that excludes them).
+_ID_RANGED_SCHEMAS: tuple[str, ...] = tuple(
+    schema for schema in _REQUIRED_SCHEMAS if schema != "ref"
+)
+
+
+# ---------------------------------------------------------------------------
+# The two addresses the build works through.
+# ---------------------------------------------------------------------------
+ADMIN_URL: str = os.environ.get("TEST_ADMIN_DATABASE_URL", _DEFAULT_ADMIN_URL)
+# THE TEMPLATE'S NAME IS A CONSTANT, NOT A KNOB (plan step
+# ``balance:X-br-4``).  It was resolved from ``TEST_TEMPLATE_DATABASE`` --
+# environment, then the repo ``.env`` -- so that two checkouts sharing ONE
+# postmaster could each build a template at their own migration head without
+# overwriting the other's.  ``scripts/test.sh`` now gives every run a private
+# cluster, so there is one template per cluster and nothing to name it apart
+# from.  ``tests/_worker_database.py`` and ``scripts/build_test_db_image.py``
+# (``_TEMPLATE_DATABASE``, which its verifier reads) spell the same constant;
+# all THREE must agree or the suite clones a template nobody built.
+TEMPLATE_DB: str = "shekel_test_template"
+
+# Build the template DSN by replacing the database name (the URL's
+# path component) in the admin DSN.  Preserves scheme, host, port,
+# user, password, query, and fragment so an admin DSN like
+# ``postgresql://shekel_user:shekel_pass@localhost:5433/postgres`` becomes
+# ``postgresql://shekel_user:shekel_pass@localhost:5433/shekel_test_template``.
+_parsed_admin = urlparse(ADMIN_URL)
+TEMPLATE_URL: str = urlunparse(_parsed_admin._replace(path=f"/{TEMPLATE_DB}"))
 
 
 def _recreate_template_database() -> None:
@@ -304,7 +266,7 @@ def _start_each_table_in_an_id_range_of_its_own() -> None:
     db.session.commit()
 
 
-def _populate_template(app) -> None:
+def _populate_template(app: Flask) -> None:
     """Materialise the schema, run migrations, re-apply the infrastructure, seed.
 
     Steps, in order:
@@ -614,7 +576,7 @@ def main() -> int:
     _recreate_template_database()
     print("  Step 1/4: dropped and recreated empty database.")
 
-    app = create_app("testing")
+    app = create_app("testing", database_url=TEMPLATE_URL)
     _populate_template(app)
     print("  Step 2/4: migrated to head, applied audit, seeded reference data.")
 

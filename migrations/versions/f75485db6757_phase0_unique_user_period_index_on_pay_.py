@@ -68,7 +68,7 @@ _NEW_CONSTRAINT = "uq_pay_periods_user_index"
 _COLUMNS = ["user_id", "period_index"]
 
 
-def _constraint_exists(bind, schema: str, name: str) -> bool:
+def _constraint_exists(bind: sa.Connection, schema: str, name: str) -> bool:
     """Return True iff ``schema.name`` is a constraint in ``pg_constraint``.
 
     Schema-qualified lookup (``pg_constraint`` is cluster-wide, so a bare

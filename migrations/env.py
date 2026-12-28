@@ -7,10 +7,15 @@ discover all models and their PostgreSQL schema mappings.
 """
 
 import logging
+import os
 from logging.config import fileConfig
 
-from flask import current_app
 from alembic import context
+from alembic.operations.ops import MigrationScript
+from alembic.runtime.migration import MigrationContext
+from flask import current_app
+from sqlalchemy import Connection
+from sqlalchemy.schema import SchemaItem
 
 # Alembic Config object -- access to .ini file values.
 config = context.config
@@ -36,21 +41,22 @@ shared_connection = config.attributes.get("connection")
 # ``fileConfig("alembic.ini")`` reads ``disabled=True`` after it.  Before X-cv
 # the deploy host lost every warning its hooks log that way, the cash resync's
 # skipped-transfer warning among them.
-if config.config_file_name is not None and shared_connection is None:
-    import os
-    if os.path.exists(config.config_file_name):
-        fileConfig(config.config_file_name)
+if (
+    config.config_file_name is not None
+    and shared_connection is None
+    and os.path.exists(config.config_file_name)
+):
+    fileConfig(config.config_file_name)
 
 logger = logging.getLogger("alembic.env")
 
-# Target metadata for autogenerate -- pulled from Flask-SQLAlchemy.
-# Importing models/__init__.py ensures all models are registered.
-import app.models  # noqa: F401, E402  pylint: disable=unused-import
-
+# Target metadata for autogenerate -- pulled from Flask-SQLAlchemy.  It holds every
+# model already: the app this file runs under imported ``app``, which imports the
+# registry in ``app/models/__init__.py``.
 target_metadata = current_app.extensions["migrate"].db.metadata
 
 
-def include_name(name, type_, parent_names):
+def include_name(name: str | None, type_: str, _parent_names: dict) -> bool:
     """Include all schemas that Shekel uses in autogenerate.
 
     The ``system`` schema is intentionally listed even though no
@@ -59,6 +65,16 @@ def include_name(name, type_, parent_names):
     here would silently hide autogenerate-driven detection of any
     new SQLAlchemy-managed object the developer might one day add
     in ``system``.
+
+    Alembic calls this hook by position, and the names an object stands under,
+    which it passes last, decide nothing here.
+
+    Args:
+        name: The object's name on the database, ``None`` for the default schema.
+        type_: What it is: ``"schema"``, ``"table"`` and so on.
+
+    Returns:
+        Whether autogenerate compares it.
     """
     if type_ == "schema":
         return name in ("ref", "auth", "budget", "salary", "system", None)
@@ -110,7 +126,10 @@ _NON_MODEL_INDEXES = frozenset({
 })
 
 
-def include_object(object_, name, type_, reflected, compare_to):
+def include_object(
+    _object: SchemaItem, name: str | None, type_: str, _reflected: bool,
+    _compare_to: SchemaItem | None,
+) -> bool:
     """Skip live objects that are intentionally outside the model registry.
 
     ``alembic_version`` (in ``public``) is Alembic's own bookkeeping
@@ -129,6 +148,16 @@ def include_object(object_, name, type_, reflected, compare_to):
     short-circuits both the drop op and any child column/constraint
     comparison -- the documented Alembic idiom for excluding an
     object from autogenerate.
+
+    Alembic calls this hook by position.  The object itself, whether it was
+    read from the database and what it is compared with decide nothing here.
+
+    Args:
+        name: The object's name.
+        type_: What it is: ``"table"``, ``"index"`` and so on.
+
+    Returns:
+        Whether autogenerate compares it.
     """
     if type_ == "table" and name in _NON_MODEL_TABLES:
         return False
@@ -137,7 +166,7 @@ def include_object(object_, name, type_, reflected, compare_to):
     return True
 
 
-def run_migrations_offline():
+def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode (generates SQL without a live DB)."""
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
@@ -155,19 +184,32 @@ def run_migrations_offline():
         context.run_migrations()
 
 
-def run_migrations_online():
+def run_migrations_online() -> None:
     """Run migrations in 'online' mode (applies directly to the DB)."""
 
-    def process_revision_directives(context, revision, directives):
-        """Prevent empty migration files."""
+    def process_revision_directives(
+        _context: MigrationContext, _revision: object, directives: list[MigrationScript],
+    ) -> None:
+        """Prevent empty migration files.
+
+        Alembic calls this hook by position, with the migration context and
+        the revision the new file follows, which decide nothing here.
+
+        Args:
+            directives: The files to write, emptied when there is nothing to migrate.
+        """
         if getattr(config.cmd_opts, "autogenerate", False):
             script = directives[0]
             if script.upgrade_ops.is_empty():
                 directives[:] = []
                 logger.info("No changes detected -- skipping autogenerate.")
 
-    def run_on(connection):
-        """Configure the migration context on *connection* and run the chain."""
+    def run_on(connection: Connection) -> None:
+        """Configure the migration context on *connection* and run the chain.
+
+        Args:
+            connection: The connection every migration runs on.
+        """
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

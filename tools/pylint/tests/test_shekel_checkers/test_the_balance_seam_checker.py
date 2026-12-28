@@ -246,7 +246,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
         with self.assertNoMessages():
             self.checker.visit_functiondef(node)
 
-    def test_flags_public_method_of_a_NESTED_public_class(self) -> None:
+    def test_flags_public_method_of_a_nested_public_class(self) -> None:
         """A method of a public class nested in a public class is still reachable.
 
         ``Outer.Inner().balance_right_now()`` is nameable from a consumer, so it is

@@ -71,16 +71,15 @@ silently wrong image:
 
 Usage::
 
-    python scripts/build_test_db_image.py            # build if absent
-    python scripts/build_test_db_image.py --force    # rebuild regardless
-    python scripts/build_test_db_image.py --print-tag  # just resolve the tag
+    python -m scripts.build_test_db_image            # build if absent
+    python -m scripts.build_test_db_image --force    # rebuild regardless
+    python -m scripts.build_test_db_image --print-tag  # just resolve the tag
 
 Exit codes: 0 on success (image present and verified), 1 on a build or
 verification failure, 2 on a usage or environment problem.
 
 A build, never a cache hit or ``--print-tag``, ends by pruning stale images of earlier keys
-(:mod:`scripts.prune_test_db_images`, imported only then). At run time nothing the prune meets
-fails the build; a prune module that cannot import fails that one invocation, after the bake.
+(:mod:`scripts.prune_test_db_images`), and nothing the prune meets fails the build.
 """
 from __future__ import annotations
 
@@ -96,22 +95,22 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from types import FrameType, ModuleType
-from typing import TYPE_CHECKING
+from types import FrameType
 
-if TYPE_CHECKING:
-    from scripts.private_cluster import Cluster
+# Each of these imports nothing beyond the standard library and the others, so
+# ``--print-tag``, which every other worktree's image prune runs in this tree,
+# needs nothing installed (ruling#5637;
+# ``test_print_tag_imports_nothing_beyond_the_standard_library``).
+from scripts import (
+    _bake_container,
+    _template_checks,
+    migration_chain,
+    postgres_pin,
+    private_cluster,
+    prune_test_db_images,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-# ``scripts`` and ``app`` resolve only from the repo root, which is not on the
-# path when this runs as ``python scripts/build_test_db_image.py``.
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
-# Pylint: ``wrong-import-position`` -- it needs the repo root added just above.
-# Standard library only, so ``--print-tag`` still is (ruling#5637).
-from scripts import postgres_pin  # pylint: disable=wrong-import-position
-
 _IMAGE_REPO = "shekel-test-db"
 # The baked template's name.  ONE spelling in this file: ``_verify_image``
 # asked for it by literal in five places, so a rename elsewhere would have left
@@ -146,7 +145,9 @@ _FIXED_KEY_INPUTS = (
     "scripts/private_cluster.py",
 )
 
-_TEMPLATE_BUILDER = "scripts/build_test_template.py"
+# The template builder, as it is started and as the file it is.
+_BUILDER_MODULE = "scripts.build_test_template"
+_TEMPLATE_BUILDER = f"{_BUILDER_MODULE.replace('.', '/')}.py"
 
 # Modules the builder imports from this repository (``app`` and ``scripts``),
 # parsed out of the builder itself.
@@ -344,8 +345,7 @@ def migration_head() -> str:
 
     Computed from the files rather than by importing alembic, so it costs no
     app import and works against a bare checkout; each file is read by
-    :mod:`scripts.migration_chain`, the one parser of a revision id, imported
-    here so ``--print-tag`` stays stdlib-only.  The head is the revision that
+    :mod:`scripts.migration_chain`, the one parser of a revision id.  The head is the revision that
     no other revision names as its ``down_revision``.
 
     Returns:
@@ -356,8 +356,6 @@ def migration_head() -> str:
             the schema this image would be verified against is not
             well-defined, and guessing would defeat the check.
     """
-    # Pylint: ``import-outside-toplevel`` -- deferred on purpose; see the docstring.
-    from scripts import migration_chain  # pylint: disable=import-outside-toplevel
     revisions: set[str] = set()
     parents: set[str] = set()
     versions = _REPO_ROOT / migration_chain.VERSIONS
@@ -423,7 +421,7 @@ def _wait_ready(container: str) -> None:
         probe = _run(
             [
                 "docker", "exec", container, "pg_isready", "-q",
-                "-h", "127.0.0.1", "-U", _private_cluster().USER,
+                "-h", "127.0.0.1", "-U", private_cluster.USER,
             ],
             check=False,
         )
@@ -509,16 +507,9 @@ def template_checks() -> tuple[tuple[str, str, int], ...]:
     Raises:
         BuildError: When a producer's constant cannot be read.
     """
-    # Pylint: import-outside-toplevel -- ``--print-tag`` imports nothing beyond
-    # the standard library (``test_print_tag_imports_nothing_beyond_the_standard_library``),
-    # and ``scripts`` is not; only a verification reaches this.
-    # pylint: disable=import-outside-toplevel
-    from scripts._template_checks import TemplateCheckError
-    from scripts._template_checks import template_checks as checks
-
     try:
-        return checks()
-    except TemplateCheckError as exc:
+        return _template_checks.template_checks()
+    except _template_checks.TemplateCheckError as exc:
         raise BuildError(str(exc)) from exc
 
 
@@ -548,23 +539,8 @@ def _builder_failure(stdout: str, stderr: str) -> str:
     )
 
 
-def _private_cluster() -> ModuleType:
-    """The throwaway cluster's one home (``scripts/private_cluster.py``), imported when a
-    command first needs a daemon or a cluster.
-
-    Deferred so ``--print-tag``, which other worktrees' prunes run, imports nothing beyond the
-    standard library (``test_print_tag_imports_nothing_beyond_the_standard_library``).
-
-    Returns:
-        The module.
-    """
-    # Pylint: ``import-outside-toplevel`` -- deferred on purpose; see the docstring.
-    import scripts.private_cluster as cluster  # pylint: disable=import-outside-toplevel
-    return cluster
-
-
 @contextlib.contextmanager
-def _started(tag: str) -> Iterator[Cluster]:
+def _started(tag: str) -> Iterator[private_cluster.Cluster]:
     """The image ``tag`` started AS A RUN STARTS IT (ruling#4660), for as long as the
     ``with`` lasts: through ``scripts/private_cluster.py``'s start, in memory and non-durable,
     owned by a token this makes and stopped by it on every way out but a KILL
@@ -583,20 +559,19 @@ def _started(tag: str) -> Iterator[Cluster]:
         DockerError: When it did not start for any other reason, docker's refusal or a
             cluster still starting at the cap.  A FAULT: it says nothing about the image.
     """
-    cluster_home = _private_cluster()
-    token = cluster_home.new_token()
+    token = private_cluster.new_token()
     try:
         try:
-            cluster = cluster_home.start(
+            cluster = private_cluster.start(
                 f"shekel-verify-{tag.rsplit(':', 1)[1]}-{os.getpid()}", token, tag
             )
-        except cluster_home.ClusterEnded as ended:
+        except private_cluster.ClusterEnded as ended:
             raise BuildError(f"{tag} holds a cluster that cannot run: {ended}") from ended
-        except cluster_home.ClusterError as unstarted:
+        except private_cluster.ClusterError as unstarted:
             raise DockerError(f"{tag} could not be started: {unstarted}") from unstarted
         yield cluster
     finally:
-        for survivor in cluster_home.stop(token):
+        for survivor in private_cluster.stop(token):
             print(f"  {survivor}", file=sys.stderr)
 
 
@@ -648,7 +623,7 @@ def _verify_image(tag: str) -> None:
                     not have the shape this verification requires.
                 DockerError: When `docker exec` could not run at all.
             """
-            command = ["docker", *_private_cluster().in_container(
+            command = ["docker", *private_cluster.in_container(
                 cluster.container, "psql", "-d", database, "-tAc", sql)]
             probe = _run(command, check=False)
             if probe.returncode != 0:
@@ -759,16 +734,13 @@ def build(tag: str) -> None:
     _run(["docker", "rm", "-fv", container], check=False)
     postgres = base_image()
     print(f"  starting build container from {postgres.split('@', maxsplit=1)[0]}")
-    # Pylint: ``import-outside-toplevel`` -- deferred as :func:`_private_cluster`'s is.
-    import scripts._bake_container as bake  # pylint: disable=import-outside-toplevel
-    host_port = bake.host_port()
-    cluster_home = _private_cluster()
+    host_port = _bake_container.host_port()
     try:
         try:
             _run(
                 [
                     "docker", "run", "-d", "--name", container,
-                    *bake.run_arguments(postgres, host_port),
+                    *_bake_container.run_arguments(postgres, host_port),
                 ]
             )
         except DockerError as exc:
@@ -778,7 +750,7 @@ def build(tag: str) -> None:
             raise DockerError(
                 f"the bake container could not bind 127.0.0.1:{host_port}, "
                 "which this process derived from its PID inside "
-                f"{bake.PORT_BAND.start}-{bake.PORT_BAND.stop - 1}.  "
+                f"{_bake_container.PORT_BAND.start}-{_bake_container.PORT_BAND.stop - 1}.  "
                 "Something else on this host holds it; re-running picks a "
                 f"different port.  docker said: {exc}"
             ) from exc
@@ -787,7 +759,7 @@ def build(tag: str) -> None:
         # `docker exec`, as every question `_verify_image` asks goes.
         _run(
             [
-                "docker", "exec", container, "psql", "-U", cluster_home.USER,
+                "docker", "exec", container, "psql", "-U", private_cluster.USER,
                 "-d", "postgres", "-v", "ON_ERROR_STOP=1",
                 "-c", _CREATE_APP_ROLE_SQL,
             ]
@@ -797,7 +769,7 @@ def build(tag: str) -> None:
         # process already holds cannot confirm anything.
         port = _mapped_port(container)
         admin = (
-            f"postgresql://{cluster_home.USER}:{cluster_home.PASSWORD}"
+            f"postgresql://{private_cluster.USER}:{private_cluster.PASSWORD}"
             f"@127.0.0.1:{port}/postgres"
         )
         print(f"  running build_test_template.py against 127.0.0.1:{port}")
@@ -805,7 +777,7 @@ def build(tag: str) -> None:
         # written into this file would be rule 14's shape: two spellings of
         # one value, agreeing until they do not.
         builder = subprocess.run(
-            [sys.executable, str(_REPO_ROOT / "scripts/build_test_template.py")],
+            [sys.executable, "-m", _BUILDER_MODULE],
             cwd=str(_REPO_ROOT),
             env={
                 "PATH": "/usr/bin:/bin",
@@ -849,7 +821,7 @@ def build(tag: str) -> None:
         _run(
             [
                 "docker", "exec", "-u", "postgres", container,
-                "pg_ctl", "-D", cluster_home.PGDATA, "-m", "fast", "-w", "stop",
+                "pg_ctl", "-D", private_cluster.PGDATA, "-m", "fast", "-w", "stop",
             ],
             check=False,
         )
@@ -866,7 +838,7 @@ def build(tag: str) -> None:
         _run(
             [
                 "docker", "commit", "--change", 'CMD ["postgres"]',
-                "--change", f"ENV PGDATA={cluster_home.BAKED_PGDATA}", container, tag,
+                "--change", f"ENV PGDATA={private_cluster.BAKED_PGDATA}", container, tag,
             ]
         )
     finally:
@@ -891,13 +863,8 @@ def build(tag: str) -> None:
 
 
 def _prune_stale_images() -> None:
-    """Remove the stale images of earlier keys; ``main`` calls this only after a build.
-
-    Imported here so ``--print-tag``, which other worktrees' prunes run, is stdlib-only.
-    """
-    # Pylint: ``import-outside-toplevel`` -- deferred on purpose; see the docstring.
-    import scripts.prune_test_db_images as _prune  # pylint: disable=import-outside-toplevel
-    _prune.prune_stale_images(_IMAGE_REPO, _REPO_ROOT)
+    """Remove the stale images of earlier keys; ``main`` calls this only after a build."""
+    prune_test_db_images.prune_stale_images(_IMAGE_REPO, _REPO_ROOT)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -932,10 +899,9 @@ def main(argv: list[str] | None = None) -> int:
         # anything is asked of it and exported, as ``scripts/test.sh`` does, so by
         # hand with ``DOCKER_HOST`` unset nothing is baked on a daemon the
         # verification's start (``scripts/private_cluster.py``) then refuses.
-        cluster_home = _private_cluster()
         try:
-            chosen = cluster_home.daemon()
-        except cluster_home.ClusterError as refused:
+            chosen = private_cluster.daemon()
+        except private_cluster.ClusterError as refused:
             print(f"ERROR: {refused}", file=sys.stderr)
             return 2
         if chosen:

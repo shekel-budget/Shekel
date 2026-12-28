@@ -82,7 +82,7 @@ _RECONSTRUCT_SQL = (
 )
 
 
-def reconstruct_escrow_components(bind) -> None:
+def reconstruct_escrow_components(bind: sa.Connection) -> None:
     """Rebuild ``budget.escrow_components`` rows from the supersession versions.
 
     The inverse of the ``c4f8a1b6e9d2`` backfill's range->version mapping: one

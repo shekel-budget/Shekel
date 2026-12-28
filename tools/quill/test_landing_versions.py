@@ -16,7 +16,7 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main
 from tools.quill._git import task_file
-from tools.quill._histories import MON, Door, claim, judging, never, start, verdict
+from tools.quill._histories import MON, answering, claim, judging, never, start, verdict
 
 #: What the base's image leaves out, as the repository's own ignore file does: the lock,
 #: ``pyproject.toml`` and the app are in it.
@@ -190,5 +190,5 @@ def test_a_cards_claim_carrying_a_version_move_lands_by_its_marker(check, pinned
     root, base = pinned
     _, tip = claim(root, base, 212)
     work = commit_files(root, tip, "the move", {"uv.lock": lock})
-    assert check(base, work, "card/212", door=Door())[:2] == (
+    assert check(base, work, "card/212", door=answering([]))[:2] == (
         0, verdict("card/212", 1, 0) + "\n")

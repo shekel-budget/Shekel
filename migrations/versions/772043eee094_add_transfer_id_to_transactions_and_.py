@@ -15,7 +15,7 @@ depends_on = None
 
 
 def upgrade():
-    """Add transfer_id (nullable FK) to transactions, category_id to transfers and transfer_templates."""
+    """Add a transaction's transfer (nullable FK), and a category to transfers and templates."""
     # -- budget.transactions: transfer_id --
     op.add_column(
         'transactions',

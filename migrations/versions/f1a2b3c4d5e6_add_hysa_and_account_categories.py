@@ -21,6 +21,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add an account type's category, the HYSA type and its interest table."""
     # 1. Add category column to ref.account_types.
     op.add_column(
         "account_types",
@@ -83,6 +84,7 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the HYSA table, its type and the category."""
     op.drop_index("idx_hysa_params_account", table_name="hysa_params", schema="budget")
     op.drop_table("hysa_params", schema="budget")
     op.execute("DELETE FROM ref.account_types WHERE name = 'hysa'")

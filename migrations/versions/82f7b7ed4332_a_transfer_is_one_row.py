@@ -263,9 +263,10 @@ upgrade and LOST its copy since (dropped by hand, a partial restore, a later
 revision), so its print says only that no copy table was found.  **Plan step
 X-bi-6-5 decided the copy's fate and dropped it** (``c956c1d83108``,
 **ruling#1851**), so once that revision has run, this downgrade rebuilds every
-twin where it restored each exactly, with no error -- new ids, the transfer's category, derived figures, no ``$0.00``-close day --
-and ``c4e91a7b2d38``'s downgrade, which writes old due dates back by the twin
-ids its backfill table names, then updates no twin.
+twin where it restored each exactly, with no error -- new ids, the transfer's category,
+derived figures, no ``$0.00``-close day -- and ``c4e91a7b2d38``'s downgrade, which
+writes old due dates back by the twin ids its backfill table names, then updates no
+twin.
 
 ``tests/test_models/test_a_transfer_is_one_row.py`` drives the shipped
 ``upgrade`` / ``downgrade``, each refusal (the drift refusal field by field,
@@ -328,7 +329,7 @@ SELECT DISTINCT quote_ident(n.nspname) || '.' || quote_ident(cl.relname),
 """
 
 
-def foreign_keys_into_transactions(bind) -> list[tuple[str, str]]:
+def foreign_keys_into_transactions(bind: sa.Connection) -> list[tuple[str, str]]:
     """Return every ``(table, column)`` whose foreign key names a transaction.
 
     Module-level so a test can grade the catalog read itself: a query that
@@ -342,13 +343,11 @@ def foreign_keys_into_transactions(bind) -> list[tuple[str, str]]:
         in name order.
     """
     return [
-        (table, column) for table, column in bind.execute(
-            sa.text(_FOREIGN_KEYS_INTO_TRANSACTIONS_SQL),
-        )
+        tuple(row) for row in bind.execute(sa.text(_FOREIGN_KEYS_INTO_TRANSACTIONS_SQL))
     ]
 
 
-def referenced_twins_sql(bind) -> str:
+def referenced_twins_sql(bind: sa.Connection) -> str:
     """Return the query naming every twin a foreign key still points at.
 
     Its rows are ``(twin id, transfer id, "table.column" naming it)``.  One
@@ -740,7 +739,7 @@ SELECT r.*
 """
 
 
-def refuse_twins_that_cannot_go(bind) -> None:
+def refuse_twins_that_cannot_go(bind: sa.Connection) -> None:
     """Refuse the upgrade while a twin could not be deleted and restored cleanly.
 
     Or while a transfer's twins would be built back under another user's

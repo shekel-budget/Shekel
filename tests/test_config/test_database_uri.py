@@ -2,18 +2,23 @@
 the .env.example sentinel password.
 """
 
-from importlib import reload
-
 import pytest
 
-from app import config as config_module
-from app.config import _DATABASE_URL_SENTINEL, _reject_sentinel, _runtime_database_uri
+from app import create_app
+from app.config import (
+    _DATABASE_URL_SENTINEL,
+    _reject_sentinel,
+    _runtime_database_uri,
+    configuration,
+)
+from tests._configurations import production_environment, set_environment
 
 from ._helpers import (
     _SENTINEL_DATABASE_URL,
     _SENTINEL_TEST_DATABASE_URL,
     _CLEAN_DATABASE_URL,
     _CLEAN_TEST_DATABASE_URL,
+    in_every_configuration,
 )
 
 
@@ -23,8 +28,8 @@ class TestRuntimeDatabaseUri:
     Closes audit finding F-081 / Commit C-13: the runtime app must
     use the least-privilege ``shekel_app`` role (DATABASE_URL_APP)
     while deployment scripts continue to run as the owner role
-    (DATABASE_URL).  The helper centralises the lookup so DevConfig
-    and ProdConfig both observe the same preference order.
+    (DATABASE_URL).  The helper centralises the lookup so development
+    and production both observe the same preference order.
     """
 
     def test_prefers_database_url_app_over_database_url(self, monkeypatch):
@@ -32,9 +37,7 @@ class TestRuntimeDatabaseUri:
 
         This is the core least-privilege invariant: the runtime app
         process picks up the ``shekel_app`` URI even when the owner
-        URI is also visible in the environment (which it must be
-        because ``init_database.py`` and the seed scripts depend on
-        it).
+        URI is also visible in the environment.
         """
         monkeypatch.setenv(
             "DATABASE_URL_APP",
@@ -44,40 +47,38 @@ class TestRuntimeDatabaseUri:
             "DATABASE_URL",
             "postgresql://shekel_user:p@db:5432/shekel",
         )
-        assert _runtime_database_uri() == (
+        assert _runtime_database_uri(None) == (
             "postgresql://shekel_app:p@db:5432/shekel"
         )
 
     def test_falls_back_to_database_url(self, monkeypatch):
         """With no DATABASE_URL_APP, the helper returns DATABASE_URL.
 
-        Deployment scripts (``init_database.py``, ``seed_*.py``) pop
-        DATABASE_URL_APP at startup; the runtime fallback below is
-        what they observe afterwards.
+        A host run whose ``.env`` names one address, the owner's, is
+        built on it.
         """
         monkeypatch.delenv("DATABASE_URL_APP", raising=False)
         monkeypatch.setenv(
             "DATABASE_URL",
             "postgresql://shekel_user:p@db:5432/shekel",
         )
-        assert _runtime_database_uri() == (
+        assert _runtime_database_uri(None) == (
             "postgresql://shekel_user:p@db:5432/shekel"
         )
 
     def test_returns_default_when_neither_is_set(self, monkeypatch):
         """With both env vars unset, the helper returns the supplied default.
 
-        DevConfig's instantiation path passes a peer-auth fallback so
-        a developer with neither variable set still gets a working
-        local connection.  ProdConfig passes ``None`` so the
-        ``__init__`` validator can raise.
+        Development passes a peer-auth fallback so a developer with
+        neither variable set still gets a working local connection.
+        Production passes none, so its own refusal can raise.
         """
         monkeypatch.delenv("DATABASE_URL_APP", raising=False)
         monkeypatch.delenv("DATABASE_URL", raising=False)
-        assert _runtime_database_uri("postgresql:///fallback") == (
+        assert _runtime_database_uri(None, "postgresql:///fallback") == (
             "postgresql:///fallback"
         )
-        assert _runtime_database_uri() is None
+        assert _runtime_database_uri(None) is None
 
     def test_empty_database_url_app_falls_through(self, monkeypatch):
         """An empty DATABASE_URL_APP value is treated as unset.
@@ -93,7 +94,7 @@ class TestRuntimeDatabaseUri:
             "DATABASE_URL",
             "postgresql://shekel_user:p@db:5432/shekel",
         )
-        assert _runtime_database_uri() == (
+        assert _runtime_database_uri(None) == (
             "postgresql://shekel_user:p@db:5432/shekel"
         )
 
@@ -105,8 +106,8 @@ class TestRejectSentinelHelper:
     helper is the load-bearing piece that converts a copy-pasted
     .env.example into a loud app-level error rather than a silent
     Postgres "password authentication failed" at first connect.  Each
-    branch of the helper is exercised here without invoking the
-    config classes -- the integration tests below cover the wiring.
+    branch of the helper is exercised here without building a
+    configuration -- the integration tests below cover the wiring.
     """
 
     def test_returns_uri_unchanged_when_no_sentinel(self):
@@ -126,7 +127,7 @@ class TestRejectSentinelHelper:
 
         The runtime URI resolver returns ``None`` when neither
         DATABASE_URL_APP nor DATABASE_URL is set and no default was
-        supplied -- the ProdConfig.__init__ "DATABASE_URL must be
+        supplied -- production's own "DATABASE_URL must be
         set" check then fires at the right layer.  If the sentinel
         helper raised on ``None`` it would mask that downstream
         validator with a confusing message about the sentinel.
@@ -138,8 +139,7 @@ class TestRejectSentinelHelper:
 
         Same rationale as the ``None`` case -- the helper should not
         mask an empty value with a sentinel-specific error.  The
-        production rejection of an empty DATABASE_URL lives in
-        ``ProdConfig.__init__``.
+        rejection of an empty DATABASE_URL is production's own.
         """
         assert _reject_sentinel("", var_name="DATABASE_URL") == ""
 
@@ -227,8 +227,8 @@ class TestRejectSentinelHelper:
 class TestRuntimeDatabaseUriSentinelRejection:
     """Sentinel rejection wired into ``_runtime_database_uri``.
 
-    The helper is the single integration point that DevConfig and
-    ProdConfig share for URI resolution.  These tests prove the
+    The helper is the single integration point that development and
+    production share for URI resolution.  These tests prove the
     sentinel check fires for both DATABASE_URL_APP and DATABASE_URL,
     and that the "winning" env var is the one named in the error.
     """
@@ -246,19 +246,19 @@ class TestRuntimeDatabaseUriSentinelRejection:
         monkeypatch.setenv("DATABASE_URL_APP", _SENTINEL_DATABASE_URL)
         monkeypatch.setenv("DATABASE_URL", _CLEAN_DATABASE_URL)
         with pytest.raises(ValueError, match=r"\bDATABASE_URL_APP\b"):
-            _runtime_database_uri()
+            _runtime_database_uri(None)
 
     def test_rejects_sentinel_in_database_url(self, monkeypatch):
         """DATABASE_URL with the sentinel raises naming DATABASE_URL.
 
         The fallback path -- only fires when DATABASE_URL_APP is
-        unset or empty.  This is the path exercised by DevConfig
+        unset or empty.  This is the path exercised by development
         when the .env example has been copy-pasted without edits.
         """
         monkeypatch.delenv("DATABASE_URL_APP", raising=False)
         monkeypatch.setenv("DATABASE_URL", _SENTINEL_DATABASE_URL)
         with pytest.raises(ValueError, match=r"\bDATABASE_URL\b"):
-            _runtime_database_uri()
+            _runtime_database_uri(None)
 
     def test_empty_database_url_app_falls_through_to_database_url_check(
         self, monkeypatch,
@@ -274,23 +274,22 @@ class TestRuntimeDatabaseUriSentinelRejection:
         monkeypatch.setenv("DATABASE_URL_APP", "")
         monkeypatch.setenv("DATABASE_URL", _SENTINEL_DATABASE_URL)
         with pytest.raises(ValueError, match=r"\bDATABASE_URL\b"):
-            _runtime_database_uri()
+            _runtime_database_uri(None)
 
     def test_only_winning_var_is_validated(self, monkeypatch):
         """When DATABASE_URL_APP is clean, a sentinel in DATABASE_URL is not raised.
 
         The runtime resolver returns the winning var without
         consulting the loser.  A sentinel in DATABASE_URL is the
-        next caller's problem (e.g. ``scripts/init_database.py``
-        which pops DATABASE_URL_APP and then calls create_app() --
-        that subsequent call would then trigger this check).  We
+        problem of whatever connects by it (the deploy, whose own
+        configuration refuses it).  We
         lock in the "only one var validated per call" property so a
         future refactor cannot accidentally widen the surface.
         """
         monkeypatch.setenv("DATABASE_URL_APP", _CLEAN_DATABASE_URL)
         monkeypatch.setenv("DATABASE_URL", _SENTINEL_DATABASE_URL)
         # No exception: DATABASE_URL_APP wins and is clean.
-        result = _runtime_database_uri()
+        result = _runtime_database_uri(None)
         assert result == _CLEAN_DATABASE_URL
 
     def test_clean_uris_round_trip(self, monkeypatch):
@@ -302,109 +301,144 @@ class TestRuntimeDatabaseUriSentinelRejection:
         """
         monkeypatch.setenv("DATABASE_URL_APP", _CLEAN_DATABASE_URL)
         monkeypatch.delenv("DATABASE_URL", raising=False)
-        assert _runtime_database_uri() == _CLEAN_DATABASE_URL
+        assert _runtime_database_uri(None) == _CLEAN_DATABASE_URL
 
 
-class TestConfigClassesRejectSentinelAtImport:
-    """``DevConfig`` / ``TestConfig`` raise at class-body evaluation time
-    when the relevant env var still embeds the sentinel.
+class TestConfigurationsRejectTheSentinelWhenBuilt:
+    """Development and the suite refuse to build while the address each reads still
+    embeds the sentinel.
 
-    These tests reload ``app.config`` with monkeypatch'd env vars so
-    the class-body assignment of ``SQLALCHEMY_DATABASE_URI`` -- which
-    runs ``_reject_sentinel`` -- actually fires.  The class-body
-    failure mode is load-bearing: it means a sentinel-bearing .env
-    cannot produce a half-constructed app that fails later at
-    connect time.  See audit finding F-109 / Commit C-38 follow-up
-    Issue 3.
+    Refused while the configuration is built, before any extension is
+    bound to it, so a sentinel-bearing .env cannot produce a
+    half-constructed app that fails later at connect time.  See audit
+    finding F-109 / Commit C-38 follow-up Issue 3.
     """
 
-    def test_dev_config_rejects_sentinel_in_database_url(self, monkeypatch):
-        """A sentinel-bearing DATABASE_URL fails the DevConfig class body.
+    def test_development_rejects_sentinel_in_database_url(self, monkeypatch):
+        """A sentinel-bearing DATABASE_URL stops the development configuration."""
+        set_environment(
+            monkeypatch, DATABASE_URL_APP=None, DATABASE_URL=_SENTINEL_DATABASE_URL,
+        )
+        with pytest.raises(ValueError, match=r"\bDATABASE_URL\b"):
+            configuration("development")
 
-        DevConfig resolves its URI via ``_runtime_database_uri`` at
-        class-body time.  A sentinel in DATABASE_URL surfaces as a
-        ValueError raised inside the module reload, not at instance
-        construction.  The test_database_url is set to a clean URI
-        so TestConfig (next class in the module) does not raise
-        first and obscure the DevConfig failure.
-        """
-        monkeypatch.delenv("DATABASE_URL_APP", raising=False)
-        monkeypatch.setenv("DATABASE_URL", _SENTINEL_DATABASE_URL)
-        monkeypatch.setenv("TEST_DATABASE_URL", _CLEAN_TEST_DATABASE_URL)
-        try:
-            with pytest.raises(ValueError, match=r"\bDATABASE_URL\b"):
-                reload(config_module)
-        finally:
-            # Replace the sentinel value BEFORE the cleanup reload
-            # so the next test sees a working module.
-            monkeypatch.delenv("DATABASE_URL", raising=False)
-            reload(config_module)
-
-    def test_dev_config_rejects_sentinel_in_database_url_app(self, monkeypatch):
+    def test_development_rejects_sentinel_in_database_url_app(self, monkeypatch):
         """Same coverage via the DATABASE_URL_APP path.
 
-        ``DATABASE_URL_APP`` is the runtime app's preferred URI;
-        DevConfig picks it up via ``_runtime_database_uri``.  A
+        ``DATABASE_URL_APP`` is the runtime app's preferred URI, so a
         sentinel here is the higher-priority case and must surface
         the DATABASE_URL_APP variable name in the error.
         """
-        monkeypatch.setenv("DATABASE_URL_APP", _SENTINEL_DATABASE_URL)
-        monkeypatch.setenv("DATABASE_URL", _CLEAN_DATABASE_URL)
-        monkeypatch.setenv("TEST_DATABASE_URL", _CLEAN_TEST_DATABASE_URL)
-        try:
-            with pytest.raises(ValueError, match=r"\bDATABASE_URL_APP\b"):
-                reload(config_module)
-        finally:
-            monkeypatch.delenv("DATABASE_URL_APP", raising=False)
-            reload(config_module)
+        set_environment(
+            monkeypatch,
+            DATABASE_URL_APP=_SENTINEL_DATABASE_URL, DATABASE_URL=_CLEAN_DATABASE_URL,
+        )
+        with pytest.raises(ValueError, match=r"\bDATABASE_URL_APP\b"):
+            configuration("development")
 
-    def test_test_config_rejects_sentinel_in_test_database_url(
-        self, monkeypatch,
-    ):
-        """A sentinel-bearing TEST_DATABASE_URL fails the TestConfig class body.
+    def test_the_suite_rejects_sentinel_in_test_database_url(self, monkeypatch):
+        """A sentinel-bearing TEST_DATABASE_URL stops the suite's configuration.
 
-        TestConfig has its OWN URI resolution path (it does not
-        share ``_runtime_database_uri`` because the test suite never
-        uses DATABASE_URL_APP).  The class body wraps
-        ``os.getenv("TEST_DATABASE_URL", ...)`` in
-        ``_reject_sentinel`` so a sentinel-bearing test env var
-        fails identically to the production case.  DATABASE_URL is
-        set to a clean URI so DevConfig (which is evaluated first)
-        does not raise and short-circuit this test.
+        The suite has its OWN address (it does not share
+        ``_runtime_database_uri`` because it never uses
+        DATABASE_URL_APP), so a sentinel there is refused by a call of
+        its own.
         """
-        monkeypatch.delenv("DATABASE_URL_APP", raising=False)
-        monkeypatch.setenv("DATABASE_URL", _CLEAN_DATABASE_URL)
         monkeypatch.setenv("TEST_DATABASE_URL", _SENTINEL_TEST_DATABASE_URL)
-        try:
-            with pytest.raises(ValueError, match=r"\bTEST_DATABASE_URL\b"):
-                reload(config_module)
-        finally:
-            monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
-            reload(config_module)
+        with pytest.raises(ValueError, match=r"\bTEST_DATABASE_URL\b"):
+            configuration("testing")
 
-    def test_clean_environment_reload_succeeds(self, monkeypatch):
-        """Closes the loop -- clean env vars allow a clean reload.
+    def test_a_clean_environment_builds_both(self, monkeypatch):
+        """Closes the loop -- clean env vars build, and are what is built.
 
-        Without this assertion, a bug that ALWAYS raises during
-        reload would still pass the rejection tests above (because
-        the rejection tests only check that an exception is raised
-        somewhere).  This test proves the rejection is tied
-        specifically to the sentinel substring, not to any reload
-        side-effect.
+        Without this assertion, a bug that ALWAYS raises would still
+        pass the rejection tests above.
         """
-        monkeypatch.delenv("DATABASE_URL_APP", raising=False)
-        monkeypatch.setenv("DATABASE_URL", _CLEAN_DATABASE_URL)
-        monkeypatch.setenv("TEST_DATABASE_URL", _CLEAN_TEST_DATABASE_URL)
-        try:
-            reload(config_module)
-            # The reloaded module's DevConfig and TestConfig
-            # SQLALCHEMY_DATABASE_URI must echo the clean inputs --
-            # this proves the class-body assignment ran end-to-end.
-            assert config_module.DevConfig.SQLALCHEMY_DATABASE_URI == (
-                _CLEAN_DATABASE_URL
-            )
-            assert config_module.TestConfig.SQLALCHEMY_DATABASE_URI == (
-                _CLEAN_TEST_DATABASE_URL
-            )
-        finally:
-            reload(config_module)
+        set_environment(
+            monkeypatch,
+            DATABASE_URL_APP=None,
+            DATABASE_URL=_CLEAN_DATABASE_URL,
+            TEST_DATABASE_URL=_CLEAN_TEST_DATABASE_URL,
+        )
+        assert configuration("development")["SQLALCHEMY_DATABASE_URI"] == (
+            _CLEAN_DATABASE_URL
+        )
+        assert configuration("testing")["SQLALCHEMY_DATABASE_URI"] == (
+            _CLEAN_TEST_DATABASE_URL
+        )
+
+    def test_an_address_a_configuration_does_not_read_stops_nothing(self, monkeypatch):
+        """Each configuration answers for its own address alone.
+
+        Development builds beside a sentinel in the suite's address, and
+        the suite beside one in both of development's.
+        """
+        set_environment(
+            monkeypatch,
+            DATABASE_URL_APP=None,
+            DATABASE_URL=_CLEAN_DATABASE_URL,
+            TEST_DATABASE_URL=_SENTINEL_TEST_DATABASE_URL,
+        )
+        assert configuration("development")["SQLALCHEMY_DATABASE_URI"] == (
+            _CLEAN_DATABASE_URL
+        )
+
+        set_environment(
+            monkeypatch,
+            DATABASE_URL_APP=_SENTINEL_DATABASE_URL,
+            DATABASE_URL=_SENTINEL_DATABASE_URL,
+            TEST_DATABASE_URL=_CLEAN_TEST_DATABASE_URL,
+        )
+        assert configuration("testing")["SQLALCHEMY_DATABASE_URI"] == (
+            _CLEAN_TEST_DATABASE_URL
+        )
+
+
+#: An address a script hands ``create_app``, unlike any the environment names here.
+_GIVEN_URL = "postgresql://shekel_user:real-password@localhost:5432/the_one_given"
+
+
+class TestAnAddressGiven:
+    """``create_app(database_url=...)``: the database a script chose is the one used.
+
+    ``DATABASE_URL_APP`` once won over it: ``integrity_check.py
+    --database-url X`` set ``DATABASE_URL``, which every configuration that
+    reads both passes over, so with the web login's URL in the environment
+    the check ran against the app's own database and reported on that.
+    """
+
+    @in_every_configuration
+    def test_it_wins_over_every_address_the_environment_names(self, monkeypatch, name):
+        """All three variables name another database, and none is used."""
+        production_environment(
+            monkeypatch,
+            DATABASE_URL_APP=_CLEAN_DATABASE_URL,
+            DATABASE_URL=_CLEAN_DATABASE_URL,
+            TEST_DATABASE_URL=_CLEAN_TEST_DATABASE_URL,
+        )
+        settings = configuration(name, _GIVEN_URL)
+        assert settings["SQLALCHEMY_DATABASE_URI"] == _GIVEN_URL
+
+    @in_every_configuration
+    def test_it_needs_no_address_in_the_environment(self, monkeypatch, name):
+        """None of the three variables is set, and it builds on the one given."""
+        production_environment(
+            monkeypatch, DATABASE_URL=None, TEST_DATABASE_URL=None,
+        )
+        settings = configuration(name, _GIVEN_URL)
+        assert settings["SQLALCHEMY_DATABASE_URI"] == _GIVEN_URL
+
+    @in_every_configuration
+    def test_the_sentinel_in_it_is_refused_as_the_address_given(self, monkeypatch, name):
+        """The message names the address given, not a variable that is not at fault."""
+        production_environment(monkeypatch)
+        with pytest.raises(ValueError, match=r"^The database address given still embeds"):
+            configuration(name, _SENTINEL_DATABASE_URL)
+
+    def test_create_app_connects_to_it(self, monkeypatch):
+        """Through ``create_app``, under the deploy, which opens no connection here."""
+        production_environment(monkeypatch, DATABASE_URL_APP=_CLEAN_DATABASE_URL)
+
+        app = create_app("deploy", database_url=_GIVEN_URL, init_ref_cache=False)
+
+        assert app.config["SQLALCHEMY_DATABASE_URI"] == _GIVEN_URL

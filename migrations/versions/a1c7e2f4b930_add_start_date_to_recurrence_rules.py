@@ -63,7 +63,7 @@ _SET_START_DATE = sa.text(
 )
 
 
-def _first_installment_date(origination_date, payment_day):
+def _first_installment_date(origination_date: datetime.date, payment_day: int):
     """Return the ``payment_day`` of the month AFTER ``origination_date``.
 
     A migration-local copy of

@@ -78,11 +78,8 @@ class _Answer(BaseHTTPRequestHandler):
 
     server: Site
 
-    def do_GET(self) -> None:  # pylint: disable=invalid-name
-        """Answer with the path's file, or send the client on, or say there is none.
-
-        Pylint: ``invalid-name`` -- http.server calls a method by the request's own name.
-        """
+    def do_GET(self) -> None:
+        """Answer with the path's file, or send the client on, or say there is none."""
         self.server.asked.append(self.path)
         content = self.server.files.get(self.path, b"")
         if self.path in self.server.moved:

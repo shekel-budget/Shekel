@@ -319,7 +319,7 @@ class TestLoanBalanceTrueUp:
     ):
         """The Record Loan Balance form renders the csrf_token hidden input.
 
-        ``TestConfig`` disables CSRF enforcement so a runtime token
+        The suite's configuration disables CSRF enforcement so a runtime token
         check is not exercised in tests, but the form HTML must still
         carry the ``{{ csrf_token() }}`` placeholder so production
         (where CSRF is enabled) accepts the submission.  Asserting on
@@ -336,7 +336,7 @@ class TestLoanBalanceTrueUp:
         assert trueup_url in html
         # The csrf_token() helper renders as
         # <input type="hidden" name="csrf_token" value="..."> in
-        # production; in TestConfig (CSRF disabled) it renders as
+        # production; in the suite (CSRF disabled) it renders as
         # an empty string.  Assert the rendered form references
         # csrf_token to prove the template includes the call.
         assert b'name="csrf_token"' in resp.data or 'csrf_token' in html

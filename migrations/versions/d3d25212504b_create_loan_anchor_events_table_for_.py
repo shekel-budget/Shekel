@@ -248,6 +248,84 @@ _BASELINE_SCENARIO_SQL = (
 
 
 _TWO_PLACES = Decimal("0.01")
+_MONTHS_PER_YEAR = 12
+
+
+def _payments_by_month(
+    payments: list[tuple[date, Decimal, bool]], origination_date: date,
+) -> dict[tuple[int, int], tuple[Decimal, bool]]:
+    """Sum the payments of each calendar month since the loan began.
+
+    Mirrors the legacy engine's ``_build_payment_lookups``, its
+    pre-origination filter included.
+
+    Args:
+        payments: ``(payment_date, amount, is_confirmed)`` tuples.
+        origination_date: Loan origination date.  A payment dated
+            before it is left out.
+
+    Returns:
+        ``{(year, month): (amount, is_confirmed)}``, a month confirmed
+        only when every payment in it is.
+    """
+    by_month: dict[tuple[int, int], tuple[Decimal, bool]] = {}
+    for pay_date, amount, is_confirmed in payments:
+        if pay_date < origination_date:
+            continue
+        key = (pay_date.year, pay_date.month)
+        paid, all_confirmed = by_month.get(key, (Decimal("0"), True))
+        by_month[key] = (
+            paid + Decimal(str(amount)), all_confirmed and is_confirmed,
+        )
+    return by_month
+
+
+def _level_payment(
+    principal: Decimal, monthly_rate: Decimal, term_months: int,
+) -> Decimal:
+    """Return the loan's contractual monthly payment.
+
+    The standard amortization formula, ``P * r(1+r)^n / ((1+r)^n - 1)``,
+    or ``P / n`` when the loan bears no interest.
+
+    Args:
+        principal: Loan amount at origination.
+        monthly_rate: Monthly interest rate, ``0`` for none.
+        term_months: Original loan term in months.
+
+    Returns:
+        The payment, quantized to cents via ``ROUND_HALF_UP``.
+    """
+    if monthly_rate == 0:
+        payment = principal / term_months
+    else:
+        factor = (Decimal("1") + monthly_rate) ** term_months
+        payment = principal * (monthly_rate * factor) / (factor - Decimal("1"))
+    return payment.quantize(_TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
+def _after_a_month(balance: Decimal, monthly_rate: Decimal, paid: Decimal) -> Decimal:
+    """Return the balance once a month's interest is added and its payment taken.
+
+    The interest is ``balance * monthly_rate``; what the payment leaves
+    after it comes off the balance, never past zero, and a payment that
+    does not cover it raises the balance.
+
+    Args:
+        balance: What the loan owed before the month.
+        monthly_rate: Monthly interest rate, ``0`` for none.
+        paid: The month's payment.
+
+    Returns:
+        The balance after it.  It and the interest are each quantized to
+        cents via ``ROUND_HALF_UP``.
+    """
+    interest = (balance * monthly_rate).quantize(
+        _TWO_PLACES, rounding=ROUND_HALF_UP,
+    )
+    return max(balance - (paid - interest), Decimal("0")).quantize(
+        _TWO_PLACES, rounding=ROUND_HALF_UP,
+    )
 
 
 def _replay_from_origination_inline(
@@ -292,16 +370,13 @@ def _replay_from_origination_inline(
       principal portion, capped at zero on overpayment.  The
       post-update balance is captured as ``last_confirmed_balance``
       only when ALL payments contributing to the month-key are
-      confirmed (mirroring the engine's
-      ``confirmed_by_month[key] = confirmed_by_month[key] and ...``
-      AND-reduction in ``_build_payment_lookups``).
+      confirmed (:func:`_payments_by_month`).
 
     * **Month with no recorded payment.** Contractual fallback:
       principal portion is ``monthly_payment - interest`` where
       ``monthly_payment`` is the standard amortization formula
-      evaluated at origination terms.  The final row absorbs the
-      remaining balance exactly (mirrors the engine's
-      ``is_final`` branch).  The balance change is real (the engine
+      evaluated at origination terms (:func:`_level_payment`).
+      The balance change is real (the engine
       walked these months too) but ``last_confirmed_balance`` is
       NOT updated because the schedule row would have
       ``is_confirmed=False`` and the migration's
@@ -311,7 +386,10 @@ def _replay_from_origination_inline(
     ``2 * term_months`` (engine source's ``remaining_months +
     term_months`` with ``remaining_months == term_months`` from the
     migration's call site).  Termination on ``balance <= 0`` is the
-    realistic exit; the cap exists to guarantee the loop halts.
+    realistic exit; the cap exists to guarantee the loop halts.  The
+    engine's final row also paid whatever was left when the cap was
+    reached; no month follows it and an unrecorded month is never
+    captured, so nothing here could see that and it is not copied.
 
     Args:
         original_principal: Loan amount at origination.  Returned
@@ -336,107 +414,33 @@ def _replay_from_origination_inline(
         or ``original_principal`` when no confirmed payment row was
         encountered.  Quantized to cents via ``ROUND_HALF_UP``.
     """
-    orig_principal_dec = Decimal(str(original_principal))
-    if orig_principal_dec <= 0 or term_months <= 0:
-        return orig_principal_dec
+    principal = Decimal(str(original_principal))
+    if principal <= 0 or term_months <= 0:
+        return principal
 
-    amount_by_month: dict[tuple[int, int], Decimal] = {}
-    confirmed_by_month: dict[tuple[int, int], bool] = {}
-    for pay_date, amount, is_confirmed in payments:
-        if pay_date < origination_date:
-            continue
-        key = (pay_date.year, pay_date.month)
-        amount_by_month[key] = (
-            amount_by_month.get(key, Decimal("0")) + Decimal(str(amount))
-        )
-        if key in confirmed_by_month:
-            confirmed_by_month[key] = confirmed_by_month[key] and is_confirmed
-        else:
-            confirmed_by_month[key] = is_confirmed
+    payments_by_month = _payments_by_month(payments, origination_date)
+    if not payments_by_month:
+        return principal
 
-    if not amount_by_month:
-        return orig_principal_dec
+    monthly_rate = max(Decimal(str(annual_rate)), Decimal("0")) / _MONTHS_PER_YEAR
+    contractual = (_level_payment(principal, monthly_rate, term_months), False)
 
-    annual_rate_dec = Decimal(str(annual_rate))
-    monthly_rate = (
-        annual_rate_dec / 12 if annual_rate_dec > 0 else Decimal("0")
-    )
-
-    if monthly_rate <= 0:
-        monthly_payment = (orig_principal_dec / term_months).quantize(
-            _TWO_PLACES, rounding=ROUND_HALF_UP,
-        )
-    else:
-        factor = (Decimal("1") + monthly_rate) ** term_months
-        monthly_payment = (
-            orig_principal_dec * (monthly_rate * factor)
-            / (factor - Decimal("1"))
-        ).quantize(_TWO_PLACES, rounding=ROUND_HALF_UP)
-
-    max_months = term_months * 2
-
-    balance = orig_principal_dec
-    last_confirmed_balance: Decimal | None = None
-
-    pay_year = origination_date.year
-    pay_month = origination_date.month + 1
-    if pay_month > 12:
-        pay_month = 1
-        pay_year += 1
-
-    for month_num in range(1, max_months + 1):
+    balance = last_confirmed_balance = principal
+    year, month = origination_date.year, origination_date.month
+    for _ in range(term_months * 2):
+        year, month = year + month // _MONTHS_PER_YEAR, month % _MONTHS_PER_YEAR + 1
+        paid, is_confirmed = payments_by_month.get((year, month), contractual)
+        balance = _after_a_month(balance, monthly_rate, paid)
+        if is_confirmed:
+            last_confirmed_balance = balance
         if balance <= 0:
             break
-
-        interest = (balance * monthly_rate).quantize(
-            _TWO_PLACES, rounding=ROUND_HALF_UP,
-        )
-        month_key = (pay_year, pay_month)
-
-        if month_key in amount_by_month:
-            total_payment = amount_by_month[month_key]
-            principal_portion = total_payment - interest
-            if principal_portion >= balance:
-                balance = Decimal("0.00")
-            else:
-                balance = (balance - principal_portion).quantize(
-                    _TWO_PLACES, rounding=ROUND_HALF_UP,
-                )
-                if balance < 0:
-                    balance = Decimal("0.00")
-            if confirmed_by_month[month_key]:
-                last_confirmed_balance = balance
-        else:
-            principal_portion = monthly_payment - interest
-            is_final = (
-                principal_portion >= balance or month_num == max_months
-            )
-            if is_final:
-                balance = Decimal("0.00")
-            else:
-                balance = (balance - principal_portion).quantize(
-                    _TWO_PLACES, rounding=ROUND_HALF_UP,
-                )
-                if balance < 0:
-                    balance = Decimal("0.00")
-
-        if balance <= 0:
-            break
-
-        pay_month += 1
-        if pay_month > 12:
-            pay_month = 1
-            pay_year += 1
-
-    if last_confirmed_balance is None:
-        return orig_principal_dec
     return last_confirmed_balance
 
 
 def _replay_from_origination(
-    connection, account_id, scenario_id, original_principal,
-    interest_rate, term_months, origination_date,
-):
+    connection: sa.Connection, loan: sa.Row, scenario_id: int | None,
+) -> Decimal:
     """Fetch shadow-income payment history and replay it from origination.
 
     Thin wrapper around :func:`_replay_from_origination_inline`:
@@ -456,7 +460,7 @@ def _replay_from_origination(
     migration does not depend on code that may be refactored
     beneath it.
 
-    All loan attributes are passed as primitives rather than via
+    The loan is a row of :data:`_LOAN_ENUMERATION_SQL` rather than
     an ORM ``LoanParams`` instance so the migration does not need
     to import :mod:`app.models.loan_params` -- migrations must
     not depend on app code that may be refactored beneath them.
@@ -464,28 +468,24 @@ def _replay_from_origination(
     Args:
         connection: SQLAlchemy bind from ``op.get_bind()`` for the
             payment-history SQL query.
-        account_id: Debt account id for the payment lookup.
+        loan: The loan: its account, original principal, rate, term
+            and origination date are read.
         scenario_id: Baseline scenario ID for the payment lookup.
             ``None`` means no payments are loaded (e.g. a brand-new
             user with no scenario yet).
-        original_principal: Decimal-coercible loan original principal.
-        interest_rate: Decimal-coercible annual interest rate.
-        term_months: Integer loan term in months.
-        origination_date: ``date`` the loan originated.
 
     Returns:
         Decimal: from-origination balance after replaying confirmed
         payments, in storage precision (Numeric(12,2) quantized).
     """
-    orig_principal = Decimal(str(original_principal))
-    rate = Decimal(str(interest_rate))
+    orig_principal = Decimal(str(loan.original_principal))
 
     if scenario_id is None:
         return orig_principal
 
     payment_rows = connection.execute(
         sa.text(_PAYMENT_HISTORY_SQL),
-        {"acct": account_id, "scen": scenario_id},
+        {"acct": loan.account_id, "scen": scenario_id},
     ).fetchall()
 
     if not payment_rows:
@@ -498,14 +498,14 @@ def _replay_from_origination(
 
     return _replay_from_origination_inline(
         original_principal=orig_principal,
-        annual_rate=rate,
-        term_months=term_months,
-        origination_date=origination_date,
+        annual_rate=Decimal(str(loan.interest_rate)),
+        term_months=loan.term_months,
+        origination_date=loan.origination_date,
         payments=payments,
     )
 
 
-def _backfill_trueup_events(connection):
+def _backfill_trueup_events(connection: sa.Connection) -> list[tuple[int, str]]:
     """Insert a user_trueup event for every loan whose stored value diverges.
 
     Two classes of loan qualify (see the module docstring's step 5
@@ -564,15 +564,7 @@ def _backfill_trueup_events(connection):
 
         stored = Decimal(str(loan.current_principal))
 
-        replay_balance = _replay_from_origination(
-            connection=connection,
-            account_id=loan.account_id,
-            scenario_id=scenario_id,
-            original_principal=loan.original_principal,
-            interest_rate=loan.interest_rate,
-            term_months=loan.term_months,
-            origination_date=loan.origination_date,
-        )
+        replay_balance = _replay_from_origination(connection, loan, scenario_id)
 
         if loan.is_arm:
             if replay_balance == stored:

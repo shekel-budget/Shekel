@@ -370,7 +370,7 @@ _UNDO_THEN_CREDIT = (
 )
 
 
-def _refuse_if_any(bind, sql: str, sentence: str) -> None:
+def _refuse_if_any(bind: sa.Connection, sql: str, sentence: str) -> None:
     """Refuse, naming the rows, when *sql* selects any.
 
     Args:
@@ -390,7 +390,7 @@ def _refuse_if_any(bind, sql: str, sentence: str) -> None:
         )
 
 
-def refuse_unconvertible(bind) -> None:
+def refuse_unconvertible(bind: sa.Connection) -> None:
     """Refuse the conversion while any old row cannot be converted without a judgment.
 
     **Module-level so a test can DRIVE each refusal** (the chain's own
@@ -463,7 +463,7 @@ def refuse_unconvertible(bind) -> None:
     )
 
 
-def credit_rows_on_the_card(bind) -> list[dict]:
+def credit_rows_on_the_card(bind: sa.Connection) -> list[dict]:
     """Return what the conversion writes for each live row in status Credit.
 
     Read after :func:`refuse_unconvertible`, which leaves every row one card
@@ -484,7 +484,7 @@ def credit_rows_on_the_card(bind) -> list[dict]:
     ]
 
 
-def deleted_credit_rows(bind) -> list[dict]:
+def deleted_credit_rows(bind: sa.Connection) -> list[dict]:
     """Return the day each deleted row in status Credit is Paid on.
 
     Args:
@@ -498,7 +498,7 @@ def deleted_credit_rows(bind) -> list[dict]:
     ]
 
 
-def flagged_purchases_on_the_card(bind) -> list[dict]:
+def flagged_purchases_on_the_card(bind: sa.Connection) -> list[dict]:
     """Return the card each purchase carrying the CC flag moves onto.
 
     Args:
@@ -552,9 +552,9 @@ _DELETE_PAYBACKS_SQL = (
 
 
 def convert(
-    bind, rows: list[dict], purchases: list[dict], deleted: list[dict],
+    bind: sa.Connection, rows: list[dict], purchases: list[dict], deleted: list[dict],
 ) -> int:
-    """Write *rows* and *purchases* on the card, *deleted* as Paid, and delete every CC Payback row.
+    """Write *rows* and *purchases* on the card, *deleted* as Paid; delete every CC Payback row.
 
     The rows' figures were read off their paybacks before anything is
     written, and the paybacks go last.  One statement per planned row, each
@@ -635,7 +635,7 @@ _PURCHASE_AS_WRITTEN_SQL = (
 
 
 def refuse_unless_converted(
-    bind, rows: list[dict], purchases: list[dict], deleted: list[dict],
+    bind: sa.Connection, rows: list[dict], purchases: list[dict], deleted: list[dict],
 ) -> None:
     """Refuse unless nothing of the old shape is left and each planned write stands.
 

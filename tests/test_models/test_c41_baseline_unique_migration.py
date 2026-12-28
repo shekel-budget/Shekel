@@ -244,7 +244,7 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
             assert _index_present(db.session), (
                 "Test template precondition broken: the per-worker DB "
                 "is missing uq_scenarios_one_baseline.  Rebuild the "
-                "template via `python scripts/build_test_template.py`."
+                "template via `python -m scripts.build_test_template`."
             )
 
     def test_upgrade_is_noop_when_index_already_exists(

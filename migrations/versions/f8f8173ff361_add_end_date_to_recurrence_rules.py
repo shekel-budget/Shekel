@@ -17,7 +17,8 @@ depends_on = None
 
 def upgrade():
     """Apply forward migration."""
-    op.add_column('recurrence_rules', sa.Column('end_date', sa.Date(), nullable=True), schema='budget')
+    op.add_column('recurrence_rules', sa.Column('end_date', sa.Date(), nullable=True),
+                  schema='budget')
 
 
 def downgrade():

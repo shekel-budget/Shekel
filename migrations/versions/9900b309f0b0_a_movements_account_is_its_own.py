@@ -185,7 +185,7 @@ _CROSS_ACCOUNT_MOVEMENTS_SQL = (
 _MOVEMENTS_SQL = "SELECT COUNT(*) FROM budget.transaction_entries"
 
 
-def refuse_cross_account_movements(bind) -> None:
+def refuse_cross_account_movements(bind: sa.Connection) -> None:
     """Refuse the downgrade while any movement sits off its parent's account.
 
     **Module-level so a test can DRIVE the refusal** (the chain's own

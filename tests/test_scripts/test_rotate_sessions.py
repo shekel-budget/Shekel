@@ -230,6 +230,7 @@ class TestMain:
         assert user.trusts_ended_at == initial_trusts_ended_at
         captured = capsys.readouterr()
         assert "Refusing to run without --confirm" in captured.err
+        assert "\n    python -m scripts.rotate_sessions --confirm\n" in captured.err
 
 
 class TestParseArgs:

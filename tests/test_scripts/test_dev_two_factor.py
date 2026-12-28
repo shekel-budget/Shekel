@@ -1,4 +1,4 @@
-"""Tests for ``tools/dev_two_factor.py``: the dev copy's two-factor key, written and typed.
+"""Tests for ``tools/dev_two_factor.py``: the dev copy's two-factor key, written.
 
 The writer makes a dev key the two-factor of one account on a dev copy of
 production, so the dev-app tools sign in through ``/mfa/verify`` (step#3452).
@@ -6,9 +6,8 @@ What is graded here: it refuses any database off this host's loopback before
 the app is even built, so production's two-factor is never touched; it
 replaces every piece of the copy's two-factor material, production's secret
 among them; and a code of the dev key then signs the account in through the
-real password and code forms; and the dev-app tools' one sign-in
-(:func:`tools.dev_two_factor.sign_in_with_dev_key`) answers whether it got in,
-and why not, at each page a sign-in can stop on.
+real password and code forms.  How the dev-app tools type it is
+``tests/test_scripts/test_dev_sign_in.py``'s.
 
 The seed owner is made with two-factor (task#3600), so a production copy's
 row is the owner's own row made to hold production's material
@@ -22,10 +21,7 @@ from urllib.parse import urlsplit
 
 import pyotp
 import pytest
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-import app as app_package
-import app.config as app_config
 from app.extensions import db
 from app.models.user import MfaConfig
 from app.services import mfa_service
@@ -37,6 +33,7 @@ from tests._two_factor_sign_in import (
     two_factor_secret_of,
 )
 from tools import dev_two_factor
+from tools.dev_sign_in import SECRET_VARIABLE
 
 #: The dev key the tests write, made the way ``.env``'s is made, so no secret
 #: is written into the repository.
@@ -121,7 +118,7 @@ class TestRefuseUnlessLoopback:
         ("postgresql://shekel_user:pw@db:5432/shekel", "db"),
         ("postgresql://shekel_user:pw@172.18.0.2:5432/shekel", "172.18.0.2"),
         ("postgresql://shekel_user:pw@shekel-prod-db:5432/shekel", "shekel-prod-db"),
-        # DevConfig's fallback: a unix socket, no host.
+        # Development's fallback: a unix socket, no host.
         ("postgresql:///shekel", None),
     ])
     def test_any_other_database_is_refused_naming_its_host(self, uri, host):
@@ -131,70 +128,22 @@ class TestRefuseUnlessLoopback:
         assert f"at host {host!r}, not this host's loopback" in str(refused.value)
 
     def test_the_cli_refuses_before_building_the_app(self, monkeypatch):
-        """``main`` judges the database before ``create_app``, whose startup writes DDL to it.
-
-        The class patched is ``app.config.DevConfig`` as it is when the test
-        runs, the one ``main`` imports when it runs.  A test that reloads
-        ``app.config`` makes a new ``DevConfig``, so one bound when this file
-        was imported is not always the one ``main`` reads (task#3766).
-        """
-        monkeypatch.setenv(dev_two_factor.SECRET_VARIABLE, _DEV_KEY)
-        monkeypatch.setattr(
-            app_config.DevConfig, "SQLALCHEMY_DATABASE_URI",
-            "postgresql://shekel_user:pw@db:5432/shekel",
+        """``main`` judges the database before ``create_app``, whose startup writes DDL to it."""
+        monkeypatch.setenv(SECRET_VARIABLE, _DEV_KEY)
+        monkeypatch.setenv(
+            "DATABASE_URL_APP", "postgresql://shekel_user:pw@db:5432/shekel",
         )
 
         def built_the_app(*_args, **_kwargs):
             """Stand in for ``create_app``: reaching it fails the test, naming why."""
             raise AssertionError("main built the app though its database is off the loopback")
 
-        monkeypatch.setattr(app_package, "create_app", built_the_app)
+        monkeypatch.setattr(dev_two_factor, "create_app", built_the_app)
 
         with pytest.raises(SystemExit) as refused:
             dev_two_factor.main([SEED_USER_EMAIL])
 
         assert "at host 'db', not this host's loopback" in str(refused.value)
-
-
-class TestDevSecret:
-    """The dev key comes from the environment, then the checkout's ``.env``."""
-
-    def test_the_environment_is_read_first(self, monkeypatch, tmp_path):
-        """A key in the process environment wins over one in ``.env``."""
-        env_file = tmp_path / ".env"
-        env_file.write_text(f"{dev_two_factor.SECRET_VARIABLE}={_PRODUCTIONS_KEY}\n")
-        monkeypatch.setattr(dev_two_factor, "ENV_FILE", env_file)
-        monkeypatch.setenv(dev_two_factor.SECRET_VARIABLE, _DEV_KEY)
-        assert dev_two_factor.dev_secret() == _DEV_KEY
-
-    def test_the_env_file_is_read_when_the_environment_has_none(
-        self, monkeypatch, tmp_path,
-    ):
-        """With no key in the environment, ``.env``'s is read, its quotes stripped."""
-        env_file = tmp_path / ".env"
-        env_file.write_text(
-            f"# the dev key\n{dev_two_factor.SECRET_VARIABLE}='{_DEV_KEY}'\n",
-        )
-        monkeypatch.setattr(dev_two_factor, "ENV_FILE", env_file)
-        monkeypatch.delenv(dev_two_factor.SECRET_VARIABLE, raising=False)
-        assert dev_two_factor.dev_secret() == _DEV_KEY
-
-    def test_no_key_anywhere_says_how_to_make_one(self, monkeypatch, tmp_path):
-        """With neither source set, the exit names the variable and how to make a key."""
-        monkeypatch.setattr(dev_two_factor, "ENV_FILE", tmp_path / "absent.env")
-        monkeypatch.delenv(dev_two_factor.SECRET_VARIABLE, raising=False)
-        with pytest.raises(SystemExit) as refused:
-            dev_two_factor.dev_secret()
-        message = str(refused.value)
-        assert f"{dev_two_factor.SECRET_VARIABLE} is not set" in message
-        assert "pyotp.random_base32()" in message
-
-    def test_a_key_that_is_not_base32_is_refused(self, monkeypatch):
-        """A value no authenticator could hold is refused, not typed as a wrong code later."""
-        monkeypatch.setenv(dev_two_factor.SECRET_VARIABLE, "not-base32-at-all!")
-        with pytest.raises(SystemExit) as refused:
-            dev_two_factor.dev_secret()
-        assert "is not a base32 secret" in str(refused.value)
 
 
 class TestWriteDevKey:
@@ -286,103 +235,3 @@ class TestWriteDevKey:
         assert page.status_code == 200
         assert nav_name == "Test User"
         assert nav_name in page.get_data(as_text=True)
-
-
-class _ScriptedPage:
-    """A stand-in for a Playwright page: each click lands where the case says.
-
-    It records what was typed into each field, and its ``wait_for_url``
-    raises Playwright's own timeout when the page is not where the predicate
-    asks, as a real page does once its wait runs out.
-    """
-
-    def __init__(self, *landings):
-        """Start blank; the Nth click lands on the Nth of *landings* (paths)."""
-        self.url = "about:blank"
-        self.typed = {}
-        self._landings = list(landings)
-
-    def goto(self, url, wait_until=None):  # pylint: disable=unused-argument
-        """Open *url*.
-
-        Pylint: ``unused-argument`` -- ``wait_until`` is Playwright's keyword,
-        which the sign-in passes; a page here has nothing to wait for.
-        """
-        self.url = url
-
-    def fill(self, selector, value):
-        """Type *value* into the field *selector* names."""
-        self.typed[selector] = value
-
-    def click(self, selector):  # pylint: disable=unused-argument
-        """Submit the form: the page lands on the next landing.
-
-        Pylint: ``unused-argument`` -- ``selector`` is Playwright's; every
-        click here submits the page's one form.
-        """
-        self.url = _DEV_APP + self._landings.pop(0)
-
-    def wait_for_url(self, predicate, timeout):  # pylint: disable=unused-argument
-        """Return at once when *predicate* holds of the page, else time out.
-
-        Pylint: ``unused-argument`` -- ``timeout`` is Playwright's keyword,
-        which the sign-in passes; the page here never moves on its own.
-        """
-        if not predicate(self.url):
-            raise PlaywrightTimeoutError(f"still at {self.url}")
-
-
-#: The dev app's origin the stand-in page answers for.
-_DEV_APP = "http://127.0.0.1:5000"
-
-
-class TestSignInWithDevKey:
-    """The dev-app tools' one sign-in: the password, then the dev key's code."""
-
-    @pytest.fixture(autouse=True)
-    def _dev_key(self, monkeypatch):
-        """The dev key the code is typed from."""
-        monkeypatch.setenv(dev_two_factor.SECRET_VARIABLE, _DEV_KEY)
-
-    def _sign_in(self, page):
-        """Sign *page* in as the seed owner through the function under test."""
-        return dev_two_factor.sign_in_with_dev_key(
-            page, _DEV_APP, SEED_USER_EMAIL, SEED_USER_PASSWORD, timeout_ms=1,
-        )
-
-    def test_the_password_then_the_dev_keys_code_signs_in(self):
-        """Sent to the code form, it types the dev key's code; landing on a page, it is in."""
-        page = _ScriptedPage("/mfa/verify", "/grid")
-
-        assert self._sign_in(page) is True
-        assert page.typed["#email"] == SEED_USER_EMAIL
-        assert page.typed["#password"] == SEED_USER_PASSWORD
-        assert pyotp.TOTP(_DEV_KEY).verify(page.typed["#totp_code"], valid_window=1)
-
-    def test_a_refused_code_is_not_signed_in_and_says_why(self):
-        """Left at the code form, it answers no, and the sentence names the dev key's fix."""
-        page = _ScriptedPage("/mfa/verify", "/mfa/verify")
-
-        assert self._sign_in(page) is False
-        why = dev_two_factor.why_not_signed_in(page.url, SEED_USER_EMAIL)
-        assert why.startswith("It stopped at /mfa/verify: the code was refused.")
-        assert f"python -m tools.dev_two_factor {SEED_USER_EMAIL}" in why
-
-    def test_a_refused_password_is_not_signed_in_and_says_why(self):
-        """Left at the sign-in form, it answers no without typing a code."""
-        page = _ScriptedPage("/login")
-
-        assert self._sign_in(page) is False
-        assert "#totp_code" not in page.typed
-        why = dev_two_factor.why_not_signed_in(page.url, SEED_USER_EMAIL)
-        assert why.startswith("It stopped at /login: the email or password was refused")
-
-    def test_an_account_held_at_setup_is_not_signed_in_and_says_why(self):
-        """An account without two-factor lands on setup: no, and the fix is the dev key."""
-        page = _ScriptedPage("/mfa/setup")
-
-        assert self._sign_in(page) is False
-        assert "#totp_code" not in page.typed
-        why = dev_two_factor.why_not_signed_in(page.url, SEED_USER_EMAIL)
-        assert why.startswith("It stopped at /mfa/setup: the account has no two-factor")
-        assert f"python -m tools.dev_two_factor {SEED_USER_EMAIL}" in why

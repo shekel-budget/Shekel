@@ -26,7 +26,7 @@ from store import (
     file_path,
     pinned_ref,
 )
-from web import ANYTHING, SILENCE_SECONDS, FetchError, Web
+from web import ANYTHING, SILENCE_SECONDS, FetchError, save
 
 # What a wheel, an image's layer or a tool is served as: its client reads the bytes alone.
 BYTES = "application/octet-stream"
@@ -43,7 +43,6 @@ class Stock:
         self._root = root
         self._size_limit = size_limit
         self._store = Store(root)
-        self._web = Web()
         self.parts = root / "parts"
         if self.parts.is_dir():
             shutil.rmtree(self.parts)  # Whatever a filler that was stopped was fetching.
@@ -118,7 +117,7 @@ class Stock:
         """Whatever is at ``address``, checked by nothing yet, as a file in ``parts``."""
         part = self.parts / "download"
         try:
-            self._web.save(address, part, self._room(), accept)
+            save(address, part, self._room(), accept)
         except FetchError:
             part.unlink(missing_ok=True)  # The half that came would take room.
             raise

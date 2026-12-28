@@ -146,7 +146,7 @@ _SNAPSHOT_ABSENT = sa.text(
 )
 
 
-def _monthly_due_date(reference, payment_day):
+def _monthly_due_date(reference: datetime.date, payment_day: int):
     """Return the first ``payment_day`` on or after ``reference``.
 
     A migration-local copy of

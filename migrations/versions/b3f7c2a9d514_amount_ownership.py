@@ -199,7 +199,7 @@ def upgrade():
     )
 
 
-def refuse_rows_without_a_figure(bind) -> None:
+def refuse_rows_without_a_figure(bind: sa.Connection) -> None:
     """Refuse the downgrade when any row's amount column is already NULL.
 
     **The only non-DDL logic in this migration, and it is module-level so a test

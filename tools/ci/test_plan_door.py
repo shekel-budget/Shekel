@@ -17,7 +17,7 @@ from tools.ci.arcs import REPO
 from tools.ci.environment import NotSet
 from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, ALERT, CLOUDFLARE, DOOR, HOST, LANDING,
                                 USER_AGENT, WAITS, Answer, DoorError, posted)
-from tools.ci.wire import Reply, Unanswered, Wire
+from tools.ci.wire import Reply, Unanswered, wired
 
 #: An alert's request, as the weekly update's teller sends one (the tracker's comment 1572).
 ALERT_BODY = {"teller": "update", "inputs": {"kind": "failed", "place": "the weekly update",
@@ -50,12 +50,14 @@ def test_an_alert_carries_the_alerts_key_and_never_needs_the_landing_key():
     """An alert is posted to ``/ci/alert`` with the alerts' key as its bearer, the service
     token's two headers and the client's own name, its body the teller's JSON; the landing
     key, unset here, is never read."""
-    wire = Wire(Reply(200, json.dumps({"answer": {"text": "filed plan#9"}}), "application/json"))
+    opened = []
+    wire = wired(opened, Reply(200, json.dumps({"answer": {"text": "filed plan#9"}}),
+                               "application/json"))
     answer = posted(ALERT, ALERT_BODY, wire, [].append)
     assert answer == Answer(ALERT, 200, b'{"answer": {"text": "filed plan#9"}}', 1, CLOUDFLARE)
     assert answer.json() == {"answer": {"text": "filed plan#9"}}
-    assert len(wire.opened) == 1
-    request = wire.opened[0]
+    assert len(opened) == 1
+    request = opened[0]
     assert (request.host, request.line) == (HOST, "POST /ci/alert HTTP/1.1")
     assert request.headers["Authorization"] == "Bearer the-alerts-key"
     assert request.headers["CF-Access-Client-Id"] == "the-client-id.access"
@@ -70,11 +72,12 @@ def test_an_alert_without_its_key_is_never_sent(monkeypatch):
     nothing: nothing is sent."""
     monkeypatch.delenv(ALERT.key)
     monkeypatch.setenv(LANDING.key, "the-landing-key")
-    wire = Wire()
+    opened = []
+    wire = wired(opened)
     with pytest.raises(NotSet, match="^PLAN_ALERT_KEY is not set, so the plan tracker's ci "
                                      "door cannot be asked$"):
         posted(ALERT, ALERT_BODY, wire, [].append)
-    assert not wire.opened
+    assert not opened
 
 
 @pytest.mark.usefixtures("secrets")
@@ -82,7 +85,7 @@ def test_a_final_answer_is_returned_whatever_its_status_for_its_caller_to_read()
     """The door's 409 for an alert it refuses is the caller's to read: returned, never raised,
     and its error, when the caller raises one, quotes it."""
     refused = json.dumps({"refused": "title", "detail": "the title is past 100 characters"})
-    answer = posted(ALERT, ALERT_BODY, Wire(Reply(409, refused, "application/json")),
+    answer = posted(ALERT, ALERT_BODY, wired([], Reply(409, refused, "application/json")),
                     [].append)
     assert (answer.status, answer.json(), answer.times) == (409, json.loads(refused), 1)
     assert str(answer.error()) == f"POST https://{HOST}/ci/alert -> 409: {refused}"
@@ -99,35 +102,33 @@ def test_an_answer_that_is_no_json_reads_as_none():
 def test_each_connection_opened_is_closed_answered_or_not():
     """A connection refused, one whose answer never came, a down answer, a body cut short and
     a final answer: each connection the client opened is closed."""
-    wire = Wire(ConnectionRefusedError(111, "Connection refused"),
-                Unanswered(TimeoutError("timed out")), Reply(502, "down"),
-                Reply(200, "{}", "application/json"))
+    opened = []
+    wire = wired(opened, ConnectionRefusedError(111, "Connection refused"),
+                 Unanswered(TimeoutError("timed out")), Reply(502, "down"),
+                 Reply(200, "{}", "application/json"))
     posted(ALERT, ALERT_BODY, wire, [].append)
-    cut = Wire(Reply(200, "{", "application/json", {"Content-Length": "10"}))
+    cut = wired(opened, Reply(200, "{", "application/json", {"Content-Length": "10"}))
     with pytest.raises(DoorError):
         posted(ALERT, ALERT_BODY, cut, [].append)
-    opened = wire.opened + cut.opened
     assert len(opened) == 5 and all(each.closed for each in opened)
 
 
 @pytest.mark.usefixtures("secrets")
 def test_a_machine_told_of_no_door_asks_cloudflare_over_tls(monkeypatch):
-    """With ``DOOR`` unset and no test's stand-in, each connection is ``http.client``'s TLS one to
-    :data:`HOST`, which verifies the host's certificate and its name."""
-    opened = []
+    """With ``DOOR`` unset and no test's stand-in, each connection is ``http.client``'s TLS one,
+    which verifies the host's certificate and that it names :data:`HOST`."""
+    checked = []
 
-    def refused(connection):
-        """Keep the connection, and refuse it: nothing is reached."""
-        opened.append(connection)
+    def refused(context, _sock, server_hostname):
+        """Keep what the handshake would check, and refuse it."""
+        checked.append((context.verify_mode, context.check_hostname, server_hostname))
         raise ConnectionRefusedError(111, "Connection refused")
 
-    monkeypatch.setattr(http.client.HTTPSConnection, "connect", refused)
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", lambda _connection: None)
+    monkeypatch.setattr(ssl.SSLContext, "wrap_socket", refused)
     with pytest.raises(DoorError, match=f"^POST https://{HOST}/ci/alert -> no answer after "):
         posted(ALERT, ALERT_BODY, sleep=[].append)
-    assert [each.host for each in opened] == [HOST] * (len(WAITS) + 1)
-    # Pylint: protected-access -- the context http.client makes by default is no public attribute.
-    context = opened[0]._context  # pylint: disable=protected-access
-    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert checked == [(ssl.CERT_REQUIRED, True, HOST)] * (len(WAITS) + 1)
 
 
 @pytest.mark.parametrize("access", [True, False], ids=["access set", "access unset"])
@@ -139,10 +140,11 @@ def test_a_machine_told_of_the_door_asks_there_with_the_route_s_key_alone(monkey
     if not access:
         monkeypatch.delenv(ACCESS_ID)
         monkeypatch.delenv(ACCESS_SECRET)
-    wire = Wire(Reply(200, "{}", "application/json"))
+    opened = []
+    wire = wired(opened, Reply(200, "{}", "application/json"))
     posted(ALERT, ALERT_BODY, wire, [].append)
-    assert len(wire.opened) == 1
-    request = wire.opened[0]
+    assert len(opened) == 1
+    request = opened[0]
     assert (request.host, request.line) == ("10.250.255.1:3129", "POST /ci/alert HTTP/1.1")
     assert dict(request.headers) == {
         "Host": "10.250.255.1:3129", "Accept-Encoding": "identity",
@@ -154,10 +156,8 @@ def test_a_machine_told_of_the_door_asks_there_with_the_route_s_key_alone(monkey
 class _Door(http.server.BaseHTTPRequestHandler):
     """A door on this machine's loopback, answering each request with its path."""
 
-    def do_POST(self):  # pylint: disable=invalid-name
-        """Answer 200 with the path asked.
-
-        Pylint: invalid-name -- ``http.server`` calls a handler's method by this name."""
+    def do_POST(self):
+        """Answer 200 with the path asked."""
         self.rfile.read(int(self.headers["Content-Length"]))
         said = json.dumps({"asked": self.path}).encode()
         self.send_response(200)
@@ -189,11 +189,12 @@ def test_a_door_told_of_without_the_route_s_key_is_never_asked(monkeypatch):
     Cloudflare: nothing is sent there."""
     monkeypatch.setenv(DOOR, TOLD)
     monkeypatch.delenv(ALERT.key)
-    wire = Wire()
+    opened = []
+    wire = wired(opened)
     with pytest.raises(NotSet, match="^PLAN_ALERT_KEY is not set, so the plan tracker's ci "
                                      "door cannot be asked$"):
         posted(ALERT, ALERT_BODY, wire, [].append)
-    assert not wire.opened
+    assert not opened
 
 
 @pytest.mark.usefixtures("secrets")
@@ -202,9 +203,10 @@ def test_a_door_told_of_and_down_for_now_is_asked_again_there(monkeypatch):
     that follows is returned, with the times it was asked."""
     monkeypatch.setenv(DOOR, TOLD)
     waited = []
-    wire = Wire(Reply(502, "down"), Reply(200, "{}", "application/json"))
+    opened = []
+    wire = wired(opened, Reply(502, "down"), Reply(200, "{}", "application/json"))
     answer = posted(ALERT, ALERT_BODY, wire, waited.append)
-    assert [each.host for each in wire.opened] == ["10.250.255.1:3129"] * 2
+    assert [each.host for each in opened] == ["10.250.255.1:3129"] * 2
     assert (answer.status, answer.times, answer.way.origin) == (200, 2, TOLD)
     assert waited == [WAITS[0]]
 
@@ -214,10 +216,11 @@ def test_a_door_told_of_and_down_is_never_asked_through_cloudflare(monkeypatch):
     """The door told of refuses every connection: each time it is asked again there, never at
     :data:`HOST`, and the error names the address asked."""
     monkeypatch.setenv(DOOR, TOLD)
-    wire = Wire(*[ConnectionRefusedError(111, "Connection refused")] * (len(WAITS) + 1))
+    opened = []
+    wire = wired(opened, *[ConnectionRefusedError(111, "Connection refused")] * (len(WAITS) + 1))
     with pytest.raises(DoorError) as raised:
         posted(ALERT, ALERT_BODY, wire, [].append)
-    assert [each.host for each in wire.opened] == ["10.250.255.1:3129"] * (len(WAITS) + 1)
+    assert [each.host for each in opened] == ["10.250.255.1:3129"] * (len(WAITS) + 1)
     assert str(raised.value) == (f"POST {TOLD}/ci/alert -> no answer after asking 5 times, "
                                  "waiting 60 s in all: [Errno 111] Connection refused")
 
@@ -226,9 +229,9 @@ def test_a_door_told_of_and_down_is_never_asked_through_cloudflare(monkeypatch):
 def test_an_error_names_the_address_told(monkeypatch):
     """An answer its caller cannot read, and one the client cannot, each name the address."""
     monkeypatch.setenv(DOOR, TOLD)
-    answer = posted(ALERT, ALERT_BODY, Wire(Reply(401, "no")), [].append)
+    answer = posted(ALERT, ALERT_BODY, wired([], Reply(401, "no")), [].append)
     assert str(answer.error()) == f"POST {TOLD}/ci/alert -> 401: no"
-    cut = Wire(Reply(200, "{", "application/json", {"Content-Length": "10"}))
+    cut = wired([], Reply(200, "{", "application/json", {"Content-Length": "10"}))
     with pytest.raises(DoorError, match=f"^POST {TOLD}/ci/alert -> no answer: IncompleteRead"):
         posted(ALERT, ALERT_BODY, cut, [].append)
 
@@ -245,13 +248,14 @@ def test_anything_but_an_address_is_refused_by_the_variable_s_name(monkeypatch, 
     """Set to anything but ``http://``, an IPv4 address and a port, and set to nothing, the
     variable is refused by its name: nothing is sent, there or through Cloudflare."""
     monkeypatch.setenv(DOOR, told)
-    wire = Wire()
+    opened = []
+    wire = wired(opened)
     with pytest.raises(DoorError) as raised:
         posted(ALERT, ALERT_BODY, wire, [].append)
     assert str(raised.value) == (
         f"SHEKEL_CI_PLAN_DOOR is {told!r}, not http://, an IPv4 address and a port, so the plan "
         "tracker's ci door cannot be asked")
-    assert not wire.opened
+    assert not opened
 
 
 def test_the_machine_s_boot_tells_its_jobs_the_door_by_the_name_read_here():

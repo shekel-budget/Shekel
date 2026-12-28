@@ -5,8 +5,8 @@ Creates the single Phase 1 user by delegating to
 ``registration_service.register_user`` -- the same provisioning path the
 /register route uses -- so the seeded user is identical in shape to a
 self-registered one: user, settings, the pay-period schedule, checking
-account (with origination anchor history), baseline scenario, default
-categories, and default tax configuration.  This script owns only the
+account (with origination anchor history), baseline scenario and default
+categories.  This script owns only the
 operator-facing policy around that call: env parsing, the seed
 password guard, the idempotent already-exists skip, redacted
 logging, and the credential scrub.
@@ -18,9 +18,7 @@ stack's seeds no user, ruling#3509), so the configuration's name
 cannot say which stack is production: the guard refuses unless the name
 is one of the two that
 never deploy (:data:`_DEFAULT_PASSWORD_ALLOWED_UNDER`), and a stack it
-does not know refuses too.  (Historically it hand-copied the
-provisioning sequence and had already drifted from the service --
-e.g. it never seeded tax data.)
+does not know refuses too.
 
 Validates that the password is at least 12 characters, matching the
 minimum enforced by the application's change_password() and
@@ -51,7 +49,7 @@ the seed's variables (card step#2166).  See audit finding F-022 and
 remediation Commit C-34.
 
 Usage:
-    FLASK_ENV=deploy python scripts/seed_user.py
+    FLASK_ENV=deploy python -m scripts.seed_user
 
 Environment variables (or .env file):
     SEED_USER_EMAIL         -- default: admin@shekel.local
@@ -69,6 +67,18 @@ import os
 import sys
 from datetime import date
 
+from app import create_app
+from app.config import (
+    DEFAULT_PAY_CADENCE_DAYS,
+    DEFAULT_PAY_PERIOD_HORIZON,
+    configuration_name,
+)
+from app.enums import BusinessDayShiftEnum
+from app.exceptions import ConflictError, ValidationError
+from app.extensions import db
+from app.models.user import User
+from app.services import pay_rhythm, registration_service
+
 
 # Names of the seed-only env vars that must be scrubbed from
 # ``os.environ`` after the seed step completes.  SEED_USER_DISPLAY_NAME
@@ -85,7 +95,7 @@ _SEED_SECRET_ENV_VARS: tuple[str, ...] = (
 #: published in this file, ``.env.example`` and the README, so known to anyone.
 _DEFAULT_PASSWORD = "ChangeMe!2026"
 
-#: The configurations (``app.config.CONFIG_MAP`` keys) under which the seed may
+#: The configurations (of ``app.config.CONFIGURATION_NAMES``) under which the seed may
 #: use :data:`_DEFAULT_PASSWORD` (ruling#3448): a host run and the suite,
 #: the two that never deploy.  Named by what is ALLOWED, so every other name,
 #: ``deploy`` and ``production`` among them and any added later, refuses.
@@ -93,23 +103,6 @@ _DEFAULT_PASSWORD_ALLOWED_UNDER: frozenset[str] = frozenset({
     "development",
     "testing",
 })
-
-# Add project root to path.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-# Pylint: wrong-import-position -- the sys.path bootstrap above must run
-# before these imports so ``app`` resolves when invoked as
-# ``python scripts/seed_user.py`` (sys.path[0] is scripts/, not the repo
-# root, in that mode).
-# pylint: disable=wrong-import-position
-from app import create_app
-from app.config import BaseConfig, configuration_name
-from app.enums import BusinessDayShiftEnum
-from app.exceptions import ConflictError, ValidationError
-from app.extensions import db
-from app.models.user import User
-from app.services import pay_rhythm, registration_service
-# pylint: enable=wrong-import-position
 
 
 def _read_int_env(name: str, default: int, unit: str) -> int:
@@ -239,8 +232,7 @@ def seed_user():
     # Provision via the canonical registration service -- the same
     # path /register uses -- so the seeded user's shape (settings,
     # pay-period schedule, checking account, baseline scenario,
-    # categories, tax configuration) cannot drift from a
-    # self-registered user's.
+    # categories) cannot drift from a self-registered user's.
     #
     # The pay-schedule inputs are read HERE rather than at the top of the
     # function so the password guards above still run first: an operator with
@@ -262,14 +254,14 @@ def seed_user():
                 rhythm=pay_rhythm.Rhythm(
                     cadence=pay_rhythm.FixedDays(_read_int_env(
                         "SEED_USER_CADENCE_DAYS",
-                        BaseConfig.DEFAULT_PAY_CADENCE_DAYS,
+                        DEFAULT_PAY_CADENCE_DAYS,
                         unit="days",
                     )),
                     shift=BusinessDayShiftEnum.NONE,
                 ),
                 num_periods=_read_int_env(
                     "SEED_USER_NUM_PERIODS",
-                    BaseConfig.DEFAULT_PAY_PERIOD_HORIZON,
+                    DEFAULT_PAY_PERIOD_HORIZON,
                     unit="pay periods",
                 ),
                 # No env var, and that is the answer rather than an omission (plan
@@ -307,7 +299,7 @@ def seed_user():
     print(
         f"Created user id={user.id} (email redacted from log) with "
         "settings, pay-period schedule, checking account, baseline "
-        "scenario, default categories, and default tax configuration."
+        "scenario, and default categories."
     )
     # Final summary stays on user_id only -- the email is the same
     # value the operator passed in via SEED_USER_EMAIL (or the

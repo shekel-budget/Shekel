@@ -353,7 +353,7 @@ jobs:
       # page and the weekly tax-law.yml run give the month's warning before
       # either refuses.
       - name: Is next year's tax law in? (refuses from December 1)
-        run: python scripts/check_tax_law.py refuse
+        run: python -m scripts.check_tax_law refuse
 
   lint:
     runs-on: ubuntu-26.04
@@ -406,15 +406,23 @@ jobs:
       - name: Lint scripts with pylint
         run: pylint scripts/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
 
-      # ── 5a2. Lint the pylint checker package ─────────────────────
-      # The custom checkers ARE the enforcement machinery, so they hold the
-      # same 10.00/10 floor they impose on app/ and scripts/.  This gate is
-      # what stops a checker edit from silently regressing the plugin: the R3
-      # status-fence extension had left it at 9.54 until the R10 package split
-      # (docs/audits/balance_architecture/).  Scoped to the shekel_checkers/
-      # package only; its tests/ are run in step 5b.
-      - name: Lint checker package with pylint
-        run: pylint tools/pylint/shekel_checkers/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+      # ── 5a2. Lint the checkers, and the files in no package ──────
+      # The custom checkers ARE the enforcement machinery, so they and their
+      # tests hold the floor they impose on app/ and scripts/: the R3
+      # status-fence extension had left them at 9.54 until the R10 package split
+      # (docs/audits/balance_architecture/).  Beside them, what no folder's
+      # command reads; tools/pylint/tests/test_every_file_is_linted.py refuses a
+      # Python file nothing here does.  Gunicorn's file has a line of its own,
+      # since gunicorn chose the names of its settings.
+      - name: Lint the checkers and the files in no package with pylint
+        run: |
+          pylint tools/pylint/shekel_checkers/ tools/pylint/*.py tools/pylint/tests/ tools/*.py tools/playwright/ run.py --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+          pylint gunicorn.conf.py --good-names=accesslog,errorlog,proc_name,limit_request_line,limit_request_fields,limit_request_field_size --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import --output-format=colorized
+
+      # ── 5a2b. Lint migrations/ ───────────────────────────────────
+      # The program's docstring says why each alone, and why any message fails.
+      - name: Lint each migration by itself
+        run: python -m tools.pylint.lint_migrations
 
       # ── 5a3. Lint the hand-run checks and the root conftest ──────
       # `tests/manual/` holds the checks run by hand on a copy of production,
@@ -451,7 +459,7 @@ jobs:
   # and step 5's command takes over (tools/ci/tests_lint.py; step#2000).
   tests-lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20  # longest: on neither host yet; 5.49 min here, held to a CI machine's size
+    timeout-minutes: 20  # longest: 7.10 min (GitHub)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -970,7 +978,7 @@ jobs:
         run: djlint app/templates/ --lint
 
       - name: jinja2 template parse check
-        run: python scripts/check_template_syntax.py
+        run: python -m scripts.check_template_syntax
 
       - name: rumdl (Markdown lint + format check)
         run: rumdl check

@@ -58,6 +58,8 @@ Revision ID: e8b14f3a7c22
 Revises: c21a1f0b8e74
 Create Date: 2026-05-07 00:00:00.000000
 """
+from collections.abc import Callable
+
 from alembic import op
 import sqlalchemy as sa
 
@@ -87,7 +89,7 @@ RATE_HISTORY_CONSTRAINT = "uq_rate_history_account_effective_date"
 PENSION_PROFILE_CONSTRAINT = "uq_pension_profiles_user_name"
 
 
-def _refuse(label: str, rows, render):
+def _refuse(label: str, rows: list[sa.Row], render: Callable[[sa.Row], str]):
     """Abort the migration with a structured error message.
 
     Used by every pre-flight to surface the offending tuples so the

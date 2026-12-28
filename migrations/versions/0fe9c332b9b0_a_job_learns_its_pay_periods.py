@@ -67,7 +67,7 @@ _CHECK = "ck_salary_profiles_period_end_days_range"
 _CHECK_PREDICATE = f"{_COLUMN} BETWEEN 0 AND 365"
 
 
-def refuse_unfilled_profiles(bind) -> None:
+def refuse_unfilled_profiles(bind: sa.Connection) -> None:
     """Raise when any salary profile is left without a gap after the backfill.
 
     The backfill sets every row, so none can be left; this is the three-step
@@ -93,7 +93,7 @@ def refuse_unfilled_profiles(bind) -> None:
         )
 
 
-def refuse_gaps_the_upgrade_would_not_restore(bind) -> None:
+def refuse_gaps_the_upgrade_would_not_restore(bind: sa.Connection) -> None:
     """Raise when any job states a gap other than the 6 a later upgrade fills.
 
     Args:

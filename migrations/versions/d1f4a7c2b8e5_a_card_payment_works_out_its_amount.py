@@ -31,8 +31,9 @@ changes no row; step#2311 plans the same key for the loan's settings.  The owner
 ``uq_accounts_id_user``.
 
 **Only a credit card can be the card**: :mod:`app.card_only_infrastructure`'s
-payment rule (``CARD_PAYMENT_RULE``), attached to the settings table and ``budget.accounts`` (deferred)
-and ``ref.account_types`` (at the end of its statement), the backstop behind the doors' refusals.
+payment rule (``CARD_PAYMENT_RULE``), attached to the settings table and
+``budget.accounts`` (deferred) and ``ref.account_types`` (at the end of its statement),
+the backstop behind the doors' refusals.
 
 **No figure moves.**  The table is created EMPTY and nothing backfills it;
 no door writes it until task#2679, and nothing prices from it until task#2677.

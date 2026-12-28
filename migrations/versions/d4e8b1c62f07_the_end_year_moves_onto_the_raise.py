@@ -55,12 +55,12 @@ the render year, so it slid forward every January, while a stored year does
 not move.  On the developer's data a 2031 render answered
 ``$9,664.17``/mo under the old rule against the frozen ``$8,541.71``, and
 the gap widens each year until the tail arrives.  That evaporating tail
-discount is measurement 1 of **R-SAL11** and the reason the column exists.  The year comes from ``date.today()`` in
-Python rather than the database's ``CURRENT_DATE`` because the value being
-preserved is the one the APP answers, and the app reads its own process
-clock (``BalanceContext.build``'s ``as_of`` default); a database server on
-a different timezone would otherwise shift the cutoff by a year for the
-hours around a New Year.
+discount is measurement 1 of **R-SAL11** and the reason the column exists.  The year
+comes from ``date.today()`` in Python rather than the database's ``CURRENT_DATE``
+because the value being preserved is the one the APP answers, and the app reads its own
+process clock (``BalanceContext.build``'s ``as_of`` default); a database server on a
+different timezone would otherwise shift the cutoff by a year for the hours around a New
+Year.
 
 * ``is_recurring`` only, **and this clause CHANGES BEHAVIOUR** --
   a fact two adversarial reviews of this step had to point out, because an

@@ -304,7 +304,8 @@ class TestTheWorkflowIsWiredToTheAnswer:
             "lint": [
                 "Lint with pylint",
                 "Lint scripts with pylint",
-                "Lint checker package with pylint",
+                "Lint the checkers and the files in no package with pylint",
+                "Lint each migration by itself",
                 "Lint verification harnesses with pylint",
                 "Test the custom pylint checkers",
                 "Cross-tree duplicate-code (pylint app/ + scripts/)",
@@ -430,7 +431,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         job = _jobs()["tax-law"]
         assert "if" not in job and "needs" not in job
         assert _steps("tax-law")[TAX_LAW_STEP]["run"].strip() == (
-            "python scripts/check_tax_law.py refuse"
+            "python -m scripts.check_tax_law refuse"
         )
         text = (arcs.REPO / ".github/workflows/tax-law.yml").read_text(encoding="utf-8")
         watch = yaml.safe_load(text)
@@ -438,7 +439,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "schedule" in watch[True]
         job = watch["jobs"]["watch"]
         runs = [step.get("run", "") for step in job["steps"]]
-        assert "python scripts/check_tax_law.py notice" in runs
+        assert "python -m scripts.check_tax_law notice" in runs
         # A watch that may fail without failing emails nobody.
         assert "continue-on-error" not in job and "if" not in job
         for step in job["steps"]:
@@ -464,7 +465,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert check["permissions"] == {"contents": "read"}
         assert "if" not in check and "needs" not in check and "continue-on-error" not in check
         runs = [step.get("run", "") for step in check["steps"]]
-        assert "python scripts/check_tax_law.py refuse" in runs
+        assert "python -m scripts.check_tax_law refuse" in runs
         for step in check["steps"]:
             assert "continue-on-error" not in step and "if" not in step, step.get("name")
         # EVERY other job but the alert waits for the check: a second publishing
@@ -485,7 +486,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         # FIRST step -- before any checkout or login -- refuses once it has.
         assert check["outputs"] == {"refuse_from": "${{ steps.refuse_from.outputs.epoch }}"}
         emit = next(step for step in check["steps"] if step.get("id") == "refuse_from")
-        assert "python scripts/check_tax_law.py refuse --starts-epoch" in emit["run"]
+        assert "python -m scripts.check_tax_law refuse --starts-epoch" in emit["run"]
         gate = jobs["build-and-push"]["steps"][0]
         assert gate["env"] == {"REFUSE_FROM": "${{ needs.tax-law.outputs.refuse_from }}"}
         # No step of the build may run past a failed gate or fail green: an
@@ -559,7 +560,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         # today's answer cannot pass.
         stand_in.write_text(
             '#!/bin/sh\n'
-            'test "$*" = "scripts/check_tax_law.py refuse --starts-epoch" || exit 9\n'
+            'test "$*" = "-m scripts.check_tax_law refuse --starts-epoch" || exit 9\n'
             'echo 4242424242\n',
         )
         stand_in.chmod(0o755)
@@ -756,51 +757,45 @@ class TestTheRequiredCheckJudgesEveryGrader:
         )
 
 
-class TestTheShellLintersReadWhatTheHooksRead:
+def test_the_polyglot_job_runs_each_shell_hook_over_every_file():
     """finding#4469: CI's shellcheck and shfmt picked their files by name, ``*.sh``, where the
-    commit hooks pick any shell script, so a script with no ``.sh`` was linted by its
-    committer's hooks alone.  CI now runs those two hooks themselves, so which files are shell
-    is decided in ``.pre-commit-config.yaml`` alone."""
-
-    def test_the_polyglot_job_runs_each_hook_over_every_file(self):
-        """Each of the two steps is ``pre-commit run`` of its hook over every tracked file,
-        and each hook picks its files by pre-commit's type ``shell`` and nothing else: a
-        ``files`` or ``exclude`` of its own would make a name the rule again."""
-        steps = _steps("polyglot-lint")
-        assert steps["shellcheck (shell)"]["run"] == "pre-commit run shellcheck --all-files"
-        assert steps["shfmt (shell format check)"]["run"] == "pre-commit run shfmt --all-files"
-        config = yaml.safe_load(
-            (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
-        assert not {"files", "exclude"} & set(config)
-        hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
-        for name in ("shellcheck", "shfmt"):
-            assert hooks[name]["types"] == ["shell"], name
-            assert not {"files", "exclude", "types_or", "exclude_types"} & set(hooks[name]), name
+    commit hooks pick any shell script, so a script with no ``.sh`` was linted by its committer's
+    hooks alone.  Each of the two steps is now ``pre-commit run`` of its hook over every tracked
+    file, and each hook picks its files by pre-commit's type ``shell`` and nothing else: a
+    ``files`` or ``exclude`` of its own would make a name the rule again."""
+    steps = _steps("polyglot-lint")
+    assert steps["shellcheck (shell)"]["run"] == "pre-commit run shellcheck --all-files"
+    assert steps["shfmt (shell format check)"]["run"] == "pre-commit run shfmt --all-files"
+    config = yaml.safe_load(
+        (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    assert not {"files", "exclude"} & set(config)
+    hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+    for name in ("shellcheck", "shfmt"):
+        assert hooks[name]["types"] == ["shell"], name
+        assert not {"files", "exclude", "types_or", "exclude_types"} & set(hooks[name]), name
 
 
-class TestTheRequiredWorkflowAuditIsOffline:
+def test_ci_runs_the_offline_workflow_audit_and_hands_it_no_token():
     """ruling#5134: the required check runs zizmor offline on both hosts, as the commit hook
-    does, so CI's sealed machines need no internet and a GitHub outage blocks no merge; its
-    checks that ask GitHub run daily on the host Gitea runs on (``tools/update/workflow_audit.py``,
-    finding#4795).  CI runs the hook itself, so the offline command is spelled in
-    ``.pre-commit-config.yaml`` alone."""
+    does, so CI's sealed machines need no internet and a GitHub outage blocks no merge; its checks
+    that ask GitHub run daily on the host Gitea runs on (``tools/update/workflow_audit.py``,
+    finding#4795).
 
-    def test_ci_runs_the_offline_hook_and_hands_it_no_token(self):
-        """The step is ``pre-commit run zizmor --all-files`` and nothing more, its job sets no
-        variable and the workflow none of the three zizmor reads a token from, so no token
-        reaches it; the hook runs the lock's zizmor, the one the daily audit runs, offline over
-        the whole ``.github/`` tree."""
-        workflow = yaml.safe_load(
-            (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-        assert "env" not in workflow["jobs"]["polyglot-lint"]
-        assert not {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_GITHUB_TOKEN"} & set(workflow["env"])
-        assert _steps("polyglot-lint")["zizmor (workflow security)"] == {
-            "name": "zizmor (workflow security)", "run": "pre-commit run zizmor --all-files"}
-        config = yaml.safe_load(
-            (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
-        hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
-        assert hooks["zizmor"]["entry"] == f"{workflow_audit.ZIZMOR} --offline .github/"
-        assert hooks["zizmor"]["pass_filenames"] is False
+    The step is ``pre-commit run zizmor --all-files`` and nothing more, so the offline command is
+    spelled in ``.pre-commit-config.yaml`` alone; its job sets no variable and the workflow none
+    of the three zizmor reads a token from, so no token reaches it; and the hook runs the lock's
+    zizmor, the one the daily audit runs, offline over the whole ``.github/`` tree."""
+    workflow = yaml.safe_load(
+        (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    assert "env" not in workflow["jobs"]["polyglot-lint"]
+    assert not {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_GITHUB_TOKEN"} & set(workflow["env"])
+    assert _steps("polyglot-lint")["zizmor (workflow security)"] == {
+        "name": "zizmor (workflow security)", "run": "pre-commit run zizmor --all-files"}
+    config = yaml.safe_load(
+        (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+    assert hooks["zizmor"]["entry"] == f"{workflow_audit.ZIZMOR} --offline .github/"
+    assert hooks["zizmor"]["pass_filenames"] is False
 
 
 class TestEveryJobInstallsTheLock:
@@ -937,26 +932,23 @@ class TestEveryJobInstallsTheLock:
         assert not _dangerous_callers({"x.yml": {True: "workflow_run", "jobs": other}})
 
 
-class TestEveryJobRunningTheSuiteTakesItsTools:
-    """Every job that runs the suite calls :data:`SUITE_TOOLS` first: the forge's tests fail
-    without the gitleaks it installs, and the calendar sweep once ran the suite with none, so
-    every date failed (finding#5643)."""
-
-    def test_each_job_running_the_suite_calls_the_action_before_it(self):
-        """ci.yml's test job and the calendar sweep run the suite, and each calls the action
-        before it; the check is shown to refuse a job that runs the suite first or never
-        calls the action, and to pass one that runs no suite."""
-        workflows = _workflows()
-        assert not _suite_runs_without_tools(workflows)
-        running = {(name, job_name) for name, workflow in workflows.items()
-                   for job_name, job in workflow["jobs"].items() for step in job["steps"]
-                   if any(line.lstrip().startswith(SUITE_RUN)
-                          for line in _shell(step).splitlines())}
-        assert running == {("ci.yml", "test"), ("calendar-sweep.yml", "sweep")}
-        suite = {"run": "./scripts/test.sh -q"}
-        for steps in ([suite], [suite, {"uses": SUITE_TOOLS}],
-                      [{"uses": "./.github/actions/suite-tools"}, suite]):
-            found = _suite_runs_without_tools({"x.yml": {"jobs": {"j": {"steps": steps}}}})
-            assert found == [("x.yml", "j")], steps
-        assert not _suite_runs_without_tools(
-            {"x.yml": {"jobs": {"j": {"steps": [{"run": "pytest tools/ci -q"}]}}}})
+def test_each_job_running_the_suite_takes_its_tools_before_it():
+    """ci.yml's test job and the calendar sweep run the suite, and each calls
+    :data:`SUITE_TOOLS` before it: the forge's tests fail without the gitleaks it installs, and
+    the calendar sweep once ran the suite with none, so every date failed (finding#5643).  The
+    check is shown to refuse a job that runs the suite first or never calls the action, and to
+    pass one that runs no suite."""
+    workflows = _workflows()
+    assert not _suite_runs_without_tools(workflows)
+    running = {(name, job_name) for name, workflow in workflows.items()
+               for job_name, job in workflow["jobs"].items() for step in job["steps"]
+               if any(line.lstrip().startswith(SUITE_RUN)
+                      for line in _shell(step).splitlines())}
+    assert running == {("ci.yml", "test"), ("calendar-sweep.yml", "sweep")}
+    suite = {"run": "./scripts/test.sh -q"}
+    for steps in ([suite], [suite, {"uses": SUITE_TOOLS}],
+                  [{"uses": "./.github/actions/suite-tools"}, suite]):
+        found = _suite_runs_without_tools({"x.yml": {"jobs": {"j": {"steps": steps}}}})
+        assert found == [("x.yml", "j")], steps
+    assert not _suite_runs_without_tools(
+        {"x.yml": {"jobs": {"j": {"steps": [{"run": "pytest tools/ci -q"}]}}}})

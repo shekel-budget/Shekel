@@ -21,7 +21,7 @@ from tools.ci.arcs import REPO
 from tools.ci.scratch import commit_files, run
 from tools.quill import _stamps, commit_hook
 from tools.quill._git import marker, task_file
-from tools.quill._histories import MON, TUE, Door, begun, judging, merge, never, sent, start
+from tools.quill._histories import MON, TUE, answering, begun, judging, merge, never, sent, start
 from tools.quill._histories import verdict
 
 
@@ -78,13 +78,14 @@ def _judged(check, onto, tip, base="dev"):
     """Judge card/7's pull request of ``tip`` into ``base`` at ``onto`` (the fixture ``check``),
     which lands with the door answering no refusal, as card 7's claim ending task 12; the
     commits the door was sent, each its sha, subject and the tasks it names, oldest first."""
-    door = Door()
+    asked = []
+    door = answering(asked)
     assert check(onto, tip, "card/7", base=base, door=door)[:2] == (
         0, verdict("card/7", 1, 0, base=base, tasks=1) + "\n")
-    assert len(door.asked) == 1
-    asked = door.asked[0]
-    assert asked == sent("card/7", {7}, tasks={12}, done={12}, commits=asked.commits)
-    return [(stamp.sha, stamp.subject, stamp.tasks) for stamp in asked.commits]
+    assert len(asked) == 1
+    commits = asked[0].commits
+    assert asked == [sent("card/7", {7}, tasks={12}, done={12}, commits=commits)]
+    return [(stamp.sha, stamp.subject, stamp.tasks) for stamp in commits]
 
 
 def test_a_claims_every_commit_is_sent_oldest_first_but_its_claim_commit(check, code):
@@ -263,10 +264,11 @@ def test_a_claim_recording_no_card_of_its_own_sends_no_commit(check, code):
     commits, whose tasks it judges only for a claim recording its own card."""
     root, base = code
     onto = _hooked(root, base)
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(onto, _ended(root, _begun(root, onto)), "card/7", door=door)
     assert (status, out.splitlines()[1:]) == (1, [verdict("card/7", 0, 1, tasks=1)])
-    assert door.asked == [sent("card/7", (), tasks={12}, done={12})]
+    assert asked == [sent("card/7", (), tasks={12}, done={12})]
 
 
 def test_a_branch_that_is_no_claim_is_never_held(check, code):

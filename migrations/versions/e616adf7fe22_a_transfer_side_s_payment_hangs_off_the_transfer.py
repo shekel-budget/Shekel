@@ -380,7 +380,7 @@ _ENDPOINTS = (
 )
 
 
-def refuse_unlinkable_rows(bind) -> None:
+def refuse_unlinkable_rows(bind: sa.Connection) -> None:
     """Refuse the upgrade while any stored row could not take its side link.
 
     **Module-level so a test can DRIVE each refusal** (the chain's own pattern,
@@ -422,7 +422,7 @@ def refuse_unlinkable_rows(bind) -> None:
         )
 
 
-def refuse_twinless_sides(bind) -> None:
+def refuse_twinless_sides(bind: sa.Connection) -> None:
     """Refuse the downgrade while any side-linked record has no live twin to go back under.
 
     Module-level so a test can DRIVE the refusal, as
@@ -448,7 +448,7 @@ def refuse_twinless_sides(bind) -> None:
         )
 
 
-def refuse_drifted_twins(bind, *, at_the_upgrade: bool = False) -> None:
+def refuse_drifted_twins(bind: sa.Connection, *, at_the_upgrade: bool = False) -> None:
     """Refuse while a twin does not say what its transfer and its side's record say.
 
     The module docstring's contract, made a refusal, and ONE census for both
@@ -504,7 +504,7 @@ def refuse_drifted_twins(bind, *, at_the_upgrade: bool = False) -> None:
     )
 
 
-def refuse_off_band_transfers(bind) -> None:
+def refuse_off_band_transfers(bind: sa.Connection) -> None:
     """Refuse the upgrade while a stored transfer's side records break the band rule.
 
     Asked after the backfill, inside the revision's transaction, so a refusal

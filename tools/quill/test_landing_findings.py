@@ -19,7 +19,7 @@ import pytest
 
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill._git import marker, shipped
-from tools.quill._histories import MON, Door, card_node, claim, closed, judging
+from tools.quill._histories import MON, answering, card_node, claim, closed, judging
 from tools.quill._histories import key_paths, landed, merge, never, sent, start, tracker
 from tools.quill._histories import verdict
 from tools.quill._recorded import recording
@@ -86,10 +86,11 @@ def test_a_findings_marker_from_a_claim_is_sent_with_its_card(check, code):
     write it is the plan's to say, so the door is asked about both cards in one request, and
     lands it when it answers no refusal."""
     root, base = code
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(base, _fixed(root, claim(root, base, 7)[1], 12), "card/7", door=door)
     assert (status, out) == (0, verdict("card/7", 2, 0) + "\n")
-    assert door.asked == [sent("card/7", {7, 12})]
+    assert asked == [sent("card/7", {7, 12})]
 
 
 def test_a_claim_recording_no_card_of_its_own_sends_the_finding_alone(check, code):
@@ -100,11 +101,12 @@ def test_a_claim_recording_no_card_of_its_own_sends_the_finding_alone(check, cod
     root, base = code
     refused = ("plan/ships/12: card/7 writes it, but only card 12's own claim, card/12, may "
                "record it")
-    door = Door(refused)
+    asked = []
+    door = answering(asked, refused)
     status, out, _ = check(base, _fixed(root, base, 12), "card/7", door=door)
     assert status == 1
     assert out.splitlines()[1:] == [f"REFUSED -- {refused}", verdict("card/7", 1, 2)]
-    assert door.asked == [sent("card/7", {12})]
+    assert asked == [sent("card/7", {12})]
 
 
 @pytest.mark.parametrize("head", ["dependabot/uv/requests-2.33.0", None],
@@ -133,9 +135,10 @@ def test_a_finding_claimed_as_work_of_its_own_is_not_sent_as_shipped(check, code
     shipped."""
     root, base = code
     run(root, "update-ref", "refs/remotes/origin/card/12", claim(root, base, 12)[1])
-    door = Door()
+    asked = []
+    door = answering(asked)
     assert check(base, claim(root, base, 7)[1], "card/7", door=door)[0] == 0
-    assert door.asked == [sent("card/7", {7})]
+    assert asked == [sent("card/7", {7})]
 
 
 def test_a_finding_shipped_from_its_own_branch_is_sent_as_shipped(check, code):
@@ -144,9 +147,10 @@ def test_a_finding_shipped_from_its_own_branch_is_sent_as_shipped(check, code):
     7, and owes it no more."""
     root, base = code
     point_main(root, landed(root, base, 12))
-    door = Door()
+    asked = []
+    door = answering(asked)
     assert check(base, claim(root, base, 7)[1], "card/7", door=door)[0] == 0
-    assert door.asked == [sent("card/7", {7}, shipped={7, 12})]
+    assert asked == [sent("card/7", {7}, shipped={7, 12})]
 
 
 # ------------------------------------------------------------------ a revert reopens the finding
@@ -159,7 +163,7 @@ def test_a_revert_of_the_steps_merge_reopens_each_finding_it_marked(check, code)
     so sync reopens both, each closed by the tool."""
     root, base = code
     tip = _fixed(root, claim(root, base, 7)[1], 12)
-    assert check(base, tip, "card/7", door=Door())[0] == 0
+    assert check(base, tip, "card/7", door=answering([]))[0] == 0
     point_dev(root, dev := merge(root, base, tip, "Merge card/7"))
     assert {7, 12} <= shipped(root).cards
     reverted = commit_files(root, dev, "Revert card/7", {
@@ -185,10 +189,11 @@ def test_the_records_door_passes_another_cards_marker_from_a_claim_as_from_any_b
     root, base = code
     records = commit_files(root, base, "records", {marker(7): "landed before records\n",
                                                    marker(2): "landed before records\n"})
-    door = Door()
+    asked = []
+    door = answering(asked)
     assert check(base, records, "card/7", base="main", door=door)[:2] == (
         0, verdict("card/7", 2, 0, "main") + "\n")
-    assert door.asked == [sent("card/7", {2, 7}, door={2})]
+    assert asked == [sent("card/7", {2, 7}, door={2})]
 
 
 def test_the_records_door_sends_each_card_it_passes_as_shipped(check, code):
@@ -200,8 +205,9 @@ def test_the_records_door_sends_each_card_it_passes_as_shipped(check, code):
     records = commit_files(root, base, "records", {marker(2): "landed before records\n"})
     both = commit_files(root, base, "both", {marker(2): "landed before records\n",
                                              marker(5): "landed before records\n"})
-    door = Door()
+    asked = []
+    door = answering(asked)
     for change, cards in ((records, {2}), (both, {2, 5})):
         assert check(base, change, "records", base="main", door=door)[:2] == (
             0, verdict("records", len(cards), 0, "main") + "\n")
-    assert door.asked == [sent("records", {2}, door={2}), sent("records", {2, 5}, door={2, 5})]
+    assert asked == [sent("records", {2}, door={2}), sent("records", {2, 5}, door={2, 5})]

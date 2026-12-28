@@ -22,6 +22,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add the per-paycheck preference, off for every user."""
     op.add_column(
         "user_settings",
         sa.Column(
@@ -35,6 +36,7 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the per-paycheck preference."""
     op.drop_column(
         "user_settings", "recurring_show_per_paycheck", schema="auth",
     )

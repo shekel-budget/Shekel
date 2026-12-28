@@ -52,7 +52,7 @@ from marshmallow import (
 )
 
 from app import ref_cache
-from app.config import BaseConfig
+from app.config import DEFAULT_PAY_CADENCE_DAYS
 from app.enums import BusinessDayShiftEnum
 from app.exceptions import ValidationError as AppValidationError
 from app.models.pay_era import (
@@ -759,7 +759,7 @@ class DefaultedRhythmFields(RhythmFormMixin):
     # would construct one with no day count.
     cadence_kind = cadence_kind_field(load_default=_premise_kind)
     cadence_days = cadence_days_field(
-        load_default=BaseConfig.DEFAULT_PAY_CADENCE_DAYS,
+        load_default=DEFAULT_PAY_CADENCE_DAYS,
     )
     day_of_month = day_of_month_field()
     first_day_of_month = day_of_month_field()

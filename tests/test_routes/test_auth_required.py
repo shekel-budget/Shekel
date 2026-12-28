@@ -54,10 +54,10 @@ import pytest
 from flask import request
 
 from app import create_app
-from app.config import TestConfig
 from app.extensions import db as _db, login_manager
 from app import login_gate
 from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
+from tests._configurations import suite_app_with
 from tests._route_table import route_table_app
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import (
@@ -515,7 +515,7 @@ class TestTheDecoratorsExemptionsAreTheGates:
 class TestWhereTheGateSitsInTheRequest:
     """After CSRF and the limiter, before the activity stamp -- pinned."""
 
-    def test_the_hook_order_is_the_decorators_order(self, monkeypatch):
+    def test_the_hook_order_is_the_decorators_order(self):
         """The request runs through the same checks in the same order.
 
         When the check lived on the view it ran after every app-level hook:
@@ -538,18 +538,17 @@ class TestWhereTheGateSitsInTheRequest:
         waited is turned away rather than saving.
 
         **Built with the limiter ENABLED at construction**, because Flask-
-        Limiter registers its hook only then and ``TestConfig`` switches it
-        off -- so the fixture app carries no limiter hook to order against,
-        and a test over it would pin all but the limiter's position while
-        reading as if it pinned every one.  Enabling it on the config class
-        before ``create_app`` is what production does; enabling it afterwards
+        Limiter registers its hook only then and the suite's configuration
+        switches it off -- so the fixture app carries no limiter hook to order
+        against, and a test over it would pin all but the limiter's position
+        while reading as if it pinned every one.  Enabling it in the configuration
+        ``create_app`` builds is what production does; enabling it afterwards
         with a second ``init_app`` (the rate-limiter tests' pattern) appends
         the hook AFTER the gate and would pin the wrong order.  Torn down the
         way those tests tear down, so the module-level limiter is off again
         for the next test in this worker.
         """
-        monkeypatch.setattr(TestConfig, "RATELIMIT_ENABLED", True)
-        ordered_app = create_app("testing")
+        ordered_app = suite_app_with(RATELIMIT_ENABLED=True)
         try:
             names = [
                 hook.__name__ for hook in ordered_app.before_request_funcs[None]

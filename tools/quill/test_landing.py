@@ -5,7 +5,7 @@ a change records; nothing calls GitHub or the door.
 Every history is a throwaway repository's, built and judged by the builders this module shares
 with rule 8's (:mod:`tools.quill._histories`): its markers written as files and its merges
 REAL ones, judged as CI judges one: the merge of the pull request's head into its base's tip
-(:func:`_check`).  The door is a stand-in (:class:`_histories.Door`): each test here grades
+(:func:`_check`).  The door is a stand-in (:func:`_histories.answering`): each test here grades
 the facts a history sends it (:func:`_histories.sent`) and how its answer ends, and the
 tracker's own tests grade the sentences it answers (``shekel-tracker:tests/test_landing.py``).
 The pull request is read through a stand-in for GitHub's answer (:func:`_pull`), and its own
@@ -25,7 +25,7 @@ from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill import _ci_door, landing
 from tools.quill._git import marker
 from tools.quill._github import GitHubError
-from tools.quill._histories import MON, PERSON, TUE, Door, judging, sent
+from tools.quill._histories import MON, PERSON, TUE, answering, judging, sent
 from tools.quill._histories import card_node as _card
 from tools.quill._histories import claim as _claim
 from tools.quill._histories import closed as _closed
@@ -247,13 +247,14 @@ def test_a_queue_groups_later_entry_is_judged_on_the_merge_the_earlier_one_makes
     dev's own line's (rule 3, read at M's first parent, never at dev's tip), the door never
     asked."""
     root, base = code
-    door = Door()
+    asked = []
+    door = answering(asked)
     first = _merge(root, base, _claim(root, base, 7)[1], "Merge pull request #601")
     tip = _claim(root, base, 8)[1]
     later = _merge(root, first, tip, "Merge pull request #602")
     queue = f"refs/heads/gh-readonly-queue/dev/pr-602-{first}"
     assert main(["merge_group", later, queue], door, _pull("card/8", tip), root) == 0
-    assert door.asked == [sent("card/8", {8}, shipped={7, 8})]
+    assert asked == [sent("card/8", {8}, shipped={7, 8})]
     capsys.readouterr()
     undone = _undone(root, _landed(root, base, 9), 9)
     again = commit_files(root, undone, "claim 9 by hand", {marker(9): f"claimed {MON}\n"})
@@ -271,10 +272,11 @@ def test_a_card_branch_asks_the_door_about_its_card(check, code):
     """card/7 adds its marker beside its work: the door is asked about card 7 alone, once, and
     answers no refusal, so it lands."""
     root, base = code
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(base, _claim(root, base, 7)[1], "card/7", door=door)
     assert (status, out) == (0, _verdict("card/7", 1, 0) + "\n")
-    assert door.asked == [sent("card/7", {7})]
+    assert asked == [sent("card/7", {7})]
 
 
 def test_a_card_branch_may_undo_another_card_and_the_door_judges_the_other_it_records(check,
@@ -289,11 +291,12 @@ def test_a_card_branch_may_undo_another_card_and_the_door_judges_the_other_it_re
                        {marker(5): None, marker(8): f"claimed {TUE}\n"})
     refused = ("plan/ships/8: card/7 writes it, but only card 8's own claim, card/8, may record "
                "it")
-    door = Door(refused)
+    asked = []
+    door = answering(asked, refused)
     status, out, _ = check(dev, tip, "card/7", door=door)
     assert status == 1
     assert out.splitlines() == [f"REFUSED -- {refused}", _verdict("card/7", 3, 1)]
-    assert door.asked == [sent("card/7", {7, 8})]
+    assert asked == [sent("card/7", {7, 8})]
 
 
 def test_a_delete_passes_from_any_branch_and_reads_nothing(check, code):
@@ -359,10 +362,11 @@ def test_the_records_door_adds_markers_into_main_for_cards_never_marked(check, c
     root, base = code
     records = commit_files(root, base, "records", {marker(2): "landed before records\n",
                                                    marker(4): "landed before records\n"})
-    door = Door()
+    asked = []
+    door = answering(asked)
     status, out, _ = check(base, records, "records", base="main", door=door)
     assert (status, out) == (0, _verdict("records", 2, 0, "main") + "\n")
-    assert door.asked == [sent("records", {2, 4}, door={2, 4})]
+    assert asked == [sent("records", {2, 4}, door={2, 4})]
 
 
 @pytest.mark.parametrize("ref", ["refs/remotes/origin/card/900",
@@ -423,9 +427,10 @@ def test_what_shipped_is_sent_as_the_change_and_the_other_branch_meet(check, cod
     tip = _claim(root, onto, 5)[1]
     if where.endswith("undone by the change"):
         tip = commit_files(root, tip, "undo 6", {marker(6): None})
-    door = Door()
+    asked = []
+    door = answering(asked)
     assert check(onto, tip, "card/5", door=door)[0] == 0
-    assert door.asked == [sent("card/5", {5}, shipped={5, 6} if shipped else {5})]
+    assert asked == [sent("card/5", {5}, shipped={5, 6} if shipped else {5})]
 
 
 def test_a_marker_carried_from_the_other_branch_is_never_asked_about_again(check, code):
@@ -443,7 +448,8 @@ def test_the_doors_refusals_follow_gits_each_in_the_doors_order(check, code):
     refusal of the check's own."""
     root, base = code
     tip = commit_files(root, _claim(root, base, 7)[1], "stray", {"plan/ships/notes": "x\n"})
-    door = Door("plan/tasks/12: the door's first", "plan/ships/7: the door's second")
+    asked = []
+    door = answering(asked, "plan/tasks/12: the door's first", "plan/ships/7: the door's second")
     status, out, _ = check(base, tip, "card/7", door=door)
     assert status == 1
     assert out.splitlines() == [
@@ -451,7 +457,7 @@ def test_the_doors_refusals_follow_gits_each_in_the_doors_order(check, code):
         "plan/ships/<card number>), so no change may add or change it",
         "REFUSED -- plan/tasks/12: the door's first", "REFUSED -- plan/ships/7: the door's second",
         _verdict("card/7", 2, 3)]
-    assert door.asked == [sent("card/7", {7})]
+    assert asked == [sent("card/7", {7})]
 
 
 # ------------------------------------------------------------- what cannot be read refuses
@@ -481,12 +487,13 @@ def test_a_door_that_judged_nothing_refuses_to_judge(check, code, fails):
     a secret the request lacks: rules 1-6, 8 and 9 aside, the change is not judged (exit 2),
     printed on standard error (the client's own words are graded in ``test__ci_door.py``)."""
     root, base = code
-    door = Door(fails=fails)
+    asked = []
+    door = answering(asked, fails=fails)
     status, out, err = check(base, _claim(root, base, 7)[1], "card/7", door=door)
     assert (status, out) == (2, "")
     assert err == ("landing check: the plan tracker's ci door judged nothing, so nothing was "
                    f"checked: {fails}\n")
-    assert door.asked == [sent("card/7", {7})]
+    assert asked == [sent("card/7", {7})]
 
 
 def test_a_door_answer_over_several_lines_is_one_line(check, code):
@@ -494,7 +501,8 @@ def test_a_door_answer_over_several_lines_is_one_line(check, code):
     root, base = code
     fails = DoorError(f"POST {URL} -> 502 after asking 5 times, waiting 60 s in all: "
                       f"{_NGINX_502}")
-    status, out, err = check(base, _claim(root, base, 7)[1], "card/7", door=Door(fails=fails))
+    status, out, err = check(base, _claim(root, base, 7)[1], "card/7",
+                             door=answering([], fails=fails))
     assert (status, out) == (2, "")
     assert err == (
         "landing check: the plan tracker's ci door judged nothing, so nothing was checked: POST "

@@ -60,8 +60,8 @@ class TestSecretKeyRotation:
         # Rotate the key.  monkeypatch.setitem registers a teardown so
         # subsequent tests are not affected.  The new key must be
         # distinct from the conftest test key and must satisfy any
-        # length floor that ProdConfig would enforce (here, ProdConfig
-        # is not in play, but using a 64-char value matches reality).
+        # length floor that production would enforce (here, production's
+        # configuration is not in play, but a 64-char value matches reality).
         new_key = "post-rotation-key-distinct-from-conftest-test-suite-fixed-key"
         assert new_key != app.config["SECRET_KEY"], (
             "Test setup error: rotation key must differ from the test "

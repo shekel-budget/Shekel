@@ -109,7 +109,7 @@ _DATE_CHECKS = (
 )
 
 
-def refuse_undated_raises(bind) -> None:
+def refuse_undated_raises(bind: sa.Connection) -> None:
     """Raise when any raise is left without a start date after the backfill.
 
     The backfill reads two NOT NULL columns, so no row can be left; this is
@@ -138,7 +138,7 @@ def refuse_undated_raises(bind) -> None:
         )
 
 
-def refuse_raises_off_the_first(bind) -> None:
+def refuse_raises_off_the_first(bind: sa.Connection) -> None:
     """Raise when any raise starts on a day the month-and-year columns cannot hold.
 
     Args:

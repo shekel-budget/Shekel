@@ -78,7 +78,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         )
         assert "js/statement_rules.js" not in page
 
-    def test_the_answer_LANDS_from_what_a_no_script_browser_can_send(self, auth_client, seed_user):
+    def test_the_answer_lands_from_what_a_no_script_browser_can_send(self, auth_client, seed_user):
         """The whole round trip, with every value taken off the page.
 
         The category is set to one the page's OWN picker offers, because that
@@ -113,7 +113,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         assert rule.envelope_name == "Walmart"
         assert rule.category_id == int(category_id)
 
-    def test_the_name_the_page_PREFILLS_is_what_lands(self, auth_client, seed_user):
+    def test_the_name_the_page_prefills_is_what_lands(self, auth_client, seed_user):
         """The scraped name is the merchant's, and it is not hard-coded here.
 
         Reading it back off the page rather than asserting the literal is what
@@ -136,7 +136,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         assert scraped[f"rule_name-{merchant.id}"] == "Food Lion"
         assert _rule_of(merchant.id).envelope_name == "Food Lion"
 
-    def test_a_new_envelope_stated_by_HALVES_is_still_refused(self, auth_client, seed_user):
+    def test_a_new_envelope_stated_by_halves_is_still_refused(self, auth_client, seed_user):
         """The door's own rule, unchanged: the fix reveals, it does not admit.
 
         Posting the page's bytes with only the ANSWER changed is what a person
@@ -176,7 +176,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
             auth_client, seed_user["account"].id, edit=merchant_id,
         )
 
-    def test_the_page_OFFERS_an_income_category_option(self, auth_client, seed_user):
+    def test_the_page_offers_an_income_category_option(self, auth_client, seed_user):
         """An answer with no option is one no owner can ever give.
 
         This is the check that would have caught N-403 and N-404 on their own
@@ -200,7 +200,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
             page,
         ), "the income option is not offered with its category named"
 
-    def test_posting_what_the_page_EMITS_stores_the_income_answer(self, auth_client, seed_user):
+    def test_posting_what_the_page_emits_stores_the_income_answer(self, auth_client, seed_user):
         """The whole round trip, in the direction a browser drives it.
 
         **The WHOLE payload is what the page emits, and the ACTION is the
@@ -241,7 +241,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
         assert stored.category_id is None
         assert stored.never_a_purchase is False
 
-    def test_a_STORED_income_answer_renders_back_SELECTED(self, auth_client, seed_user):
+    def test_a_stored_income_answer_renders_back_selected(self, auth_client, seed_user):
         """The defect class this arc has paid for three times.
 
         A select whose stored value carries no ``selected`` option displays --
@@ -262,7 +262,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
             rf'<option value="i:{category.id}" selected>', page,
         ), "the stored income answer rendered without SELECTED"
 
-    def test_an_ARCHIVED_income_answer_still_round_trips_from_the_browser(
+    def test_an_archived_income_answer_still_round_trips_from_the_browser(
         self, auth_client, seed_user,
     ):
         """The option with no ``selected`` value, on the newest arm.
@@ -292,7 +292,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
 
         assert controls[f"rule-{merchant_id}"] == f"i:{category_id}"
 
-    def test_the_row_SAYS_the_income_answer_without_opening_it(self, auth_client, seed_user):
+    def test_the_row_says_the_income_answer_without_opening_it(self, auth_client, seed_user):
         """A closed row states its answer, or the page cannot be read.
 
         It is the arm ``says_of`` fell through on: before this step a stored

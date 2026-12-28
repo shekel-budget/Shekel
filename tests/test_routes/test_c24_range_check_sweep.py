@@ -973,4 +973,3 @@ class TestSalaryRaiseCheck:
             profile = self._make_profile(seed_user)
             self._insert(profile.id, self._type_id("merit"), "DATE '2028-02-29'")
             db.session.rollback()
-

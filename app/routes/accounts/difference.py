@@ -72,7 +72,7 @@ from app.services.account_projection import (
     is_revolving,
     typed_balance_sets_it,
 )
-from app.utils.account_validation import _anchor_schema
+from app.utils.account_validation import anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 
 #: What the difference preview says when the date box holds something that is
@@ -105,7 +105,7 @@ def _preview_submission() -> _Previewed | None:
     The preview fires while the user is still typing, so it must answer a
     half-finished form rather than refuse one -- and it must nonetheless read
     both boxes by exactly the rules ``true_up`` will apply, or it would preview
-    a figure the save then rejects.  Sharing ``_anchor_schema`` is what makes
+    a figure the save then rejects.  Sharing ``anchor_schema`` is what makes
     that structural rather than a claim: the cent quantization
     (``fields.Decimal(places=2)``) and the empty-string normalizer that lets a
     cleared date box mean "today" are the SAME code both paths run.  The whole
@@ -138,7 +138,7 @@ def _preview_submission() -> _Previewed | None:
         unparseable.
     """
     raw = dict(request.args)
-    errors = _anchor_schema.validate(raw)
+    errors = anchor_schema.validate(raw)
     if "observed_on" in errors:
         # Not ``flatten_schema_errors``: that renders "observed_on: Not a valid
         # date." -- a schema FIELD NAME, under a box the user sees labelled
@@ -153,7 +153,7 @@ def _preview_submission() -> _Previewed | None:
     # R-CC61) rather than ``load`` raising a 500 from a GET.
     for field in errors:
         raw.pop(field, None)
-    data = _anchor_schema.load(raw, partial=("anchor_balance",))
+    data = anchor_schema.load(raw, partial=("anchor_balance",))
     balance = data.get("anchor_balance")
     return _Previewed(
         recorded=None if balance is None else Decimal(str(balance)),

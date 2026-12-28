@@ -122,7 +122,9 @@ class TestTransactionNegativePaths:
 
     # ── Schema validation failure tests ───────────────────────────
 
-    def test_create_transaction_missing_name(self, app, auth_client, seed_user, seed_periods_today):
+    def test_create_transaction_missing_name(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /transactions without required 'name' field returns 422 with field error."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(
@@ -147,7 +149,9 @@ class TestTransactionNegativePaths:
             ).count()
             assert count == 0
 
-    def test_create_transaction_negative_amount(self, app, auth_client, seed_user, seed_periods_today):
+    def test_create_transaction_negative_amount(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /transactions with negative estimated_amount returns 422."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(
@@ -261,7 +265,9 @@ class TestTransactionNegativePaths:
             count = db.session.query(Transaction).filter_by(name="Sneaky").count()
             assert count == 0
 
-    def test_update_transaction_invalid_amount(self, app, auth_client, seed_user, seed_periods_today):
+    def test_update_transaction_invalid_amount(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """PATCH /transactions/<id> with non-numeric amount returns 422."""
         with app.app_context():
             txn = self._create_test_txn(seed_user, seed_periods_today)
@@ -318,7 +324,9 @@ class TestTransactionNegativePaths:
             db.session.refresh(txn)
             assert txn.status.name == "Cancelled"
 
-    def test_mark_done_cancelled_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    def test_mark_done_cancelled_transaction(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /transactions/<id>/mark-done on a cancelled transaction is rejected.
 
         After the C-21 follow-up the mark_done endpoint runs every

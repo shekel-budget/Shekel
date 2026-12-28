@@ -15,11 +15,11 @@ imported FOUR private names across a module boundary
 (``_DEFAULT_STALENESS_DAYS``, ``_get_user_settings``,
 ``_query_unpaid_expense_rows``, ``_resolve_section_context``), which is
 package-private sharing spelled without a package.  The package-privacy
-gate W9910 deliberately does not cover a private NAME in a public module,
-so nothing could see it.  Here the same sharing is intra-package and
-structural, the way ``savings_dashboard_service``,
-``investment_dashboard_service`` and ``app/routes/grid/`` already state
-it, and the public surface is this file.
+gate W9910 did not cover a private NAME in a public module then (it does in
+``app`` since step#7456), so nothing could see it.  Here the same sharing is
+intra-package and structural, the way ``savings_dashboard_service``,
+``investment_dashboard_service`` and ``app/routes/grid/`` already state it, and
+the public surface is this file.
 
 Module map:
 

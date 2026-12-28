@@ -86,10 +86,12 @@ def _force_fk_to_legacy_state(
 
     Args:
         session: SQLAlchemy session bound to the test DB.
-        source_schema/source_table/source_column: FK's referencing
-            side.
-        target_schema/target_table/target_column: FK's referenced
-            side.
+        source_schema: The schema of the FK's referencing side.
+        source_table: Its table.
+        source_column: Its column.
+        target_schema: The schema of the FK's referenced side.
+        target_table: Its table.
+        target_column: Its column.
         legacy_name: Constraint name to install.
         new_name: Current constraint name to drop.
         legacy_ondelete: SQL keyword for the legacy ondelete clause.

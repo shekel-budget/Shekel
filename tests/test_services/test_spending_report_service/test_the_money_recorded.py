@@ -25,6 +25,7 @@ from app.models.category import Category
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, transferred
 from tests._test_helpers import (
     capture_sql_statements,
@@ -116,7 +117,7 @@ def test_closing_the_envelope_moves_no_spending(seed_user, seed_periods, plan):
     assert still_open.changes == closed.changes
     assert still_open.series == closed.series
     assert closed.hero.spent_total == Decimal("90.00")
-    assert still_open.surprises.rows == []
+    assert still_open.surprises.rows == EMPTY_LIST
     assert [row.delta for row in closed.surprises.rows] == [Decimal("-10.00")]
 
 
@@ -162,7 +163,7 @@ def test_the_month_is_the_envelopes_not_the_purchases(seed_user, seed_periods, p
     assert january.hero.spent_total == Decimal("12.00")
     assert february.hero.spent_total == Decimal("0")
     assert february.hero.vs_prior.baseline == Decimal("12.00")
-    assert february.breakdown == []
+    assert february.breakdown == EMPTY_LIST
 
 
 def test_new_is_money_now_and_none_the_window_before(seed_user, seed_periods, plan):
@@ -293,16 +294,18 @@ def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan
 def test_the_report_asks_no_more_for_eight_plans_than_for_two(seed_user, seed_periods, plan):
     """What was recorded for each plan is read for the whole page at once, never plan by plan."""
     period = seed_periods[0]
-    asked = []
-    for names in (("Groceries", "Dining"), ("Fuel", "Gifts", "Books", "Pets", "Garden", "Toys")):
+
+    def listed_and_asked(*names):
+        """How many plans the report lists once *names* join them, and in how many statements."""
         for name in names:
             bought(plan(period, name, "100.00"), Decimal("10.00"), period.start_date)
         db.session.commit()
         report, statements = capture_sql_statements(
             lambda: _report(seed_user, _pp_window(period)),
         )
-        asked.append((len(_listed(report)), len(statements)))
+        return len(_listed(report)), len(statements)
 
-    (two, for_two), (eight, for_eight) = asked
+    two, for_two = listed_and_asked("Groceries", "Dining")
+    eight, for_eight = listed_and_asked("Fuel", "Gifts", "Books", "Pets", "Garden", "Toys")
     assert (two, eight) == (2, 8)
     assert for_eight == for_two

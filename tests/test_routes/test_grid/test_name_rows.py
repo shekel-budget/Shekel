@@ -9,7 +9,7 @@ from app.extensions import db
 from app.models.category import Category
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service
-
+from app.models.amount_ownership import AmountOwnership
 from tests._grid_reads import table_read
 from tests._test_helpers import (
     current_pay_period,
@@ -18,7 +18,6 @@ from tests._test_helpers import (
     make_expense_template,
     one_off_row_of,
 )
-from app.models.amount_ownership import AmountOwnership
 from tests._cards import add_card_by_its_door
 
 

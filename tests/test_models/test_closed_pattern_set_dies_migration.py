@@ -181,7 +181,7 @@ class TestThePatternInverse:
             pattern, stored,
         )
 
-    def test_one_paycheck_takes_the_NAMED_pattern_not_the_free_one(self):
+    def test_one_paycheck_takes_the_named_pattern_not_the_free_one(self):
         """The exact match is tried BEFORE the interval-free fallback.
 
         ``(1, period, containing_date)`` matches two entries -- ``Every

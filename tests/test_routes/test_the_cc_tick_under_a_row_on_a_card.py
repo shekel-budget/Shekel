@@ -142,7 +142,9 @@ class TestTheAddFormOffersTheOtherCards:
     def test_one_other_card_is_the_tick_alone_and_takes_the_purchase(
         self, auth_client, seed_user,
     ):
-        """The Visa and the Amex: the tick names the Amex, no pick, and the $60.00 is owed there."""
+        """The Visa and the Amex: the tick names the Amex, no pick, and the $60.00 is owed
+        there.
+        """
         visa, amex = add_card(seed_user, "Visa"), add_card(seed_user, "Amex")
         row = _groceries_on(seed_user, visa)
 

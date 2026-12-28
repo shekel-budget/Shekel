@@ -16,6 +16,7 @@ from app.enums import WithholdingKindEnum
 from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.models.ref import WithholdingKind
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     _STUB_TABLES,
@@ -256,7 +257,7 @@ class TestTheDomainIsTheDatabases:
                     ),
                 },
             )
-            assert compare_metadata(ctx, db.metadata) == []
+            assert compare_metadata(ctx, db.metadata) == EMPTY_LIST
 
     def test_the_models_and_the_migration_state_the_same_checks(self, app):
         """Every CHECK's SQL on each model equals the migrations', by name.

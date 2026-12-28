@@ -370,7 +370,9 @@ class TestSentToAnotherCardFromADay:
 
     @pytest.mark.parametrize("today", [date(2026, 1, 2), date(2026, 2, 15), date(2026, 3, 20)])
     def test_two_sets_of_dates_never_name_one_day_twice(self, paying, calendar, today):
-        """The second card's payments are a set of dates of their own, as a date typed makes them."""
+        """The second card's payments are a set of dates of their own, as a date typed makes
+        them.
+        """
         for moves, before, after in self._corrections():
             place, start = next(
                 (place, day) for place, day in _dates(paying, before, calendar).items()

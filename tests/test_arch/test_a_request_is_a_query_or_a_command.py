@@ -411,7 +411,8 @@ class TestWriteTransaction:
         """The mode SEQUENCE of the one route that declares a write.
 
         It is the counterexample to
-        :meth:`TestTheDecisionPrecedesTheRequestSFirstStatement.test_every_transaction_of_a_query_is_one_snapshot`,
+        :class:`TestTheDecisionPrecedesTheRequestSFirstStatement`'s
+        ``test_every_transaction_of_a_query_is_one_snapshot``,
         and having both is what keeps that one from reading as "every
         transaction in the application is read-only".  ``/grid`` opens its
         snapshot, leaves it for a writable transaction that commits the
@@ -458,7 +459,7 @@ class TestWriteTransaction:
             f"committed: {observed_modes}"
         )
 
-    def test_a_write_it_commits_still_names_the_ACTOR_in_the_audit_log(
+    def test_a_write_it_commits_still_names_the_actor_in_the_audit_log(
         self, auth_client, seed_user, seed_periods,
     ):
         """The regression this block introduced, and the reason it is here.
@@ -510,7 +511,7 @@ class TestWriteTransaction:
                 with db_transaction.write_transaction():
                     pass
 
-    def test_it_refuses_a_COMMAND_transaction(self, app):
+    def test_it_refuses_a_command_transaction(self, app):
         """The second refusal: a mutation route is writable end to end.
 
         Covers both spellings of the same state -- a POST, and a block already

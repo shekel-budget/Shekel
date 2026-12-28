@@ -105,7 +105,7 @@ class TestTheOpeningEquityIsTheSeed:
         ])
         assert set(folded.values()) == {Decimal("1000.00")}
 
-    def test_a_record_dated_before_the_books_opened_is_REFUSED(self, seed_user, seed_periods):
+    def test_a_record_dated_before_the_books_opened_is_refused(self, seed_user, seed_periods):
         """FLIPPED at plan step X-f3c-2b: the shape is now unstorable.
 
         **This test asserted the double count until 2026-08-28**, deliberately,

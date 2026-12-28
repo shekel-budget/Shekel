@@ -14,10 +14,10 @@ from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import current_pay_period, era_of
 from app.services.investment_dashboard_service import _cards as investment_cards
 from app.services.investment_dashboard_service import _chart as investment_chart
 from app.services.pay_calendar import PayCalendar
+from tests._test_helpers import current_pay_period, era_of
 from tests._test_helpers import make_investment_account
 
 from ._helpers import (
@@ -438,7 +438,7 @@ class TestContributionLimitZeroCap:
         # 4000 spread over {Jan 29, Feb 12} = 2 -> 2000.00 (same as old).
         assert result == Decimal("2000.00")
 
-    def test_suggested_contribution_falls_back_to_the_PASSES_clock(self):
+    def test_suggested_contribution_falls_back_to_the_passes_clock(self):
         """With no current period the boundary is ``balance_ctx.as_of``.
 
         The arm that read ``date.today()`` until plan step C2-f2c.  A pass
@@ -493,7 +493,7 @@ class TestTheDefaultHorizonComesOffTheReadPass:
             ),
         ) == 1
 
-    def test_without_one_it_runs_a_year_past_the_LAST_SAVED_period(self):
+    def test_without_one_it_runs_a_year_past_the_last_saved_period(self):
         """The second arm: the LAST period's year, plus one.
 
         **Every term is separately graded, and an earlier draft of this case
@@ -577,7 +577,7 @@ class TestTheChartMarkersAskTheWindowWhereTheDateFALLS:
             retirement_date=retirement_date,
         )
 
-    def test_the_marker_is_the_history_length_plus_the_WINDOW_offset(self):
+    def test_the_marker_is_the_history_length_plus_the_window_offset(self):
         """The chart plots history then one point per axis period.
 
         A window opening at calendar ordinal 3 covers 2026-02-13 onward; the
@@ -591,7 +591,7 @@ class TestTheChartMarkersAskTheWindowWhereTheDateFALLS:
         assert markers["today_boundary_index"] == 7
         assert markers["retirement_year"] == 2026
 
-    def test_it_is_the_VIEWS_ordinal_not_the_CALENDARS(self):
+    def test_it_is_the_views_ordinal_not_the_calendars(self):
         """The firing control, and the defect the harness was shown catching.
 
         The same date on the same window: its period's ``period_index`` is 4,
@@ -607,13 +607,13 @@ class TestTheChartMarkersAskTheWindowWhereTheDateFALLS:
             self._ctx(date(2026, 3, 1)), 7, window,
         )["retirement_marker_index"] == 8
 
-    def test_a_date_BEFORE_the_window_marks_nothing(self):
+    def test_a_date_before_the_window_marks_nothing(self):
         """Outside the axis is ``None``, not a clamp to its first point."""
         assert investment_chart._build_chart_markers(
             self._ctx(date(2026, 1, 5)), 7, self._axis(first_index=3),
         )["retirement_marker_index"] is None
 
-    def test_a_date_PAST_the_window_marks_nothing(self):
+    def test_a_date_past_the_window_marks_nothing(self):
         """The horizon side of the same rule -- the ordinary state.
 
         A retirement date decades out sits past any one-year axis, which is
@@ -623,7 +623,7 @@ class TestTheChartMarkersAskTheWindowWhereTheDateFALLS:
             self._ctx(date(2046, 6, 30)), 7, self._axis(),
         )["retirement_marker_index"] is None
 
-    def test_a_date_past_the_window_still_reports_its_YEAR(self):
+    def test_a_date_past_the_window_still_reports_its_year(self):
         """The two answers are independent, and the caption survives.
 
         The verdict strip captions the retirement YEAR whether or not the

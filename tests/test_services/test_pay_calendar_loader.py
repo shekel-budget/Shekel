@@ -56,6 +56,7 @@ from app.services.pay_calendar import (
     calendar_at_schedule,
     calendar_for,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     record_paydays_across_a_hole,
     all_periods,
@@ -176,7 +177,7 @@ class TestItLoadsTheOwnersWholeSchedule:
                 p.period_id for p in theirs.periods
             }
 
-    def test_an_owner_with_NO_SCHEDULE_ROW_is_REFUSED(self, app, seed_user):
+    def test_an_owner_with_no_schedule_row_is_refused(self, app, seed_user):
         """No ``budget.pay_schedule`` row means no calendar (plan step C4-d).
 
         **This case inverted at plan step C4-d** (ruling **R-PC45**) and is
@@ -218,7 +219,7 @@ class TestItLoadsTheOwnersWholeSchedule:
             with pytest.raises(PayCalendarError, match="no pay calendar"):
                 calendar_for(user_id)
 
-    def test_an_owner_with_a_SCHEDULE_and_no_paydays_loads_an_EMPTY_calendar(self, app, seed_user):
+    def test_an_owner_with_a_schedule_and_no_paydays_loads_an_empty_calendar(self, app, seed_user):
         """The empty calendar that survives C4-d, and it carries a real cadence.
 
         The other half of the case above, and the one that keeps the refusal
@@ -243,7 +244,7 @@ class TestItLoadsTheOwnersWholeSchedule:
 
             calendar = calendar_for(user_id)
 
-            assert calendar.periods == ()
+            assert calendar.periods == EMPTY_TUPLE
             assert calendar.eras[-1].rhythm.cadence.days == CADENCE + 7
             assert calendar.cadence.cadence.days == CADENCE + 7
             assert calendar.horizon() is None
@@ -260,7 +261,7 @@ class TestTheEndsAreDerivedRatherThanRead:
     rows, 0 disagreements) on the day the columns went.*
     """
 
-    def test_a_payday_JUMP_leaves_one_long_period_rather_than_a_hole(self, app, seed_user):
+    def test_a_payday_jump_leaves_one_long_period_rather_than_a_hole(self, app, seed_user):
         """Ledger row **P27**: the days between two paydays belong to the earlier one.
 
         ``seed_user``'s bootstrap payday is 2024-01-05 and the schedule then
@@ -535,7 +536,7 @@ class TestCalendarAtSchedule:
             assert calendar_at_schedule(user_id, resolved) == calendar_for(user_id)
             assert len(calendar_for(user_id).periods) == PERIOD_COUNT
 
-    def test_it_reads_the_paydays_and_NOT_the_schedule_row(
+    def test_it_reads_the_paydays_and_not_the_schedule_row(
         self, app, seed_user,
     ):
         """It answers from the cadence it is GIVEN, not the one on the row.
@@ -572,7 +573,7 @@ class TestCalendarAtSchedule:
                 p.end_date for p in stored.periods[:-1]
             ]
 
-    def test_a_missing_cadence_is_REFUSED_whatever_the_payday_set(self, app, seed_user):
+    def test_a_missing_cadence_is_refused_whatever_the_payday_set(self, app, seed_user):
         """A cadence-less ``ScheduleFacts`` cannot become a calendar here either.
 
         **The refusal changed shape at plan step C4-d** (ruling **R-PC45**).
@@ -603,7 +604,7 @@ class TestCalendarAtSchedule:
             with pytest.raises(PayCalendarError, match="must be a plain int"):
                 calendar_at_schedule(user_id, cadence_less)
 
-    def test_it_carries_the_history_bound_it_is_GIVEN(self, app, seed_user):
+    def test_it_carries_the_history_bound_it_is_given(self, app, seed_user):
         """The second fact travels too, and it is a fact about the calendar.
 
         Plan step **balance:X-bh-2**.  The rolling top-up asks this door a

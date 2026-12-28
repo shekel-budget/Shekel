@@ -38,6 +38,7 @@ from app.services.transfer_service import (
     opening_questions,
 )
 from app.utils.balance_predicates import is_projected
+from tests._empty import EMPTY_DICT
 from tests._events import event_of, side_on
 from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
@@ -179,7 +180,7 @@ class TestWhenItIsAsked:
         asked.plan(asked.open(), planned)
 
         assert asked.asks(pressed) == ({"The Savings": None} if asks else {})
-        assert asked.on_its_page(pressed, is_asked=False) == {}
+        assert asked.on_its_page(pressed, is_asked=False) == EMPTY_DICT
 
     @pytest.mark.parametrize("planned, speaks", [(1, True), (27, True), (28, False)])
     def test_one_paid_and_never_asked_says_what_counts(self, asked, planned, speaks):
@@ -189,7 +190,7 @@ class TestWhenItIsAsked:
 
         asked.pay(3)
 
-        assert asked.asks(3) == {}
+        assert asked.asks(3) == EMPTY_DICT
         assert asked.on_its_page(3, is_asked=False) == (
             {"The Savings": None} if speaks else {}
         )
@@ -201,7 +202,7 @@ class TestWhenItIsAsked:
         asked.plan(savings)
         asked.pay(3, side_days=(SideDay(savings.id, an_entered_day(asked.day(1))),))
 
-        assert asked.asks(3) == {}
+        assert asked.asks(3) == EMPTY_DICT
         assert asked.reads(savings, 0, 1) == [_THOUSAND, _WITH_IT]
 
     def test_an_opening_nobody_typed_is_not_asked_about(self, asked):
@@ -234,7 +235,7 @@ class TestWhenItIsAsked:
         asked.plan(savings)
         asked.pay(3, (savings, True), figure=typed(Decimal("0.00")))
 
-        assert asked.asks(3) == {}
+        assert asked.asks(3) == EMPTY_DICT
         assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
 
         asked.undo()
@@ -599,7 +600,7 @@ class TestAnsweredBeforePaid:
             opened_on=asked.day(-5), equity=Decimal("1200.00"), rewards=None,
         ))
         db.session.commit()
-        assert asked.asks(3) == {}
+        assert asked.asks(3) == EMPTY_DICT
 
         asked.pay(3, side_days=(SideDay(savings.id, an_entered_day(asked.day(-2))),))
 

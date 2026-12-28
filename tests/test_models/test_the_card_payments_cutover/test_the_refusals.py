@@ -35,6 +35,7 @@ from app.services.statement_match import accept_match, skip_line
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match._vocabulary import SOURCE_WORDS
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     create_account_via_service,
@@ -115,7 +116,7 @@ class TestWhatPasses:
         admitted()
         upgrade()
 
-        assert transfers_into(card) == []
+        assert transfers_into(card) == EMPTY_LIST
         assert (
             "step#1034: recorded 0 card payment(s) as transfers into the card"
         ) in capsys.readouterr().out
@@ -184,7 +185,7 @@ class TestWhatPasses:
             run_migration_callable(with_the_archive_flag_back(M.upgrade), db.session)
         db.session.rollback()
 
-        assert transfers_into(card) == []
+        assert transfers_into(card) == EMPTY_LIST
 
 
 @pytest.mark.usefixtures("seed_periods")

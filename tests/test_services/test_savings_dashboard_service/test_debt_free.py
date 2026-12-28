@@ -304,8 +304,8 @@ class TestARetiredLoanHasNoDebtLine:
         """FIRING CONTROL: the replaced predicate, on the same real data.
 
         ``_debt_line.debt_line_loans`` selects on ``is_retired``; before plan
-        step X-o it selected on ``is_paid_off`` (and lived in ``_horizon``).  Substituting the old predicate into the
-        projection dicts -- exactly what the old line read -- must produce the
+        step X-o it selected on ``is_paid_off`` (and lived in ``_horizon``).  Substituting the old
+        predicate into the projection dicts -- exactly what the old line read -- must produce the
         defect: no debt-free date, and the domain cut back to the loan-free
         fallback window.  A control that cannot fail is not a control
         (Section 7.3 of the balance plan of record).

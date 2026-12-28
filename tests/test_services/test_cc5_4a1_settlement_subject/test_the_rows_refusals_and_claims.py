@@ -17,6 +17,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
+from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests._explained import lines_explained_on
 from tests._test_helpers import (
@@ -148,7 +149,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
                 if row.transaction_id == txn.id
             ]
             assert (offered.kind, offered.row_id) == (RowKind.TRANSACTION, txn.id)
-            assert _offered_for(seed_user, checking, txn) == []
+            assert _offered_for(seed_user, checking, txn) == EMPTY_LIST
 
     def test_a_payment_re_pointed_since_the_screen_offered_it_is_refused_not_written(
         self, app, seed_user,

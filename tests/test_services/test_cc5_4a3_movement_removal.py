@@ -46,6 +46,7 @@ from app.services import (
 )
 from app.services.transaction_service import settle_transaction
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
+from tests._empty import EMPTY_LIST
 from tests._events import (
     bought,
     event_of,
@@ -547,7 +548,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
             (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.RE_RECORDED
             assert record.transfer_ids == [xfer.id]
-            assert record.transaction_ids == [], (
+            assert record.transaction_ids == EMPTY_LIST, (
                 "a transfer's payment is filed under its transfer, and no row "
                 f"is a parent the owner sees: {record.transaction_ids}"
             )
@@ -577,7 +578,7 @@ class TestTheEventFilesATransfersPaymentUnderItsTransfer:
             (record,) = events.find_all(EVT_STATEMENT_MATCH_WITHDRAWN)
             assert record.getMessage() == money_writer.LEFT_THE_BOOKS
             assert record.transfer_ids == [xfer.id]
-            assert record.transaction_ids == []
+            assert record.transaction_ids == EMPTY_LIST
 
 
 class TestTheRemovedMovementLeavesItsParentsLoadedList:

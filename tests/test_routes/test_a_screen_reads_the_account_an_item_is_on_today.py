@@ -121,7 +121,9 @@ class TestWhatCheckingMustCover:
     def test_a_bill_that_goes_onto_a_card_paid_from_checking(
         self, auth_client, seed_user, phone,
     ):
-        """Checking covers it either way: itself until Mar 1, and by the card's payment from then."""
+        """Checking covers it either way: itself until Mar 1, and by the card's payment from
+        then.
+        """
         card = _card(seed_user)
         _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         with _later(auth_client, _DEC_10):

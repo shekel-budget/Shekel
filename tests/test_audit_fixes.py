@@ -14,10 +14,6 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from tests._test_helpers import (
-    cadence_payload, one_off_row_of, priced_alone, state_template_price,
-    leftover_answer_for,
-)
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.models.category import Category
@@ -32,6 +28,10 @@ from app.services import account_service
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
 from app.models.amount_ownership import AmountOwnership
+from tests._test_helpers import (
+    cadence_payload, one_off_row_of, priced_alone, state_template_price,
+    leftover_answer_for,
+)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────

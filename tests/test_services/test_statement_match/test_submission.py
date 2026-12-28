@@ -94,7 +94,7 @@ class TestTheTokenIsOneFormatReadBothWays:
         assert "E" not in row.token
         assert ReviewedRow.from_token(row.token).cash_amount == Decimal("1000")
 
-    def test_SEVERAL_rows_in_one_value_come_apart_into_the_same_rows(self):
+    def test_several_rows_in_one_value_come_apart_into_the_same_rows(self):
         """ADD's one box answers for every row its pane lists (ruling#5151).
 
         Over figures a grouped spelling would put a comma in, because a comma
@@ -116,7 +116,7 @@ class TestTheTokenIsOneFormatReadBothWays:
 
         assert read == [as_reviewed(row) for row in rows]
 
-    def test_a_token_carrying_a_FIFTH_field_is_refused_BY_NAME(self):
+    def test_a_token_carrying_a_fifth_field_is_refused_by_name(self):
         """The designed refusal, not an incidental unpack.
 
         ``len(parts) != _TOKEN_FIELDS`` and ``len(parts) < _TOKEN_FIELDS``
@@ -138,7 +138,7 @@ class TestTheTokenIsOneFormatReadBothWays:
         "transaction:2461:-178.32:0",
         "",
     ])
-    def test_a_token_this_app_did_not_emit_raises_ValueError(self, raw):
+    def test_a_token_this_app_did_not_emit_raises_valueerror(self, raw):
         """Total over every ``str``, because a form door has to be.
 
         ``app/error_handlers.py`` registers no ``ValueError`` arm, so anything
@@ -174,7 +174,7 @@ class TestNeitherCoordinateSeesTheOthersWriters:
         assert moved is not None
         assert "-178.32" in moved and "-500.00" in moved
 
-    def test_a_CHILD_write_is_seen_by_the_FIGURE_and_not_the_counter(self):
+    def test_a_child_write_is_seen_by_the_figure_and_not_the_counter(self):
         """Adding a card entry moved the row `$25.00` with the counter still.
 
         A transaction's cash is ``gross - off_statement_sum(entries)``, so a
@@ -187,7 +187,7 @@ class TestNeitherCoordinateSeesTheOthersWriters:
         assert reviewed.version_id == after_child.version_id
         assert reviewed.disagrees_with(after_child) is not None
 
-    def test_a_DATE_move_is_seen_by_the_COUNTER_and_not_the_figure(self):
+    def test_a_date_move_is_seen_by_the_counter_and_not_the_figure(self):
         """Moving ``purchased_on`` left the figure alone: 1 to 2, `-121.12`.
 
         It is not a cosmetic difference: that day decides whether a match
@@ -209,7 +209,7 @@ class TestNeitherCoordinateSeesTheOthersWriters:
         """
         assert as_reviewed(_row()).disagrees_with(_row()) is None
 
-    def test_a_figure_that_differs_only_in_SCALE_agrees(self):
+    def test_a_figure_that_differs_only_in_scale_agrees(self):
         """``Decimal("178.3") == Decimal("178.30")``, so a re-read cannot flake.
 
         The comparison is by VALUE rather than by spelling, deliberately: a
@@ -220,7 +220,7 @@ class TestNeitherCoordinateSeesTheOthersWriters:
 
         assert reviewed.disagrees_with(_row(cash_amount=Decimal("-178.30"))) is None
 
-    def test_the_sentence_NAMES_the_row(self):
+    def test_the_sentence_names_the_row(self):
         """Ruling **R-FZ(a)**: a refusal is quoted in the service's own words.
 
         A batch reports one sentence per refused item, so *something moved* is
@@ -279,14 +279,14 @@ class TestTheLineTokenIsOneFormatReadBothWays:
         assert reviewed.token == "246:2026-06-10"
         assert ReviewedLine.from_token(reviewed.token) == reviewed
 
-    def test_the_day_is_the_STATED_one_where_the_bank_states_it(self):
+    def test_the_day_is_the_stated_one_where_the_bank_states_it(self):
         """``day_made``: the transaction day, else the posting day."""
         stated = as_reviewed_line(_line(transaction_on=date(2026, 6, 8)))
 
         assert stated.happened_on == date(2026, 6, 8)
         assert as_reviewed_line(_line()).happened_on == date(2026, 6, 10)
 
-    def test_a_token_carrying_a_THIRD_field_is_refused_BY_NAME(self):
+    def test_a_token_carrying_a_third_field_is_refused_by_name(self):
         """The designed refusal, for the row token's own reason."""
         with pytest.raises(ValueError, match="two fields"):
             ReviewedLine.from_token("246:2026-06-10:9")
@@ -309,7 +309,7 @@ class TestTheLineTokenIsOneFormatReadBothWays:
         ":2026-06-10",
         "",
     ])
-    def test_a_token_this_app_did_not_emit_raises_ValueError(self, raw):
+    def test_a_token_this_app_did_not_emit_raises_valueerror(self, raw):
         """Total over every ``str``, because a form door has to be.
 
         The day spellings ``date.fromisoformat`` ALSO reads (``20260610``,
@@ -360,7 +360,7 @@ class TestARestatedDayIsSeenInEitherDirection:
             "2026-06-10 and the bank now states 2026-06-08"
         )
 
-    def test_a_day_moved_LATER_is_seen_too(self):
+    def test_a_day_moved_later_is_seen_too(self):
         """Fail closed in both directions."""
         reviewed = as_reviewed_line(_line(transaction_on=date(2026, 6, 8)))
 

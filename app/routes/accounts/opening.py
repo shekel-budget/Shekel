@@ -79,7 +79,7 @@ from app.services.transfer_service import (
     TransfersUnanswered,
     an_opening_lacked_a_transfer,
 )
-from app.utils.account_validation import _opening_schema
+from app.utils.account_validation import opening_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import day_with_year_if_not_this, display_today
 from app.utils.error_fragments import flatten_schema_errors
@@ -493,10 +493,10 @@ def _form_refusal(account: Account, form: MultiDict) -> str | None:
     """
     if classify_account(account) is AccountProjectionKind.AMORTIZING:
         return LOAN_OPENING_REFUSAL
-    errors = _opening_schema.validate(form)
+    errors = opening_schema.validate(form)
     if errors:
         return flatten_schema_errors(errors)
-    return _stale_form_refusal(account, _opening_schema.load(form))
+    return _stale_form_refusal(account, opening_schema.load(form))
 
 
 def _stale_form_refusal(account: Account, data: dict) -> "str | None":
@@ -672,7 +672,7 @@ def restate_opening(account_id):
     unusable = _form_refusal(account, request.form)
     if unusable is not None:
         return _restatement_failure(account_id, unusable)
-    data = _opening_schema.load(request.form)
+    data = opening_schema.load(request.form)
     asks_owed = data["asks_owed"]
     raw_rewards = data.get("opening_rewards")
     rewards = None if raw_rewards is None else Decimal(str(raw_rewards))

@@ -9,13 +9,13 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services.ledger_lines import category_key
+from app.services import cash_ledger
 from tests._events import bought
 from tests._ledger_reads import (
     account_net,
     ledger_net,
 )
 from tests._records_oracle import posted_purchase_effect, settled_transfer_effect
-from app.services import cash_ledger
 
 
 # ---------------------------------------------------------------------------

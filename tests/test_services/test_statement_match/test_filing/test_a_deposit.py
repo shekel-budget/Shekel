@@ -10,6 +10,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.statement_match import import_filed_acts
 
+from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, payment_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -96,7 +97,7 @@ class TestAStandingRuleFilesADepositByItself:
                 before + Decimal("0.15")
             )
 
-    def test_the_act_records_that_a_RULE_performed_it(self, app, seed_user):
+    def test_the_act_records_that_a_rule_performed_it(self, app, seed_user):
         """**R-GT**: the receipt and the Filed at import tab both read this.
 
         Without it the act lands on the Explained tab as though the owner had
@@ -123,7 +124,7 @@ class TestAStandingRuleFilesADepositByItself:
             )
             assert len(acts) == 1
 
-    def test_an_UNANSWERED_deposit_is_left_alone_and_is_not_withheld(self, app, seed_user):
+    def test_an_unanswered_deposit_is_left_alone_and_is_not_withheld(self, app, seed_user):
         """The absence of a rule is not this pass withholding anything.
 
         A receipt reading *your rules withheld this* about a signature the
@@ -144,7 +145,7 @@ class TestAStandingRuleFilesADepositByItself:
                 "filed": 0, "withheld": [], "refused": [],
             }
 
-    def test_an_ACCOUNT_WITH_ONLY_AN_INCOME_RULE_still_files(self, app, seed_user):
+    def test_an_account_with_only_an_income_rule_still_files(self, app, seed_user):
         """The pre-check's own case, and it would fail SILENTLY if wrong.
 
         ``_has_a_filing_rule`` short-circuits before the pass is derived at
@@ -193,7 +194,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
     ``test_income/test_what_it_refuses.py``'s.
     """
 
-    def test_a_deposit_its_period_may_already_hold_is_WITHHELD(self, app, seed_user):
+    def test_a_deposit_its_period_may_already_hold_is_withheld(self, app, seed_user):
         """The money property: no row is written, and the receipt says why."""
         with app.app_context():
             a_rule(
@@ -222,7 +223,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
 
             story = _story(filing)
             assert story["filed"] == 0
-            assert story["refused"] == []
+            assert story["refused"] == EMPTY_LIST
             assert len(story["withheld"]) == 1
             assert "count the same money twice" in story["withheld"][0]
             # **The FIGURE as money.**  This sentence is composed in a SERVICE,
@@ -236,7 +237,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
             # THE MONEY: nothing moved.
             assert _balance_on(seed_user, day + timedelta(days=2)) == before
 
-    def test_a_deposit_SMALLER_than_every_such_row_is_still_filed(self, app, seed_user):
+    def test_a_deposit_smaller_than_every_such_row_is_still_filed(self, app, seed_user):
         """A `$0.15` dividend beside an unmatched `$2,473.38` paycheck.
 
         **This is the case the whole step exists for**: a dividend rule that
@@ -268,7 +269,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
                 "filed": 1, "withheld": [], "refused": [],
             }
 
-    def test_each_row_is_asked_about_on_its_OWN_figure(self, app, seed_user):
+    def test_each_row_is_asked_about_on_its_own_figure(self, app, seed_user):
         """`$200.00` arrives between a `$2,473.38` row and a `$100.00` one.
 
         It is held back for the smaller alone.  Both cases above stage ONE
@@ -305,7 +306,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
             # $100.00 and not the two rows' $2,573.38.
             assert "already hold $100.00 arriving" in story["withheld"][0]
 
-    def test_the_DOORS_own_refusal_is_reported_as_a_withholding(self, app, seed_user):
+    def test_the_doors_own_refusal_is_reported_as_a_withholding(self, app, seed_user):
         """A day the door refuses is a SENTENCE, not a refusal on the receipt.
 
         The branch that asks ``inflow.withheld`` before the rule's own
@@ -335,13 +336,13 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
 
             story = _story(filing)
             assert story["filed"] == 0
-            assert story["refused"] == [], (
+            assert story["refused"] == EMPTY_LIST, (
                 "a day the pass can see is not a door refusal"
             )
             assert len(story["withheld"]) == 1
             assert "has not happened yet" in story["withheld"][0]
 
-    def test_an_ARCHIVED_income_category_is_REPORTED_and_files_nothing(self, app, seed_user):
+    def test_an_archived_income_category_is_reported_and_files_nothing(self, app, seed_user):
         """A rule naming a retired category is reported, never substituted for.
 
         Filing into a category the owner has archived would resurrect it
@@ -403,7 +404,7 @@ class TestARuleWithholdsADepositThePassDidNotFinishLookingAt:
     the state this case stages.
     """
 
-    def test_a_deposit_a_tier_DECLINED_to_conclude_about_is_not_filed(self, app, seed_user):
+    def test_a_deposit_a_tier_declined_to_conclude_about_is_not_filed(self, app, seed_user):
         """The money property: no row is written where the pass hedged.
 
         Two of the owner's own income rows sit either side of the deposit's

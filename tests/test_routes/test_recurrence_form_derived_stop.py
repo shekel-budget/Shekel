@@ -283,7 +283,7 @@ class TestTheLockedEndsRowReadsTheResolver:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_that_never_pays_off_reads_Never(self, app, auth_client, seed_user):
+    def test_a_loan_that_never_pays_off_reads_never(self, app, auth_client, seed_user):
         """The INDEFINITE shape takes the control's own word for "no stop".
 
         A $240,000 / 30-year contract at 6% trued up to $900,000: the level

@@ -217,7 +217,9 @@ class TestTheRoundTrip:
 
 @pytest.mark.usefixtures("seed_periods")
 class TestTheUpgradeRewritesEachLine:
-    """26 -> no rule; 24 -> at most 2 a month from the opening payday; 12 -> monthly, first paycheck."""
+    """26 -> no rule; 24 -> at most 2 a month from the opening payday; 12 -> monthly, first
+    paycheck.
+    """
 
     def test_the_three_values_become_the_two_shapes_and_nothing(self, app, seed_user):
         """Each stored count is re-expressed exactly as the migration's docstring spells."""
@@ -252,7 +254,8 @@ class TestTheUpgradeRewritesEachLine:
     def test_the_migrated_rules_admit_exactly_the_paydays_the_ordinal_rule_did(
         self, app, seed_user,
     ):
-        """The engine's membership under the rule equals the retired ordinal rule, payday by payday.
+        """The engine's membership under the rule equals the retired ordinal rule, payday by
+        payday.
 
         The byte-identical claim, graded on the seeded calendar rather than
         quoted: over every payday the owner's calendar holds, a migrated 24
@@ -331,7 +334,9 @@ class TestTheUpgradeRewritesEachLine:
             db.session.rollback()
 
             message = str(excinfo.value)
-            assert f"deduction {ids['orphan']} ('orphan', 24/yr) of user {seed_user['user'].id}" in message
+            assert (
+                f"deduction {ids['orphan']} ('orphan', 24/yr) of user {seed_user['user'].id}"
+            ) in message
             assert "opening payday" in message
             assert _OLD_COLUMN in _columns(db.session, "salary", _LINES)
             _set_old_counts(db.session, {ids["orphan"]: 26})
@@ -401,7 +406,9 @@ class TestTheDowngradeRebuildsTheColumnAndRefusesWhatItCannotSay:
                 _run(_M_R15B.downgrade, db.session)
             db.session.rollback()
 
-            assert f"rule {rule_id} on deduction {ids['late']} (every 1 month" in str(excinfo.value)
+            assert (
+                f"rule {rule_id} on deduction {ids['late']} (every 1 month"
+            ) in str(excinfo.value)
             assert _ARM in _columns(db.session, "budget", "recurrence_rules")
 
     def test_a_shape_the_column_cannot_say_refuses_by_name(self, app, seed_user):

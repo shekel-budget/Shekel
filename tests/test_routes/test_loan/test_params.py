@@ -15,6 +15,7 @@ from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
 from app.services import account_service
 
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import create_settled_transfer
 
@@ -403,10 +404,10 @@ class TestRecordTrackingStartRoute:
         **The developer's explicit change of behaviour, not a rule-5
         deletion** (ruling **R-BAL155**, answered in the recurrence lane's
         decisions record, s.18: "The loan's tracking-start button stops
-        counting $0.00 payments now").  This test was ``test_a_zero_close_counts_from_the_installment_it_skips``,
-        which pinned checkpoint 12's reading: a $0.00 close due Mar 20 on a
-        loan due the 15th counted from Mar 15, the installment it skips
-        (ruling R-R107), so a Mar 17 tracking start was refused naming a day
+        counting $0.00 payments now").  This test was
+        ``test_a_zero_close_counts_from_the_installment_it_skips``, which pinned checkpoint 12's
+        reading: a $0.00 close due Mar 20 on a loan due the 15th counted from Mar 15, the
+        installment it skips (ruling R-R107), so a Mar 17 tracking start was refused naming a day
         nothing was paid.  The same close now counts from no day: a tracking
         start on Mar 20 -- after the installment it skips and ON its due and
         settled days -- is recorded.
@@ -482,7 +483,7 @@ class TestRecordTrackingStartRoute:
             },
         )
         assert configured.status_code == 302
-        assert self._tracking_start_events(db.session, acct) == []
+        assert self._tracking_start_events(db.session, acct) == EMPTY_LIST
 
         resp = auth_client.post(
             f"/accounts/{acct.id}/loan/tracking-start",
@@ -496,7 +497,7 @@ class TestRecordTrackingStartRoute:
         )
         assert b"No tracking start can come before that payment" not in resp.data
         db.session.expire_all()
-        assert self._tracking_start_events(db.session, acct) == []
+        assert self._tracking_start_events(db.session, acct) == EMPTY_LIST
 
         followed = auth_client.post(
             f"/accounts/{acct.id}/loan/tracking-start",

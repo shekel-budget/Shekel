@@ -87,7 +87,7 @@ class TestRecordingASkip:
         assert second.was_already_skipped is True
         assert db.session.query(StatementLineSkip).count() == 1
 
-    def test_a_line_on_ANOTHER_account_is_refused(self, seed_user, seed_second_user):
+    def test_a_line_on_another_account_is_refused(self, seed_user, seed_second_user):
         """The security response rule at the service tier.
 
         The refusal names no reason, so "not there" and "not yours" answer
@@ -106,7 +106,7 @@ class TestRecordingASkip:
 
         assert db.session.query(StatementLineSkip).count() == 0
 
-    def test_ANOTHER_owners_line_AND_account_is_refused_by_NAME(self, seed_second_user, seed_user):
+    def test_another_owners_line_and_account_is_refused_by_name(self, seed_second_user, seed_user):
         """FIRING CONTROL for the OWNER join, which nothing else reaches.
 
         The sibling case above passes THIS account with THEIR line, which the
@@ -138,7 +138,7 @@ class TestRecordingASkip:
         with pytest.raises(ValidationError):
             skip_line(999_999, owner_id, account_id)
 
-    def test_a_line_an_accepted_MATCH_explains_is_refused(self, seed_user):
+    def test_a_line_an_accepted_match_explains_is_refused(self, seed_user):
         """FIRING CONTROL: ruling **R-HP**'s "exactly one of the four".
 
         A line carrying both a match and a skip would be answered twice, and
@@ -325,7 +325,7 @@ class TestTheExclusivityRunsBOTHWays:
         assert not matches()
         assert _money_snapshot(seed_user) == before
 
-    def test_the_ADD_door_inherits_the_same_refusal(self, seed_user):
+    def test_the_add_door_inherits_the_same_refusal(self, seed_user):
         """The claim that this lives in ONE place, MEASURED at a second door.
 
         :func:`~app.services.statement_match._resolve.load_lines` is called by

@@ -10,6 +10,11 @@ from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
 from app.utils.dates import display_today
+from app.models.interest_params import InterestParams
+from app.models.pay_period import PayPeriod
+from app.models.ref import AccountType, TransactionType
+from app.services import account_service, cash_ledger
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
@@ -20,10 +25,6 @@ from tests._test_helpers import (
     rhythm_of,
     strip_owner_schedule,
 )
-from app.models.interest_params import InterestParams
-from app.models.pay_period import PayPeriod
-from app.models.ref import AccountType, TransactionType
-from app.services import account_service, cash_ledger
 
 from ._helpers import _capture_cash_detail_context
 
@@ -256,7 +257,7 @@ class TestCashDetailContext:
             )
 
             assert context["current_period"] is None
-            assert context["horizons"] == []
+            assert context["horizons"] == EMPTY_LIST
             assert context["interest_next_year"] is None
 
     def test_an_owner_with_no_schedule_row_gets_the_repair_page(self, app, auth_client, seed_user):
@@ -365,7 +366,7 @@ class TestCashDetailContext:
             assert context["is_interest"] is True
             assert context["current_period"] is None
             assert context["interest_next_year"] is None
-            assert context["horizons"] == []
+            assert context["horizons"] == EMPTY_LIST
 
     def test_chart_json_structure_and_current_index(
         self, app, auth_client, seed_user,
@@ -660,7 +661,7 @@ class TestCashDetailContext:
             assert context["is_interest"] is False
             assert context["interest_next_year"] is None
             assert context["params"] is None
-            assert context["compounding_frequencies"] == []
+            assert context["compounding_frequencies"] == EMPTY_LIST
 
 
 class TestCashDetailRedirectStubs:

@@ -103,7 +103,7 @@ class TestWhatTheDirectorySeesThatAPassCannot:
 
             assert "Speedway" in _named(_directory(seed_user))
 
-    def test_a_render_after_a_WRITE_reflects_the_write(self, app, seed_user):
+    def test_a_render_after_a_write_reflects_the_write(self, app, seed_user):
         """The derivation reads the state that survives, not a cached one.
 
         **This replaces `test_two_renders_of_one_state_agree`**, which compared
@@ -194,10 +194,10 @@ class TestTheAmountsItDoesNotState:
                         (field.name, getattr(value, field.name)),
                     )
 
-            assert [
+            assert not [
                 name for name, value in carried
                 if isinstance(value, Decimal)
-            ] == []
+            ]
             # And the figure is not smuggled in as text, which is the other
             # way a money value reaches a row that states it holds none.
             assert "1234.56" not in entry.says

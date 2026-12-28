@@ -34,6 +34,7 @@ from app.services.transfer_service import (
     still_asked,
 )
 from app.utils.balance_predicates import is_projected
+from tests._empty import EMPTY_TUPLE
 from tests._events import event, event_of, shown, side_on
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._settle_days import as_paid_before_it_asked
@@ -234,7 +235,7 @@ class TestAnotherDay:
             again.again(savings, "1200.00", 3)
         db.session.rollback()
 
-        assert again.again(savings, "900.00", 2) == ()
+        assert again.again(savings, "900.00", 2) == EMPTY_TUPLE
         assert again.reads(savings, 2, 3) == [Decimal("900.00"), Decimal("1100.00")]
 
     @pytest.mark.parametrize("said, reads", [
@@ -259,7 +260,7 @@ class TestAnotherDay:
         savings = again.open()
         again.paid(savings, True, planned=-4)
 
-        assert again.again(savings, "500.00", -5) == ()
+        assert again.again(savings, "500.00", -5) == EMPTY_TUPLE
 
         assert again.reads(savings, -1, 0, 9) == [
             Decimal("500.00"), Decimal("700.00"), Decimal("700.00"),
@@ -281,7 +282,7 @@ class TestAnotherDay:
             db.session.rollback()
             assert account_opening_fact(savings.id).opening_equity == _THOUSAND
         else:
-            assert again.again(savings, "1200.00", 5) == ()
+            assert again.again(savings, "1200.00", 5) == EMPTY_TUPLE
             assert again.reads(savings, 5, 6) == [_WITH_IT, Decimal("1400.00")]
 
     def test_an_earlier_one_he_answered_by_saying_no(self, again):
@@ -289,7 +290,7 @@ class TestAnotherDay:
         savings = again.open()
         again.paid(savings, False)
 
-        assert again.again(savings, "500.00", -5) == ()
+        assert again.again(savings, "500.00", -5) == EMPTY_TUPLE
 
         assert again.reads(savings, -1, 0, 9) == [
             Decimal("500.00"), Decimal("700.00"), Decimal("700.00"),
@@ -304,7 +305,7 @@ class TestWhatItDoesNotAskAbout:
         savings = again.open()
         again.paid(savings, None, planned=1, on=1)
 
-        assert again.again(savings, "800.00") == ()
+        assert again.again(savings, "800.00") == EMPTY_TUPLE
         assert again.reads(savings, 0, 1) == [Decimal("800.00"), _THOUSAND]
 
     def test_one_not_paid_waits_for_paid(self, again):
@@ -312,7 +313,7 @@ class TestWhatItDoesNotAskAbout:
         savings = again.open()
         again.plan(savings)
 
-        assert again.again(savings, "800.00") == ()
+        assert again.again(savings, "800.00") == EMPTY_TUPLE
 
         said = again.refuses(OpeningUnanswered, again.pay, 3)
         assert "already in the $800.00 you opened The Savings with" in said
@@ -323,7 +324,7 @@ class TestWhatItDoesNotAskAbout:
         savings = again.open()
         again.paid(savings, True, on=3, figure=typed(Decimal("0.00")))
 
-        assert again.again(savings, "800.00") == ()
+        assert again.again(savings, "800.00") == EMPTY_TUPLE
 
     def test_a_no_whose_day_came_since(self, again):
         """Not in the $1,000.00, and he types that it moved on day 2: 900 + 200 from then."""
@@ -331,7 +332,7 @@ class TestWhatItDoesNotAskAbout:
         again.paid(savings, False)
         again.save(3, side_days=(SideDay(savings.id, an_entered_day(again.day(2))),))
 
-        assert again.again(savings, "900.00") == ()
+        assert again.again(savings, "900.00") == EMPTY_TUPLE
 
         assert again.reads(savings, 0, 2) == [Decimal("900.00"), Decimal("1100.00")]
 
@@ -367,7 +368,7 @@ def test_a_no_about_money_that_left_goes_with_its_balance(again):
     again.save(3, side_days=(SideDay(savings.id, an_entered_day(again.day(2))),))
     drawn = again.transfer.version_id
 
-    assert again.again(savings, "900.00") == ()
+    assert again.again(savings, "900.00") == EMPTY_TUPLE
 
     assert side_on(event_of(again.transfer), savings).after_balance_id is None
     assert again.transfer.version_id > drawn
@@ -415,7 +416,7 @@ class TestACard:
         again.save(0, balance_answer=again.says(0, False))
         assert again.question(0).already_in is False
 
-        assert again.again(card, "-700.00") == ()
+        assert again.again(card, "-700.00") == EMPTY_TUPLE
 
         assert again.question(0).already_in is None
         assert again.question(0).owed == Decimal("700.00")
@@ -434,7 +435,7 @@ class TestACard:
         )
         db.session.commit()
 
-        assert again.again(card, "-800.00", rewards=Decimal("12.00")) == ()
+        assert again.again(card, "-800.00", rewards=Decimal("12.00")) == EMPTY_TUPLE
 
         assert account_opening_fact(card.id).opening_rewards == Decimal("12.00")
 

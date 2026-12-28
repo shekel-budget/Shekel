@@ -8,7 +8,7 @@ from flask import render_template
 from flask_login import current_user
 
 from app.models.account import Account
-from app.utils.account_validation import _visible_account_types
+from app.utils.account_validation import visible_account_types
 
 
 def edit_page(account: Account, books_opening: dict | None) -> str:
@@ -22,6 +22,6 @@ def edit_page(account: Account, books_opening: dict | None) -> str:
     return render_template(
         "accounts/form.html",
         account=account,
-        account_types=_visible_account_types(current_user.id),
+        account_types=visible_account_types(current_user.id),
         books_opening=books_opening,
     )

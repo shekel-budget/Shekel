@@ -36,6 +36,7 @@ from app.services import entry_service, transaction_service
 from app.services.grid_view_service import drawn_status
 from app.services.row_valuation import settled_figure
 from tests._cards import DRAWN_CREDIT, add_card
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
@@ -218,7 +219,7 @@ class TestACreditRowItsOwnerDeleted:
         upgrade()
 
         assert row_record(old.id) == ("Paid", old.due_date, "entered")
-        assert movements_of(old.id) == []
+        assert movements_of(old.id) == EMPTY_LIST
         assert is_hidden(old.id) is True
 
     def test_it_needs_no_card(self, seed_user, seed_periods, capsys):

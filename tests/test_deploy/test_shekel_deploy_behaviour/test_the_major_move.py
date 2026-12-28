@@ -14,6 +14,7 @@ import pathlib
 import subprocess
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     Command, Machine, Schema, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS,
@@ -636,7 +637,7 @@ class TestTheDataFollowsTheFilesAtTheSameVersion:
         assert "nothing to do" not in result.stdout, said
         assert ("dry-run: would stop probe-app and move the database from PostgreSQL 19 to 18."
                 in result.stdout), said
-        assert _clusters(stack) == ["19"] and stack.dumps == [], said
+        assert _clusters(stack) == ["19"] and stack.dumps == EMPTY_LIST, said
 
     def test_a_major_that_cannot_be_read_is_not_nothing_to_do(self, stack):
         """Refused, since whether the two agree is not known."""
@@ -751,7 +752,7 @@ class TestAMoveTheDiskHasNoRoomForIsRefused:
         said = _said(result, calls)
         assert result.returncode == 1, said
         assert "Nothing has been changed." in result.stderr, said
-        assert _server(stack) == ["18", "running"] and stack.dumps == [], said
+        assert _server(stack) == ["18", "running"] and stack.dumps == EMPTY_LIST, said
         assert stack.pin == _OLD, said
         assert not [call for call in calls if call.startswith(("stop", "compose", "volume"))], said
 
@@ -800,7 +801,7 @@ class TestNothingMovesOtherwise:
                 in result.stdout), said
         assert not [call for call in calls if call.startswith(
             ("stop", "volume", "compose", "start", "rm"))], said
-        assert stack.dumps == [], said
+        assert stack.dumps == EMPTY_LIST, said
         assert _clusters(stack) == ["18"], said
 
     @pytest.mark.parametrize("answers", [
@@ -816,7 +817,7 @@ class TestNothingMovesOtherwise:
         assert result.returncode == 1, said
         assert "could not tell the PostgreSQL major" in result.stderr, said
         assert "Nothing has been changed." in result.stderr, said
-        assert stack.pin == _OLD and stack.dumps == [], said
+        assert stack.pin == _OLD and stack.dumps == EMPTY_LIST, said
         assert not [call for call in calls if call.startswith(("stop", "compose"))], said
 
 

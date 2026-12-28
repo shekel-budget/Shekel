@@ -10,6 +10,7 @@ from app.services.balance_at import _asset_contributions, _cash_fold
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.cash_ledger import ReconciledThrough
 from app.services.pay_calendar import DerivedPeriod, PeriodWindow
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
@@ -296,7 +297,7 @@ class TestTheContributionTier:
         )
         assert columns[seed_periods[1].id].contribution == Decimal("190.58")
 
-    def test_a_LINKED_feed_pricing_zero_folds_exactly_as_NO_feed_does(
+    def test_a_linked_feed_pricing_zero_folds_exactly_as_no_feed_does(
         self, seed_user, seed_periods,
     ):
         """The state plan step salary:S3-e-1's gate change moved, measured.
@@ -473,12 +474,12 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
             )
             for limit in (Decimal("0"), None)
         }
-        assert credited[Decimal("0")] == []
+        assert credited[Decimal("0")] == EMPTY_LIST
         assert [amount for _day, amount in credited[None]] == (
             [Decimal("500.00")] * 4
         )
 
-    def test_the_walk_is_ORDER_SENSITIVE_which_is_what_the_window_settles(
+    def test_the_walk_is_order_sensitive_which_is_what_the_window_settles(
         self,
     ):
         """The firing control for the ORDER guarantee at the door.
@@ -552,7 +553,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
     # neither control has a subject: an ordinal IS the position in payday
     # order now.  What the case was protecting -- that the walk's answer
     # depends on the order it is given -- is measured by
-    # ``test_the_walk_is_ORDER_SENSITIVE_which_is_what_the_window_settles``
+    # ``test_the_walk_is_order_sensitive_which_is_what_the_window_settles``
     # above, which needs no corrupt column to show it.
 
     def test_a_recorded_contribution_consumes_the_same_limit(self):

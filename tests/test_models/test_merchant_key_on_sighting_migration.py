@@ -129,7 +129,7 @@ def _merchants():
 class TestTheRoundTrip:
     """Head -> down -> up, over a line two imports named two ways."""
 
-    def test_down_keys_the_line_to_its_EARLIEST_naming_sighting_and_up_re_points_every_sighting(
+    def test_down_keys_the_line_to_its_earliest_naming_sighting_and_up_re_points_every_sighting(
         self, seed_user,
     ):
         """The shipped downgrade and upgrade, graded on the rows they leave.
@@ -233,7 +233,7 @@ class TestTheRoundTrip:
             "COFFEE"
         )
 
-    def test_the_downgrade_KEEPS_a_merchant_a_rule_is_about(self, seed_user):
+    def test_the_downgrade_keeps_a_merchant_a_rule_is_about(self, seed_user):
         """The sweep's other arm: an answered merchant survives its lines.
 
         A merchant only a NON-earliest sighting named is un-keyed below this
@@ -307,7 +307,7 @@ class TestTheUpgradeOverTheOldSchema:
         _run(_MIGRATION.downgrade, db.session)
         return ids
 
-    def test_a_word_with_NO_merchant_row_is_minted_one(self, seed_user):
+    def test_a_word_with_no_merchant_row_is_minted_one(self, seed_user):
         """The held-line gap, closed by the backfill rather than lost.
 
         Below this revision a re-import's different word for a line that
@@ -349,7 +349,7 @@ class TestTheUpgradeOverTheOldSchema:
             "COFFEE"
         )
 
-    def test_a_STALE_stored_key_is_replaced_by_the_read(self, seed_user):
+    def test_a_stale_stored_key_is_replaced_by_the_read(self, seed_user):
         """Finding **BI-504**, the state this revision exists to make unrepresentable.
 
         Below this revision a line kept the key an import minted after that
@@ -390,7 +390,7 @@ class TestTheUpgradeOverTheOldSchema:
         assert _merchants() == [(coffee, "COFFEE")]
         assert stale not in {merchant_id for merchant_id, _name in _merchants()}
 
-    def test_the_upgrade_KEEPS_an_unsighted_merchant_a_rule_is_about(self, seed_user):
+    def test_the_upgrade_keeps_an_unsighted_merchant_a_rule_is_about(self, seed_user):
         """The upgrade's sweep has the same second arm as the downgrade's.
 
         A merchant no sighting names but a standing rule is about is an

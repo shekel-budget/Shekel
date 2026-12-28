@@ -319,7 +319,7 @@ class TransferUpdateSchema(BaseSchema):
     # and its companion read the SAME expression, which is what makes the
     # comparison above answer about a figure rather than about a column.
     # Graded by
-    # ``test_a_DERIVED_transfer_renders_its_definitions_price_not_its_column``,
+    # ``test_a_derived_transfer_renders_its_definitions_price_not_its_column``,
     # which fails on the code that edit replaced.  What survives is the refusal
     # itself: this field still rejects ``"None"``, so a template that regressed
     # to the column would fail loudly at the door rather than silently.

@@ -23,7 +23,7 @@ each side shows of a Projected or
 Cancelled row is the ``test_transfer_legs`` package's
 ``TestBothSidesShowTheTransfer``, and a settled row's price that package's
 ``TestTheLegMapProducers``'
-``test_both_legs_of_a_settled_transfer_record_its_figure_beside_the_plan_and_retain_nothing``
+``test_both_legs_of_a_settled_transfer_record_its_figure_beside_the_plan``
 and ``TestALegIsValuedAsItsParent``'
 ``test_a_settled_from_side_leg_is_worth_the_transfers_figure_and_not_its_plan``.
 One leg per side is that package's

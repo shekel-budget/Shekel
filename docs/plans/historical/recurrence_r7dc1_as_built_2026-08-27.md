@@ -156,7 +156,7 @@ down:
 - **The ordering is the order of two calls at the route.** A door that creates pay periods records
   and returns; the pass is opened after it and before the generation. A new door owes a case in
   `TestEveryDoorThatCreatesAPeriodPopulatesIt`.
-- **`for_pass` cannot refuse a stale pass** and is not expected to; `test_a_stale_pass_through_for_pass_is_NOT_refused`
+- **`for_pass` cannot refuse a stale pass** and is not expected to; `test_a_stale_pass_through_for_pass_is_not_refused`
   pins what actually happens, so a later step that teaches it to refuse will say so by failing.
 - **`pay_calendar:C11` still owes the general layer predicate**, and `loan_recurrence_sync` is its
   own stated carve-out.

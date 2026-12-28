@@ -6,8 +6,9 @@ in, compared on the row's due day with a day ON the opening inside it (ruling
 **R-PC86**).  So moving an account's books LATER past a recurring row that is
 still Projected -- an unpaid, overdue bill the rule generated -- would leave
 that row answering an occurrence the walk drops, and a maintain pass that
-reaches its paycheck retires such a row, raising the forecast without a word.  Josh ruled the door refuses instead (2026-09-22, "Refuse the move"): the
-owner marks the row paid, cancels it or moves it, then restates the books.
+reaches its paycheck retires such a row, raising the forecast without a word.  Josh ruled the door
+refuses instead (2026-09-22, "Refuse the move"): the owner marks the row paid, cancels it or moves
+it, then restates the books.
 
 Each account here is built with :func:`~tests._test_helpers.account_never_asserted`
 and an opening placed before the seeded schedule (2026-01-02 onward), so the
@@ -81,7 +82,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             # Refused before anything is staged: no restatement row appended.
             assert _opening_count(account) == before
 
-    def test_the_day_BEFORE_the_rows_due_day_is_accepted(self, app, seed_user, seed_periods):
+    def test_the_day_before_the_rows_due_day_is_accepted(self, app, seed_user, seed_periods):
         """The other side, so a ``<`` written for ``<=`` fails one of the pair."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -113,7 +114,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             assert first.name in message
             assert first.due_date.isoformat() in message
 
-    def test_a_CANCELLED_row_bounds_nothing(self, app, seed_user, seed_periods):
+    def test_a_cancelled_row_bounds_nothing(self, app, seed_user, seed_periods):
         """Cancelling is one of the three repairs the refusal names."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -130,7 +131,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_a_SOFT_DELETED_row_bounds_nothing(self, app, seed_user, seed_periods):
+    def test_a_soft_deleted_row_bounds_nothing(self, app, seed_user, seed_periods):
         """A row the owner removed is not a live claim of money owed."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -145,7 +146,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_a_HAND_ENTERED_projected_row_bounds_nothing(self, app, seed_user, seed_periods):
+    def test_a_hand_entered_projected_row_bounds_nothing(self, app, seed_user, seed_periods):
         """No rule names a hand-entered row, so nothing would retire it.
 
         R-PC88 is about RECURRING rows.  A one-off mints a RULE-LESS
@@ -175,7 +176,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_a_projected_recurring_TRANSFER_into_the_account_is_refused(
+    def test_a_projected_recurring_transfer_into_the_account_is_refused(
         self, app, seed_user, seed_periods,
     ):
         """A transfer moves money in BOTH accounts; the destination's books bind.
@@ -223,7 +224,7 @@ class TestWhichRowsTheRefusalIsOver:
     (the WEEK unit waits on plan step R5).
     """
 
-    def test_an_OVERRIDDEN_row_is_refused_over(self, app, seed_user, seed_periods):
+    def test_an_overridden_row_is_refused_over(self, app, seed_user, seed_periods):
         """An owner-repriced row is still owed, and the chooser's "use" hands it back.
 
         The maintain pass keeps it as a conflict rather than retiring it, but
@@ -246,7 +247,7 @@ class TestWhichRowsTheRefusalIsOver:
 class TestAHiddenRowIsNamedAsTheArchivedDefinitions:
     """Ruling R-PC93's wording: the owner cannot see a hidden row, so the remedy reaches it."""
 
-    def test_a_hidden_BILL_names_the_definition_and_the_unarchive(self):
+    def test_a_hidden_bill_names_the_definition_and_the_unarchive(self):
         """The row is the ARCHIVED definition's, and unarchiving is the way to it."""
         row = StrandedRow(
             name="Rent", compared=BooksDay(date(2026, 3, 1), ends_a_paycheck=False),
@@ -266,7 +267,7 @@ class TestAHiddenRowIsNamedAsTheArchivedDefinitions:
             'Unarchive "Rent", mark that item paid or cancel it'
         )
 
-    def test_a_hidden_ENVELOPE_names_its_paychecks_last_day(self):
+    def test_a_hidden_envelope_names_its_paychecks_last_day(self):
         """An envelope compares its paycheck's last day, hidden or not (R-PC89)."""
         row = StrandedRow(
             name="Groceries",
@@ -279,7 +280,7 @@ class TestAHiddenRowIsNamedAsTheArchivedDefinitions:
             "paycheck ending 2026-03-08 that unarchiving would bring back"
         )
 
-    def test_a_LIVE_row_keeps_R_PC91s_words(self):
+    def test_a_live_row_keeps_r_pc91s_words(self):
         """The live wording is the one ruled at R-PC91; R-PC93 adds, never rewrites."""
         row = StrandedRow(
             name="Rent", compared=BooksDay(date(2026, 3, 1), ends_a_paycheck=False),
@@ -299,7 +300,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
     paycheck's end, which the walk still names.
     """
 
-    def test_the_envelope_rows_DUE_day_is_accepted(self, app, seed_user, seed_periods):
+    def test_the_envelope_rows_due_day_is_accepted(self, app, seed_user, seed_periods):
         """Books opening on the first envelope row's payday strand nothing.
 
         The envelope is spent across its paycheck, which ends after the new
@@ -317,7 +318,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_the_envelope_paychecks_LAST_day_is_refused(self, app, seed_user, seed_periods):
+    def test_the_envelope_paychecks_last_day_is_refused(self, app, seed_user, seed_periods):
         """Opening ON the paycheck's last day puts the whole envelope inside it.
 
         The refusal names the paycheck's end, the day the owner has to move
@@ -341,7 +342,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
             assert last_day.isoformat() in message
             assert _opening_count(account) == before
 
-    def test_the_day_BEFORE_the_paychecks_last_day_is_accepted(self, app, seed_user, seed_periods):
+    def test_the_day_before_the_paychecks_last_day_is_accepted(self, app, seed_user, seed_periods):
         """The other side of the boundary, so ``>=`` for ``>`` fails one."""
         with app.app_context():
             account, _rows = _account_with_projected_rows(
@@ -371,7 +372,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
     definition alone and let that restatement through; R-PC99 asks both.
     """
 
-    def test_the_OLD_account_is_refused_over_the_rows_its_definition_left_behind(
+    def test_the_old_account_is_refused_over_the_rows_its_definition_left_behind(
         self, app, seed_user, seed_periods,
     ):
         """Re-expressed under R-PC99 (developer-ruled): it asserted COMMITTED here.
@@ -399,7 +400,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
                 "Mark it paid or cancel it first"
             ) in str(refused.value)
 
-    def test_the_OLD_account_may_open_the_day_BEFORE_them(self, app, seed_user, seed_periods):
+    def test_the_old_account_may_open_the_day_before_them(self, app, seed_user, seed_periods):
         """The other side of R-PC99's boundary, so ``>=`` for ``>`` fails one."""
         with app.app_context():
             old, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -413,7 +414,7 @@ class TestTheDefinitionsAccountsBoundItsRows:
 
             assert outcome is OpeningRestatementOutcome.RESTATED
 
-    def test_the_NEW_account_is_refused_over_the_rows_left_on_the_old_one(
+    def test_the_new_account_is_refused_over_the_rows_left_on_the_old_one(
         self, app, seed_user, seed_periods,
     ):
         """The definition's walk is bounded by its new account, wherever its rows sit."""
@@ -437,7 +438,7 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
     Both of the producer's failure points are driven -- resolving a
     definition's rule and walking it -- each on the day BEFORE the first
     row's due day, which the walkable schedule ACCEPTS
-    (``test_the_day_BEFORE_the_rows_due_day_is_accepted``), so the refusal
+    (``test_the_day_before_the_rows_due_day_is_accepted``), so the refusal
     here is the unread schedule's and nothing else's.
     """
 

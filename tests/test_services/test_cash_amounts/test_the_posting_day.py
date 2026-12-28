@@ -195,7 +195,7 @@ class TestTheRecordedPostingDay:
 
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("300.00")
 
-    def test_a_purchase_posted_ON_the_statement_day_releases_too(
+    def test_a_purchase_posted_on_the_statement_day_releases_too(
         self, app, seed_user, seed_periods,
     ):
         """The other side of the retired boundary, answering identically.

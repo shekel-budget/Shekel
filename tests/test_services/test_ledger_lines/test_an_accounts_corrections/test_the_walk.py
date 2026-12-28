@@ -259,7 +259,7 @@ class TestTheAccountWalk:
             dayless = records_corrections(account.id, scenario_id)
             assert dayless[1].ledger_before == Decimal("500.00")
 
-    def test_a_transfers_clearing_link_is_read_off_THIS_accounts_leg(self, app, seed_user):
+    def test_a_transfers_clearing_link_is_read_off_this_accounts_leg(self, app, seed_user):
         """Walking one account reads its OWN side's link, not the other's.
 
         **The defect this closes was not in ruling R-FL's own amendment**; it
@@ -332,7 +332,7 @@ class TestTheAccountWalk:
             )
             assert checking_corrections[-1].ledger_before == Decimal("800.00")
 
-    def test_a_purchases_clearing_link_is_read_off_the_PURCHASE(self, app, seed_user):
+    def test_a_purchases_clearing_link_is_read_off_the_purchase(self, app, seed_user):
         """The account walk reads a purchase's own link, not its parent's.
 
         Plan step X-f3b (ruling **R-FM**) gave the posted walk a FOURTH source

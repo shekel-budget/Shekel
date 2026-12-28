@@ -30,10 +30,14 @@ from app.utils.balance_predicates import is_projected
 from tests._events import matches
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_via_service, create_transfer
-from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests.test_routes._statement_forms import (
+    _card_markup,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests.test_routes.test_card_row_with_no_date import _held_at
 
-from ._helpers import _card_markup, _choosing, _page, _post
+from ._helpers import _choosing, _page, _post
 from .test_a_match_asks_about_a_payment import _Reconcile, _says
 from .test_the_transfer_pane import _ask, _pressed
 

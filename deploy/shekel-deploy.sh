@@ -403,15 +403,25 @@ trusted_tree() {
     # owner's, and the links, so each is followed and judged in full; one it
     # cannot read through refuses, since what it could not list it could not
     # check.
+    #
+    # The list says itself that it is whole: `listed` ends it once `find` has
+    # finished, and a list without it refuses.  No entry reads so, each name
+    # starting with the folder's own `/`.  `wait` is not asked how `find`
+    # ended: bash can lose that of a program it reads from, when the program
+    # ends before bash has noted it, and a good folder was then refused
+    # (step#6712, bash 5.3).
     local folder="$1" entry
     local -a named
     trusted "$folder"
     [ -d "$folder" ] || return 0
-    # shellcheck disable=SC2312 ## find's status is read on the next line, by
-    # `wait` of the substitution it ran in.
+    # shellcheck disable=SC2312 ## find's status decides `listed`, which the
+    # next line asks for.
     mapfile -d '' -t named < <(find "$folder" -mindepth 1 \
-        \( -type l -o \( ! -uid 0 ! -uid "$_runner_uid" \) -o -perm /022 \) -print0)
-    wait "$!" || _untrusted "$folder" "holds an entry this account cannot list" "$folder"
+        \( -type l -o \( ! -uid 0 ! -uid "$_runner_uid" \) -o -perm /022 \) -print0 \
+        && printf 'listed\0')
+    [ "${named[*]: -1}" = listed ] \
+        || _untrusted "$folder" "holds an entry this account cannot list" "$folder"
+    unset -v 'named[-1]'
     for entry in "${named[@]}"; do
         trusted "$entry"
     done

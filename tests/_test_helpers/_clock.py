@@ -7,6 +7,7 @@ import sys
 import weakref
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import (
     date as _real_date,
     datetime as _real_datetime,
@@ -235,22 +236,31 @@ def today_is(day):
 _FROZEN_DB_CLOCK = None
 
 
-#: Monotonic counter for :meth:`_FrozenDbClock.stamp`, held at MODULE scope so
-#: it survives a re-freeze.  It used to live on the clock instance, and
-#: ``freeze_today`` builds a new instance every call -- measured across the
-#: suite: 133 re-freezes, 27 of them after stamps had already been issued.  No
-#: two of those re-froze to the same civil date, so nothing tied; a test that
-#: did would have produced exactly the ``ORDER BY created_at DESC`` coin flip
-#: the microsecond step exists to prevent.
-_DB_CLOCK_ISSUED = 0
+@dataclass
+class _DbClockState:
+    """What every frozen database clock of this process shares, so it outlives each of them.
+
+    Attributes:
+        issued: Monotonic counter for :meth:`_FrozenDbClock.stamp`.  It used to
+            live on the clock instance, and ``freeze_today`` builds a new
+            instance every call -- measured across the suite: 133 re-freezes, 27
+            of them after stamps had already been issued.  No two of those
+            re-froze to the same civil date, so nothing tied; a test that did
+            would have produced exactly the ``ORDER BY created_at DESC`` coin
+            flip the microsecond step exists to prevent.
+        tied: How many :func:`same_instant_writes` blocks are open.  While it is
+            non-zero :meth:`_FrozenDbClock.stamp` stops advancing, so every
+            clock-defaulted write inside shares ONE instant -- the shape a real
+            transaction produces, which the microsecond step above otherwise
+            makes unreachable (ledger row **N-209**).  A DEPTH rather than a flag
+            because the blocks nest.
+    """
+
+    issued: int = 0
+    tied: int = 0
 
 
-#: How many :func:`same_instant_writes` blocks are open.  While it is non-zero
-#: :meth:`_FrozenDbClock.stamp` stops advancing, so every clock-defaulted write
-#: inside shares ONE instant -- the shape a real transaction produces, which the
-#: microsecond step above otherwise makes unreachable (ledger row **N-209**).
-#: A DEPTH rather than a flag because the blocks nest.
-_DB_CLOCK_TIE_DEPTH = 0
+_DB_CLOCK = _DbClockState()
 
 
 #: ``mapper class -> (attribute name, stamp kind)`` for every column whose
@@ -258,10 +268,6 @@ _DB_CLOCK_TIE_DEPTH = 0
 #: rather than listed.  Populated lazily and never invalidated: a model's
 #: column defaults do not change at runtime.
 _DB_CLOCK_INSERT_ATTRS = {}
-
-
-#: Guard so the ``Session`` listener is attached exactly once per process.
-_DB_CLOCK_LISTENERS_INSTALLED = False
 
 
 #: Engines the statement rewriter is bound to.  Weak, so a discarded engine is
@@ -315,7 +321,7 @@ class _FrozenDbClock:
     microsecond past the last, which preserves the order rows were written in
     while leaving every one of them on the frozen civil DATE.
 
-    The counter is :data:`_DB_CLOCK_ISSUED`, at module scope, so a re-freeze
+    The counter is :data:`_DB_CLOCK`'s, which every clock shares, so a re-freeze
     inside one test cannot reissue an instant this process has already used.
     """
 
@@ -330,13 +336,9 @@ class _FrozenDbClock:
         every stamp inside it is the SAME instant -- see that function for the
         production state this exists to reproduce (ledger row N-209).
         """
-        global _DB_CLOCK_ISSUED  # pylint: disable=global-statement
-        if _DB_CLOCK_TIE_DEPTH:
-            return self._instant + _real_timedelta(
-                microseconds=_DB_CLOCK_ISSUED,
-            )
-        _DB_CLOCK_ISSUED += 1
-        return self._instant + _real_timedelta(microseconds=_DB_CLOCK_ISSUED)
+        if not _DB_CLOCK.tied:
+            _DB_CLOCK.issued += 1
+        return self._instant + _real_timedelta(microseconds=_DB_CLOCK.issued)
 
 
 @contextmanager
@@ -365,12 +367,11 @@ def same_instant_writes():
     Yields:
         ``None``; the block is the whole interface.
     """
-    global _DB_CLOCK_TIE_DEPTH  # pylint: disable=global-statement
-    _DB_CLOCK_TIE_DEPTH += 1
+    _DB_CLOCK.tied += 1
     try:
         yield
     finally:
-        _DB_CLOCK_TIE_DEPTH -= 1
+        _DB_CLOCK.tied -= 1
 
 
 def _db_clock_insert_attrs(model_class):
@@ -454,8 +455,6 @@ def _stamp_omitted_db_defaults(session, _flush_context, _instances):
 
     Args:
         session: The flushing :class:`~sqlalchemy.orm.Session`.
-        _flush_context: SQLAlchemy's internal flush context (unused).
-        _instances: The deprecated instances argument (unused).
     """
     if _FROZEN_DB_CLOCK is None:
         return
@@ -523,12 +522,8 @@ def _rewrite_db_clock_calls(
     never as SQL.
 
     Args:
-        _conn: The DBAPI connection wrapper (unused).
-        _cursor: The DBAPI cursor (unused).
         statement: The SQL about to be executed.
         parameters: Bound parameters, returned unchanged.
-        _context: The execution context (unused).
-        _executemany: Whether this is an executemany (unused).
 
     Returns:
         ``(statement, parameters)`` -- the statement with every clock call
@@ -651,15 +646,13 @@ def _freeze_db_clock(monkeypatch, frozen_instant):
             ``datetime.now()`` to -- noon UTC on the target date unless the
             caller named another with ``at_time``.
     """
-    global _DB_CLOCK_LISTENERS_INSTALLED  # pylint: disable=global-statement
     # Pylint: ``import-outside-toplevel`` -- see :func:`_db_clock_insert_attrs`.
     # pylint: disable=import-outside-toplevel
     from sqlalchemy import event
     from sqlalchemy.orm import Session
 
-    if not _DB_CLOCK_LISTENERS_INSTALLED:
+    if not event.contains(Session, "before_flush", _stamp_omitted_db_defaults):
         event.listen(Session, "before_flush", _stamp_omitted_db_defaults)
-        _DB_CLOCK_LISTENERS_INSTALLED = True
     monkeypatch.setattr(
         f"{__name__}._FROZEN_DB_CLOCK",
         _FrozenDbClock(frozen_instant),

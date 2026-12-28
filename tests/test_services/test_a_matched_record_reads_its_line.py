@@ -36,6 +36,7 @@ from app.services.money_moved import (
 from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_legs import leg_of
 from tests import _events as events
+from tests._empty import EMPTY_LIST
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
 from tests._statement_rows import a_bank_line, an_import
@@ -220,7 +221,7 @@ class TestAlone:
         assert books.read(books.checking) == {
             record: (Decimal("-40.00"), _day(seed_user, 2)),
         }
-        assert on_its_way(books.checking.id, seed_user["scenario"].id) == []
+        assert on_its_way(books.checking.id, seed_user["scenario"].id) == EMPTY_LIST
 
     def test_of_two_lines_it_is_both_amounts_on_the_later_day(self, books, seed_user):
         """$25.00 taken on day 2 and $15.00 on day 5: a $40.00 purchase, gone by day 5."""

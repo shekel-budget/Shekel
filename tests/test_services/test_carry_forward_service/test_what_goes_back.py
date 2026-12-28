@@ -24,6 +24,7 @@ from app.services.paycheck_leftover_service import choose_for_the_paycheck
 from app.services.row_valuation import settled_figure
 from app.utils.log_events import EVT_CARRY_FORWARD
 from tests import _events
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     bare_expense_template,
     generate_row_of,
@@ -117,7 +118,7 @@ class TestAnEnvelopeThatGoesBack:
             )
             _assert_closed_carrying_nothing(source, spent)
             assert _plan_of(target) == Decimal("80.00")
-            assert target.carried_from == []
+            assert target.carried_from == EMPTY_LIST
 
     def test_an_untouched_one_closes_too(self, app, seed_user, seed_periods_today):
         """Nothing spent: it closes at $0.00 and all $80.00 stays in checking.
@@ -132,7 +133,7 @@ class TestAnEnvelopeThatGoesBack:
 
             assert window.plans[0].leftover == Decimal("80.00")
             _assert_closed_carrying_nothing(source, "0.00")
-            assert _events.events_of(source) == ()
+            assert _events.events_of(source) == EMPTY_TUPLE
             assert _plan_of(target) == Decimal("80.00")
 
     def test_money_that_came_into_it_goes_back_with_the_rest(

@@ -568,7 +568,9 @@ class TestTheFormToken:
         browser = guarded.test_client()
         page, form = _page(browser)
 
-        response = post_answer(browser, page, form, authenticator.get(ask_options(browser, page, form)))
+        response = post_answer(
+            browser, page, form, authenticator.get(ask_options(browser, page, form)),
+        )
 
         assert urlsplit(response.headers["Location"]).path == "/dashboard"
         assert _signed_in_as(browser) == user.id
@@ -618,7 +620,9 @@ class TestTheLimit:
         other = rate_app.test_client()
         other_page, other_form = _page(other)
         assert post_answer(
-            other, other_page, other_form, owner[2].get(ask_options(other, other_page, other_form)),
+            other, other_page, other_form, owner[2].get(
+                ask_options(other, other_page, other_form),
+            ),
             **through_nginx("9.9.9.9"),
         ).status_code == 302
         assert _signed_in_as(other) == owner[0].id

@@ -18,6 +18,7 @@ from app.extensions import db
 from app.models.passkey import Passkey
 from app.services import passkey_service
 from app.services.passkey_service import PasskeyRefusal, PasskeyRefused
+from tests._empty import EMPTY_LIST
 from tests._passkeys import (
     BS,
     ORIGIN,
@@ -84,7 +85,9 @@ class TestTheSignInAsked:
 
     @pytest.mark.usefixtures("user", "clock")
     def test_the_sign_in_names_no_passkey_and_the_person_must_be_verified(self, user):
-        """A sign-in's options exactly: no allowCredentials, so the device must find the passkey."""
+        """A sign-in's options exactly: no allowCredentials, so the device must find the
+        passkey.
+        """
         options, _ = _registered(user, SoftwareAuthenticator())
         assert options["publicKey"] == {
             "challenge": b64url(add_row(user).challenge),
@@ -136,13 +139,15 @@ class TestKeptOnlyAfterBoth:
         """After the first completion the account holds none; after the second, this one."""
         authenticator = SoftwareAuthenticator()
         options, state = _registered(user, authenticator)
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
         assert passkey_service.has_passkey(user.id) is False
         passkey = _kept(user, authenticator.get(options), state=state)
         assert [each.id for each in passkey_service.list_passkeys(user.id)] == [passkey.id]
         assert passkey_service.has_passkey(user.id) is True
 
-    def test_the_row_holds_the_key_the_registration_read_and_the_sign_ins_moment(self, user, clock):
+    def test_the_row_holds_the_key_the_registration_read_and_the_sign_ins_moment(
+        self, user, clock,
+    ):
         """Registered at T0 + 10 s, signed in at T0 + 20 s: added and last used at T0 + 20 s."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -330,7 +335,7 @@ class TestTheSignInIsChecked:
         with pytest.raises(PasskeyRefused) as caught:
             passkey_service.add_passkey(user, "not json", origin=ORIGIN, state=state)
         assert caught.value.refusal is PasskeyRefusal.MALFORMED
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
 
 class TestTheChallenge:
@@ -367,7 +372,9 @@ class TestTheChallenge:
         assert add_row(user) is None
 
     def test_five_minutes_less_a_microsecond_is_kept(self, user, clock):
-        """The last instant it lives, counted from the registration's completion, not its options."""
+        """The last instant it lives, counted from the registration's completion, not its
+        options.
+        """
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         clock.at(T0 + timedelta(minutes=1))
@@ -387,7 +394,7 @@ class TestTheChallenge:
         options, state = _registered(other, authenticator)
         refusal = _refusal(user, authenticator.get(options), state=state)
         assert refusal.refusal is PasskeyRefusal.WRONG_ACCOUNT
-        assert passkey_service.list_passkeys(other.id) == []
+        assert passkey_service.list_passkeys(other.id) == EMPTY_LIST
 
 
 class TestOneAddsStateCompletesNoOther:
@@ -426,7 +433,9 @@ class TestOneAddsStateCompletesNoOther:
 
 
 class TestKeptOnce:
-    """The keeping's own statement is the answer that binds: one credential, one row, ten at most."""
+    """The keeping's own statement is the answer that binds: one credential, one row, ten at
+    most.
+    """
 
     @pytest.mark.usefixtures("user", "clock")
     def test_the_same_sign_in_completed_twice_keeps_one(self, user):
@@ -463,7 +472,7 @@ class TestKeptOnce:
         clock.at(T0 + timedelta(seconds=30))
         refusal = _refusal(user, response, state=state)
         assert refusal.refusal is PasskeyRefusal.EXPIRED
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
     @pytest.mark.usefixtures("user", "second_user", "clock")
     def test_a_credential_another_account_kept_meanwhile_is_refused(self, user, second_user):
@@ -482,7 +491,7 @@ class TestKeptOnce:
         _kept(second_user["user"], theirs.get(their_options), state=their_state)
         refusal = _refusal(user, mine.get(my_options), state=my_state)
         assert refusal.refusal is PasskeyRefusal.ALREADY_ADDED
-        assert passkey_service.list_passkeys(user.id) == []
+        assert passkey_service.list_passkeys(user.id) == EMPTY_LIST
 
     def test_an_eleventh_signed_after_a_tenth_was_kept_is_refused(self, user, clock):
         """Registered at nine; a tenth written meanwhile; the eleventh's sign-in refuses.

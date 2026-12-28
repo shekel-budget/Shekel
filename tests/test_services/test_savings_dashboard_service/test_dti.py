@@ -19,7 +19,7 @@ from app.models.salary_profile import SalaryProfile
 from app.models.savings_goal import SavingsGoal
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
-
+from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import (
     add_test_pay_stub,
     current_pay_period,
@@ -27,7 +27,6 @@ from tests._test_helpers import (
     fica_only_law,
     start_test_pay_list,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_small_loan
 

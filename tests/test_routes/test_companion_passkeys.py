@@ -39,6 +39,7 @@ from tests._companions import (
     landed_on_companions, text_of,
 )
 from tests._csrf_tokens import without_csrf_tokens
+from tests._empty import EMPTY_LIST
 from tests._form_controls import rendered_form_controls
 from tests._passkeys import ORIGIN, Clock, add, add_committed
 from tests._test_helpers import enable_mfa
@@ -232,7 +233,7 @@ class TestTheOwnerRemovesOne:
         response = _remove(auth_client, page, companion_id, passkey_id)
 
         assert response.status_code == 302
-        assert _ids_of(companion_id) == []
+        assert _ids_of(companion_id) == EMPTY_LIST
 
 
 class TestTheRefusals:
@@ -253,7 +254,7 @@ class TestTheRefusals:
         assert _ids_of(foreign) == [theirs]
         # The pair: the same URL, with the owner's own companion and her passkey.
         assert auth_client.post(_remove_url(companion_id, mine)).status_code == 302
-        assert _ids_of(companion_id) == []
+        assert _ids_of(companion_id) == EMPTY_LIST
 
     def test_a_user_who_is_not_a_companion_is_404(
         self, auth_client, seed_user, seed_companion,
@@ -270,7 +271,7 @@ class TestTheRefusals:
         assert _ids_of(owner_id) == [his]
         # The pair.
         assert auth_client.post(_remove_url(companion_id, hers)).status_code == 302
-        assert _ids_of(companion_id) == []
+        assert _ids_of(companion_id) == EMPTY_LIST
 
     def test_another_users_passkey_and_a_missing_one_are_one_404(
         self, auth_client, seed_user, seed_companion,
@@ -299,7 +300,7 @@ class TestTheRefusals:
         assert (_banner_of(owner_id), _banner_of(companion_id)) == banners
         # The pair: the same URL, with her own passkey, routes and removes.
         assert auth_client.post(_remove_url(companion_id, hers)).status_code == 302
-        assert _ids_of(companion_id) == []
+        assert _ids_of(companion_id) == EMPTY_LIST
 
     def test_a_companion_cannot_reach_the_owners_remove(
         self, auth_client, companion_client, seed_companion,
@@ -314,7 +315,7 @@ class TestTheRefusals:
         assert _ids_of(companion_id) == [hers]
         # The pair: the owner's browser, the same URL.
         assert auth_client.post(_remove_url(companion_id, hers)).status_code == 302
-        assert _ids_of(companion_id) == []
+        assert _ids_of(companion_id) == EMPTY_LIST
 
 
 class TestTheResetRemovesThem:
@@ -391,7 +392,7 @@ class TestTheResetRemovesThem:
         response = auth_client.post(url, data=rendered_form_controls(page, url))
 
         assert response.status_code == 302
-        assert _ids_of(companion_id) == []
+        assert _ids_of(companion_id) == EMPTY_LIST
         assert db.session.execute(
             select(func.count()).select_from(PasskeyAdd)
             .where(PasskeyAdd.user_id == companion_id)

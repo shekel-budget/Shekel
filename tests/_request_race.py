@@ -3,6 +3,8 @@ Shekel Budget App -- two real requests raced on the owner's write lock
 
 The harness every test that races two of one owner's REQUESTS stages them on:
 :func:`race_two_requests`, and the clients it races, :func:`signed_in_clients`.
+:func:`run_at_once` lets two acts go at the same moment and holds neither, for
+a test that grades what is left once both have run and not which one waited.
 Since plan step ``balance:X-bn`` (rulings
 **R-CC106**, **R-CC114**) the serialisation a door relies on is the
 REQUEST's: every command transaction a signed-in request opens takes its
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from sqlalchemy import event, text
@@ -85,6 +88,51 @@ class RaceAnswer:
     waited: bool = False
 
 
+def run_at_once(app, first, second):
+    """Run *first* and *second* on a thread each, let go at the same moment.
+
+    Each has an app context of its own, so a session and a connection of its
+    own, as a production request has.
+
+    Args:
+        app: The application.
+        first: What one thread runs, with no arguments.
+        second: What the other runs.
+
+    Returns:
+        ``(what first returned, what second returned)``.  What either raised
+        is raised here, on the test's own thread, once both have ended.
+    """
+    start = threading.Barrier(2, timeout=RACE_WAIT_SECONDS)
+
+    def run(act):
+        """*act*, once the other thread is ready too."""
+        with app.app_context():
+            start.wait()
+            return act()
+
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        one, two = threads.submit(run, first), threads.submit(run, second)
+    return one.result(), two.result()
+
+
+def _seen_waiting(pending, owner_id):
+    """Whether *pending*, a request on its thread, is seen waiting on *owner_id*'s write lock.
+
+    Asked of the database until it is seen, the request ends or
+    :data:`RACE_WAIT_SECONDS` have passed.
+    """
+    namespace, owner_key = owner_lock_key(owner_id)
+    deadline = time.monotonic() + RACE_WAIT_SECONDS
+    while time.monotonic() < deadline and not pending.done():
+        if db.session.execute(
+            _WAITING_ON_THE_OWNER, {"namespace": namespace, "owner": owner_key},
+        ).scalar_one():
+            return True
+        time.sleep(0.02)
+    return False
+
+
 def race_two_requests(owner_id, first, second):
     """Race two REQUESTS: *first* held at its commit, *second* started, then both released.
 
@@ -107,12 +155,10 @@ def race_two_requests(owner_id, first, second):
         the second was seen waiting on the owner's key.
 
     Raises:
-        AssertionError: When the first request never reached a commit, or a
-            thread did not finish -- the harness measured nothing.
+        AssertionError: When the first request never reached a commit -- the
+            harness measured nothing.  What either request raised is raised
+            here, on the test's own thread, with its traceback.
     """
-    namespace, owner_key = owner_lock_key(owner_id)
-    answers = (RaceAnswer(), RaceAnswer())
-    errors = []
     held, release = threading.Event(), threading.Event()
     box = {"first": None, "held": False}
 
@@ -122,50 +168,32 @@ def race_two_requests(owner_id, first, second):
             held.set()
             release.wait(RACE_WAIT_SECONDS)
 
-    def run(click, answer, is_first):
-        if is_first:
-            box["first"] = threading.get_ident()
+    def run_first():
+        """*first*, its thread named so that its commit is the one held."""
+        box["first"] = threading.get_ident()
         try:
-            answer.response = click()
-        except BaseException as exc:  # pylint: disable=broad-exception-caught
-            # Re-raised on the test's thread below: an exception a request
-            # raised is the failure the test must report, with its traceback,
-            # rather than a thread dying unseen.
-            errors.append(exc)
+            return first()
         finally:
-            if is_first:
-                held.set()
+            held.set()
 
     event.listen(Session, "before_commit", hold_the_first_commit)
     try:
-        one = threading.Thread(target=run, args=(first, answers[0], True))
-        one.start()
-        assert held.wait(RACE_WAIT_SECONDS) and box["held"], (
-            "the first request never reached its commit -- nothing was held, "
-            f"so nothing raced ({errors or answers[0].response})"
-        )
-        two = threading.Thread(target=run, args=(second, answers[1], False))
-        two.start()
-        deadline = time.monotonic() + RACE_WAIT_SECONDS
-        while time.monotonic() < deadline and two.is_alive():
-            if db.session.execute(
-                _WAITING_ON_THE_OWNER,
-                {"namespace": namespace, "owner": owner_key},
-            ).scalar_one():
-                answers[1].waited = True
-                break
-            time.sleep(0.02)
-        db.session.rollback()
-        release.set()
-        one.join(RACE_WAIT_SECONDS * 3)
-        two.join(RACE_WAIT_SECONDS * 3)
-        assert not one.is_alive() and not two.is_alive(), (
-            "a request never finished"
-        )
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            try:
+                one = threads.submit(run_first)
+                held.wait(RACE_WAIT_SECONDS)
+                assert box["held"], (
+                    "the first request never reached its commit -- nothing was "
+                    f"held, so nothing raced: {one.result(RACE_WAIT_SECONDS)!r}"
+                )
+                two = threads.submit(second)
+                waited = _seen_waiting(two, owner_id)
+                db.session.rollback()
+            finally:
+                # Before the pool's exit joins the threads, on every path out.
+                release.set()
+        answers = RaceAnswer(one.result()), RaceAnswer(two.result(), waited)
     finally:
-        release.set()
         event.remove(Session, "before_commit", hold_the_first_commit)
-    if errors:
-        raise errors[0]
     db.session.expire_all()
     return answers

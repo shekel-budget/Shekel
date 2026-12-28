@@ -17,6 +17,8 @@ from app.services.recurrence import placed_periods, rule_occurrences
 from app.services.recurrence._months import clamped_day, month_ordinal
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.amount_ownership import state_own_amount
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MONTHLY
 from tests._test_helpers import (
@@ -30,7 +32,6 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from tests._test_helpers import clear_the_schedule
-from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _MONTHLY_DAY, build_rule, _calendar, _matched_periods
 
@@ -439,7 +440,7 @@ class TestGenerateForTemplate:
                 ), seed_user["scenario"].id,
             )
             db.session.flush()
-            assert second == []
+            assert second == EMPTY_LIST
             assert db.session.query(Transaction).filter_by(
                 template_id=template.id,
             ).count() == len(first)
@@ -504,7 +505,7 @@ class TestGenerateForTemplate:
                 ), seed_user["scenario"].id,
             )
 
-            assert created == []
+            assert created == EMPTY_LIST
 
     def test_effective_from_skips_earlier_periods(self, app, seed_user, seed_periods):
         """effective_from = 4th period's start → only generates from period 4."""
@@ -790,7 +791,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
         assert created, "the fixture generated no rows to assert about"
         return created[0]
 
-    def test_a_salary_linked_definition_gives_its_rows_a_DECLARATION(
+    def test_a_salary_linked_definition_gives_its_rows_a_declaration(
         self, app, seed_user, seed_periods,
     ):
         """A definition an ACTIVE profile names prices its rows by computing.
@@ -838,7 +839,7 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
                 AmountSourceEnum.TEMPLATE,
             )
 
-    def test_a_definition_that_STATES_its_price_ALSO_gives_a_DECLARATION(
+    def test_a_definition_that_states_its_price_also_gives_a_declaration(
         self, app, seed_user, seed_periods,
     ):
         """The partner case, and the one plan step X-au-e inverted.

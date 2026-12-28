@@ -82,7 +82,9 @@ def test_a_bill_that_lives_on_the_card_is_planned(
 def test_a_refund_received_into_the_card_was_received(
     auth_client, seed_user, seed_periods_today, card,
 ):
-    """$25.00 planned on Checking and Received into the Visa arrived in no account of the owner's."""
+    """$25.00 planned on Checking and Received into the Visa arrived in no account of the
+    owner's.
+    """
     row = _row(
         seed_user, seed_periods_today, name="Visa refund", amount="25.00", is_income=True,
     )

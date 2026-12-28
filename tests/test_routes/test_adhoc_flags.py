@@ -6,8 +6,8 @@ A ONE-OFF is a rule-less definition plus its placed row (plan step
 money (step#6530, which decides whether it takes purchases) and its
 ``companion_visible`` flag are the DEFINITION's, read by the row through
 ``Transaction.tracks_purchases`` / ``visible_to_companion`` (ruling
-**R-BAL36**; the item-edit door is graded in ``test_one_off_row_doors``).  Until the family's cutover (plan step
-``balance:X-bi-7d-2``) this module graded the LEGACY link-less row, which
+**R-BAL36**; the item-edit door is graded in ``test_one_off_row_doors``).  Until the family's
+cutover (plan step ``balance:X-bi-7d-2``) this module graded the LEGACY link-less row, which
 stated both flags in cells of its own; the cutover minted every such row a
 definition and dropped the cells, so every case here that was about a
 one-off's BEHAVIOUR moved onto the producer's row
@@ -442,7 +442,9 @@ class TestOneOffFlagValidation:
     def test_create_transaction_expense_sets_flags(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """create_transaction (the Add Transaction modal endpoint) lands the flags on the definition."""
+        """create_transaction (the Add Transaction modal endpoint) lands the flags on the
+        definition.
+        """
         with app.app_context():
             category = list(seed_user["categories"].values())[0]
             expense_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)

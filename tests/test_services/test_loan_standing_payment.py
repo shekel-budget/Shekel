@@ -53,6 +53,7 @@ from app.services.recurring_transfer_query import (
 )
 from app.services.template_amount_service import owns_its_amount
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     LoanSpec,
     bind_rule_to_loan,
@@ -116,8 +117,8 @@ def _recurring_payment(seed_user, loan, base, *, derive=None, extra=None,
     *stated* opens the price SERIES through ``template_amount_service.set_amount``,
     the one write door, which is what makes the definition one that STATES its
     price -- ``default_amount`` alone was a scalar the amount model refused
-    to read as a price for a date, until plan step X-bp dropped it.  *effective_on* dates that statement; it defaults
-    to the loan's origination so the series covers every installment.
+    to read as a price for a date, until plan step X-bp dropped it.  *effective_on* dates that
+    statement; it defaults to the loan's origination so the series covers every installment.
     """
     template = TransferTemplate(
         user_id=seed_user["user"].id,
@@ -164,8 +165,8 @@ class TestStandingPayment:
 
     Until plan step R7d-g-3 these graded ``standing_payment``, which bundled
     the oldest definition with ITS ``extra_principal`` for the balance seam's
-    resolver to thread.  The seam threads nothing now (ruling **R-R88**, which re-ruled R-R83's seam clause
-    there); the identity survives for the opening-bound sync alone
+    resolver to thread.  The seam threads nothing now (ruling **R-R88**, which re-ruled R-R83's
+    seam clause there); the identity survives for the opening-bound sync alone
     and the settings row is read per definition, and each of the three facts
     is pinned on the producer that still answers it.
     """
@@ -275,12 +276,14 @@ class TestEveryDefinitionIntoAnAccount:
         assert [template.id for template in templates] == [kept.id]
 
     def test_an_account_with_no_definition_answers_the_empty_set(self, seed_user):
-        """``[]`` here is ``None`` one function over; both mean the contract is the only estimate."""
+        """``[]`` here is ``None`` one function over; both mean the contract is the only
+        estimate.
+        """
         account, _ = _loan(seed_user)
 
         assert active_recurring_transfer_templates(
             account.id, seed_user["user"].id,
-        ) == []
+        ) == EMPTY_LIST
         assert active_recurring_transfer_template(
             account.id, seed_user["user"].id,
         ) is None
@@ -352,7 +355,7 @@ class TestEstimatedTierPricing:
         expected = contractual_pi + Decimal("616.99") + Decimal("100.00")
         assert estimated[0].cash == expected
 
-    def test_a_stated_price_is_resolved_AS_OF_each_occurrence(self, seed_user):
+    def test_a_stated_price_is_resolved_as_of_each_occurrence(self, seed_user):
         """A price stated for a FUTURE date must not reach earlier occurrences.
 
         **The defect an adversarial review of plan step R7d-a found**, kept

@@ -34,6 +34,7 @@ from app.models.user import User
 from app.services.passkey_service import CHALLENGE_LIFETIME, MAX_PASSKEYS
 from app.utils.security_events import SecurityEventKind
 from app.utils.session_helpers import FRESH_LOGIN_AT_KEY
+from tests._empty import EMPTY_LIST
 from tests._passkeys import (
     T0,
     Clock,
@@ -368,7 +369,7 @@ class TestAdding:
 
         assert registered.status_code == 200
         assert "publicKey" in registered.get_json()
-        assert _passkeys_of(seed_user["user"].id) == []
+        assert _passkeys_of(seed_user["user"].id) == EMPTY_LIST
         page = auth_client.get("/security").get_data(as_text=True)
         assert "Pending" not in page
         assert "No passkeys yet." in page
@@ -401,8 +402,8 @@ class TestAdding:
         ))
 
         assert refusal == {"message": _TOO_LONG, "retry": False, "forget": True}
-        assert _passkeys_of(seed_user["user"].id) == []
-        assert _adds() == []
+        assert _passkeys_of(seed_user["user"].id) == EMPTY_LIST
+        assert _adds() == EMPTY_LIST
 
 
 class TestEveryStepAsksTheReConfirm:
@@ -414,7 +415,7 @@ class TestEveryStepAsksTheReConfirm:
         _make_stale(auth_client)
 
         _sent_to_re_confirm(_ask_refused(auth_client, page, form))
-        assert _adds() == []
+        assert _adds() == EMPTY_LIST
 
     def test_the_registration(self, auth_client):
         """A stale session's new passkey is refused, and the add is not moved on."""
@@ -439,7 +440,7 @@ class TestEveryStepAsksTheReConfirm:
         _sent_to_re_confirm(post_answer(
             auth_client, page, form, authenticator.get(registered.get_json()),
         ))
-        assert _passkeys_of(seed_user["user"].id) == []
+        assert _passkeys_of(seed_user["user"].id) == EMPTY_LIST
 
 
 class TestAnAddIsBegunOnlyWithTheTimeToFinishIt:
@@ -475,7 +476,7 @@ class TestAnAddIsBegunOnlyWithTheTimeToFinishIt:
         _re_confirmed(auth_client, timedelta(minutes=2, milliseconds=1))
 
         _sent_to_re_confirm(_ask_refused(auth_client, page, form))
-        assert _adds() == []
+        assert _adds() == EMPTY_LIST
 
     @pytest.mark.parametrize("ago, milliseconds", [
         # 5:00 less the age, less 1:00 for the second ask, less 0:30.
@@ -553,7 +554,7 @@ class TestRefusals:
 
         assert refusal == {"message": _TOO_MANY, "retry": False, "forget": False}
         assert _refusals(caplog) == [("options", "too_many")]
-        assert _adds() == []
+        assert _adds() == EMPTY_LIST
 
     def test_another_passkey_answering_leaves_the_add_for_a_retry(self, auth_client, seed_user):
         """The device's older passkey answers: the add waits, and the new one then keeps it."""
@@ -582,7 +583,7 @@ class TestRefusals:
 
         assert refusal == {"message": _TRY_AGAIN, "retry": False, "forget": True}
         assert _refusals(caplog) == [("registration", "not_verified")]
-        assert _passkeys_of(seed_user["user"].id) == []
+        assert _passkeys_of(seed_user["user"].id) == EMPTY_LIST
 
     def test_a_passkey_an_account_keeps_is_never_forgotten(self, auth_client, seed_user):
         """A device answering with the id of a kept passkey: refused, and not to be forgotten."""
@@ -602,7 +603,7 @@ class TestRefusals:
         )
 
         assert _refusal(registered) == {"message": _NO_NAME, "retry": False, "forget": True}
-        assert _passkeys_of(seed_user["user"].id) == []
+        assert _passkeys_of(seed_user["user"].id) == EMPTY_LIST
 
     def test_an_expired_add_is_refused_and_its_delete_committed(
         self, auth_client, monkeypatch, caplog,
@@ -622,7 +623,7 @@ class TestRefusals:
 
         assert refusal == {"message": _TOO_LONG, "retry": False, "forget": True}
         assert _refusals(caplog) == [("registration", "expired")]
-        assert _adds() == []
+        assert _adds() == EMPTY_LIST
 
     def test_a_begun_add_replaces_the_one_in_flight(self, auth_client, seed_user):
         """Options asked again begin a new add: the first one's passkey completes nothing."""
@@ -637,7 +638,7 @@ class TestRefusals:
         ))
 
         assert refusal == {"message": _TRY_AGAIN, "retry": False, "forget": True}
-        assert _passkeys_of(seed_user["user"].id) == []
+        assert _passkeys_of(seed_user["user"].id) == EMPTY_LIST
 
 
 @pytest.mark.parametrize("given", ["", json.dumps({"type": "public-key"})])

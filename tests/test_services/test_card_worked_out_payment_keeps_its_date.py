@@ -20,6 +20,7 @@ from app.services import cash_ledger, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_anchor_service import answer_for_the_last_balance
 from app.services.transfer_service import still_asked
+from tests._empty import EMPTY_LIST
 from tests._events import HowKnown
 from tests._test_helpers import freeze_today, outstanding_set_of
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -174,7 +175,7 @@ class TestAWorkedOutPaymentIntoTheCard:
         He says the day there, where a tick says none.
         """
         card, statement = self._payoff_of_jan_16(seed_user, seed_periods, "300.00")
-        assert _worked_out_offers(statement) == []
+        assert _worked_out_offers(statement) == EMPTY_LIST
         asked = _the_page_asks(card)
         assert (asked.yes.sent, asked.yes.sent_on) == (Decimal("500.00"), _JAN_16)
 
@@ -242,7 +243,7 @@ class TestAWorkedOutPaymentIntoTheCard:
         card, statement, row = self._row_moved_to_jan_30(
             seed_user, seed_periods, monkeypatch, "300.00",
         )
-        assert _worked_out_offers(statement) == []
+        assert _worked_out_offers(statement) == EMPTY_LIST
         asked = _the_page_asks(card)
         assert (asked.transfer_id, asked.yes.sent, asked.yes.sent_on) == (
             row.id, Decimal("500.00"), _JAN_30,

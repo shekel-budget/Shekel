@@ -14,6 +14,7 @@ from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.models.pay_stub import PayStub, PayStubLineAmount
 from app.models.paycheck_line import PaycheckLine
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     _KIND_MIGRATION,
@@ -227,7 +228,7 @@ class TestTheKindMigrationRoundTrips:
             ):
                 _run(_KIND_MIGRATION.downgrade)
             db.session.rollback()
-            assert _writes(sent) == []
+            assert _writes(sent) == EMPTY_LIST
             assert _kind_column() == ("NO", True)
             assert _scalar(
                 "SELECT paycheck_line_kind_id FROM salary.pay_stub_line_amounts "

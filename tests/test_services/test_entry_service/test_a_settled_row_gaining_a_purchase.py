@@ -12,6 +12,7 @@ from app.extensions import db
 from app.services import cash_ledger, money_moved, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._events import event, events_of, paid, payment_of, planted, purchases_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
@@ -60,7 +61,7 @@ class TestASettledRowMayStillGAINAPurchase:
         """Mark *txn* Paid."""
         paid(txn)
 
-    def test_a_purchases_basis_close_ADMITS_a_new_purchase(
+    def test_a_purchases_basis_close_admits_a_new_purchase(
         self, app, seed_user, seed_entry_template,
     ):
         """The row's recorded cost GROWS by exactly the purchase.
@@ -81,7 +82,7 @@ class TestASettledRowMayStillGAINAPurchase:
             )
             _make_entry(txn, amount="50.00")
             self._close(txn)
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             recorded_before = settled_figure(txn)
 
             entry_service.create_entry(
@@ -99,7 +100,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert settled_figure(txn) == recorded_before + Decimal("30.00")
             assert len(events_of(txn)) == 2
 
-    def test_a_POSTED_addition_adds_its_own_movement_and_moves_nothing_else(
+    def test_a_posted_addition_adds_its_own_movement_and_moves_nothing_else(
         self, app, seed_user, seed_entry_template,
     ):
         """The money property the whole rule rests on.
@@ -159,7 +160,7 @@ class TestASettledRowMayStillGAINAPurchase:
             ] == dated_before + [(display_today(), Decimal("-30.00"))]
             assert cash_ledger.posted_purchase_sum(txn) == Decimal("30.00")
 
-    def test_a_STORED_FIGURE_close_refuses_a_new_purchase(
+    def test_a_stored_figure_close_refuses_a_new_purchase(
         self, app, seed_user, seed_entry_template,
     ):
         """The arm that would fabricate an inflow, refused at the door.
@@ -190,7 +191,7 @@ class TestASettledRowMayStillGAINAPurchase:
             # No purchase landed; the covering movement is not one (X-bi-3a).
             assert not purchases_of(txn)
 
-    def test_a_close_of_NOTHING_admits_a_new_purchase_and_then_records_it(
+    def test_a_close_of_nothing_admits_a_new_purchase_and_then_records_it(
         self, app, seed_user, seed_entry_template,
     ):
         """A ``$0.00`` close holds no covering movement, so nothing doubles.
@@ -242,7 +243,7 @@ class TestASettledRowMayStillGAINAPurchase:
             ) == facts_before - Decimal("12.00")
             assert entry_service.closed_purchases_refusal(txn) is None
 
-    def test_the_state_the_refusal_prevents_publishes_a_DOUBLE_COUNT(
+    def test_the_state_the_refusal_prevents_publishes_a_double_count(
         self, app, seed_entry_template,
     ):
         """The guard's firing control, built the only way it can be reached.
@@ -310,7 +311,7 @@ class TestASettledRowMayStillGAINAPurchase:
             # of the family can see the double count.
             assert paid_on(txn, txn.account_id) == Decimal("-500.00")
 
-    def test_an_UNDATED_purchase_is_admitted_on_a_closed_row_and_is_in_flight(
+    def test_an_undated_purchase_is_admitted_on_a_closed_row_and_is_in_flight(
         self, app, seed_user, seed_entry_template,
     ):
         """The un-dated arm is LIFTED (ruling R-BAL77, plan step balance:X-bi-4a).
@@ -348,7 +349,7 @@ class TestASettledRowMayStillGAINAPurchase:
             # Nothing dated on the row, so the settled stream holds nothing of
             # it; both purchases are in flight at their own figures.
             facts = money_moved.moved_on(txn.account_id, txn.scenario_id)
-            assert [fact for fact in facts if fact.plan is txn] == []
+            assert not [fact for fact in facts if fact.plan is txn]
             in_flight = {
                 item.amount
                 for item in money_moved.on_its_way(
@@ -401,7 +402,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
             assert made.side.bank_day.day == posted
             assert made.happened_on == posted - timedelta(days=2)
 
-    def test_omitting_it_leaves_the_purchase_OUTSTANDING(
+    def test_omitting_it_leaves_the_purchase_outstanding(
         self, app, seed_user, seed_entry_template,
     ):
         """The default is unchanged: a hand-typed purchase observes nothing."""
@@ -422,7 +423,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
 
             assert event(entry.side.id).side.bank_day is None
 
-    def test_a_posting_day_BEFORE_the_purchase_day_is_refused(
+    def test_a_posting_day_before_the_purchase_day_is_refused(
         self, app, seed_user, seed_entry_template,
     ):
         """Money cannot leave the account before it is spent.
@@ -451,7 +452,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                 )
             assert not events_of(txn)
 
-    def test_a_FUTURE_posting_day_is_refused(self, app, seed_user, seed_entry_template):
+    def test_a_future_posting_day_is_refused(self, app, seed_user, seed_entry_template):
         """Ruling **R-FM**'s bound, applied at both doors rather than one.
 
         A day the bank has not reached releases the purchase's reservation now

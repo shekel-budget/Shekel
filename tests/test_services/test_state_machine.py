@@ -40,6 +40,7 @@ from app.services.state_machine import (
     edit_is_locked,
     verify_transition,
 )
+from tests._empty import EMPTY_LIST
 
 
 # ── Helpers ─────────────────────────────────────────────────────────
@@ -287,7 +288,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
         """
         trapped = []
         for state, moves in transitions.items():
-            absorbing = not (moves - {state})
+            absorbing = moves <= {state}
             reachable = any(
                 state in other_moves
                 for other, other_moves in transitions.items()
@@ -391,7 +392,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
             "repair those rows cannot take."
         )
 
-    def test_it_REFUSES_the_archive_shape(self, app):
+    def test_it_refuses_the_archive_shape(self, app):
         """The predicate fires on the map ``Settled`` actually had.
 
         Reconstructed rather than described: ``done -> settled`` and
@@ -413,7 +414,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
                 archive,
             ]
 
-    def test_it_ADMITS_a_retired_vocabulary_item(self, app):
+    def test_it_admits_a_retired_vocabulary_item(self, app):
         """The predicate passes the shape ``credit_card`` CC3b was to build.
 
         ``credit: {credit}`` terminal WITH ``projected`` losing its edge to it,
@@ -431,7 +432,7 @@ class TestNoStateIsBothReachableAndAbsorbing:
                 done: {done, projected},
                 credit: {credit},
             }
-            assert self._trapdoors(retired) == []
+            assert self._trapdoors(retired) == EMPTY_LIST
             assert self._cannot_reach_projected(retired, projected) == [
                 credit,
             ], (

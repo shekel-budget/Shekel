@@ -200,7 +200,9 @@ def _workflow(name):
 
 
 def _run_bare(line):
-    """What follows ``pytest`` in a shell ``line`` that invokes it, or None for one that does not."""
+    """What follows ``pytest`` in a shell ``line`` that invokes it, or None for one that does
+    not.
+    """
     found = re.search(r"(?:^|[\s;&|(])(?:python3? -m )?pytest\b(.*)", line)
     return found and found[1]
 

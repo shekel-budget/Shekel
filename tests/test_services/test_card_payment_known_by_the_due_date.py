@@ -241,7 +241,9 @@ class TestABalanceTypedForTheDayItself:
 
 
 class TestMoneyRecordedSince:
-    """The books a later balance is measured against hold it, so the payment does not drop by it too."""
+    """The books a later balance is measured against hold it, so the payment does not drop by it
+    too.
+    """
 
     def test_a_payment_for_newer_purchases_is_not_taken_off_it(
         self, seed_user, seed_periods,
@@ -355,7 +357,9 @@ class TestAScheduledPayment:
     def test_the_first_balance_after_it_says_what_went(
         self, seed_user, seed_periods, typed, went, kept,
     ):
-        """Jan 27's $800.00 unmarked, over $900.00 of records: $100.00 typed Jan 28 is all of it."""
+        """Jan 27's $800.00 unmarked, over $900.00 of records: $100.00 typed Jan 28 is all of
+        it.
+        """
         card = _at_29(_card(seed_user))
         _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _spent(seed_user, card, seed_periods[0], "100.00", _JAN_12)

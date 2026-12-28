@@ -18,6 +18,7 @@ from app.services import transfer_service
 from app.services.auth_service import hash_password
 from app.services import account_service
 from app.utils.dates import display_today
+from app.models.amount_ownership import AmountOwnership
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     generate_transfer_of,
@@ -29,7 +30,6 @@ from tests._test_helpers import (
     state_template_price,
     transfer_repriced_by_the_owner,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 def _create_savings_account(seed_user):
@@ -292,7 +292,7 @@ def _create_second_user_transfer(second_user_data):
     return xfer
 
 
-def _THREE_DAYS_AGO():
+def _three_days_ago():
     """A settle day that is NOT the user's today.
 
     Every "a figure correction did not move the settle day" assertion needs a

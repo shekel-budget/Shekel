@@ -27,7 +27,7 @@ implementation fails rather than a comment asserting it:
 * **R-I** -- before the first assertion the fold BACK-PROJECTS over the records
   (:class:`TestTheOpeningMovesIntoTheSeed`), including both real production
   shapes with the ruling's own figures.  Its
-  :meth:`~TestTheOpeningMovesIntoTheSeed.test_at_and_after_the_opening_it_equals_the_zero_seeded_walk`
+  ``test_at_and_after_the_opening_it_equals_the_zero_seeded_walk``
   is the pin on the one re-derivation the fold performs.
 * **R-G** -- a still-Projected row whose date has passed is CLAMPED FORWARD to
   ``as_of + 1``, never absorbed (``test_the_planned_tier.py``'s

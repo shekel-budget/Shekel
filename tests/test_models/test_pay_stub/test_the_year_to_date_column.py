@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from app.enums import WithholdingKindEnum
 from app.extensions import db
 from app.models.pay_stub import PayStub
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     _BASE_PAY,
@@ -205,7 +206,7 @@ class TestTheRoundTrip:
             ):
                 _run(_YTD_MIGRATION.downgrade)
             db.session.rollback()
-            assert _writes(sent) == []
+            assert _writes(sent) == EMPTY_LIST
             assert _catalogue() == before
 
     def test_the_revision_hangs_off_the_head_it_was_written_against(self):

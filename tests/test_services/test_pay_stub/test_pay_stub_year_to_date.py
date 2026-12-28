@@ -13,7 +13,7 @@ What :mod:`app.services.pay_stub_year_to_date` refuses through the door
   row (its version guards the change), and the report says whether a saved
   stub records them.
 
-The worked example is ``tests/test_services/_pay_stub_example.py``'s: the
+The worked example is ``tests/test_services/test_pay_stub/_pay_stub_example.py``'s: the
 03-27 stub prints a gross of ``$2,999.62`` and Medicare of ``$42.00``, and its
 made-up year to date is ``$20,997.34`` gross, ``$1,050.00`` federal,
 ``$700.00`` state, ``$1,260.00`` Social Security and ``$294.00`` Medicare.
@@ -32,10 +32,8 @@ from app.models.pay_stub import PayStub
 from app.services import pay_stub_service
 from app.services.pay_stub_service import StubFigures, TaxFigure
 from tests._test_helpers import empty_pay_stub_year_to_date
-# The worked example and its helpers have one home; importing
-# ``world_fixture`` registers the ``world`` fixture here.
-# Pylint: ``unused-import`` -- ``world_fixture`` is used by its registration alone.
-from tests.test_services._pay_stub_example import (  # pylint: disable=unused-import
+
+from ._pay_stub_example import (
     GROSS,
     TAXES,
     TODAY,
@@ -45,7 +43,6 @@ from tests.test_services._pay_stub_example import (  # pylint: disable=unused-im
     printed_totals,
     record_example,
     tax_id,
-    world_fixture,
 )
 
 _MEDICARE = WithholdingKindEnum.MEDICARE

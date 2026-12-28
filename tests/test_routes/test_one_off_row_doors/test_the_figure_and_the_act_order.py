@@ -67,7 +67,8 @@ class TestTheRestate:
     def test_a_row_the_interim_detached_is_re_attached_by_its_next_figure(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """R-BAL37 (developer 2026-09-15): definition `$162.25`, row OWN `$170.00`, `$180.00` typed.
+        """R-BAL37 (developer 2026-09-15): definition `$162.25`, row OWN `$170.00`, `$180.00`
+        typed.
 
         Between leaves 7b-1 and 7b-2 a typed figure landed OWN on the row
         with ``is_override`` beside it, the definition left at the old
@@ -130,7 +131,7 @@ class TestTheRestate:
             assert resolved_amount(row) == Decimal("180.00")
             assert row.template.version_id == definition_version + 1
 
-    def test_a_row_of_a_MANY_row_definition_takes_the_figure_as_its_own(
+    def test_a_row_of_a_many_row_definition_takes_the_figure_as_its_own(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """R-BAL43 (developer 2026-09-16, leaf 7b-3): one occurrence among many.

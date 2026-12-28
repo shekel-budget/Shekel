@@ -347,7 +347,7 @@ class TestPayPeriodRangeLabel:
             date(2026, 3, 13), date(2026, 3, 26),
         ) == "Mar 13 - Mar 26, 2026"
 
-    def test_a_STRADDLING_period_names_BOTH_years(self):
+    def test_a_straddling_period_names_both_years(self):
         """P67's remedy: the year is carried on both halves across a straddle.
 
         **This test pinned the DEFECT until 2026-08-25**, deliberately and with
@@ -368,7 +368,7 @@ class TestPayPeriodRangeLabel:
             date(2026, 12, 26), date(2027, 1, 8),
         ) == "Dec 26, 2026 - Jan 08, 2027"
 
-    def test_a_period_inside_one_year_still_names_only_the_END_year(self):
+    def test_a_period_inside_one_year_still_names_only_the_end_year(self):
         """The non-vacuity control for the straddle rule above.
 
         A year is carried on both halves ONLY where it disambiguates.  Without
@@ -419,7 +419,7 @@ class TestPayPeriodLabel:
             date(2026, 3, 1), date(2026, 3, 14),
         ) == "03/01 - 03/14"
 
-    def test_a_period_crossing_a_MONTH_carries_both_months(self):
+    def test_a_period_crossing_a_month_carries_both_months(self):
         """The ordinary biweekly shape: the month changes, the year does not."""
         assert pay_period_label(
             date(2026, 1, 25), date(2026, 2, 7),
@@ -435,7 +435,7 @@ class TestPayPeriodLabel:
             date(2026, 1, 2), date(2026, 1, 15),
         ) == "01/02 - 01/15"
 
-    def test_a_period_crossing_a_YEAR_carries_a_two_digit_year_on_BOTH(self):
+    def test_a_period_crossing_a_year_carries_a_two_digit_year_on_both(self):
         """The one case a year disambiguates, and it goes on both halves.
 
         ``"12/26/26 - 01/08/27"`` says WHICH January; ``"12/26 - 01/08"`` does

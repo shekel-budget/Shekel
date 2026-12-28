@@ -41,7 +41,7 @@ What is left is the half that was never about the columns:
   fence with a subject, and the subject went when the producer landed.  The
   candidate window, the end rule and the selector are still what is graded,
   rather than the arithmetic estimate alone.  Their control is
-  ``test_the_OLD_end_rule_would_NOT_have_tiled``: the deleted
+  ``test_the_old_end_rule_would_not_have_tiled``: the deleted
   ``start + cadence - 1`` agrees with the surviving rule everywhere no payday
   moves, so a suite that never displaced one would pass against the defect --
   which is what made ``C2-a``'s first ``P14`` test vacuous.
@@ -58,11 +58,9 @@ gave it one would be testing the fixture.
 ``pay_calendar._projection`` and have no caller outside the PACKAGE, so
 exporting them would widen its curated surface for a test's convenience.
 The predicate that surface is drawn on is the package boundary, which is also
-what the W9910 gate (``shekel-private-module-import``) enforces; that gate
-runs over ``app/``, ``scripts/`` and ``tools/pylint/shekel_checkers/``, not
-over ``tests/`` (``tests/manual/`` is held to E and F alone), and three parts
-of the ``tests/test_services/test_spending_report_service/`` package reach a
-sibling package's ``_window`` the same way.  ``projected_payday`` was
+what the W9910 gate (``shekel-private-module-import``) enforces.  It counts a
+package's own test folder as inside it, which for this one would be
+``test_pay_calendar``: step#7460 moves these there.  ``projected_payday`` was
 package-private too until plan step ``C14-d`` gave it an application caller;
 it is imported publicly, and ``pay_period_batch.requested_paydays`` and
 ``registration_service._reject_impossible_first_payday`` call it.

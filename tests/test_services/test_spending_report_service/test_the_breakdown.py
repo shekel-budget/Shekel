@@ -280,7 +280,7 @@ class TestARefundReducesSpendRatherThanAddingToIt:
                 [ordinary, partly, dominated],
             ) == Decimal("83.33")
 
-    def test_a_refunded_category_total_is_NEGATIVE(self, app, seed_user, seed_periods):
+    def test_a_refunded_category_total_is_negative(self, app, seed_user, seed_periods):
         """The per-category figure a refund-dominated window reports.
 
         A refund REDUCES what a category cost, which is what *did I stay in
@@ -362,7 +362,7 @@ class TestTheShareIsASliceOfWhatMoved:
             "-0.4545",
         )
 
-    def test_a_MIXED_SIGN_group_divides_by_the_same_base_as_its_items(self):
+    def test_a_mixed_sign_group_divides_by_the_same_base_as_its_items(self):
         """The case the bound's own argument turns on, and none staged it.
 
         Plan step ``bank_import:X-gj-2b-3``, found by adversarial test-quality

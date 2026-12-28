@@ -24,6 +24,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_transfer, typed
 
 from ._helpers import (
@@ -119,7 +120,7 @@ class TestDeletingACardDeletesItsPayment:
                 "'Pay off Visa' with it."
             ]
             assert _reload(Account, card_id) is None
-            assert _transfers_of(payment_id) == []
+            assert _transfers_of(payment_id) == EMPTY_LIST
 
     def test_an_archived_card_is_deleted_with_its_archived_payment(
         self, app, auth_client, seed_user,
@@ -131,7 +132,7 @@ class TestDeletingACardDeletesItsPayment:
             auth_client.post(f"/accounts/{card_id}/archive")
             _flashes(auth_client)
             assert _transfers_of(payment_id), "precondition: hidden rows remain"
-            assert _live_rows(payment_id) == []
+            assert _live_rows(payment_id) == EMPTY_LIST
 
             auth_client.post(f"/accounts/{card_id}/hard-delete")
 
@@ -141,7 +142,7 @@ class TestDeletingACardDeletesItsPayment:
             ]
             assert _reload(Account, card_id) is None
             assert db.session.get(TransferTemplate, payment_id) is None
-            assert _transfers_of(payment_id) == []
+            assert _transfers_of(payment_id) == EMPTY_LIST
 
     def test_another_recurring_transfer_into_the_card_still_refuses(
         self, app, auth_client, seed_user,

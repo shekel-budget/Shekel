@@ -329,7 +329,7 @@ class TestTheBaseCountsTheEstimatedTransfers:
         assert _contributed_through(
             account, _ctx(seed_user, as_of), _HORIZON, params, feed,
         ) == Decimal("1715.22")
-        assert walks == []
+        assert not walks
         assert _contributed_through(
             account, _ctx(seed_user, as_of), date(2026, 6, 30), params, feed,
         ) == Decimal("2286.96")
@@ -338,7 +338,8 @@ class TestTheBaseCountsTheEstimatedTransfers:
     def test_a_transfer_due_mid_paycheck_is_matched_on_its_paychecks_payday(
         self, seed_user, seed_periods,
     ):
-        """A monthly $300.00 transfer due on the 10th counts on the payday of the paycheck holding it.
+        """A monthly $300.00 transfer due on the 10th counts on the payday of the paycheck holding
+        it.
 
         The base is read by payday, so an estimated transfer files under the
         payday of the paycheck its row would live in, as a written transfer

@@ -55,7 +55,9 @@ def _closed_at_zero(seed_user):
 def test_a_day_typed_into_the_popover_of_a_zero_close_is_refused(
     app, auth_client, seed_user,
 ):
-    """Every rendered control posted, Checking's day box filled: 400, the sentence, nothing stored."""
+    """Every rendered control posted, Checking's day box filled: 400, the sentence, nothing
+    stored.
+    """
     with app.app_context():
         xfer = _closed_at_zero(seed_user)
         url = f"/transfers/instance/{xfer.id}"

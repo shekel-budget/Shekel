@@ -43,6 +43,7 @@ from app.services.transfer_service import (
     settle_as_said,
 )
 from app.utils.balance_predicates import is_projected
+from tests._empty import EMPTY_DICT
 from tests._events import HowKnown, event_of, side_on
 from tests._test_helpers import (
     an_observed_day,
@@ -350,7 +351,7 @@ class TestTheAccountThatPays:
         card, checking = paying.card(-20), paying.open("Checking", "700.00")
         paying.type_balance(card, _OWES_800, 20)
         paying.plan(card, 40, from_account=checking, amount=_THREE_HUNDRED)
-        assert paying.asks(20) == {}
+        assert paying.asks(20) == EMPTY_DICT
 
         with pytest.raises(ValidationError, match="Change its date to .* or earlier, and you"):
             paying.pay(20, balance_answer=paying.says(20, True))
@@ -385,7 +386,7 @@ class TestTheAccountThatPays:
         paying.type_balance(card, _OWES_800, 40)
         paying.plan(card, 40, from_account=checking, amount=_THREE_HUNDRED)
         paying.pay(40, balance_answer=paying.says(40, False))
-        assert paying.asks(40) == {}
+        assert paying.asks(40) == EMPTY_DICT
 
         paying.save(40, balance_answer=replace(
             paying.question(40).answer(True),
@@ -577,7 +578,7 @@ class TestABalanceTypedForCheckingSince:
     def test_moved_by_the_same_save_to_the_day_checking_opened(self, followed):
         """Planned for day 1 it was asked about day 2's alone, and moved to day 0 about both."""
         followed.plan(followed.visa, 1, from_account=followed.payer, amount=_THREE_HUNDRED)
-        assert followed.asks(3) == {}
+        assert followed.asks(3) == EMPTY_DICT
         assert paying_question(followed.transfer).after is None
         moved = {"due_date": followed.day(0), "balance_answer": followed.in_the_card(False)}
         followed.refuses(OpeningUnanswered, followed.pay, 3, **moved)

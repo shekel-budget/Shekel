@@ -2,10 +2,12 @@
 Every N Periods phase.
 """
 
-import pytest
 from datetime import date, timedelta
 
+import pytest
+
 from app.services.recurrence import RecurrenceResolutionError
+from tests._empty import EMPTY_LIST
 from tests.oracles.recurrence_baseline import (
     EVERY_PERIOD,
     EVERY_N_PERIODS,
@@ -377,7 +379,7 @@ class TestTheEveryNPeriodsPhase:
             rule, _calendar(biweekly_periods), biweekly_periods[0].start_date,
         )
 
-        assert matched == []
+        assert matched == EMPTY_LIST
 
 
 class TestMatchPeriodsFull:
@@ -400,7 +402,7 @@ class TestMatchPeriodsFull:
         matched = _matched_periods(rule, _calendar([]),
                                  date(2026, 1, 1))
 
-        assert matched == []
+        assert matched == EMPTY_LIST
 
 
 class TestMatchPeriodsEdgeCaseSafety:

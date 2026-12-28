@@ -45,6 +45,7 @@ from app.models.ref import (
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.services import account_service
+from tests._empty import EMPTY_LIST
 from tests._stub_period import stub_period_on
 from tests._test_helpers import freeze_today
 from tests.test_routes.test_salary._helpers import _create_profile
@@ -127,7 +128,7 @@ class TestSalaryNarrowCatch:
             persisted = db.session.query(SalaryProfile).filter_by(
                 user_id=seed_user["user"].id, name="New Profile",
             ).all()
-            assert persisted == []
+            assert persisted == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_update_profile_data_error_handled(self, app, auth_client, seed_user):
@@ -198,7 +199,7 @@ class TestSalaryNarrowCatch:
             persisted = db.session.query(SalaryRaise).filter_by(
                 salary_profile_id=profile.id,
             ).all()
-            assert persisted == []
+            assert persisted == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_delete_raise_data_error_handled(self, app, auth_client, seed_user):
@@ -314,7 +315,7 @@ class TestSalaryNarrowCatch:
             persisted = db.session.query(PaycheckLine).filter_by(
                 salary_profile_id=profile.id,
             ).all()
-            assert persisted == []
+            assert persisted == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_delete_deduction_data_error_handled(self, app, auth_client, seed_user):
@@ -585,4 +586,4 @@ class TestInvestmentInvalidOperationCatch:
             persisted = db.session.query(InvestmentParams).filter_by(
                 account_id=account.id,
             ).all()
-            assert persisted == []
+            assert persisted == EMPTY_LIST

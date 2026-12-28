@@ -362,7 +362,7 @@ def fold_income_expense(
     surface over**: :mod:`~app.services.balance_at._cash_periods` states that a
     settled expense whose cash leg inverts stays on the EXPENSE row as a
     negative expense, graded by
-    ``test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts``.
+    ``test_a_row_counts_on_its_type_row_even_when_its_cash_leg_inverts``.
     Booking a refund into the INCOME leg instead grosses up both sides of the
     month, which is the misfiling **R-II** exists to prevent.
 

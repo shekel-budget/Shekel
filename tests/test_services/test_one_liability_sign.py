@@ -30,6 +30,7 @@ from app.services.savings_dashboard_service._types import (
     ArchivedAccount,
     ArchivedDebt,
 )
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -329,7 +330,7 @@ class TestATileTracesWhatADebtOwes:
                 if ad.account.id == visa.id
             )
 
-            assert visa_ad.projected == {}
+            assert visa_ad.projected == EMPTY_DICT
             assert visa_ad.card.credit_used == CreditUsed(
                 limit=Decimal("5000.00"), owed=Decimal("1000.00"),
                 left=Decimal("4000.00"), percent=Decimal("20.00"),

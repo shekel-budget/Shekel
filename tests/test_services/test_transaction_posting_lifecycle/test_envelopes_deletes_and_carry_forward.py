@@ -163,7 +163,8 @@ class TestEnvelopePostingLifecycle:
     def test_entry_credit_flip_on_a_posted_envelope_moves_its_cash_line_to_the_card(
         self, app, seed_user, seed_periods,
     ):
-        """Ticking CC on a posted purchase moves it onto the card and reverses its checking outflow.
+        """Ticking CC on a posted purchase moves it onto the card and reverses its checking
+        outflow.
 
         Arithmetic: one $40 posted debit books -40 / +40.  Ticking CC says the
         card paid, not the account (task#3142: the tick MOVES the

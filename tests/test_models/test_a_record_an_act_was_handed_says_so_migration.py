@@ -149,7 +149,7 @@ class TestTheTables:
 class TestOnlyATransfersRecordIsInherited:
     """``ck_statement_match_creations_inherited_transfer``: no other record passes on."""
 
-    def test_a_record_of_a_TRANSFER_may_say_it(self, seed_user):
+    def test_a_record_of_a_transfer_may_say_it(self, seed_user):
         """The one record an undo hands on (ruling#5259) is admitted."""
         record = _a_record(
             _an_act(seed_user), transfer_id=_a_transfer(seed_user).id,
@@ -158,7 +158,7 @@ class TestOnlyATransfersRecordIsInherited:
 
         assert record.inherited is True
 
-    def test_a_record_of_a_ROW_may_not(self, seed_user):
+    def test_a_record_of_a_row_may_not(self, seed_user):
         """A row is never handed on, so the table refuses one that says so."""
         match = _an_act(seed_user)
 

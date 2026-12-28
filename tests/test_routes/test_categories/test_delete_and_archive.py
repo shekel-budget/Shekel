@@ -75,7 +75,9 @@ class TestCategoryDelete:
             # Category should still exist.
             assert db.session.get(Category, category.id) is not None
 
-    def test_delete_category_in_use_by_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    def test_delete_category_in_use_by_transaction(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /categories/<id>/delete for a category only a ROW uses is rejected.
 
         ``category_has_usage`` asks the definitions first, so a row whose

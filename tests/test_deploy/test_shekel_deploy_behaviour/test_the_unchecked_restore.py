@@ -16,6 +16,7 @@ import shlex
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
@@ -78,7 +79,7 @@ class TestTheRefusalPastAMigrationNamesACommandThatRuns:
         assert result.returncode == 0, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
         assert "restored PGDMP-FAKE|0001|payload|ENDOFARCHIVE" in calls, _said(result, calls)
-        assert stack.record == [], _said(result, calls)
+        assert stack.record == EMPTY_LIST, _said(result, calls)
 
     @_EITHER_DEPLOY
     def test_the_alert_names_the_same_command(self, stack, entry):
@@ -144,7 +145,7 @@ class TestThePreFlightThatRefusesTheStampNamesTheRestore:
         assert _printed(result, command)[2:] == [_OLD, f"{stack.backup_dir}/<dump>"], (
             _said(result, calls))
         assert stack.pin == _NEW, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_an_older_digest_the_record_does_not_hold(self, stack):
         """A plain deploy of it: checked, but never seen running here, so not in the record."""
@@ -172,7 +173,7 @@ class TestTheUncheckedRestore:
             "[shekel-deploy] UNCHECKED: shekel-restore-unchecked.sh, the emergency restore, "), (
                 _said(result, calls))
         assert _titles(log) == ["Shekel restored UNCHECKED"], _said(result, calls)
-        assert _verifies(stack.cosign_log) == [], _said(result, calls)
+        assert _verifies(stack.cosign_log) == EMPTY_LIST, _said(result, calls)
         assert stack.record == [_NEW], _said(result, calls)
 
     @pytest.mark.parametrize("where, given, why", [

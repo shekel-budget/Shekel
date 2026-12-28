@@ -22,6 +22,7 @@ from app.services.ledger_lines import (
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
 from app.utils.dates import display_today, to_display_date
+from tests._empty import EMPTY_LIST
 from tests._events import payment_of, reopened
 from tests._ledger_reads import (
     account_net,
@@ -106,7 +107,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             assert account_net(
                 db.session, account.id, scenario_id,
             ) == Decimal("500.00")
-            assert trueup_lines(db.session, own, scenario_id) == []
+            assert trueup_lines(db.session, own, scenario_id) == EMPTY_LIST
 
     def test_zero_anchor_books_nothing(self, app, seed_user):
         """A $0.00 opening books no line, on the account's own line or on its equity."""
@@ -116,11 +117,11 @@ class TestTheCorrectionsBookTheAssertedBalance:
 
             assert opening_lines(
                 db.session, linked_key_of(db.session, account.id), scenario_id,
-            ) == []
-            assert [
+            ) == EMPTY_LIST
+            assert not [
                 line for line in scenario_lines(db.session, scenario_id)
                 if line.key == _equity_key(account)
-            ] == []
+            ]
 
     def test_trueup_books_its_delta_onto_the_absolute_balance(
         self, app, seed_user, monkeypatch,
@@ -251,7 +252,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
             ) == Decimal("350.00")
             assert trueup_lines(
                 db.session, linked_key_of(db.session, account.id), scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_same_day_trueups_book_a_line_each_landing_later(
         self, app, seed_user,

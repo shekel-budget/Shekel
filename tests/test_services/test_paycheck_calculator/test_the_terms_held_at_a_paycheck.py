@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from app.services.pay_calendar import rhythm_held_at
 from app.services.paycheck_calculator import calculate_paycheck, line_per_paycheck
+from tests._empty import EMPTY_LIST
 from tests._tax_configs import hand_built_law, payroll_on
 
 from ._helpers import (
@@ -170,7 +171,7 @@ class TestTheLinesInForceAreHeld:
         line = FakeDeduction(amount="200.00", recurrence_rule=twenty_four_rule(date(2027, 2, 12)))
         basis = job_basis(lines=[line])
         assert _taken(basis, date(2027, 2, 26)) == [Decimal("200.00")]
-        assert _taken(basis.hold_terms_on(date(2027, 1, 29)), date(2027, 2, 26)) == []
+        assert _taken(basis.hold_terms_on(date(2027, 1, 29)), date(2027, 2, 26)) == EMPTY_LIST
         assert _taken(
             basis.hold_terms_on(date(2027, 2, 12)), date(2027, 2, 26),
         ) == [Decimal("200.00")]
@@ -193,11 +194,11 @@ class TestTheLinesInForceAreHeld:
         rule.end_date = date(2026, 12, 31)
         line = FakeDeduction(amount="120.00", recurrence_rule=rule)
         basis = job_basis(lines=[line])
-        assert _taken(basis, date(2027, 6, 4)) == []
+        assert _taken(basis, date(2027, 6, 4)) == EMPTY_LIST
         assert _taken(
             basis.hold_terms_on(date(2026, 12, 18)), date(2027, 6, 4),
         ) == [Decimal("120.00")]
-        assert _taken(basis.hold_terms_on(date(2027, 1, 1)), date(2027, 6, 4)) == []
+        assert _taken(basis.hold_terms_on(date(2027, 1, 1)), date(2027, 6, 4)) == EMPTY_LIST
 
     def test_a_line_that_ends_at_a_months_third_paycheck_is_kept_until_one_misses_it(self):
         """$620.00 twice a month, last taken 2027-01-15, and $640.00 in its place from 02-01.
@@ -248,11 +249,13 @@ class TestTheLinesInForceAreHeld:
             ) == [Decimal(amount)], held_on
 
     def test_a_line_ended_before_any_paycheck_took_it_is_on_none(self):
-        """Entered to end the day before it starts to be taken: no paycheck takes it, held or not."""
+        """Entered to end the day before it starts to be taken: no paycheck takes it, held or
+        not.
+        """
         rule = twenty_four_rule(date(2026, 12, 18))
         rule.end_date = date(2026, 12, 17)
         basis = job_basis(lines=[FakeDeduction(amount="75.00", recurrence_rule=rule)])
-        assert _taken(basis.hold_terms_on(date(2026, 12, 18)), date(2027, 6, 4)) == []
+        assert _taken(basis.hold_terms_on(date(2026, 12, 18)), date(2027, 6, 4)) == EMPTY_LIST
 
     def test_a_line_ending_after_a_number_of_times_ends_on_its_last(self):
         """$100.00 taken 24 times from 2026-01-02, every paycheck: the 24th is 2026-11-20.
@@ -270,7 +273,7 @@ class TestTheLinesInForceAreHeld:
         assert _taken(
             basis.hold_terms_on(date(2026, 11, 20)), date(2027, 6, 4),
         ) == [Decimal("100.00")]
-        assert _taken(basis.hold_terms_on(date(2026, 12, 4)), date(2027, 6, 4)) == []
+        assert _taken(basis.hold_terms_on(date(2026, 12, 4)), date(2027, 6, 4)) == EMPTY_LIST
 
     def test_a_line_taken_only_once_is_never_repeated(self):
         """A $1,000.00 bonus paid once, on 2026-12-18, is not on any paycheck after it.
@@ -289,10 +292,10 @@ class TestTheLinesInForceAreHeld:
             )
             held = job_basis(lines=[line]).hold_terms_on(date(2026, 12, 18))
             assert _taken(held, date(2026, 12, 18)) == [Decimal("1000.00")]
-            assert [
+            assert not [
                 payday for step in range(26)
                 if _taken(held, payday := date(2027, 1, 1) + timedelta(days=14 * step))
-            ] == []
+            ]
 
     def test_a_line_taken_twice_counts_as_repeating_until_its_second(self):
         """Two times, 2026-12-04 and 12-18: in when held at either, out at 2027-01-01."""
@@ -310,9 +313,9 @@ class TestTheLinesInForceAreHeld:
         """At most two a month: 2026-07-31, July's third, skips it and holds it all the same."""
         line = FakeDeduction(amount="120.00", recurrence_rule=twenty_four_rule(JOB_OPENS))
         held = job_basis(lines=[line]).hold_terms_on(date(2026, 7, 31))
-        assert _taken(held, date(2026, 7, 31)) == []
+        assert _taken(held, date(2026, 7, 31)) == EMPTY_LIST
         assert _taken(held, date(2027, 1, 15)) == [Decimal("120.00")]
-        assert _taken(held, date(2027, 1, 29)) == []
+        assert _taken(held, date(2027, 1, 29)) == EMPTY_LIST
 
     def test_a_line_with_no_rule_is_on_every_paycheck(self):
         """Nothing starts it later or ends it."""

@@ -9,12 +9,12 @@ from app.models.transfer import Transfer
 from app.services import account_service, status_seam, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.transfer_legs import parent_of
 from tests._test_helpers import create_transfer, open_books_before_the_first_assertion
 from tests.test_integration.test_loan_transfer_live_amount._helpers import (
     _build_derived_loan_transfer,
     _side_leg,
 )
-from app.services.transfer_legs import parent_of
 
 
 #: P&I 1,199.10 + escrow 300.00, the figure the freeze captures.

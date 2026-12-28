@@ -96,7 +96,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 db.session, reloaded.scenario_id,
             ) == {day: Decimal("245.32")}
 
-    def test_a_SECOND_correction_replaces_the_first(
+    def test_a_second_correction_replaces_the_first(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Correcting an already-CORRECTED record, which no test covered.
@@ -142,7 +142,7 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 db.session, second.scenario_id,
             ) == {day: Decimal("251.08")}
 
-    def test_re_posting_a_CORRECTED_figure_unchanged_writes_nothing(
+    def test_re_posting_a_corrected_figure_unchanged_writes_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The echo rule, asked of a record that is already a correction.
@@ -280,7 +280,7 @@ class TestAChangedFigureBesideARevert:
         session.expire_all()
         return txn_id
 
-    def test_a_CHANGED_figure_beside_a_revert_is_refused(
+    def test_a_changed_figure_beside_a_revert_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The user typed $214.37 and picked Projected. Neither is guessed at.
@@ -316,7 +316,7 @@ class TestAChangedFigureBesideARevert:
             )
             assert settled_figure(after) == Decimal("245.32")
 
-    def test_an_UNTOUCHED_box_beside_a_revert_still_unlocks(
+    def test_an_untouched_box_beside_a_revert_still_unlocks(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The firing control, and ruling R-EG's whole point.
@@ -370,7 +370,7 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
     production.  These are the two doors that share the rule through
     ``status_seam.settle_day_for_status``: the transaction PATCH here, and the
     transfer PATCH, whose copy of it ``test_transfers/test_settle_day.py``'s
-    ``test_a_RE_SUBMITTED_day_does_not_restate_its_basis`` grades.
+    ``test_a_re_submitted_day_does_not_restate_its_basis`` grades.
     """
 
     @staticmethod
@@ -414,7 +414,7 @@ class TestAReSubmittedDayDoesNotRestateItsBASIS:
             saved = db.session.get(Transaction, txn_id)
             assert status_seam.day_on_record(saved) == an_asserted_day(day)
 
-    def test_a_day_the_owner_really_MOVED_is_their_own(
+    def test_a_day_the_owner_really_moved_is_their_own(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The firing half: a genuine correction still records ``entered``.

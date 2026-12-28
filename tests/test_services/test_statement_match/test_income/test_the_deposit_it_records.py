@@ -13,13 +13,12 @@ from app.enums import (
     TxnTypeEnum,
 )
 from app.extensions import db
-
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
 from app.services.statement_match import review_set
-
 from app.services.ledger_lines import linked_key, owner_bucket_key
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Plan, made_by, matches, payment_of
 from tests._ledger_reads import budgeted_nets_by_key, ledger_net
 from tests.test_services.test_statement_match._builders import (
@@ -31,15 +30,15 @@ from tests._test_helpers import (
     last_covered_day,
     resolved_amount,
 )
+from tests._definition_price import newest_price
 
 from ._helpers import _a_deposit, _record
-from tests._definition_price import newest_price
 
 
 class TestTheRowItWrites:
     """What a recorded deposit IS, clause by clause."""
 
-    def test_it_is_an_INCOME_row_at_the_banks_own_figure(self, seed_user):
+    def test_it_is_an_income_row_at_the_banks_own_figure(self, seed_user):
         """The direction comes from the sign and the figure from the line."""
         line = _a_deposit(seed_user, amount="0.15")
 
@@ -56,7 +55,7 @@ class TestTheRowItWrites:
         assert resolved_amount(row) == Decimal("0.15")
         assert newest_price(row.template) == Decimal("0.15")
 
-    def test_it_carries_NO_category(self, seed_user):
+    def test_it_carries_no_category(self, seed_user):
         """R-FN's clause: the app does not know what this money was."""
         line = _a_deposit(seed_user)
 
@@ -66,7 +65,7 @@ class TestTheRowItWrites:
             Transaction, recorded.transaction_id,
         ).category_id is None
 
-    def test_it_settles_on_the_BANKS_day_as_an_OBSERVED_one(self, seed_user):
+    def test_it_settles_on_the_banks_day_as_an_observed_one(self, seed_user):
         """A statement SHOWED the money, so the basis is not a bound."""
         day = seed_user["bootstrap_period"].start_date + timedelta(days=3)
         line = _a_deposit(seed_user, posted_on=day)
@@ -77,7 +76,7 @@ class TestTheRowItWrites:
         assert payment_of(row).side.bank_day == BankDay(day, HowKnown.BANK)
         assert row.status.is_settled
 
-    def test_it_is_a_ONE_OFF_priced_by_its_rule_less_definition(self, seed_user):
+    def test_it_is_a_one_off_priced_by_its_rule_less_definition(self, seed_user):
         """It names a definition with no rule and reads its price from it.
 
         **It asserted "OWNS its amount, names no template" until plan step
@@ -113,7 +112,7 @@ class TestTheRowItWrites:
         assert (row.stated_due_date, row.occurs_on) == (None, None)
         assert row.due_date == row.pay_period.start_date
 
-    def test_it_is_placed_by_the_POSTING_day(self, seed_user):
+    def test_it_is_placed_by_the_posting_day(self, seed_user):
         """The residual's rule, not the purchase's: this row IS the movement.
 
         Staged so the two clocks DISAGREE across a period boundary, which is
@@ -136,7 +135,7 @@ class TestTheRowItWrites:
             Transaction, recorded.transaction_id,
         ).pay_period_id == later.id
 
-    def test_it_is_NAMED_for_the_merchant_not_the_whole_line(self, seed_user):
+    def test_it_is_named_for_the_merchant_not_the_whole_line(self, seed_user):
         """A row nobody can read is the one thing this name must not be."""
         line = _a_deposit(seed_user, merchant="Dividend Earned")
 
@@ -146,7 +145,7 @@ class TestTheRowItWrites:
             Transaction, recorded.transaction_id,
         ).name == "Dividend Earned"
 
-    def test_it_falls_back_to_the_DESCRIPTION_where_no_merchant_is_named(self, seed_user):
+    def test_it_falls_back_to_the_description_where_no_merchant_is_named(self, seed_user):
         """``transactions.name`` is NOT NULL and this door writes it directly.
 
         The majority case on a real statement: 179 of the developer's 361
@@ -164,7 +163,7 @@ class TestTheRowItWrites:
 class TestItMovesTheMoney:
     """The whole point: the books stop being under the bank."""
 
-    def test_the_entry_it_posts_BALANCES(self, seed_user):
+    def test_the_entry_it_posts_balances(self, seed_user):
         """Both legs, so it moves CASH as well as filling a bucket.
 
         The counter leg alone would satisfy the bucket case below while
@@ -190,7 +189,7 @@ class TestItMovesTheMoney:
             ): Decimal("-0.15"),
         }
 
-    def test_it_books_to_the_per_owner_UNCATEGORIZED_INCOME_account(self, seed_user):
+    def test_it_books_to_the_per_owner_uncategorized_income_account(self, seed_user):
         """The routing a NULL category produces, which is why it is NULL.
 
         Asserted over the LEDGER rather than the row, because the row carrying
@@ -241,7 +240,7 @@ class TestTheLineStopsBeingUnexplained:
         (accepted,) = accepted_acts(seed_user)
         assert accepted.match_id == recorded.match_id
 
-    def test_the_awaiting_count_FALLS(self, seed_user):
+    def test_the_awaiting_count_falls(self, seed_user):
         """The figure the grid badge renders, measured on both sides.
 
         This is the whole reason the step exists: before it, no act on the
@@ -270,9 +269,9 @@ class TestTheLineStopsBeingUnexplained:
 
         _record(seed_user, line)
 
-        assert review_set(a_scope(seed_user)).recordable_inflows == ()
+        assert review_set(a_scope(seed_user)).recordable_inflows == EMPTY_TUPLE
 
-    def test_the_row_is_recorded_as_this_ACTS_creation(self, seed_user):
+    def test_the_row_is_recorded_as_this_acts_creation(self, seed_user):
         """R-GG: an undo takes back what the act MADE, not what it names."""
         line = _a_deposit(seed_user)
 
@@ -282,7 +281,7 @@ class TestTheLineStopsBeingUnexplained:
             Plan(recorded.transaction_id),
         ]
 
-    def test_UNDOING_the_match_removes_the_row_again(self, seed_user):
+    def test_undoing_the_match_removes_the_row_again(self, seed_user):
         """The inverse, end to end: the books go back to where they were.
 
         **The DEFINITION goes with the row** (plan step balance:X-bi-7b,

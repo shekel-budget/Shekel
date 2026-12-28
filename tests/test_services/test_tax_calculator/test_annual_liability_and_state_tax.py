@@ -3,9 +3,10 @@ tax: North Carolina's per-child deduction tiers, the additional deduction, the a
 the tax types priced.
 """
 
-import pytest
 from decimal import Decimal
 from types import SimpleNamespace
+
+import pytest
 
 from app.enums import FilingStatusEnum, TaxTypeEnum
 from app.services.tax_calculator import (

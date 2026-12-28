@@ -7,6 +7,8 @@ import requests
 
 from app.services import auth_service
 from app.exceptions import ValidationError
+from app.utils.log_events import EVT_HIBP_CHECK_FAILED
+from tests._test_helpers import LogCapture
 
 
 # ---------------------------------------------------------------------------
@@ -44,6 +46,38 @@ def _hibp_response_for(plain_password, count=1, extra_lines=()):
     return "\r\n".join(lines)
 
 
+def _range_address(plain_password):
+    """The address HIBP is asked at for *plain_password*: its hash's first five characters."""
+    sha1 = hashlib.sha1(plain_password.encode("utf-8")).hexdigest().upper()
+    return f"https://api.pwnedpasswords.com/range/{sha1[:5]}"
+
+
+def _asked_of_hibp(monkeypatch, answer):
+    """Switch the check on with *answer* for HIBP, and return the list its askings are kept in.
+
+    An accepted password says nothing by itself: a check that is switched off,
+    or never asks, accepts every one.  So a case that expects one accepted says
+    what was asked too.
+
+    Args:
+        monkeypatch: pytest's fixture.
+        answer: What a request comes to: a function of no arguments, whose
+            response is returned and whose error is raised.
+
+    Returns:
+        The addresses asked, in order, filled as the check runs.
+    """
+    asked = []
+
+    def _get(url, **_how):
+        asked.append(url)
+        return answer()
+
+    monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")
+    monkeypatch.setattr(requests, "get", _get)
+    return asked
+
+
 class _FakeHibpResponse:
     """Minimal stand-in for ``requests.Response`` used in HIBP tests.
 
@@ -67,10 +101,16 @@ class _FakeHibpResponse:
 class TestHibpCheck:
     """Tests for the HIBP k-anonymity breach check."""
 
+    @staticmethod
+    def _assert_one_failure_logged(log, error_class):
+        """The one thing said is a warning that the check failed, naming its *error_class*."""
+        assert log.event_summary() == [("WARNING", EVT_HIBP_CHECK_FAILED)]
+        assert log.find(EVT_HIBP_CHECK_FAILED).error_class == error_class
+
     def test_check_disabled_skips_request(self, monkeypatch):
         """When HIBP_CHECK_ENABLED=false, no HTTP call is issued.
 
-        The conftest autouse fixture sets this to false so the rest
+        ``tests/conftest.py`` sets this to false for the whole run, so the rest
         of the suite never hits HIBP.  This test confirms the toggle
         actually short-circuits.
         """
@@ -116,16 +156,12 @@ class TestHibpCheck:
         the fix the loop ignored the count entirely and raised on any
         suffix match, contradicting its own docstring.
         """
-        monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")
         password = "padding-collision-not-a-real-breach"
         body = _hibp_response_for(password, count=0)
-        monkeypatch.setattr(
-            requests, "get",
-            lambda *args, **kwargs: _FakeHibpResponse(body),
-        )
+        asked = _asked_of_hibp(monkeypatch, lambda: _FakeHibpResponse(body))
         # Returns None and does NOT raise -- a count-0 match is padding.
-        result = auth_service._check_pwned_password(password)  # pylint: disable=assignment-from-none
-        assert result is None
+        assert auth_service._check_pwned_password(password) is None
+        assert asked == [_range_address(password)]
 
     def test_non_integer_count_match_not_rejected(self, monkeypatch):
         """A matching suffix with a malformed (non-integer) count is skipped.
@@ -135,17 +171,13 @@ class TestHibpCheck:
         breach.  The loop now parses the count and skips a line whose
         count is not an integer even when the suffix matches.
         """
-        monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")
         password = "malformed-count-line"
         # The helper f-strings the count, so a non-numeric value yields a
         # "<suffix>:notanumber" line with a matching suffix.
         body = _hibp_response_for(password, count="notanumber")
-        monkeypatch.setattr(
-            requests, "get",
-            lambda *args, **kwargs: _FakeHibpResponse(body),
-        )
-        result = auth_service._check_pwned_password(password)  # pylint: disable=assignment-from-none
-        assert result is None
+        asked = _asked_of_hibp(monkeypatch, lambda: _FakeHibpResponse(body))
+        assert auth_service._check_pwned_password(password) is None
+        assert asked == [_range_address(password)]
 
     def test_clean_password_passes(self, monkeypatch):
         """A password whose suffix is absent from the response is accepted.
@@ -153,21 +185,11 @@ class TestHibpCheck:
         Sends a body containing only decoy lines so the search loop
         completes without finding the real suffix.
         """
-        monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")
+        password = "this-passphrase-is-clean"
         decoys = "\r\n".join(f"{'A' * 35}:{i}" for i in range(1, 6))
-        monkeypatch.setattr(
-            requests, "get",
-            lambda *args, **kwargs: _FakeHibpResponse(decoys),
-        )
-        # Returns None on accept; absence of exception is the primary
-        # assertion.  Pylint flags ``assignment-from-none`` because the
-        # function's documented return-type is None on the happy path,
-        # but the test deliberately captures the value to make the
-        # contract self-documenting in the test source.
-        result = auth_service._check_pwned_password(  # pylint: disable=assignment-from-none
-            "this-passphrase-is-clean",
-        )
-        assert result is None
+        asked = _asked_of_hibp(monkeypatch, lambda: _FakeHibpResponse(decoys))
+        assert auth_service._check_pwned_password(password) is None
+        assert asked == [_range_address(password)]
 
     def test_network_error_fails_open(self, monkeypatch):
         """A requests.RequestException is logged and treated as accept.
@@ -177,15 +199,15 @@ class TestHibpCheck:
         warning log is the operator-side signal that breach-check is
         currently degraded.
         """
-        monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")
-
-        def _raise_timeout(*_args, **_kwargs):
+        def _time_out():
             raise requests.Timeout("simulated timeout")
 
-        monkeypatch.setattr(requests, "get", _raise_timeout)
-        # Returns None and does NOT raise.
-        result = auth_service._check_pwned_password("any-password")  # pylint: disable=assignment-from-none
-        assert result is None
+        asked = _asked_of_hibp(monkeypatch, _time_out)
+        with LogCapture("app.services.auth_service") as log:
+            # Returns None and does NOT raise.
+            assert auth_service._check_pwned_password("any-password") is None
+        assert asked == [_range_address("any-password")]
+        self._assert_one_failure_logged(log, "Timeout")
 
     def test_5xx_response_fails_open(self, monkeypatch):
         """A 5xx response from HIBP is logged and treated as accept.
@@ -194,13 +216,13 @@ class TestHibpCheck:
         which is a subclass of ``RequestException``, so the same
         fail-open path catches it.
         """
-        monkeypatch.setenv("HIBP_CHECK_ENABLED", "true")
-        monkeypatch.setattr(
-            requests, "get",
-            lambda *args, **kwargs: _FakeHibpResponse("", status_code=503),
+        asked = _asked_of_hibp(
+            monkeypatch, lambda: _FakeHibpResponse("", status_code=503),
         )
-        result = auth_service._check_pwned_password("any-password")  # pylint: disable=assignment-from-none
-        assert result is None
+        with LogCapture("app.services.auth_service") as log:
+            assert auth_service._check_pwned_password("any-password") is None
+        assert asked == [_range_address("any-password")]
+        self._assert_one_failure_logged(log, "HTTPError")
 
     def test_uses_k_anonymity_prefix(self, monkeypatch):
         """The HTTP call sends only the SHA-1 prefix, never the full hash.

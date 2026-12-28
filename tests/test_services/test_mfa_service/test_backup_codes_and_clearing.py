@@ -9,6 +9,7 @@ import pytest
 
 from app.models.user import MfaConfig
 from app.services import mfa_service
+from tests._empty import EMPTY_LIST
 
 
 class TestBackupCodes:
@@ -229,7 +230,7 @@ class TestNegativeAndBoundaryPaths:
         range(0) produces an empty iterator.
         """
         result = mfa_service.generate_backup_codes(0)
-        assert result == []
+        assert result == EMPTY_LIST
 
     def test_generate_backup_codes_negative_count(self):
         """generate_backup_codes(-1) returns an empty list, not a crash.
@@ -237,7 +238,7 @@ class TestNegativeAndBoundaryPaths:
         range(-1) produces an empty iterator, same as range(0).
         """
         result = mfa_service.generate_backup_codes(-1)
-        assert result == []
+        assert result == EMPTY_LIST
 
     def test_verify_totp_setup_code_seven_digits(self):
         """A 7-digit code is rejected (returns None).

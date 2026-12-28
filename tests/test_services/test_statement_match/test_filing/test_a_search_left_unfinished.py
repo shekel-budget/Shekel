@@ -20,6 +20,7 @@ from app.services.statement_match._already_held import (
     HeldRows,
 )
 
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_rule,
@@ -34,7 +35,7 @@ from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
 class TestAPassThatCouldNotFinishLookingWITHHOLDS:
     """Developer ruling 2026-08-26: fail closed, and say what was dropped."""
 
-    def test_a_line_the_NEAR_tier_could_not_decide_is_withheld_with_a_reason(self, app, seed_user):
+    def test_a_line_the_near_tier_could_not_decide_is_withheld_with_a_reason(self, app, seed_user):
         """The `$356.61` shape, refused before an automatic door reaches it.
 
         Two of the owner's own Food Lion purchases sit within half a percent of
@@ -100,7 +101,7 @@ class TestAPassThatCouldNotFinishLookingWITHHOLDS:
                 Decimal("47.61"),
             ]
 
-    def test_a_destination_this_statement_explains_WHOLE_is_withheld(self, app, seed_user):
+    def test_a_destination_this_statement_explains_whole_is_withheld(self, app, seed_user):
         """Ruling **R-FZ(d)**, applied from the other side of the order.
 
         That ruling settles a collision between two TICKED items in the
@@ -138,7 +139,7 @@ class TestAPassThatCouldNotFinishLookingWITHHOLDS:
                 Decimal("-10.89"),
             ]
             assert "makes that match impossible to accept" in filing.withheld[0].reason
-            assert _purchases_in(envelope) == []
+            assert _purchases_in(envelope) == EMPTY_LIST
 
 
 class TestEveryBoundThePassPublishesWITHHOLDS:
@@ -148,8 +149,8 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
     why they are graded here.**  A crowded day needs more than
     :data:`~._propose.MAX_GROUP_DAY_ROWS` candidate rows sharing a bucket, and
     an unpriceable row, here or on another account, needs an amount model that
-    cannot value it -- the first two measure ZERO on the developer's own 378 lines.  An arm nothing can reach is
-    an arm nothing can catch breaking, so these build the published bound
+    cannot value it -- the first two measure ZERO on the developer's own 378 lines.  An arm nothing
+    can reach is an arm nothing can catch breaking, so these build the published bound
     directly, on the value the pass hands out, rather than waiting for data
     that would make the defect expensive first.
     """
@@ -205,7 +206,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
 
         assert self._a_review().search_gap_for(self._a_line(day)) is None
 
-    def test_an_UNDECIDED_near_line_reports_its_own_gap(self):
+    def test_an_undecided_near_line_reports_its_own_gap(self):
         """The measured arm: the near tier admitted a row and would not pick."""
         day = date(2026, 8, 17)
 
@@ -218,7 +219,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
         assert gap is not None and "close enough" in gap
 
     @pytest.mark.parametrize("offset", [0, DAY_WINDOW, -DAY_WINDOW])
-    def test_a_CROWDED_day_inside_the_pairing_window_reports_a_gap(
+    def test_a_crowded_day_inside_the_pairing_window_reports_a_gap(
         self, offset,
     ):
         """The group search skipped a day this line could have paired across.
@@ -238,7 +239,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
 
         assert gap is not None and str(crowded) in gap
 
-    def test_a_CROWDED_day_beyond_the_window_reports_nothing(self):
+    def test_a_crowded_day_beyond_the_window_reports_nothing(self):
         """...and one the line could never have paired across does not.
 
         Without this the arm would withhold every line on the account the
@@ -253,7 +254,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
 
         assert gap is None
 
-    def test_an_UNPRICEABLE_row_withholds_every_line(self):
+    def test_an_unpriceable_row_withholds_every_line(self):
         """Account-wide blindness withholds account-wide.
 
         A row the amount model cannot value is absent from the candidate set
@@ -269,7 +270,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
 
         assert gap is not None and "could not be priced" in gap
 
-    def test_an_UNPRICEABLE_row_on_ANOTHER_account_withholds_every_line(self):
+    def test_an_unpriceable_row_on_another_account_withholds_every_line(self):
         """A line here could be its money too, and the sentence says where it is."""
         day = date(2026, 8, 17)
 
@@ -282,7 +283,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             "could not compare them against this line"
         )
 
-    def test_the_two_counts_are_never_ADDED(self):
+    def test_the_two_counts_are_never_added(self):
         """One bill counted on both sides is one bill.
 
         Planned on this account and paid from another, and nothing can price

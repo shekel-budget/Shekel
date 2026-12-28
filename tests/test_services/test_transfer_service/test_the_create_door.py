@@ -8,7 +8,6 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-
 from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
@@ -19,6 +18,7 @@ from app.services import transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of
 from tests._test_helpers import (
     create_loan_account,
@@ -28,7 +28,6 @@ from tests._test_helpers import (
     rhythm_of,
     transfer_amount,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_basic_transfer, _reread
 

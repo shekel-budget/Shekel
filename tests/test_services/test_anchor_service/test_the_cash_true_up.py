@@ -16,9 +16,9 @@ from app.models.ref import AccountType
 from app.services import account_service, cash_anchor_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import apply_anchor_true_up
+from app.services import cash_ledger
 from tests._events import event
 from tests._test_helpers import current_pay_period
-from app.services import cash_ledger
 
 from ._helpers import _make_savings_account, _make_projected_expense_with_past_dated_entry
 

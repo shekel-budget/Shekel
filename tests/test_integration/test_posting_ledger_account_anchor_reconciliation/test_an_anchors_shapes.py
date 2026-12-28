@@ -238,10 +238,10 @@ class TestZeroDeltaBooksNothing:
             equity_key = account_counter_key(
                 LedgerAccountKindEnum.ANCHOR_EQUITY, zero.id,
             )
-            assert [
+            assert not [
                 line for line in scenario_lines(db.session, scenario_id)
                 if line.key == equity_key
-            ] == []
+            ]
             _assert_account_anchors_reconcile(scenario_id)
 
 

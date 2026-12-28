@@ -88,7 +88,7 @@ class TestAnUnmodelledRowIsInvisible:
     costs nothing: the row is unreachable, not merely unoffered.
     """
 
-    def test_a_surplus_UNIT_row_does_not_move_the_offer_set(self, app):
+    def test_a_surplus_unit_row_does_not_move_the_offer_set(self, app):
         """The picker's options are unchanged by a new ``ref.recurrence_units`` row.
 
         **This test used to insert a surplus PATTERN row, and an adversarial

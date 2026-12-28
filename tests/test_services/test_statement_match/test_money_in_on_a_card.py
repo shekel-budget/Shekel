@@ -44,7 +44,9 @@ from app.services.statement_match._verbs import (
     TRANSFER_SHUT_PAYMENT_RETURNED,
     Verb,
 )
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_events, event
+from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, create_transfer
 from tests.test_services.test_statement_match._builders import (
     add_purchase,
@@ -156,10 +158,8 @@ def _record_as_purchase(seed_user, card, line, **destination):
 
 def _one_card(seed_user, card):
     """Return the inbox's only card, as the Reconcile page builds it."""
-    sections = to_explain_sections(review_set(a_scope(seed_user, card)))
-    (section,) = sections
-    (only,) = section.cards
-    return only
+    section = the_only(to_explain_sections(review_set(a_scope(seed_user, card))))
+    return the_only(section.cards)
 
 
 def _words(card):
@@ -191,10 +191,10 @@ class TestAPaymentIsItsTransfer:
         assert transfer.status.is_settled
         assert _balance(seed_user, card) == Decimal("0.00")
         assert _balance(seed_user, checking) == held - Decimal("800.00")
-        assert _income_rows() == []
-        assert review_set(a_scope(seed_user, card)).unmatched == ()
+        assert _income_rows() == EMPTY_LIST
+        assert review_set(a_scope(seed_user, card)).unmatched == EMPTY_TUPLE
 
-    def test_with_NO_transfer_it_opens_on_TRANSFER_offering_checking(self, seed_user, card):
+    def test_with_no_transfer_it_opens_on_transfer_offering_checking(self, seed_user, card):
         """In the inbox, ADD shut, open on the pane that makes its transfer.
 
         *It said to add the transfer by hand first, while TRANSFER had no
@@ -204,9 +204,9 @@ class TestAPaymentIsItsTransfer:
 
         review = review_set(a_scope(seed_user, card))
         assert [item.line.line_id for item in review.add_shut] == [line.id]
-        assert review.recordable_inflows == ()
-        assert review.creatable == ()
-        assert review.parked == ()
+        assert review.recordable_inflows == EMPTY_TUPLE
+        assert review.creatable == EMPTY_TUPLE
+        assert review.parked == EMPTY_TUPLE
 
         only = _one_card(seed_user, card)
         assert _words(only) == (
@@ -229,7 +229,7 @@ class TestAPaymentIsItsTransfer:
             end.account_id for end in only.panel.transfer.accounts
         ] == [seed_user["account"].id]
 
-    def test_a_transfer_of_ANOTHER_amount_is_there_to_match_by_hand(self, seed_user, card):
+    def test_a_transfer_of_another_amount_is_there_to_match_by_hand(self, seed_user, card):
         """$750.00 planned and $800.00 paid: nothing proposed, MATCH opens."""
         _paid(seed_user, card, "750.00")
         _money_in(seed_user, card, _PAYMENT, "800.00")
@@ -291,7 +291,7 @@ class TestAPaymentIsItsTransfer:
         assert only.opens_on is Verb.TRANSFER
 
     @pytest.mark.parametrize("income", (False, True))
-    def test_a_row_that_is_NOT_a_transfer_in_does_not_read_as_one(self, seed_user, card, income):
+    def test_a_row_that_is_not_a_transfer_in_does_not_read_as_one(self, seed_user, card, income):
         """A planned fee or redemption opens MATCH's door and not its words."""
         a_transaction(
             seed_user, name="Planned on the card", amount="95.00",
@@ -305,7 +305,7 @@ class TestAPaymentIsItsTransfer:
         assert only.opens_on is Verb.TRANSFER
 
     @pytest.mark.parametrize("door", ("income", "purchase"))
-    def test_BOTH_create_doors_refuse_it_and_write_nothing(self, seed_user, card, door):
+    def test_both_create_doors_refuse_it_and_write_nothing(self, seed_user, card, door):
         """A stale page or a crafted body is refused with the same sentence."""
         envelope = _groceries(seed_user)
         line = _money_in(seed_user, card, _PAYMENT, "800.00")
@@ -318,11 +318,11 @@ class TestAPaymentIsItsTransfer:
                     seed_user, card, line, transaction_id=envelope.id,
                 )
 
-        assert _income_rows() == []
+        assert _income_rows() == EMPTY_LIST
         assert not all_events()
 
     @pytest.mark.parametrize("answer", ("income", "envelope"))
-    def test_a_STORED_rule_files_nothing_for_one(self, seed_user, card, answer):
+    def test_a_stored_rule_files_nothing_for_one(self, seed_user, card, answer):
         """No import files a payment, whatever a rule already says of it.
 
         Neither answer can be stated for one (the case below), so the rules are
@@ -344,10 +344,10 @@ class TestAPaymentIsItsTransfer:
         filing = file_new_swipes(a_scope(seed_user, card), statement.id)
 
         assert filing.filed_count == 0
-        assert _income_rows() == []
+        assert _income_rows() == EMPTY_LIST
         assert not all_events()
 
-    def test_NEVER_is_the_only_answer_one_takes(self, seed_user, card):
+    def test_never_is_the_only_answer_one_takes(self, seed_user, card):
         """The rule door refuses the rest, and the merchants list says why."""
         envelope = _groceries(seed_user)
         _money_in(seed_user, card, _PAYMENT, "800.00")
@@ -368,7 +368,7 @@ class TestAPaymentIsItsTransfer:
             owner, card.id,
         )
         db.session.commit()
-        assert taken.refused == ()
+        assert taken.refused == EMPTY_TUPLE
         (entry,) = merchant_directory(
             owner, card.id, {},
         ).entries
@@ -381,7 +381,7 @@ class TestAPaymentIsItsTransfer:
         assert barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT
         assert barred.answer_door is None
 
-    def test_it_is_COUNTED_and_may_be_skipped(self, seed_user, card):
+    def test_it_is_counted_and_may_be_skipped(self, seed_user, card):
         """The badge asks about it, and Skip is a door the owner has.
 
         R-JI shuts Skip for checking's end of a payment because the app cannot
@@ -458,7 +458,7 @@ class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:
     @pytest.mark.parametrize("door,said", (
         ("income", "ARRIVING"), ("purchase", "a payment that was returned"),
     ))
-    def test_BOTH_create_doors_refuse_it_and_write_nothing(self, seed_user, card, door, said):
+    def test_both_create_doors_refuse_it_and_write_nothing(self, seed_user, card, door, said):
         """Filed in Groceries it would be $800.00 of spending nobody did."""
         envelope = _groceries(seed_user)
         line = _money_in(seed_user, card, _PAYMENT, "-800.00")
@@ -471,7 +471,7 @@ class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:
                     seed_user, card, line, transaction_id=envelope.id,
                 )
 
-        assert _income_rows() == []
+        assert _income_rows() == EMPTY_LIST
         assert not all_events()
 
 
@@ -482,7 +482,7 @@ class TestTheTransferTabOfAnOrdinaryLine:
     (task#5274 of step#5047, the developer's word 2026-12-21).
     """
 
-    def test_money_OUT_of_a_CARD_is_refused_in_the_doors_words(self, seed_user, card):
+    def test_money_out_of_a_card_is_refused_in_the_doors_words(self, seed_user, card):
         """No transfer may leave a card, so the tab says so and offers none."""
         _money_in(seed_user, card, _STORE, "-35.00")
 
@@ -493,7 +493,7 @@ class TestTheTransferTabOfAnOrdinaryLine:
         assert "payback" not in said
         assert only.panel.transfer is None
 
-    def test_money_INTO_a_CARD_may_have_come_from_checking(self, seed_user, card):
+    def test_money_into_a_card_may_have_come_from_checking(self, seed_user, card):
         """A line of money arriving may be a payment the statement did not name."""
         _money_in(seed_user, card, _STORE, "35.00")
 
@@ -505,7 +505,7 @@ class TestTheTransferTabOfAnOrdinaryLine:
             end.account_id for end in only.panel.transfer.accounts
         ] == [seed_user["account"].id]
 
-    def test_on_CHECKING_it_offers_the_card_the_money_may_have_paid(self, seed_user, card):
+    def test_on_checking_it_offers_the_card_the_money_may_have_paid(self, seed_user, card):
         """Money leaving Checking may go to the card: a card may be paid."""
         a_bank_line(
             seed_user, an_import(seed_user), amount="-35.00",
@@ -555,7 +555,7 @@ class TestARefundGoesBackToAnEnvelope:
         ).left == Decimal("235.00")
         assert _balance(seed_user, card) == Decimal("-765.00")
         assert _balance(seed_user, checking) == held
-        assert _income_rows() == []
+        assert _income_rows() == EMPTY_LIST
 
     def test_the_income_door_refuses_it(self, seed_user, card):
         """The door that would have booked it as income sends it back."""
@@ -564,9 +564,9 @@ class TestARefundGoesBackToAnEnvelope:
         with pytest.raises(ValidationError, match="REFUND"):
             _record_as_income(seed_user, card, line)
 
-        assert _income_rows() == []
+        assert _income_rows() == EMPTY_LIST
 
-    def test_an_INCOME_answer_the_owner_gave_still_holds(self, seed_user, card):
+    def test_an_income_answer_the_owner_gave_still_holds(self, seed_user, card):
         """*Never by default* is not *never*: a stated answer is an answer."""
         category = seed_user["categories"]["Salary"]
         a_rule(seed_user, _STORE, account=card, income_category_id=category.id)
@@ -579,7 +579,7 @@ class TestARefundGoesBackToAnEnvelope:
         assert row.account_id == card.id
         assert row.category_id == category.id
 
-    def test_a_merchant_answered_NEVER_is_barred_there(self, seed_user, card):
+    def test_a_merchant_answered_never_is_barred_there(self, seed_user, card):
         """The owner's answer shuts ADD, and says where to change it."""
         a_rule(seed_user, _STORE, account=card)
         line = _money_in(seed_user, card, _STORE, "35.00")

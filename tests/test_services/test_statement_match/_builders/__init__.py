@@ -44,7 +44,7 @@ from tests._statement_rows import (
 )
 
 from ._adding import add_income, add_purchase, answered, redeemed_by_hand
-from ._transfers import shown_by_the_other_statement
+from ._transfers import a_savings_account, shown_by_the_other_statement
 from ._filing_and_the_pass import (
     a_one_off_envelope,
     an_envelope,

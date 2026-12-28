@@ -79,17 +79,23 @@ Rules implemented:
   was in, and a bare write forgets all three (step#6235).  Structure will hold it once
   step#6237 replaces the tables; until then this name fence does.
 * ``shekel-private-module-import`` (W9910, :mod:`.package_privacy`): the
-  balance arc's Phase D gate (step D-gate) -- a package's private modules are
+  balance arc's Phase D gate (step D-gate) -- what a package keeps private is
   private. A module outside package ``P`` may not import ``P._x``, nor any
   name from it, in any spelling: ``from P._x import name`` (the form the stock
   ``import-private-name`` extension is fail-open for, finding N-26),
   ``from P import _x``, or ``import P._x``, aliased or not, relative or
-  absolute, TYPE_CHECKING included. Name-INDEPENDENT and fail-closed (no
+  absolute, TYPE_CHECKING included. In ``app`` a private name of a public file
+  is held the same way, and an owner's own tests, in ``tests/`` under its name,
+  are inside it. Name-INDEPENDENT and fail-closed (no
   allowlist, no producer list), it is the structural boundary that let the
   balance name fences DELETE instead of being maintained forever -- at plan
   step D3 down to one call surface, and at plan step E1e down to the W9909
   classification alone, once the last public producer outside the seam was
   itself deleted.
+* ``shekel-bare-empty-comparison`` (W9912, :mod:`.empty_answer`): flags, in
+  ``tests/`` but ``tests/manual/``, an answer compared with a bare ``[]``, ``()``
+  or ``{}``.  Pylint suggests ``not rows`` for one whose type it can guess, which
+  passes a ``None``; a named empty of ``tests/_empty.py`` refuses it (step#7324).
 
 One model is taught rather than checked: :mod:`.sqlalchemy_hybrid` tells astroid,
 which has no model of SQLAlchemy's ``hybrid_property``, that every read of a
@@ -131,6 +137,7 @@ from ._fence_rulings import (
     _TYPED_BALANCES_MODULES,
 )
 from .disable_rationale import ShekelDisableRationaleChecker
+from .empty_answer import ShekelEmptyAnswerChecker
 from .event_writes import ShekelMoneyMovedWriteChecker
 from .money import ShekelMoneyChecker
 from .package_privacy import ShekelPackagePrivacyChecker
@@ -161,6 +168,7 @@ __all__ = [
     "_STATUS_SEAM_MODULES",
     "ShekelBalanceSeamChecker",
     "ShekelDisableRationaleChecker",
+    "ShekelEmptyAnswerChecker",
     "ShekelMoneyChecker",
     "ShekelMoneyMovedWriteChecker",
     "ShekelPackagePrivacyChecker",
@@ -186,3 +194,4 @@ def register(linter) -> None:
     linter.register_checker(ShekelTransactionStatusBypassChecker(linter))
     linter.register_checker(ShekelMoneyMovedWriteChecker(linter))
     linter.register_checker(ShekelPackagePrivacyChecker(linter))
+    linter.register_checker(ShekelEmptyAnswerChecker(linter))

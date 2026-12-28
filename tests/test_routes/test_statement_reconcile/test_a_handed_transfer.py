@@ -14,6 +14,7 @@ import re
 
 from app.extensions import db
 from app.services import statement_match
+from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -108,7 +109,7 @@ def _handed_to_savings(seed_user):
 class TestTheActThatMadeIt:
     """The control: the press's own act keeps the words it had."""
 
-    def test_it_opens_on_Transferred_and_says_this_match_created_it(self, auth_client, seed_user):
+    def test_it_opens_on_transferred_and_says_this_match_created_it(self, auth_client, seed_user):
         """Its card, its Undo note and its confirmation, on Checking's page."""
         _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -124,7 +125,7 @@ class TestTheActThatMadeIt:
 class TestTheActHandedIt:
     """Savings' act, holding the record now, only matched the transfer."""
 
-    def test_it_opens_on_Matched_and_says_a_press_made_it(self, auth_client, seed_user):
+    def test_it_opens_on_matched_and_says_a_press_made_it(self, auth_client, seed_user):
         """Its card, its Undo note and its confirmation, on Savings' page."""
         savings = _handed_to_savings(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -137,7 +138,7 @@ class TestTheActHandedIt:
         assert _HANDED_CONFIRM in page
         assert "this match created" not in page
 
-    def test_pressing_its_Undo_says_what_went_and_who_made_it(self, auth_client, seed_user):
+    def test_pressing_its_undo_says_what_went_and_who_made_it(self, auth_client, seed_user):
         """The page's own form, posted: the transfer goes and the receipt says a press made it.
 
         Scraped rather than composed, as ``test_the_settled_tabs`` presses
@@ -160,7 +161,7 @@ class TestTheActHandedIt:
         db.session.expire_all()
 
         assert response.status_code == 200
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
         assert not matches()
         receipt = " ".join(response.get_data(as_text=True).split())
         assert (

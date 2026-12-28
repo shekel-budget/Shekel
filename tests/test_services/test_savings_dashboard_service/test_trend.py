@@ -16,6 +16,7 @@ from app.services.account_projection import AccountProjectionKind
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     append_balance_assertion, create_loan_account, freeze_today, last_covered_day, LoanSpec,
     settle_instant_on, StatedBalance,
@@ -364,7 +365,7 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
             )
             assert balance_at.loan_contract_installments(
                 loan, BalanceContext.build(seed_user["user"].id),
-            ) == [], (
+            ) == EMPTY_LIST, (
                 "precondition: a paid-off loan's contract bills nothing -- the "
                 "case the gate skipped until ruling R-R112"
             )

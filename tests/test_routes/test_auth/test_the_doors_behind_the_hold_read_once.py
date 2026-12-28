@@ -98,7 +98,9 @@ def test_regenerate_writes_its_codes_onto_the_row_the_gate_read(app, auth_client
 
 
 def test_reauth_checks_its_code_against_the_row_the_gate_read(app, auth_client, seed_user):
-    """The re-confirm page reads the two-factor row only through the gate, and takes the right code."""
+    """The re-confirm page reads the two-factor row only through the gate, and takes the right
+    code.
+    """
     user_id = seed_user["user"].id
     with app.app_context():
         form = {

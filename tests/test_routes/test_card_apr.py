@@ -27,6 +27,7 @@ from app.extensions import db
 from app.models.credit_card_params import CreditCardParams
 from app.models.loan_features import RateHistory
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type
 
 #: Terms for a configured card (the values do not matter to the APR).
@@ -159,7 +160,7 @@ class TestTheSetDoor:
         response = _set(auth_client, card.id, apr_days.past, "101")
 
         assert response.status_code == 302
-        assert _rows_of(card) == []
+        assert _rows_of(card) == EMPTY_LIST
 
     def test_a_blank_date_is_refused_and_nothing_is_written(
         self, auth_client, seed_user,
@@ -173,7 +174,7 @@ class TestTheSetDoor:
         )
 
         assert response.status_code == 302
-        assert _rows_of(card) == []
+        assert _rows_of(card) == EMPTY_LIST
 
     def test_a_four_digit_year_typo_is_refused(self, auth_client, seed_user):
         """``0202-03-01`` would become the series' earliest row for good."""
@@ -185,7 +186,7 @@ class TestTheSetDoor:
         )
 
         assert response.status_code == 302
-        assert _rows_of(card) == []
+        assert _rows_of(card) == EMPTY_LIST
 
     @pytest.mark.usefixtures("apr_days", "seed_periods_today")
     def test_the_refusal_is_heard(self, apr_days, auth_client, seed_user):
@@ -264,7 +265,7 @@ class TestTheGates:
 
         assert _set(auth_client, checking.id, apr_days.past, "24.99").status_code == 404
         assert _remove(auth_client, checking.id, 1).status_code == 404
-        assert _rows_of(checking) == []
+        assert _rows_of(checking) == EMPTY_LIST
 
     def test_a_missing_account_is_404(self, apr_days, auth_client):
         """Not-found and not-yours are one answer."""

@@ -25,6 +25,7 @@ from decimal import Decimal
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import calendar_service, transaction_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import add_txn, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
@@ -68,7 +69,7 @@ def test_a_row_dated_before_its_paycheck_is_drawn_on_its_date(
 
     assert _drawn(january, 14) == [("Groceries", Decimal("800.00"))]
     assert january.day_totals[14] == (_ZERO, Decimal("800.00"))
-    assert _drawn(january, 16) == []
+    assert _drawn(january, 16) == EMPTY_LIST
     assert _line(january, 13, 14) == [Decimal("0.00"), Decimal("-800.00")]
 
 
@@ -87,7 +88,7 @@ def test_a_row_dated_after_its_paycheck_is_drawn_on_its_date(
 
     assert _drawn(january, 20) == [("Groceries", Decimal("100.00"))]
     assert january.day_totals[20] == (_ZERO, Decimal("100.00"))
-    assert _drawn(january, 15) == []
+    assert _drawn(january, 15) == EMPTY_LIST
     assert _line(january, 19, 20) == [Decimal("0.00"), Decimal("-100.00")]
 
 
@@ -111,7 +112,7 @@ def test_a_row_dated_in_a_month_its_paycheck_does_not_touch_counts_there(
         Decimal("50.00"), Decimal("-50.00"),
     )
     assert _line(january, 30, 31) == [Decimal("0.00"), Decimal("-50.00")]
-    assert _drawn(february, 13) == []
+    assert _drawn(february, 13) == EMPTY_LIST
     assert february.total_expenses == _ZERO
 
 
@@ -133,7 +134,7 @@ def test_a_marked_row_stays_on_its_date(seed_user, seed_periods, monkeypatch):
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 21), card)
 
     assert _drawn(january, 14) == [("Groceries", Decimal("800.00"))]
-    assert _drawn(january, 16) == []
+    assert _drawn(january, 16) == EMPTY_LIST
     assert _line(january, 19, 20) == [Decimal("0.00"), Decimal("-800.00")]
 
 
@@ -222,7 +223,7 @@ def test_a_checking_bill_put_on_the_card_is_drawn_on_the_day_the_card_owes_it(
 
     for january in (on_checking, on_the_card):
         assert _drawn(january, 14) == [("Groceries", Decimal("800.00"))]
-        assert _drawn(january, 16) == []
+        assert _drawn(january, 16) == EMPTY_LIST
     assert on_checking.total_expenses == _ZERO
     assert on_the_card.day_totals[14] == (_ZERO, Decimal("800.00"))
     assert _line(on_the_card, 13, 14) == [Decimal("0.00"), Decimal("-800.00")]
@@ -250,5 +251,5 @@ def test_a_checking_bill_put_on_the_card_counts_in_the_month_the_card_owes_it(
         Decimal("50.00"), Decimal("-50.00"),
     )
     assert _line(january, 30, 31) == [Decimal("0.00"), Decimal("-50.00")]
-    assert _drawn(february, 13) == []
+    assert _drawn(february, 13) == EMPTY_LIST
     assert february.total_expenses == _ZERO

@@ -30,6 +30,7 @@ import sqlalchemy.exc
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 from tests._test_helpers import (
@@ -215,4 +216,4 @@ class TestTheMigrationsPreFlight:
             sql = _migration_module().COLLIDING_OCCURRENCES_SQL.format(
                 table="transactions", fk="template_id",
             )
-            assert db.session.execute(text(sql)).fetchall() == []
+            assert db.session.execute(text(sql)).fetchall() == EMPTY_LIST

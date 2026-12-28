@@ -11,6 +11,7 @@ run only a version this machine has checked, never any image its daemon holds.
 from __future__ import annotations
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     Command, Machine, _COMPOSE_FAILS, _HEALTHY, _NEW, _NO_MIGRATIONS, _OLD, _UNHEALTHY, _as_read,
@@ -82,7 +83,7 @@ class TestACheckedVersionThatRanHealthyIsAdded:
         assert result.returncode == 1, _said(result, calls)
         assert "the folder of the record of checked versions, is not writable" in _as_read(
             result.stderr), _said(result, calls)
-        assert calls == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
 
 
@@ -100,7 +101,7 @@ class TestTheVersionRunningIsAddedOnceChecked:
             _said(result, calls))
         assert stack.record == [_NEW], _said(result, calls)
         assert "already at target; nothing to do." in result.stdout, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     @pytest.mark.parametrize("case, status", [
         ({"answers": {"FAKE_HEALTH": "none"}}, 1),
@@ -114,7 +115,7 @@ class TestTheVersionRunningIsAddedOnceChecked:
         result = stack.run(_NO_MIGRATIONS, machine=Machine(recorded=[]), **case)
         calls = stack.invocations
         assert result.returncode == status, _said(result, calls)
-        assert stack.record == [], _said(result, calls)
+        assert stack.record == EMPTY_LIST, _said(result, calls)
 
     def test_a_refused_signature_adds_nothing(self, stack):
         """The check refuses it: the run ends refused, and the record stays empty."""
@@ -124,7 +125,7 @@ class TestTheVersionRunningIsAddedOnceChecked:
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert f"cosign verify FAILED for {_NEW}" in result.stderr, _said(result, calls)
-        assert stack.record == [], _said(result, calls)
+        assert stack.record == EMPTY_LIST, _said(result, calls)
 
 
 class TestARollbackByHandTakesOnlyARecordedVersion:
@@ -143,9 +144,9 @@ class TestARollbackByHandTakesOnlyARecordedVersion:
             said), _said(result, calls)
         assert _EMERGENCY_ROLLBACK in said, _said(result, calls)
         assert calls == ["info"], _said(result, calls)
-        assert _verifies(stack.cosign_log) == [], _said(result, calls)
+        assert _verifies(stack.cosign_log) == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_a_reference_the_record_holds_only_inside_a_line_is_refused(self, stack):
         """A recorded line's tail is a whole reference at another address, which the daemon
@@ -169,7 +170,7 @@ class TestARollbackByHandTakesOnlyARecordedVersion:
                            machine=Machine(recorded=[_NEW]), answers=_HEALTHY)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
-        assert _verifies(stack.cosign_log) == [], _said(result, calls)
+        assert _verifies(stack.cosign_log) == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
         assert stack.record == [_NEW], _said(result, calls)
 

@@ -67,7 +67,7 @@ esac
 
 # Hard-block tier: errors and the custom financial-correctness rules.
 guard="$(pylint "$FILE" --score=no --disable=all \
-    --enable=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import 2>&1)"
+    --enable=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison 2>&1)"
 if [ -n "$guard" ]; then
     {
         echo "Blocking issue in $FILE (error or financial-correctness rule)."

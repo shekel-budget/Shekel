@@ -51,6 +51,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_DICT
 from tests._events import bought
 from tests._test_helpers import (
     add_txn,
@@ -330,7 +331,7 @@ class TestDailySeriesEdges:
             series = balance_at.cash_daily_balance_series(
                 seed_user["account"], bctx, _APR_LAST, _APR_FIRST,
             )
-        assert series == {}
+        assert series == EMPTY_DICT
 
     @pytest.mark.usefixtures("seed_periods")
     def test_non_date_argument_raises_type_error(self, app, seed_user):

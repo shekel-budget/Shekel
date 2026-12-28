@@ -64,6 +64,7 @@ from app.services.statement_match._valuation import repriced
 from app.services.transfer_legs import preload_side_records, transfer_side_leg
 from app.services.transfer_legs._leg import side_movements_key
 from app.utils.dates import display_today
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_settled_transfer,
@@ -229,7 +230,9 @@ def _paid(seed_user, from_account, to_account, period, amount, **kwargs):
 
 
 class TestTheInstrument:
-    """:func:`_sides_read_alone` collects a side read alone, lazily or by a query, not the pre-load."""
+    """:func:`_sides_read_alone` collects a side read alone, lazily or by a query, not the
+    pre-load.
+    """
 
     def test_a_side_read_off_an_unloaded_list_is_collected(
         self, app, seed_user, seed_periods_today,
@@ -302,7 +305,7 @@ class TestTheInstrument:
                 ]
 
             assert all(record is not None for record in records)
-            assert alone == []
+            assert alone == EMPTY_LIST
             assert fetches == [{False, True}]
 
 
@@ -353,7 +356,7 @@ class TestNoPageReadsASideAlone:
                 response = auth_client.get(url, headers=headers)
 
             assert response.status_code == 200
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     def test_the_spending_report_reads_its_settled_legs_records_together(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -395,7 +398,7 @@ class TestNoPageReadsASideAlone:
                 )
 
             assert response.status_code == 200
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     def test_the_loan_page_reads_its_settled_payments_records_together(
         self, app, auth_client, seed_user, seed_periods,
@@ -405,8 +408,8 @@ class TestNoPageReadsASideAlone:
         Three payments into the loan, each Paid on its period's first day.
         The page's settled payments are ``loan_loaders.settled_payments``,
         whose one statement of the money that arrived holds each record;
-        without it the page would read the loan side of each alone.  Two later payments are still planned,
-        whose lists nothing fills, so a read of a planned side's record is
+        without it the page would read the loan side of each alone.  Two later payments are still
+        planned, whose lists nothing fills, so a read of a planned side's record is
         seen too (finding M2).
         """
         with app.app_context():
@@ -429,7 +432,7 @@ class TestNoPageReadsASideAlone:
                 response = auth_client.get(f"/accounts/{loan.id}/loan")
 
             assert response.status_code == 200
-            assert alone == []
+            assert alone == EMPTY_LIST
 
 
 class TestNoReaderReadsASideAlone:
@@ -457,7 +460,7 @@ class TestNoReaderReadsASideAlone:
                 facts = moved_on(checking.id, seed_user["scenario"].id)
 
             assert facts
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     def test_the_statement_match_candidates_read_their_legs_records_together(
         self, app, seed_user, seed_periods_today,
@@ -489,7 +492,7 @@ class TestNoReaderReadsASideAlone:
                 ).rows
 
             assert {row.kind for row in rows} >= {RowKind.LEG, RowKind.SETTLEMENT}
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     @pytest.mark.parametrize("kind", [RowKind.LEG, RowKind.SETTLEMENT])
     def test_a_re_price_reads_its_legs_record_with_no_load_of_its_own(
@@ -527,7 +530,7 @@ class TestNoReaderReadsASideAlone:
 
             assert len(rows) == 2
             assert all(row is not None for row in repriced_rows)
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     def test_the_register_reads_the_accepted_legs_records_it_built_them_from(
         self, app, seed_user, seed_periods_today,
@@ -569,7 +572,7 @@ class TestNoReaderReadsASideAlone:
                 )
 
             assert register
-            assert alone == []
+            assert alone == EMPTY_LIST
 
 
 class TestNoActReadsASideAlone:
@@ -603,7 +606,7 @@ class TestNoActReadsASideAlone:
 
             assert response.status_code == 200
             assert db.session.get(Transfer, planned.id).status.is_settled
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     def test_cancel_on_a_leg_and_its_cell_read_no_record_alone(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -636,7 +639,7 @@ class TestNoActReadsASideAlone:
             assert db.session.get(Transfer, planned.id).status_id == (
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     def test_a_reconcile_tick_and_its_statement_link_read_both_sides_together(
         self, app, seed_user, seed_periods_today,
@@ -678,7 +681,7 @@ class TestNoActReadsASideAlone:
                 db.session.get(Transfer, xfer_id).status.is_settled
                 for xfer_id in ticked
             )
-            assert alone == []
+            assert alone == EMPTY_LIST
 
     def test_a_patch_reads_the_day_boxes_records_together(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -707,7 +710,7 @@ class TestNoActReadsASideAlone:
 
             assert response.status_code == 200
             assert db.session.get(Transfer, paid.id).notes == "Moved to savings"
-            assert alone == []
+            assert alone == EMPTY_LIST
 
 
 class TestAMoveThatReadsNoRecordFetchesNone:
@@ -838,7 +841,7 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
                 db.session.get(Transfer, xfer_id).status.is_settled
                 for xfer_id in ticked
             )
-            assert alone == []
+            assert alone == EMPTY_LIST
             # The pre-load alone, naming both sides of all three transfers.
             assert fetches == [{False, True}]
 
@@ -864,4 +867,4 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
                 group.key for group in groups
                 if group.settle.kind is reconcile_service.OfferKind.TRANSFER
             } == {(xfer_id, checking_id) for xfer_id in ticked}
-            assert fetches == []
+            assert fetches == EMPTY_LIST

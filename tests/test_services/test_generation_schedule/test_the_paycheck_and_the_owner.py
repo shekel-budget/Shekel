@@ -25,6 +25,8 @@ from app.services.pay_calendar import (
     PayCalendar,
     projection_paydays_in_month_through,
 )
+from app.tax_law import TaxLaw
+from tests._empty import EMPTY_LIST
 from tests._made_up_federal import made_up_credits, made_up_federal
 from tests._tax_configs import payroll_on
 from tests._test_helpers import (
@@ -38,7 +40,6 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
-from app.tax_law import TaxLaw
 
 from ._helpers import _JANUARY_THIRD_PAYCHECK_INDEX, _make_template
 
@@ -79,6 +80,7 @@ class TestThePaycheckSeesTheWholeSchedule:
 
         Args:
             seed_user: The ``seed_user`` fixture dict.
+            tax_law: The ``tax_law`` fixture, called with the law the profile is taxed by.
 
         Returns:
             ``(template, profile)``, both flushed.
@@ -373,7 +375,7 @@ class TestAWindowMustBelongToTheOwner:
     # CONSTRUCTIBLE.  The ordinal is a row's position in payday order now, and
     # ``derive_periods`` is the one thing that computes it.
 
-    def test_a_narrowed_WINDOW_still_resolves_against_the_whole_schedule(
+    def test_a_narrowed_window_still_resolves_against_the_whole_schedule(
         self, app, seed_user, seed_periods,
     ):
         """Defect **D22**, graded BEHAVIOURALLY because the type cannot grade it.
@@ -444,7 +446,7 @@ class TestAWindowMustBelongToTheOwner:
                     rule_of, whole, scenario_id,
                 )
                 db.session.flush()
-                assert created == [], (
+                assert created == EMPTY_LIST, (
                     "resolved against the owner's whole calendar, a rule for "
                     "the month's first paycheck must not fire in its second"
                 )
@@ -495,7 +497,7 @@ class TestAWindowMustBelongToTheOwner:
             # written into the target until step#1084.
             assert recurrence_engine.generate_for_template(
                 monthly_first, narrowed, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_window_is_a_frozen_set(self, app, seed_user):

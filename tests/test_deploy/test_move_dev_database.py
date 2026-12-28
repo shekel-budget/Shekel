@@ -23,6 +23,7 @@ import time
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 from tests.test_scripts._shell import every_function_text
 
@@ -228,7 +229,7 @@ class TestEveryDatabaseMoves:
         said = _said(dev, result)
         assert result.returncode == 0, said
         assert "nothing to move" in result.stdout, said
-        assert dev.dumps == [] and not (dev.root / STARTS).exists(), said
+        assert dev.dumps == EMPTY_LIST and not (dev.root / STARTS).exists(), said
         dev.is_as_it_was(said)
 
     def test_equal_majors_delete_what_a_cut_off_move_left(self, dev):
@@ -238,7 +239,7 @@ class TestEveryDatabaseMoves:
         result = dev.run(FAKE_PINNED_MAJOR="18")
         said = _said(dev, result)
         assert result.returncode == 0 and "nothing to move" in result.stdout, said
-        assert dev.dumps == [] and not (dev.root / STARTS).exists(), said
+        assert dev.dumps == EMPTY_LIST and not (dev.root / STARTS).exists(), said
         dev.is_as_it_was(said)
 
 
@@ -262,7 +263,7 @@ class TestItRefusesBeforeItChangesAnything:
         said = _said(dev, result)
         assert result.returncode == 1, said
         assert why in result.stderr, said
-        assert dev.dumps == [] and not (dev.root / STARTS).exists(), said
+        assert dev.dumps == EMPTY_LIST and not (dev.root / STARTS).exists(), said
         dev.is_as_it_was(said)
 
 

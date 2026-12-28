@@ -149,7 +149,9 @@ def _changed(client, definition, **typed):
 
 def _refused(client, definition, **typed):
     """Save the edit, assert it changed nothing, and answer the page it lands on."""
-    before = _stored(definition), definition.recurrence_rule.newest.unit_id, _live_dates(definition)
+    before = (
+        _stored(definition), definition.recurrence_rule.newest.unit_id, _live_dates(definition),
+    )
     page = _edit(client, definition, **typed).data.decode()
     db.session.expire_all()
     assert before == (

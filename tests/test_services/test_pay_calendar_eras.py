@@ -51,10 +51,10 @@ from app.services.pay_calendar import (
     projected_payday,
 )
 # Package-PRIVATE on purpose: the producers below have no caller outside the
-# package, and the W9910 gate (``shekel-private-module-import``) runs over
-# ``app/`` and ``scripts/``, not this tree -- the same reach
+# package -- the same reach
 # ``test_pay_calendar_derivation/test_the_boundary_arithmetic.py`` takes for
-# ``_projection``.
+# ``_projection``.  step#7460 moves both into the package's own test folder,
+# where the W9910 gate (``shekel-private-module-import``) lets a test do so.
 from app.services.pay_calendar._eras import (
     first_payday_of,
     horizon_step,
@@ -104,6 +104,24 @@ def _calendar(paydays, eras, history_opens_on=None):
     )
 
 
+def _planned_by_listing(eras, until):
+    """Return each era's planned paydays, LISTED: the sweep's reference.
+
+    Each era's grid is displaced under its own convention, while the planned
+    payday AFTER each is at or before the next era's first payday (R-PC75).
+    The latest era has none after it and runs to *until*.
+    """
+    planned = []
+    for index, era in enumerate(eras):
+        bound = first_payday_of(eras[index + 1]) if index + 1 < len(eras) else until
+        paydays, steps = [], 0
+        while projected_payday(era.effective_from, era.rhythm, steps + 1) <= bound:
+            paydays.append(projected_payday(era.effective_from, era.rhythm, steps))
+            steps += 1
+        planned.append(paydays)
+    return planned
+
+
 # ---------------------------------------------------------------------------
 # The matching rule
 # ---------------------------------------------------------------------------
@@ -123,15 +141,15 @@ class TestARecordedPaydayStandsForItsNearestPlannedOne:
         """The third payday from 2026-01-02, every 14 days, is 2026-01-30: step 2."""
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 30)) == 2
 
-    def test_a_payday_paid_EARLY_stands_for_the_planned_one_it_precedes(self):
+    def test_a_payday_paid_early_stands_for_the_planned_one_it_precedes(self):
         """The catalogue's thirteen-day shape: 01-15 IS the 01-16 paycheck."""
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 15)) == 1
 
-    def test_a_payday_paid_LATE_stands_for_the_planned_one_it_follows(self):
+    def test_a_payday_paid_late_stands_for_the_planned_one_it_follows(self):
         """Paid on 2026-01-20, four days after 2026-01-16, it is that payday: step 1."""
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 20)) == 1
 
-    def test_a_tie_goes_to_the_LATER_planned_payday(self):
+    def test_a_tie_goes_to_the_later_planned_payday(self):
         """Seven days off a fortnight: read as the next paycheck paid early.
 
         The poorer forecast -- the following paycheck lands further out.  ONE
@@ -144,7 +162,7 @@ class TestARecordedPaydayStandsForItsNearestPlannedOne:
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 9)) == 1
         assert matched_step(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 8)) == 0
 
-    def test_it_measures_from_the_DISPLACED_payday_not_the_nominal_one(self):
+    def test_it_measures_from_the_displaced_payday_not_the_nominal_one(self):
         """Thanksgiving 2030 under ``prior``: paid 11-27, stands for nominal 11-28.
 
         Measured against the nominal grid the record would sit a day BEFORE
@@ -196,7 +214,9 @@ class TestTheStepAfterADerivedDay:
         assert step_after(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 16)) == 2
 
     def test_it_reads_the_displaced_payday(self):
-        """Thanksgiving 2030 under ``prior`` is paid 11-27, so 11-27 is cleared only by the step after it."""
+        """Thanksgiving 2030 under ``prior`` is paid 11-27, so 11-27 is cleared only by the step
+        after it.
+        """
         era = THANKSGIVING_ERA
         steps = step_after(era.effective_from, era.rhythm, date(2030, 11, 27))
         assert projected_payday(era.effective_from, era.rhythm, steps) == date(2030, 12, 12)
@@ -323,7 +343,8 @@ class TestTheNextPaydayAfterTheRecord:
         assert payday_after((ERA_A, ERA_B), date(2026, 3, 13)) == date(2026, 3, 27)
 
     def test_the_planned_paydays_after_the_record_are_one_sequence(self):
-        """``payday_after`` is the FIRST of ``planned_paydays_after``; the batch ceiling is the second.
+        """``payday_after`` is the FIRST of ``planned_paydays_after``; the batch ceiling is the
+        second.
 
         Plan step ``pay_calendar:C17-c-2a``: the floor and its mirror read
         one sequence, so they cannot come apart -- and since ``C17-c-2b``
@@ -354,7 +375,7 @@ class TestTheNextPaydayAfterTheRecord:
         assert projected_payday(ERA_A.effective_from, ERA_A.rhythm, 12) == date(2026, 6, 19)
         assert last_step_of((ERA_A, ERA_B), 1) is None
 
-    def test_a_first_payday_ON_the_old_grid_replaces_that_payday_and_no_other(self):
+    def test_a_first_payday_on_the_old_grid_replaces_that_payday_and_no_other(self):
         """B opening exactly on A's 06-19 leaves A paying through 06-05, as with 07-01.
 
         The ``at or before`` half: 06-19 is at or before itself, so it is the
@@ -364,8 +385,9 @@ class TestTheNextPaydayAfterTheRecord:
         assert last_step_of((ERA_A, on_grid), 0) == 11
         assert payday_after((ERA_A, on_grid), date(2026, 6, 5)) == date(2026, 6, 19)
 
-    def test_a_record_is_matched_over_the_PLANNED_list_across_the_seam(self):
-        """The 02-02 paycheck paid a day early stands for the NEXT era's first, not the old era's last.
+    def test_a_record_is_matched_over_the_planned_list_across_the_seam(self):
+        """The 02-02 paycheck paid a day early stands for the NEXT era's first, not the old era's
+        last.
 
         Eras 14 days from 01-02 and 7 days from 02-02; the record ends 02-01.
         Inside the first era's grid alone the nearest planned payday is
@@ -464,13 +486,13 @@ class TestTheEraSequenceIsValidated:
 class TestTheProjectionIsPiecewise:
     """The ruled worked example, read off the calendar the app builds."""
 
-    def test_the_last_saved_paycheck_closes_on_ITS_eras_grid(self):
+    def test_the_last_saved_paycheck_closes_on_its_eras_grid(self):
         """03-13 is A's paycheck, so it runs to 03-26, not to a day on B's grid."""
         calendar = _calendar(TRUNCATED_RECORD, (ERA_A, ERA_B))
         assert calendar.periods[-1].end_date == date(2026, 3, 26)
         assert calendar.periods[-1].end_is_projected is True
 
-    def test_april_to_june_project_on_A_and_july_onward_on_B(self):
+    def test_april_to_june_project_on_a_and_july_onward_on_b(self):
         """Every 14 days from 2026-03-27 to 2026-06-05, then every 7 from 2026-07-01."""
         calendar = _calendar(TRUNCATED_RECORD, (ERA_A, ERA_B))
         projected = list(
@@ -484,7 +506,7 @@ class TestTheProjectionIsPiecewise:
             date(2026, 7, 22),
         ]
 
-    def test_the_seam_closes_As_last_paycheck_the_day_before_B_opens(self):
+    def test_the_seam_closes_as_last_paycheck_the_day_before_b_opens(self):
         """A's last paycheck opens 06-05 and runs 26 days to 06-30 (R-PC75)."""
         calendar = _calendar(TRUNCATED_RECORD, (ERA_A, ERA_B))
         last_of_a = calendar.span_containing(date(2026, 6, 30))
@@ -610,27 +632,7 @@ class TestTheProjectionIsPiecewise:
                 # reference has nothing to say about it.
                 continue
 
-            # The reference, per era: the grid displaced under the era's own
-            # convention, while the planned payday AFTER each is at or
-            # before the next era's first payday (R-PC75).  The latest era
-            # runs to the end of the sweep's window.
-            planned = []
-            for index, era in enumerate(eras):
-                bound = (
-                    first_payday_of(eras[index + 1])
-                    if index + 1 < len(eras) else date(2028, 12, 31)
-                )
-                paydays, steps = [], 0
-                while True:
-                    payday = projected_payday(era.effective_from, era.rhythm, steps)
-                    following = projected_payday(
-                        era.effective_from, era.rhythm, steps + 1,
-                    )
-                    if following > bound:
-                        break
-                    paydays.append(payday)
-                    steps += 1
-                planned.append(paydays)
+            planned = _planned_by_listing(eras, date(2028, 12, 31))
             assert planned[0], "a validated non-latest era pays at least one payday"
             # The record: a prefix of the earliest era's planned paydays --
             # what the regenerate that minted the next era left and a
@@ -649,7 +651,9 @@ class TestTheProjectionIsPiecewise:
                     break
                 walked.append(period)
 
-            where = tuple((e.effective_from, e.rhythm.cadence.days, e.rhythm.shift.name) for e in eras)
+            where = tuple(
+                (e.effective_from, e.rhythm.cadence.days, e.rhythm.shift.name) for e in eras
+            )
             expected_ends = [
                 following - timedelta(days=1)
                 for following in reference[1:]

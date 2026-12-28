@@ -26,6 +26,7 @@ from app.extensions import db
 from app.services import entry_service, money_moved
 from app.services.money_moved import spent_on
 from app.services.cash_ledger import account_opening_fact
+from tests._empty import EMPTY_LIST
 from tests._events import event, events_of
 from tests._test_helpers import (
     an_entered_day,
@@ -120,7 +121,7 @@ class TestWhichAccountAPurchaseNames:
             assert [(m.side.id, m.amount) for m in on_the_card] == [
                 (entry.ref, Decimal("-60.00")),
             ]
-            assert on_checking == []
+            assert on_checking == EMPTY_LIST
 
     def test_naming_the_card_files_what_the_tick_does(self, app, seed_user, seed_periods):
         """A phone's "Paid with" posts the card itself, where the popup ticks CC.
@@ -144,7 +145,7 @@ class TestWhichAccountAPurchaseNames:
                 (one.side.id, one.amount)
                 for one in money_moved.on_its_way(card.id, scenario_id)
             ] == [(named.ref, Decimal("-60.00")), (ticked.ref, Decimal("-60.00"))]
-            assert money_moved.on_its_way(seed_user["account"].id, scenario_id) == []
+            assert money_moved.on_its_way(seed_user["account"].id, scenario_id) == EMPTY_LIST
 
     def test_a_companion_files_the_owners_swipe_on_the_owners_card(
         self, app, seed_user, seed_periods, seed_companion,
@@ -170,7 +171,9 @@ class TestWhichAccountAPurchaseNames:
 
 
 class TestWhatTheDoorRefuses:
-    """Foreign -> 404; archived, a card, holding no cash, or the flag beside the card -> refused."""
+    """Foreign -> 404; archived, a card, holding no cash, or the flag beside the card ->
+    refused.
+    """
 
     def test_another_owners_account_is_not_found(self, app, seed_user, seed_periods, second_user):
         """The security response rule: one answer for "not yours" and "no such row"."""
@@ -268,7 +271,7 @@ class TestWhatTheDoorRefuses:
                 ] == [(entry.ref, Decimal("-60.00"))]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_row_living_outside_the_set_keeps_its_purchases_on_its_own_account(
         self, app, seed_user, seed_periods,
@@ -300,7 +303,8 @@ class TestWhatTheDoorRefuses:
     def test_the_tick_beside_another_account_is_refused_and_alone_files_on_the_card(
         self, app, seed_user, seed_periods,
     ):
-        """The tick and "Paid from" may not both say where the money went; the tick alone names the card.
+        """The tick and "Paid from" may not both say where the money went; the tick alone names the
+        card.
 
         task#2930 (ruling#2888): the CC tick says *this went on
         the card*, and so does a card named as the account.  Both at once is

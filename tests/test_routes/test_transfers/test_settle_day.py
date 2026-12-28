@@ -16,6 +16,7 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services import transfer_legs, transfer_service
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT
 from tests._events import (
     BankDay,
     HowKnown,
@@ -142,7 +143,7 @@ class TestTransferSettleDayEditDoor:
             for side in event_of(db.session.get(Transfer, xfer_id)).sides
         }
 
-    def test_a_RE_SUBMITTED_day_does_not_restate_its_basis(
+    def test_a_re_submitted_day_does_not_restate_its_basis(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Plan step **X-az**: the ECHO rule at the TRANSFER PATCH.
@@ -209,7 +210,7 @@ class TestTransferSettleDayEditDoor:
                 "own day"
             )
 
-    def test_a_transfer_day_the_owner_MOVED_is_their_own(
+    def test_a_transfer_day_the_owner_moved_is_their_own(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The firing half of the rule above, so it is not "never restate".
@@ -238,7 +239,7 @@ class TestTransferSettleDayEditDoor:
             bases = {side.bank_day for side in event_of(xfer).sides}
             assert bases == {BankDay(corrected, HowKnown.OWNER)}
 
-    def test_the_LEG_door_of_the_transfer_PATCH_echoes_too(
+    def test_the_leg_door_of_the_transfer_patch_echoes_too(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Plan step **X-az**: the ECHO rule at the grid's status door.
@@ -384,7 +385,7 @@ class TestTransferSettleDayEditDoor:
                 "the revert left a settle day on a side, breaking the "
                 "settled-iff-dated invariant"
             )
-            assert self._net_by_day(xfer.id) == {}, (
+            assert self._net_by_day(xfer.id) == EMPTY_DICT, (
                 "the revert left the settled effect POSTED -- the balance keeps "
                 f"money the user just said never moved: {self._net_by_day(xfer.id)}"
             )
@@ -592,7 +593,7 @@ class TestTransferSettleDayEditDoor:
                         "that carries none: " + box.group(0)
                     )
 
-    def test_the_LEG_door_corrects_the_pair_too(
+    def test_the_leg_door_corrects_the_pair_too(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """PATCHing a settle day from a grid LEG corrects both sides and the ledger.
@@ -637,7 +638,7 @@ class TestTransferSettleDayEditDoor:
                 f"{self._net_by_day(xfer.id)}"
             )
 
-    def test_the_LEG_door_drops_a_day_beside_a_revert(
+    def test_the_leg_door_drops_a_day_beside_a_revert(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A revert from a grid LEG drops the day rather than 400ing.
@@ -679,7 +680,7 @@ class TestTransferSettleDayEditDoor:
             xfer = db.session.get(Transfer, xfer.id)
             assert xfer.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert not events_of(xfer)
-            assert self._net_by_day(xfer.id) == {}, (
+            assert self._net_by_day(xfer.id) == EMPTY_DICT, (
                 "the revert through the leg door left the effect posted"
             )
 
@@ -771,7 +772,7 @@ class TestTheTransferSideBoxes:
                 f"same as {from_box.account_name}, {day:%m-%d} (a guess)"
             )
 
-    def test_each_box_reads_its_OWN_side(
+    def test_each_box_reads_its_own_side(
         self, app, seed_user, seed_periods_today,
     ):
         """Two sides on two days, each box answering for its own, both ways round.

@@ -28,7 +28,7 @@ def _periods(*paydays, cadence=14):
     three periods that all opened on the same day, which
     :func:`~app.services.pay_calendar.derive_periods` refuses outright.
     """
-    pairs = [(index, payday) for index, payday in enumerate(paydays, start=1)]
+    pairs = list(enumerate(paydays, start=1))
     return PayCalendar.from_paydays(
         pairs, eras_of(pairs, cadence), user_id=1, history_opens_on=None,
     ).saved()
@@ -44,7 +44,7 @@ def _axis(*paydays, cadence=14, projected=0):
     :attr:`~app.services.pay_calendar.DerivedPeriod.is_projected` ``True``
     the way production's do.
     """
-    pairs = [(index, payday) for index, payday in enumerate(paydays, start=1)]
+    pairs = list(enumerate(paydays, start=1))
     calendar = PayCalendar.from_paydays(
         pairs, eras_of(pairs, cadence), user_id=1, history_opens_on=None,
     )
@@ -128,7 +128,7 @@ class TestAccountPayrollFeed:
     the resolvers' presence.
     """
 
-    def test_each_period_answers_with_its_OWN_figure(self):
+    def test_each_period_answers_with_its_own_figure(self):
         """The feed is a SERIES, which is finding D45's whole remedy.
 
         The feed it replaced was one scalar for every period, so an owner with
@@ -145,7 +145,7 @@ class TestAccountPayrollFeed:
         assert feed.gross_at(periods[0]) == Decimal("3525.96")
         assert feed.gross_at(periods[1]) == Decimal("3631.74")
 
-    def test_a_resolver_is_handed_the_PERIOD_itself(self):
+    def test_a_resolver_is_handed_the_period_itself(self):
         """Both accessors pass the period through, not its payday (R-SAL19).
 
         The engine prices a :class:`~app.services.pay_calendar.DerivedPeriod`

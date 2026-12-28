@@ -31,6 +31,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.services.ledger_lines import linked_ledger_class
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
     load_migration_module,
@@ -105,8 +106,8 @@ class TestTheyAreGoneAtHead:
 
     def test_no_table_and_no_function_is_left(self):
         """None of the seven tables exists, nor the function dropping a table leaves."""
-        assert _left(db.session) == []
-        assert _balance_functions(db.session) == []
+        assert _left(db.session) == EMPTY_LIST
+        assert _balance_functions(db.session) == EMPTY_LIST
 
     def test_the_audited_list_names_none_and_the_count_agrees(self):
         """``AUDITED_TABLES`` holds none of them, and head's triggers are exactly its own.
@@ -354,8 +355,8 @@ class TestTheWayBack:
 
         run_migration_callable(_EMPTIED.upgrade, db.session)
         run_migration_callable(_MIGRATION.upgrade, db.session)
-        assert _left(db.session) == []
-        assert _balance_functions(db.session) == []
+        assert _left(db.session) == EMPTY_LIST
+        assert _balance_functions(db.session) == EMPTY_LIST
         assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT
 
     @pytest.mark.parametrize("table", _TABLES)

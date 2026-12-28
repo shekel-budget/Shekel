@@ -288,14 +288,12 @@ def test_the_boot_imports_the_side_s_app_and_boots_it_as_gunicorn_does_under_the
 
 
 _PLANTED_SCRIPT = """import datetime, json, os, sys
-kit = sys.path[0]
-sys.path.insert(0, os.getcwd())
 import app
 from tests import helper
 print("said")
 print("complained", file=sys.stderr)
 with open(sys.argv[1], "w", encoding="utf-8") as seen:
-    json.dump({"now": datetime.datetime.now().isoformat(), "argv": sys.argv, "path": kit,
+    json.dump({"now": datetime.datetime.now().isoformat(), "argv": sys.argv, "path": sys.path[0],
                "name": __name__, "url": os.environ["DATABASE_URL"]}, seen)
 """
 
@@ -310,18 +308,28 @@ def _scripted(tree: Path, script: str) -> sides.Copy:
     return sides.Copy(_state(tree, Path(sys.executable)), "postgresql:///copy", "k" * 64, _MOMENT)
 
 
-def test_a_side_s_own_script_runs_from_its_tree_and_names_every_file_of_it_that_ran(tmp_path):
-    """As ``python tests/script.py seen.json`` has it, its clock pinned: ``__main__``, its
-    path and arguments, ``sys.path[0]`` its own directory and never the kit's ``side/``, the
-    copy's URL.  The files are the tree's own that ran, the script's among them; what it
-    printed is in the log, and nothing else is left beside it."""
+#: How a script of a version from before step#7324 begins: made to be started by its path.
+_BY_PATH = """import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+"""
+
+
+@pytest.mark.parametrize("begins", ["", _BY_PATH], ids=["today's", "an older version's"])
+def test_a_side_s_own_script_runs_from_its_tree_and_names_every_file_of_it_that_ran(
+        tmp_path, begins):
+    """As ``python -m tests.script seen.json`` has it, its clock pinned: ``__main__``, its
+    path and arguments, ``sys.path[0]`` the tree and never the kit's ``side/``, the copy's
+    URL.  The files are the tree's own that ran, the script's among them; what it printed is
+    in the log, and nothing else is left beside it."""
     tree, seen, log = tmp_path / "tree", tmp_path / "seen.json", tmp_path / "script.log"
-    ran = sides.script(_scripted(tree, _PLANTED_SCRIPT), ["tests/script.py", str(seen)], log)
+    ran = sides.script(_scripted(tree, begins + _PLANTED_SCRIPT), ["tests/script.py", str(seen)],
+                       log)
     assert ran == {Path("tests/script.py"), Path("tests/__init__.py"), Path("tests/helper.py"),
                    Path("app/__init__.py")}
     assert json.loads(seen.read_text(encoding="utf-8")) == {
         "now": "2026-10-20T12:00:00", "argv": [str(tree / "tests" / "script.py"), str(seen)],
-        "path": str(tree / "tests"), "name": "__main__", "url": "postgresql:///copy"}
+        "path": str(tree), "name": "__main__", "url": "postgresql:///copy"}
     assert log.read_text(encoding="utf-8") == "said\ncomplained\n"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["script.log", "seen.json", "tree"]
 

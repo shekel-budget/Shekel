@@ -12,6 +12,7 @@ from app.services.statement_match._sentence import for_skip
 from app.services.statement_match._accepted_view import REGISTER_LIMIT
 from app.services.statement_match._verbs import Verb
 
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_rule,
@@ -43,7 +44,7 @@ class TestWhichKindOfCARDAPageHoldsIsSTATEDByWhatBuiltThem:
     **What replaced them is stronger and lives at the ROUTE**:
     ``test_statement_reconcile.test_the_doors
     .TestEveryTabTheServiceBuildsIsServed
-    ::test_every_tab_RENDERS_THE_CONTROL_ITS_KIND_CARRIES`` drives every
+    ::test_every_tab_renders_the_control_its_kind_carries`` drives every
     :class:`~app.services.statement_match.Tab` through a real render and
     asserts each tab emits its own kind's control and NEITHER of the other
     two -- which grades the service, the page value and the template's three
@@ -67,7 +68,7 @@ class TestWhichKindOfCARDAPageHoldsIsSTATEDByWhatBuiltThem:
 
             assert sum(answers) == 1, (kind, answers)
 
-    def test_the_page_states_the_kind_its_own_cards_ARE(self, seed_user):
+    def test_the_page_states_the_kind_its_own_cards_are(self, seed_user):
         """The page's ``kind`` against the fields its cards actually carry.
 
         **Not a reconciler**: there is one producer now, and this grades that
@@ -166,9 +167,9 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
             if tab is not Tab.SKIPPED:
                 assert not holders[tab], tab
         assert _counts(_page(seed_user, Tab.TO_EXPLAIN))[Tab.SKIPPED] == 1
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == []
+        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
-    def test_a_line_a_standing_NEVER_answer_bars_is_NOT_on_this_tab(self, seed_user):
+    def test_a_line_a_standing_never_answer_bars_is_not_on_this_tab(self, seed_user):
         """Ruling **R-JH**, asked of the tab it names.
 
         *Not a purchase* is not *explained by nothing*, so such a line is inbox
@@ -199,7 +200,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         assert [card.line.line_id for card in inbox] == [barred.id]
         assert _counts(page)[Tab.SKIPPED] == 1
 
-    def test_the_tab_is_EMPTY_with_no_section_when_nothing_is_skipped(self, seed_user):
+    def test_the_tab_is_empty_with_no_section_when_nothing_is_skipped(self, seed_user):
         """An empty section is ABSENT rather than rendered empty.
 
         A heading over no rows reads as work the owner has somewhere to do,
@@ -210,10 +211,10 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
 
         page = _page(seed_user, Tab.SKIPPED)
 
-        assert page.sections == ()
+        assert page.sections == EMPTY_TUPLE
         assert _counts(page)[Tab.SKIPPED] == 0
 
-    def test_the_caption_equals_RENDERED_PLUS_WITHHELD_at_every_size(self, seed_user):
+    def test_the_caption_equals_rendered_plus_withheld_at_every_size(self, seed_user):
         """The count and the cards, over an account with several skips.
 
         **The defect this refuses is finding N-389's**: a caption derived by
@@ -249,7 +250,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
             assert withheld == 0
             assert rendered + withheld == _counts(page)[Tab.SKIPPED]
 
-    def test_the_card_carries_the_BANKS_facts_and_the_past_tense_sentence(self, seed_user):
+    def test_the_card_carries_the_banks_facts_and_the_past_tense_sentence(self, seed_user):
         """What the card renders, from the line and from nothing else.
 
         The locked direction gives this tab as *the same card with Undo*, so
@@ -344,7 +345,7 @@ class TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY:
         assert counts[Tab.EXPLAINED] == 1
         assert counts[Tab.SKIPPED] == 1
         assert counts[Tab.TO_EXPLAIN] == 0
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == []
+        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
 
 class TestTheSettledBoundIsLIFTABLE:
@@ -359,7 +360,7 @@ class TestTheSettledBoundIsLIFTABLE:
     this grades that the PAGE threads the parameter to the settled tabs and to no others.
     """
 
-    def test_the_bound_cuts_and_says_so_and_None_lifts_it(self, seed_user):
+    def test_the_bound_cuts_and_says_so_and_none_lifts_it(self, seed_user):
         """One act past the boundary, both renders, one account.
 
         The bounded render must WITHHOLD -- an equal pair of counts would be

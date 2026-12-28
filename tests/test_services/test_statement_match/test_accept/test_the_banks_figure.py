@@ -66,7 +66,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         )
         return txn, line
 
-    def test_the_three_cents_is_a_CORRECTION_not_a_refusal(self, seed_user):
+    def test_the_three_cents_is_a_correction_not_a_refusal(self, seed_user):
         """The whole finding, as one accepted match."""
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -119,7 +119,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         assert share.amount == Decimal("178.29")
         assert share.said_by is WhoSaid.BANK
 
-    def test_a_settled_PAYCHECK_five_cents_off_is_corrected_the_same_way(self, seed_user):
+    def test_a_settled_paycheck_five_cents_off_is_corrected_the_same_way(self, seed_user):
         """The income arm of finding BAL-523, on the developer's own payroll line.
 
         A settled paycheck is worth its covering movement in its own direction
@@ -158,7 +158,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         assert payment_of(paycheck).amount == Decimal("2473.43")
         assert paid_on(paycheck, paycheck.account_id) == Decimal("2473.43")
 
-    def test_an_AGREEING_match_writes_no_correction(self, seed_user):
+    def test_an_agreeing_match_writes_no_correction(self, seed_user):
         """The control, and it is what makes the test above mean anything.
 
         A row the bank agrees with must keep its DERIVED basis: if every match
@@ -181,7 +181,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
             Decimal("178.32"), MovementFigureSourceEnum.RESOLVED,
         )
 
-    def test_the_ACCOUNT_reads_the_banks_figure_and_not_both(self, seed_user):
+    def test_the_account_reads_the_banks_figure_and_not_both(self, seed_user):
         """The money assertion: one movement, booked once, at the bank's figure.
 
         This is the property finding **N-335** measures the loss of -- the app
@@ -224,7 +224,7 @@ class TestWhatAOneToOneMatchSTILLRefuses:
     is what `docs/plans/verification.md` asks of a refusal on a money door.
     """
 
-    def test_a_SIGN_disagreement_is_refused(self, seed_user):
+    def test_a_sign_disagreement_is_refused(self, seed_user):
         """Money leaving is not money arriving, whatever the magnitudes do.
 
         The old sum test caught this by accident; with the sum test gone it
@@ -240,7 +240,7 @@ class TestWhatAOneToOneMatchSTILLRefuses:
 
         assert not txn.status.is_settled
 
-    def test_an_ENVELOPE_is_refused(self, seed_user):
+    def test_an_envelope_is_refused(self, seed_user):
         """Its figure IS its purchases, so it is not offered at all.
 
         Through plan step ``balance:X-bi-4a``'s first cut the row reached
@@ -305,7 +305,7 @@ class TestASettledPurchaseTakesTheBanksFigure:
         assert payment_of(envelope) is None
         return envelope, purchase
 
-    def test_the_purchase_is_RECOSTED_from_a_match(self, seed_user):
+    def test_the_purchase_is_recosted_from_a_match(self, seed_user):
         """The developer's own Walmart case, four cents out."""
         statement = an_import(seed_user)
         day = seed_user["bootstrap_period"].start_date
@@ -330,7 +330,7 @@ class TestASettledPurchaseTakesTheBanksFigure:
     @pytest.mark.parametrize("stated_as", [
         None, an_entered_day, an_observed_day,
     ], ids=["no_day", "an_entered_day", "an_observed_day"])
-    def test_a_TYPED_figure_lands_as_typed(self, seed_user, stated_as):
+    def test_a_typed_figure_lands_as_typed(self, seed_user, stated_as):
         """The owner's own correction, whatever day is sent beside it.
 
         The last case is the one that matters: a person's figure beside the

@@ -33,7 +33,9 @@ class TestInvestmentParams:
                 "assumed_annual_return": "7",
                 "annual_contribution_limit": "23500",
                 "contribution_limit_year": "2026",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 302
@@ -54,7 +56,9 @@ class TestInvestmentParams:
                 "assumed_annual_return": "8",
                 "annual_contribution_limit": "23500",
                 "contribution_limit_year": "2026",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 302
@@ -106,7 +110,9 @@ class TestInvestmentParams:
                 "assumed_annual_return": "7.5",
                 "annual_contribution_limit": "23500",
                 "contribution_limit_year": "2026",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.MATCH),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.MATCH,
+                ),
                 "employer_match_percentage": "100",
                 "employer_match_cap_percentage": "6",
             },
@@ -132,7 +138,9 @@ class TestInvestmentParams:
                 "assumed_annual_return": "7",
                 "annual_contribution_limit": "23500",
                 "contribution_limit_year": "2026",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.MATCH),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.MATCH,
+                ),
                 "employer_match_percentage": "100",
                 "employer_match_cap_percentage": "6",
             },
@@ -162,7 +170,9 @@ class TestInvestmentParams:
             f"/accounts/{other_acct.id}/investment/params",
             data={
                 "assumed_annual_return": "7",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
 
@@ -185,7 +195,9 @@ class TestInvestmentParams:
             f"/accounts/{acct.id}/investment/params",
             data={
                 "assumed_annual_return": "not_a_number",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 302
@@ -219,7 +231,9 @@ class TestInvestmentNegativePaths:
             f"/accounts/{acct.id}/investment/params",
             data={
                 "assumed_annual_return": "7",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 302
@@ -233,7 +247,9 @@ class TestInvestmentNegativePaths:
         params = InvestmentParams(
             account_id=other_acct.id,
             assumed_annual_return=Decimal("0.07000"),
-            employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+            employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                EmployerContributionTypeEnum.NONE,
+            ),
         )
         db.session.add(params)
         db.session.commit()
@@ -242,7 +258,9 @@ class TestInvestmentNegativePaths:
             f"/accounts/{other_acct.id}/investment/params",
             data={
                 "assumed_annual_return": "99",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 404
@@ -267,7 +285,9 @@ class TestInvestmentNegativePaths:
             f"/accounts/{acct.id}/investment/params",
             data={
                 "assumed_annual_return": "not_a_number",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 302
@@ -283,7 +303,9 @@ class TestInvestmentNegativePaths:
             "/accounts/999999/investment/params",
             data={
                 "assumed_annual_return": "7",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 404
@@ -296,7 +318,9 @@ class TestInvestmentNegativePaths:
             f"/accounts/{checking_acct.id}/investment/params",
             data={
                 "assumed_annual_return": "7",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         # The route checks account is None or user_id mismatch -- checking account
@@ -315,7 +339,9 @@ class TestInvestmentNegativePaths:
             f"/accounts/{acct.id}/investment/params",
             data={
                 "assumed_annual_return": "-5",
-                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+                "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+                    EmployerContributionTypeEnum.NONE,
+                ),
             },
         )
         assert resp.status_code == 302

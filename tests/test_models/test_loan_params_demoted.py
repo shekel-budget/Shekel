@@ -44,6 +44,7 @@ from app import ref_cache
 from app.enums import LoanAnchorSourceEnum
 from app.extensions import db
 from app.models.loan_anchor_event import LoanAnchorEvent
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_loan_account,
     insert_trueup_event,
@@ -246,7 +247,7 @@ def test_r20_backfill_records_the_unasserted_stated_balance_once(app, seed_user)
         )
         db.session.commit()
         for account in (probe, midlife, sameday, blank, legacy, trued):
-            assert _tracking_starts(account.id) == []
+            assert _tracking_starts(account.id) == EMPTY_LIST
 
         # Down: the migration's literal downgrade -- the column back, NULL.
         db.session.execute(text(
@@ -291,10 +292,10 @@ def test_r20_backfill_records_the_unasserted_stated_balance_once(app, seed_user)
             assert _tracking_starts(legacy.id) == [
                 (setup_day, Decimal("17020.47")),
             ]
-            assert _tracking_starts(trued.id) == []
-            assert _tracking_starts(sameday.id) == []
-            assert _tracking_starts(blank.id) == []
-            assert _tracking_starts(probe.id) == []
+            assert _tracking_starts(trued.id) == EMPTY_LIST
+            assert _tracking_starts(sameday.id) == EMPTY_LIST
+            assert _tracking_starts(blank.id) == EMPTY_LIST
+            assert _tracking_starts(probe.id) == EMPTY_LIST
 
             # A second run finds both loans asserted and writes nothing more.
             db.session.execute(text(_M_R20._BACKFILL_TRACKING_START_SQL))  # pylint: disable=protected-access
@@ -305,7 +306,7 @@ def test_r20_backfill_records_the_unasserted_stated_balance_once(app, seed_user)
             assert _tracking_starts(legacy.id) == [
                 (setup_day, Decimal("17020.47")),
             ]
-            assert _tracking_starts(trued.id) == []
+            assert _tracking_starts(trued.id) == EMPTY_LIST
         finally:
             # Up: the migration's literal drop, so the schema the rest of the
             # suite reads is the post-R20 one whatever this test asserted.

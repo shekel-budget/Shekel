@@ -25,6 +25,7 @@ from app.models.transaction import Transaction
 from app.services import cash_ledger, money_moved, transaction_service
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._events import Plan, events_of, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, planted_basis
 
@@ -49,7 +50,9 @@ def _add_form(auth_client, row):
 
 
 def _post(auth_client, row, **fields):
-    """POST a Kroger purchase bought today on *row* ($120.00 unless *fields* say), with *fields* beside it."""
+    """POST a Kroger purchase bought today on *row* ($120.00 unless *fields* say), with *fields*
+    beside it.
+    """
     return auth_client.post(
         f"/transactions/{row.id}/entries",
         data={
@@ -234,7 +237,9 @@ class TestTheTickFilesThePurchaseOnTheCard:
     def test_another_owners_card_is_not_found(
         self, app, auth_client, seed_user, seed_second_user, seed_periods,
     ):
-        """A pick naming another owner's card, or no account at all, is a 404 and writes nothing."""
+        """A pick naming another owner's card, or no account at all, is a 404 and writes
+        nothing.
+        """
         with app.app_context():
             add_card(seed_user, "Visa")
             add_card(seed_user, "Amex")
@@ -250,7 +255,9 @@ class TestTheTickFilesThePurchaseOnTheCard:
 
 
 class TestAPartCardEnvelope:
-    """The task's measurements: $800 with $120 on the card holds $680 on checking; closing changes neither."""
+    """The task's measurements: $800 with $120 on the card holds $680 on checking; closing changes
+    neither.
+    """
 
     def test_checking_holds_the_rest_and_the_card_carries_the_purchase(
         self, app, auth_client, seed_user, seed_periods,
@@ -281,7 +288,7 @@ class TestAPartCardEnvelope:
             ] == [(purchase.ref, Decimal("-120.00"), display_today())]
             assert money_moved.on_its_way(
                 seed_user["account"].id, scenario_id,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_closing_a_whole_card_envelope_changes_neither_balance(
         self, app, auth_client, seed_user, seed_periods,

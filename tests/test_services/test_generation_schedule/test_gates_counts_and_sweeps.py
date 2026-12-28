@@ -13,11 +13,12 @@ from app.extensions import db
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.amount_ownership import state_own_amount
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import make_cadence_rule, populate_in_a_fresh_pass, state_end
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
-from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _make_template, _rows, _append_period
 
@@ -39,7 +40,7 @@ class TestGenerationIsStillGated:
                 seed_second_user["scenario"].id,
             )
 
-            assert created == []
+            assert created == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_populated_period_is_not_written_twice(self, app, seed_user):
@@ -61,7 +62,7 @@ class TestGenerationIsStillGated:
             db.session.flush()
 
             assert len(first) == 10
-            assert second == []
+            assert second == EMPTY_LIST
 
     def test_a_settled_row_is_left_alone(self, app, seed_user, seed_periods):
         """An immutable row blocks regeneration into its period."""
@@ -147,7 +148,7 @@ class TestABoundedRuleDoesNotRestartItsCount:
             )
             db.session.flush()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert len(_rows(template, scenario_id)) == 3
 
 
@@ -302,7 +303,7 @@ class TestTheSweepDomainIsTheWINDOWAndNotABoundOnIt:
     grading it rather than trusting it.
     """
 
-    def test_a_window_with_a_HOLE_sweeps_neither_side_of_the_hole(
+    def test_a_window_with_a_hole_sweeps_neither_side_of_the_hole(
         self, app, seed_user, seed_periods,
     ):
         """Periods 2 and 6 are the window; 3, 4 and 5 keep their rows."""

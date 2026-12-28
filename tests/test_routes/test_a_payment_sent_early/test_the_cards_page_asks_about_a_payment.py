@@ -41,20 +41,6 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _stored,
     _window,
 )
-# Pylint: ``unused-import`` -- a fixture is used by its name, which pylint does not follow.
-from tests.test_routes.test_one_window_after_a_cards_balance import (  # pylint: disable=unused-import
-    _as_he_ticks,
-    _bought,
-    _choice,
-    _client,
-    _ends_at,
-    _last_balance,
-    _on_jan_28,
-    _says_yes,
-    _the_card,
-    _the_payoff_sent,
-    _ticks,
-)
 from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
     _swipe,
@@ -64,6 +50,14 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _dormant_card, _one_off
+
+from .test_one_window_after_a_cards_balance import (
+    _as_he_ticks,
+    _choice,
+    _last_balance,
+    _says_yes,
+    _ticks,
+)
 
 _JAN_12 = date(2026, 1, 12)
 _JAN_17 = date(2026, 1, 17)
@@ -80,27 +74,6 @@ _LEAD = (
     "and no payment is recorded for it."
 )
 _UNANSWERED = "Nothing was saved. Say whether each payment is already in this balance."
-
-
-@pytest.fixture(name="typed")
-def _typed(request, card):
-    """$250.00 typed for Jan 28 with nothing ticked, which the save has nothing to ask about.
-
-    *payment* and *bought* are there before it, as in the example.
-    """
-    request.getfixturevalue("payment")
-    request.getfixturevalue("bought")
-    _true_up(card, "250.00", _JAN_28)
-
-
-@pytest.fixture(name="ticked")
-def _ticked(request, card):
-    """The two purchases ticked after that, so the $600.00 comes to light.
-
-    *typed* comes first.
-    """
-    request.getfixturevalue("typed")
-    tick_the_purchases(card)
 
 
 def _page(client, card):

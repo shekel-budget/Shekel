@@ -39,7 +39,7 @@ def _listed(period):
 class TestThePreviewTakesTheBooks:
     """The source accounts bound the preview; foreign ones are refused."""
 
-    def test_a_LATER_opened_account_drops_the_paychecks_on_or_before_its_books(
+    def test_a_later_opened_account_drops_the_paychecks_on_or_before_its_books(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Opened on the third payday: the first three paychecks are not listed.
@@ -70,7 +70,7 @@ class TestThePreviewTakesTheBooks:
                 assert _listed(period) not in bounded.data
             assert _listed(seed_periods[3]) in bounded.data
 
-    def test_a_transfer_SOURCE_opened_later_bounds_it_too(
+    def test_a_transfer_source_opened_later_bounds_it_too(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Money leaves the source; its books bind as the destination's do."""
@@ -97,7 +97,7 @@ class TestThePreviewTakesTheBooks:
             assert _listed(seed_periods[0]) not in resp.data
             assert _listed(seed_periods[3]) in resp.data
 
-    def test_an_ENVELOPES_answer_lists_the_paycheck_the_books_open_inside(
+    def test_an_envelopes_answer_lists_the_paycheck_the_books_open_inside(
         self, app, auth_client, seed_user, seed_periods,
     ):
         """Ruling R-PC89 in the preview: the answer decides which dates saving writes.

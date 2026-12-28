@@ -32,6 +32,7 @@ from app.services.recurrence import (
     EndsOnDate,
     occurrences,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -165,7 +166,7 @@ class TestNothingNewIsPlanned:
         with _later(auth_client, _FEB_3):
             assert _ended(
                 auth_client, rent, _FEB_3, **_ends(date(2026, 2, 25)),
-            ) == []
+            ) == EMPTY_LIST
             assert _live_dates(rent) == [_JAN_1, _FEB_1]
 
     def test_a_bill_put_off(self, auth_client, gym):
@@ -173,7 +174,7 @@ class TestNothingNewIsPlanned:
         with _later(auth_client, _JAN_20):
             assert _ended(
                 auth_client, gym, _JAN_20, **_ends(date(2026, 3, 15)),
-            ) == []
+            ) == EMPTY_LIST
             assert _live_dates(gym) == [_JAN_1]
 
     @pytest.mark.parametrize("end, due", [
@@ -196,7 +197,7 @@ class TestNothingNewIsPlanned:
             ) == _each([_MAR_6], _SIX_HUNDRED)
             assert _ended(
                 auth_client, rent, _FEB_3, **after, max_occurrences="2",
-            ) == []
+            ) == EMPTY_LIST
 
 
 class TestAnEndBeforeEveryBill:
@@ -211,7 +212,7 @@ class TestAnEndBeforeEveryBill:
             if is_refused:
                 self._refused(auth_client, rent, "Dec 31, 2025", "Jan 1, 2026", end)
             else:
-                assert _ended(auth_client, rent, _FEB_3, **_ends(end)) == []
+                assert _ended(auth_client, rent, _FEB_3, **_ends(end)) == EMPTY_LIST
 
     def test_with_none_paid(self, auth_client, put_off):
         """Feb 25 and Mar 25 unpaid, then Apr 20 on: "ends Feb 20" would drop all $200.00."""
@@ -235,14 +236,14 @@ class TestAnEndBeforeEveryBill:
             _delete(auth_client, _row_of(put_off, _FEB_25))
 
             assert "Put off" in _saved(auth_client, put_off, name="Put off")
-            assert _to_pay(put_off, _FEB_16) == []
+            assert _to_pay(put_off, _FEB_16) == EMPTY_LIST
 
     def test_while_it_is_archived(self, auth_client, put_off):
         """Both older bills are hidden, not gone: "ends Feb 28" is taken, and Feb 25 comes back."""
         with _later(auth_client, _FEB_16):
             url = _url(put_off)
             assert auth_client.post(f"{url}/archive").status_code == 302
-            assert _to_pay(put_off, _FEB_16) == []
+            assert _to_pay(put_off, _FEB_16) == EMPTY_LIST
 
             _saved(auth_client, put_off, **_ends(_FEB_28))
             assert auth_client.post(f"{url}/unarchive").status_code == 302
@@ -370,7 +371,7 @@ class TestTheScheduleIsStillThere:
             for act in ("archive", "unarchive"):
                 assert auth_client.post(f"{_url(rent)}/{act}").status_code == 302
 
-            assert _to_pay(rent, _FEB_3) == []
+            assert _to_pay(rent, _FEB_3) == EMPTY_LIST
             assert _live_dates(rent) == [_JAN_1, _FEB_1]
             assert _end_shown(auth_client, rent) == ("on_date", "2026-02-25")
 
@@ -462,11 +463,11 @@ class TestItsDatesStillMove:
         place Mar 6's had.
         """
         with _later(auth_client, _FEB_3):
-            assert _ended(auth_client, rent, _FEB_3, **_ends(_FEB_25)) == []
+            assert _ended(auth_client, rent, _FEB_3, **_ends(_FEB_25)) == EMPTY_LIST
 
             _rebuild(auth_client, date(2026, 2, 9), num_periods="13")
 
-            assert _to_pay(rent, _FEB_3) == []
+            assert _to_pay(rent, _FEB_3) == EMPTY_LIST
             assert _starts(rent) == (date(2026, 3, 9), 3)
             assert _typed(auth_client, rent, _FEB_3, **_NEVER) == _each(
                 [day + timedelta(days=3) for day in _PAYDAYS], _SIX_HUNDRED,

@@ -325,7 +325,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
                 category.id, seed_user["user"].id,
             ) is True
 
-    def test_the_delete_door_ARCHIVES_it_and_keeps_the_rule(self, app, auth_client, seed_user):
+    def test_the_delete_door_archives_it_and_keeps_the_rule(self, app, auth_client, seed_user):
         """The consequence, at the door where the money-shaped loss happened.
 
         The category survives as archived and the owner's answer survives with
@@ -355,7 +355,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
             assert surviving.is_active is False
             assert db.session.get(MerchantRule, rule_id) is not None
 
-    def test_a_category_NO_rule_names_is_still_permanently_deleted(
+    def test_a_category_no_rule_names_is_still_permanently_deleted(
         self, app, auth_client, seed_user,
     ):
         """The firing control: the new clause narrows, it does not block.
@@ -381,7 +381,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
             assert response.status_code == 200
             assert db.session.get(Category, category_id) is None
 
-    def test_a_STRANGERS_rule_cannot_name_this_owners_category_at_all(
+    def test_a_strangers_rule_cannot_name_this_owners_category_at_all(
         self, app, seed_user, seed_second_user,
     ):
         """Why the rule clause needs no ``user_id`` term, shown structurally.
@@ -427,7 +427,7 @@ class TestACategoryAStandingMERCHANTRULEFilesUnderIsInUse:
 
             assert "fk_merchant_rules_category_owner" in str(caught.value)
 
-    def test_a_rule_on_ANOTHER_ACCOUNT_of_this_owner_counts(self, app, seed_user):
+    def test_a_rule_on_another_account_of_this_owner_counts(self, app, seed_user):
         """The clause is scoped by neither owner nor ACCOUNT, and the second
         absence is the load-bearing one.
 
@@ -531,7 +531,7 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
         db.session.commit()
         return transfer, source, destination
 
-    def test_a_category_only_a_transfer_DEFINITION_names_is_in_use(
+    def test_a_category_only_a_transfer_definition_names_is_in_use(
         self, app, auth_client, seed_user,
     ):
         """BAL-545: the definition alone archives the category at the door.
@@ -600,7 +600,7 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
                 category.id, seed_user["user"].id,
             ) is True
 
-    def test_a_STRANGERS_transfer_or_definition_does_not_count(
+    def test_a_strangers_transfer_or_definition_does_not_count(
         self, app, seed_user, seed_second_user,
     ):
         """Both transfer clauses are scoped by the OWNER's ``user_id``.

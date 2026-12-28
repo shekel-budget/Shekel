@@ -22,7 +22,7 @@ from app.services.transfer_service import (
     PaymentsUnanswered,
     YesAsks,
 )
-from app.utils.account_validation import _payment_answer_schema
+from app.utils.account_validation import payment_answer_schema
 from app.utils.digit_strings import parse_row_id
 from app.utils.money import ZERO
 
@@ -156,8 +156,8 @@ def submitted_answers(form: Mapping[str, str]) -> dict[int, PaymentAnswer]:
             "opening": form.get(f"{_OPENING_PREFIX}{transfer_id}", ""),
             "paying": form.get(f"{_PAYING_PREFIX}{transfer_id}", ""),
         }
-        if not _payment_answer_schema.validate(said):
-            answers[transfer_id] = _payment_answer_schema.load(said)
+        if not payment_answer_schema.validate(said):
+            answers[transfer_id] = payment_answer_schema.load(said)
     return answers
 
 

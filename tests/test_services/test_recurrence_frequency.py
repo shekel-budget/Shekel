@@ -26,6 +26,7 @@ Clock discipline (``.claude/rules/testing.md``): nothing here reads a clock.
 
 from datetime import timedelta
 from decimal import Decimal
+from enum import Enum
 
 import pytest
 
@@ -132,19 +133,14 @@ class TestUnitsPerYearIsExact:
         control that cannot be exercised is not one.  A silent default here
         would put a wrong monthly figure in the emergency-fund baseline.
         """
-        class _Unlisted:  # pylint: disable=too-few-public-methods
-            """A unit member this module has no yearly count for.
+        class _Unlisted(Enum):
+            """A unit the module has no yearly count for."""
 
-            Pylint: ``too-few-public-methods`` (0/2) -- a stand-in with a name to print
-            and nothing to ask.
-            """
-
-            def __repr__(self):
-                return "<Unlisted>"
+            CENTURY = "century"
 
         with pytest.raises(RecurrenceFrequencyError, match="no yearly count"):
             Cadence(
-                interval_n=1, unit=_Unlisted(),
+                interval_n=1, unit=_Unlisted.CENTURY,
             ).units_per_year(_BIWEEKLY)
 
 

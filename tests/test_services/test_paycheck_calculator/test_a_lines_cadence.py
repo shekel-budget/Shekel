@@ -116,7 +116,7 @@ class TestThirdPaycheckDetection:
         assert _month_ordinal(basis.calendar, first_of_march.start_date) == 1
         assert _month_ordinal(basis.calendar, second_of_march.start_date) == 2
 
-    def test_a_payday_below_the_opening_is_counted_for_a_STATED_owner(self):
+    def test_a_payday_below_the_opening_is_counted_for_a_stated_owner(self):
         """The rhythm runs backwards too, which is plan step balance:X-bh-2.
 
         The calendar opens 2026-01-16, so the January payday two weeks before
@@ -139,7 +139,7 @@ class TestThirdPaycheckDetection:
         assert _month_ordinal(basis.calendar, opening.start_date) == 2
         assert _month_ordinal(basis.calendar, later.start_date) == 3
 
-    def test_an_UNSTATED_owner_counts_only_the_record(self):
+    def test_an_unstated_owner_counts_only_the_record(self):
         """THE CONTROL, and the reading every owner starts at.
 
         The same two paydays for somebody nobody has asked: nothing runs below
@@ -158,7 +158,7 @@ class TestThirdPaycheckDetection:
         assert _month_ordinal(basis.calendar, opening.start_date) == 1
         assert _month_ordinal(basis.calendar, later.start_date) == 2
 
-    def test_a_floor_ON_the_opening_payday_also_counts_only_the_record(self):
+    def test_a_floor_on_the_opening_payday_also_counts_only_the_record(self):
         """The owner whose first paycheck IS the first one recorded.
 
         Distinct from the case above in what it MEANS -- a statement rather
@@ -455,7 +455,9 @@ class TestTheBasisReadsEachLinesCadence:
         assert "line_applies_on" in source
 
     def test_a_capped_twenty_four_line_caps_over_the_paydays_it_is_taken_on(self):
-        """The year-to-date sums only admitted paydays: the cap lands one paycheck later than it would at 26."""
+        """The year-to-date sums only admitted paydays: the cap lands one paycheck later than it
+        would at 26.
+        """
         line = FakeDeduction(
             name="HSA", amount="600", annual_cap="1500",
             recurrence_rule=twenty_four_rule(date(2026, 1, 2)),
@@ -550,7 +552,9 @@ class TestALineOnThePaydaysBeforeTheRecord:
                 line = FakeDeduction(recurrence_rule=rule)
                 basis = self._basis(line, date(2025, 1, 1), cadence_days=cadence_days)
                 first = date(2026, 3, 26) - timedelta(
-                    days=cadence_days * ((date(2026, 3, 26) - date(2025, 1, 1)).days // cadence_days)
+                    days=cadence_days * (
+                        (date(2026, 3, 26) - date(2025, 1, 1)).days // cadence_days
+                    )
                 )
                 for number in range(100):
                     day = first + timedelta(days=cadence_days * number)

@@ -64,6 +64,7 @@ from app.services.loan_ledger import (
 )
 from app.services.loan_resolver import resolve_loan
 from app.utils.money import round_money
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -286,7 +287,7 @@ class TestTheLineRunsTheInstallmentsLeft:
         assert contract_line(
             _facts(_params(), true_ups=((date(2027, 1, 15), Decimal("1000.00")),)),
             date(2027, 1, 15),
-        ).projected_splits == []
+        ).projected_splits == EMPTY_LIST
 
 
 class TestTheLineStartsAfterAnEarlySettledPayment:

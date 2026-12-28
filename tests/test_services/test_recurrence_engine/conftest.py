@@ -3,8 +3,9 @@
 here reaches exactly the tests that module held, at the scope it declared.
 """
 
-import pytest
 from datetime import date, timedelta
+
+import pytest
 
 from ._helpers import FakePeriod
 
@@ -20,6 +21,6 @@ def biweekly_periods():
     for i in range(26):
         s = start + timedelta(days=14 * i)
         e = s + timedelta(days=13)
-        periods.append(FakePeriod(id=i + 1, start_date=s, end_date=e,
+        periods.append(FakePeriod(period_id=i + 1, start_date=s, end_date=e,
                                   period_index=i))
     return periods

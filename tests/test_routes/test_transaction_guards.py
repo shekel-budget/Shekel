@@ -18,6 +18,7 @@ from app.models.transfer import Transfer
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import transfer_service
 from app.services import account_service
+from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of, payment_of
 from tests._test_helpers import (
     LoanSpec,
@@ -29,7 +30,6 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
 )
-from app.models.amount_ownership import AmountOwnership
 from tests._cards import add_card
 
 

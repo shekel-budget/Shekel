@@ -14,6 +14,7 @@ import subprocess
 
 import pytest
 
+from tests._empty import EMPTY_LIST
 from tests.test_deploy._repository import image_address
 
 from ._helpers import (
@@ -163,7 +164,7 @@ class TestTheLayoutBeforeIsRefused:
             "docker inspect probe-app --format '{{.Config.Image}}' prints it" in said
         ), _said(result, calls)
         assert calls == ["info"], _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert stack.env_file.read_text(encoding="utf-8") == env_text, _said(result, calls)
 
     def test_a_deploy_beside_both_lines_is_refused(self, stack):
@@ -179,7 +180,7 @@ class TestTheLayoutBeforeIsRefused:
         assert "copy both compose files in, then remove SHEKEL_IMAGE_DIGEST" in said, (
             _said(result, calls))
         assert calls == ["info"], _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert stack.env_file.read_text(encoding="utf-8") == env_text, _said(result, calls)
 
     def test_a_dry_run_beside_both_lines_reads_the_pin(self, stack):

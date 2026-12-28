@@ -37,6 +37,7 @@ from app.utils.error_fragments import (
     RESWAP_HEADER,
     RETARGET_HEADER,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._events import events_of
 from tests._test_helpers import (
     leftover_answer_for,
@@ -214,7 +215,7 @@ class TestTheDateBox:
         assert db.session.get(Transaction, row.id).status_id == (
             ref_cache.status_id(StatusEnum.PROJECTED)
         )
-        assert events_of(row) == ()
+        assert events_of(row) == EMPTY_TUPLE
         assert _price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
         assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
 

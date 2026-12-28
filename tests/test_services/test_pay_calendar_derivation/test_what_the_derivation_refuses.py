@@ -17,6 +17,7 @@ from app.services.pay_calendar import (
     derive_periods,
     nominal_payday,
 )
+from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import era_of, eras_of
 
 from ._helpers import _OPENING
@@ -169,7 +170,7 @@ class TestTheCadenceIsRequired:
         owner with no periods so the Recurring surface still renders; raising
         here would take that page to a 500 for the one owner it is written for.
         """
-        assert derive_periods([], (era_of(_OPENING, 14),)) == ()
+        assert derive_periods([], (era_of(_OPENING, 14),)) == EMPTY_TUPLE
 
     def test_an_absent_cadence_is_refused_beside_a_payday(self):
         """P8's state: a payday exists and its period's end cannot be derived.
@@ -197,11 +198,11 @@ class TestTheCadenceIsRequired:
         # says anything at all about the offending value.
         assert "NoneType" in str(excinfo.value)
 
-    def test_an_absent_cadence_is_refused_with_NO_paydays_TOO(self):
+    def test_an_absent_cadence_is_refused_with_no_paydays_too(self):
         """The refusal stopped depending on the payday set, which IS the step.
 
-        ``derive_periods([], (era_of(_OPENING, None),))`` was LEGAL before plan step C4-d, and it is
-        the exact pair that made ``cadence_days`` optional at five tiers.
+        ``derive_periods([], (era_of(_OPENING, None),))`` was LEGAL before plan step C4-d, and it
+        is the exact pair that made ``cadence_days`` optional at five tiers.
         Asserted beside the case above rather than instead of it: what changed
         is that one rule now covers both payday shapes, and a test of only the
         non-empty shape would pass identically against the old conditional.
@@ -209,7 +210,7 @@ class TestTheCadenceIsRequired:
         with pytest.raises(PayCalendarError, match="must be a plain int"):
             derive_periods([], (era_of(_OPENING, None),))
 
-    def test_the_cadence_is_graded_BEFORE_the_payday_set(self):
+    def test_the_cadence_is_graded_before_the_payday_set(self):
         """Order of refusals, INVERTED by plan step C4-d and pinned as such.
 
         A caller handing in both faults -- a duplicate payday and no cadence --
@@ -278,7 +279,7 @@ class TestTheCadenceIsAValueOfAKnownKind:
         assert _grid.KINDS == frozenset({
             pay_rhythm.FixedDays, pay_rhythm.Monthly, pay_rhythm.SemiMonthly,
         })
-        assert derive_periods([], (era_of(_OPENING, 14),)) == ()
+        assert derive_periods([], (era_of(_OPENING, 14),)) == EMPTY_TUPLE
 
     @pytest.mark.parametrize("cadence", [None, 14, "14"], ids=["None", "bare-int", "str"])
     def test_the_grid_itself_refuses_a_cadence_of_no_known_kind(self, cadence):
@@ -294,7 +295,7 @@ class TestTheCadenceIsAValueOfAKnownKind:
         with pytest.raises(TypeError, match="no pay grid arithmetic"):
             cadence_steps_to(_OPENING, cadence, _OPENING + timedelta(days=20))
 
-    def test_a_duplicate_payday_is_still_refused_beside_a_GOOD_cadence(self):
+    def test_a_duplicate_payday_is_still_refused_beside_a_good_cadence(self):
         """The payday-set grading survived the reorder, which is what could break.
 
         The case above proves the cadence is graded first; on its own that is
@@ -340,7 +341,7 @@ class TestTheCadenceIsAValueOfAKnownKind:
         day = date(2026, 1, 2)
 
         assert calendar.cadence.cadence.days == 14
-        assert calendar.periods == ()
+        assert calendar.periods == EMPTY_TUPLE
         assert calendar.opening_bound() is None
         assert calendar.horizon() is None
         assert calendar.period_containing(day) is None

@@ -48,6 +48,7 @@ from app.services.ledger_lines import (
     chart_record_type,
     linked_key,
 )
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._ledger_reads import ledger_net, owner_worked_out_lines, route_pass
 from tests._test_helpers import (
     create_account_of_type,
@@ -268,7 +269,7 @@ class TestTheTrueUpCounterLegNamesTheDifference:
             )
             _true_up(account, "1150.00")
 
-            assert _correction_legs(account.id, _true_up_day()) == {}
+            assert _correction_legs(account.id, _true_up_day()) == EMPTY_DICT
             assert ledger_net(
                 db.session, linked_key(account), seed_user["scenario"].id,
             ) == Decimal("1000.00")
@@ -597,7 +598,7 @@ class TestTheStatementsReportTheDifference:
 
             income_labels = [line.label for line in report.income.lines]
             assert "Reported MM -- Interest Income" in income_labels
-            assert report.unrealized.lines == []
+            assert report.unrealized.lines == EMPTY_LIST
             assert report.comprehensive_income == report.net_income
 
     def test_the_balance_sheet_still_ties_out_with_a_gain_posted(self, app, seed_user):
@@ -660,7 +661,7 @@ class TestTheStatementsReportTheDifference:
                 route_pass(seed_user["user"].id), display_today(),
             )
 
-            assert income.unrealized.lines == []
+            assert income.unrealized.lines == EMPTY_LIST
             assert income.unrealized.total == Decimal("0.00")
             assert income.comprehensive_income == income.net_income
             assert [

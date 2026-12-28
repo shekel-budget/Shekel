@@ -49,6 +49,7 @@ from app.opening_infrastructure import (
     apply_opening_infrastructure,
     remove_opening_infrastructure,
 )
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 _MIGRATIONS = REPO_ROOT / "migrations" / "versions"
@@ -227,7 +228,7 @@ class TestAnArmSetInstallsExactlyItself:
             for s in statements
         )
 
-    def test_the_BASE_is_created_for_EVERY_arm_set(self):
+    def test_the_base_is_created_for_every_arm_set(self):
         """FIRING CONTROL for the property the downgrade rests on.
 
         ``budget.books_hold`` belongs to no arm: every arm's predicate calls
@@ -242,7 +243,7 @@ class TestAnArmSetInstallsExactlyItself:
             for name in _BASE_OBJECTS:
                 assert name in created, f"{name} missing for arms={arms}"
 
-    def test_withdrawing_an_arm_never_drops_the_BASE(self):
+    def test_withdrawing_an_arm_never_drops_the_base(self):
         """The other half: a withdrawal must not take the shared floor with it.
 
         ``d1f6a83c9e47``'s downgrade leaves movement bodies standing that call
@@ -394,7 +395,7 @@ class TestTheStatementIsTotalRatherThanAdditive:
 
         assert dispatcher_create < predicate_drop
 
-    def test_each_predicate_is_created_BEFORE_the_dispatcher(self):
+    def test_each_predicate_is_created_before_the_dispatcher(self):
         """The create-side ordering ``apply_opening_functions`` calls
         load-bearing.
 
@@ -456,7 +457,7 @@ class TestTheStatementIsTotalRatherThanAdditive:
 
     def test_a_full_install_drops_no_function(self):
         """Naming every arm withdraws none of them."""
-        assert _drops(_statements(ALL_ARMS)) == []
+        assert _drops(_statements(ALL_ARMS)) == EMPTY_LIST
 
 
 class TestTheArmSetIsValidated:
@@ -532,7 +533,7 @@ class TestEveryRevisionDeclaresItsOwnArms:
         """Guards the two cases below against passing vacuously."""
         assert len(self._revisions_calling_the_builders()) >= 2
 
-    def test_no_revision_installs_ALL_ARMS(self):
+    def test_no_revision_installs_all_arms(self):
         """FIRING CONTROL: a revision must name a literal arm tuple.
 
         The whole failure this step fixed is a revision letting the module
@@ -548,7 +549,7 @@ class TestEveryRevisionDeclaresItsOwnArms:
             )
         ]
 
-        assert offenders == [], (
+        assert not offenders, (
             f"{offenders} install ALL_ARMS; a revision names the arms it "
             "declared and censused, so the module can grow without reaching "
             "backwards into shipped history"
@@ -601,7 +602,7 @@ class TestAFromScratchDatabaseMatchesAMigratedOne:
     one; it is its premise.
     """
 
-    def test_the_NEWEST_revision_installs_every_arm_the_module_knows(self):
+    def test_the_newest_revision_installs_every_arm_the_module_knows(self):
         """FIRING CONTROL for a divergence no stamp can see."""
         head = (_MIGRATIONS / _HEAD_ARMS_REVISION).read_text()
         tree = ast.parse(head)
@@ -782,7 +783,7 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
                 db.session.connection(),
             ) is None
 
-    def test_a_violating_member_stops_the_upgrade_and_is_NAMED(self, app, seed_user, seed_periods):
+    def test_a_violating_member_stops_the_upgrade_and_is_named(self, app, seed_user, seed_periods):
         """FIRING CONTROL: the refusal, and what it must tell an operator.
 
         The state is built by lifting the very constraint the census exists to
@@ -856,7 +857,7 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
             assert early.isoformat() in message
 
     @pytest.mark.usefixtures("seed_user")
-    def test_the_refusal_hands_over_a_query_that_still_RUNS(self):
+    def test_the_refusal_hands_over_a_query_that_still_runs(self):
         """FIRING CONTROL for a diagnostic that dies with its transaction.
 
         ``migrations/env.py`` wraps the whole chain in ONE transaction, so the
@@ -878,4 +879,3 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
             "own rollback removes"
         )
         assert "posted_on <=" in message_text
-

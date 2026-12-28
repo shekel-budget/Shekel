@@ -181,7 +181,9 @@ class TestInterestParamsUpdate:
             f"/accounts/{account.id}/interest/params",
             data={
                 "apy": "5.000",
-                "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.MONTHLY),
+                "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                    CompoundingFrequencyEnum.MONTHLY,
+                ),
             },
         )
         assert resp.status_code == 302
@@ -200,7 +202,9 @@ class TestInterestParamsUpdate:
             f"/accounts/{account.id}/interest/params",
             data={
                 "apy": "200",  # > 100 is invalid
-                "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.DAILY),
+                "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                    CompoundingFrequencyEnum.DAILY,
+                ),
             },
         )
         assert resp.status_code == 302
@@ -223,7 +227,9 @@ class TestInterestParamsUpdate:
         # Phase B: Attack.
         resp = auth_client.post(
             f"/accounts/{other_acct.id}/interest/params",
-            data={"apy": "0.09000", "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.MONTHLY)},
+            data={"apy": "0.09000", "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                CompoundingFrequencyEnum.MONTHLY,
+            )},
         )
 
         # Phase C: Verify no state change.
@@ -251,7 +257,9 @@ class TestHysaNegativePaths:
 
         resp = auth_client.post(
             f"/accounts/{account.id}/interest/params",
-            data={"apy": "abc", "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.DAILY)},
+            data={"apy": "abc", "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                CompoundingFrequencyEnum.DAILY,
+            )},
         )
         assert resp.status_code == 302
 
@@ -266,7 +274,9 @@ class TestHysaNegativePaths:
 
         resp = auth_client.post(
             f"/accounts/{account.id}/interest/params",
-            data={"apy": "-0.5", "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.DAILY)},
+            data={"apy": "-0.5", "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                CompoundingFrequencyEnum.DAILY,
+            )},
         )
         assert resp.status_code == 302
 
@@ -293,7 +303,9 @@ class TestHysaNegativePaths:
         """POST to nonexistent account returns 404 (security: 404 for not-found and not-yours)."""
         resp = auth_client.post(
             "/accounts/999999/interest/params",
-            data={"apy": "0.04500", "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.DAILY)},
+            data={"apy": "0.04500", "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                CompoundingFrequencyEnum.DAILY,
+            )},
         )
         assert resp.status_code == 404
 
@@ -302,7 +314,9 @@ class TestHysaNegativePaths:
         checking_acct = seed_user["account"]
         resp = auth_client.post(
             f"/accounts/{checking_acct.id}/interest/params",
-            data={"apy": "0.04500", "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.DAILY)},
+            data={"apy": "0.04500", "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                CompoundingFrequencyEnum.DAILY,
+            )},
         )
         assert resp.status_code == 302
         assert "/savings" in resp.headers.get("Location", "")
@@ -316,7 +330,9 @@ class TestHysaNegativePaths:
 
         resp = auth_client.post(
             f"/accounts/{account.id}/interest/params",
-            data={"apy": "500", "compounding_frequency_id": ref_cache.compounding_frequency_id(CompoundingFrequencyEnum.DAILY)},
+            data={"apy": "500", "compounding_frequency_id": ref_cache.compounding_frequency_id(
+                CompoundingFrequencyEnum.DAILY,
+            )},
         )
         assert resp.status_code == 302
 

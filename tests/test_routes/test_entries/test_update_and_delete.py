@@ -6,13 +6,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.extensions import db
-
-from tests._cards import add_card
-from tests._events import BankDay, HowKnown, event, in_balance
-from tests._test_helpers import append_balance_assertion, settle_instant_on
 from app.services.pay_calendar import calendar_for
 from app.services.money_moved import shares_of
 from app.services.statement_match._valuation import recorded_row
+from tests._cards import add_card
+from tests._events import BankDay, HowKnown, event, in_balance
+from tests._test_helpers import append_balance_assertion, settle_instant_on
 
 from ._helpers import _PURCHASED_ON, _ASSERTED_ON, _POSTED_AFTER_THE_STATEMENT, _add_entry
 
@@ -268,7 +267,7 @@ class TestTheDerivedPostedIndicator:
         assert self._OUTSTANDING in body
         assert self._INSIDE not in body
 
-    def test_a_purchase_posted_after_the_statement_reads_posted_TOO(
+    def test_a_purchase_posted_after_the_statement_reads_posted_too(
         self, app, auth_client, seed_user, seed_entry_template,
     ):
         """settled_on AFTER the asserted day -> posted, exactly the same.
@@ -406,7 +405,7 @@ class TestAnUntouchedSaveDoesNotLaunderTheDaysBASIS:
                 self._MADE_ON, self._ASSERTED_FOR,
             )
 
-    def test_a_day_the_owner_really_MOVED_is_their_own(
+    def test_a_day_the_owner_really_moved_is_their_own(
         self, app, auth_client, seed_user, seed_entry_template,
     ):
         """The firing half: a genuine correction still records ``entered``.

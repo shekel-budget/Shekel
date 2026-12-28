@@ -8,6 +8,7 @@ import pytest
 from app.extensions import db
 from app.services import cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
+from tests._empty import EMPTY_LIST
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _UNCORROBORATED, _ZERO, _settled, _agreement, _day
@@ -41,7 +42,7 @@ class TestWhichSideRestsOnAnAssumption:
             assert agreement.constant_offset is None
             assert row.residue == Decimal("60.00")
 
-    def test_a_CONSTANT_offset_is_reported_when_every_movement_agrees(
+    def test_a_constant_offset_is_reported_when_every_movement_agrees(
         self, app, seed_user, seed_periods,
     ):
         """A level wrong by K shifts every day equally; movements stay right.
@@ -78,13 +79,13 @@ class TestWhichSideRestsOnAnAssumption:
             agreement = _agreement(seed_user)
 
             assert len(agreement.compared) >= 2
-            assert agreement.disagreeing == []
+            assert agreement.disagreeing == EMPTY_LIST
             assert agreement.constant_offset is not None
             assert agreement.constant_offset != _ZERO
             (run,) = agreement.runs
             assert run.anchor.evidence is _UNCORROBORATED
 
-    def test_ONE_compared_day_cannot_demonstrate_a_constant_offset(
+    def test_one_compared_day_cannot_demonstrate_a_constant_offset(
         self, app, seed_user, seed_periods,
     ):
         """A FIRING control over the vacuous case.
@@ -120,7 +121,7 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
     """A derivation named over a column of dashes."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_days_in_the_GAP_between_two_anchored_runs_are_counted(self, app, seed_user):
+    def test_days_in_the_gap_between_two_anchored_runs_are_counted(self, app, seed_user):
         """Reproduced by adversarial review 2026-08-24; half of it since fixed.
 
         A ``file_chain`` anchor in an old run was the STRONGEST, so it was
@@ -170,7 +171,7 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
             )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_an_account_with_NO_anchor_reports_zero_unpriced_days(self, app, seed_user):
+    def test_an_account_with_no_anchor_reports_zero_unpriced_days(self, app, seed_user):
         """One absence must not be reported as two.
 
         With no anchor the page already says no statement places a balance;

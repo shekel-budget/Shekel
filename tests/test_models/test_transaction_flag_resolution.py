@@ -22,6 +22,7 @@ and wrote the cell are gone from the row too.
 class-level names still refuse to key a query rather than silently matching
 nothing.
 """
+import operator
 from decimal import Decimal
 
 import pytest
@@ -170,8 +171,9 @@ class TestTheRowCarriesNoFlag:
         with app.app_context():
             with pytest.raises(TypeError, match="cannot key a query"):
                 db.session.query(Transaction).filter_by(**{flag: True})
-            with pytest.raises(TypeError, match="cannot key a query"):
-                getattr(Transaction, flag) == True  # noqa: E712  # pylint: disable=singleton-comparison,expression-not-assigned
+            pytest.raises(
+                TypeError, operator.eq, getattr(Transaction, flag), True,
+            ).match("cannot key a query")
             with pytest.raises(TypeError, match="cannot key a query"):
                 getattr(Transaction, flag).is_(True)
             # The truth-test arm on its own: the three above reach the

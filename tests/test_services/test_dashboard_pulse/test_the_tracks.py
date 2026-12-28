@@ -14,6 +14,7 @@ from app.models.savings_goal import SavingsGoal
 from app.services import dashboard_service
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_loan_account, create_savings_account, LoanSpec, make_salary_profile,
 )
@@ -119,7 +120,7 @@ class TestTracksGoals:
             tracks = dashboard_service.compute_tracks_section(
                 BalanceContext.build(seed_user["user"].id),
             )
-            assert tracks["goals"] == []
+            assert tracks["goals"] == EMPTY_LIST
 
 
 class TestTracksDebt:

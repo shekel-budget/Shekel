@@ -74,6 +74,7 @@ from app.services.status_seam import (
     apply_status_change,
     recorded_settlement,
 )
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
     bare_expense_template,
@@ -167,12 +168,12 @@ class TestTheRecordIsTheCoveringMovement:
             db.session.flush()
 
             assert txn.id is not None
-            assert txn.entries == []
+            assert txn.entries == EMPTY_LIST
             assert settled_figure(txn) == Decimal("0")
             assert recorded_settlement(txn) == Settlement(None, None)
             db.session.rollback()
 
-    def test_a_SETTLED_row_holding_no_entry_records_ZERO_and_never_its_plan(
+    def test_a_settled_row_holding_no_entry_records_zero_and_never_its_plan(
         self, app, seed_user, seed_periods,
     ):
         """The state every settled row was in before X-au-c3, read as ``$0.00``.
@@ -413,6 +414,6 @@ class TestTheSeamRefusesAnUnrecordedSettle:
 # nothing), and no test at head drives it.  What head grades instead is the
 # state it refused, a settled row storing no figure, which is the ``$0.00``
 # record now (``TestTheRecordIsTheCoveringMovement::
-# test_a_SETTLED_row_holding_no_entry_records_ZERO_and_never_its_plan``), and
+# test_a_settled_row_holding_no_entry_records_zero_and_never_its_plan``), and
 # that ``45f10b870c8b``'s downgrade rebuilds the column the pre-flight read
 # from the movements exactly (``test_the_record_is_its_movements``).

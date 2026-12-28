@@ -25,7 +25,7 @@ class TestItIsIdempotent:
         assert second.already_known == 3
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_the_second_import_is_still_RECORDED_as_an_act(self, seed_user):
+    def test_the_second_import_is_still_recorded_as_an_act(self, seed_user):
         """Doing nothing is a fact worth keeping: it is the proof you checked."""
         _record(seed_user, _file())
         _record(seed_user, _file(), file_name="again.csv")
@@ -46,7 +46,7 @@ class TestItIsIdempotent:
         assert second.already_known == 3
         assert db.session.query(BankStatementLine).count() == 4
 
-    def test_a_line_keeps_the_import_that_FIRST_recorded_it(self, seed_user):
+    def test_a_line_keeps_the_import_that_first_recorded_it(self, seed_user):
         """Provenance ACCUMULATES: the second import sights every line.
 
         Under the sighting relation (plan step ``bank_import:X-f6b-1``) a
@@ -141,7 +141,7 @@ class TestItAbsorbsWhatALaterExportAdds:
         db.session.expire_all()
         assert db.session.query(BankStatementLine).one().transaction_on == stated
 
-    def test_a_DISAGREEING_transaction_day_is_left_alone(self, seed_user):
+    def test_a_disagreeing_transaction_day_is_left_alone(self, seed_user):
         """Two sightings state two days, and the line reads the EARLIEST.
 
         A stated day is an observation, not a draft: the later sighting
@@ -170,7 +170,7 @@ class TestItAbsorbsWhatALaterExportAdds:
         ) == [date(2026, 2, 27), date(2026, 3, 1)]
         assert line.transaction_on == date(2026, 2, 27)
 
-    def test_a_LATER_sighting_stating_an_EARLIER_day_moves_the_line(self, seed_user):
+    def test_a_later_sighting_stating_an_earlier_day_moves_the_line(self, seed_user):
         """The other direction of the same rule, so "earliest" is not "first".
 
         A first sighting states 03-01; the re-import's sighting states
@@ -281,7 +281,7 @@ class TestItAbsorbsWhatALaterExportAdds:
             for sighting in line.sightings
         ) == [(first.import_id, None), (second.import_id, line.merchant_id)]
 
-    def test_a_DISAGREEING_merchant_is_left_alone(self, seed_user):
+    def test_a_disagreeing_merchant_is_left_alone(self, seed_user):
         """The line's merchant is the EARLIEST naming sighting's, whatever comes later.
 
         A re-export naming a different word records that word's key on its

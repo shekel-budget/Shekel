@@ -41,25 +41,20 @@ from app.services.reconcile_service import Ticks
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
 from tests._cards import tick_the_purchases
+from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, event_of, side_on, transferred
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
 from tests.test_services.test_card_interest_for_a_cycle import (
     _bought as _bought_at_29_percent,
 )
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
     _cancel,
-    _payoff,
     _true_up,
 )
-from tests.test_services.test_card_payment_price import _card, _one_off, _works_out
+from tests.test_services.test_card_payment_price import _one_off, _works_out
 
-_JAN_17 = date(2026, 1, 17)
 _JAN_19 = date(2026, 1, 19)
 _JAN_20 = date(2026, 1, 20)
 _JAN_23 = date(2026, 1, 23)
@@ -79,43 +74,6 @@ def _on_jan_29():
     """Today is Jan 29."""
     with _held_at(_JAN_29):
         yield
-
-
-@pytest.fixture(name="card")
-def _the_card(seed_user):
-    """A card owing nothing."""
-    return _card(seed_user)
-
-
-@pytest.fixture(name="payoff")
-def _the_payoff(seed_user, seed_periods, card):
-    """The payoff of everything owed, one each payday of the schedule."""
-    assert seed_periods[1].start_date == date(2026, 1, 16), "the example's paydays"
-    return _payoff(seed_user, card)
-
-
-@pytest.fixture(name="buy")
-def _buy(seed_user, seed_periods, card, payoff):
-    """$200.00 owed for Jan 17, then buy *purchases*, all their envelope holds; their ids."""
-    def buy(*purchases):
-        assert _row_of(payoff, _JAN_30) is not None, "the payoff he sends"
-        _true_up(card, "200.00", _JAN_17)
-        envelope = _envelope(
-            seed_user, seed_periods[1], str(sum(Decimal(amount) for amount, _day in purchases)),
-        )
-        for amount, day in purchases:
-            _swipe(seed_user, envelope, card, amount, day)
-        return [
-            event.ref for event in sorted(all_events(), key=lambda event: event.ref)
-            if card.id in {side.account_id for side in event.sides}
-        ]
-    return buy
-
-
-@pytest.fixture(name="bought")
-def _bought(buy):
-    """The example's two purchases, the $400.00's id first."""
-    return buy(("400.00", _JAN_20), ("250.00", _JAN_27))
 
 
 @pytest.fixture(name="ends_at")
@@ -316,7 +274,7 @@ class TestWhatItWouldAsk:
             assert would.asked == _refusal(card, "250.00", ticked=ticked).asked
             assert would.asked.lower_by == owed - Decimal("250.00")
         else:
-            assert would.asked.in_turn == ()
+            assert would.asked.in_turn == EMPTY_TUPLE
 
 
 class TestTheRecordsItIsComparedWith:

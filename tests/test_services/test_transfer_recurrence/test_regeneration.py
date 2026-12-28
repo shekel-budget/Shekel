@@ -17,6 +17,7 @@ from app.utils.log_events import EVT_TRANSFER_HARD_DELETED
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._empty import EMPTY_LIST
 from tests._events import transferred
 from tests._test_helpers import (
     APP_PACKAGE_DIR,
@@ -82,7 +83,7 @@ class TestTransferRegeneration:
 
             # Nothing was created: every period the rule names already had its
             # row, and the pass brought each one into line instead.
-            assert new_created == []
+            assert new_created == EMPTY_LIST
 
             live = db.session.query(Transfer).filter_by(
                 transfer_template_id=template.id,
@@ -325,7 +326,7 @@ class TestRegenerateDeletionRoutedThroughService:
                 ), seed_user["scenario"].id,
             )
             db.session.flush()
-        assert created == [], (
+        assert created == EMPTY_LIST, (
             "A cleared recurrence names no period, so it can create nothing."
         )
         return retired_ids, cap

@@ -248,7 +248,7 @@ class TestTheHistoryWindowIsTheApplicationsCalendar:
             f"AND DATE '{CALENDAR_DATE_MAX.isoformat()}'"
         )
 
-    def test_the_INSTALLED_constraint_matches_the_model(self, app):
+    def test_the_installed_constraint_matches_the_model(self, app):
         """The catalogue and the model state the same bound.
 
         **This is the reconciler for a deliberate duplicate.**  Migration

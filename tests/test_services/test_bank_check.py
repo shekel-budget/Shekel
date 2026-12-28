@@ -170,7 +170,9 @@ class TestHowTheLastCheckCameOut:
         assert check.last.agrees
         assert check.shows == Decimal("735.00")
 
-    @pytest.mark.parametrize(("typed", "side"), [("-120.00", "more owed"), ("-90.00", "less owed")])
+    @pytest.mark.parametrize(
+        ("typed", "side"), [("-120.00", "more owed"), ("-90.00", "less owed")],
+    )
     @pytest.mark.usefixtures("seed_periods")
     def test_a_debt_says_what_is_owed(self, seed_user, typed, side):
         """$100.00 owed by the records: $120.00 typed is more owed, $90.00 is less."""

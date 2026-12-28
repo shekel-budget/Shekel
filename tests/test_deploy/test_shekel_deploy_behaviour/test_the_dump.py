@@ -9,6 +9,7 @@ import re
 import subprocess
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     Command, _HEALTHY, _MIGRATION_BEARING, _NEW_DIGEST, _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _flat,
@@ -43,7 +44,7 @@ class TestNoDumpNoDeploy:
             f"a container was started after the dump failed: "
             f"{stack.invocations}"
         )
-        assert stack.dumps == [], "a dump artifact survived a failed pg_dump"
+        assert stack.dumps == EMPTY_LIST, "a dump artifact survived a failed pg_dump"
 
     def test_a_missing_folder_of_dumps_is_refused_and_never_made(self, stack):
         """No folder of dumps: no dump, no deploy, and no folder made.
@@ -75,7 +76,7 @@ class TestNoDumpNoDeploy:
         result = stack.run(_MIGRATION_BEARING, answers={"FAKE_DUMP_TRUNCATED": "1"})
         assert result.returncode == 1
         assert "truncated" in result.stdout + result.stderr
-        assert stack.dumps == [], (
+        assert stack.dumps == EMPTY_LIST, (
             "an unreadable dump was renamed into place as if it were valid"
         )
         assert not list(stack.backup_dir.glob("*.part")), (
@@ -107,7 +108,7 @@ class TestNoDumpNoDeploy:
             in result.stdout + result.stderr
         ), _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not any(c.startswith("compose") for c in calls), (
             _said(result, calls)
         )
@@ -204,7 +205,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "not writable by" in result.stderr, _said(result, calls)
-        assert calls == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
         assert stack.pin == _OLD, _said(result, calls)
 
     @pytest.mark.parametrize("failure, says", [
@@ -221,7 +222,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert says in _flat(result.stdout + result.stderr), _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not list(stack.backup_dir.glob("*.part")), _said(result, calls)
         # The path line a caller reads; the log may name the dump it tried.
         assert not [
@@ -249,7 +250,7 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         assert "SHEKEL_IMAGE" in result.stderr, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
         assert not [c for c in calls if c.startswith("exec")], (
             _said(result, calls)
         )
@@ -270,8 +271,8 @@ class TestDumpOnlyTakesTheDeploysDumpAndNothingElse:
         assert "--dump-only takes no other argument" in result.stderr, (
             _said(result, calls)
         )
-        assert calls == [], _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
+        assert calls == EMPTY_LIST, _said(result, calls)
+        assert stack.dumps == EMPTY_LIST, _said(result, calls)
 
     def test_a_deploy_s_dump_is_still_named_for_its_target(self, stack):
         """The shared function keeps the deploy's own name: predeploy, then the TARGET."""

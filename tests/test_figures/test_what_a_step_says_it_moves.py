@@ -1,4 +1,4 @@
-"""``tests/figures/expect.py`` run as the runner runs it: by path, as a child, on a real copy.
+"""``tests/figures/expect.py`` run as the runner runs it: a module, as a child, on a real copy.
 
 It applies one module of :mod:`tests.figures.moves` to a reading, handing it the records the
 reading was taken from.
@@ -46,7 +46,6 @@ from tests.test_services.test_statement_match._builders import (
     a_submission,
     an_import,
 )
-from tools.ci.exit_status import NOTHING_MEASURED
 
 #: The groceries row ends 5.00 higher, found by the plan's own name in the records.
 _MOVES = """
@@ -85,9 +84,9 @@ def test_the_whole_reading_is_written_as_the_module_says_it_becomes(world, tmp_p
      "    return {'a': Decimal('5.00')}\n", "Decimal is not JSON serializable"),
 ], ids=["it writes to the records", "it holds no such function", "an amount not written as text"])
 def test_a_module_that_cannot_answer_ends_the_run_and_writes_nothing(tmp_path, module, why):
-    """Exit 2, the reason on stderr."""
+    """Exit 1, the reason on stderr."""
     done, written = expect(tmp_path, module, {"a": "1.00"})
-    assert done.returncode == NOTHING_MEASURED, done.stderr
+    assert done.returncode == 1, done.stderr
     assert why in done.stderr
     assert not written.exists()
 

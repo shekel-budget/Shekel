@@ -11,6 +11,7 @@ from app.enums import LedgerAccountKindEnum
 from app.extensions import db
 from app.services import loan_ledger, loan_walk_reads, pay_period_admin
 from app.services.ledger_lines import linked_key, loan_key
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import (
     account_net,
     linked_key_of,
@@ -237,7 +238,7 @@ class TestTheAnchorsBookTheOwedBalance:
             assert account_net(
                 db.session, loan.id, scenario_id,
             ) == Decimal("-250000.00")
-            assert trueup_lines(db.session, linked_key(loan), scenario_id) == []
+            assert trueup_lines(db.session, linked_key(loan), scenario_id) == EMPTY_LIST
 
     def test_a_pre_trueup_payment_re_bases_the_trueup(self, app, seed_user, seed_periods):
         """Settling a pre-trueup payment re-bases the true-up.
@@ -350,10 +351,10 @@ class TestTheAnchorsBookTheOwedBalance:
             ) == Decimal("-100000.00")
             assert _equity_net(loan, scenario_id) == Decimal("100000.00")
             interest = loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id)
-            assert [
+            assert not [
                 line for line in scenario_lines(db.session, scenario_id)
                 if line.key == interest
-            ] == []
+            ]
 
 
 class TestLoanAnchorPeriodAttribution:

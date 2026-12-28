@@ -17,6 +17,7 @@ from app.services import account_service
 from app.services.balance_at import BalanceContext
 
 from app.models.amount_ownership import AmountOwnership
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
@@ -401,7 +402,7 @@ class TestArchivedAccounts:
             result = savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(seed_user["user"].id),
             )
-            assert result["archived_accounts"] == []
+            assert result["archived_accounts"] == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods")
     def test_archived_has_balance_only(self, app, seed_user):

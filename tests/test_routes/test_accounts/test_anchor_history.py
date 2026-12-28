@@ -13,6 +13,9 @@ from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
+from app.models.interest_params import InterestParams
+from app.models.ref import AccountType
+from app.services import account_service, balance_at, pay_period_service
 from tests._test_helpers import (
     all_periods,
     append_balance_assertion,
@@ -21,9 +24,6 @@ from tests._test_helpers import (
     LoanSpec,
     settle_instant_on,
 )
-from app.models.interest_params import InterestParams
-from app.models.ref import AccountType
-from app.services import account_service, balance_at, pay_period_service
 
 from ._helpers import _create_other_user_account
 
@@ -539,7 +539,7 @@ class TestTheBalanceHistoryCard:
             assert hidden.count("<tr>") == 3
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_rows_shown_are_the_most_recently_RECORDED(self, app, auth_client, seed_user):
+    def test_the_rows_shown_are_the_most_recently_recorded(self, app, auth_client, seed_user):
         """A back-dated write is visible without expanding the disclosure.
 
         The card's whole job is giving that write a retrieval path (**N-205**),

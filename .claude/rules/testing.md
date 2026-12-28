@@ -81,6 +81,13 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   in order. `db` is imported, never a parameter; `del x` only hides one.
   `docs/testing-standards.md`, How a test asks for its set-up.
 - **Check for existing coverage** before writing a new test.
+- **A test that checks a package's inside goes in that package's own test folder**, the one of its
+  name: `app/services/balance_at` is tested by `tests/test_services/test_balance_at`, a folder or
+  one file. There it may import the package's private modules and names, and the private names of a
+  public file are for that file's own tests. Any other test, and every shared helper, asks the
+  public surface, as `app/` does (gate: `shekel-private-module-import`; a disable is a fault).
+  Moving a test into the folder only to reach a name is the same reach: it goes there when the
+  package is what it checks.
 - **Money that moved is made and checked through `tests/_events/`** (`bought`, `paid`, `matched`,
   `events_of`, ...), never by naming its tables, which step#6237 replaces. The files that still name
   them are listed, one to a line, in `tests/test_events/still_name_the_tables.txt`; the test beside
@@ -120,6 +127,10 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   records present, financial amounts correct, right template / HTMX fragment.
 - **Service tests assert exact computed values** -- include a comment showing the
   arithmetic that produces the expected number, not `result > 0`.
+- **An empty answer is compared with a named empty** of `tests/_empty.py`, `== EMPTY_LIST`,
+  `EMPTY_TUPLE` or `EMPTY_DICT`. A bare `[]`, `()` or `{}` is refused (gate:
+  `shekel-bare-empty-comparison`); no gate sees `not rows`, which passes a `None` too, so it is
+  for a list, tuple or dict the test made itself.
 - **Edge-case tests assert the specific edge behavior**, not just "did not crash."
   A test that does not verify behavior is worse than no test, and one that
   duplicates existing coverage is a finding.

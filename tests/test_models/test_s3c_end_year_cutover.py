@@ -52,6 +52,7 @@ from app.models.salary_raise import SalaryRaise
 from app.models.user import UserSettings
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import load_migration_module, start_test_pay_list
 
 MIGRATION = "d4e8b1c62f07_the_end_year_moves_onto_the_raise.py"
@@ -324,7 +325,7 @@ class TestTheBackfillCarriesEachOwnersHorizon:
 
             assert _terminal_year_of(row.id) is None
 
-    def test_each_owner_takes_their_OWN_horizon(
+    def test_each_owner_takes_their_own_horizon(
         self, app, seed_user, seed_second_user,
     ):
         """Two owners, two horizons, and neither raise takes the other's.
@@ -576,7 +577,7 @@ class TestARaiseStopsBadgingAfterItsEndYear:
             _raise(profile, effective_year=2027, terminal_year=2031)
             db.session.refresh(profile)
 
-            assert _badged_paydays(profile, 2032) == [], (
+            assert _badged_paydays(profile, 2032) == EMPTY_LIST, (
                 "the banner badged a raise in 2032 whose last believed "
                 "year is 2031; the raise walk stopped applying it, so the "
                 "surfaces now announce a raise that moves no money"

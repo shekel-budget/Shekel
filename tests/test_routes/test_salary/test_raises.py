@@ -489,7 +489,7 @@ class TestARaisesEndYearIsWrittenHere:
             assert self._only_raise(profile.id) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_no_end_year_WINS_over_a_year_the_box_still_holds(self, app, auth_client, seed_user):
+    def test_no_end_year_wins_over_a_year_the_box_still_holds(self, app, auth_client, seed_user):
         """The mode is authoritative, so this stores ``NULL`` -- it is not refused.
 
         **This case inverted on review.**  It asserted a REFUSAL, because the

@@ -217,7 +217,7 @@ class TestRegenerateHappyPath:
             assert all(r.passed for r in check_balance_anomalies(db.session))
             assert all(r.passed for r in check_referential_integrity(db.session))
 
-    def test_the_door_leaves_the_rebuilt_tail_EMPTY(self, app, seed_user):
+    def test_the_door_leaves_the_rebuilt_tail_empty(self, app, seed_user):
         """The door rebuilds the tail and generates nothing into it.
 
         The door's half of ruling **R-R38**.  The case below runs both halves
@@ -745,16 +745,11 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
             _spanning_periods(db.session, seed_user, count=8)
             user_id = seed_user["user"].id
 
-            with pytest.raises(
-                TypeError, match="unexpected keyword argument 'confirms'",
-            ):
-                # Pylint: ``unexpected-keyword-arg`` -- the call passes a gap
-                # answer the door does not take; its TypeError is this case's
-                # subject.
-                pay_period_admin.regenerate_pay_periods(  # pylint: disable=unexpected-keyword-arg
-                    user_id, new_start_date=date(2026, 7, 10), num_periods=3,
-                    rhythm=rhythm_of(14), confirms=object(),
-                )
+            pytest.raises(
+                TypeError, pay_period_admin.regenerate_pay_periods,
+                user_id, new_start_date=date(2026, 7, 10), num_periods=3,
+                rhythm=rhythm_of(14), confirms=object(),
+            ).match("unexpected keyword argument 'confirms'")
             with pytest.raises(ValidationError):
                 pay_period_admin.regenerate_pay_periods(
                     user_id, new_start_date=date(2026, 7, 10), num_periods=3,
@@ -762,7 +757,7 @@ class TestABatchMayNotSkipAPaycheckOfThePlan:
                 )
             db.session.rollback()
 
-    def test_a_re_phase_of_a_few_days_is_NEVER_refused(self, app, seed_user):
+    def test_a_re_phase_of_a_few_days_is_never_refused(self, app, seed_user):
         """The window is exactly one paycheck wide, and its floor day is accepted.
 
         The floor is the first projected payday past the last kept one and

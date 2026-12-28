@@ -135,7 +135,8 @@ class TestTheCallersRenderParseableAttributes:
         assert b' minlength="12"' in password and b' maxlength="72"' in password
 
     def test_the_pay_period_count_boxes_read_the_batch_bounds(self, auth_client):
-        """Extend, add earlier, regenerate and reset bound the count by the batch policy, not a literal.
+        """Extend, add earlier, regenerate and reset bound the count by the batch policy, not a
+        literal.
 
         Four boxes share ``id="num_periods"`` on this page, one per form --
         pre-existing, and reported by this step's review rather than fixed
@@ -164,7 +165,7 @@ class TestTheCallersRenderParseableAttributes:
         ]
         assert len(controls) > 3, "the page rendered no controls to grade"
         offenders = [t for t in controls if ESCAPED_ATTRIBUTE in t]
-        assert offenders == [], offenders
+        assert not offenders, offenders
 
     def test_a_422_re_render_keeps_its_aria_parseable(self, bare_auth_client):
         """The refusal path, where ``aria-invalid`` is actually emitted."""

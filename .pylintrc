@@ -24,11 +24,13 @@ init-hook='import sys, os; sys.path.insert(0, os.path.abspath("tools/pylint")); 
 # shekel-unclassified-fenced-export
 # (every public function in a fenced module must be explicitly classified as a
 # balance producer or not, so the balance fence fails CLOSED rather than
-# leaking a new producer nobody listed), and shekel-private-module-import (a
-# package's private modules are private: no module may import another package's
-# _module, nor any name from it -- the balance arc's D-gate). See
-# docs/coding-standards.md (Type Safety, Reference Tables) for the rules they
-# enforce.
+# leaking a new producer nobody listed), and shekel-private-module-import (what a
+# package keeps private is private: no module may import another package's
+# _module, nor any name from it, nor a _name of another file of app; an owner's own
+# tests are inside it -- the balance arc's D-gate), and
+# shekel-bare-empty-comparison (a test compares an empty answer with a named
+# empty). See docs/coding-standards.md (Type Safety, Reference Tables) for the
+# rules they enforce.
 load-plugins=pylint.extensions.docparams,shekel_checkers
 
 [FORMAT]

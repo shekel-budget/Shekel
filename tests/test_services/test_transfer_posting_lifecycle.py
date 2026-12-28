@@ -48,19 +48,20 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
+from app.services import cash_ledger
+from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_period,
     ledger_net,
 )
+from tests._the_only import the_only
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
     typed,
 )
-from app.services import cash_ledger
-from app.models.amount_ownership import AmountOwnership
 
 
 # ---------------------------------------------------------------------------
@@ -71,9 +72,9 @@ from app.models.amount_ownership import AmountOwnership
 def _family_nets(transfer, scenario_id):
     """Return ``{chart key: net}`` over the lines of the one settled transfer.
 
-    Both sides file in the transfer's one paycheck, and the unpacking says so.
+    Both sides file in the transfer's one paycheck, and ``the_only`` says so.
     """
-    ((period_id, nets),) = budgeted_nets_by_period(db.session, scenario_id).items()
+    period_id, nets = the_only(budgeted_nets_by_period(db.session, scenario_id).items())
     assert period_id == transfer.pay_period_id
     return nets
 

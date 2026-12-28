@@ -18,16 +18,14 @@ from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.ref import CalcMethod, PaycheckLineKind, FilingStatus, RaiseType
 from app.enums import WithholdingKindEnum
-
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-
+from app.services.obligations_aggregator import todays_price
 from tests._stub_period import stub_period_on
 from tests._test_helpers import add_test_pay_stub, all_periods, NO_TAX_LAW, state_and_fica_law
 
 from ._helpers import _create_profile, _create_second_user_salary_profile, _capture_render
-from app.services.obligations_aggregator import todays_price
 
 
 # ── Negative Paths ────────────────────────────────────────────────

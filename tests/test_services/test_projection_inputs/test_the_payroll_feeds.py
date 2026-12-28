@@ -27,6 +27,7 @@ from app.services.projection_inputs import (
     load_payroll_wiring,
     price_payroll_feeds,
 )
+from tests._empty import EMPTY_DICT
 from tests._test_helpers import make_line_cadence_rule, pricing_over, start_test_pay_list
 
 from ._helpers import _seed_deductions_fixture
@@ -100,7 +101,7 @@ class TestLoadPayrollFeeds:
                 assert feeds[ids["acct_b_id"]].employee_at(period) == Decimal("250")
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_two_deductions_on_ONE_profile_are_summed_ONCE(self, app, seed_user, seed_second_user):
+    def test_two_deductions_on_one_profile_are_summed_once(self, app, seed_user, seed_second_user):
         """An account funded twice by one job reads the SUM, not the double.
 
         The fold reads each funding PROFILE's breakdown, and one breakdown
@@ -153,7 +154,7 @@ class TestLoadPayrollFeeds:
         return next(p for p in axis if p.start_date > far - timedelta(days=30))
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_a_period_PAST_the_horizon_is_priced_not_held(self, app, seed_user, seed_second_user):
+    def test_a_period_past_the_horizon_is_priced_not_held(self, app, seed_user, seed_second_user):
         """Both resolvers answer a projected period off the engine.
 
         **The capability plan step salary:S3-e-2 exists for** (ruling
@@ -187,7 +188,7 @@ class TestLoadPayrollFeeds:
             assert feed.gross_at(projected) == Decimal("3846.15")
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_a_cadence_skip_PAST_the_horizon_prices_zero_not_the_previous_payday(
+    def test_a_cadence_skip_past_the_horizon_prices_zero_not_the_previous_payday(
         self, app, seed_user, seed_second_user,
     ):
         """A 24-per-year line is ``$0.00`` on a projected month's third payday.
@@ -246,7 +247,7 @@ class TestLoadPayrollFeeds:
             assert feed.employee_at(three[2]) == Decimal("250")
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_a_resolver_fired_past_the_loader_issues_NO_query(
+    def test_a_resolver_fired_past_the_loader_issues_no_query(
         self, app, seed_user, seed_second_user,
     ):
         """Walking a feed over projected periods touches the database not at all.
@@ -329,7 +330,7 @@ class TestLoadPayrollFeeds:
                     feed.gross_at(period)
             finally:
                 event.remove(db.engine, "before_cursor_execute", _count)
-            assert statements == []
+            assert not statements
             # Non-vacuity for the raise path: the pricer the feed read priced
             # at least one walked paycheck with the raise's own label, the
             # first each July's application reaches, so the banner's path
@@ -349,7 +350,7 @@ class TestLoadPayrollFeeds:
             assert any(taken) and not all(taken)
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_an_inactive_or_ARCHIVED_line_contributes_nothing(
+    def test_an_inactive_or_archived_line_contributes_nothing(
         self, app, seed_user, seed_second_user,
     ):
         """Acct A reads $500, not $500 + $999 + $888.
@@ -375,7 +376,7 @@ class TestLoadPayrollFeeds:
             assert feed.employee_at(calendar.saved()[0]) == Decimal("500")
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_a_gross_is_priced_only_where_a_funding_profile_is_NAMED(
+    def test_a_gross_is_priced_only_where_a_funding_profile_is_named(
         self, app, seed_user, seed_second_user,
     ):
         """``salary_profile_id`` set -> a gross per payday; unset -> none at all.
@@ -477,7 +478,7 @@ class TestLoadPayrollFeeds:
             assert feeds[ids["acct_a_id"]].gross_at(first) == Decimal("3846.15")
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_an_ARCHIVED_funding_profile_models_no_employer_money(
+    def test_an_archived_funding_profile_models_no_employer_money(
         self, app, seed_user, seed_second_user,
     ):
         """A job the owner has left does not fund an employer contribution.
@@ -505,7 +506,7 @@ class TestLoadPayrollFeeds:
             assert feed.funds_employer is False
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_ANOTHER_OWNERS_profile_prices_nothing(self, app, seed_user, seed_second_user):
+    def test_another_owners_profile_prices_nothing(self, app, seed_user, seed_second_user):
         """The read scopes by owner, not only the write door.
 
         ``salary:R14-a`` closed the forged FK at the deduction door and its
@@ -580,8 +581,8 @@ class TestLoadPayrollFeeds:
                 feeds = load_payroll_feeds(pricing, [], {})
             finally:
                 event.remove(db.engine, "before_cursor_execute", _count)
-            assert feeds == {}
-            assert statements == [], (
+            assert feeds == EMPTY_DICT
+            assert not statements, (
                 "an empty account list issued a query: " + "; ".join(statements)
             )
 
@@ -715,7 +716,7 @@ class TestTheFeedIsBuiltOverTheWiring:
                 believed = build_payroll_feeds(wiring, believed_pricers)
             finally:
                 event.remove(db.engine, "before_cursor_execute", _count)
-            assert statements == [], (
+            assert not statements, (
                 "build_payroll_feeds issued a query; the queries belong to "
                 "load_payroll_wiring alone"
             )
@@ -729,7 +730,7 @@ class TestTheFeedIsBuiltOverTheWiring:
             )
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_price_payroll_feeds_prices_each_profile_under_ITS_OWN_terms(
+    def test_price_payroll_feeds_prices_each_profile_under_its_own_terms(
         self, app, seed_user, seed_second_user,
     ):
         """The one pricer-map spelling dispatches ``terms_for`` per profile.
@@ -792,7 +793,7 @@ class TestTheFeedIsBuiltOverTheWiring:
             )
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
-    def test_a_pricer_map_missing_a_wired_profile_is_REFUSED(
+    def test_a_pricer_map_missing_a_wired_profile_is_refused(
         self, app, seed_user, seed_second_user,
     ):
         """A public door's precondition, refused once by name.

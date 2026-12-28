@@ -123,7 +123,10 @@ class TestPeriodHeaderDateFormat:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            offset = derived_span(next_year_period).period_index - derived_span(current_period).period_index
+            offset = (
+                derived_span(next_year_period).period_index
+                - derived_span(current_period).period_index
+            )
             resp = auth_client.get(f"/grid?periods=3&offset={offset}")
             assert resp.status_code == 200
             html = resp.data.decode()
@@ -144,7 +147,10 @@ class TestPeriodHeaderDateFormat:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            first_offset = derived_span(periods[0]).period_index - derived_span(current_period).period_index
+            first_offset = (
+                derived_span(periods[0]).period_index
+                - derived_span(current_period).period_index
+            )
             resp = auth_client.get(f"/grid?periods=3&offset={first_offset}")
             assert resp.status_code == 200
             html = resp.data.decode()
@@ -172,7 +178,10 @@ class TestPeriodHeaderDateFormat:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            offset = derived_span(future_period).period_index - derived_span(current_period).period_index
+            offset = (
+                derived_span(future_period).period_index
+                - derived_span(current_period).period_index
+            )
             resp = auth_client.get(f"/grid?periods=3&offset={offset}")
             assert resp.status_code == 200
             html = resp.data.decode()
@@ -204,7 +213,10 @@ class TestPeriodHeaderDateFormat:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            offset = derived_span(last_current).period_index - derived_span(current_period).period_index
+            offset = (
+                derived_span(last_current).period_index
+                - derived_span(current_period).period_index
+            )
             resp = auth_client.get(f"/grid?periods=6&offset={offset}")
             assert resp.status_code == 200
             html = resp.data.decode()
@@ -245,7 +257,10 @@ class TestPeriodHeaderDateFormat:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            offset = derived_span(periods[0]).period_index - derived_span(current_period).period_index
+            offset = (
+                derived_span(periods[0]).period_index
+                - derived_span(current_period).period_index
+            )
             resp = auth_client.get(f"/grid?periods=6&offset={offset}")
             assert resp.status_code == 200
             html = resp.data.decode()
@@ -295,7 +310,10 @@ class TestPeriodHeaderDateFormat:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            offset = derived_span(periods[0]).period_index - derived_span(current_period).period_index
+            offset = (
+                derived_span(periods[0]).period_index
+                - derived_span(current_period).period_index
+            )
             resp = auth_client.get(f"/grid?periods=3&offset={offset}")
             assert resp.status_code == 200
             html = resp.data.decode()
@@ -325,7 +343,10 @@ class TestPeriodHeaderDateFormat:
             current_period = current_pay_period(
                 seed_user["user"].id
             )
-            offset = derived_span(dec_period).period_index - derived_span(current_period).period_index
+            offset = (
+                derived_span(dec_period).period_index
+                - derived_span(current_period).period_index
+            )
             resp = auth_client.get(f"/grid?periods=3&offset={offset}")
             assert resp.status_code == 200
             html = resp.data.decode()

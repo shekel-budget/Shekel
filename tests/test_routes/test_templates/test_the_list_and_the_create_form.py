@@ -237,7 +237,9 @@ class TestTemplateCreate:
                 name="Internet Bill",
             ).count() == 0
 
-    def test_create_template_with_recurrence(self, app, auth_client, seed_user, seed_periods_today):
+    def test_create_template_with_recurrence(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /templates creates a template with recurrence and generates transactions."""
         with app.app_context():
             txn_type = db.session.query(TransactionType).filter_by(name="Expense").one()

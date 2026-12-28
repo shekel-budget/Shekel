@@ -40,6 +40,7 @@ What each class covers:
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -71,6 +72,7 @@ from app.services import recurrence_engine
 from app.services.recurring_definition import read_definition
 from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, EnvelopeTurn
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     make_cadence_rule,
     state_template_price,
@@ -111,6 +113,13 @@ def _monthly(
     )
 
 
+def _transfer_naming(source_id: int, destination_id: int) -> SimpleNamespace:
+    """A definition naming two accounts, as a transfer does, and nothing else a rule reads."""
+    return SimpleNamespace(
+        newest_from_account_id=source_id, newest_to_account_id=destination_id,
+    )
+
+
 def _dates(placements) -> list[date]:
     """Return the occurrence dates of *placements*, in walk order."""
     return [placement.occurrence for placement in placements]
@@ -119,7 +128,7 @@ def _dates(placements) -> list[date]:
 class TestTheWalkStopsAtTheBooks:
     """Both walks drop an occurrence whose row would land on or before the books."""
 
-    def test_an_occurrence_BEFORE_the_books_is_not_walked(self):
+    def test_an_occurrence_before_the_books_is_not_walked(self):
         """The Van Payment on 03-22 against Checking's 03-26 opening.
 
         Unbounded, the prepended 03-12 paycheck places it -- which is the
@@ -139,7 +148,7 @@ class TestTheWalkStopsAtTheBooks:
         assert date(2026, 3, 22) not in walked
         assert walked[0] == date(2026, 4, 22)
 
-    def test_an_occurrence_ON_the_opening_is_not_walked(self):
+    def test_an_occurrence_on_the_opening_is_not_walked(self):
         """R-HG's strict reading: the opening is the CLOSE of its day.
 
         Paired with the case below so the comparison cannot be off by one in
@@ -157,7 +166,7 @@ class TestTheWalkStopsAtTheBooks:
         assert date(2026, 4, 22) not in walked
         assert walked[0] == date(2026, 5, 22)
 
-    def test_the_day_AFTER_the_opening_is_walked(self):
+    def test_the_day_after_the_opening_is_walked(self):
         """The other side of the boundary: a day after the books is theirs."""
         calendar = build_calendar(
             first_payday=_PREPENDED, cadence_days=14, count=12,
@@ -170,7 +179,7 @@ class TestTheWalkStopsAtTheBooks:
             date(2026, 3, 22)
         )
 
-    def test_the_PROJECTED_walk_drops_the_same_occurrences(self):
+    def test_the_projected_walk_drops_the_same_occurrences(self):
         """The loan estimate's walk and generation's cannot disagree.
 
         Both go through one composition; this pins that the projected one --
@@ -193,7 +202,7 @@ class TestTheWalkStopsAtTheBooks:
         assert date(2026, 3, 22) not in projected
         assert projected == saved
 
-    def test_an_UNPLACED_occurrence_is_kept_as_it_always_was(self):
+    def test_an_unplaced_occurrence_is_kept_as_it_always_was(self):
         """An occurrence below the first payday has no row day and no row.
 
         ``period`` is ``None`` there under ``CONTAINING_DATE``; no reader
@@ -275,9 +284,9 @@ class TestWhatTheBooksDrop:
 
         assert placements_below_the_books(
             _monthly(date(2026, 3, 22)), calendar,
-        ) == ()
+        ) == EMPTY_TUPLE
 
-    def test_an_ENVELOPE_is_dropped_by_its_paychecks_last_day(self):
+    def test_an_envelope_is_dropped_by_its_paychecks_last_day(self):
         """R-PC89 through the same predicate: the straddled paycheck is kept.
 
         Every-paycheck on the 03-26 calendar, books opening 04-12 -- three
@@ -307,7 +316,7 @@ class TestWhatTheBooksDrop:
             date(2026, 3, 26),
         ]
 
-    def test_an_UNPLACED_occurrence_is_never_reported(self):
+    def test_an_unplaced_occurrence_is_never_reported(self):
         """Below the first payday there is no row day and no row to strand."""
         calendar = build_calendar(
             first_payday=date(2026, 3, 26), cadence_days=14, count=12,
@@ -332,7 +341,7 @@ class TestWhatTheBooksDrop:
 class TestTheCashDayIsCompared:
     """Ruling R-PC86: the day the money lands, not the day the rule schedules."""
 
-    def test_a_bill_scheduled_BEFORE_the_books_and_due_AFTER_is_kept(self):
+    def test_a_bill_scheduled_before_the_books_and_due_after_is_kept(self):
         """A bill scheduled the 24th, funded -- and so due -- on the next payday.
 
         Scheduled 03-24, one day before the 03-25 opening; funded from the
@@ -372,7 +381,7 @@ class TestTheCashDayIsCompared:
             date(2026, 4, 25)
         )
 
-    def test_a_PAYCHECK_cadence_is_bounded_by_its_payday(self):
+    def test_a_paycheck_cadence_is_bounded_by_its_payday(self):
         """A pay-period rule's row is dated from its paycheck's start.
 
         The 03-12 paycheck's row lands 03-12, before a 03-26 opening, and the
@@ -468,7 +477,7 @@ class TestTheFloorIsTheAccounts:
 
             assert ctx.resolved_recurrence_of(rule).books_opened == ByDay(opened)
 
-    def test_a_transfer_takes_the_LATER_of_its_two_openings(self, app, seed_user, seed_periods):
+    def test_a_transfer_takes_the_later_of_its_two_openings(self, app, seed_user, seed_periods):
         """Money leaves one account and reaches the other; both books bind.
 
         The later opening is the binding one, whichever end it is on.
@@ -483,22 +492,14 @@ class TestTheFloorIsTheAccounts:
                 starts_on=seed_periods[0].start_date,
             )
 
-            class _Transfer:  # pylint: disable=too-few-public-methods
-                """A definition naming two accounts, as a transfer does."""
-
-                newest_from_account_id = seed_user["account"].id
-                newest_to_account_id = destination.id
-
-            assert ctx.resolved_for(
-                AuthoredLine(newest=spec), _Transfer(),
-            ).books_opened == ByDay(later)
-            swapped = _Transfer()
-            swapped.newest_from_account_id, swapped.newest_to_account_id = (
-                destination.id, seed_user["account"].id,
-            )
-            assert ctx.resolved_for(
-                AuthoredLine(newest=spec), swapped,
-            ).books_opened == ByDay(later)
+            for source_id, destination_id in (
+                (seed_user["account"].id, destination.id),
+                (destination.id, seed_user["account"].id),
+            ):
+                assert ctx.resolved_for(
+                    AuthoredLine(newest=spec),
+                    _transfer_naming(source_id, destination_id),
+                ).books_opened == ByDay(later)
 
     def test_a_definition_moving_no_money_has_no_floor(self, app, seed_user, seed_periods):
         """A payroll line's rule: no template, no account, no floor."""
@@ -516,7 +517,7 @@ class TestTheFloorIsTheAccounts:
 class TestGenerationStopsAtTheBooks:
     """PC-500's regression: no row is generated on or before its books."""
 
-    def test_a_template_on_a_LATER_opened_account_generates_only_above_it(
+    def test_a_template_on_a_later_opened_account_generates_only_above_it(
         self, app, seed_user, seed_periods,
     ):
         """The seeded account's books open before the schedule; this one's do not.
@@ -597,7 +598,7 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
 
         assert _dates(occurrence_placements(envelope, calendar))[0] == _PREPENDED
 
-    def test_a_BILL_in_the_same_paycheck_is_not_walked(self):
+    def test_a_bill_in_the_same_paycheck_is_not_walked(self):
         """The same rule as a bill: its row's due day 03-12 is inside the books."""
         calendar, bill = self._every_paycheck(
             books=date(2026, 3, 20), is_envelope=False,
@@ -607,7 +608,7 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
             date(2026, 3, 26)
         )
 
-    def test_an_envelope_whose_paycheck_ENDS_ON_the_opening_is_not_walked(self):
+    def test_an_envelope_whose_paycheck_ends_on_the_opening_is_not_walked(self):
         """R-HG's strict reading on the paycheck's last day: 03-25 is inside."""
         calendar, envelope = self._every_paycheck(
             books=date(2026, 3, 25), is_envelope=True,
@@ -617,7 +618,7 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
             date(2026, 3, 26)
         )
 
-    def test_an_envelope_whose_paycheck_ends_the_day_AFTER_is_walked(self):
+    def test_an_envelope_whose_paycheck_ends_the_day_after_is_walked(self):
         """The other side of the boundary, so ``>=`` for ``>`` fails one."""
         calendar, envelope = self._every_paycheck(
             books=date(2026, 3, 24), is_envelope=True,
@@ -651,7 +652,7 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
 
         assert _dates(walked)[0] == first_walked
 
-    def test_the_PROJECTED_walk_agrees_for_an_envelope(self):
+    def test_the_projected_walk_agrees_for_an_envelope(self):
         """The loan estimate's walk takes the same picker as generation's."""
         calendar, envelope = self._every_paycheck(
             books=date(2026, 3, 20), is_envelope=True,
@@ -666,7 +667,7 @@ class TestAnEnvelopeComparesItsPaychecksLastDay:
 class TestTheEnvelopeFlagIsTheDefinitions:
     """The read pass attaches the definition's envelope flag beside its floor."""
 
-    def test_an_envelope_and_a_bill_stating_one_spec_resolve_APART(
+    def test_an_envelope_and_a_bill_stating_one_spec_resolve_apart(
         self, app, seed_user, seed_periods,
     ):
         """The memo keys on the flag: a bill never walks an envelope's value.
@@ -707,15 +708,10 @@ class TestTheEnvelopeFlagIsTheDefinitions:
                 starts_on=seed_periods[0].start_date,
             )
 
-            class _Transfer:  # pylint: disable=too-few-public-methods
-                """A definition naming two accounts and no envelope flag."""
-
-                newest_from_account_id = seed_user["account"].id
-                newest_to_account_id = seed_user["account"].id
-
-            assert ctx.resolved_for(AuthoredLine(newest=spec), _Transfer()).envelopes == (
-                EnvelopePaychecks()
-            )
+            assert ctx.resolved_for(
+                AuthoredLine(newest=spec),
+                _transfer_naming(seed_user["account"].id, seed_user["account"].id),
+            ).envelopes == EnvelopePaychecks()
 
     def test_generation_writes_the_envelope_of_the_straddled_paycheck(
         self, app, seed_user, seed_periods,
@@ -766,7 +762,7 @@ class TestTheBooksNeverEndTheRule:
     while the closing counted only the rows' half.
     """
 
-    def test_the_split_IS_the_two_public_answers(self):
+    def test_the_split_is_the_two_public_answers(self):
         """One walk: its halves are what both public walks answer, and together all of it."""
         calendar = build_calendar(
             first_payday=_PREPENDED, cadence_days=14, count=12,
@@ -826,7 +822,7 @@ class TestTheBooksNeverEndTheRule:
             reading, resolved=once, placements=walk.kept,
             below_the_books=walk.below_the_books,
         )
-        assert _dates(spent.placements) == []
+        assert _dates(spent.placements) == EMPTY_LIST
         assert once.closing.has_closed(
             on=after_the_second, reading=spent.bound_reading,
         )

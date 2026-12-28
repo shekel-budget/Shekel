@@ -20,6 +20,7 @@ import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
@@ -82,7 +83,7 @@ class TestABillMovedLater:
         with _later(auth_client, _MAR_10):
             _pay(auth_client, _row_of(rent, _FEB_28))
 
-            assert _ended(auth_client, rent, _MAR_10, **_ends(date(2026, 3, 15))) == []
+            assert _ended(auth_client, rent, _MAR_10, **_ends(date(2026, 3, 15))) == EMPTY_LIST
 
     def test_a_number_of_times_stops_it(self, auth_client, rent):
         """On Feb 10, once in all: January's was that one."""
@@ -90,7 +91,7 @@ class TestABillMovedLater:
             assert _ended(
                 auth_client, rent, _FEB_10,
                 recurrence_end_mode="after_occurrences", max_occurrences="1",
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_new_repeat_takes_its_place(self, auth_client, rent):
         """On Feb 10, $600.00 every paycheck from Feb 20: Feb 28's $1,200.00 goes."""
@@ -138,7 +139,7 @@ def test_one_funded_from_the_paycheck_after_it(auth_client, seed_user, kind):
         assert (moved.pay_period.start_date, moved.due_date) == (_MAR_6, _MAR_6)
 
     with _later(auth_client, _MAR_10):
-        assert _ended(auth_client, bill, _MAR_10, **_ends(date(2026, 2, 27))) == []
+        assert _ended(auth_client, bill, _MAR_10, **_ends(date(2026, 2, 27))) == EMPTY_LIST
 
 
 def test_a_rebuilt_payday_moves_it_too(auth_client, seed_user, kind):
@@ -153,7 +154,7 @@ def test_a_rebuilt_payday_moves_it_too(auth_client, seed_user, kind):
         assert _to_pay(bill, _FEB_25)[0] == (date(2026, 3, 9), _HUNDRED)
 
     with _later(auth_client, _MAR_10):
-        assert _ended(auth_client, bill, _MAR_10, **_ends(date(2026, 3, 8))) == []
+        assert _ended(auth_client, bill, _MAR_10, **_ends(date(2026, 3, 8))) == EMPTY_LIST
 
 
 def test_a_bill_leaving_its_card_keeps_the_day_it_was_moved_to(auth_client, seed_user):

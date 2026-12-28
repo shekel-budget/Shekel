@@ -53,9 +53,7 @@ from marshmallow.exceptions import SCHEMA
 
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-# Pylint: ``shekel-private-module-import`` -- the module under test: which refusal
-# its owner hears is what these grade, and the routes package publishes none of it.
-from app.routes._form_errors import (  # pylint: disable=shekel-private-module-import
+from app.routes._form_errors import (
     ACTIONABLE_FLASH_FIELDS,
     GENERIC_VALIDATION_FLASH,
     flash_message_for_errors,
@@ -347,7 +345,7 @@ class TestEveryRefusalTheSchemaRaisesIsHeard:
             refused - set(ACTIONABLE_FLASH_FIELDS) - _DYNAMICALLY_NAMED_FIELDS
         )
 
-        assert unheard == [], (
+        assert not unheard, (
             f"app/schemas/validation/_recurrence.py refuses these fields but "
             f"ACTIONABLE_FLASH_FIELDS does not carry them, so each message is "
             f"dead copy and the user gets the generic prompt: {unheard}"
@@ -411,7 +409,7 @@ class TestEveryRaiseRefusalIsHeard:
     def test_every_raise_refusal_is_on_the_allowlist(self):
         """A raise refusal whose key is unlisted can never reach the owner."""
         unheard = sorted(_fields_the_raise_schema_refuses() - set(ACTIONABLE_FLASH_FIELDS))
-        assert unheard == [], (
+        assert not unheard, (
             f"RaiseCreateSchema refuses these keys but ACTIONABLE_FLASH_FIELDS "
             f"does not carry them: {unheard}"
         )
@@ -449,7 +447,7 @@ class TestTheAllowlistNamesRealFields:
 
         stale = sorted(set(ACTIONABLE_FLASH_FIELDS) - declared)
 
-        assert stale == [], (
+        assert not stale, (
             f"these keys are flashed verbatim but no schema declares them, so "
             f"the message can never appear: {stale}"
         )

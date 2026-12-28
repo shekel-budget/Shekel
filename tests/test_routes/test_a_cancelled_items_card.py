@@ -187,7 +187,9 @@ class TestTheRestOfTheGrid:
     def test_a_save_that_cancels_or_undoes_it_reloads_the_grid(
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
-        """By the Status box and by Undo cancel, as the Cancel button's door does; a note does not."""
+        """By the Status box and by Undo cancel, as the Cancel button's door does; a note does
+        not.
+        """
         item = _planned(kind, seed_user, seed_periods_today)
         cancelled = str(status_id_of(StatusEnum.CANCELLED))
 

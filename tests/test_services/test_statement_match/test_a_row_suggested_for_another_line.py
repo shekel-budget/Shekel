@@ -37,6 +37,7 @@ from app.services.statement_match._card_sections import (
 from app.services.statement_match._pairing import (
     DAY_WINDOW,
 )
+from tests._empty import EMPTY_TUPLE
 
 from ._builders import (
     a_bank_line,
@@ -107,7 +108,7 @@ def _the_line(seed_user, line, *, taken_by, row_id):
 class TestTheRowCountsForTheStoreItNames:
     """The mix-up itself."""
 
-    def test_a_charge_NO_rule_reaches_is_told_of_it(self, seed_user):
+    def test_a_charge_no_rule_reaches_is_told_of_it(self, seed_user):
         """The row, its figure, and which line the app suggested it for."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
@@ -120,12 +121,12 @@ class TestTheRowCountsForTheStoreItNames:
 
         assert held is not None
         assert [row.row_id for row in held.rows] == [logged.ref]
-        assert held.named_for_merchant == ()
-        assert held.inside_destination == ()
+        assert held.named_for_merchant == EMPTY_TUPLE
+        assert held.inside_destination == EMPTY_TUPLE
         assert held.total == Decimal("-50.00")
         assert held.suggested_for(held.rows[0]).line_id == shell.id
 
-    def test_a_RULE_does_not_file_the_charge_beside_it(self, seed_user):
+    def test_a_rule_does_not_file_the_charge_beside_it(self, seed_user):
         """`$54.12` filed beside `$50.00` is `$104.12` for one shop.
 
         The sentence says the owner has matched the row to nothing, and not
@@ -171,7 +172,7 @@ class TestTheRowCountsForTheStoreItNames:
 class TestOnlyTheNameTakesARowBack:
     """Each way a suggested row is left where the suggestion put it."""
 
-    def test_a_row_that_names_NEITHER_store_is_left(self, seed_user):
+    def test_a_row_that_names_neither_store_is_left(self, seed_user):
         """``weekly shop`` in the rule's own envelope: the exact figure is the
         better evidence, and the envelope holds every store's purchases."""
         groceries = an_envelope(seed_user)
@@ -185,7 +186,7 @@ class TestOnlyTheNameTakesARowBack:
 
         assert item.already_held is None
 
-    def test_a_row_that_names_BOTH_lines_is_left(self, seed_user):
+    def test_a_row_that_names_both_lines_is_left(self, seed_user):
         """Two swipes at one store on one day: the first matched the figure."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
@@ -200,7 +201,7 @@ class TestOnlyTheNameTakesARowBack:
     @pytest.mark.parametrize("days_apart, counts", [
         (DAY_WINDOW, True), (DAY_WINDOW + 1, False),
     ])
-    def test_a_row_BEYOND_the_window_is_left(self, seed_user, days_apart, counts):
+    def test_a_row_beyond_the_window_is_left(self, seed_user, days_apart, counts):
         """The purchase is on the first day; Food Lion posted 14 or 15 later."""
         a_later_period(seed_user)
         logged = a_purchase(
@@ -214,7 +215,7 @@ class TestOnlyTheNameTakesARowBack:
 
         assert (item.already_held is not None) is counts
 
-    def test_a_PLAN_the_statements_could_not_have_shown_is_left(self, seed_user):
+    def test_a_plan_the_statements_could_not_have_shown_is_left(self, seed_user):
         """**ruling#4889**, kept for a suggested row: next paycheck's bill.
 
         Both charges posted on this paycheck's first day, so the recorded
@@ -232,7 +233,7 @@ class TestOnlyTheNameTakesARowBack:
         )
 
         assert item.already_held is None
-        assert review.held_rows.rows == ()
+        assert review.held_rows.rows == EMPTY_TUPLE
 
 
 class TestTheMatchPaneOffersIt:
@@ -265,7 +266,7 @@ class TestTheMatchPaneOffersIt:
         assert set(purchases) == {logged.ref, free.ref}
         assert [row.row_id for row in offered.matching("50.00")] == [logged.ref]
 
-    def test_the_line_it_was_suggested_FOR_is_not_offered_it_again(self, seed_user):
+    def test_the_line_it_was_suggested_for_is_not_offered_it_again(self, seed_user):
         """Its own pane draws the row ticked, from the suggestion."""
         logged = a_purchase(
             seed_user, an_envelope(seed_user), amount="50.00",
@@ -286,13 +287,13 @@ class TestTheMatchPaneOffersIt:
             if row.kind is RowKind.PURCHASE
         }
 
-    def test_MATCH_is_open_on_that_row_ALONE(self, seed_user):
+    def test_match_is_open_on_that_row_alone(self, seed_user):
         """A bill is the only row the account holds, and Shell's charge took
         it.  Food Lion's card was told there was nothing to match against."""
         bill = a_transaction(seed_user, name=MERCHANT, amount="50.00")
         shell, food_lion = _two_charges(seed_user)
         review, _ = _the_line(seed_user, food_lion, taken_by=shell, row_id=bill.id)
-        assert review.held_rows.unexplained == ()
+        assert review.held_rows.unexplained == EMPTY_TUPLE
 
         [card] = [
             card for section in to_explain_sections(review)

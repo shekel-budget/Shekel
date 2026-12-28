@@ -12,6 +12,7 @@ from app.services.transfer_legs import leg_of
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import compute_spending_report
 from app.services.spending_report_service._surprises import _MAX_SURPRISES, _build_surprises
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
@@ -129,7 +130,7 @@ class TestAnOpenPlanIsNoSurprise:
 
             still_open = _asked()
             assert still_open.hero.spent_total == Decimal("40.00")
-            assert still_open.surprises.rows == []
+            assert still_open.surprises.rows == EMPTY_LIST
             assert still_open.surprises.net == Decimal("0")
 
             paid(row)

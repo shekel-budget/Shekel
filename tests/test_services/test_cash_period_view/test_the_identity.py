@@ -190,7 +190,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         assert {index for index, value in book.items() if value} == {0, 4}
         assert len({figures[p.id].balance for p in seed_periods}) > 1
 
-    def test_a_gapped_window_is_REFUSED_rather_than_reported_over(self, seed_periods):
+    def test_a_gapped_window_is_refused_rather_than_reported_over(self, seed_periods):
         """The NEGATIVE CONTROL for plan finding **P32**, shown firing.
 
         This assertion is the INVERSE of the one it replaced at plan step
@@ -222,7 +222,7 @@ class TestTheIdentityHoldsOnEveryPeriod:
         # The message names the hole it found, not just that there was one.
         assert "14 day(s) in no column" in str(excinfo.value)
 
-    def test_the_producer_given_a_REVERSED_window_answers_identically(
+    def test_the_producer_given_a_reversed_window_answers_identically(
         self, seed_user, seed_periods,
     ):
         """Ordering is DERIVED at construction, so a caller cannot state it wrong.
@@ -534,7 +534,7 @@ class TestTheViewCarriesTheBasisItWasValuedOn:
     two plan steps.
     """
 
-    def test_a_declared_salary_row_is_priced_by_its_PROFILE_in_the_subtotal(
+    def test_a_declared_salary_row_is_priced_by_its_profile_in_the_subtotal(
         self, seed_user, seed_periods, tax_law,
     ):
         """A salary row's income subtotal is what its profile pays.

@@ -147,7 +147,7 @@ class TestTheCreateArmHasAnInverse:
         assert stored.envelope_name == "Walmart"
         assert stored.category_id == category.id
 
-    def test_undo_then_RE_RECORD_does_not_double_book(self, seed_user):
+    def test_undo_then_re_record_does_not_double_book(self, seed_user):
         """The defect this step closes, as its own control.
 
         Measured before the remedy: one `-$57.96` line recorded, released and
@@ -176,7 +176,7 @@ class TestTheCreateArmHasAnInverse:
             Transaction.name == "Walmart",
         ).count() == 1
 
-    def test_a_purchase_the_owner_EDITED_refuses_the_undo(self, seed_user):
+    def test_a_purchase_the_owner_edited_refuses_the_undo(self, seed_user):
         """Their record now, so this act may not take it.
 
         The predicate is the row's own revision counter, so ANY edit counts
@@ -242,15 +242,18 @@ class TestOnePressRecordsONEContainer:
 
         scope = a_scope(seed_user)
         outcome = statement_match.apply_reviewed(
-            ReviewedBatch(transfers=(), skips=(), consent=Consent.TICKED, matches=(), incomes=(), creations=answered(
-                scope,
-                PurchaseCreation(
-                    line_id=first_line.id, new_envelope=answer,
+            ReviewedBatch(
+                transfers=(), skips=(), consent=Consent.TICKED, matches=(), incomes=(),
+                creations=answered(
+                    scope,
+                    PurchaseCreation(
+                        line_id=first_line.id, new_envelope=answer,
+                    ),
+                    PurchaseCreation(
+                        line_id=second_line.id, new_envelope=answer,
+                    ),
                 ),
-                PurchaseCreation(
-                    line_id=second_line.id, new_envelope=answer,
-                ),
-            )),
+            ),
             scope,
         )
         db.session.flush()
@@ -267,7 +270,7 @@ class TestOnePressRecordsONEContainer:
 class TestWhatTheUndoLEAVESStanding:
     """A container is decided on different terms, and it never refuses."""
 
-    def test_an_envelope_still_holding_a_purchase_STAYS(self, seed_user):
+    def test_an_envelope_still_holding_a_purchase_stays(self, seed_user):
         """One press can file several lines into one envelope.
 
         Releasing the act that MADE the container while another line's
@@ -300,7 +303,7 @@ class TestWhatTheUndoLEAVESStanding:
         assert released.removed_rows == 1
         assert released.kept_containers == 1
 
-    def test_an_envelope_the_owner_EDITED_stays_without_refusing(self, seed_user):
+    def test_an_envelope_the_owner_edited_stays_without_refusing(self, seed_user):
         """A budget line they have adopted is theirs, and the undo says so.
 
         The asymmetry with a created PURCHASE is the ruling: a purchase the
@@ -324,7 +327,7 @@ class TestWhatTheUndoLEAVESStanding:
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert released.kept_containers == 1
 
-    def test_an_envelope_the_owner_PICKED_is_never_removed(self, seed_user):
+    def test_an_envelope_the_owner_picked_is_never_removed(self, seed_user):
         """The destination arm creates no container, so none can go.
 
         The purchase goes and the envelope's recorded cost falls back by
@@ -416,7 +419,7 @@ class TestWhatTheUndoLEAVESStanding:
         )
         assert db.session.get(Transaction, leftover_id) is None
 
-    def test_a_match_between_EXISTING_rows_removes_nothing(self, seed_user):
+    def test_a_match_between_existing_rows_removes_nothing(self, seed_user):
         """The rule is what the act CREATED, never what it named."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)

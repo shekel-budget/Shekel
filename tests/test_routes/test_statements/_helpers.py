@@ -158,8 +158,8 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
     posted to until then was deleted with the register and the workbench.  The
     body is the one that page's cards emit -- the OK checkbox consents to a
     line, the hidden field states the day the page showed for it, the verb
-    radio names the act, and the three ADD controls carry the destination -- rather than the queue's, which keyed everything off the
-    destination select alone.
+    radio names the act, and the three ADD controls carry the destination -- rather than the
+    queue's, which keyed everything off the destination select alone.
 
     **It is a SETUP step and it asserts its own success**, because both cases
     using it are about what the import DELETE then destroys: a recording that

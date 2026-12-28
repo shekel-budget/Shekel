@@ -18,7 +18,7 @@ from app.services.transfer_service import (
     hide_transfer,
     update_transfer,
 )
-
+from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import (
     add_escrow_line,
     an_entered_day,
@@ -32,7 +32,6 @@ from tests._test_helpers import (
     StatedBalance,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from app.models.amount_ownership import AmountOwnership
 
 
 # ── Helpers ──────────────────────────────────────────────────────────

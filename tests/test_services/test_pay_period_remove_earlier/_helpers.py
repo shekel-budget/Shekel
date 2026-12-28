@@ -41,7 +41,9 @@ def _paydays(user_id):
 
 
 def _stored_eras(user_id):
-    """Return the owner's era rows as ``(effective_from, cadence_days, nominal_day, other_day)``."""
+    """Return the owner's era rows as
+    ``(effective_from, cadence_days, nominal_day, other_day)``.
+    """
     return [
         (row.effective_from, row.cadence_days, row.nominal_day, row.other_day)
         for row in PayEra.query.filter_by(user_id=user_id)

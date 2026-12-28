@@ -19,6 +19,7 @@ from app.services import (
 )
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
+from tests._empty import EMPTY_DICT
 from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
@@ -471,7 +472,7 @@ class TestTheSplitIsADateKeyedCorrection:
             assert not events_of(xfer)
             assert _split_lines_at(
                 loan, scenario_id, seed_periods[_P1].id, pressed_on,
-            ) == {}
+            ) == EMPTY_DICT
             assert _split_lines_at(
                 loan, scenario_id, seed_periods[_P1].id, date(2026, 2, 1),
             ) == _a_split(loan, Decimal("-500.00"), Decimal("500.00"))
@@ -577,7 +578,7 @@ class TestTheSplitIsADateKeyedCorrection:
             assert not events_of(xfer)
             assert _split_lines_at(
                 loan, scenario_id, seed_periods[_P1].id, settle_day,
-            ) == {}
+            ) == EMPTY_DICT
             assert _split_lines_at(
                 loan, scenario_id, seed_periods[_P1].id, date(2026, 2, 1),
             ) == split

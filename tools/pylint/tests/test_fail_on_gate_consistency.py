@@ -54,7 +54,8 @@ _CANONICAL_FAIL_ON = (
     "shekel-transaction-status-bypass,"
     "shekel-money-moved-write,"
     "shekel-unclassified-fenced-export,"
-    "shekel-private-module-import"
+    "shekel-private-module-import,"
+    "shekel-bare-empty-comparison"
 )
 
 # The financial-correctness list as spelled in a gate file: the ``E,F`` prefix

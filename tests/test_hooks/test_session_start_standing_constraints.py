@@ -79,7 +79,7 @@ class TestTheDerivedArmReadsThePinOffTheTree:
         assert "release/2026-09-05" in out
         assert "Do NOT check out, branch from, or" in out
 
-    def test_an_ordinary_branch_is_SILENT(self, checkouts):
+    def test_an_ordinary_branch_is_silent(self, checkouts):
         """The other direction, and the reason the arm is worth having.
 
         A line printed on every session is furniture.  This is what keeps the
@@ -89,7 +89,7 @@ class TestTheDerivedArmReadsThePinOffTheTree:
         assert _git(main, "checkout", "-q", "dev") is None
         assert "STANDING: the shared main checkout" not in _run(linked)
 
-    def test_it_reads_the_MAIN_checkout_and_not_the_session_s_own(self, checkouts):
+    def test_it_reads_the_main_checkout_and_not_the_session_s_own(self, checkouts):
         """The bug this exists for: the session's own branch is not the subject.
 
         A session on its own feature branch, in a worktree, must still learn

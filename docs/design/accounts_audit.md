@@ -409,7 +409,7 @@ An adversarial review of the plan changed five things from the spec above:
   self-referential `accounts.collateral_account_id` FK (`ON DELETE SET NULL`, `secured_loans`
   backref) lets a loan point at the Property it secures. The "Secured by" picker lives on the loan
   dashboard with a "create a property first" empty-state. Net-worth math is untouched; the link is
-  presentation only. Validated by `account_validation._validate_collateral_link`.
+  presentation only. Validated by `account_validation.validate_collateral_link`.
 - **Equity producer + LTV now; cockpit card deferred.** `home_equity_service` (pure
   `compute_home_equity` + `resolve_home_equity`, reusing the loan resolver so the mortgage figure
   equals the debt card) computes equity and loan-to-value. It renders on the Property detail page

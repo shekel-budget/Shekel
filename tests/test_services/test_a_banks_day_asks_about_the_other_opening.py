@@ -48,6 +48,7 @@ from app.services.transfer_service import (
     SideDay,
 )
 from app.utils.balance_predicates import is_projected
+from tests._empty import EMPTY_DICT
 from tests._events import BankDay, HowKnown, event_of, matches, side_on
 from tests._match_submission import a_submission
 from tests._settle_days import as_paid_before_it_asked
@@ -273,7 +274,7 @@ class TestALineMatchedToTheTransfer:
         savings = bank.open()
         bank.plan(savings, 1)
         bank.match(bank.line(2, account=savings, amount="200.00"), account=savings)
-        assert bank.asks(3) == {}
+        assert bank.asks(3) == EMPTY_DICT
         assert bank.on_its_page(3, is_asked=False) == {"The Savings": None}
         assert bank.reads(savings, 1, 2) == [_THOUSAND, _WITH_IT]
 

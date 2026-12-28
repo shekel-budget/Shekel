@@ -407,8 +407,8 @@ class TestACarriedForwardLeftoverRowIsDated:
         """The discrete branch's twin of CLOSED (found by 7b-3's adversarial review).
 
         A bank-born envelope the owner made a bill (the definition's
-        setting, R-BAL36) leaves plain rows, one per paycheck, and a plain row moves WHOLE (R-BAL44): re-placed on
-        the target's start, it met the occurrence index beside its sibling
+        setting, R-BAL36) leaves plain rows, one per paycheck, and a plain row moves WHOLE
+        (R-BAL44): re-placed on the target's start, it met the occurrence index beside its sibling
         there.  The move refuses in its own words, and nothing moved.
         """
         with app.app_context():
@@ -490,7 +490,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert resolved_amount(handed_back) == Decimal("200.00")
             assert handed_back.due_date is not None
 
-    def test_the_EARLIEST_occurrence_dates_the_row_where_the_rule_fires_twice(
+    def test_the_earliest_occurrence_dates_the_row_where_the_rule_fires_twice(
         self, app, seed_user, seed_periods,
     ):
         """R-R97's tie-break: two occurrences in one paycheck, the first one dates it.

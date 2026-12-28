@@ -13,10 +13,11 @@ import pytest
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
-from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, ANNUAL
 from app.models.transaction_template import TransactionTemplate
 from app.services import recurring_view
 from app.services.obligations_aggregator import committed_monthly
+from tests._empty import EMPTY_TUPLE
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, ANNUAL
 
 from ._helpers import _ctx, _create_expense, _create_income, _create_savings, _create_transfer
 
@@ -63,7 +64,9 @@ class TestUnitEquivalents:
         """A $1,200 annual expense: monthly = 1200 / 12 = $100.00,
         per-paycheck = 1200 / 26 = 46.1538... -> $46.15.
         """
-        tmpl = _create_expense(seed_user, ANNUAL, Decimal("1200.00"), day_of_month=1, month_of_year=6)
+        tmpl = _create_expense(
+            seed_user, ANNUAL, Decimal("1200.00"), day_of_month=1, month_of_year=6,
+        )
 
         view = recurring_view.build_view(
             [], [tmpl], [], _ctx(seed_user),
@@ -124,7 +127,7 @@ class TestSubtotals:
         view = recurring_view.build_view(
             [], [], [], _ctx(seed_user),
         )
-        assert view.expenses.rows == ()
+        assert view.expenses.rows == EMPTY_TUPLE
         assert view.expenses.subtotal.monthly == Decimal("0.00")
         assert view.expenses.subtotal.per_paycheck == Decimal("0.00")
 
@@ -199,7 +202,10 @@ class TestNonRecurringRows:
         a manageable row with a blank equivalent and no next date, and adds
         nothing to the subtotal (it is no longer a future commitment).
         """
-        tmpl = _create_expense(seed_user, EVERY_PERIOD, Decimal("1500.00"), name="Expired", end_date=date.today() - timedelta(days=1))
+        tmpl = _create_expense(
+            seed_user, EVERY_PERIOD, Decimal("1500.00"), name="Expired",
+            end_date=date.today() - timedelta(days=1),
+        )
 
         view = recurring_view.build_view(
             [], [tmpl], [], _ctx(seed_user),

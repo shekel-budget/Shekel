@@ -102,21 +102,20 @@ class TestTheDerivedStopIsTotal:
 
     def test_the_base_type_itself_cannot_be_instantiated(self):
         """``DerivedStop()`` is not a stop; it is the question."""
-        with pytest.raises(TypeError):
-            DerivedStop()  # pylint: disable=abstract-class-instantiated
+        pytest.raises(TypeError, DerivedStop).match("abstract class DerivedStop")
 
     def test_a_shape_omitting_admits_cannot_be_instantiated(self):
         """The fourth-shape trap, sprung deliberately.
 
         This is what a half-written plan step R8 shape would look like; it must
         be a ``TypeError`` at construction and never a window that silently
-        admits everything.
+        admits everything.  It answers the other question, so ``admits`` is all
+        the refusal can be about.
         """
-        class _HalfWritten(DerivedStop):
-            """A shape that states no rule for admitting an occurrence."""
-
-        with pytest.raises(TypeError):
-            _HalfWritten()  # pylint: disable=abstract-class-instantiated
+        half_written = type(
+            "HalfWritten", (DerivedStop,), {"has_closed": ClosesOn.has_closed},
+        )
+        pytest.raises(TypeError, half_written).match("abstract method 'admits'$")
 
     def test_every_concrete_shape_answers_admits(self):
         """Each shape returns a real bool, never ``None`` or a truthy stand-in.
@@ -145,7 +144,7 @@ class TestTheWindowShapesAreValues:
         later step adds fails here rather than quietly sitting outside it.
 
         **Scoped to shapes declared in ``app/``, and this file is why.**
-        ``TestTheDerivedStopIsTotal`` above declares ``_HalfWritten``
+        ``TestTheDerivedStopIsTotal`` above makes a ``HalfWritten`` shape
         inside a test body, ``__subclasses__()`` is a live interpreter-wide
         registry, and a class object survives until the cyclic collector takes
         it.  Unscoped, this gate fails whenever that test has already run --

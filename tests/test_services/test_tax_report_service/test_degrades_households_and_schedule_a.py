@@ -281,7 +281,7 @@ class TestScheduleAMortgageInterest:
             )
             if on_date.year == 2025
         ]
-        assert dated_2025 == []
+        assert not dated_2025
 
         report = compute_tax_report(
             seed_user["user"].id, 2025, date(2026, 6, 1),

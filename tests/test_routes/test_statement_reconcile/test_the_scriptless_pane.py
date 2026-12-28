@@ -13,7 +13,11 @@ from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from app.models.statement_line_skip import StatementLineSkip
 from tests._events import matches
-from tests.test_routes._statement_forms import reconcile_form_fields
+from tests.test_routes._statement_forms import (
+    _card_markup,
+    _consent_options,
+    reconcile_form_fields,
+)
 from tests._test_helpers import open_owner_calendar
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -31,10 +35,8 @@ from ._helpers import (
     _post,
     _line_token,
     _row_tokens,
-    _consent_options,
     _TestThePaneOffersWHEREADifferenceGoesMembers,
     _open,
-    _card_markup,
 )
 
 
@@ -272,7 +274,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         )
         assert 'id="rec-match-999999"' not in page
 
-    def test_open_naming_ANOTHER_OWNERS_line_renders_no_pane_and_leaks_nothing(
+    def test_open_naming_another_owners_line_renders_no_pane_and_leaks_nothing(
         self, auth_client, seed_user, second_user,
     ):
         """The ownership control, PAIRED with the URL still routing.
@@ -414,13 +416,13 @@ class TestTheScriptlessPathRECORDSTheMatch:
             f"the pass was refused: {applied.status_code}"
         )
         recorded = matches()
+        unnamed = "without choosing what to do" in applied.get_data(as_text=True)
         assert len(recorded) == 1, (
             f"the scriptless pass recorded {len(recorded)} matches, not one; "
-            f"the page says: "
-            f"{'no act named' if 'without choosing what to do' in applied.get_data(as_text=True) else 'nothing'}"
+            f"the page says: {'no act named' if unnamed else 'nothing'}"
         )
 
-    def test_the_named_card_opens_on_MATCH_and_the_others_do_not(self, auth_client, seed_user):
+    def test_the_named_card_opens_on_match_and_the_others_do_not(self, auth_client, seed_user):
         """The verb the card is OK'd with IS the tab CSS shows.
 
         A parked payment's own suggestion is TRANSFER, which has no door, so
@@ -599,7 +601,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             "793.23"
         ), "the lone-row act did not write the bank's figure to the row"
 
-    def test_a_consent_comes_back_PICKED_when_its_act_is_still_offered(
+    def test_a_consent_comes_back_picked_when_its_act_is_still_offered(
         self, auth_client, seed_user,
     ):
         """Ruling **R-BI3**: the echo reaches the consent too.
@@ -643,7 +645,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             page,
         ), "the consent the owner gave to an unchanged act came back unpicked"
 
-    def test_a_consent_to_an_act_no_longer_offered_is_NOT_picked(self, auth_client, seed_user):
+    def test_a_consent_to_an_act_no_longer_offered_is_not_picked(self, auth_client, seed_user):
         """The control on the case above: equal value, or nothing.
 
         The owner consents to `-$700.00` written to the `-$93.23` row, then
@@ -707,7 +709,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             ),
         ).get_data(as_text=True)
 
-        assert f'value="Data"' in pane, "the search was not performed"
+        assert 'value="Data"' in pane, "the search was not performed"
         assert (f"consent-{line.id}", chosen) in reconcile_form_fields(pane), (
             "the fragment re-drew the picked option blank"
         )
@@ -716,7 +718,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             if name == f"consent-{line.id}"
         ] == [chosen], "more than one option came back picked"
 
-    def test_ticks_on_the_open_card_survive_an_apply_that_OKd_another_card(
+    def test_ticks_on_the_open_card_survive_an_apply_that_okd_another_card(
         self, auth_client, seed_user,
     ):
         """The card is read from the body whether or not it was OK'd.

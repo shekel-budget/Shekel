@@ -16,6 +16,7 @@ from app.services.loan_ledger import (
     walk_loan_ledger,
 )
 from app.services.ledger_lines import linked_key, loan_key
+from tests._empty import EMPTY_LIST
 from tests._ledger_reads import loan_correction_lines_at
 from tests._test_helpers import (
     create_loan_account,
@@ -68,8 +69,8 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
         payment due on the contractual day is its own due date -- and never
         the settle day the close was stated on.  The
         walk's outcome and the confirmed bound both read that ONE day: a pass
-        on 03-02 has seen the close, a pass on 02-28 has not.  The payment moved nothing, so the whole charge stands unpaid:
-        cash 0.00, interest 500.00, principal -500.00.
+        on 03-02 has seen the close, a pass on 02-28 has not.  The payment moved nothing, so the
+        whole charge stands unpaid: cash 0.00, interest 500.00, principal -500.00.
         """
         with app.app_context():
             loan = _loan(seed_user)
@@ -97,10 +98,10 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
             )
 
             assert _seen_by(loan, scenario_id, date(2026, 3, 2)) == legs
-            assert _seen_by(loan, scenario_id, date(2026, 2, 28)) == []
+            assert _seen_by(loan, scenario_id, date(2026, 2, 28)) == EMPTY_LIST
             # What a pass has not seen is the same load's other half (finding
             # REC-529), so the close is in exactly one of the two on each day.
-            assert _ahead_of(loan, scenario_id, date(2026, 3, 2)) == []
+            assert _ahead_of(loan, scenario_id, date(2026, 3, 2)) == EMPTY_LIST
             assert _ahead_of(loan, scenario_id, date(2026, 2, 28)) == legs
 
     def test_the_ledger_books_the_unpaid_charge_on_the_installment(
@@ -136,7 +137,7 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
             }
             assert loan_correction_lines_at(
                 db.session, loan.id, scenario_id, period_id, _CLOSED_ON,
-            ) == []
+            ) == EMPTY_LIST
 
 
 #: The off-day loan: $100,000.00 at 6% from 2026-01-22, due the 22nd, so its
@@ -211,14 +212,14 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             )
 
             assert _seen_by(loan, scenario_id, installment) == [payment.leg]
-            assert _seen_by(loan, scenario_id, date(2026, 2, 21)) == []
+            assert _seen_by(loan, scenario_id, date(2026, 2, 21)) == EMPTY_LIST
             # The read pass's bound, which takes its origination and due day
             # off the loan's calendar: seen from 02-22, not before.
             [seen] = _record_as_of(loan, scenario_id, installment).seen.payments
             assert (seen.source, seen.visible_on) == (payment.leg, installment)
             assert _record_as_of(
                 loan, scenario_id, date(2026, 2, 21),
-            ).seen.payments == []
+            ).seen.payments == EMPTY_LIST
 
             period_id = seed_periods[_PERIOD].id
             lines = loan_correction_lines_at(
@@ -231,7 +232,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             }
             assert loan_correction_lines_at(
                 db.session, loan.id, scenario_id, period_id, due,
-            ) == []
+            ) == EMPTY_LIST
 
     def test_a_close_due_before_the_first_installment_keeps_its_due_date(
         self, app, seed_user, seed_periods,
@@ -307,4 +308,4 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
             assert [event.visible_on for event in seen.payments] == [_DUE]
             assert _record_as_of(
                 loan, scenario_id, date(2026, 2, 28),
-            ).seen.payments == []
+            ).seen.payments == EMPTY_LIST

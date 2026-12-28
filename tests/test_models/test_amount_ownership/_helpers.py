@@ -14,12 +14,12 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
     bare_expense_template,
     generate_row_of,
     generate_transfer_of,
 )
-from app.models.transfer_template import TransferTemplate
 
 
 def _make_transaction(seed_user, seed_periods, **overrides):

@@ -16,6 +16,7 @@ import pathlib
 import shlex
 
 import pytest
+from tests._empty import EMPTY_LIST
 
 from ._helpers import (
     Command, Machine, Schema, _HEALTHY, _MIGRATION_BEARING, _NEW, _NEW_SHORT, _OLD, _OLD_SHORT,
@@ -314,14 +315,14 @@ class TestItsGrammar:
         result = _restore(stack, args)
         assert result.returncode == 2, _said(result, stack.invocations)
         assert "takes two arguments" in _as_read(result.stderr)
-        assert stack.invocations == [], _said(result, stack.invocations)
+        assert stack.invocations == EMPTY_LIST, _said(result, stack.invocations)
 
     def test_a_version_not_a_full_reference_is_refused(self, stack):
         """A digest alone names no address."""
         result = _restore(stack, ["sha256:" + "a" * 64, "/a.dump"])
         assert result.returncode == 2, _said(result, stack.invocations)
         assert "takes the version as <address>@sha256:" in _as_read(result.stderr)
-        assert stack.invocations == [], _said(result, stack.invocations)
+        assert stack.invocations == EMPTY_LIST, _said(result, stack.invocations)
 
     def test_help_prints_the_header_naming_the_restore(self, stack):
         """The same header as the deploy's, which names its third entry."""

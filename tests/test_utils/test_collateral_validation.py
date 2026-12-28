@@ -1,4 +1,4 @@
-"""Tests for ``_validate_collateral_link`` (the home-equity "secured by" guard).
+"""Tests for ``validate_collateral_link`` (the home-equity "secured by" guard).
 
 The validator points a secured liability at the Asset it is secured by.
 It returns ``None`` when the link is legal (or cleared) and a
@@ -12,7 +12,7 @@ import pytest
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service
-from app.utils.account_validation import _validate_collateral_link
+from app.utils.account_validation import validate_collateral_link
 from tests._test_helpers import create_loan_account, LoanSpec
 
 
@@ -41,7 +41,7 @@ class TestValidateCollateralLink:
         """A ``None`` collateral id clears the link and always validates."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
-            assert _validate_collateral_link(
+            assert validate_collateral_link(
                 None, loan, seed_user["user"].id,
             ) is None
 
@@ -51,7 +51,7 @@ class TestValidateCollateralLink:
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             prop = _make_property(seed_user)
-            assert _validate_collateral_link(
+            assert validate_collateral_link(
                 prop.id, loan, seed_user["user"].id,
             ) is None
 
@@ -60,7 +60,7 @@ class TestValidateCollateralLink:
         """An account may not secure itself."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
-            assert _validate_collateral_link(
+            assert validate_collateral_link(
                 loan.id, loan, seed_user["user"].id,
             ) == ("An account cannot secure itself.", "danger")
 
@@ -72,7 +72,7 @@ class TestValidateCollateralLink:
             other = seed_second_user["account"]  # second user's account
             # Not-yours collapses into the same response as not-found so the
             # field cannot probe for another owner's account ids.
-            assert _validate_collateral_link(
+            assert validate_collateral_link(
                 other.id, loan, seed_user["user"].id,
             ) == ("Invalid linked account.", "danger")
 
@@ -81,7 +81,7 @@ class TestValidateCollateralLink:
         """A non-existent target id is rejected."""
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
-            assert _validate_collateral_link(
+            assert validate_collateral_link(
                 999999, loan, seed_user["user"].id,
             ) == ("Invalid linked account.", "danger")
 
@@ -91,7 +91,7 @@ class TestValidateCollateralLink:
         with app.app_context():
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             other_loan = create_loan_account(seed_user, db.session, LoanSpec(name="Car Loan"))
-            assert _validate_collateral_link(
+            assert validate_collateral_link(
                 other_loan.id, loan, seed_user["user"].id,
             ) == ("The securing account must be an asset.", "danger")
 
@@ -101,6 +101,6 @@ class TestValidateCollateralLink:
         with app.app_context():
             checking = seed_user["account"]  # Checking: not amortizing
             prop = _make_property(seed_user)
-            assert _validate_collateral_link(
+            assert validate_collateral_link(
                 prop.id, checking, seed_user["user"].id,
             ) == ("Only a loan can be secured by an asset.", "danger")

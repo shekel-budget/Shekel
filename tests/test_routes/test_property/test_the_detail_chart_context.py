@@ -10,6 +10,7 @@ import pytest
 from app.extensions import db
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import add_months
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_loan_account, insert_tracking_start_event, LoanSpec
 
 from ._helpers import _make_property
@@ -181,5 +182,5 @@ class TestPropertyDetailChartContext:
         assert context["has_equity_chart"] is False
         assert context["has_estimated_debt"] is False
         chart = json.loads(context["chart_json"])
-        assert chart["value"] == []
-        assert chart["debt"] == []
+        assert chart["value"] == EMPTY_LIST
+        assert chart["debt"] == EMPTY_LIST

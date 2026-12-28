@@ -14,6 +14,7 @@ from app.services import recurrence_engine
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurrence import ClosesOn, rule_occurrences
 from app.services.recurring_definition import resolved_definition
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     capture_sql_statements,
     create_account_of_type,
@@ -40,7 +41,7 @@ class TestDefinitionsNoLoanBounds:
     """A destination that is not a loan, and a definition with no destination."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_transfer_into_a_SAVINGS_account_is_untouched(self, app, seed_user):
+    def test_a_transfer_into_a_savings_account_is_untouched(self, app, seed_user):
         """No derived stop, so the plan is the rule's own answer."""
         with app.app_context():
             savings = create_account_of_type(
@@ -62,7 +63,7 @@ class TestDefinitionsNoLoanBounds:
             assert walked, "precondition: the every-paycheck rule fires at all"
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_TRANSACTION_template_costs_the_door_NO_QUERY(self, app, seed_user):
+    def test_a_transaction_template_costs_the_door_no_query(self, app, seed_user):
         """An expense pays into no account, so the door asks nothing of the seam.
 
         Measured, not argued: on a pass whose calendar is already memoised, the
@@ -89,7 +90,7 @@ class TestDefinitionsNoLoanBounds:
                 ),
             )
 
-            assert _seam_reads(statements) == [], (
+            assert _seam_reads(statements) == EMPTY_LIST, (
                 "a transaction template's plan folded something for a "
                 "definition that pays into nothing"
             )
@@ -132,7 +133,7 @@ class TestTheLoanIsFoldedOncePerPass:
             assert "budget.loan_params" in _seam_reads(on_first), (
                 "precondition: the first definition's plan folded the loan"
             )
-            assert _seam_reads(on_second) == [], (
+            assert _seam_reads(on_second) == EMPTY_LIST, (
                 "the second definition into the same loan folded it again "
                 "on the same pass"
             )
@@ -142,7 +143,7 @@ class TestTheMaintainPassRetiresWhatTheLoanNoLongerJustifies:
     """The retire direction, through the pass that can retire."""
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_true_up_that_moves_the_payoff_EARLIER_retires_the_rows_past_it(
+    def test_a_true_up_that_moves_the_payoff_earlier_retires_the_rows_past_it(
         self, app, seed_user,
     ):
         """Rows generated to April; the loan cleared in February; March and April go.
@@ -185,7 +186,7 @@ class TestTheMaintainPassRetiresWhatTheLoanNoLongerJustifies:
             created = _maintain(template, _ctx(seed_user, later))
             db.session.commit()
 
-            assert created == []
+            assert created == EMPTY_LIST
             assert _occurrences_stored(template) == [INSTALLMENTS[0]], (
                 "the March and April installments were left projected "
                 "against a loan cleared in February"

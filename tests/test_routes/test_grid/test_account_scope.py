@@ -13,7 +13,7 @@ from app.services import account_service
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-
+from app.models.amount_ownership import AmountOwnership
 from tests._grid_reads import grid_page, read_address, table_read
 from tests._test_helpers import (
     current_pay_period,
@@ -22,7 +22,6 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 class TestAccountIdColumn:
@@ -498,7 +497,10 @@ class TestAccountScopedGrid:
         # The category name "Rent" should not appear as a row label.
         # It may appear in the "Add Transaction" modal dropdown, so check
         # specifically for the row label pattern.
-        assert 'class="sticky-col row-label"' not in html or "Rent" not in html.split("EXPENSES")[0].split("INCOME")[-1]
+        assert (
+            'class="sticky-col row-label"' not in html
+            or "Rent" not in html.split("EXPENSES")[0].split("INCOME")[-1]
+        )
 
     # NOTE: ``test_grid_account_with_no_anchor_balance`` and
     # ``test_grid_account_with_no_anchor_period`` previously exercised

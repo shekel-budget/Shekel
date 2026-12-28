@@ -9,6 +9,7 @@ from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.ref import Status
 from app.services import transfer_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import pay_periods_hydrated
 
 from ._helpers import (
@@ -275,7 +276,7 @@ class TestTransferDoorsResolveOwnershipStructurally:
             with pay_periods_hydrated() as hydrated:
                 resp = auth_client.post("/transfers/ad-hoc", data=payload)
             assert resp.status_code == 404
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
                 f"the submitted id against the owner's derived calendar"
             )
@@ -309,7 +310,7 @@ class TestTransferDoorsResolveOwnershipStructurally:
                     },
                 )
             assert resp.status_code == 404
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
                 f"the submitted id against the owner's derived calendar"
             )
@@ -343,7 +344,7 @@ class TestTransferDoorsResolveOwnershipStructurally:
                 )
             assert resp.status_code == 200
             assert b"Invalid start period" in resp.data
-            assert hydrated == [], (
+            assert hydrated == EMPTY_LIST, (
                 f"hydrated {len(hydrated)} PayPeriod row(s); the door resolves "
                 f"the submitted id against the owner's derived calendar"
             )

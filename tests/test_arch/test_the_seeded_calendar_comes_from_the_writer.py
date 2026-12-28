@@ -38,6 +38,7 @@ from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.pay_schedule import PaySchedule
 from app.services import pay_schedule_service
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     derived_span,
     governing_opening_row,
@@ -103,7 +104,7 @@ class TestEverySeededOwnerHasARecordedCadence:
             schedule,
         ).rhythm.cadence.days == SEED_USER_CADENCE_DAYS
 
-    def test_the_cadence_is_READ_rather_than_inferred(self, seed_user):
+    def test_the_cadence_is_read_rather_than_inferred(self, seed_user):
         """``resolve_schedule`` answers from the stored row, not the fallback.
 
         The distinction is the whole point of the step: ``resolve_schedule``
@@ -129,7 +130,7 @@ class TestEverySeededOwnerHasARecordedCadence:
         schedule row the opening payday had failed to write.
         """
         request.getfixturevalue(periods_fixture)
-        assert _owners_holding_paydays_without_a_schedule() == []
+        assert _owners_holding_paydays_without_a_schedule() == EMPTY_LIST
 
     def test_the_second_owners_have_one_too(self, second_user, seed_second_user):
         """Both isolation owners carry a row, built by the same helper."""
@@ -187,7 +188,7 @@ class TestTheResetLeavesTheWritersDerivation:
             user_id=seed_user["user"].id,
         ).count() == 10
 
-    def test_the_fixture_returns_its_periods_in_PAYDAY_order(self, seed_periods):
+    def test_the_fixture_returns_its_periods_in_payday_order(self, seed_periods):
         """The list a fixture hands a test is sorted by payday.
 
         Every case that indexes ``seed_periods[3]`` means "the fourth

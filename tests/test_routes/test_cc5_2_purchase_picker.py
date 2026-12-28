@@ -204,7 +204,9 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             ]
 
     def test_only_an_active_account_that_holds_cash_or_is_a_card_is_offered(self, seed_user):
-        """An archived one, a loan and a 401(k) are held, to name a purchase by, and never offered."""
+        """An archived one, a loan and a 401(k) are held, to name a purchase by, and never
+        offered.
+        """
         checking = seed_user["account"]
         kinds = {
             name: create_account_of_type(seed_user, db.session, kind, name)
@@ -258,7 +260,8 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             ] == [row.account_id]
 
     def test_the_doors_read_the_pickers_function(self, app):
-        """Source gate for rule 14: every writer asks its act's gate, which reads its picker's tuple.
+        """Source gate for rule 14: every writer asks its act's gate, which reads its picker's
+        tuple.
 
         The door's membership test and the picker's tuple would AGREE if
         spelled twice, which is exactly why no behavioural test can tell one
@@ -622,7 +625,9 @@ def _folded(text):
 
 
 class TestTheNamesAccountReadCostsNoQuery:
-    """The eager-load measurement: a movement on a set member reads its account from the identity map."""
+    """The eager-load measurement: a movement on a set member reads its account from the identity
+    map.
+    """
 
     @staticmethod
     def _statements_for_grid(auth_client, url="/grid?periods=1&offset=0"):

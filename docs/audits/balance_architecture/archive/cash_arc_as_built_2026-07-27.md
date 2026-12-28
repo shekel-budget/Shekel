@@ -486,7 +486,7 @@ replaces.
   whose `actual_amount` was corrected below its credit-card entries has a POSITIVE leg and is still
   an expense.  That shape is the ONLY firing control for the field -- a sign test passes every other
   test in the file -- so it is pinned
-  (`test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts`).
+  (`test_a_row_counts_on_its_type_row_even_when_its_cash_leg_inverts`).
   (2) The remainder is computed DIRECTLY (what moved in the column, minus what was budgeted to it,
   plus the assertions), never as `balance_delta - net`: the residual form makes the identity
   arithmetically true and therefore untestable (Section 7.2's forbidden shape), and it would

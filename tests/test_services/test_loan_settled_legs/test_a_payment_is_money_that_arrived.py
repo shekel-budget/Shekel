@@ -19,6 +19,7 @@ from app.services import loan_loaders
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.money_moved import moved_on
 from app.utils.money import ZERO
+from tests._empty import EMPTY_LIST
 from tests._events import paid, transferred
 from tests._test_helpers import create_savings_account, create_transfer, one_off_row_of
 
@@ -144,7 +145,8 @@ class TestTwoPaymentsDueOnOneDay:
         )
 
     def test_the_first_closed_at_nothing(self, seed_user, seed_periods):
-        """The close is walked first, so it leaves the $500.00 owing and the payment pays principal.
+        """The close is walked first, so it leaves the $500.00 owing and the payment pays
+        principal.
 
         The other way round the payment would split $500.00 and $500.00 and the close nothing.
         """
@@ -215,7 +217,7 @@ class TestWhatIsAPayment:
         db.session.commit()
 
         assert [paid_in for paid_in, _ in _payments(loan, scenario_id)] == [Decimal(amount)]
-        assert _payments(loan, what_if.id) == []
+        assert _payments(loan, what_if.id) == EMPTY_LIST
 
     def test_it_is_asked_of_the_money_and_not_of_the_plan(self, seed_user, seed_periods):
         """Money that moved under a transfer still open reaches the loan as it reaches checking.

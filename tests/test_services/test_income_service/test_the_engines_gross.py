@@ -51,7 +51,7 @@ class TestThePerPeriodGrossIsTheENGINES:
             {account_id: params},
         )[account_id]
 
-    def test_the_raise_lands_ON_ITS_DAY_and_not_before(self, app, seed_user, seed_periods):
+    def test_the_raise_lands_on_its_day_and_not_before(self, app, seed_user, seed_periods):
         """C17-1 and the effective-month case, in ONE feed.
 
         Hand arithmetic: ``104000 / 26 = 4000.00`` before the March 2026
@@ -108,7 +108,7 @@ class TestThePerPeriodGrossIsTheENGINES:
             after = calendar.period_containing(_AS_OF_AFTER_RAISE)
             assert feed.gross_at(after) == _NO_RAISE_GROSS
 
-    def test_no_funding_job_REFUSES_rather_than_answering_zero(self, app, seed_user, seed_periods):
+    def test_no_funding_job_refuses_rather_than_answering_zero(self, app, seed_user, seed_periods):
         """C17-3 INVERTED, and the inversion is the ruling.
 
         The deleted helper answered ``Decimal("0")`` for an owner with no
@@ -153,7 +153,7 @@ class TestThePerPeriodGrossIsTheENGINES:
     # (**R-SAL5**).  A filter that narrows a search cannot be tested when
     # there is no search, and the 39% swing that filter was mitigating is not
     # a state the model can reach.  ``TestLoadPayrollFeeds
-    # .test_ANOTHER_OWNERS_profile_prices_nothing`` grades what DID survive:
+    # .test_another_owners_profile_prices_nothing`` grades what DID survive:
     # that the read is owner-scoped.
 
 

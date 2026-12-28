@@ -18,6 +18,7 @@ from app.services import (
 from app.services.reconcile_service import SettleNoun, Tally
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
+from app.services.row_valuation import settled_contribution, settled_figure
 from tests._events import WhoSaid, event_of, events_of, share_for, side_on
 from tests._ledger_reads import (
     linked_key_of,
@@ -29,7 +30,6 @@ from tests._test_helpers import (
     resolved_amount,
 )
 from tests._test_helpers import create_transfer
-from app.services.row_valuation import settled_contribution, settled_figure
 # Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
 # (``tests/_matched_payment.py`` imports it so too).
 # pylint: disable-next=shekel-private-module-import
@@ -125,7 +125,7 @@ class TestTheTransferArm:
     _settle = staticmethod(_transaction_arm_settle)
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_a_tick_records_the_STATEMENT_on_this_accounts_leg_alone(
+    def test_a_tick_records_the_statement_on_this_accounts_leg_alone(
         self, app, seed_user, seed_periods,
     ):
         """The clearing fact is NOT shared with the other side, though the tick dates both.
@@ -168,7 +168,7 @@ class TestTheTransferArm:
             )
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_a_tick_settles_the_parent_and_BOTH_legs_on_the_statement_day(
+    def test_a_tick_settles_the_parent_and_both_legs_on_the_statement_day(
         self, app, seed_user, seed_periods,
     ):
         """The arm's whole point: the transfer settles, both sides dated by the statement.
@@ -203,7 +203,7 @@ class TestTheTransferArm:
             ).status_id == settled
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_it_is_offered_under_its_OWN_section_with_the_both_sides_note(
+    def test_it_is_offered_under_its_own_section_with_the_both_sides_note(
         self, app, seed_user, seed_periods,
     ):
         """TRANSFER sorts last and carries the sentence about the other account.
@@ -233,7 +233,7 @@ class TestTheTransferArm:
             assert block.settle.amount == Decimal("75.00")
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_the_expense_leg_counts_as_a_PAYMENT_and_the_income_leg_a_DEPOSIT(
+    def test_the_expense_leg_counts_as_a_payment_and_the_income_leg_a_deposit(
         self, app, seed_user, seed_periods,
     ):
         """One act, one section -- but the statement shows a direction.
@@ -401,7 +401,9 @@ class TestTheTransferArm:
             transfer = self._transfer_out(seed_user, seed_periods)
             # What Checking's bank showed once it had taken the $74.11: 1,000.00 - 74.11.
             an_assertion(seed_user, observed_on=_OBSERVED_ON, balance="925.89")
-            assert self._offered(seed_user)[(transfer.id, seed_user["account"].id)].is_correctable is True
+            assert self._offered(seed_user)[
+                (transfer.id, seed_user["account"].id)
+            ].is_correctable is True
 
             with caplog.at_level("INFO"):
                 assert self._settle(
@@ -451,7 +453,7 @@ class TestTheTransferArm:
             assert events[0].corrected_count == 1
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_an_ECHOED_prefill_leaves_both_legs_NULL_and_counts_ZERO(
+    def test_an_echoed_prefill_leaves_both_legs_null_and_counts_zero(
         self, app, seed_user, seed_periods, caplog,
     ):
         """An untouched box is not a correction, on this arm either.
@@ -532,7 +534,7 @@ class TestWhatATickBooks:
                 db.session.get(Transaction, txn.id),
             ) == Decimal("100.00")
 
-    def test_an_envelope_with_NO_entries_offers_its_estimate_WITH_a_box(
+    def test_an_envelope_with_no_entries_offers_its_estimate_with_a_box(
         self, app, seed_user, seed_entry_template,
     ):
         """Ruling **R-FF**: correctable exactly when the verb goes manual.
@@ -552,7 +554,7 @@ class TestWhatATickBooks:
             assert offer.is_correctable is True
 
     @pytest.mark.usefixtures("seed_entry_template")
-    def test_a_bill_ticked_untouched_leaves_actual_amount_NULL(self, app, seed_user, seed_periods):
+    def test_a_bill_ticked_untouched_leaves_actual_amount_null(self, app, seed_user, seed_periods):
         """The prefill echoed back is not a correction.
 
         The panel renders the amount box PREFILLED, so an untouched tick
@@ -608,7 +610,7 @@ class TestWhatATickBooks:
             # model answers, and that is still the definition's $300.00.
             assert resolved_amount(reloaded) == Decimal("300.00")
 
-    def test_a_correction_on_a_DERIVED_row_is_ignored_not_applied(
+    def test_a_correction_on_a_derived_row_is_ignored_not_applied(
         self, app, seed_user, seed_entry_template,
     ):
         """A forged box for an envelope with entries changes nothing.
@@ -636,7 +638,7 @@ class TestWhatATickBooks:
                 db.session.get(Transaction, txn.id),
             ) == Decimal("40.00")
 
-    def test_income_is_offered_as_a_DEPOSIT_and_settles_to_Received(
+    def test_income_is_offered_as_a_deposit_and_settles_to_received(
         self, app, seed_user, seed_periods,
     ):
         """Ruling **R-FD**: a deposit you are waiting on is what a statement settles.

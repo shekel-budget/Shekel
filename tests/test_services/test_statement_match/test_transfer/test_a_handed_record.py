@@ -24,9 +24,10 @@ from app.services.statement_match._removals import (
 )
 from app.services.statement_match._sentence import for_accepted
 from app.services.statement_match._verbs import Verb
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
+from tests._events import all_made
 
 from .._builders import a_bank_line, a_scope, a_submission, an_import
-from tests._events import all_made
 from ._helpers import MOVED, a_day, a_savings, make, the_stored_match, transfers_of
 
 
@@ -121,7 +122,7 @@ class TestTheHandOverSaysSo:
             {savings_line.id}, savings.id, True,
         )
 
-    def test_a_record_handed_TWICE_still_says_so(self, seed_user):
+    def test_a_record_handed_twice_still_says_so(self, seed_user):
         """Checking's line matched again, Savings' undone: the record passes back, still handed.
 
         The act that made the transfer is gone after the first pass, so no
@@ -142,7 +143,7 @@ class TestTheHandOverSaysSo:
 class TestTheActHandedItOnlyMatchedIt:
     """``_accepted_view._made_by``: a handed record is not one the act made."""
 
-    def test_the_pressing_act_opens_on_Transferred(self, seed_user):
+    def test_the_pressing_act_opens_on_transferred(self, seed_user):
         """The control: the act whose press made the transfer is a TRANSFER."""
         _pressed(seed_user)
 
@@ -150,7 +151,7 @@ class TestTheActHandedItOnlyMatchedIt:
             Verb.TRANSFER, "Transferred",
         )
 
-    def test_the_act_handed_it_still_opens_on_Matched(self, seed_user):
+    def test_the_act_handed_it_still_opens_on_matched(self, seed_user):
         """Savings' act holds the record now, and it is still a MATCH."""
         savings, _, _ = _handed_to_savings(seed_user)
 
@@ -160,7 +161,7 @@ class TestTheActHandedItOnlyMatchedIt:
 class TestItsUndoSaysWhoMadeTheTransfer:
     """The undo's one derivation, and what the door reports, split by who made each."""
 
-    def test_the_plan_puts_the_transfer_in_the_INHERITED_share(self, seed_user):
+    def test_the_plan_puts_the_transfer_in_the_inherited_share(self, seed_user):
         """Nothing this match created; one transfer a press made, +$500.00 on Savings."""
         savings, _, accepted = _handed_to_savings(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -169,7 +170,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
 
         planned = planned_removals(act, shares_named((act,))[act.id])
 
-        assert planned.made.rows == ()
+        assert planned.made.rows == EMPTY_TUPLE
         assert [
             (row.kind, row.row_id, row.cash_amount, row.inherited)
             for row in planned.inherited.rows
@@ -189,7 +190,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
 
         planned = planned_removals(act, shares_named((act,))[act.id])
 
-        assert planned.inherited.rows == ()
+        assert planned.inherited.rows == EMPTY_TUPLE
         # Checking stops recording the -$500.00 that left.
         assert [
             (row.cash_amount, row.inherited) for row in planned.made.rows
@@ -201,7 +202,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
 
         released = _undo(seed_user, savings, accepted.match_id)
 
-        assert transfers_of(seed_user) == []
+        assert transfers_of(seed_user) == EMPTY_LIST
         assert (released.removed_rows, released.removed_cash) == (
             1, Decimal("500.00"),
         )
@@ -212,7 +213,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
             0, Decimal("0.00"),
         )
 
-    def test_the_door_reports_it_KEPT_an_inherited_transfer(self, seed_user):
+    def test_the_door_reports_it_kept_an_inherited_transfer(self, seed_user):
         """Renamed before the hand-over: the owner's, so it stays, and it was handed."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
@@ -249,7 +250,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
 class TestTheReceipt:
     """``_release_report``: the flash says who made what the undo removed and kept."""
 
-    def test_an_inherited_REMOVAL_is_a_press_s_transfer(self):
+    def test_an_inherited_removal_is_a_press_s_transfer(self):
         """No row the match created; one transfer a press made, +500.00."""
         released = ReleasedMatch(
             released_count=2, removed_rows=1, removed_cash=Decimal("500.00"),
@@ -269,7 +270,7 @@ class TestTheReceipt:
             "was the last statement line still matched to each."
         )
 
-    def test_an_inherited_KEEP_is_a_press_s_transfer(self):
+    def test_an_inherited_keep_is_a_press_s_transfer(self):
         """One kept, inherited: no "it made" sentence, the press's instead."""
         released = ReleasedMatch(
             released_count=2, removed_rows=0, removed_cash=Decimal("0.00"),
@@ -288,7 +289,7 @@ class TestTheReceipt:
             "since."
         )
 
-    def test_a_MADE_removal_keeps_today_s_words(self):
+    def test_a_made_removal_keeps_today_s_words(self):
         """The control: an act removing a transfer it made says it created it."""
         released = ReleasedMatch(
             released_count=2, removed_rows=1, removed_cash=Decimal("-500.00"),

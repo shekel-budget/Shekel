@@ -13,7 +13,7 @@ report first.
    - `pylint app/` (the custom checkers in tools/pylint/ load via .pylintrc).
      Report the score and every message. The standing goal is 10.00/10, zero
      messages;
-     `--fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import`
+     `--fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison`
      are hard failures regardless of score.
    - If any changed file is under `tests/`, also run
      `python -m tools.ci.tests_lint`: it refuses any lint fault or disable the

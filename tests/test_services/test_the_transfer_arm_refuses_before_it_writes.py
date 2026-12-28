@@ -351,7 +351,7 @@ class TestTheArmRefusesEitherSideBeforeItWritesOne:
             ]
             db.session.rollback()
 
-            assert staged == []
+            assert not staged
             assert not events_of(xfer)
             assert _stored(xfer.id) == before
 
@@ -395,7 +395,7 @@ class TestASettleStatesWhatMoved:
             ]
             db.session.rollback()
 
-            assert staged == []
+            assert not staged
             assert not events_of(xfer)
             assert _stored(xfer.id) == before
 

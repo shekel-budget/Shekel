@@ -24,7 +24,7 @@ from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchas
 class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
     """Ruling **R-GH**'s protective half, which this door must not cross."""
 
-    def test_a_line_the_matcher_PROPOSES_against_is_never_filed(self, app, seed_user):
+    def test_a_line_the_matcher_proposes_against_is_never_filed(self, app, seed_user):
         """The double-count guard, and the whole reason R-GH splits by class.
 
         The app already holds a `$130.11` Sams purchase; the bank's `$130.11`
@@ -43,7 +43,7 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
         against their own lines.  Left unsettled, the envelope is priced at the
         reservation those purchases make and the bank's line matches the
         ENVELOPE whole, which is the collision
-        ``test_a_destination_this_statement_explains_WHOLE_is_withheld`` covers
+        ``test_a_destination_this_statement_explains_whole_is_withheld`` covers
         in ``test_a_search_left_unfinished.py``.
         """
         with app.app_context():
@@ -73,7 +73,7 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
                 Decimal("10.89"), Decimal("130.11"),
             ]
 
-    def test_a_CREDIT_and_a_SWIPE_from_ONE_merchant_file_with_opposite_signs(self, app, seed_user):
+    def test_a_credit_and_a_swipe_from_one_merchant_file_with_opposite_signs(self, app, seed_user):
         """One rule, one pass, both directions -- and the signs are mirrors.
 
         **This case asserted that an inflow NEVER becomes a purchase until plan
@@ -130,7 +130,7 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
                 before + Decimal("42.00") - Decimal("10.89")
             )
 
-    def test_the_receipt_counts_the_two_directions_SEPARATELY(self, app, seed_user):
+    def test_the_receipt_counts_the_two_directions_separately(self, app, seed_user):
         """One count said *recorded as a purchase your records did not have*.
 
         Plan step ``bank_import:X-gj-2b-3``.  ``BatchOutcome.recorded_count``
@@ -178,7 +178,7 @@ class TestAnActThatWouldTouchAHandMadeRowKeepsItsTick:
             assert filing.filed_count == 2
             assert outcome.moved_nothing is False
 
-    def test_a_pass_that_files_ONLY_a_refund_still_reports_it(self, app, seed_user):
+    def test_a_pass_that_files_only_a_refund_still_reports_it(self, app, seed_user):
         """The firing control for the sum, and for *"Nothing moved."*
 
         With ``filed_count`` and ``moved_nothing`` naming their members, a pass
@@ -247,7 +247,7 @@ class TestAMerchantCreditIsFILEDWhicheverSpendingAnswerItHas:
             ),
         )
 
-    def test_a_NEW_ENVELOPE_answer_files_the_refund_into_the_minted_envelope(self, app, seed_user):
+    def test_a_new_envelope_answer_files_the_refund_into_the_minted_envelope(self, app, seed_user):
         """The arm the developer's Amazon rule takes -- and the money moves.
 
         Asserts the SIGN and the BALANCE, not merely that something was filed:
@@ -286,7 +286,7 @@ class TestAMerchantCreditIsFILEDWhicheverSpendingAnswerItHas:
                 before + Decimal("42.00")
             )
 
-    def test_a_TEMPLATE_answer_files_it_the_same_way(self, app, seed_user):
+    def test_a_template_answer_files_it_the_same_way(self, app, seed_user):
         """The arm his Walmart rule takes, so the pair covers both containers.
 
         Stated as its own case rather than a parametrize, because the two
@@ -315,7 +315,7 @@ class TestAMerchantCreditIsFILEDWhicheverSpendingAnswerItHas:
                 before + Decimal("42.00")
             )
 
-    def test_an_UNCLAIMED_deposit_is_still_not_a_purchase(self, app, seed_user):
+    def test_an_unclaimed_deposit_is_still_not_a_purchase(self, app, seed_user):
         """The other side of the partition, asserted beside it.
 
         **This is the case that keeps the refund arm honest.**  What makes a

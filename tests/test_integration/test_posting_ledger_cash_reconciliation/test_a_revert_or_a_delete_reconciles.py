@@ -17,6 +17,7 @@ from app.models.account import AccountAnchorHistory
 from app.services import transaction_service
 from app.services.ledger_lines import category_key, linked_key
 from app.utils.balance_predicates import balance_excluded_status_ids
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought, events_of, purchases_of, reopened
 from tests._ledger_reads import (
     account_net,
@@ -178,8 +179,8 @@ class TestRevertAndMoveReconciles:
             ).status_code == 200
             _assert_full_reconciliation(scenario_id)
             # A reverted row books nothing: P and F each hold no line.
-            assert _period_ledger_nets(txn_id, original.id) == {}
-            assert _period_ledger_nets(txn_id, moved_to.id) == {}
+            assert _period_ledger_nets(txn_id, original.id) == EMPTY_DICT
+            assert _period_ledger_nets(txn_id, moved_to.id) == EMPTY_DICT
 
             assert auth_client.patch(
                 f"/transactions/{txn_id}",
@@ -191,7 +192,7 @@ class TestRevertAndMoveReconciles:
             moved_nets = _period_ledger_nets(txn_id, moved_to.id)
             assert moved_nets[linked_key(seed_user["account"])] == Decimal("-50.00")
             assert sum(moved_nets.values()) == Decimal("0.00")
-            assert _period_ledger_nets(txn_id, original.id) == {}
+            assert _period_ledger_nets(txn_id, original.id) == EMPTY_DICT
 
 
 def _period_ledger_nets(transaction_id, pay_period_id):
@@ -430,7 +431,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
             transaction_service.settle_transaction(txn)
             db.session.commit()
             assert txn.status.is_settled
-            assert txn.covering_movements == []
+            assert txn.covering_movements == EMPTY_LIST
             (purchase,) = purchases_of(txn)
             assert purchase.side.bank_day is None
 
@@ -447,7 +448,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
             assert ledger_net(
                 db.session, groceries_counter, scenario_id,
             ) == Decimal("0.00")
-            assert budgeted_nets_by_period(db.session, scenario_id) == {}
+            assert budgeted_nets_by_period(db.session, scenario_id) == EMPTY_DICT
 
 
 # ---------------------------------------------------------------------------

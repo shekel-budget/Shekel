@@ -170,7 +170,8 @@ class TestCarryForwardEnvelopeOverspend:
     """Source spent its whole budget or more: nothing rolls, and it is linked.
 
     Linked since plan step balance:X-ax (ruling#3976), so a purchase
-    removed from it later rolls forward (graded in ``test_a_carry_follows_its_source``); the target is worth exactly what it was.
+    removed from it later rolls forward (graded in ``test_a_carry_follows_its_source``); the target
+    is worth exactly what it was.
     """
 
     def test_overspend_settles_source_without_bumping_target(self, app, seed_user, seed_periods):
@@ -262,7 +263,7 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
     whose own purchases it did not reverse.
     """
 
-    def test_a_refunded_envelope_rolls_MORE_than_its_budget(self, app, seed_user, seed_periods):
+    def test_a_refunded_envelope_rolls_more_than_its_budget(self, app, seed_user, seed_periods):
         """`$100.00` budget, one `-$50.00` refund: `$150.00` rolls, source `-$50.00`."""
         with app.app_context():
             template = _create_envelope_template(
@@ -295,7 +296,7 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
                 settled_figure(source) + _plan_of(target)
             ) == Decimal("200.00")
 
-    def test_a_PARTLY_refunded_envelope_still_rolls_its_net_leftover(
+    def test_a_partly_refunded_envelope_still_rolls_its_net_leftover(
         self, app, seed_user, seed_periods,
     ):
         """The control between this class and the overspend one.

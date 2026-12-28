@@ -17,6 +17,7 @@ xdist and in each shard rests on the measurement the wrapper's docstring dates.
 import pytest
 
 from tests import conftest
+from tests._empty import EMPTY_LIST
 
 _COLLECTOR = "tests/test_x.py"
 
@@ -72,7 +73,7 @@ class TestACollectorHoldingAGroupFails:
         ))
         assert report.failed
         assert report.nodeid == _COLLECTOR
-        assert report.result == []
+        assert report.result == EMPTY_LIST
         assert f"\n  {_COLLECTOR}::TestCls\n  {_COLLECTOR}::test_fn\n" in report.longrepr
         assert "test_plain" not in report.longrepr
 

@@ -35,6 +35,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import entry_service, transaction_service, transfer_service
+from tests._empty import EMPTY_LIST
 from tests._matched_payment import matched_and_reverted
 from tests._test_helpers import (
     constraint_name_from,
@@ -227,7 +228,7 @@ class TestAPaymentNeedsAPaidRow:
         _set_status(row, StatusEnum.PROJECTED)
         _take_off(row)
         db.session.commit()
-        assert db.session.get(Transaction, row.id).entries == []
+        assert db.session.get(Transaction, row.id).entries == EMPTY_LIST
 
     def test_the_payment_written_before_the_row_is_paid_commits(self, seed_user):
         """CONTROL: a settle in one save, the payment written before the status."""
@@ -269,7 +270,7 @@ class TestAPaidRowMayHoldNoPayment:
 
         row = db.session.get(Transaction, row.id)
         assert row.status.is_settled
-        assert row.entries == []
+        assert row.entries == EMPTY_LIST
 
 
 def _paid_transfer(seed_user):
@@ -425,7 +426,7 @@ class TestTheDowngrade:
         run_migration_callable(_MIGRATION.downgrade, db.session)
 
         assert "are NOT restored" in capsys.readouterr().out
-        assert _payments() == []
+        assert _payments() == EMPTY_LIST
         logged = db.session.execute(
             text("SELECT old_data->>'amount' FROM system.audit_log "
                  "WHERE table_name = 'transaction_entries' "

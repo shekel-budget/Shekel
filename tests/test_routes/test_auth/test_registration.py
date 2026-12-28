@@ -131,7 +131,7 @@ class TestRegistration:
                 user.id,
             ).history_opens_on.isoformat() == opening
 
-    def test_register_with_the_history_box_untouched_stores_NULL(self, app, client):
+    def test_register_with_the_history_box_untouched_stores_null(self, app, client):
         """THE CONTROL, and the commonest sign-up.
 
         ``register_form_data`` posts ``history_opens_on=""`` because that is
@@ -303,7 +303,8 @@ class TestRegistration:
     def test_a_registered_owners_first_sign_in_is_held_at_setup(
         self, app, client, monkeypatch,
     ):
-        """A new owner's password signs them in to two-factor setup, and their pages send them back.
+        """A new owner's password signs them in to two-factor setup, and their pages send them
+        back.
 
         Registration writes no two-factor row at all, which makes it the
         commonest way an owner without two-factor reaches production

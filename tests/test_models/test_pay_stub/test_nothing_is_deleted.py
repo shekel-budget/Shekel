@@ -297,7 +297,9 @@ class TestAStubIsNeverDeletedOrMoved:
                 statement = "TRUNCATE salary.pay_stubs CASCADE"
             else:
                 statement = f"TRUNCATE ONLY salary.{table}"
-            with refused_by_database_rule(rf"salary\.{table} holds transcribed pay stubs; TRUNCATE rejected"):
+            with refused_by_database_rule(
+                rf"salary\.{table} holds transcribed pay stubs; TRUNCATE rejected",
+            ):
                 db.session.execute(sqlalchemy.text(statement))
             db.session.rollback()
 

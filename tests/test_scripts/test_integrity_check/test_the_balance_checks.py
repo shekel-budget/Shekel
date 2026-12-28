@@ -13,6 +13,7 @@ from app.enums import StatusEnum
 from app.services import transfer_service
 from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
@@ -304,7 +305,7 @@ class TestBalanceAnomalies:
         db.session.execute(db.text(
             "UPDATE budget.transfers SET is_deleted = :gone WHERE id = :id"
         ), {"gone": True, "id": transfer.id})
-        assert reported() == []
+        assert reported() == EMPTY_LIST
         db.session.execute(db.text(
             "UPDATE budget.transfers SET is_deleted = :gone WHERE id = :id"
         ), {"gone": False, "id": transfer.id})

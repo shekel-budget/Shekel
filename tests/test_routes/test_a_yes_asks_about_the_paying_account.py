@@ -37,6 +37,7 @@ from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
 from app.utils.balance_predicates import is_projected
+from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, side_on
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._test_helpers import (
@@ -575,7 +576,7 @@ class TestWhatEndsANo:
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         transfer_service.update_transfer(sent.id, sent.user_id, status_id=projected)
         db.session.commit()
-        assert events_of(sent) == ()
+        assert events_of(sent) == EMPTY_TUPLE
         transfer_service.settle_transfer(sent.id, sent.user_id)
         db.session.commit()
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET

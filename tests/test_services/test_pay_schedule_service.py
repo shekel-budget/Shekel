@@ -49,6 +49,7 @@ from app.services import (
     pay_period_write,
     pay_schedule_service,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     era_of,
     mint_fixture_era,
@@ -81,7 +82,7 @@ class TestTheEraDoors:
             assert schedule.id is not None
             assert schedule.rolling_enabled is False
             assert schedule.rolling_target_periods == 52
-            assert schedule.eras == []
+            assert schedule.eras == EMPTY_LIST
 
     def test_ensure_schedule_row_never_disturbs_an_existing_row(self, app, bare_user):
         """A second call is inert: rolling config and identity survive."""
@@ -579,7 +580,7 @@ class TestTheRhythmIsAPairAndIsJudgedAsOne:
 
         ``pay_calendar:C4-c`` deliberately made two paydays a day apart an
         ordinary schedule, and registration's own
-        ``test_a_ONE_DAY_cadence_registers_and_records_its_paydays`` pins it.
+        ``test_a_one_day_cadence_registers_and_records_its_paydays`` pins it.
         The floor introduced here must not reach that owner: ``none``
         displaces nothing, so nothing can collide.
         """

@@ -20,6 +20,7 @@ from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 from ._helpers import (
@@ -225,7 +226,7 @@ class TestComputeSparklines:
         periods = [self._period(i) for i in range(1, 6)]
         account_maps = [self._map(3, {i: Decimal("5000") for i in range(1, 6)})]
 
-        assert compute_sparklines(account_maps, periods) == {}
+        assert compute_sparklines(account_maps, periods) == EMPTY_DICT
 
     def test_too_few_points_excluded(self):
         """Fewer than the 4-point minimum cannot read as a trend."""
@@ -238,7 +239,7 @@ class TestComputeSparklines:
             1: Decimal("100"), 2: Decimal("200"), 3: Decimal("300"),
         })]
 
-        assert compute_sparklines(account_maps, periods) == {}
+        assert compute_sparklines(account_maps, periods) == EMPTY_DICT
 
     def test_small_wobble_below_relative_threshold_excluded(self):
         """A spread under 0.5% of the account's magnitude is not a trend.
@@ -257,7 +258,7 @@ class TestComputeSparklines:
             4: Decimal("400050"), 5: Decimal("400000"),
         })]
 
-        assert compute_sparklines(account_maps, periods) == {}
+        assert compute_sparklines(account_maps, periods) == EMPTY_DICT
 
     def test_window_is_capped_to_the_sparkline_period_count(self):
         """The series is sliced to at most _SPARKLINE_PERIODS forward points.
@@ -326,7 +327,7 @@ class TestPropertyEquityInContext:
             result = savings_dashboard_service.compute_dashboard_data(
                 BalanceContext.build(seed_user["user"].id),
             )
-            assert result["property_equity"] == []
+            assert result["property_equity"] == EMPTY_LIST
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_unencumbered_property_is_all_equity(self, app, seed_user):

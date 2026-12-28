@@ -39,6 +39,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import freeze_today
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _answered, _no
 from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
@@ -273,7 +274,7 @@ class TestTheHero:
         page = _page(auth_client, card)
 
         assert _words(_element(page, "card-balance-hero")) == "$800.00 owed"
-        assert _payment_lines(page) == []
+        assert _payment_lines(page) == EMPTY_LIST
 
     def test_it_opens_the_editor_whose_cancel_draws_it_back(
         self, auth_client, seed_user, seed_periods,

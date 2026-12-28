@@ -29,6 +29,7 @@ from app.utils.log_events import (
     EVT_SALARY_ROWS_FROZEN,
     EVT_TRANSFER_RECURRENCE_REGENERATED,
 )
+from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     leftover_answer_for,
     LogCapture,
@@ -106,7 +107,7 @@ class TestRecurrenceEngineLogging:
         assert record.count == 3
         assert record.user_id == seed_user["user"].id
 
-    def test_regenerate_emits_THIS_engines_event_and_not_the_other(
+    def test_regenerate_emits_this_engines_event_and_not_the_other(
         self, app, seed_user, _recurrence_setup, seed_periods,
     ):
         """regenerate_for_template emits ``recurrence_regenerated``.
@@ -235,7 +236,7 @@ class TestRecurrenceEngineLogging:
                 seed_second_user["scenario"].id,
             )
 
-        assert created == []
+        assert created == EMPTY_LIST
         record = cap.find(EVT_CROSS_USER_BLOCKED)
         assert record is not None
         assert record.levelno == logging.WARNING

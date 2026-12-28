@@ -14,6 +14,7 @@ from app.services import obligations_aggregator
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
     make_cadence_rule,
@@ -150,7 +151,7 @@ class TestEmergencyFundCommittedBaseline:
             # Template shows "$3,250/mo avg expenses".
             assert "$3,250/mo" in html, (
                 "Expected $3,250/mo from committed transfer baseline, "
-                f"but not found in HTML"
+                "but not found in HTML"
             )
 
     def test_emergency_fund_uses_higher_of_actual_or_committed(
@@ -478,7 +479,7 @@ class TestEmergencyFundCommittedBaseline:
                     seed_user["user"].id, EVERY_PERIOD,
                 ),
             )
-            assert template.amount_versions == [], (
+            assert template.amount_versions == EMPTY_LIST, (
                 "precondition: the definition states no price"
             )
 

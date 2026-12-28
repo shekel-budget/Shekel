@@ -28,7 +28,6 @@ _HELD = {"balance/1": "10.00", "page/grid": "1.00, 2.00", "plan/7": "5.00"}
 #: It reads what a planted change made of its copy over what it holds.
 _READER = """import datetime, json, os, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import app
 from tests.figures.held import HELD, LATER
 written, *words = sys.argv[1:]
@@ -43,7 +42,6 @@ Path(written).write_text(json.dumps({"owner/1": "held", **{
 
 _EXPECT = """import json, runpy, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 moves, reading, written = map(Path, sys.argv[1:])
 expected = runpy.run_path(str(moves))["expected"]
 written.write_text(json.dumps(expected(json.loads(reading.read_text()), None)))
@@ -52,7 +50,6 @@ written.write_text(json.dumps(expected(json.loads(reading.read_text()), None)))
 #: Its ``records`` are what the change makes of the copy, by the figure the reader then reads.
 _PLANT = """import json, os, runpy, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 control, reading, written = map(Path, sys.argv[1:])
 records = {}
 must = runpy.run_path(str(control))["planted"](json.loads(reading.read_text()), records)
@@ -408,13 +405,13 @@ def test_this_tree_s_own_reader_runs_on_a_bench_and_a_dump_of_no_owner_measures_
         dump, tmp_path, capsys):
     """Both sides deployed by production's step on real clones, and the reader of ``HEAD`` run
     by the side probe under production's own packages: it finds no owner on this dump and says
-    so, exit 2, never the 0 of two readings that hold nothing."""
+    so, and the run exits 2, never the 0 of two readings that hold nothing."""
     out = tmp_path / "out"
     assert figures.main(["--dump", str(dump), "--base", "HEAD", "--out", str(out)]) == 2
     printed = capsys.readouterr()
     assert printed.out.count(": exit 0\n") == 2
     log = out / "base_pinned_pages.log"
-    assert printed.err == f"[rehearsal] base's tests/figures/read.py exited 2: {log} says why\n"
+    assert printed.err == f"[rehearsal] base's tests/figures/read.py exited 1: {log} says why\n"
     assert log.read_text(encoding="utf-8").endswith(
         "NothingMeasured: no user holds a scenario\n")
     assert not list(out.glob("*.json"))

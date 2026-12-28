@@ -42,6 +42,7 @@ from app.services.statement_match._pairing import days_outside
 from app.services.statement_match._offers import BankLine
 from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._propose import propose
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 
 from ._builders import the_bank_day
 
@@ -132,7 +133,7 @@ def _offered(lines, rows):
 class TestTheDefectThisTierExists:
     """N-335, as values: the line and the row that booked `$356.61`."""
 
-    def test_the_geico_three_cents_is_OFFERED_with_its_variance(self):
+    def test_the_geico_three_cents_is_offered_with_its_variance(self):
         """Bank line 285 against transaction 2461, three cents apart.
 
         The exact predicate offered nothing here, the review screen's
@@ -152,7 +153,7 @@ class TestTheDefectThisTierExists:
         assert proposals[0].app_amount == Decimal("-178.32")
         assert set(undecided) == set()
 
-    def test_the_variance_is_what_the_screen_would_SAY(self):
+    def test_the_variance_is_what_the_screen_would_say(self):
         """*bank `$178.29`, your row `$178.32`* -- the step's own sentence.
 
         The template renders these three, so they are asserted here rather
@@ -177,7 +178,7 @@ class TestTheBoundIsRELATIVE:
     fails them together and only a relative one tells them apart.
     """
 
-    def test_three_cents_on_a_large_line_is_INSIDE(self):
+    def test_three_cents_on_a_large_line_is_inside(self):
         """0.017% of `$178.29`."""
         proposals, _ = _offered(
             [_line(1, "-178.29")], [_row(1, "-178.32")],
@@ -185,7 +186,7 @@ class TestTheBoundIsRELATIVE:
 
         assert len(proposals) == 1
 
-    def test_three_cents_on_a_SMALL_line_is_OUTSIDE(self):
+    def test_three_cents_on_a_small_line_is_outside(self):
         """0.16% of `$18.64` is inside; 3 cents on `$1.00` is 3%.
 
         The same absolute gap, an order of magnitude further out in the terms
@@ -195,10 +196,10 @@ class TestTheBoundIsRELATIVE:
             [_line(1, "-1.00")], [_row(1, "-1.03")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == set()
 
-    def test_the_bound_is_the_VALUE_the_measurement_fixed(self):
+    def test_the_bound_is_the_value_the_measurement_fixed(self):
         """`0.005`, named as a literal, because the VALUE is the decision.
 
         **A first version of this case asserted only against
@@ -216,7 +217,7 @@ class TestTheBoundIsRELATIVE:
         """
         assert NEAR_MISS_BOUND == Decimal("0.005")
 
-    def test_a_row_exactly_AT_the_bound_is_in_and_past_it_is_out(self):
+    def test_a_row_exactly_at_the_bound_is_in_and_past_it_is_out(self):
         """The comparison itself, at a magnitude the arithmetic is exact at.
 
         `$5.00` is 0.50% of `$1,000.00` and `$5.01` is not, so the pair
@@ -226,9 +227,9 @@ class TestTheBoundIsRELATIVE:
         assert len(_offered([_line(1, "-1000.00")],
                             [_row(1, "-1005.00")])[0]) == 1
         assert _offered([_line(1, "-1000.00")],
-                        [_row(1, "-1005.01")])[0] == []
+                        [_row(1, "-1005.01")])[0] == EMPTY_LIST
 
-    def test_the_bound_scales_the_MONEY_a_proposal_moves(self):
+    def test_the_bound_scales_the_money_a_proposal_moves(self):
         """What the owner is actually shown at a realistic magnitude.
 
         The bound is relative, so the correction a single proposal proposes
@@ -259,7 +260,7 @@ class TestTheROWMustNAMETheMerchant:
     CLOSER than two of the right ones.
     """
 
-    def test_a_row_that_does_not_name_it_is_NOT_offered(self):
+    def test_a_row_that_does_not_name_it_is_not_offered(self):
         """The `Lowe's` swipe against ``CC Payback: Mint Mobile``, 0.106% out.
 
         Nearer than the two genuine `Geico` pairs at 0.180%, which is why no
@@ -270,7 +271,7 @@ class TestTheROWMustNAMETheMerchant:
             [_row(2772, "-131.60", name="CC Payback: Mint Mobile")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         # **...and the tier now SAYS it threw that candidate away** (plan step
         # ``bank_import:X-ge-1``).  This case asserted `set() == set()` until
         # then, which is the state that let ruling **R-GH**'s automatic door
@@ -280,7 +281,7 @@ class TestTheROWMustNAMETheMerchant:
         assert set(undecided) == {310}
         assert "does not name this merchant" in undecided[310]
 
-    def test_a_line_naming_NO_merchant_offers_nothing(self):
+    def test_a_line_naming_no_merchant_offers_nothing(self):
         """``None`` means *this source names none* and corroborates nothing.
 
         The direction a missing fact has to fail in: an OFX with no merchant
@@ -290,9 +291,9 @@ class TestTheROWMustNAMETheMerchant:
             [_line(1, "-178.29", merchant=None)], [_row(1, "-178.32")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
 
-    def test_the_merchant_is_matched_CASE_BLIND(self):
+    def test_the_merchant_is_matched_case_blind(self):
         """The bank shouts and the budget does not.
 
         `Walmart` against ``Groceries: WALMART`` is one merchant, and a
@@ -306,7 +307,7 @@ class TestTheROWMustNAMETheMerchant:
 
         assert len(proposals) == 1
 
-    def test_a_SHORT_merchant_does_not_match_inside_a_longer_word(self):
+    def test_a_short_merchant_does_not_match_inside_a_longer_word(self):
         """`BP` must not corroborate ``Subprime Loan Payment``.
 
         ``bank_statement_lines.merchant`` is a ``String(100)`` whose only
@@ -324,14 +325,14 @@ class TestTheROWMustNAMETheMerchant:
         assert _offered(
             [_line(1, "-100.00", merchant="BP")],
             [_row(1, "-100.14", name="Subprime Loan Payment")],
-        )[0] == []
+        )[0] == EMPTY_LIST
 
         assert len(_offered(
             [_line(1, "-100.00", merchant="BP")],
             [_row(1, "-100.14", name="BP Fuel")],
         )[0]) == 1
 
-    def test_a_merchant_naming_PART_of_a_word_is_not_a_match(self):
+    def test_a_merchant_naming_part_of_a_word_is_not_a_match(self):
         """The same rule from the other end, on a merchant of ordinary length.
 
         `Amazon` must not corroborate a row called ``Amazonas Travel Fund``:
@@ -342,9 +343,9 @@ class TestTheROWMustNAMETheMerchant:
         assert _offered(
             [_line(1, "-100.00", merchant="Amazon")],
             [_row(1, "-100.14", name="Amazonas Travel Fund")],
-        )[0] == []
+        )[0] == EMPTY_LIST
 
-    def test_the_merchant_may_sit_ANYWHERE_in_the_rows_name(self):
+    def test_the_merchant_may_sit_anywhere_in_the_rows_name(self):
         """A purchase's name is ``{envelope}: {description}``.
 
         The two near misses R-GE named are both this shape --
@@ -388,7 +389,7 @@ class TestTheWordsAScreenAddsNameNothing:
             [_line(1, "-120.05", merchant=merchant)], [row],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert "does not name this merchant" in declined[1]
 
     @pytest.mark.parametrize(("said_beside", "name"), [
@@ -404,7 +405,7 @@ class TestTheWordsAScreenAddsNameNothing:
         )
 
         assert proposal.rows == (row,)
-        assert declined == {}
+        assert declined == EMPTY_DICT
 
 
 class TestItOffersNothingTheDoorWouldREFUSE:
@@ -415,7 +416,7 @@ class TestItOffersNothingTheDoorWouldREFUSE:
     :attr:`~._subjects.CandidateRow.figure_is_correctable` exists for.
     """
 
-    def test_a_TRANSFER_side_another_statement_showed_is_not_offered(self):
+    def test_a_transfer_side_another_statement_showed_is_not_offered(self):
         """A transfer's two halves move its ONE figure, and the other bank has stated it.
 
         The two statements disagree about the transfer, and the door refuses
@@ -433,14 +434,14 @@ class TestItOffersNothingTheDoorWouldREFUSE:
             )],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         # **...and the tier does NOT report it**, a decision rather than an
         # oversight (plan step ``bank_import:X-ge-1``): the two refusals this
         # tier DOES publish are about evidence for the pairing, and this one
         # is about the row's own model.  See ``_near._FIGURE_ADMITTED``.
         assert set(undecided) == set()
 
-    def test_a_SIGN_disagreement_cannot_reach_the_bound(self):
+    def test_a_sign_disagreement_cannot_reach_the_bound(self):
         """Arithmetic rather than a clause, and asserted so it stays true.
 
         Money leaving is not money arriving, and the door refuses one.  A row
@@ -452,9 +453,9 @@ class TestItOffersNothingTheDoorWouldREFUSE:
             [_line(1, "-178.29")], [_row(1, "178.29")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
 
-    def test_a_line_OUTSIDE_the_row_s_day_window_is_not_offered(self):
+    def test_a_line_outside_the_row_s_day_window_is_not_offered(self):
         """The pair legality test is the exact tier's, shared not re-derived.
 
         A bound only one of two passes applies is not a bound, it is a
@@ -466,7 +467,7 @@ class TestItOffersNothingTheDoorWouldREFUSE:
             [_row(1, "-178.32", settled_on=_DAY)],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
 
 
 class TestTheCorrectableAccessorItself:
@@ -487,19 +488,19 @@ class TestTheCorrectableAccessorItself:
             1, "-25.00", kind=RowKind.PURCHASE,
         ).figure_is_correctable is True
 
-    def test_a_TRANSFER_side_another_statement_showed_is_not(self):
+    def test_a_transfer_side_another_statement_showed_is_not(self):
         """A transfer's two halves move its ONE figure, and the other bank has stated it.
 
         ruling#5258: until another account's statement has shown the other
         half, the bank's figure is the transfer's, so the side IS correctable
-        (:meth:`test_a_TRANSFER_side_no_other_statement_showed_is`).
+        (:meth:`test_a_transfer_side_no_other_statement_showed_is`).
         """
         assert replace(
             _row(1, "-25.00", transfer_id=77, kind=RowKind.LEG),
             other_side_matched=True,
         ).figure_is_correctable is False
 
-    def test_a_TRANSFER_side_no_other_statement_showed_is(self):
+    def test_a_transfer_side_no_other_statement_showed_is(self):
         """ruling#5258: the bank's figure is the transfer's, so matching writes it."""
         assert _row(
             1, "-25.00", transfer_id=77, kind=RowKind.LEG,
@@ -516,7 +517,7 @@ class TestAContestIsREPORTEDRatherThanSettled:
     regression: they are the inputs that made the rank pick wrong.
     """
 
-    def test_two_admissible_rows_offer_NOTHING_and_are_COUNTED(self):
+    def test_two_admissible_rows_offer_nothing_and_are_counted(self):
         """*An ambiguous proposal is a question dressed as an answer.*
 
         Live on the developer's own data: one `Amazon` line sits the identical
@@ -529,10 +530,10 @@ class TestAContestIsREPORTEDRatherThanSettled:
             [_row(1, "-178.32"), _row(2, "-178.32")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1}
 
-    def test_a_TWO_BASIS_POINT_margin_does_not_decide(self):
+    def test_a_two_basis_point_margin_does_not_decide(self):
         """Adversarial design review 2026-08-22, and the module's own proof.
 
         Two genuinely different `Amazon` purchases, 0.30% and 0.317% from one
@@ -549,10 +550,10 @@ class TestAContestIsREPORTEDRatherThanSettled:
              _row(2, "-120.38", name="Shopping: Amazon")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1}
 
-    def test_a_RECONCILED_span_does_not_let_the_day_decide(self):
+    def test_a_reconciled_span_does_not_let_the_day_decide(self):
         """Adversarial test-quality review 2026-08-22.
 
         A purchase the reconcile panel ticked carries a SPAN window, and
@@ -576,10 +577,10 @@ class TestAContestIsREPORTEDRatherThanSettled:
 
         proposals, undecided = _offered([line], [old, same_day])
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1}
 
-    def test_ONE_reconciled_purchase_is_still_offered(self):
+    def test_one_reconciled_purchase_is_still_offered(self):
         """The positive control for the case above.
 
         Without it that test passes on a tier that refuses every span window,
@@ -599,7 +600,7 @@ class TestAContestIsREPORTEDRatherThanSettled:
         assert proposals[0].rows == (alone,)
         assert set(undecided) == set()
 
-    def test_a_row_TWO_lines_admit_goes_to_NEITHER(self):
+    def test_a_row_two_lines_admit_goes_to_neither(self):
         """The symmetry, and it is what keeps the offers LEGAL as well.
 
         Two proposals naming one row would have the second refused at the door
@@ -613,10 +614,10 @@ class TestAContestIsREPORTEDRatherThanSettled:
             [_line(1, "-178.29"), _line(2, "-178.35")], [row],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == {1, 2}
 
-    def test_an_EXACT_pair_is_not_this_tier_s(self):
+    def test_an_exact_pair_is_not_this_tier_s(self):
         """The exact tiers have already had it, and had it better.
 
         A near tier that re-offered one would be a second answer to a question
@@ -627,14 +628,14 @@ class TestAContestIsREPORTEDRatherThanSettled:
             [_line(1, "-178.29")], [_row(1, "-178.29")],
         )
 
-        assert proposals == []
+        assert proposals == EMPTY_LIST
         assert set(undecided) == set()
 
 
 class TestTheTiersInPROPOSE:
     """Where the near tier sits in the whole pass, and what it may not take."""
 
-    def test_an_EXACT_match_beats_a_near_one_for_the_same_line(self):
+    def test_an_exact_match_beats_a_near_one_for_the_same_line(self):
         """An exact figure is a categorically stronger claim.
 
         The near tier sees only what the exact ones left, so a row that agrees
@@ -650,7 +651,7 @@ class TestTheTiersInPROPOSE:
         assert proposals[0].rows == (exact,)
         assert proposals[0].difference == Decimal("0.00")
 
-    def test_a_row_an_EXACT_proposal_claimed_is_not_re_offered(self):
+    def test_a_row_an_exact_proposal_claimed_is_not_re_offered(self):
         """Two lines, one exact row: the near tier may not take it twice."""
         exact_line = _line(1, "-178.32")
         near_line = _line(2, "-178.30", posted_on=_DAY + timedelta(days=1))
@@ -661,7 +662,7 @@ class TestTheTiersInPROPOSE:
         assert len(proposals) == 1
         assert proposals[0].lines == (exact_line,)
 
-    def test_a_GROUP_is_NEVER_scored_as_a_near_miss(self):
+    def test_a_group_is_never_scored_as_a_near_miss(self):
         """Measured: a subset sum can hit any target.
 
         Over the developer's own leftovers ``n choose k`` puts 20 lines within
@@ -683,9 +684,9 @@ class TestTheTiersInPROPOSE:
 
         assert len(exact) == 1
         assert {row.row_id for row in exact[0].rows} == {1, 2}
-        assert near == ()
+        assert near == EMPTY_TUPLE
 
-    def test_a_REPRICING_proposal_sorts_LAST(self):
+    def test_a_repricing_proposal_sorts_last(self):
         """Ascending by how much accepting changes, one term further out.
 
         It is the only proposal on the card that moves an AMOUNT rather than
@@ -709,7 +710,7 @@ class TestTheTiersInPROPOSE:
             "confirm", "correct", "reprice",
         ]
 
-    def test_the_undecided_LINES_ride_out_on_the_pass(self):
+    def test_the_undecided_lines_ride_out_on_the_pass(self):
         """A score that withholds is a bound, and a silent bound is a sweep.
 
         This package has twice shipped a bound nobody could see (findings
@@ -726,10 +727,10 @@ class TestTheTiersInPROPOSE:
             [_row(1, "-178.32"), _row(2, "-178.32")],
         )
 
-        assert proposed.proposals == ()
+        assert proposed.proposals == EMPTY_TUPLE
         assert set(proposed.declined_lines) == {1}
 
-    def test_a_line_the_tier_DECIDED_is_not_reported_as_undecided(self):
+    def test_a_line_the_tier_decided_is_not_reported_as_undecided(self):
         """The control that keeps the assertion above from being a tautology.
 
         A bound that named every scored line would satisfy "it publishes
@@ -745,7 +746,7 @@ class TestTheTiersInPROPOSE:
 class TestARowNobodyHasSETTLED:
     """A near miss may also be the act that marks money as having moved."""
 
-    def test_its_day_gap_is_None_rather_than_zero(self):
+    def test_its_day_gap_is_none_rather_than_zero(self):
         """The distance is genuinely UNKNOWN, and the value type says so.
 
         Reading it as zero captions a row nobody has settled as *confirms the

@@ -42,6 +42,7 @@ from app.services.pay_period_locks import PeriodLockReason
 # assertion, and that day is the display-timezone one (CI runs a zone where
 # the two differ, deliberately).
 from app.utils.dates import display_today
+from app.models.amount_ownership import AmountOwnership
 from scripts.integrity_check import (
     check_balance_anomalies,
     check_referential_integrity,
@@ -68,7 +69,6 @@ from tests._test_helpers import (
 )
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from app.models.amount_ownership import AmountOwnership
 
 
 def _future_periods(db_session, seed_user, count=6, start=date(2026, 7, 3)):

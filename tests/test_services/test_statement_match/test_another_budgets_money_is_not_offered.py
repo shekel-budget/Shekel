@@ -17,6 +17,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.scenario import Scenario
+from tests._empty import EMPTY_TUPLE
 from tests._events import bought, paid, transferred
 from tests._test_helpers import create_transfer, one_off_row_of
 
@@ -89,5 +90,5 @@ def test_only_the_real_budgets_money_is_offered(seed_user, budgets, offered, els
     assert sorted(
         found.row.cash_amount for found in scope.other_accounts.rows
     ) == elsewhere
-    assert scope.candidates.unpriceable == ()
+    assert scope.candidates.unpriceable == EMPTY_TUPLE
     assert scope.other_accounts.unpriceable_count == 0

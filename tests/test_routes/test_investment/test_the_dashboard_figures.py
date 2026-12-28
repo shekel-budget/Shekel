@@ -14,8 +14,8 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services import balance_at, growth_engine
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import current_pay_period, last_covered_day, start_test_pay_list
 from app.models.amount_ownership import AmountOwnership
+from tests._test_helpers import current_pay_period, last_covered_day, start_test_pay_list
 
 from ._helpers import (
     _create_investment_account,
@@ -302,7 +302,9 @@ class TestEmployerMatchCapped:
             assumed_annual_return=Decimal("0.00000"),
             annual_contribution_limit=limit,
             contribution_limit_year=2026,
-            employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.MATCH),
+            employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                EmployerContributionTypeEnum.MATCH,
+            ),
             employer_match_percentage=Decimal("0.5000"),
             employer_match_cap_percentage=Decimal("0.0600"),
         )
@@ -447,7 +449,9 @@ class TestEmployerMatchCapped:
             assumed_annual_return=Decimal("0.00000"),
             annual_contribution_limit=Decimal("23500.00"),
             contribution_limit_year=2026,
-            employer_contribution_type_id=ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.MATCH),
+            employer_contribution_type_id=ref_cache.employer_contribution_type_id(
+                EmployerContributionTypeEnum.MATCH,
+            ),
             employer_match_percentage=Decimal("0.5000"),
             employer_match_cap_percentage=Decimal("0.0600"),
         )

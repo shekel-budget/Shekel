@@ -101,7 +101,7 @@ def _march(balance, import_id=1):
 class TestTheArmIsPure:
     """:func:`resolve_anchor`'s answer for each kind of opening."""
 
-    def test_a_GAP_records_the_claim_unsolved_and_disagrees_with_nothing(self):
+    def test_a_gap_records_the_claim_unsolved_and_disagrees_with_nothing(self):
         """The claim is kept verbatim and places no day, the day is not solved,
         and no recorded balance is named as disagreeing with it -- which is
         what the receipt reads to name the gap."""
@@ -119,7 +119,7 @@ class TestTheArmIsPure:
         assert balance.finding is DayFinding.BEYOND_A_GAP
         assert balance.disagreement is None
 
-    def test_NOTHING_priced_is_a_first_import_and_still_assumes_its_day(self):
+    def test_nothing_priced_is_a_first_import_and_still_assumes_its_day(self):
         """``None`` is the record pricing no day: the day is ASSUMED, the
         window's end bounded by the header's day (03-10)."""
         parsed = _claiming(
@@ -133,7 +133,7 @@ class TestTheArmIsPure:
         assert balance.finding is DayFinding.ASSUMED
         assert balance.disagreement is None
 
-    def test_a_PRICED_opening_solves_or_names_what_it_disagreed_with(self):
+    def test_a_priced_opening_solves_or_names_what_it_disagreed_with(self):
         """Opening 1,575.00: 1,571.00 - (-4.00) = 1,575.00 solves on 03-10;
         an opening of 1,000.00 solves on no candidate day, and comes to 996.00
         on 03-10.  It had an opening to check against, so it is not the gap's
@@ -202,7 +202,7 @@ class TestTheOpeningReadTellsTheThreeStatesApart:
 class TestThroughTheUploadDoor:
     """The arm end to end: what is recorded, and what level stands after."""
 
-    def test_a_file_after_a_GAP_records_its_claim_and_places_no_level(self, seed_user):
+    def test_a_file_after_a_gap_records_its_claim_and_places_no_level(self, seed_user):
         """The first file places 1,575.00 at 03-03 (assumed: a first
         import).  The second opens on 03-10 with 03-04..03-09 imported by
         nobody and states 1,571.00 as of 03-10.  Before the ruling it was
@@ -225,7 +225,7 @@ class TestThroughTheUploadDoor:
         assert level.statement_import_id == first.import_id
         assert release is None
 
-    def test_a_file_CONTIGUOUS_with_the_record_solves_against_it(self, seed_user):
+    def test_a_file_contiguous_with_the_record_solves_against_it(self, seed_user):
         """The control: the second file opens on 03-04, the day after the
         first's level.  1,571.00 - (-4.00) = 1,575.00 is the opening, so the
         day solves on 03-04, two levels stand, and the 4.00 between them is

@@ -17,16 +17,16 @@ from app.models.transfer_template import TransferTemplate
 from app.services import account_service
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.paycheck_contributions import PaycheckContribution
+from app.services.investment_dashboard_service._context import _ProjectionContext
+from app.models.amount_ownership import AmountOwnership
+from app.utils.dates import display_today
 from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     start_test_pay_list,
 )
-from app.services.investment_dashboard_service._context import _ProjectionContext
 from tests._test_helpers import open_books_before_the_first_assertion, read_pass_over_paydays
-from app.models.amount_ownership import AmountOwnership
-from app.utils.dates import display_today
 
 
 def _cards_context(*, limit, ytd, paydays, current_index, as_of, cadence=14,
@@ -126,7 +126,9 @@ def _create_investment_params(db_session, account_id, **overrides):
         "assumed_annual_return": Decimal("0.07000"),
         "annual_contribution_limit": Decimal("23500.00"),
         "contribution_limit_year": 2026,
-        "employer_contribution_type_id": ref_cache.employer_contribution_type_id(EmployerContributionTypeEnum.NONE),
+        "employer_contribution_type_id": ref_cache.employer_contribution_type_id(
+            EmployerContributionTypeEnum.NONE,
+        ),
     }
     defaults.update(overrides)
     params = InvestmentParams(**defaults)

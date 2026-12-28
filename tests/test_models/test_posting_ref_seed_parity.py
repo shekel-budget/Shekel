@@ -107,6 +107,7 @@ from app.enums import (
     WithholdingKindEnum,
 )
 from app.ref_seeds import _REF_TABLE_SEEDS
+from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 
 
@@ -372,7 +373,7 @@ class TestTheStatementBoundary:
             '    op.execute("DROP TABLE ref.widgets")\n'
         )
 
-        assert _insert_statement_bodies(source, "ref.widgets") == []
+        assert _insert_statement_bodies(source, "ref.widgets") == EMPTY_LIST
 
 
 class TestRefInlineSeedParity:

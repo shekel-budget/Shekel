@@ -23,8 +23,8 @@ from app.extensions import db
 from app.services import statement_match
 from app.services.pay_calendar import DerivedPeriod
 from app.services.statement_match import MatchSubmission, Tab
-# Pylint: ``shekel-private-module-import`` -- a test of a service's INTERNALS
-# reaches for them by name, the convention this package's test modules keep.
+# Pylint: ``shekel-private-module-import`` -- the page and the cards the reconcile
+# tests beside this file are made on, borrowed until step#7458 gives them a home.
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match._dating import row_days
 from app.services.statement_match._offers import BankLine, MatchProposal

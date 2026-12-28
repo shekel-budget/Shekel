@@ -16,13 +16,6 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-
-# Pylint: ``shekel-private-module-import`` -- a test of a service's
-# INTERNALS reaches for them by name, which is the convention this package's
-# own test modules already keep (``test_bars``, ``test_candidates``,
-# ``test_reconcile``).  The alternative is widening the package's public
-# surface for the tests alone.
-# pylint: disable=shekel-private-module-import
 from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._cards import parked_card
 from app.services.statement_match._panel import (
@@ -546,7 +539,6 @@ class TestARuleNamesTheDestinationTheCardChose:
 
     def test_the_new_envelope_arm_states_what_the_owner_typed(self):
         """The other half, for the arm where no row exists yet."""
-        # pylint: disable-next=shekel-private-module-import
         from app.services.statement_match._creations import NewEnvelope
 
         rule = rule_creating(7, NewEnvelope(name="Lowe's", category_id=3))

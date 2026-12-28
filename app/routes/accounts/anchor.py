@@ -91,7 +91,7 @@ from app.services.cash_anchor_service import (
     Told,
 )
 from app.services.transfer_service import PaymentsUnanswered
-from app.utils.account_validation import _anchor_schema
+from app.utils.account_validation import anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 from app.utils.error_fragments import designed_error, flatten_schema_errors
@@ -576,7 +576,7 @@ def _true_up_request_gates(
     The route grew a fifth early-return gate when the amortizing-kind
     refusal landed (ruling D4 / step A1), tripping Pylint's
     return-statement ceiling; consolidating the gates into a
-    ``(values, failure)`` helper mirrors ``_validate_update_account``'s
+    ``(values, failure)`` helper mirrors ``validate_update_account``'s
     established shape.  Gate order: kind refusal first (a loan is
     rejected before its form is even validated -- the KIND of edit is
     wrong, not the payload), then schema validation.
@@ -632,13 +632,13 @@ def _true_up_request_gates(
     if classify_account(account) is AccountProjectionKind.AMORTIZING:
         return None, _anchor_kind_refusal(account)
 
-    errors = _anchor_schema.validate(request.form)
+    errors = anchor_schema.validate(request.form)
     if errors:
         return None, _anchor_editor_error(
             account, revert_context, flatten_schema_errors(errors),
         )
 
-    data = _anchor_schema.load(request.form)
+    data = anchor_schema.load(request.form)
     # Ruling R-CC61: a form rendered under the other meaning is refused BEFORE
     # anything is staged, and re-opened as a fresh click opens it under the
     # account's meaning now -- NOT echoing the figure typed under the old one

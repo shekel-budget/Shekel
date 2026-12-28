@@ -48,7 +48,7 @@ from app.services.account_projection import is_revolving
 from app.services.cash_anchor_service import CardHasToTell, Ticked, Told
 from app.services.reconcile_service import Ticks
 from app.services.transfer_service import PaymentsUnanswered
-from app.utils.account_validation import _anchor_schema
+from app.utils.account_validation import anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.error_fragments import designed_error, flatten_schema_errors
 
@@ -213,10 +213,10 @@ def balance_questions(account_id: int) -> ResponseReturnValue:
     card = get_or_404(Account, account_id)
     if card is None or not is_revolving(card):
         return "Not found", 404
-    errors = _anchor_schema.validate(request.form)
+    errors = anchor_schema.validate(request.form)
     if errors:
         return flatten_schema_errors(errors), 400
-    data: Mapping = _anchor_schema.load(request.form)
+    data: Mapping = anchor_schema.load(request.form)
     typed = CardTyped(
         card, normalize_revert_context(request.args.get("revert")),
         liability_sign.held_balance(

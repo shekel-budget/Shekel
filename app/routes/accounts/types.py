@@ -29,10 +29,10 @@ from app.services.account_params import ensure_type_params
 from app.services.account_projection import classify_account
 from app.services.balance_at import BalanceContext
 from app.utils.account_validation import (
-    _owned_account_type,
-    _type_create_schema,
-    _type_update_schema,
-    _validate_account_type_boundary_edit,
+    owned_account_type,
+    type_create_schema,
+    type_update_schema,
+    validate_account_type_boundary_edit,
 )
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import display_today
@@ -61,12 +61,12 @@ def create_account_type():
     index ``uq_account_types_user_name`` is the storage-tier
     backstop if a concurrent request slips past this check.
     """
-    errors = _type_create_schema.validate(request.form)
+    errors = type_create_schema.validate(request.form)
     if errors:
         flash("Please correct the highlighted errors and try again.", "danger")
         return redirect(url_for("settings.show", section="account-types"))
 
-    data = _type_create_schema.load(request.form)
+    data = type_create_schema.load(request.form)
 
     # Per-user duplicate name guard.  Only conflicts with the
     # caller's own custom types should reject the create -- a name
@@ -108,16 +108,16 @@ def update_account_type(type_id):
     The flash + redirect behaviour matches the rest of the form-POST
     handlers in this file (this route is not HTMX-driven).
     """
-    account_type = _owned_account_type(type_id, current_user.id)
+    account_type = owned_account_type(type_id, current_user.id)
     if account_type is None:
         abort(404)
 
-    errors = _type_update_schema.validate(request.form)
+    errors = type_update_schema.validate(request.form)
     if errors:
         flash("Please correct the highlighted errors and try again.", "danger")
         return redirect(url_for("settings.show", section="account-types"))
 
-    data = _type_update_schema.load(request.form)
+    data = type_update_schema.load(request.form)
 
     # Per-user duplicate-name guard on rename.  Identical scoping to
     # ``create_account_type`` -- the conflict universe is the
@@ -144,7 +144,7 @@ def update_account_type(type_id):
     # M2), with no ``account_type_id`` change for the account-update guard to
     # see.
     before_the_write = BalanceContext.build(current_user.id, as_of=display_today())
-    failure = _validate_account_type_boundary_edit(account_type, data, before_the_write)
+    failure = validate_account_type_boundary_edit(account_type, data, before_the_write)
     if failure is not None:
         flash(failure[0], failure[1])
         return redirect(url_for("settings.show", section="account-types"))
@@ -218,7 +218,7 @@ def delete_account_type(type_id):
          return the same set, but the scoped form makes the intent
          explicit.
     """
-    account_type = _owned_account_type(type_id, current_user.id)
+    account_type = owned_account_type(type_id, current_user.id)
     if account_type is None:
         abort(404)
 

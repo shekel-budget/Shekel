@@ -39,11 +39,13 @@ database is the backstop for every other writer:
 card's type through its account, so the type is never copied here.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin, UserScopedMixin
+from app.models.columns import CreatedAt, OwnerId, UpdatedAt
 
 
-class CardPaymentSettings(UserScopedMixin, TimestampMixin, db.Model):
+class CardPaymentSettings(db.Model):
     """The worked-out amount of one card payment (1:1 with its definition).
 
     Columns:
@@ -57,7 +59,7 @@ class CardPaymentSettings(UserScopedMixin, TimestampMixin, db.Model):
           payment per card.
       ``mode_id``              -- which amount the card works out
           (``ref.card_payment_modes``, RESTRICT).
-      ``user_id``              -- :class:`~app.models.mixins.UserScopedMixin`'s,
+      ``user_id``              -- :data:`~app.models.columns.OwnerId`'s,
           held equal to the card's owner by ``fk_card_payment_settings_owner``.
 
     No ORM relationship to the card is declared, for the reason
@@ -65,6 +67,10 @@ class CardPaymentSettings(UserScopedMixin, TimestampMixin, db.Model):
     sits under two composite keys and a joined backref on ``Account`` would add
     a join to every account load for a table most owners hold no row in.
     """
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "card_payment_settings"
     __table_args__ = (

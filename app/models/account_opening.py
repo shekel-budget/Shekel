@@ -155,7 +155,7 @@ back-date -- so an ordinary user action changed the inference.  This orders by
 move.
 
 **It ordered by ``created_at`` first until plan step X-f3c-2b-2a, on a reason
-that was false.**  ``created_at`` comes from :class:`CreatedAtMixin`'s
+that was false.**  ``created_at`` comes from :data:`~app.models.columns.CreatedAt`'s
 ``db.func.now()``, which PostgreSQL evaluates at TRANSACTION START -- so two
 restatements made in two tabs can carry instants in the opposite order to their
 commits, and the later statement then sorts BELOW the one it supersedes.  See
@@ -192,12 +192,14 @@ outside the door: it exists so a fixture can open books before the pay calendar
 begins, which no service bound permits.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
     install_append_only_guards,
 )
-from app.models.mixins import AccountScopedMixin, CreatedAtMixin
+from app.models.columns import AccountId, CreatedAt
 
 
 class AccountOpeningImmutableError(AppendOnlyViolation):
@@ -219,7 +221,7 @@ class AccountOpeningImmutableError(AppendOnlyViolation):
     """
 
 
-class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
+class AccountOpening(db.Model):
     """One statement of what an account held before its records begin.
 
     See the module docstring for what the quantity is, why it is stored, and
@@ -253,15 +255,18 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
             ``None`` where nobody stated one.  Zero or more
             (``ck_account_openings_opening_rewards``).  ``Decimal`` money,
             never ``float``.
-        created_at: The recording instant, from :class:`CreatedAtMixin`.  It
+        created_at: The recording instant, from :data:`~app.models.columns.CreatedAt`.  It
             ORDERS the restatements and dates nothing -- ``opened_on`` is the
             business date, exactly the two-clock split
             :class:`~app.models.account.AccountAnchorHistory` documents.
 
     ``account_id`` is NOT unique, which is the whole of what makes this
-    append-only rather than a mutable scalar: :class:`AccountScopedMixin`
-    rather than the ``AccountScopedUniqueMixin`` the 1:1 params satellites use.
+    append-only rather than a mutable scalar: :data:`~app.models.columns.AccountId`
+    rather than the ``columns.OneToOneAccountId`` the 1:1 params satellites use.
     """
+
+    account_id: Mapped[AccountId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "account_openings"
     __table_args__ = (

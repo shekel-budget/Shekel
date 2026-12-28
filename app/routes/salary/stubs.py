@@ -234,7 +234,7 @@ def edit_stub(stub_id: int) -> ResponseReturnValue:
     if submitted_version is None:
         abort(400)
     stale_ctx = _stale_ctx("edit_stub", stub_id)
-    if submitted_version != stub.version_id:
+    if stub.changed_since(submitted_version):
         return handle_stale_form_conflict(
             stale_ctx, submitted=submitted_version, current=stub.version_id,
         )
@@ -292,7 +292,7 @@ def set_stub_pricing(stub_id: int) -> ResponseReturnValue:
     if wanted not in ("on", "off") or submitted is None:
         abort(400)
     stale_ctx = _stale_ctx("set_stub_pricing", stub_id, to_profile=profile_id)
-    if submitted != stub.version_id:
+    if stub.changed_since(submitted):
         return handle_stale_form_conflict(
             stale_ctx, submitted=submitted, current=stub.version_id,
         )

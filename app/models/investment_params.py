@@ -7,11 +7,13 @@ Stores type-specific parameters for investment and retirement accounts
 
 from decimal import Decimal
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import AccountScopedUniqueMixin, TimestampMixin
+from app.models.columns import CreatedAt, OneToOneAccountId, UpdatedAt
 
 
-class InvestmentParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
+class InvestmentParams(db.Model):
     """Parameters for an investment or retirement account.
 
     ``annual_contribution_limit`` semantics (E-12 / HIGH-06 / Commit
@@ -32,6 +34,10 @@ class InvestmentParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
     truthiness, conflating ``0`` with ``None`` in three different
     ways.
     """
+
+    account_id: Mapped[OneToOneAccountId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "investment_params"
     __table_args__ = (

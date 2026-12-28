@@ -37,11 +37,13 @@ complete authored spec and the place it starts at, keeps every stretch before th
 and replaces the rest.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin
+from app.models.columns import CreatedAt
 
 
-class RecurrenceStretch(CreatedAtMixin, db.Model):
+class RecurrenceStretch(db.Model):
     """The terms a schedule's occurrences are planned under, from one place on.
 
     Columns beside the terms:
@@ -51,6 +53,8 @@ class RecurrenceStretch(CreatedAtMixin, db.Model):
       ``until_place``   -- the last one it kept, where its owner gave up the rest.
       ``series_number`` -- which of the definition's price series its occurrences read.
     """
+
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "recurrence_stretches"
     __table_args__ = (

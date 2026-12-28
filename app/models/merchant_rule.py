@@ -57,16 +57,13 @@ cascade must not do is happen SILENTLY behind a door that says the subject is
 unused, which is why ``archive_helpers.category_has_usage`` counts this table.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import (
-    AccountScopedMixin,
-    TimestampMixin,
-    UserScopedMixin,
-)
+from app.models.columns import AccountId, CreatedAt, OwnerId, UpdatedAt
 
 
-class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
-                   db.Model):
+class MerchantRule(db.Model):
     """Where this owner has said one merchant's money goes on one account.
 
     **SIX ANSWERS, and they are the complete set rather than a menu** (rulings
@@ -141,7 +138,7 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
 
     Columns:
         account_id -- the account whose statements this governs
-            (:class:`~app.models.mixins.AccountScopedMixin`).  **Per account
+            (:data:`~app.models.columns.AccountId`).  **Per account
             and not per owner**, because the MERCHANT is: its name is one
             bank's word for who was paid, held to this account below, and the
             same shop is spelled another way on another bank's statement.
@@ -150,7 +147,7 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             card's groceries come out of the Groceries envelope on Checking,
             so what a card's rule names is a Checking template
             (finding#1511).
-        user_id -- its owner (:class:`~app.models.mixins.UserScopedMixin`),
+        user_id -- its owner (:data:`~app.models.columns.OwnerId`),
             held equal to the account's by ``fk_merchant_rules_owner``
             so it is a co-located key rather than a copy.  The same
             construction ``fk_account_external_identities_owner`` uses.
@@ -200,7 +197,7 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             **R-GJ**) -- which is why the answers that BAR and the answers that
             SUGGEST are told apart structurally and not by a caption.
         created_at / updated_at -- when it was first stated and last restated
-            (:class:`~app.models.mixins.TimestampMixin`).  A rule is EDITED
+            (:data:`~app.models.columns.UpdatedAt`).  A rule is EDITED
             in place rather than superseded by a new row, because it answers
             one question and the answer is whatever the owner last said; the
             history of what they said before is
@@ -226,6 +223,11 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     (``archive_helpers.category_has_usage`` and
     ``archive_helpers.template_has_standing_rule``).
     """
+
+    account_id: Mapped[AccountId]
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "merchant_rules"
     __table_args__ = (

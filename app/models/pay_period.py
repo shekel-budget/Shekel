@@ -13,12 +13,17 @@ section 1).  None of the three is expressible now, so none of the fences has a
 subject.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin, UserScopedMixin
+from app.models.columns import CreatedAt, OwnerId
 
 
-class PayPeriod(UserScopedMixin, CreatedAtMixin, db.Model):
+class PayPeriod(db.Model):
     """One payday, which is the whole of what this table records."""
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "pay_periods"
     __table_args__ = (
@@ -62,7 +67,7 @@ class PayPeriod(UserScopedMixin, CreatedAtMixin, db.Model):
         # other is how a design skips the question it should ask.
         #
         # The column's OTHER key, to ``auth.users`` from
-        # :class:`~app.models.mixins.UserScopedMixin`, stays: it carries the
+        # :data:`~app.models.columns.OwnerId`, stays: it carries the
         # ``ON DELETE CASCADE`` that lets a user delete clear this table, and
         # without it this key would REFUSE that delete.  Two keys on one
         # column with two different actions, which is what makes them two

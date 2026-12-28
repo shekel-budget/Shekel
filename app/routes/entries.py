@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db
+from app.models.mixins import is_out_of_date
 from app.models.transaction import Transaction
 from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
@@ -779,7 +780,7 @@ def update_entry(txn_id, entry_id):
 
     # Stale-form check (commit C-18 / F-010).
     submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != entry.version:
+    if is_out_of_date(submitted_version, entry.version):
         logger.info(
             "Stale-form conflict on update_entry id=%d "
             "(submitted=%d, current=%d)",

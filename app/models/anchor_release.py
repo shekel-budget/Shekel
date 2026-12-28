@@ -67,12 +67,14 @@ with its account), and refuses TRUNCATE outright; the ORM listener pair
 named half of the same refusal.  ``system.audit_log`` records every row.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
     install_append_only_guards,
 )
-from app.models.mixins import AccountScopedMixin, CreatedAtMixin
+from app.models.columns import AccountId, CreatedAt
 
 
 class AnchorReleaseImmutableError(AppendOnlyViolation):
@@ -89,7 +91,7 @@ class AnchorReleaseImmutableError(AppendOnlyViolation):
     """
 
 
-class AnchorRelease(AccountScopedMixin, CreatedAtMixin, db.Model):
+class AnchorRelease(db.Model):
     """One withdrawal of one bank level, and what caused it.
 
     See the module docstring for what a release is and why it is its own
@@ -115,6 +117,9 @@ class AnchorRelease(AccountScopedMixin, CreatedAtMixin, db.Model):
             .undercuts_from`), whichever door changed them.  What the badge
             names when the import cannot be.
     """
+
+    account_id: Mapped[AccountId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "anchor_releases"
     __table_args__ = (

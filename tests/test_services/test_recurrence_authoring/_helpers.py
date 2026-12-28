@@ -107,7 +107,7 @@ _DERIVED_COLUMNS = (
 
 
 #: The columns the DATABASE or the session assigns, which no caller may author: the
-#: surrogate key, the insert timestamp (``CreatedAtMixin``, server default), and which
+#: surrogate key, the insert timestamp (``columns.CreatedAt``, server default), and which
 #: line a stretch is of.
 _DB_ASSIGNED_COLUMNS = frozenset({"id", "created_at", "rule_id"})
 

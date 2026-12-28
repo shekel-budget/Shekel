@@ -57,8 +57,8 @@ of a delete door (a superuser disabling triggers is the named limit, in
   base pay, the switch, notes and every line stay editable; removing one line
   is a row ``DELETE`` and stays allowed (and audited).
 * **What holds a stub** -- ``pay_stubs.salary_profile_id`` is ``ON DELETE
-  RESTRICT``, not the ``CASCADE`` :class:`~app.models.mixins.SalaryProfileScopedMixin`
-  carries, so a profile holding a stub cannot be hard-deleted, and nor,
+  RESTRICT``, not the ``CASCADE`` of :data:`~app.models.columns.SalaryProfileId`,
+  so a profile holding a stub cannot be hard-deleted, and nor,
   through the profile's own cascade from its user, can the owner (the salary
   door ARCHIVES a profile and never deletes one).
 * **What a stub holds** -- a line amount's paycheck line is ``ON DELETE
@@ -94,11 +94,14 @@ paycheck engine prices each paycheck's four taxes from one switched-on stub
 ``SalaryProfile.pay_stubs``, a read-only relationship.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import OptimisticLockMixin, TimestampMixin
+from app.models.columns import CreatedAt, UpdatedAt
+from app.models.mixins import OptimisticLockMixin
 
 
-class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
+class PayStub(OptimisticLockMixin, db.Model):
     """One real pay stub of one salary profile, dated at its payday.
 
     Columns:
@@ -118,9 +121,8 @@ class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
       ``use_for_pricing`` -- the "Use for pricing" switch, on when entered (fork
           8a').  Off keeps the stub and prices every paycheck, past and future,
           as if it had never been entered.  A named column rather than
-          :class:`~app.models.mixins.IsActiveMixin`'s ``is_active``, whose meaning
-          is "stops driving new work while its history stays valid": this switch
-          reaches backward too.
+          an ``is_active`` (:data:`~app.models.columns.ActiveFlag`), which leaves
+          what a row has done standing: this switch reaches backward too.
       ``notes``           -- free text.  Nullable: a stub needs no annotation to
           be valid.
       ``ytd_gross``       -- the year-to-date gross the stub prints beside its
@@ -129,8 +131,8 @@ class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
           ``NULL`` only on a stub saved before the column existed: the entry
           door requires it on every save (ruling#5249).
 
-    ``salary_profile_id`` is declared here rather than taken from
-    :class:`~app.models.mixins.SalaryProfileScopedMixin`, whose ``CASCADE`` this
+    ``salary_profile_id`` is declared here rather than as a
+    :data:`~app.models.columns.SalaryProfileId`, whose ``CASCADE`` this
     table must not have (see the module docstring).  It never changes after the
     stub is entered: the trigger family refuses a move.
 
@@ -143,6 +145,9 @@ class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
     every edit of its lines -- which is what makes its ``StaleDataError`` guard
     cover the stub as one act.
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "pay_stubs"
     __table_args__ = (
@@ -196,7 +201,6 @@ class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
     # can stand in for one.  Every save through the door fills it.
     ytd_gross = db.Column(db.Numeric(12, 2))
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
-    # created_at / updated_at: from TimestampMixin.
 
     salary_profile = db.relationship("SalaryProfile")
     # The three kinds of line a stub prints, each owned by the stub: removing

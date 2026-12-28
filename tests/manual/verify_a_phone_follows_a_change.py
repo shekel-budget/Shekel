@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 import pytest
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser
 
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -42,7 +42,7 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
-from tests.manual._app_window import COMPUTER, AppWindow
+from tests.manual._app_window import COMPUTER, AppWindow, chromium
 
 #: A phone upright and on its side.
 PHONE, PHONE_ON_ITS_SIDE = {"width": 390, "height": 844}, {"width": 844, "height": 390}
@@ -132,10 +132,8 @@ def _world(auth_client, seed_user, seed_periods_today) -> World:
 @pytest.fixture(name="browser", scope="module")
 def _browser() -> Iterator[Browser]:
     """One Chromium for the module, each case in a window of its own."""
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+    with chromium() as browser:
         yield browser
-        browser.close()
 
 
 @pytest.fixture(name="phone")
@@ -309,8 +307,10 @@ def _edit_the_purchase(grid: Grid, world: World) -> None:
 
 
 def _delete_the_purchase(grid: Grid, world: World) -> None:
-    """Press the X beside the one purchase of Groceries, and Confirm in the app's own window."""
-    grid.tap(f"#entry-list-tp-{world.groceries.id} button[hx-delete]")
+    """Open the one purchase of Groceries, press its Delete, and Confirm in the app's window."""
+    entries = f"#entry-list-tp-{world.groceries.id}"
+    grid.tap(f'{entries} button[hx-get*="editing="]')
+    grid.tap(f"{entries} button[hx-delete]")
     grid.tap("#confirmModalYes")
     grid.settle()
 

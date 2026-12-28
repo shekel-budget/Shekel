@@ -56,16 +56,13 @@ amount of each record it names are read from those lines
 (:mod:`app.models._line_word`, step#7250).
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import (
-    AccountScopedMixin,
-    CreatedAtMixin,
-    UserScopedMixin,
-)
+from app.models.columns import AccountId, CreatedAt, OwnerId
 
 
-class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
-                     db.Model):
+class StatementMatch(db.Model):
     """One accepted act of matching: these bank lines ARE these app rows.
 
     Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  A row here
@@ -75,16 +72,16 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
 
     Columns:
         account_id -- the account both sides belong to
-            (:class:`~app.models.mixins.AccountScopedMixin`).  Every member is
+            (:data:`~app.models.columns.AccountId`).  Every member is
             held to it by a composite key, so a group spanning two accounts is
             unrepresentable rather than untested: a match is a claim about ONE
             bank's record of ONE account.
-        user_id -- who accepted it (:class:`~app.models.mixins.UserScopedMixin`),
+        user_id -- who accepted it (:data:`~app.models.columns.OwnerId`),
             held equal to the account's owner by
             ``fk_statement_matches_owner`` so it is a co-located key rather
             than a copy.  The same construction
             ``fk_account_external_identities_owner`` uses.
-        created_at -- when (:class:`~app.models.mixins.CreatedAtMixin`).  A
+        created_at -- when (:data:`~app.models.columns.CreatedAt`).  A
             match is never edited: correcting one is deleting it and matching
             again, which is why there is no ``updated_at``.
         filed_at_import -- whether an IMPORT performed this act with no press,
@@ -139,6 +136,10 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
     this match's OWN members, so it cannot name a record the match does not
     hold; it is deferred because a match is stored before its members.
     """
+
+    account_id: Mapped[AccountId]
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "statement_matches"
     __table_args__ = (

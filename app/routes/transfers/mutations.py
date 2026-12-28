@@ -704,7 +704,7 @@ def _stale_form_conflict(xfer, data):
         versions agree or the request named none.
     """
     submitted_version = data.pop("version_id", None)
-    if submitted_version is None or submitted_version == xfer.version_id:
+    if not xfer.changed_since(submitted_version):
         return None
     logger.info(
         "Stale-form conflict on update_transfer id=%d "

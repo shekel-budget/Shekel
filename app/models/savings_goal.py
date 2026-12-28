@@ -19,20 +19,14 @@ account: the account's type cannot change kind under an active goal (R-CC87,
 R-CC91), and no goal is set on a loan type before its terms exist (R-CC93).
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import (
-    AccountScopedMixin,
-    IsActiveMixin,
-    OptimisticLockMixin,
-    TimestampMixin,
-    UserScopedMixin,
-)
+from app.models.columns import AccountId, ActiveFlag, CreatedAt, OwnerId, UpdatedAt
+from app.models.mixins import OptimisticLockMixin
 
 
-class SavingsGoal(
-    UserScopedMixin, AccountScopedMixin, IsActiveMixin, OptimisticLockMixin,
-    TimestampMixin, db.Model,
-):
+class SavingsGoal(OptimisticLockMixin, db.Model):
     """A savings goal with target amount, target date, and contribution plan.
 
     Goal modes:
@@ -53,6 +47,12 @@ class SavingsGoal(
     a flash + redirect.  See commit C-18 of the 2026-04-15 security
     remediation plan.
     """
+
+    user_id: Mapped[OwnerId]
+    account_id: Mapped[AccountId]
+    is_active: Mapped[ActiveFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "savings_goals"
     __table_args__ = (
@@ -101,7 +101,6 @@ class SavingsGoal(
     # goal on a CONFIGURED loan, whose tile reads the day and whose start is
     # therefore re-read from the books.
     start_owed = db.Column(db.Numeric(12, 2), nullable=True)
-    # is_active: from IsActiveMixin.
 
     # Income-relative goal columns (5.4-2).
     # goal_mode_id defaults to Fixed (ID 1) so existing goals are unaffected.

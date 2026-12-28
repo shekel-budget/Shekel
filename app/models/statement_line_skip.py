@@ -52,11 +52,13 @@ the line, the app still records nothing for it, and
 the difference.  What changes is only that the Reconcile inbox stops asking.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin, UserScopedMixin
+from app.models.columns import CreatedAt, OwnerId
 
 
-class StatementLineSkip(UserScopedMixin, CreatedAtMixin, db.Model):
+class StatementLineSkip(db.Model):
     """One bank line the owner has decided is explained by nothing.
 
     Columns:
@@ -67,7 +69,7 @@ class StatementLineSkip(UserScopedMixin, CreatedAtMixin, db.Model):
             copy a writer maintains, which is the construction
             ``bank_statement_lines.account_id`` and
             ``statement_match_members.account_id`` both take.
-        user_id -- who decided (:class:`~app.models.mixins.UserScopedMixin`),
+        user_id -- who decided (:data:`~app.models.columns.OwnerId`),
             held equal to the account's owner by ``fk_statement_line_skips
             _owner`` so it is a co-located key rather than a copy a writer
             maintains -- the wording
@@ -78,7 +80,7 @@ class StatementLineSkip(UserScopedMixin, CreatedAtMixin, db.Model):
             key leaves exactly one legal value for a given ``account_id``, one
             join away.  A false reason is worse than none, because the next
             table copies it.  Named by adversarial design review 2026-09-02.*
-        created_at -- when (:class:`~app.models.mixins.CreatedAtMixin`).  A
+        created_at -- when (:data:`~app.models.columns.CreatedAt`).  A
             skip is never edited: changing your mind is deleting it, so there
             is no ``updated_at`` --
             :class:`~app.models.statement_match.StatementMatch`'s own rule,
@@ -103,6 +105,9 @@ class StatementLineSkip(UserScopedMixin, CreatedAtMixin, db.Model):
     for its own ``account_id``: a second single-column key would be a third
     path to one fact.
     """
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "statement_line_skips"
     __table_args__ = (

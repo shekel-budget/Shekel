@@ -71,6 +71,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from app.models.mixins import is_out_of_date
 from app.services.bank_line_days import day_made
 from app.services.transfer_service import BalanceAnswer
 from app.utils.digit_strings import parse_row_id
@@ -387,7 +388,7 @@ class ReviewedRow:
                 f'"{row.label}" was reviewed at {self.cash_amount} and now '
                 f"stands at {row.cash_amount}"
             )
-        if self.version_id != row.version_id:
+        if is_out_of_date(self.version_id, row.version_id):
             return f'"{row.label}" has been edited since this page was shown'
         return None
 

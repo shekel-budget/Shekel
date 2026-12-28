@@ -5,17 +5,19 @@ Flat two-level category structure: group_name + item_name.
 Example: group='Auto', item='Car Payment'.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import (
-    CreatedAtMixin,
-    IsActiveMixin,
-    SortOrderMixin,
-    UserScopedMixin,
-)
+from app.models.columns import ActiveFlag, CreatedAt, OwnerId, SortOrder
 
 
-class Category(UserScopedMixin, SortOrderMixin, IsActiveMixin, CreatedAtMixin, db.Model):
+class Category(db.Model):
     """A budget category with a group and item name (two-level flat hierarchy)."""
+
+    user_id: Mapped[OwnerId]
+    sort_order: Mapped[SortOrder]
+    is_active: Mapped[ActiveFlag]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "categories"
     __table_args__ = (

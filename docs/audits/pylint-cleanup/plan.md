@@ -970,7 +970,9 @@ in some output formats; that file is NOT the problem. The real sites are the fil
   (#57, #70-#75), including 35-, 33-, 28-line blocks. Likely a forked engine; extract shared core.
 - **Model boilerplate** (#1-#21) -- **ALL DONE (`57cf12d`/`ae815bc`/`561a369`).** Developer
   decision (2026-06-04): extend the `app/models/mixins.py` mixin pattern for genuinely-shared
-  groups, document only coincidental similarity. `mixins.py` now carries SIX shared mixins:
+  groups, document only coincidental similarity. (Changed 2026-12-28 by step#7301: a mixin that
+  only added a column is a column type now, in `app/models/columns.py`, and the one-sided disables
+  in `app/models/` are gone.) `mixins.py` now carries SIX shared mixins:
   `OptimisticLockMixin` (batch 2 `d806eab`), `UserScopedMixin`, `SortOrderMixin`, `IsActiveMixin`,
   `AccountScopedMixin`, `SalaryProfileScopedMixin`. Two findings recorded in the working notes
   below: (a) FK/flag mixins REORDER the mid-table column to the table tail -- safe here, verified

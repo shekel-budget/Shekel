@@ -151,7 +151,7 @@ def _other_account(other_account_id: int, scope: ReviewScope) -> Account:
     is written: the owner's (a foreign or missing id answers as
     ``transfer_service`` answers it, one sentence for both, with no existence
     oracle), not the line's own account, and not archived -- an archived
-    account takes no new money (``IsActiveMixin``), and the Transfers page
+    account takes no new money (``columns.ActiveFlag``), and the Transfers page
     offers none.
 
     Args:

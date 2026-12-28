@@ -163,7 +163,7 @@ _OPENINGS_TABLE = "budget.account_openings"
 #: X-f3c-2b-2a's adversarial review refuted the reason for the first term.**
 #: That reason -- stated in this module and twice in ``cash_ledger`` -- was that
 #: ``created_at`` is set on INSERT and so is monotone in recording order.  It is
-#: not: :class:`app.models.mixins.CreatedAtMixin` defaults it to
+#: not: :data:`app.models.columns.CreatedAt` defaults it to
 #: ``db.func.now()``, which in PostgreSQL is ``transaction_timestamp()`` -- the
 #: instant the transaction BEGAN.  ``loan_anchor_service._governing_loan_anchor``
 #: already says so in as many words about the loan twin, and this door never

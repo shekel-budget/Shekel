@@ -336,7 +336,7 @@ def update_template(template_id):
     # single implementation with the parallel transfer-template
     # update route.
     submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != template.version_id:
+    if template.changed_since(submitted_version):
         return handle_stale_form_conflict(
             stale_edit(template_id),
             submitted=submitted_version,

@@ -131,12 +131,12 @@ def _list(client, row):
 def _display_row(page, description, *, after=0):
     """The purchase list's display row for *description*: its two lines.
 
-    Each display row opens with the same ``<div>``; the row is the text from
+    Each display row opens with a ``<div>`` of the class ``purchase``; the row is the text from
     its opening to the next one (or the Remaining line after the last), so
     what it holds is that purchase's alone.  *after* starts the search there,
     for a page holding more than one list.
     """
-    opener = '<div class="py-1 border-bottom small">'
+    opener = '<div class="purchase '
     at = page.index(f"{description}\n", page.index(opener, after))
     start = page.rindex(opener, after, at)
     ends = [

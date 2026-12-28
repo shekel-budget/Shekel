@@ -5,12 +5,18 @@ A scenario is a named version of the budget.  Phase 1 uses only the
 baseline scenario; Phase 3 adds clone, compare, and diff features.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin, UserScopedMixin
+from app.models.columns import CreatedAt, OwnerId, UpdatedAt
 
 
-class Scenario(UserScopedMixin, TimestampMixin, db.Model):
+class Scenario(db.Model):
     """A named budget scenario (baseline or what-if variant)."""
+
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "scenarios"
     __table_args__ = (

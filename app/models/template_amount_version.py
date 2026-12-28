@@ -75,11 +75,18 @@ A generated TRANSFER still stores its own amount; plan step X-au-f is what puts
 that half onto this table too.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin
+from app.models._definition_owner import (
+    definition_key,
+    one_definition,
+    one_for_each_definition,
+)
+from app.models.columns import CreatedAt, UpdatedAt
 
 
-class TemplateAmountVersion(TimestampMixin, db.Model):
+class TemplateAmountVersion(db.Model):
     """One effective-dated version of a recurring definition's stated amount.
 
     A child of EXACTLY ONE of :class:`~app.models.transaction_template.TransactionTemplate`
@@ -87,9 +94,8 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
     exclusive arc of two nullable typed foreign keys with a CHECK that exactly
     one is set (developer, 2026-08-11).  One table rather than two: the two
     template kinds are parallel by construction, so a version table per kind
-    would duplicate the model, the resolver, the write door and their tests --
-    the duplication this codebase already carries several one-sided
-    ``duplicate-code`` disables for.  The arc is EXACTLY-one rather than
+    would duplicate the model, the resolver, the write door and their tests.
+    The arc is EXACTLY-one rather than
     at-most-one (which is what ruling R-DY chose for ``journal_entries``): a
     version with no owner is not a state this table has, because an amount
     nobody stated for anything is not an amount.
@@ -113,14 +119,12 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
     from carrying a figure its own template could not.
     """
 
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
     __tablename__ = "template_amount_versions"
     __table_args__ = (
-        # The exclusive arc: exactly one owner.  ``<>`` on two NULL tests is
-        # XOR, so both-set and neither-set are equally refused.
-        db.CheckConstraint(
-            "(transaction_template_id IS NULL) <> (transfer_template_id IS NULL)",
-            name="ck_template_amount_versions_one_owner",
-        ),
+        one_definition(__tablename__),
         # A stated amount is never negative (the transaction template's own
         # floor); the storage-tier guard for raw-SQL writers.
         db.CheckConstraint(
@@ -151,44 +155,21 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
             "series_number >= 1",
             name="ck_template_amount_versions_positive_series_number",
         ),
-        # At most one version per template, series and date, and at most one with
-        # no date (NULLS NOT DISTINCT), per arm; also the load index.  Partial so
-        # the half of the table carrying NULL in one key is not indexed under
-        # it.
-        db.Index(
-            "uq_template_amount_versions_transaction_effective",
-            "transaction_template_id", "series_number", "effective_date",
-            unique=True,
-            postgresql_where=db.text("transaction_template_id IS NOT NULL"),
-            postgresql_nulls_not_distinct=True,
+        # One price for a series and date, and one with no date.
+        one_for_each_definition(
+            "uq_template_amount_versions_transaction_effective", "transaction",
+            "series_number", "effective_date",
         ),
-        db.Index(
-            "uq_template_amount_versions_transfer_effective",
-            "transfer_template_id", "series_number", "effective_date",
-            unique=True,
-            postgresql_where=db.text("transfer_template_id IS NOT NULL"),
-            postgresql_nulls_not_distinct=True,
+        one_for_each_definition(
+            "uq_template_amount_versions_transfer_effective", "transfer",
+            "series_number", "effective_date",
         ),
         {"schema": "budget"},
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    transaction_template_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "budget.transaction_templates.id", ondelete="CASCADE",
-            name="fk_template_amount_versions_transaction_template_id",
-        ),
-        nullable=True,
-    )
-    transfer_template_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "budget.transfer_templates.id", ondelete="CASCADE",
-            name="fk_template_amount_versions_transfer_template_id",
-        ),
-        nullable=True,
-    )
+    transaction_template_id: Mapped[int | None] = definition_key(__tablename__, "transaction")
+    transfer_template_id: Mapped[int | None] = definition_key(__tablename__, "transfer")
     # Which of the definition's series this price is in (the module docstring).  No
     # default: a writer that forgets it is refused at the flush.
     series_number = db.Column(db.Integer, nullable=False)

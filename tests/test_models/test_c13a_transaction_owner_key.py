@@ -33,7 +33,7 @@ rejecting for some other constraint entirely.
 ``DELETE FROM auth.users`` succeeds depends on referential-trigger ORDER across
 three cascades and two RESTRICTs, which no reading of the schema settles --
 and the shape that ships was chosen BECAUSE driving it showed the obvious
-alternative (``UserScopedMixin``'s ``ON DELETE CASCADE``) turned a refused
+alternative (``columns.OwnerId``'s ``ON DELETE CASCADE``) turned a refused
 statement into one that empties the database.
 """
 from __future__ import annotations
@@ -168,7 +168,7 @@ class TestTheColumnAndItsKeysAreInstalled:
         CASCADE for the pay period) or a parent delete's outcome depends on
         which of the two PostgreSQL evaluated.  ``fk_transactions_user_id`` is
         RESTRICT by the developer's ruling of 2026-09-02, taken against the
-        ``UserScopedMixin`` CASCADE that ``TestDeletingAnOwnerIsRefused``
+        ``columns.OwnerId`` CASCADE that ``TestDeletingAnOwnerIsRefused``
         drives.
         """
         with app.app_context():
@@ -456,7 +456,7 @@ class TestDeletingAnOwnerIsRefused:
         """``DELETE FROM auth.users`` is refused, and the key naming it is ours.
 
         **This case is the ruling** (Josh, 2026-09-02).  Reusing
-        ``UserScopedMixin`` here would have given ``user_id`` an ``ON DELETE
+        ``columns.OwnerId`` here would have given ``user_id`` an ``ON DELETE
         CASCADE``, and driving this statement under that shape on a clone of
         the developer's database returned ``DELETE 1``, leaving 1,057
         transactions, 9 accounts, 63 pay periods, 1,342 journal entries, 184

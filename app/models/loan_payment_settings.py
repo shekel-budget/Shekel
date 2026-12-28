@@ -24,11 +24,13 @@ Sec. 6 for the full overpayment model.
 
 from decimal import Decimal
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin
+from app.models.columns import CreatedAt, UpdatedAt
 
 
-class LoanPaymentSettings(TimestampMixin, db.Model):
+class LoanPaymentSettings(db.Model):
     """The loan-payment settings of one recurring transfer (1:1 with its template).
 
     Keyed by ``transfer_template_id`` (UNIQUE, ON DELETE CASCADE), so the settings
@@ -40,6 +42,9 @@ class LoanPaymentSettings(TimestampMixin, db.Model):
     ``None`` settings row means "not a loan payment" and every reader supplies the
     defaults, so the table exists only for the loan-payment templates.
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "loan_payment_settings"
     __table_args__ = (

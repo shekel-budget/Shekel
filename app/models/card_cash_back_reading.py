@@ -56,12 +56,14 @@ Writes: ONE function, :func:`app.services.card_cash_back_reading.record_reading`
 the card page's door.  Reads: :func:`app.services.card_cash_back_reading.cash_back_check`.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
     install_append_only_guards,
 )
-from app.models.mixins import AccountScopedMixin, CreatedAtMixin, UserScopedMixin
+from app.models.columns import AccountId, CreatedAt, OwnerId
 
 
 class CardCashBackReadingImmutableError(AppendOnlyViolation):
@@ -72,8 +74,7 @@ class CardCashBackReadingImmutableError(AppendOnlyViolation):
     """
 
 
-class CardCashBackReading(AccountScopedMixin, UserScopedMixin,
-                          CreatedAtMixin, db.Model):
+class CardCashBackReading(db.Model):
     """One reading of a card's cash back off the card company's site.
 
     See the module docstring for what a reading is, why it never resets the
@@ -81,14 +82,14 @@ class CardCashBackReading(AccountScopedMixin, UserScopedMixin,
 
     Columns:
 
-      ``account_id`` -- the card, :class:`~app.models.mixins.AccountScopedMixin`'s
+      ``account_id`` -- the card, :data:`~app.models.columns.AccountId`'s
           (NOT unique: a card holds any number of readings), and the column
           the append-only trigger's DELETE arm reads.
       ``read_on``    -- the day the figure is the card's cash back at the
           close of, set beside the walk's figure at the close of the same day.
       ``cash_back``  -- the figure the site showed, signed as the walk's
           (positive, earned and not yet redeemed).  ``Decimal`` money.
-      ``user_id``    -- :class:`~app.models.mixins.UserScopedMixin`'s, held
+      ``user_id``    -- :data:`~app.models.columns.OwnerId`'s, held
           equal to the card's owner by ``fk_card_cash_back_readings_owner``.
       ``created_at`` -- the recording instant, which orders nothing.
 
@@ -97,6 +98,10 @@ class CardCashBackReading(AccountScopedMixin, UserScopedMixin,
     foreign-key paths reach it, and a backref would add a join to every
     account load for a table most accounts hold no row in.
     """
+
+    account_id: Mapped[AccountId]
+    user_id: Mapped[OwnerId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "card_cash_back_readings"
     __table_args__ = (

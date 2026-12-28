@@ -5,11 +5,13 @@ Models a defined-benefit pension plan linked to a salary profile.
 Used for retirement income gap analysis.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import IsActiveMixin, TimestampMixin, UserScopedMixin
+from app.models.columns import ActiveFlag, CreatedAt, OwnerId, UpdatedAt
 
 
-class PensionProfile(UserScopedMixin, IsActiveMixin, TimestampMixin, db.Model):
+class PensionProfile(db.Model):
     """A defined-benefit pension plan linked to a salary profile.
 
     Duplicate prevention (F-105 / C-22): the composite unique
@@ -26,6 +28,11 @@ class PensionProfile(UserScopedMixin, IsActiveMixin, TimestampMixin, db.Model):
     expressed by editing the existing row rather than creating a
     duplicate.
     """
+
+    user_id: Mapped[OwnerId]
+    is_active: Mapped[ActiveFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "pension_profiles"
     __table_args__ = (
@@ -61,6 +68,7 @@ class PensionProfile(UserScopedMixin, IsActiveMixin, TimestampMixin, db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
+    # Not a ``SalaryProfileId``: a pension can outlive the job it came from.
     salary_profile_id = db.Column(
         db.Integer,
         db.ForeignKey("salary.salary_profiles.id", ondelete="SET NULL"),
@@ -77,7 +85,6 @@ class PensionProfile(UserScopedMixin, IsActiveMixin, TimestampMixin, db.Model):
     hire_date = db.Column(db.Date, nullable=False)
     earliest_retirement_date = db.Column(db.Date, nullable=True)
     planned_retirement_date = db.Column(db.Date, nullable=True)
-    # is_active: from IsActiveMixin.
 
     # Relationships
     salary_profile = db.relationship("SalaryProfile", lazy="joined")

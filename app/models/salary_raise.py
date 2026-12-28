@@ -5,16 +5,15 @@ Tracks scheduled salary raises (merit, COLA, custom) that start on a
 stated date to adjust the pay for paycheck calculation.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app import ref_cache
 from app.extensions import db
-from app.models.mixins import (
-    CreatedAtMixin,
-    OptimisticLockMixin,
-    SalaryProfileScopedMixin,
-)
+from app.models.columns import CreatedAt, SalaryProfileId
+from app.models.mixins import OptimisticLockMixin
 
 
-class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin, db.Model):
+class SalaryRaise(OptimisticLockMixin, db.Model):
     """A scheduled salary raise event.
 
     Optimistic locking: see :class:`Transaction` for the
@@ -52,6 +51,9 @@ class SalaryRaise(SalaryProfileScopedMixin, OptimisticLockMixin, CreatedAtMixin,
     targeted year and is the same class of double-application bug
     F-051 documents.
     """
+
+    salary_profile_id: Mapped[SalaryProfileId]
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "salary_raises"
     __table_args__ = (

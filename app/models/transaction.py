@@ -10,7 +10,7 @@ from datetime import date
 
 from sqlalchemy import and_
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import declared_attr, foreign, validates
+from sqlalchemy.orm import Mapped, declared_attr, foreign, validates
 
 from app.extensions import db
 from app import ref_cache
@@ -19,23 +19,21 @@ from app.models.amount_ownership import from_columns
 from app.models._derived_flag import DerivedFlag
 from app.models._due_date import DueDatedMixin
 from app.models._transaction_table_args import transaction_table_args
-from app.models.mixins import (
-    OptimisticLockMixin,
-    SoftDeleteOverridableMixin,
-    TimestampMixin,
-    reject_settle_instant,
+from app.models.columns import (
+    CreatedAt,
+    DeletedFlag,
+    OverrideFlag,
+    ScenarioId,
+    StatusId,
+    UpdatedAt,
+    amount_source_key,
 )
+from app.models.mixins import OptimisticLockMixin, reject_settle_instant
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from app.models.transaction_entry import TransactionEntry
 
 
-class Transaction(
-    DueDatedMixin,
-    OptimisticLockMixin,
-    SoftDeleteOverridableMixin,
-    TimestampMixin,
-    db.Model,
-):
+class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     """A single income or expense entry within a pay period.
 
     **A ROW HAS AN OWNER, AND IT IS A COLUMN** (plan step
@@ -151,6 +149,11 @@ class Transaction(
     2026-04-15 security remediation plan.
     """
 
+    is_override: Mapped[OverrideFlag]
+    is_deleted: Mapped[DeletedFlag]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
     __tablename__ = "transactions"
     # **MOVED WHOLE to :mod:`app.models._transaction_table_args`** (developer
     # 2026-09-06, under ruling **balance:R-IR** -- the ceiling stays and the
@@ -179,17 +182,16 @@ class Transaction(
     # in :mod:`app.models._transaction_table_args`; see the class docstring for
     # why that is a co-located key and not the cached copy rule 14 forbids.
     #
-    # **It does NOT use :class:`~app.models.mixins.UserScopedMixin`, and the
-    # difference is the ``ondelete``** -- the mixin's is ``CASCADE`` and this
-    # one is ``RESTRICT`` (developer, 2026-09-02, on the measurement below).
-    # That is the same kind of documented exclusion the mixin already carries
-    # for the ``ref.*`` per-user override rows, and the reason is R-PC41's, one
+    # **It is not an :data:`~app.models.columns.OwnerId`, and the difference
+    # is the ``ondelete``** -- that type's is ``CASCADE`` and this one is
+    # ``RESTRICT`` (developer, 2026-09-02, on the measurement below), as the
+    # ``ref.*`` per-user override rows' is.  The reason is R-PC41's, one
     # table over: deleting a user has no live source in ``app/``, so the only
     # ways to reach it are a bug, a hand-run statement, or a future door whose
     # author has not thought about it -- and each of those wants a loud
     # refusal, not a silent wipe.
     #
-    # **The mixin's CASCADE was the only candidate shape that CHANGED what a
+    # **That CASCADE was the only candidate shape that CHANGED what a
     # user delete does**, and it changed it into one statement that empties the
     # database.  Migration ``d4a92f6b13c8``'s docstring carries the driven
     # table for all four shapes; it is stated once, there, where the decision
@@ -259,15 +261,8 @@ class Transaction(
         db.ForeignKey("budget.pay_periods.id", ondelete="CASCADE"),
         nullable=False,
     )
-    scenario_id = db.Column(
-        db.Integer,
-        db.ForeignKey("budget.scenarios.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    status_id = db.Column(
-        db.Integer, db.ForeignKey("ref.statuses.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
+    scenario_id: Mapped[ScenarioId]
+    status_id: Mapped[StatusId]
     name = db.Column(db.String(200), nullable=False)
     category_id = db.Column(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
@@ -303,25 +298,13 @@ class Transaction(
     # half-written pair this step exists to make unrepresentable.
     __estimated_amount = db.Column("estimated_amount", db.Numeric(12, 2))
     # WHICH RELATION prices this row, or NULL when the row owns its own figure
-    # (ruling **R-FI**, plan step X-au-c1).  RESTRICT rather than SET NULL: a
-    # ``ref.amount_sources`` row disappearing under a derived transaction would
-    # silently convert it into a row claiming to own an amount it does not have,
-    # which is the state ``ck_transactions_amount_ownership`` exists to forbid --
-    # so the ref DELETE is refused instead.  Resolved through
+    # (ruling **R-FI**, plan step X-au-c1).  Resolved through
     # ``ref_cache.amount_source_id``; the OWN state is a NULL test on this column
     # and needs no cache read.
     #
     # **PRIVATE since plan step X-au-k**, for the reason its partner states,
     # and double-underscored for the same seal.
-    __amount_source_id = db.Column(
-        "amount_source_id",
-        db.Integer,
-        db.ForeignKey(
-            "ref.amount_sources.id",
-            name="fk_transactions_amount_source_id",
-            ondelete="RESTRICT",
-        ),
-    )
+    __amount_source_id: Mapped[int | None] = amount_source_key(__tablename__)
     # THE PAIR ABOVE, AS ONE ATTRIBUTE (plan step **X-au-k**).  Assigning it is
     # the only way to move this row between R-FI's two states, so "the one
     # writer of a row's amount-ownership pair" is a property of the mapping
@@ -353,7 +336,6 @@ class Transaction(
     # (:attr:`~app.models.transaction_template.TransactionTemplate.leftover_setting`
     # and ``companion_visible``); :attr:`tracks_purchases` and
     # :attr:`visible_to_companion` read them there.
-    # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
     notes = db.Column(db.Text)
     # The day a row is DUE is ``DueDatedMixin``'s: :attr:`due_date`, which amount rule 3
     # prices the row on (rulings **R-BAL6** and **R-BAL17**), over ``stated_due_date``,
@@ -530,7 +512,7 @@ class Transaction(
     )
     scenario = db.relationship("Scenario")
     # Two keys reach a status, this one and ``fk_transactions_closed_is_settled``.
-    status = db.relationship("Status", foreign_keys=[status_id], lazy="joined")
+    status = db.relationship("Status", foreign_keys="Transaction.status_id", lazy="joined")
     category = db.relationship("Category", lazy="joined")
     transaction_type = db.relationship("TransactionType", lazy="joined")
     # The row this one's carry rolled into (:attr:`rolled_into_id`).  The join

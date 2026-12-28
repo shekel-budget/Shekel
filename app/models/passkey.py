@@ -32,7 +32,10 @@ is audited, so ``system.audit_log`` records each passkey added and removed.
 Related service: app/services/passkey_service/
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
+from app.models.columns import owner_key
 
 
 #: The longest name a passkey keeps.  A name only labels the key on the
@@ -81,13 +84,7 @@ class Passkey(db.Model):
     id = db.Column(db.Integer)
     credential_id = db.Column(db.LargeBinary, nullable=False)
     public_key = db.Column(db.LargeBinary, nullable=False)
-    user_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "auth.users.id", name="fk_passkeys_user_id", ondelete="CASCADE",
-        ),
-        nullable=False,
-    )
+    user_id: Mapped[int] = owner_key(__tablename__)
     # The authenticator's signature counter at its last accepted signature.
     # Apple's synced passkeys always report 0; a key that counts lets the
     # service refuse a count that fails to rise, the sign of a copied key.

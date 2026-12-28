@@ -5,17 +5,22 @@ Stores interest configuration for interest-bearing account types
 (HYSA, Money Market, CD, HSA, etc.): APY and compounding frequency.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin
+from app.models.columns import CreatedAt, UpdatedAt
 
 
-class InterestParams(TimestampMixin, db.Model):
+class InterestParams(db.Model):
     """Interest parameters linked one-to-one with an Account.
 
     Serves any account type that has ``has_interest=True`` on its
     :class:`AccountType`.  Stores the annual percentage yield and
     compounding frequency used by the interest projection engine.
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "interest_params"
     __table_args__ = (

@@ -7,11 +7,13 @@ is a market value that grows -- or depreciates -- over time rather than
 being funded by transactions.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import AccountScopedUniqueMixin, TimestampMixin
+from app.models.columns import CreatedAt, OneToOneAccountId, UpdatedAt
 
 
-class AssetAppreciationParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
+class AssetAppreciationParams(db.Model):
     """Appreciation parameters linked one-to-one with an Account.
 
     Serves any account type that has ``has_appreciation=True`` on its
@@ -23,13 +25,17 @@ class AssetAppreciationParams(AccountScopedUniqueMixin, TimestampMixin, db.Model
     contributions, employer match, or contribution limits -- a home is
     valued, not funded.
 
-    Uses :class:`~app.models.mixins.AccountScopedUniqueMixin` for the
+    Uses :data:`~app.models.columns.OneToOneAccountId` for the
     one-to-one ``account_id`` (NOT NULL, UNIQUE, ``ON DELETE CASCADE``) --
     the same shared declaration ``LoanParams`` and ``InvestmentParams`` use
     -- and adds a one-to-one eager backref so
     ``account.asset_appreciation_params`` is readable without a separate
     batch-loaded parameter map.
     """
+
+    account_id: Mapped[OneToOneAccountId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "asset_appreciation_params"
     __table_args__ = (

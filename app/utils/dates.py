@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 # Single source of truth for the timezone the UI presents instants in.
 # Storage and every backend computation stay UTC (each ``timestamptz``
-# column is stored UTC by ``CreatedAtMixin``/``TimestampMixin``); this
+# column is stored UTC, ``app/models/columns.py``'s among them); this
 # constant governs DISPLAY only, converting a stored UTC instant to the
 # user's wall clock at the presentation boundary.  ``America/New_York``
 # is a DST-aware zone, so the rendered clock is EDT (UTC-4) in summer and

@@ -24,11 +24,13 @@ answer's ``is_pooled`` rides along so the database holds that: the key onto
 asks for true.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import TimestampMixin
+from app.models.columns import CreatedAt, UpdatedAt
 
 
-class PaycheckLeftoverChoice(TimestampMixin, db.Model):
+class PaycheckLeftoverChoice(db.Model):
     """One item's answer for money left over in one paycheck.
 
     Columns:
@@ -48,6 +50,9 @@ class PaycheckLeftoverChoice(TimestampMixin, db.Model):
 
     A row dies with its item, its scenario or its paycheck.
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "paycheck_leftover_choices"
     __table_args__ = (

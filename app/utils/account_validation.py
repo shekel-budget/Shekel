@@ -693,7 +693,7 @@ def _validate_update_account(account, form, balance_ctx):
     # submitted a version (clients that omit it fall through to the
     # SQLAlchemy-tier check at flush time).
     submitted_version = data.pop("version_id", None)
-    if submitted_version is not None and submitted_version != account.version_id:
+    if account.changed_since(submitted_version):
         return {}, (
             "This account was changed by another action while you "
             "were editing.  Please reload and try again.",

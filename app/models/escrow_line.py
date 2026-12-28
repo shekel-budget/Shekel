@@ -30,11 +30,13 @@ onto them (via :func:`app.services.escrow_calculator.escrow_monthly_as_of`) and
 dropped the legacy name-keyed ``budget.escrow_components`` table.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import AccountScopedMixin, TimestampMixin
+from app.models.columns import AccountId, CreatedAt, UpdatedAt
 
 
-class EscrowLine(AccountScopedMixin, TimestampMixin, db.Model):
+class EscrowLine(db.Model):
     """One logical escrow line: its stable identity and current display label.
 
     The parent entity of the effective-dated escrow model.  Its ``id`` is the
@@ -52,6 +54,10 @@ class EscrowLine(AccountScopedMixin, TimestampMixin, db.Model):
     ``ix_escrow_lines_account_name`` non-unique index serves that lookup and the
     per-account line load.
     """
+
+    account_id: Mapped[AccountId]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "escrow_lines"
     __table_args__ = (
@@ -81,7 +87,7 @@ class EscrowLine(AccountScopedMixin, TimestampMixin, db.Model):
         )
 
 
-class EscrowComponentVersion(TimestampMixin, db.Model):
+class EscrowComponentVersion(db.Model):
     """One effective-dated version of an escrow line's amount, or a removal tombstone.
 
     A child of :class:`EscrowLine`.  ``[effective_date, ...)`` is open-ended: the
@@ -101,6 +107,9 @@ class EscrowComponentVersion(TimestampMixin, db.Model):
     display concern only (recorded past/present escrow is exact); the loan-payment
     split never applies it.
     """
+
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
 
     __tablename__ = "escrow_component_versions"
     __table_args__ = (

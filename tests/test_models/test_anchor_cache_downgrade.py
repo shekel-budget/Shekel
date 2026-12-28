@@ -165,7 +165,7 @@ class TestTheDowngradeResolvesTheSameAssertionTheAppDoes:
         ordering ships undetected.
 
         **``created_at`` must be stamped EXPLICITLY, and a first version of this
-        test did not.**  ``CreatedAtMixin`` uses
+        test did not.**  ``columns.CreatedAt`` uses
         ``server_default=db.func.now()``, which in PostgreSQL is
         ``transaction_timestamp()`` -- constant for the whole test transaction.
         Three rows inserted across three flushes therefore shared ONE

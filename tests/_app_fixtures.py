@@ -97,7 +97,7 @@ def _calendar_sweep():
     failure.**  It moves the PYTHON clock -- ``date.today()``,
     ``datetime.now()`` and therefore :func:`app.utils.dates.display_today`.  It
     does NOT move POSTGRES: ``created_at`` / ``updated_at`` are
-    ``server_default=db.func.now()`` (``app/models/mixins.py:237-263``),
+    ``server_default=func.now()`` (``app/models/columns.py``),
     evaluated in the database.  (The settle day was a fourth such reach until
     plan step X-f1; the seam stamps ``display_today()`` into a ``DATE`` column
     now, which this instrument DOES move.)  So under a fake date every

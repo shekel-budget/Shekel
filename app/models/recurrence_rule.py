@@ -57,18 +57,23 @@ arc is EXACTLY-one rather than at-most-one, for that table's own reason one
 noun over: a cadence nothing repeats is not a cadence.
 """
 
+from sqlalchemy.orm import Mapped
+
 from app.extensions import db
-from app.models.mixins import CreatedAtMixin
+from app.models._definition_owner import definition_key
+from app.models.columns import CreatedAt
 from app.models.recurrence_stretch import RecurrenceStretch
 
 
-class RecurrenceRule(CreatedAtMixin, db.Model):
+class RecurrenceRule(db.Model):
     """One recurring definition's line of occurrences: whose it is, and when it ends.
 
     **Written only through :mod:`app.services.recurrence`**, which takes a
     complete authored spec rather than a column at a time.  See the module
     docstring for why the owning FK points from this table rather than at it.
     """
+
+    created_at: Mapped[CreatedAt]
 
     __tablename__ = "recurrence_rules"
     __table_args__ = (
@@ -161,7 +166,7 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    # ---- The owner: exactly one of these two (plan step R-F6) ------------
+    # ---- The owner: exactly one of these three (plan step R-F6) ----------
     #
     # ``ON DELETE CASCADE`` is the whole of finding **F-6**'s fix: the rule
     # goes when its definition does, from the hard-delete routes, from a user
@@ -174,37 +179,8 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # Nullable, and the nullability is the ARC rather than an optional owner:
     # ``ck_recurrence_rules_one_owner`` above requires exactly one, so every
     # row has an owner and no row has two.
-    #
-    # Pylint: ``duplicate-code`` -- the arc's two FK columns and the two
-    # relationships below read almost verbatim like
-    # ``template_amount_version``'s, and that is the POINT rather than an
-    # accident: both are satellites of the same two parent tables and the
-    # developer ruled the same shape for both (2026-08-11 there, 2026-08-18
-    # here).  What is shared is a SCHEMA DECLARATION, not logic -- the two
-    # tables' unique indexes differ (one row per owner here, one per owner per
-    # date there), their relationships carry different ``back_populates`` and
-    # cardinality, and their ``__table_args__`` share nothing else -- so a
-    # mixin could hoist the two ``db.Column`` calls and would leave every
-    # constraint that gives them meaning behind, which is indirection that
-    # removes no rule (coding-standards rule 13).  One-sided disable; the
-    # precedent module stays un-disabled.
-    # pylint: disable=duplicate-code
-    transaction_template_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "budget.transaction_templates.id", ondelete="CASCADE",
-            name="fk_recurrence_rules_transaction_template_id",
-        ),
-        nullable=True,
-    )
-    transfer_template_id = db.Column(
-        db.Integer,
-        db.ForeignKey(
-            "budget.transfer_templates.id", ondelete="CASCADE",
-            name="fk_recurrence_rules_transfer_template_id",
-        ),
-        nullable=True,
-    )
+    transaction_template_id: Mapped[int | None] = definition_key(__tablename__, "transaction")
+    transfer_template_id: Mapped[int | None] = definition_key(__tablename__, "transfer")
     # The third arm (plan step salary:R15-b, rulings R-SAL3 and R-SAL32): a
     # payroll deduction's own FREQUENCY is a recurrence rule against the pay
     # calendar -- "every paycheck, at most 2 a month" for the 24-per-year

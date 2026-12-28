@@ -75,7 +75,9 @@ def _pass(card, as_of=_FEB_5):
 
 
 def _held(account, *days, as_of=_FEB_5):
-    """What *account* holds at the end of each of *days*, on one fresh pass (a card's, negative)."""
+    """What *account* holds at the end of each of *days*, on one fresh pass (a card's,
+    negative).
+    """
     ctx = _pass(account, as_of)
     return [cash_balance_at(account, ctx, day) for day in days]
 

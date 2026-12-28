@@ -39,16 +39,6 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
 from app.tax_law import LAW
-from tests._events import paid
-from tests._test_helpers import (
-    capture_sql_statements,
-    generate_row_of,
-    make_every_period_rule,
-    NO_TAX_LAW,
-    repriced_by_the_owner,
-    start_test_pay_list,
-    leftover_answer_for,
-)
 from app.models.salary_pay_entry import SalaryPayEntry
 from app.services import salary_profile_service, status_seam, template_amount_service
 from app.services.balance_at import BalanceContext
@@ -59,6 +49,16 @@ from app.services.cash_ledger import (
     contributions_by_key,
 )
 from app.utils.dates import display_today
+from tests._events import paid
+from tests._test_helpers import (
+    capture_sql_statements,
+    generate_row_of,
+    make_every_period_rule,
+    NO_TAX_LAW,
+    repriced_by_the_owner,
+    start_test_pay_list,
+    leftover_answer_for,
+)
 
 #: The price the wrong order states as the template's, standing in for the
 #: ``default_amount`` scalar the archive stated until plan step X-bp.  Chosen far
@@ -122,7 +122,8 @@ def _archive(auth_client, profile):
     spellings of one sequence with no reconciler is the shape (``CLAUDE.md``
     rule 14) this whole file is about.  The service's order-sensitivity is
     demonstrated separately, on the service, by
-    :meth:`TestArchivingFreezesWhatItWasPricing.test_freezing_after_the_flag_would_record_the_vestigial_scalar`.
+    :class:`TestArchivingFreezesWhatItWasPricing`'s
+    ``test_freezing_after_the_flag_would_record_the_vestigial_scalar``.
 
     Args:
         auth_client: The authenticated test client.
@@ -552,7 +553,8 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
     def test_a_raise_dated_since_the_last_save_is_in_the_opening_price(
         self, app, auth_client, seed_user,
     ):
-        """$4,000.00 a paycheck, then $4,400.00 from today's payday: the series opens at the second.
+        """$4,000.00 a paycheck, then $4,400.00 from today's payday: the series opens at the
+        second.
 
         The archive opened at the template's ``default_amount`` copy, today's
         paycheck as the last salary save priced it, until plan step X-bp
@@ -595,4 +597,3 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
             assert todays_price(
                 [template], BalanceContext.build(user_id, as_of=today),
             )[template].amount == shown, "the archive moved the Recurring page's figure"
-

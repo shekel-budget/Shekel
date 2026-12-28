@@ -183,7 +183,8 @@ class TestThePaydayBeforeTheRecord:
 
     @pytest.mark.parametrize("shift", list(BusinessDayShiftEnum))
     def test_the_first_paychecks_days_hang_off_the_scheduled_day(self, shift):
-        """The payday before was scheduled for 01-01 however it was paid, so its period ended 12-26.
+        """The payday before was scheduled for 01-01 however it was paid, so its period ended
+        12-26.
 
         With periods ending six days before payday: 01-01 less 6 is 12-26, so
         the first recorded paycheck pays 12-27 to 01-09, 01-15 less 6.

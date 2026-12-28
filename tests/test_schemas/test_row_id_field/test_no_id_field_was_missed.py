@@ -298,7 +298,8 @@ class TestNoIdFieldWasMissed:
         assert field.deserialize("12,7,12") == frozenset({7, 12})
 
     def test_an_empty_shown_lines_loads_as_present(self):
-        """``""`` is a page that named nothing -- PRESENT, as ``None`` -- and absence stays absence.
+        """``""`` is a page that named nothing -- PRESENT, as ``None`` -- and absence stays
+        absence.
 
         The difference :class:`~app.schemas.validation._helpers.ShownIds`'
         ``allow_none`` exists for (review finding H1's schema cases): a full

@@ -11,6 +11,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services import calendar_service
+from app.services.calendar_service import CalendarAccountNotResolvableError
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
@@ -20,7 +21,6 @@ from tests._test_helpers import (
     one_off_row_of,
     set_default_grid_account,
 )
-from app.services.calendar_service import CalendarAccountNotResolvableError
 
 
 class TestTheCalendarReadsTheCashFlowSet:

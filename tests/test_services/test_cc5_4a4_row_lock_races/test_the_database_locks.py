@@ -31,6 +31,7 @@ from tests._test_helpers import (
     settled_day_basis_id,
     typed,
 )
+from tests._cards import add_card
 
 from ._helpers import (
     _WAIT,
@@ -46,7 +47,6 @@ from ._helpers import (
     _mark_credit,
     _save_an_actual,
 )
-from tests._cards import add_card
 
 
 #: The database arrival arm's refusal, as it words it.
@@ -70,7 +70,8 @@ def _race_statements(
     app, first: Callable[[], None], second: Callable[[], None],
     *, then: Callable[[], None] | None = None,
 ):
-    """Run raw *first* uncommitted here, raw *second* in another session, then commit in that order.
+    """Run raw *first* uncommitted here, raw *second* in another session, then commit in that
+    order.
 
     The harness for :class:`TestTheDatabaseLocksTheRow` and
     :class:`TestTheDatabaseLocksTheTransfer`, whose clicks are raw statements
@@ -546,7 +547,9 @@ class TestTheOwnersLockComesFirst:
 
     @staticmethod
     def _statements(click):
-        """Run *click* on a thread of its own; return its response and every ``(statement, params)`` it issued."""
+        """Run *click* on a thread of its own; return its response and every
+        ``(statement, params)`` it issued.
+        """
         seen, errors = [], []
         box = {}
 

@@ -373,7 +373,8 @@ class TestTransferTemplateHasPaidHistorySemanticIsSettled:
         both payments off before the hide: the database hides no transfer holding one.
         No door hides a Paid transfer since step#5217, whose control is
         :meth:`test_a_hidden_plan_is_no_history`.  A setup change only, every
-        assertion unchanged (a rule-5 re-expression the developer approved 2026-10-09, "Approve both").
+        assertion unchanged (a rule-5 re-expression the developer approved 2026-10-09, "Approve
+        both").
         """
         with app.app_context():
             xfer_template, xfer = _make_transfer_template_with_status(

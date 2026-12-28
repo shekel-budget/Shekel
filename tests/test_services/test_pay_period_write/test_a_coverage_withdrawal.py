@@ -18,6 +18,7 @@ from app.services import (
     pay_schedule_service,
     transfer_service,
 )
+from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, payment_of, side_on
 from tests._test_helpers import (
     rhythm_of,
@@ -27,7 +28,6 @@ from tests._test_helpers import (
     freeze_today,
     record_paydays_across_a_hole,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _paydays
 

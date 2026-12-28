@@ -168,7 +168,9 @@ def _raise(profile, year, month):
 
 
 def _downgraded(seed_user, *, pay=Decimal("2000.00"), name="Day job"):
-    """One profile at head on *pay*, then the migration's downgrade; return (migration, profile id)."""
+    """One profile at head on *pay*, then the migration's downgrade; return (migration, profile
+    id).
+    """
     migration = load_migration_module(_MIGRATION)
     profile = make_salary_profile(seed_user, db.session, name=name, pay=pay)
     db.session.commit()
@@ -427,7 +429,8 @@ class TestTheDowngrade:
     def test_the_diagnostic_lists_a_profile_the_restore_really_missed(
         self, app, seed_user, monkeypatch,
     ):
-        """A profile with no entry that gets past the refusals is named, and the diagnostic lists it.
+        """A profile with no entry that gets past the refusals is named, and the diagnostic lists
+        it.
 
         The refusal of a profile without pay is blinded, standing in for a
         writer that removed the entry between the refusals and the restore:
@@ -644,7 +647,9 @@ class TestTheRevision:
         assert migration.down_revision == "1c569c51b449"
 
     def test_it_is_reviewed(self):
-        """Destructive DDL (a column and a CHECK dropped) carries the ``Review:`` line the rules require."""
+        """Destructive DDL (a column and a CHECK dropped) carries the ``Review:`` line the rules
+        require.
+        """
         assert "Review: Josh, 2026-09-25" in load_migration_module(_MIGRATION).__doc__
 
 

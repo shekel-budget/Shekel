@@ -5,13 +5,14 @@ card and land on its definition, and the card pins the definition's version too.
 import re
 from decimal import Decimal
 
+from werkzeug.datastructures import MultiDict
+
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
-from werkzeug.datastructures import MultiDict
 from tests._test_helpers import (
     derived_span,
     resolved_amount,

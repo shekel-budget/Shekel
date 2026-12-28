@@ -1,19 +1,21 @@
 """
 Shekel Budget App -- one window on a card after Enter: what to tick, then the payment
 
-step#7183, task#7211 (**ruling#7208**, "One window").  A payment sent and not marked Paid is hidden,
+step#7183, task#7211 (**ruling#7208**, "One window").  A payment sent and not marked Paid is
+hidden,
 as the card's new balance is typed, by the purchases nobody has ticked as posted.  So the window
 over the balance form lists those purchases, asks about the payment under them as he ticks, and its
 one Save stores the balance, the ticks and the answer together.
 
 **The one example.**  Checking holds $1,000.00.  $200.00 is owed, typed for Jan 17.  $400.00 is
-bought Jan 20, all $600.00 is sent on Jan 27 and not marked Paid, $250.00 is bought that day, and on
+bought Jan 20, all $600.00 is sent on Jan 27 and not marked Paid, $250.00 is bought that day, and
+on
 Jan 28 $250.00 is typed.  By hand, once everything is paid off, checking holds 1,000 - 600 - 250 =
 $150.00 where he says Yes, and 1,000 - 250 = $750.00 where a refund brought the card down and he
 says No.  ``tests/test_services/test_a_cards_balance_is_saved_with_its_ticks.py`` works the rest.
 
-**The failing control**, measured at 1c1ee0b02: Enter saved the balance and opened the list, ticking
-it asked nothing, and checking read $750.00 with the $600.00 sent.
+**The failing control**, measured at 1c1ee0b02: Enter saved the balance and opened the list,
+ticking it asked nothing, and checking read $750.00 with the $600.00 sent.
 
 Every request posts what the page rendered, with what a person ticked or typed over it.
 """
@@ -354,7 +356,9 @@ class TestWhenItOpens:
         assert _TICK_FIRST in _says(window)
         assert "Is the $50.00 payment" in _says(_question(window, extra))
 
-    def test_the_list_for_checking_still_opens_after_its_save(self, client, seed_user, seed_periods):
+    def test_the_list_for_checking_still_opens_after_its_save(
+        self, client, seed_user, seed_periods,
+    ):
         """ruling#7208 is about a card."""
         checking = seed_user["account"]
         _bill(seed_user, seed_periods[1], checking)

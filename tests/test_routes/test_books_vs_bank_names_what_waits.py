@@ -107,4 +107,3 @@ class TestTheReconcileHero:
             "-$55.00 on the card has not posted at your bank yet, and is in your"
             " books alone until it does."
         ) in said
-

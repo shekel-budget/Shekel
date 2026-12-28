@@ -20,7 +20,6 @@ from urllib.parse import urlsplit
 from datetime import date, timedelta
 from decimal import Decimal
 
-
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.category import Category
@@ -34,6 +33,8 @@ from app.services import (
     account_service,
     pay_schedule_service,
 )
+from app.services import cash_ledger
+from app.utils.dates import display_today
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._test_helpers import (
     assert_pay_period_invariants,
@@ -46,8 +47,6 @@ from tests._test_helpers import (
     open_owner_calendar,
     resolved_amount,
 )
-from app.services import cash_ledger
-from app.utils.dates import display_today
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 
 

@@ -93,8 +93,8 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
         """Books $450.00, declared $400.00: ``400.00 - 450.00 = -50.00``.
 
         Money left that nothing recorded, or income that never came, in
-        ruling#7032's words.  *The card named the two causes of the OPPOSITE sign until task#5053, spend
-        recorded twice or income not recorded, each of which leaves the books
+        ruling#7032's words.  *The card named the two causes of the OPPOSITE sign until task#5053,
+        spend recorded twice or income not recorded, each of which leaves the books
         LOWER than the declaration.*
         """
         account = _account(seed_user, "Checking", "500.00")

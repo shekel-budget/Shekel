@@ -17,6 +17,8 @@ from app.services import transfer_legs
 from app.services.pay_calendar import calendar_for
 from app.services import transfer_service
 from app.utils.dates import display_today
+from app.services.row_valuation import settled_contribution
+from app.services.transfer_legs import parent_of
 from tests._events import event_of, events_of, side_on
 from tests._ledger_reads import net_booked_by_day
 from tests._test_helpers import (
@@ -24,8 +26,6 @@ from tests._test_helpers import (
     on_both_sides,
     unheld_status_id,
 )
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import parent_of
 from tests._test_helpers import rendered_due_date, rendered_transfer_amount
 from tests._test_helpers import transfer_amount
 
@@ -412,7 +412,10 @@ class TestTransferInstance:
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
-                data={"status_id": str(projected_id), "amount": "250.00", "amount_as_rendered": rendered_transfer_amount(xfer)},
+                data={
+                    "status_id": str(projected_id), "amount": "250.00",
+                    "amount_as_rendered": rendered_transfer_amount(xfer),
+                },
             )
             assert response.status_code == 200
             db.session.refresh(xfer)
@@ -893,7 +896,10 @@ class TestTransferPeriodMove:
 
             resp = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
-                data={"amount": "250.00", "amount_as_rendered": rendered_transfer_amount(xfer), "version_id": xfer.version_id},
+                data={
+                    "amount": "250.00", "amount_as_rendered": rendered_transfer_amount(xfer),
+                    "version_id": xfer.version_id,
+                },
             )
             assert resp.status_code == 200
             assert resp.headers.get("HX-Trigger") == "balanceChanged"

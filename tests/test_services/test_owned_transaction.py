@@ -50,7 +50,9 @@ class TestLoadOwnedTransaction:
             assert str(missing.value) == f"Transaction {missing_id} not found."
 
     def test_a_deleted_row_is_returned_for_its_caller_to_refuse(self, app, seed_user):
-        """A hidden Hotel still loads for its owner: which door refuses it, and how, is the door's."""
+        """A hidden Hotel still loads for its owner: which door refuses it, and how, is the
+        door's.
+        """
         with app.app_context():
             row_id = _hotel(seed_user)
             txn = load_owned_transaction(row_id, seed_user["user"].id)

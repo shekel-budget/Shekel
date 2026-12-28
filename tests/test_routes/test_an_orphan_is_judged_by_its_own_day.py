@@ -381,7 +381,9 @@ class TestARuleLessEnvelopeAtTheUnarchive:
     """Review M2: R-PC96's own day for a rule-less ENVELOPE is its paycheck's last day."""
 
     def test_books_opening_on_its_payday_restore_it(self, app, seed_user, seed_periods):
-        """Its money is spent across the paycheck, so books opening on the payday hold none of it."""
+        """Its money is spent across the paycheck, so books opening on the payday hold none of
+        it.
+        """
         with app.app_context():
             account, template, first = _rule_less_hidden_envelope(
                 seed_user, seed_periods,

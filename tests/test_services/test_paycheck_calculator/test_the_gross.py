@@ -440,7 +440,9 @@ class TestEarningLines:
           Medicare : 2407.69 * 0.0145 = 34.91
           net      = 2407.69 - 183.08 - 108.00 - 149.28 - 34.91 = 1932.42
         """
-        line = FakeDeduction(name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning")
+        line = FakeDeduction(
+            name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning",
+        )
         profile = FakeProfile(
             pay=Decimal("2307.69"), pay_from=date(2026, 1, 16),  # $60,000.00 a year / 26
             created_at=date(2026, 1, 1), lines=[line],
@@ -468,8 +470,12 @@ class TestEarningLines:
         assert result.deductions.pre_tax == [] and result.deductions.post_tax == []
 
     def test_an_after_tax_earning_joins_net_and_nothing_else(self, simple_tax_configs):
-        """+$100 after tax: gross, taxable income and every tax line as the base case; net + 100."""
-        line = FakeDeduction(name="Reimbursement", amount="100", paycheck_line_kind="after_tax_earning")
+        """+$100 after tax: gross, taxable income and every tax line as the base case; net +
+        100.
+        """
+        line = FakeDeduction(
+            name="Reimbursement", amount="100", paycheck_line_kind="after_tax_earning",
+        )
         profile = FakeProfile(
             pay=Decimal("2307.69"), pay_from=date(2026, 1, 16),  # $60,000.00 a year / 26
             created_at=date(2026, 1, 1), lines=[line],
@@ -495,17 +501,21 @@ class TestEarningLines:
         assert result.earnings.net_pay == Decimal("1954.07")
 
     def test_a_percentage_deduction_is_a_percentage_of_base_not_of_gross(self, simple_tax_configs):
-        """6% pre-tax beside a $100 taxable earning: 6% x 2307.69 = 138.46, not 6% x 2407.69 = 144.46.
+        """6% pre-tax beside a $100 taxable earning: 6% x 2307.69 = 138.46, not 6% x 2407.69 =
+        144.46.
 
         Ruling R-SAL38 (3).  With the line taken from base:
           taxable income = 2407.69 - 138.46 = 2269.23
-          federal : annual 62599.94 - 3599.96 (138.46 x 26) - 15000 = 43999.98; 10% -> 4400.00; /26 = 169.23
+          federal : annual 62599.94 - 3599.96 (138.46 x 26) - 15000 = 43999.98; 10% -> 4400.00; /26
+          = 169.23
           state   : 2269.23 x 26 = 58999.98 x 0.045 / 26 = 102.115 -> 102.00, to the dollar
           SS / Medicare on gross: 149.28 / 34.91
           net     = 2407.69 - 138.46 - 169.23 - 102.00 - 149.28 - 34.91 = 1813.81
         """
         lines = [
-            FakeDeduction(name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning"),
+            FakeDeduction(
+                name="Phone Allowance", amount="100", paycheck_line_kind="taxable_earning",
+            ),
             FakeDeduction(name="State Retirement", amount="0.06", calc_method="percentage",
                           paycheck_line_kind="pre_tax_deduction"),
         ]
@@ -586,7 +596,9 @@ class TestEarningLines:
         )
         with_line = FakeProfile(
             pay=Decimal("2307.69"), created_at=date(2026, 1, 1),  # $60,000.00 a year / 26
-            lines=[FakeDeduction(name="Bonus", amount="100", paycheck_line_kind="taxable_earning")],
+            lines=[
+                FakeDeduction(name="Bonus", amount="100", paycheck_line_kind="taxable_earning")
+            ],
         )
 
         plain_payroll = payroll_on(payroll_basis(plain, periods), {2026: configs})
@@ -600,7 +612,9 @@ class TestEarningLines:
 
         assert plain_ss == [Decimal("143.08"), Decimal("143.08"), Decimal("5.24")]
         assert line_ss == [Decimal("149.28"), Decimal("142.12"), Decimal("0.00")]
-        assert wages_before(payroll_basis(with_line, periods), periods[2].start_date) == Decimal("4815.38")
+        assert wages_before(
+            payroll_basis(with_line, periods), periods[2].start_date,
+        ) == Decimal("4815.38")
 
     def test_a_lines_span_bounds_the_paychecks_it_is_taken_on(self, simple_tax_configs):
         """A rule from the second paycheck for two occurrences is taken on the 2nd and 3rd only.
@@ -642,12 +656,15 @@ class TestEarningLines:
         ]
 
     def test_an_earning_is_capped_and_deactivated_like_any_line(self, simple_tax_configs):
-        """The shared pass: a $150 annual cap on a $100 after-tax line pays 100, 50, 0; an inactive line pays nothing."""
+        """The shared pass: a $150 annual cap on a $100 after-tax line pays 100, 50, 0; an inactive
+        line pays nothing.
+        """
         capped = FakeDeduction(
             name="Stipend", amount="100", annual_cap="150", paycheck_line_kind="after_tax_earning",
         )
         inactive = FakeDeduction(
-            name="Old Allowance", amount="500", paycheck_line_kind="taxable_earning", is_active=False,
+            name="Old Allowance", amount="500", paycheck_line_kind="taxable_earning",
+            is_active=False,
         )
         profile = FakeProfile(
             pay=Decimal("2307.69"),  # $60,000.00 a year / 26

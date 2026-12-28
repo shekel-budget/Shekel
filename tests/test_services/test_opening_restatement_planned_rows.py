@@ -6,7 +6,8 @@ in, compared on the row's due day with a day ON the opening inside it (ruling
 **R-PC86**).  So moving an account's books LATER past a recurring row that is
 still Projected -- an unpaid, overdue bill the rule generated -- would leave
 that row answering an occurrence the walk drops, and a maintain pass that
-reaches its paycheck retires such a row, raising the forecast without a word.  Josh ruled the door refuses instead (2026-09-22, "Refuse the move"): the
+reaches its paycheck retires such a row, raising the forecast without a word.  Josh ruled the door
+refuses instead (2026-09-22, "Refuse the move"): the
 owner marks the row paid, cancels it or moves it, then restates the books.
 
 Each account here is built with :func:`~tests._test_helpers.account_never_asserted`

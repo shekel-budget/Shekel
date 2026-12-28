@@ -245,9 +245,6 @@ class TestADoorThatWouldRefuseIsNeverOFFERED:
 
         Args:
             seed_user: The seeded user bundle.
-
-        Returns:
-            Nothing; the rows are staged and committed.
         """
         an_envelope(seed_user)
         opens = seed_user["bootstrap_period"].start_date
@@ -311,9 +308,6 @@ class TestOnlyTheInboxSweeps:
 
         Args:
             seed_user: The seeded user bundle.
-
-        Returns:
-            Nothing; the rows are staged and committed.
         """
         day = seed_user["bootstrap_period"].start_date
         envelope = a_transaction(

@@ -48,8 +48,8 @@ from app.extensions import db
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from tests._test_helpers import create_savings_account, load_migration_module, one_off_row_of
 from app.models.amount_ownership import AmountOwnership
+from tests._test_helpers import create_savings_account, load_migration_module, one_off_row_of
 
 _MIGRATION = load_migration_module(
     "f2a9c4d7e310_the_settled_band_has_two_members.py"

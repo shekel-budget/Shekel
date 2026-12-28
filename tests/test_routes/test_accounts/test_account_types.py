@@ -563,7 +563,9 @@ class TestAccountNegativePaths:
             assert resp.status_code == 404
 
     def test_unarchive_other_users_account_idor(self, app, auth_client, second_user):
-        """POST /accounts/<id>/unarchive for another user's archived account returns 404 (security)."""
+        """POST /accounts/<id>/unarchive for another user's archived account returns 404
+        (security).
+        """
         with app.app_context():
             # Re-query to ensure the object is in the current session.
             acct_id = second_user["account"].id

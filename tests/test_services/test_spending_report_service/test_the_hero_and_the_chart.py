@@ -219,7 +219,9 @@ def _calendar_scope(paydays, cadence_days=14, user_id=1):
     return _ScopeIds(
         cash_flow=CashFlowSet.single(Account(id=1)),
         scenario_id=1,
-        calendar=PayCalendar.from_paydays(paydays, eras_of(paydays, cadence_days), user_id, history_opens_on=None),
+        calendar=PayCalendar.from_paydays(
+            paydays, eras_of(paydays, cadence_days), user_id, history_opens_on=None,
+        ),
     )
 
 
@@ -326,7 +328,8 @@ class TestSeriesWindows:
         calendar; the case that MATTERS -- an id belonging to another owner
         rather than to nobody -- takes the same branch and is asserted
         end to end by
-        ``TestTheChartReadsTheDerivedOrdinal.test_another_owners_period_id_buys_no_bar_of_this_owners_money``,
+        ``test_another_owners_period_id_buys_no_bar_of_this_owners_money``, of
+        :class:`TestTheChartReadsTheDerivedOrdinal`,
         which is where the money is.
         """
         paydays = [

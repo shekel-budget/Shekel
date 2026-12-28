@@ -144,7 +144,8 @@ class TestTwoPaymentsDueOnOneDay:
         )
 
     def test_the_first_closed_at_nothing(self, seed_user, seed_periods):
-        """The close is walked first, so it leaves the $500.00 owing and the payment pays principal.
+        """The close is walked first, so it leaves the $500.00 owing and the payment pays
+        principal.
 
         The other way round the payment would split $500.00 and $500.00 and the close nothing.
         """

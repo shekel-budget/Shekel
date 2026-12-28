@@ -172,7 +172,9 @@ class TestEachKindOfRowIsRead:
             }
 
     def test_a_payment_is_not_read_on_the_statement_its_money_is_on(self, app, seed_user):
-        """A Savings bill paid from Checking: on Checking's statement, a candidate and no other's."""
+        """A Savings bill paid from Checking: on Checking's statement, a candidate and no
+        other's.
+        """
         with app.app_context():
             savings = add_savings(seed_user)
             _statement_covering(seed_user, seed_user["account"], _INSIDE)

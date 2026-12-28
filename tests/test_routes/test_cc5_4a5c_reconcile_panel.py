@@ -1,4 +1,5 @@
-"""The reconcile panel refuses a ticked ``$0.00`` box (plan step ``credit_card:CC-5-4a-5``, leaf 5c-1).
+"""The reconcile panel refuses a ticked ``$0.00`` box (plan step ``credit_card:CC-5-4a-5``, leaf
+5c-1).
 
 Two rulings, graded through the panel's own route as a browser drives it
 (every number and hidden input the form renders, plus the ticked checkboxes):
@@ -163,7 +164,9 @@ class TestAZeroBoxIsRefused:
     def test_a_ticked_zero_transfer_box_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A transfer's box at 0.00, ticked: refused by the leg's own label; the pair stays Projected."""
+        """A transfer's box at 0.00, ticked: refused by the leg's own label; the pair stays
+        Projected.
+        """
         with app.app_context():
             checking_id = seed_user["account"].id
             savings = create_account_of_type(
@@ -202,7 +205,9 @@ class TestAZeroDepositIsRefusedAsADeposit:
     def test_a_paycheck_at_zero_is_refused_as_a_deposit(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A paycheck's box typed 0.00 and ticked: the ruled deposit sentence, and it stays Projected."""
+        """A paycheck's box typed 0.00 and ticked: the ruled deposit sentence, and it stays
+        Projected.
+        """
         with app.app_context():
             checking_id = seed_user["account"].id
             paycheck = generate_row_of(

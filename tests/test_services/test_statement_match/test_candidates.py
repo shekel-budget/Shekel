@@ -33,8 +33,14 @@ from app.services.statement_match import (
     release_match,
 )
 from app.services.statement_match._pairing import DAY_WINDOW
-
 from tests._events import in_balance, payment_of
+from tests._test_helpers import (
+    create_account_of_type,
+    create_transfer,
+    generate_row_of,
+    last_covered_day,
+    settled_day_basis_id,
+)
 
 from ._builders import (
     a_bank_line,
@@ -46,13 +52,6 @@ from ._builders import (
     a_transaction,
     an_assertion,
     an_import,
-)
-from tests._test_helpers import (
-    create_account_of_type,
-    create_transfer,
-    generate_row_of,
-    last_covered_day,
-    settled_day_basis_id,
 )
 
 

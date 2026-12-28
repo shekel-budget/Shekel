@@ -48,6 +48,8 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
+from app.services import cash_ledger
+from app.models.amount_ownership import AmountOwnership
 from tests._events import events_of
 from tests._ledger_reads import (
     account_net,
@@ -59,8 +61,6 @@ from tests._test_helpers import (
     create_account_of_type,
     typed,
 )
-from app.services import cash_ledger
-from app.models.amount_ownership import AmountOwnership
 
 
 # ---------------------------------------------------------------------------

@@ -96,7 +96,9 @@ class TestTheGridReadsCheckingAndItsCards:
 
     @staticmethod
     def _figures(html, label):
-        """Return every money figure in the ``<tr>`` labelled *label* (:func:`._helpers._row_figures`)."""
+        """Return every money figure in the ``<tr>`` labelled *label*
+        (:func:`._helpers._row_figures`).
+        """
         return _row_figures(html, label)
 
     def test_the_page_shows_the_cards_row_and_the_balance_accounts_own_subtotals(

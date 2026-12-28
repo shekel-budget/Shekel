@@ -91,7 +91,9 @@ class TestSettleDayLifecycle:
             db.session.refresh(txn)
             assert _paid_on(txn) == display_today()
 
-    def test_settle_day_set_on_mark_received(self, app, auth_client, seed_user, seed_periods_today):
+    def test_settle_day_set_on_mark_received(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /transactions/<id>/mark-done records the settle day for income."""
         with app.app_context():
             txn = self._create_income_txn(seed_user, seed_periods_today)
@@ -103,7 +105,9 @@ class TestSettleDayLifecycle:
             db.session.refresh(txn)
             assert _paid_on(txn) == display_today()
 
-    def test_settle_day_cleared_on_status_revert(self, app, auth_client, seed_user, seed_periods_today):
+    def test_settle_day_cleared_on_status_revert(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """PATCH /transactions/<id> reverting to Projected clears the settle day."""
         with app.app_context():
             from app import ref_cache
@@ -127,7 +131,9 @@ class TestSettleDayLifecycle:
             db.session.refresh(txn)
             assert _has_no_day(txn)
 
-    def test_re_mark_after_a_revert_sets_a_fresh_settle_day(self, app, auth_client, seed_user, seed_periods_today):
+    def test_re_mark_after_a_revert_sets_a_fresh_settle_day(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """Mark done, revert to projected, mark done again -- the day is set both times.
 
         A revert genuinely CLEARS the day (the row is no longer settled, so the

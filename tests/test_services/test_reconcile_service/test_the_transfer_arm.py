@@ -18,6 +18,7 @@ from app.services import (
 from app.services.reconcile_service import SettleNoun, Tally
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
+from app.services.row_valuation import settled_contribution, settled_figure
 from tests._events import WhoSaid, event_of, events_of, share_for, side_on
 from tests._ledger_reads import (
     linked_key_of,
@@ -29,7 +30,6 @@ from tests._test_helpers import (
     resolved_amount,
 )
 from tests._test_helpers import create_transfer
-from app.services.row_valuation import settled_contribution, settled_figure
 # Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
 # (``tests/_matched_payment.py`` imports it so too).
 # pylint: disable-next=shekel-private-module-import
@@ -401,7 +401,9 @@ class TestTheTransferArm:
             transfer = self._transfer_out(seed_user, seed_periods)
             # What Checking's bank showed once it had taken the $74.11: 1,000.00 - 74.11.
             an_assertion(seed_user, observed_on=_OBSERVED_ON, balance="925.89")
-            assert self._offered(seed_user)[(transfer.id, seed_user["account"].id)].is_correctable is True
+            assert self._offered(seed_user)[
+                (transfer.id, seed_user["account"].id)
+            ].is_correctable is True
 
             with caplog.at_level("INFO"):
                 assert self._settle(

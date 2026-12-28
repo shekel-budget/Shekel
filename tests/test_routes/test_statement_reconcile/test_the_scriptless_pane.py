@@ -414,10 +414,10 @@ class TestTheScriptlessPathRECORDSTheMatch:
             f"the pass was refused: {applied.status_code}"
         )
         recorded = matches()
+        unnamed = "without choosing what to do" in applied.get_data(as_text=True)
         assert len(recorded) == 1, (
             f"the scriptless pass recorded {len(recorded)} matches, not one; "
-            f"the page says: "
-            f"{'no act named' if 'without choosing what to do' in applied.get_data(as_text=True) else 'nothing'}"
+            f"the page says: {'no act named' if unnamed else 'nothing'}"
         )
 
     def test_the_named_card_opens_on_match_and_the_others_do_not(self, auth_client, seed_user):

@@ -7,15 +7,6 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from tests._test_helpers import (
-    constraint_name_from,
-    generate_row_of,
-    make_expense_template,
-    one_off_row_of,
-    resolved_amount,
-    leftover_answer_for,
-)
-
 from app.extensions import db
 from app.utils.db_errors import sqlstate_of
 from app.models.account import Account
@@ -27,6 +18,14 @@ from app.services.balance_at import BalanceContext
 from app.services import (
     carry_forward_service,
     transaction_service,
+)
+from tests._test_helpers import (
+    constraint_name_from,
+    generate_row_of,
+    make_expense_template,
+    one_off_row_of,
+    resolved_amount,
+    leftover_answer_for,
 )
 from tests._cards import add_card
 from tests._events import payment_of
@@ -79,7 +78,9 @@ class TestReferentialIntegrity:
             acct = db.session.get(Account, checking_id)
             assert acct.is_active is True
 
-    def test_delete_category_with_transactions_blocked(self, app, auth_client, seed_user, seed_periods):
+    def test_delete_category_with_transactions_blocked(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """DELETE category when transactions reference it -- blocked by route guard.
 
         The route checks for templates and transactions using the category

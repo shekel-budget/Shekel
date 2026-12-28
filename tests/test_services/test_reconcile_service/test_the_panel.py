@@ -11,12 +11,12 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import account_service, cash_ledger, reconcile_service
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
+from app.services.row_valuation import settled_figure
 from tests._events import bought
 from tests._paid_on import paid_on
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
-from app.services.row_valuation import settled_figure
 
 from ._helpers import (
     _make_entry,

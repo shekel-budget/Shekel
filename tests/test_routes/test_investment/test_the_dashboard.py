@@ -14,10 +14,10 @@ from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from tests._test_helpers import current_pay_period, era_of
 from app.services.investment_dashboard_service import _cards as investment_cards
 from app.services.investment_dashboard_service import _chart as investment_chart
 from app.services.pay_calendar import PayCalendar
+from tests._test_helpers import current_pay_period, era_of
 from tests._test_helpers import make_investment_account
 
 from ._helpers import (

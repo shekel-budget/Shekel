@@ -319,7 +319,8 @@ class TestTransferTemplateHardDelete:
             # The defense-in-depth filter inside the route is what must
             # save the Received transfer.
             monkeypatch.setattr(
-                "app.routes.transfers.lifecycle.archive_helpers.transfer_template_has_paid_history",
+                "app.routes.transfers.lifecycle.archive_helpers"
+                ".transfer_template_has_paid_history",
                 lambda _template_id: False,
             )
 

@@ -671,7 +671,9 @@ class TestACardPurchaseCountsOnce:
 
     @staticmethod
     def _columns(account, user_id, periods):
-        """Return the grid's ``(expense, net)`` of *account* in each of the first three paychecks."""
+        """Return the grid's ``(expense, net)`` of *account* in each of the first three
+        paychecks.
+        """
         ctx = BalanceContext.build(user_id, as_of=date(2026, 1, 1))
         view = balance_at.grid_balance_view(account, ctx)
         _assert_grid_view_reconciles(view)

@@ -41,7 +41,9 @@ def _state(row_id):
 
 
 def _groceries(seed_user):
-    """A recurring $300.00 Groceries envelope occurrence, committed; returns ``(template, row_id)``."""
+    """A recurring $300.00 Groceries envelope occurrence, committed; returns
+    ``(template, row_id)``.
+    """
     template = make_expense_template(
         db.session, seed_user, amount="300.00", name="Groceries",
         category_key="Groceries", is_envelope=True,
@@ -52,7 +54,9 @@ def _groceries(seed_user):
 
 
 def _hotel(seed_user):
-    """A recurring $120.00 Hotel occurrence (no purchases), committed; returns ``(template, row_id)``."""
+    """A recurring $120.00 Hotel occurrence (no purchases), committed; returns
+    ``(template, row_id)``.
+    """
     template = make_expense_template(
         db.session, seed_user, amount="120.00", name="Hotel",
         category_key="Rent",

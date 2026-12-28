@@ -2,10 +2,11 @@
 generation, maintenance and moves.
 """
 
-import pytest
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction

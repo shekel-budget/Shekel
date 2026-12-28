@@ -20,6 +20,7 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 
+from app.services import entry_service, status_seam
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
 from tests._events import bought, event, events_of, purchases_of
@@ -44,7 +45,6 @@ def _freeze_today_inside_seed_range(monkeypatch):
     disturbing those calendar values.
     """
     freeze_today(monkeypatch, date(2026, 3, 20))
-from app.services import entry_service, status_seam
 
 
 # ── Helpers ──────────────────────────────────────────────────────

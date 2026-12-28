@@ -161,12 +161,15 @@ class TestABarredItemCostsOnlyItself:
 
         scope = a_scope(seed_user)
         outcome = statement_match.apply_reviewed(
-            ReviewedBatch(transfers=(), skips=(), consent=Consent.TICKED, matches=(), incomes=(), creations=answered(
-                scope,
-                PurchaseCreation(line_id=barred.id, new_envelope=NewEnvelope(
-                    name=CARD_MERCHANT,
-                    category_id=seed_user["categories"]["Groceries"].id,
-                )),
+            ReviewedBatch(
+                transfers=(), skips=(), consent=Consent.TICKED, matches=(), incomes=(),
+                creations=answered(
+                    scope,
+                    PurchaseCreation(line_id=barred.id, new_envelope=NewEnvelope(
+                        name=CARD_MERCHANT,
+                        category_id=seed_user["categories"]["Groceries"].id,
+                        ),
+            ),
                 PurchaseCreation(
                     line_id=ordinary.id, transaction_id=envelope.id,
                 ),

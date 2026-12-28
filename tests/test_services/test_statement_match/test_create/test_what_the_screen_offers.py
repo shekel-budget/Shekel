@@ -237,7 +237,8 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             a_transaction(
                 seed_user, name="Groceries", amount="500.00", is_envelope=True,
             )
-            empty = pay_calendar.PayCalendar.from_paydays([], eras_of([], 14), seed_user["user"].id, history_opens_on=None,
+            empty = pay_calendar.PayCalendar.from_paydays(
+                [], eras_of([], 14), seed_user["user"].id, history_opens_on=None,
             )
 
             assert statement_match.destinations_for(

@@ -521,7 +521,8 @@ class TestTheChronologyKeyItself:
 
     :func:`app.utils.dates.anchor_chronology_key` is the ONE definition the
     loader sorts by and the walk resets in (the resolver read it too until
-    task#4165), so the property that matters is a property of the KEY: it totally orders a loan's assertions, and every one of its three
+    task#4165), so the property that matters is a property of the KEY: it totally orders a loan's
+    assertions, and every one of its three
     terms is load-bearing.  Testing that through the database can only reach the
     orderings PostgreSQL happens to return; testing it here reaches all of them.
     """

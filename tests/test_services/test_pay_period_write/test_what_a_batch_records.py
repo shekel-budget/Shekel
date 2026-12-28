@@ -18,8 +18,8 @@ from app.services import (
     pay_schedule_service,
 )
 from app.schemas.validation import PayPeriodGenerateSchema
-from tests._test_helpers import rhythm_of, all_periods
 from app.services.pay_rhythm import FixedDays
+from tests._test_helpers import rhythm_of, all_periods
 
 from ._helpers import _paydays
 

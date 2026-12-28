@@ -10,8 +10,14 @@ import pytest
 
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
-
 from app.services import calendar_service, paycheck_calculator
+from app.services.payroll_basis import PayrollBasis
+from app.services.pay_calendar import (
+    PayCalendar,
+    calendar_for,
+    paydays_in_month_through,
+    projection_paydays_in_month_through,
+)
 from tests._test_helpers import (
     add_txn,
     era_of,
@@ -21,14 +27,7 @@ from tests._test_helpers import (
     rhythm_of,
     start_test_pay_list,
 )
-from app.services.payroll_basis import PayrollBasis
 from tests._tax_configs import payroll_on, tax_configs_for
-from app.services.pay_calendar import (
-    PayCalendar,
-    calendar_for,
-    paydays_in_month_through,
-    projection_paydays_in_month_through,
-)
 
 
 # ── Third Paycheck Tests ─────────────────────────────────────────────
@@ -86,7 +85,8 @@ class TestThirdPaycheckDetection:
         it.*
         """
         with app.app_context():
-            calendar = PayCalendar.from_paydays([], eras_of([], 14), user_id=1, history_opens_on=None,
+            calendar = PayCalendar.from_paydays(
+                [], eras_of([], 14), user_id=1, history_opens_on=None,
             )
             assert self._three_paycheck_months(calendar, 2026) == set()
 

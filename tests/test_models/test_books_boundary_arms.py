@@ -877,4 +877,3 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
             "own rollback removes"
         )
         assert "posted_on <=" in message_text
-

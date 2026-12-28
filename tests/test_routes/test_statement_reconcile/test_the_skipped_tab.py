@@ -367,9 +367,6 @@ class TestTheSkippedBoundIsWiredToThePage:
         Args:
             seed_user: The seeded user bundle.
             how_many: How many lines to stage and skip.
-
-        Returns:
-            Nothing; the rows are recorded and committed.
         """
         owner_id, account_id = (
             seed_user["user"].id, seed_user["account"].id,

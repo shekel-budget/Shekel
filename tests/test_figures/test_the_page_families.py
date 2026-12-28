@@ -44,7 +44,11 @@ from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured, figure_name
 from tests.figures.page import parsed
 from tests.test_figures._world import family
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _scheduled, _true_up
+from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _payoff,
+    _scheduled,
+    _true_up,
+)
 from tests.test_services.test_card_payment_price import (
     _card,
     _dormant_card,

@@ -267,8 +267,8 @@ class TestComputeLoanPaymentSplits:
         effective 2026-02-02 to 12%, the day after P1's installment, governs
         P2 (due 2026-03-01): interest = round(99500 * 0.12 / 12) = 995.00,
         principal = 1000 - 995 = 5.00.  The change was effective 2026-03-01
-        until ruling#4832; the test below holds that day.  P2 and not a later payment since plan step
-        recurrence:R16-c-2: every contractual installment is charged now, so
+        until ruling#4832; the test below holds that day.  P2 and not a later payment since plan
+        step recurrence:R16-c-2: every contractual installment is charged now, so
         a payment skipping March would clear March's interest too (the
         fixture is restated so nothing is left unpaid, ruling R-R103).
         """

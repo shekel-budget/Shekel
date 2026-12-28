@@ -8,9 +8,9 @@ from decimal import Decimal
 
 from app.services import balance_at
 from app.services.balance_at._plan import PlannedPayment
-from tests.oracles.loan_forward_fold import plan_payoff_date, plan_required_extra
 from app.services.balance_at import BalanceContext
 from app.utils.dates import add_months
+from tests.oracles.loan_forward_fold import plan_payoff_date, plan_required_extra
 from tests.oracles.loan_monthly_composition import charge_then_allocate
 
 from ._helpers import _payment, _plan, _create_loan, _attach_derive_extra, _current_period

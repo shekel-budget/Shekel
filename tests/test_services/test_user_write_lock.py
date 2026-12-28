@@ -1,5 +1,6 @@
 """
-Shekel Budget App -- The per-user write lock, graded where it is taken (plan steps X-f1c3c, balance:X-bn)
+Shekel Budget App -- The per-user write lock, graded where it is taken (plan steps X-f1c3c,
+balance:X-bn)
 
 Grades the lock that serialises every anchor and opening compare-then-append
 and every structural pay-period mutation for one owner

@@ -57,7 +57,9 @@ _AGREES = (Decimal("960.00"), Decimal("0.00"))
 
 
 def _ticked(seed_user, periods, *, name="Electric", amount="40.00", typed="960.00", income=False):
-    """*name* ticked in the balance typed three days ago, its line dated yesterday: the row's id."""
+    """*name* ticked in the balance typed three days ago, its line dated yesterday: the row's
+    id.
+    """
     checking, typed_for = seed_user["account"], display_today() - timedelta(days=3)
     row = add_txn(
         db.session, seed_user, paycheck_holding(periods, typed_for), name, amount,
@@ -178,7 +180,9 @@ def test_the_way_out_it_names_works(auth_client, seed_user, seed_periods_today):
     row_id = _ticked(seed_user, seed_periods_today)
 
     assert undo_button(_popover(auth_client, row_id)).press(auth_client).status_code == 200
-    settled = auth_client.post(f"/transactions/{row_id}/mark-done", data={"settled_amount": "0.00"})
+    settled = auth_client.post(
+        f"/transactions/{row_id}/mark-done", data={"settled_amount": "0.00"},
+    )
 
     assert settled.status_code == 200, settled.get_data(as_text=True)
     row = _fresh(row_id)

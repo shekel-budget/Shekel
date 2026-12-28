@@ -24,9 +24,9 @@ from app.services.statement_match._removals import (
 )
 from app.services.statement_match._sentence import for_accepted
 from app.services.statement_match._verbs import Verb
+from tests._events import all_made
 
 from .._builders import a_bank_line, a_scope, a_submission, an_import
-from tests._events import all_made
 from ._helpers import MOVED, a_day, a_savings, make, the_stored_match, transfers_of
 
 

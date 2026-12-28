@@ -25,6 +25,7 @@ from app.services.pay_calendar import (
     PayCalendar,
     projection_paydays_in_month_through,
 )
+from app.tax_law import TaxLaw
 from tests._made_up_federal import made_up_credits, made_up_federal
 from tests._tax_configs import payroll_on
 from tests._test_helpers import (
@@ -38,7 +39,6 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
-from app.tax_law import TaxLaw
 
 from ._helpers import _JANUARY_THIRD_PAYCHECK_INDEX, _make_template
 
@@ -79,6 +79,7 @@ class TestThePaycheckSeesTheWholeSchedule:
 
         Args:
             seed_user: The ``seed_user`` fixture dict.
+            tax_law: The ``tax_law`` fixture, called with the law the profile is taxed by.
 
         Returns:
             ``(template, profile)``, both flushed.

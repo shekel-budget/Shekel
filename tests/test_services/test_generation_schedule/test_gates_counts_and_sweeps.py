@@ -13,11 +13,11 @@ from app.extensions import db
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.amount_ownership import state_own_amount
 from tests._events import paid
 from tests._test_helpers import make_cadence_rule, populate_in_a_fresh_pass, state_end
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
-from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _make_template, _rows, _append_period
 

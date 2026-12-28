@@ -12,8 +12,8 @@ a tier that sees only writes the ORM mediates.
 
 **What this suite grades is the tier the listener could not reach.**  Each
 refusal is asserted through the spelling that used to get past: a bulk
-``query.update()`` -- a shape this app already writes other tables in -- a bulk ``query.delete()``, and a raw statement.
-Every case reads its result back from PostgreSQL rather than from the session,
+``query.update()`` -- a shape this app already writes other tables in -- a bulk ``query.delete()``,
+and a raw statement. Every case reads its result back from PostgreSQL rather than from the session,
 because a refusal that only the ORM believes in is the thing being replaced.
 
 **The DELETE arm's two halves are BOTH asserted, and that is the point of the

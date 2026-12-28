@@ -64,7 +64,6 @@ def _settled(db_session, template, period, *purchases):
 
     Args:
         db_session: The test session.
-        seed_user: The owner fixture.
         template: The envelope definition.
         period: The row's pay period.
         purchases: ``(amount string, purchase day)`` pairs.

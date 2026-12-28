@@ -10,12 +10,12 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, ANNUAL
 from app.services import recurring_view
 from app.services.recurrence import rule_occurrences
 from app.services.recurrence import _reading
 from app.services.recurrence import compute_due_date
 from app.utils.dates import display_today
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, ANNUAL
 
 from ._helpers import (
     _calendar,
@@ -145,7 +145,9 @@ class TestTheRecurrenceDescription:
         carries the stop whether or not the schedule reaches it.
         """
         end = date(2029, 9, 15)
-        tmpl = _create_expense(seed_user, MONTHLY, Decimal("100.00"), day_of_month=22, end_date=end)
+        tmpl = _create_expense(
+            seed_user, MONTHLY, Decimal("100.00"), day_of_month=22, end_date=end,
+        )
 
         view = recurring_view.build_view(
             [], [tmpl], [], _ctx(seed_user),
@@ -214,7 +216,9 @@ class TestTheArchivedDrawer:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_archived_row_carries_its_worded_cadence(self, seed_user):
         """The drawer shows how a definition repeated before it was archived."""
-        tmpl = _create_expense(seed_user, ANNUAL, Decimal("400.00"), day_of_month=1, month_of_year=11)
+        tmpl = _create_expense(
+            seed_user, ANNUAL, Decimal("400.00"), day_of_month=1, month_of_year=11,
+        )
         tmpl.archive(display_today())
         db.session.flush()
 

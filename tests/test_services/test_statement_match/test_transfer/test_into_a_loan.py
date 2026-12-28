@@ -104,7 +104,9 @@ def _payment_split(seed_user, loan, due_date):
 
 
 def _estimated_dues(seed_user, loan, as_of=BANK_DAY):
-    """Return the due dates the loan's forward plan estimates from its contract, read on *as_of*."""
+    """Return the due dates the loan's forward plan estimates from its contract, read on
+    *as_of*.
+    """
     plan = loan_plan(
         loan,
         BalanceContext(

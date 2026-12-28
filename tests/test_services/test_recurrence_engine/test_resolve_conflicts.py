@@ -13,6 +13,7 @@ from app.enums import AmountSourceEnum
 from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.amount_ownership import state_own_amount
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
     record_paydays_across_a_hole,
@@ -23,7 +24,6 @@ from tests._test_helpers import (
     state_template_price,
     leftover_answer_for,
 )
-from app.services.amount_ownership import state_own_amount
 
 
 class TestResolveConflicts:

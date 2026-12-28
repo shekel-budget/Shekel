@@ -180,11 +180,12 @@ class TestSalaryRaiseUniqueConstraint:
             with pytest.raises(IntegrityError) as excinfo:
                 db.session.commit()
             db.session.rollback()
+            diagnostics = getattr(excinfo.value.orig, "diag", None)
             assert is_unique_violation(
                 excinfo.value, SALARY_RAISES_UNIQUE,
             ), (
                 "Expected IntegrityError on the C-23 constraint; got "
-                f"constraint={getattr(getattr(excinfo.value.orig, 'diag', None), 'constraint_name', None)!r}"
+                f"constraint={getattr(diagnostics, 'constraint_name', None)!r}"
             )
 
     @pytest.mark.usefixtures("seed_periods")

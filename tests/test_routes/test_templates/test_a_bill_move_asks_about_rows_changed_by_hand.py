@@ -26,6 +26,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.utils.dates import display_today
 from tests import _events
 from tests._test_helpers import (
     create_account_of_type,
@@ -38,7 +39,6 @@ from tests._test_helpers import (
     resolved_amount,
     restate_account_opening,
 )
-from app.utils.dates import display_today
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._statement_forms import form_fields
 

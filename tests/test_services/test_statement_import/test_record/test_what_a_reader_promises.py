@@ -10,8 +10,8 @@ nothing and recorded twice (**finding#3271**).
 **The accounts' kinds and the held sign are graded with the shipped readers**, the
 card's over a made-up file in Capital One's shape.  **The days are graded by a
 stand-in**: no shipped reader hands over a line outside its own days, so those
-refusals are FIRING CONTROLS.  Each refusal asserts that NOTHING was written, read from the audit log
-rather than from the session: a refusal that had already flushed a row would
+refusals are FIRING CONTROLS.  Each refusal asserts that NOTHING was written, read from the audit
+log rather than from the session: a refusal that had already flushed a row would
 leave the session looking clean.
 
 **Where the reader is a stand-in, the door is real.**  Such a case replaces the

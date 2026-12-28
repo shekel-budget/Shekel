@@ -13,9 +13,9 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.exceptions import ValidationError
+from app.models.amount_ownership import AmountOwnership
 from tests._events import WhoSaid, event_of, share_for
 from tests._test_helpers import typed
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _reread
 

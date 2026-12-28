@@ -13,6 +13,8 @@ from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
+from app.models.amount_ownership import AmountOwnership
+from app.utils.dates import display_today
 from tests._events import bought
 from tests._test_helpers import (
     one_off_row_of,
@@ -26,8 +28,6 @@ from tests._test_helpers import (
     make_expense_template,
     restate_opening_equity,
 )
-from app.models.amount_ownership import AmountOwnership
-from app.utils.dates import display_today
 
 
 def _the_pages_day(seed_user):

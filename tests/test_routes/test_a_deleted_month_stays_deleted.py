@@ -256,7 +256,9 @@ class TestAScheduleTakenOffAndGivenBack:
 
     @pytest.mark.parametrize("kind", ["transfer"])
     def test_one_given_up_by_an_archive_is_forgotten(self, auth_client, gym):
-        """Away Mar 15 to Jul 20, May's is not owed either way, so it has no date to be known by."""
+        """Away Mar 15 to Jul 20, May's is not owed either way, so it has no date to be known
+        by.
+        """
         _press(auth_client, gym, "archive")
         with _later(auth_client, date(2026, 7, 20)):
             _press(auth_client, gym, "unarchive")
@@ -421,7 +423,8 @@ class TestMoneyRolledIntoIt:
 
     @pytest.mark.parametrize("typed", ["nothing", "20.00", "500.00"])
     def test_carried_beside_it_and_typed_over(self, auth_client, seed_user, typed):
-        """Mar 27's deleted first, so the $40.00 is on a row of its own: Mar 27's comes back beside it.
+        """Mar 27's deleted first, so the $40.00 is on a row of its own: Mar 27's comes back beside
+        it.
 
         $500.00 is planned beside $40.00, $60.00 or $540.00, by what is typed on that row, and
         still is once the item is archived and brought back.  Where anything had been typed,

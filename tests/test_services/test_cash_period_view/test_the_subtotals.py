@@ -131,8 +131,8 @@ class TestTheSubtotalsCountEveryAttributedRow:
         Hand-computed: the dated debit movement is the ``$120.00`` of expense;
         the card purchase is a movement on the card, and the row books nothing
         of its own (ruling **R-BAL80**, plan step ``balance:X-bi-4a``).  So the
-        column's expense row reads ``$120.00``, not the envelope's ``$200.00`` record, and the balance reads
-        ``1000 - 120 = $880.00`` -- the subtotal and the balance priced the
+        column's expense row reads ``$120.00``, not the envelope's ``$200.00`` record, and the
+        balance reads ``1000 - 120 = $880.00`` -- the subtotal and the balance priced the
         family through ONE rule.  Through ``X-bi-3e`` this case laid a stored
         ``$200.00`` figure beside the purchases, a shape ruling **R-BAL78**
         refuses at the door.

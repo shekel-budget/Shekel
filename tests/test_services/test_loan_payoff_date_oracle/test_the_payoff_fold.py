@@ -7,13 +7,13 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.balance_at._plan import PlannedPayment
+from app.utils.dates import add_months
 from tests.oracles.loan_forward_fold import (
     fold_forward,
     plan_interest_in_year,
     plan_payoff_date,
     plan_required_extra,
 )
-from app.utils.dates import add_months
 from tests.oracles.loan_monthly_composition import charge_then_allocate
 
 from ._helpers import _payment, _plan

@@ -550,7 +550,8 @@ class TestTheBackwardRhythmAndItsFloor:
 
     def test_an_empty_calendar_has_no_rhythm_to_run_backward(self):
         """No payday means no anchor, so there is nothing to step back from."""
-        empty = PayCalendar.from_paydays([], eras_of([], 14), user_id=1, history_opens_on=date(2020, 1, 1),
+        empty = PayCalendar.from_paydays(
+            [], eras_of([], 14), user_id=1, history_opens_on=date(2020, 1, 1),
         )
 
         assert paydays_in_month_through(empty, date(2026, 1, 31)) == ()
@@ -732,7 +733,8 @@ class TestTheBackwardRhythmAnchorsOnTheErasPhase:
         )
 
     def test_the_grid_below_the_record_is_the_eras_not_the_records(self):
-        """Hand-computed: the phase's grid is 11-12, 10-29, 10-15 ...; the record's would be 11-11, 10-28.
+        """Hand-computed: the phase's grid is 11-12, 10-29, 10-15 ...; the record's would be 11-11,
+        10-28.
 
         Every Thursday here is open, so the backdated days are the nominal
         grid itself, and the one-day offset of the recorded opening is what
@@ -896,8 +898,8 @@ class TestTheBackwardRhythmDISPLACES:
         The reference walks every grid day from far below the span to far above
         it and filters on the PAYDAY, with no cleverness about where to start
         or stop; the producer jumps to one division and takes no step below the
-        span, and its caller stops at the first payday past it.  Both displacing conventions, cadences
-        from the collision floor to 40, spans up to 800 days below the record.
+        span, and its caller stops at the first payday past it.  Both displacing conventions,
+        cadences from the collision floor to 40, spans up to 800 days below the record.
 
         Seeded, so a failure names the same case twice.  Randomised rather than
         catalogued because what is graded is a BOUND, and a catalogue tests the

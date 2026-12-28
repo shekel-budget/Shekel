@@ -244,7 +244,9 @@ class TestTheChallenge:
 
 
 class TestTheAddInFlight:
-    """ruling#3543: one row per account, replaced by a newer add, its registration answered once."""
+    """ruling#3543: one row per account, replaced by a newer add, its registration answered
+    once.
+    """
 
     @pytest.mark.usefixtures("user", "clock")
     def test_a_newer_add_replaces_the_older_under_a_new_id(self, user):

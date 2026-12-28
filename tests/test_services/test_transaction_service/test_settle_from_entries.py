@@ -1,12 +1,11 @@
 """Settling from entries: each kind's status and figure, the day, its preconditions and session."""
 
 from datetime import date, datetime
-
-from app.utils.dates import display_today
 from decimal import Decimal
 
 import pytest
 
+from app.utils.dates import display_today
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError

@@ -393,7 +393,8 @@ class TestInterestDispatch:
             db.session.add(acct)
             db.session.flush()
             db.session.add(InterestParams(
-                account_id=acct.id, apy=Decimal("0.04500"),  # HIGH-06: apy NOT NULL, no server_default
+                # HIGH-06: apy NOT NULL, no server_default
+                account_id=acct.id, apy=Decimal("0.04500"),
                 compounding_frequency_id=ref_cache.compounding_frequency_id(
                     CompoundingFrequencyEnum.DAILY,
                 ),
@@ -690,7 +691,8 @@ class TestWizardBanner:
             db.session.add(acct)
             db.session.flush()
             db.session.add(InterestParams(
-                account_id=acct.id, apy=Decimal("0.04500"),  # HIGH-06: apy NOT NULL, no server_default
+                # HIGH-06: apy NOT NULL, no server_default
+                account_id=acct.id, apy=Decimal("0.04500"),
                 compounding_frequency_id=ref_cache.compounding_frequency_id(
                     CompoundingFrequencyEnum.DAILY,
                 ),
@@ -720,7 +722,8 @@ class TestWizardBanner:
             db.session.add(acct)
             db.session.flush()
             db.session.add(InterestParams(
-                account_id=acct.id, apy=Decimal("0.04500"),  # HIGH-06: apy NOT NULL, no server_default
+                # HIGH-06: apy NOT NULL, no server_default
+                account_id=acct.id, apy=Decimal("0.04500"),
                 compounding_frequency_id=ref_cache.compounding_frequency_id(
                     CompoundingFrequencyEnum.DAILY,
                 ),

@@ -82,7 +82,9 @@ _AMOUNT = Decimal("250.00")
 
 
 def _savings(seed_user):
-    """Return a second account the transfers land on, its books open before the bootstrap period."""
+    """Return a second account the transfers land on, its books open before the bootstrap
+    period.
+    """
     savings = account_service.create_account(
         account_service.AccountSpec(
             user_id=seed_user["user"].id,
@@ -98,7 +100,9 @@ def _savings(seed_user):
 
 
 def _a_transfer(seed_user, savings=None, amount=_AMOUNT):
-    """Return a Projected transfer (``$250.00`` by default) from the seeded checking account to *savings*."""
+    """Return a Projected transfer (``$250.00`` by default) from the seeded checking account to
+    *savings*.
+    """
     savings = savings or _savings(seed_user)
     transfer = create_transfer(
         seed_user, seed_user["account"], savings,
@@ -619,7 +623,9 @@ class TestAStaleFormIsRefused:
         ) is None
 
     def test_a_token_naming_a_transfer_off_this_account_is_refused(self, seed_user):
-        """The screen's account IS the leg's (R-BAL159): another account's transfer is not found."""
+        """The screen's account IS the leg's (R-BAL159): another account's transfer is not
+        found.
+        """
         other = _savings(seed_user)
         elsewhere = create_transfer(
             seed_user, other,

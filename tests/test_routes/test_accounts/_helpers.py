@@ -8,13 +8,6 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app.extensions import db
-from tests._events import Plan, bought, events_of
-from tests._test_helpers import (
-    create_account_of_type,
-    generate_row_of,
-    make_expense_template,
-    open_owner_calendar,
-)
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -23,6 +16,13 @@ from app.models.ref import AccountType
 from app.services.auth_service import hash_password
 from app.services import transfer_service
 from app.utils.dates import display_today
+from tests._events import Plan, bought, events_of
+from tests._test_helpers import (
+    create_account_of_type,
+    generate_row_of,
+    make_expense_template,
+    open_owner_calendar,
+)
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
 

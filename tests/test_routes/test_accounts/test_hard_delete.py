@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.utils import archive_helpers
 from app.utils.dates import display_today
+from app.models.transaction import Transaction
 from tests._events import bought, event
 from tests._test_helpers import (
     create_account_of_type,
@@ -16,7 +17,6 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests._test_helpers import clear_the_schedule
-from app.models.transaction import Transaction
 
 
 class TestHardDeleteAndTheAccountsDefinitions:
@@ -378,7 +378,8 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
     def test_a_row_of_the_cards_rule_less_definition_is_not_another_rows(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """CONTROL for the arm's second exclusion: a movement under a row of the card's OWN definition.
+        """CONTROL for the arm's second exclusion: a movement under a row of the card's OWN
+        definition.
 
         A checking row holding a swipe on the card; then the definition's rule
         is cleared and the definition itself moves onto the card.  The

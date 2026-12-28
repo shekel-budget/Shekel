@@ -550,6 +550,8 @@ class TestTheEraRuleOnAMonthKind:
             assert _paydays(db.session, user_id) == [
                 date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 15),
             ]
-            assert [e.rhythm.cadence for e in pay_schedule_service.resolve_schedule(user_id).eras] == [
+            assert [
+                e.rhythm.cadence for e in pay_schedule_service.resolve_schedule(user_id).eras
+            ] == [
                 Monthly(1), Monthly(15),
             ]

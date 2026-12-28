@@ -2,8 +2,9 @@
 Every N Periods phase.
 """
 
-import pytest
 from datetime import date, timedelta
+
+import pytest
 
 from app.services.recurrence import RecurrenceResolutionError
 from tests.oracles.recurrence_baseline import (

@@ -68,8 +68,8 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
         payment due on the contractual day is its own due date -- and never
         the settle day the close was stated on.  The
         walk's outcome and the confirmed bound both read that ONE day: a pass
-        on 03-02 has seen the close, a pass on 02-28 has not.  The payment moved nothing, so the whole charge stands unpaid:
-        cash 0.00, interest 500.00, principal -500.00.
+        on 03-02 has seen the close, a pass on 02-28 has not.  The payment moved nothing, so the
+        whole charge stands unpaid: cash 0.00, interest 500.00, principal -500.00.
         """
         with app.app_context():
             loan = _loan(seed_user)

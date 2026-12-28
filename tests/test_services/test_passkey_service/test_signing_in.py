@@ -345,7 +345,9 @@ class TestTheCounter:
 
     @pytest.mark.parametrize("reported", [2, 1])
     def test_a_counter_that_does_not_rise_is_refused(self, user, clock, reported):
-        """Kept at 2 by its add's sign-in: 2 again or 1 (fallen) is refused, the count kept at 2."""
+        """Kept at 2 by its add's sign-in: 2 again or 1 (fallen) is refused, the count kept at
+        2.
+        """
         passkey, authenticator = add(clock, user, SoftwareAuthenticator(counts=True))
         options, state = passkey_service.sign_in_options(origin=ORIGIN)
         refusal = _refused(user, authenticator.get(options, counter=reported), state=state)

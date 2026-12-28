@@ -18,15 +18,15 @@ from app.services.balance_at import _kernel as net_worth_kernel
 from app.services.balance_at._asset_contributions import (
     ContributionInputs,
 )
+from app.services.account_projection import (
+    AccountProjectionKind,
+    classify_account,
+)
 from tests._test_helpers import (
     balances_grown_by_period,
     current_pay_period,
     derived_span,
     period_window,
-)
-from app.services.account_projection import (
-    AccountProjectionKind,
-    classify_account,
 )
 
 
@@ -131,7 +131,10 @@ class TestAppreciationBalanceMap:
             assert balances[anchor.id] == Decimal("400453.76")
 
             # Post-anchor periods compound forward -- strictly increasing.
-            post = [p for p in all_periods if derived_span(p).period_index > derived_span(anchor).period_index]
+            post = [
+                p for p in all_periods
+                if derived_span(p).period_index > derived_span(anchor).period_index
+            ]
             assert post  # the anchor is mid-list, so post-anchor periods exist
             prev = balances[anchor.id]
             for period in post:

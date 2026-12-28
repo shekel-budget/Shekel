@@ -340,9 +340,6 @@ class TestAStandingNeverAnswerIsNotADisposition:
 
         Args:
             seed_user: The seeded user bundle.
-
-        Returns:
-            Nothing; the rows are staged and committed.
         """
         an_envelope(seed_user)
         an_unexplained_outflow(

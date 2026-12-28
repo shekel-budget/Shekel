@@ -17,6 +17,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service
 from tests._events import event as moved_event
+from tests._test_helpers import leftover_answer_for
 
 from ._helpers import (
     _bump_version_outside_session,
@@ -32,7 +33,6 @@ from ._helpers import (
     _make_transfer,
     _make_transfer_template,
 )
-from tests._test_helpers import leftover_answer_for
 
 
 # ═════════════════════════════════════════════════════════════════════

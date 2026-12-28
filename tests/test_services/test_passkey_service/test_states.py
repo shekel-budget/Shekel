@@ -48,7 +48,9 @@ def _add_sign_in(user, authenticator):
 
 @pytest.mark.usefixtures("user", "clock")
 def test_the_keeping_refuses_a_registrations_state(user):
-    """Two tabs: the session key holds the second add's registration when the first's sign-in posts."""
+    """Two tabs: the session key holds the second add's registration when the first's sign-in
+    posts.
+    """
     authenticator = SoftwareAuthenticator()
     sign_in_options, _ = _add_sign_in(user, authenticator)
     _, registration_state = passkey_service.registration_options(user, origin=ORIGIN)

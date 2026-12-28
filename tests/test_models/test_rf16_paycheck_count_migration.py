@@ -148,8 +148,8 @@ def without_the_schedule_key(request):
     **It restores nothing, deliberately.**  The ``own_database`` fixture clones the
     per-worker database for EVERY test and drops it when the test ends
     (``setup_clone_template``, then ``teardown``), so a schema left short of
-    head cannot reach the next test.  The round trip is worth asserting on its own terms rather than
-    hiding in a teardown, and it is:
+    head cannot reach the next test.  The round trip is worth asserting on its own terms rather
+    than hiding in a teardown, and it is:
     ``tests/test_models/test_c4b2_pay_period_schedule_key.py`` runs
     ``downgrade`` then ``upgrade`` and checks the key comes back.
     """

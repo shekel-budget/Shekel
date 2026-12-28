@@ -411,7 +411,8 @@ class TestWriteTransaction:
         """The mode SEQUENCE of the one route that declares a write.
 
         It is the counterexample to
-        :meth:`TestTheDecisionPrecedesTheRequestSFirstStatement.test_every_transaction_of_a_query_is_one_snapshot`,
+        :class:`TestTheDecisionPrecedesTheRequestSFirstStatement`'s
+        ``test_every_transaction_of_a_query_is_one_snapshot``,
         and having both is what keeps that one from reading as "every
         transaction in the application is read-only".  ``/grid`` opens its
         snapshot, leaves it for a writable transaction that commits the

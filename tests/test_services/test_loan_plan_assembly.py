@@ -27,13 +27,15 @@ from app.services.balance_at._plan import (
     loan_plan,
     memoized_plan,
 )
-from tests.oracles.loan_forward_fold import fold_forward
 from app.services.balance_at._loan_stream import loan_timeline
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._memoize import _memoize_once
 from app.exceptions import ForeignAccountError
 from app.extensions import db
 from app.models.account import Account
+from app.models.amount_ownership import AmountOwnership
+from app.services.loan_ledger import ClosingCash, LoanCalendar
+from tests.oracles.loan_forward_fold import fold_forward
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -44,8 +46,6 @@ from tests._test_helpers import (
     loan_params_for,
     LoanSpec,
 )
-from app.models.amount_ownership import AmountOwnership
-from app.services.loan_ledger import ClosingCash, LoanCalendar
 
 #: The read instant for the early-settled-payment case ONLY -- deliberately
 #: later than the module-wide :data:`_AS_OF` below, because that case is about a
@@ -502,8 +502,8 @@ def test_two_payments_in_one_month_produce_one_charge_at_the_installment(seed_us
     since plan step recurrence:R16-c-2 (ruling **R-R100**), and was
     ``_plan._charges_for`` before it.  **The producer half of plan step R16-a
     had NO test until an adversarial review mutated it and the suite stayed
-    green.**  Replacing ``_charges_for`` with the pre-R16-a rule -- one charge per PAYMENT -- left 5,427 tests
-    passing, because every plan any other test builds through the real producer
+    green.**  Replacing ``_charges_for`` with the pre-R16-a rule -- one charge per PAYMENT -- left
+    5,427 tests passing, because every plan any other test builds through the real producer
     holds exactly one payment per slot, where "one charge per slot" and "one
     charge per payment" are indistinguishable.  The two ``_plan()`` helpers that
     DO build multi-payment plans state their charges by hand, so they grade the

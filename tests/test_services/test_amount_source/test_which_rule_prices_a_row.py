@@ -107,8 +107,8 @@ class TestTheDispatchIsTotal:
         The second half of the same totality claim, and the one plan step
         X-au-c2 added: :func:`amount_rule` now branches on
         ``amount_source_id``, so a member added to
-        :class:`~app.enums.AmountSourceEnum` must arrive with a rule beside it.  Without this it would raise a
-        ``KeyError`` on the first row that declared it, in production, instead
+        :class:`~app.enums.AmountSourceEnum` must arrive with a rule beside it.  Without this it
+        would raise a ``KeyError`` on the first row that declared it, in production, instead
         of here.
         """
         assert set(_RELATION_RULES) == set(AmountSourceEnum)

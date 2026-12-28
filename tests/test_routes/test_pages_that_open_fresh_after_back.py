@@ -1,8 +1,10 @@
-"""Pages whose figures were drawn for what their boxes held, so the browser refills none (step#4991).
+"""Pages whose figures were drawn for what their boxes held, so the browser refills none
+(step#4991).
 
 After the browser's Back, Chromium fetches a page again and puts back what was typed in it, with no
 event.  On a page that asks the server for its figures as a box changes, a value put back alone
-sits beside figures that never read it: a 40-year horizon beside a chart of 2.  ``autocomplete="off"``
+sits beside figures that never read it: a 40-year horizon beside a chart of 2.
+``autocomplete="off"``
 on a control, or on its form, tells the browser to leave it as drawn.  Only a browser shows it
 working; these cases hold each page to saying it.
 """
@@ -57,7 +59,9 @@ def _asks_the_server(attributes):
 
 @pytest.mark.usefixtures("seed_periods_today")
 def test_the_retirement_what_ifs(auth_client, seed_user):
-    """The return, the withdrawal rate, a raise's end and both steppers; a saved box is refilled."""
+    """The return, the withdrawal rate, a raise's end and both steppers; a saved box is
+    refilled.
+    """
     raise_id, _ = _TestTheRailProbesARaisesEndYearMembers._seed_forever_raise(seed_user)
 
     controls = _read(auth_client.get("/retirement").get_data(as_text=True))

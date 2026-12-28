@@ -269,7 +269,8 @@ class TestObligationsAggregator:
 
             assert result == Decimal("0.00"), (
                 f"Expired template must not contribute (HIGH-05). "
-                f"Pre-fix value was {Decimal('100') * _BIWEEKLY.periods_per_year / MONTHS_PER_YEAR}; "
+                "Pre-fix value was "
+                f"{Decimal('100') * _BIWEEKLY.periods_per_year / MONTHS_PER_YEAR}; "
                 f"got {result}."
             )
 

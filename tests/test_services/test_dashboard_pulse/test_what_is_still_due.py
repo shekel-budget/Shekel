@@ -14,6 +14,7 @@ from app.services import account_service, dashboard_service
 from app.services.dashboard_service import _bills
 from app.services import transfer_service
 from app.services.transfer_legs import cell_key
+from app.models.amount_ownership import AmountOwnership
 from tests._events import bought
 from tests._test_helpers import (
     add_txn,
@@ -26,7 +27,6 @@ from tests._test_helpers import (
     record_paydays_across_a_hole,
     rhythm_of,
 )
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _CURRENT_IDX, _TODAY, _add_tracked_expense
 

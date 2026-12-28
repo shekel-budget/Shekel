@@ -6,13 +6,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.extensions import db
-
-from tests._cards import add_card
-from tests._events import BankDay, HowKnown, event, in_balance
-from tests._test_helpers import append_balance_assertion, settle_instant_on
 from app.services.pay_calendar import calendar_for
 from app.services.money_moved import shares_of
 from app.services.statement_match._valuation import recorded_row
+from tests._cards import add_card
+from tests._events import BankDay, HowKnown, event, in_balance
+from tests._test_helpers import append_balance_assertion, settle_instant_on
 
 from ._helpers import _PURCHASED_ON, _ASSERTED_ON, _POSTED_AFTER_THE_STATEMENT, _add_entry
 

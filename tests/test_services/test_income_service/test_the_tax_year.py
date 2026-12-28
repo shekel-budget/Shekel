@@ -7,8 +7,8 @@ import pytest
 
 from app.extensions import db
 from app.services import paycheck_calculator
-from tests._tax_configs import hand_built_law, payroll_on, tax_configs_for
 from app.tax_law import FicaRules, TaxLaw
+from tests._tax_configs import hand_built_law, payroll_on, tax_configs_for
 from tests._test_helpers import (
     made_up_state,
     made_up_year,

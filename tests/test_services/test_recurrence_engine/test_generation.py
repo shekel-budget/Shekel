@@ -17,6 +17,7 @@ from app.services.recurrence import placed_periods, rule_occurrences
 from app.services.recurrence._months import clamped_day, month_ordinal
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.amount_ownership import state_own_amount
 from tests._events import paid
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS, MONTHLY
 from tests._test_helpers import (
@@ -30,7 +31,6 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from tests._test_helpers import clear_the_schedule
-from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _MONTHLY_DAY, build_rule, _calendar, _matched_periods
 

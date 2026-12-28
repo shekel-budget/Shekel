@@ -79,7 +79,8 @@ class TestLoanSetup:
         assert params.term_months == 60
 
     def _unconfigured_loan_with_a_recurring_transfer(self, seed_user):
-        """Return ``(account, template)``: an every-paycheck transfer into a NOT-yet-configured Auto Loan.
+        """Return ``(account, template)``: an every-paycheck transfer into a NOT-yet-configured
+        Auto Loan.
 
         The shape ruling **R-R81** names at the setup door: the transfer's
         start is its owner's while the account is not a loan, and becomes
@@ -106,7 +107,8 @@ class TestLoanSetup:
     def test_setup_after_the_transfer_exists_makes_its_start_the_contracts(
         self, auth_client, seed_user,
     ):
-        """The loan-setup door derives the standing payment's start (plan step R7d-g, ruling **R-R81**).
+        """The loan-setup door derives the standing payment's start (plan step R7d-g, ruling
+        **R-R81**).
 
         Until R7d-g the next chokepoint of any kind healed a start authored
         before the account was a loan; R7d-g-1's review measured that with

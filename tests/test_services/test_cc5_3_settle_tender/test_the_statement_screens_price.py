@@ -32,7 +32,9 @@ from ._helpers import _HOTEL, _hotel_bill, _correct_tender
 
 
 class TestAStatementScreenPricesARowWhereItsMoneyMoved:
-    """Ruling **R-CC40**, half 1: a settled row is worth its movement's cash ON THE ACCOUNT ASKED."""
+    """Ruling **R-CC40**, half 1: a settled row is worth its movement's cash ON THE ACCOUNT
+    ASKED.
+    """
 
     @staticmethod
     def _offered_for(seed_user, account_id, txn):

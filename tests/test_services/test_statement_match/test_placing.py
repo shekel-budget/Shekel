@@ -702,4 +702,3 @@ class TestTheRegistry:
         )
         assert minted.row_for(55, 8) == 11
         assert minted.definition_for(NewEnvelope(name="Amazon", category_id=5)) is None
-

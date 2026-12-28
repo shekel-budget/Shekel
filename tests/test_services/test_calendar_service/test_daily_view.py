@@ -7,11 +7,11 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import calendar_service
+from app.services.calendar_service import DailyView
 from tests._test_helpers import (
     add_txn,
     create_spent_envelope,
 )
-from app.services.calendar_service import DailyView
 
 
 class TestCalendarDailyView:

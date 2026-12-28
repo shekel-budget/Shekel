@@ -627,7 +627,7 @@ class TestTheMerchantsOutliveTheirLinesONLYWhileTheyAreANSWERED:
         assert db.session.query(Merchant).count() == 2
         assert first.import_id == db.session.query(StatementImport).one().id
 
-    def test_a_merchant_only_the_deleted_imports_sighting_named_goes_and_the_line_reads_the_survivor(
+    def test_a_merchant_only_the_deleted_import_named_goes_and_the_line_reads_the_survivor(
         self, seed_user,
     ):
         """Finding **BI-504** at the door: the line's merchant follows its sightings.

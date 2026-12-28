@@ -387,7 +387,9 @@ class TestBreakdown:
             assert b"Generate pay periods" in response.data
 
     def test_breakdown_other_users_profile_redirects(self, app, auth_client, seed_periods):
-        """GET /salary/<id>/breakdown/<period_id> for another user's profile returns 404 (security)."""
+        """GET /salary/<id>/breakdown/<period_id> for another user's profile returns 404
+        (security).
+        """
         with app.app_context():
             other = _create_other_user_profile()
 

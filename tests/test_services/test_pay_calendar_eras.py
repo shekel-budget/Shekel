@@ -196,7 +196,9 @@ class TestTheStepAfterADerivedDay:
         assert step_after(date(2026, 1, 2), rhythm_of(14), date(2026, 1, 16)) == 2
 
     def test_it_reads_the_displaced_payday(self):
-        """Thanksgiving 2030 under ``prior`` is paid 11-27, so 11-27 is cleared only by the step after it."""
+        """Thanksgiving 2030 under ``prior`` is paid 11-27, so 11-27 is cleared only by the step
+        after it.
+        """
         era = THANKSGIVING_ERA
         steps = step_after(era.effective_from, era.rhythm, date(2030, 11, 27))
         assert projected_payday(era.effective_from, era.rhythm, steps) == date(2030, 12, 12)
@@ -323,7 +325,8 @@ class TestTheNextPaydayAfterTheRecord:
         assert payday_after((ERA_A, ERA_B), date(2026, 3, 13)) == date(2026, 3, 27)
 
     def test_the_planned_paydays_after_the_record_are_one_sequence(self):
-        """``payday_after`` is the FIRST of ``planned_paydays_after``; the batch ceiling is the second.
+        """``payday_after`` is the FIRST of ``planned_paydays_after``; the batch ceiling is the
+        second.
 
         Plan step ``pay_calendar:C17-c-2a``: the floor and its mirror read
         one sequence, so they cannot come apart -- and since ``C17-c-2b``
@@ -365,7 +368,8 @@ class TestTheNextPaydayAfterTheRecord:
         assert payday_after((ERA_A, on_grid), date(2026, 6, 5)) == date(2026, 6, 19)
 
     def test_a_record_is_matched_over_the_planned_list_across_the_seam(self):
-        """The 02-02 paycheck paid a day early stands for the NEXT era's first, not the old era's last.
+        """The 02-02 paycheck paid a day early stands for the NEXT era's first, not the old era's
+        last.
 
         Eras 14 days from 01-02 and 7 days from 02-02; the record ends 02-01.
         Inside the first era's grid alone the nearest planned payday is
@@ -649,7 +653,9 @@ class TestTheProjectionIsPiecewise:
                     break
                 walked.append(period)
 
-            where = tuple((e.effective_from, e.rhythm.cadence.days, e.rhythm.shift.name) for e in eras)
+            where = tuple(
+                (e.effective_from, e.rhythm.cadence.days, e.rhythm.shift.name) for e in eras
+            )
             expected_ends = [
                 following - timedelta(days=1)
                 for following in reference[1:]

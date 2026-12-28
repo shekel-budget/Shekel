@@ -272,7 +272,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         assert orphans == {first.import_id: [big_cheese.id]}
         assert second.import_id not in orphans
 
-    def test_a_merchant_only_one_imports_sighting_names_is_that_imports_even_where_the_line_survives(
+    def test_a_merchant_only_one_imports_sighting_names_is_that_imports_though_the_line_survives(
         self, seed_user,
     ):
         """The read is over the SIGHTINGS, not the lines' derived merchant.

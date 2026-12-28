@@ -236,7 +236,9 @@ class TestADayTheAppChoseIsCleared:
         assert bill.due_date == there.start_date
 
     def test_at_a_move_after_a_payday_was_typed(self, items):
-        """The older app took a typed payday for its own, and moved it: the move is the last word."""
+        """The older app took a typed payday for its own, and moved it: the move is the last
+        word.
+        """
         bill = items.bill(due_date=items.periods[0].start_date + timedelta(days=3))
         _below()
         payday, there = items.periods[0].start_date, items.periods[1]

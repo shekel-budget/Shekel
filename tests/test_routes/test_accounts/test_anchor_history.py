@@ -13,6 +13,9 @@ from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.utils.dates import display_today
+from app.models.interest_params import InterestParams
+from app.models.ref import AccountType
+from app.services import account_service, balance_at, pay_period_service
 from tests._test_helpers import (
     all_periods,
     append_balance_assertion,
@@ -21,9 +24,6 @@ from tests._test_helpers import (
     LoanSpec,
     settle_instant_on,
 )
-from app.models.interest_params import InterestParams
-from app.models.ref import AccountType
-from app.services import account_service, balance_at, pay_period_service
 
 from ._helpers import _create_other_user_account
 

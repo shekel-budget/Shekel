@@ -227,7 +227,9 @@ class TestPeriodAttribution:
             )
             db.session.commit()
             # The settle books into P.
-            assert set(budgeted_nets_by_period(db.session, seed_user["scenario"].id)) == {period.id}
+            assert set(
+                budgeted_nets_by_period(db.session, seed_user["scenario"].id),
+            ) == {period.id}
 
             transfer_service.update_transfer(
                 transfer.id, seed_user["user"].id,

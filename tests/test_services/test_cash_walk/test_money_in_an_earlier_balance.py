@@ -43,11 +43,11 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _scheduled,
     _true_up,
 )
+from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spent
+from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 #: When a side built here was recorded, which no rule graded here reads.
 _RECORDED = datetime(2026, 1, 21, 12, 0, tzinfo=timezone.utc)
-from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spent
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _FIRST, _SECOND, _THIRD, _LAST = 11, 12, 13, 14
 #: Balances typed for Jan 5, twice for Jan 17, and for Jan 20.

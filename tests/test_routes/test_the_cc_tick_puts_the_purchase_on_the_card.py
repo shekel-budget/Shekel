@@ -49,7 +49,9 @@ def _add_form(auth_client, row):
 
 
 def _post(auth_client, row, **fields):
-    """POST a Kroger purchase bought today on *row* ($120.00 unless *fields* say), with *fields* beside it."""
+    """POST a Kroger purchase bought today on *row* ($120.00 unless *fields* say), with *fields*
+    beside it.
+    """
     return auth_client.post(
         f"/transactions/{row.id}/entries",
         data={
@@ -234,7 +236,9 @@ class TestTheTickFilesThePurchaseOnTheCard:
     def test_another_owners_card_is_not_found(
         self, app, auth_client, seed_user, seed_second_user, seed_periods,
     ):
-        """A pick naming another owner's card, or no account at all, is a 404 and writes nothing."""
+        """A pick naming another owner's card, or no account at all, is a 404 and writes
+        nothing.
+        """
         with app.app_context():
             add_card(seed_user, "Visa")
             add_card(seed_user, "Amex")
@@ -250,7 +254,9 @@ class TestTheTickFilesThePurchaseOnTheCard:
 
 
 class TestAPartCardEnvelope:
-    """The task's measurements: $800 with $120 on the card holds $680 on checking; closing changes neither."""
+    """The task's measurements: $800 with $120 on the card holds $680 on checking; closing changes
+    neither.
+    """
 
     def test_checking_holds_the_rest_and_the_card_carries_the_purchase(
         self, app, auth_client, seed_user, seed_periods,

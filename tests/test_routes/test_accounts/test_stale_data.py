@@ -418,7 +418,9 @@ class TestUpdateAccountStaleForm:
 
 
 class TestArchiveAndDeleteStaleData:
-    """``archive_account`` / ``unarchive_account`` / ``hard_delete_account`` StaleDataError handling."""
+    """``archive_account`` / ``unarchive_account`` / ``hard_delete_account`` StaleDataError
+    handling.
+    """
 
     def test_archive_account_stale_data_redirects_with_warning(self, app, auth_client, seed_user):
         """A StaleDataError during archive surfaces as a flash + redirect.

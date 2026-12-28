@@ -596,8 +596,8 @@ class TestTheCatalogueIsSeededAndResolvable:
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             db.session.add(TransactionEntry(
-                transaction_id=envelope.id, account_id=envelope.account_id, owner_id=envelope.user_id,
-                user_id=seed_user["user"].id, amount=Decimal("5.00"),
+                transaction_id=envelope.id, account_id=envelope.account_id,
+                owner_id=envelope.user_id, user_id=seed_user["user"].id, amount=Decimal("5.00"),
                 description="bare", purchased_on=date(2026, 1, 5),
             ))
             with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:

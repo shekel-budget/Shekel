@@ -214,7 +214,7 @@ def _seeded_snapshots(request, app):
     build needs (:func:`tests._seeded_start_states.built_worlds`).  A run whose
     tests declare no world never builds one.
 
-    Returns:
+    Yields:
         ``{name: (snapshot_database_name, ids)}``, every snapshot dropped at
         this worker's session end.
     """

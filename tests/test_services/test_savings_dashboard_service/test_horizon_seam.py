@@ -546,7 +546,8 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
     def test_a_withdrawal_costs_net_worth_the_growth_it_would_have_earned(
         self, app, seed_user, seed_periods,
     ):
-        """``1,000.00`` out on Mar 26 at 7% a year: the band loses it and its growth, net the growth.
+        """``1,000.00`` out on Mar 26 at 7% a year: the band loses it and its growth, net the
+        growth.
 
         The money would have grown on its own day and every day after, through the valuation day::
 

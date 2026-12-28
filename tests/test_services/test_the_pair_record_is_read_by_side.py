@@ -20,8 +20,8 @@ Which side each read takes is graded directly too
 (:class:`TestEachSideReadsItsOwnRecord`): on every door-written state both
 sides share one figure and one source (the transfer's, since plan step
 ``balance:X-bi-6-4d-2``'s 4d-4 half; each side's record carried a copy until
-then), so the settle and the update cannot tell the sides apart, and the leaf's delta review measured a mutant reading
-the INCOME side for both passing the full suite.
+then), so the settle and the update cannot tell the sides apart, and the leaf's delta review
+measured a mutant reading the INCOME side for both passing the full suite.
 """
 
 from decimal import Decimal

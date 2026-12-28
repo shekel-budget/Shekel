@@ -454,8 +454,6 @@ def _stamp_omitted_db_defaults(session, _flush_context, _instances):
 
     Args:
         session: The flushing :class:`~sqlalchemy.orm.Session`.
-        _flush_context: SQLAlchemy's internal flush context (unused).
-        _instances: The deprecated instances argument (unused).
     """
     if _FROZEN_DB_CLOCK is None:
         return
@@ -523,12 +521,8 @@ def _rewrite_db_clock_calls(
     never as SQL.
 
     Args:
-        _conn: The DBAPI connection wrapper (unused).
-        _cursor: The DBAPI cursor (unused).
         statement: The SQL about to be executed.
         parameters: Bound parameters, returned unchanged.
-        _context: The execution context (unused).
-        _executemany: Whether this is an executemany (unused).
 
     Returns:
         ``(statement, parameters)`` -- the statement with every clock call

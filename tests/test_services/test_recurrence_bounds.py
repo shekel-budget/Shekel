@@ -84,9 +84,6 @@ def sample_bound(kind: type[EndBound]) -> EndBound:
 def _never_called() -> BoundReading:
     """Fail if a shape asks for a reading it must answer without.
 
-    Returns:
-        Never returns.
-
     Raises:
         AssertionError: Always -- reaching it IS the failure.
     """

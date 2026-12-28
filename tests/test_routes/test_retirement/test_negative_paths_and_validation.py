@@ -50,7 +50,9 @@ class TestRetirementNegativePaths:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_create_pension_negative_multiplier(self, auth_client, seed_user):
-        """Pension POST with negative benefit_multiplier is rejected by Range(min=0, min_inclusive=False)."""
+        """Pension POST with negative benefit_multiplier is rejected by Range(min=0,
+        min_inclusive=False).
+        """
         resp = auth_client.post("/retirement/pension", data={
             "name": "Bad Pension",
             "benefit_multiplier": "-0.01",

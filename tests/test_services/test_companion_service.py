@@ -16,9 +16,10 @@ Additional tests beyond the plan baseline cover period isolation,
 entry eager-loading, misconfigured companions, and edge cases.
 """
 
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from app import ref_cache
 from app.enums import RoleEnum, TxnTypeEnum

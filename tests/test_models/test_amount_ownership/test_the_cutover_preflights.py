@@ -13,12 +13,12 @@ from app.models.ref import TransactionType
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.amount_ownership import AmountOwnership
+from app.models.loan_payment_settings import LoanPaymentSettings
 from tests._test_helpers import (
     load_migration_module,
     make_every_period_rule,
     leftover_answer_for,
 )
-from app.models.loan_payment_settings import LoanPaymentSettings
 
 from ._helpers import _make_transaction, _make_transfer
 

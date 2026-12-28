@@ -10,6 +10,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_contribution, settled_figure
+from app.services.amount_ownership import state_own_amount
 from tests._events import in_balance
 from tests._test_helpers import (
     amount_basis_for,
@@ -18,7 +19,6 @@ from tests._test_helpers import (
     settlement_if_settling,
     typed,
 )
-from app.services.amount_ownership import state_own_amount
 # Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
 # (``tests/_matched_payment.py`` imports it so too).
 # pylint: disable-next=shekel-private-module-import

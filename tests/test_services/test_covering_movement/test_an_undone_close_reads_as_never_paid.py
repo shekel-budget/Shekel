@@ -201,7 +201,9 @@ class TestAnUndoneCloseReadsAsNeverPaid:
     def test_a_settled_manual_close_envelope_lists_no_purchase(
         self, app, seed_user, seed_periods,
     ):
-        """The live class: 8 production envelopes (`$794.79`) read their own close as a purchase."""
+        """The live class: 8 production envelopes (`$794.79`) read their own close as a
+        purchase.
+        """
         with app.app_context():
             envelope = _bill(seed_user, seed_periods[0], "100.00", is_envelope=True)
             _settle(envelope)

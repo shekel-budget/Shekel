@@ -99,8 +99,8 @@ class TestPayoffChartShape:
     Today is frozen to 2026-03-20 by ``_freeze_today_inside_seed_range``,
     so confirmed payments dated in Jan/Feb 2026 are historical and
     chart points dated April 2026 onward are forward.  Each test
-    pins one property of the chart the route returns -- the architectural fix landed in Commit 4 must
-    structurally satisfy them.
+    pins one property of the chart the route returns -- the architectural fix landed in Commit 4
+    must structurally satisfy them.
     """
 
     TODAY_MONTH = (2026, 3)

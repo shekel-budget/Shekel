@@ -3,8 +3,9 @@ high-income cases, bracket edges, input refusals, the W-4 Step 3 credits, the ma
 walk and the marginal-rate chip, and withholding summing to the annual tax over a year.
 """
 
-import pytest
 from decimal import Decimal
+
+import pytest
 
 from app.services.tax_calculator import (
     W4Inputs,

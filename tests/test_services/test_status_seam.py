@@ -14,9 +14,9 @@ with a precise message.
 
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
-from unittest.mock import patch
 
 from app import ref_cache
 from app.enums import (
@@ -30,7 +30,6 @@ from app.models.transaction import Transaction
 from app.services import pay_period_service, status_seam
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
-
 from tests._test_helpers import (
     an_entered_day,
     one_off_row_of,
@@ -285,7 +284,9 @@ class TestApplyStatusChangeSettleDay:
 
             # Re-settle (identity transition, allowed) with NO explicit day --
             # the shape an edit form's unchanged-status re-submit produces.
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            status_seam.apply_status_change(
+                txn, done_id, settlement=settlement_if_settling(txn, done_id),
+            )
             db.session.commit()
             db.session.refresh(txn)
             assert _settled_day(txn) == settled_a_month_ago, (
@@ -351,7 +352,9 @@ class TestApplyStatusChangeTransition:
             with pytest.raises(ValidationError):
                 status_seam.apply_status_change(
                     txn, ref_cache.status_id(StatusEnum.CANCELLED),
-                    settlement=settlement_if_settling(txn, ref_cache.status_id(StatusEnum.CANCELLED)),
+                    settlement=settlement_if_settling(
+                        txn, ref_cache.status_id(StatusEnum.CANCELLED),
+                    ),
                 )
             # status_id is unchanged -- verify_transition runs before the assign.
             assert txn.status_id == done_id
@@ -372,7 +375,9 @@ class TestApplyStatusChangeTransition:
             assert txn.status.id == ref_cache.status_id(StatusEnum.PROJECTED)
 
             done_id = ref_cache.status_id(StatusEnum.DONE)
-            status_seam.apply_status_change(txn, done_id, settlement=settlement_if_settling(txn, done_id))
+            status_seam.apply_status_change(
+                txn, done_id, settlement=settlement_if_settling(txn, done_id),
+            )
 
             # No commit: the fresh value comes from the seam's expire, not
             # expire_on_commit.

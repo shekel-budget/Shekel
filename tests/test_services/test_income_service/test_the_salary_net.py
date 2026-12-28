@@ -8,8 +8,8 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
-from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.balance_at import BalanceContext
+from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
     NO_TAX_LAW,
     all_periods,

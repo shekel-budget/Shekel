@@ -148,8 +148,8 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
     why they are graded here.**  A crowded day needs more than
     :data:`~._propose.MAX_GROUP_DAY_ROWS` candidate rows sharing a bucket, and
     an unpriceable row, here or on another account, needs an amount model that
-    cannot value it -- the first two measure ZERO on the developer's own 378 lines.  An arm nothing can reach is
-    an arm nothing can catch breaking, so these build the published bound
+    cannot value it -- the first two measure ZERO on the developer's own 378 lines.  An arm nothing
+    can reach is an arm nothing can catch breaking, so these build the published bound
     directly, on the value the pass hands out, rather than waiting for data
     that would make the defect expensive first.
     """

@@ -242,15 +242,18 @@ class TestOnePressRecordsONEContainer:
 
         scope = a_scope(seed_user)
         outcome = statement_match.apply_reviewed(
-            ReviewedBatch(transfers=(), skips=(), consent=Consent.TICKED, matches=(), incomes=(), creations=answered(
-                scope,
-                PurchaseCreation(
-                    line_id=first_line.id, new_envelope=answer,
+            ReviewedBatch(
+                transfers=(), skips=(), consent=Consent.TICKED, matches=(), incomes=(),
+                creations=answered(
+                    scope,
+                    PurchaseCreation(
+                        line_id=first_line.id, new_envelope=answer,
+                    ),
+                    PurchaseCreation(
+                        line_id=second_line.id, new_envelope=answer,
+                    ),
                 ),
-                PurchaseCreation(
-                    line_id=second_line.id, new_envelope=answer,
-                ),
-            )),
+            ),
             scope,
         )
         db.session.flush()

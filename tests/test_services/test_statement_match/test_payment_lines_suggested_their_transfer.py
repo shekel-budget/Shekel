@@ -345,7 +345,8 @@ class TestTheBadgeEqualsThePage:
     def test_with_a_suggested_and_a_parked_payment_line(self, seed_user):
         """An ordinary line, one proposed a bill, one payment line suggested, one parked.
 
-        The suggested payment line is suggested its transfer.  The page's inbox renders three cards and the Transfers tab one; the
+        The suggested payment line is suggested its transfer.  The page's inbox renders three cards
+        and the Transfers tab one; the
         badge reads the inbox's three.  A badge that left the payment lines
         out reads 2, and one that counted both reads 4.
         """

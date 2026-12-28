@@ -264,9 +264,6 @@ class TestTheSkippedTabIsBOUNDEDAndSaysWhatItWithheld:
         Args:
             seed_user: The seeded user bundle.
             how_many: How many lines to stage and skip.
-
-        Returns:
-            Nothing; the rows are recorded and committed.
         """
         owner_id, account_id = _owner(seed_user)
         for index in range(how_many):

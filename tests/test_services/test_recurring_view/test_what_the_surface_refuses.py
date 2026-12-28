@@ -9,13 +9,13 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, QUARTERLY
 from app.models.pay_period import PayPeriod
 from app.services import recurring_view
 from app.services.obligations_aggregator import TodaysPrice
 from app.services.pay_calendar import PayCalendar, PayCalendarError
 from app.services.recurrence import RecurrenceResolutionError, read_rule
 from app.utils.dates import display_today
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, QUARTERLY
 
 from ._helpers import _calendar, _ctx, _create_expense
 
@@ -76,7 +76,9 @@ class TestNoneMeansDoesNotRepeat:
         self, seed_user,
     ):
         """A repeating definition is never described as non-repeating."""
-        tmpl = _create_expense(seed_user, QUARTERLY, Decimal("60.00"), day_of_month=2, month_of_year=3)
+        tmpl = _create_expense(
+            seed_user, QUARTERLY, Decimal("60.00"), day_of_month=2, month_of_year=3,
+        )
         ctx = _empty_schedule(seed_user)
 
         with pytest.raises(RecurrenceResolutionError, match="no pay periods"):

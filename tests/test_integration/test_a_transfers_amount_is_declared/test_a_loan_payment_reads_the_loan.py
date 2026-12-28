@@ -10,11 +10,11 @@ from app.extensions import db
 from app.services import loan_ledger, transfer_service
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.transfer_legs import leg_of
+from app.models.amount_ownership import AmountOwnership
+from app.services import template_amount_service
 from tests._events import event_of
 from tests._test_helpers import transfer_amount
 from tests.test_integration.test_transfer_settle_freeze._helpers import _derived_loan_transfer
-from app.models.amount_ownership import AmountOwnership
-from app.services import template_amount_service
 
 from ._helpers import _CONTRACT, _TYPED, _reread
 

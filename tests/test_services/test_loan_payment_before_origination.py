@@ -25,6 +25,7 @@ from app.enums import AcctTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import loan_loaders, transfer_service
+from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -32,7 +33,6 @@ from tests._test_helpers import (
     create_transfer,
     LoanSpec,
 )
-from app.models.amount_ownership import AmountOwnership
 
 # The suite's frozen today is 2026-03-20.  This loan closes 2026-03-01 -- in the
 # PAST, so periods on both sides of origination exist inside the seeded window.

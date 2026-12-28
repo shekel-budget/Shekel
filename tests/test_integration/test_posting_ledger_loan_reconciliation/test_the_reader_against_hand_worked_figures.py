@@ -302,7 +302,8 @@ class TestDatedReaderAgainstHandWorkedFigures:
         statement and asserts the real balance is $95,000 on 2026-03-01 -- an
         append-only true-up recorded through the real chokepoint
         (``loan_anchor_service.apply_loan_anchor_true_up``), not an edit, which
-        the ledger books as a correction.  The reader jumps to 95,000.00 (the true-up's ``owed_before`` absorbs the earlier
+        the ledger books as a correction.  The reader jumps to 95,000.00 (the true-up's
+        ``owed_before`` absorbs the earlier
         payment) -- distinct from both the pre-true-up 99,500 and the 100,000
         anchor, so the reader demonstrably reflects the correction.  The whole
         ledger still reconciles (the correction is a balanced linked + equity

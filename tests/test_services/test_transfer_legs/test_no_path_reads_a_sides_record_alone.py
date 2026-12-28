@@ -229,7 +229,9 @@ def _paid(seed_user, from_account, to_account, period, amount, **kwargs):
 
 
 class TestTheInstrument:
-    """:func:`_sides_read_alone` collects a side read alone, lazily or by a query, not the pre-load."""
+    """:func:`_sides_read_alone` collects a side read alone, lazily or by a query, not the
+    pre-load.
+    """
 
     def test_a_side_read_off_an_unloaded_list_is_collected(
         self, app, seed_user, seed_periods_today,
@@ -405,8 +407,8 @@ class TestNoPageReadsASideAlone:
         Three payments into the loan, each Paid on its period's first day.
         The page's settled payments are ``loan_loaders.settled_payments``,
         whose one statement of the money that arrived holds each record;
-        without it the page would read the loan side of each alone.  Two later payments are still planned,
-        whose lists nothing fills, so a read of a planned side's record is
+        without it the page would read the loan side of each alone.  Two later payments are still
+        planned, whose lists nothing fills, so a read of a planned side's record is
         seen too (finding M2).
         """
         with app.app_context():

@@ -27,7 +27,8 @@ from tests.figures.names import figures_text
 #: Each paid payment into a card that the card counts by the day of its last balance, with that
 #: balance as the card holds it, and the paying account's last balance where the payment's own day
 #: there leaves open whether that one held it: sent by its day, and no bank's line of a day before.
-#: A balance is one the owner typed: a statement's own names its import, and no question is about it.
+#: A balance is one the owner typed: a statement's own names its import, and no question is about
+#: it.
 _BY_THE_LAST_BALANCE = """
 SELECT x.id, typed.anchor_balance, paying.anchor_balance
 FROM budget.transfers x
@@ -74,7 +75,8 @@ def expected(figures, records):
 
 
 def _bank_lines(amounts):
-    """Return how many bank lines a paid transfer's page of *amounts* names, and if it asked before.
+    """Return how many bank lines a paid transfer's page of *amounts* names, and if it asked
+    before.
 
     The page says the payment and each line, the amount box, each line again and the $0.00 that
     unmatches them, then the plan: 3 amounts with no line, 6 with one, 8 with two.  One that asked

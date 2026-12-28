@@ -132,7 +132,9 @@ def _walked(
 
 
 class TestWhichReadingsADateAllows:
-    """``offerable_weekday_readings``: from the start to the 28th, from the end in the last week."""
+    """``offerable_weekday_readings``: from the start to the 28th, from the end in the last
+    week.
+    """
 
     def test_a_mid_month_date_reads_from_the_start_only(self):
         """The 17th is the third of its weekday and a fortnight from the end."""

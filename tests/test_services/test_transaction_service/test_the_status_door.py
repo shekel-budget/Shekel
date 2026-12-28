@@ -1,12 +1,11 @@
 """The one status door: the status and correction it applies, and the delete door's owner check."""
 
 from datetime import timedelta
-
-from app.utils.dates import display_today
 from decimal import Decimal
 
 import pytest
 
+from app.utils.dates import display_today
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import NotFoundError, ValidationError

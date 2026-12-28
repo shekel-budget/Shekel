@@ -198,7 +198,8 @@ class TestTheOldAccountsRestatement:
     def test_a_hidden_row_its_schedule_drops_names_no_pass(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """No pass reaches a hidden row (the round-7 review's L1): the sentence stops at its schedule.
+        """No pass reaches a hidden row (the round-7 review's L1): the sentence stops at its
+        schedule.
 
         Its unarchive, not a pass, is what would find it -- and would leave
         it deleted once these books drop it.

@@ -12,9 +12,9 @@ from app.services import transfer_service
 from app.utils.dates import display_today
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.amount_ownership import AmountOwnership
 from tests._events import BankDay, HowKnown, event_of, events_of, side_on
 from tests._test_helpers import an_entered_day
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _create_basic_transfer, _reread
 

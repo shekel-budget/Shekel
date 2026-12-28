@@ -200,8 +200,8 @@ class TestTheCadenceIsRequired:
     def test_an_absent_cadence_is_refused_with_no_paydays_too(self):
         """The refusal stopped depending on the payday set, which IS the step.
 
-        ``derive_periods([], (era_of(_OPENING, None),))`` was LEGAL before plan step C4-d, and it is
-        the exact pair that made ``cadence_days`` optional at five tiers.
+        ``derive_periods([], (era_of(_OPENING, None),))`` was LEGAL before plan step C4-d, and it
+        is the exact pair that made ``cadence_days`` optional at five tiers.
         Asserted beside the case above rather than instead of it: what changed
         is that one rule now covers both payday shapes, and a test of only the
         non-empty shape would pass identically against the old conditional.

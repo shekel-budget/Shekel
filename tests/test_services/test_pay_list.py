@@ -174,7 +174,9 @@ _EVERY_JULY = (_percent(2026, 7, "0.03", recurring=True),)
 
 
 class TestADatedPayList:
-    """R-SAL59's worked example on this calendar's paydays: $2,000.00 from 2026-01-01, +3% every July."""
+    """R-SAL59's worked example on this calendar's paydays: $2,000.00 from 2026-01-01, +3% every
+    July.
+    """
 
     def test_the_forecast_alone(self):
         """No recorded change: 2,000.00; x 1.03 = 2,060.00 from 07-01; x 1.03 = 2,121.80 a year on.
@@ -416,7 +418,8 @@ class TestYearlyPayCarries:
         assert basis.rhythm_changes_without_pay() == []
 
     def test_the_first_rhythm_carried_back_is_named(self):
-        """The first entry is $1,000.00 weekly from 2027-01-07: 2026's paychecks are carried back, and said.
+        """The first entry is $1,000.00 weekly from 2027-01-07: 2026's paychecks are carried back,
+        and said.
 
         finding#1586: every paycheck before the first entry is priced
         from it (R-SAL59), so the every-two-weeks paychecks of 2026 pay
@@ -447,7 +450,8 @@ class TestEachChangeOfCountIsNamedOnce:
     """
 
     def test_a_new_phase_before_the_change_of_count_is_not_named(self):
-        """Every two weeks, a new phase of it from 2026-07-02, then weekly from 2027-01-07: one notice.
+        """Every two weeks, a new phase of it from 2026-07-02, then weekly from 2027-01-07: one
+        notice.
 
         The one entry is $1,000.00 weekly from 2027-01-07, so both
         every-two-weeks stretches pay 1,000.00 x 52 / 26 = 2,000.00 from the
@@ -476,7 +480,8 @@ class TestEachChangeOfCountIsNamedOnce:
         ]
 
     def test_each_rhythm_before_the_first_entry_is_named_by_the_change_ending_it(self):
-        """Weekly, every two weeks from 2026-04-02, every 28 days from 07-09: two notices, both before.
+        """Weekly, every two weeks from 2026-04-02, every 28 days from 07-09: two notices, both
+        before.
 
         The one entry is $2,600.00 every 28 days (13 a year) from
         2026-07-09: the yearly 2,600.00 x 13 = 33,800.00.  Carried back, the
@@ -523,7 +528,9 @@ class TestAChangeIsNamedByItsFirstPaycheck:
 
     @staticmethod
     def _notice(third_record):
-        """The notice when the third record, the weekly rhythm's first paycheck, is *third_record*."""
+        """The notice when the third record, the weekly rhythm's first paycheck, is
+        *third_record*.
+        """
         calendar = _calendar(
             [date(2026, 1, 2), date(2026, 1, 16), third_record],
             (_era(date(2026, 1, 2), 14), _era(date(2026, 2, 2), 7)),

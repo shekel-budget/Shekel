@@ -9,8 +9,8 @@ import pytest
 from app.extensions import db
 from app.services import pay_period_admin
 from app.services.pay_calendar import calendar_for
-from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS
 from app.services.recurrence import author_rule, reauthor_rule, recurrence_spec, resolve
+from tests.oracles.recurrence_baseline import EVERY_PERIOD, EVERY_N_PERIODS
 from tests._test_helpers import rhythm_of, bare_expense_template, walked_phase
 
 from ._helpers import authored_columns, resolved_for, spec_for, assert_reauthoring_changes_nothing

@@ -3,8 +3,9 @@
 here reaches exactly the tests that module held, at the scope it declared.
 """
 
-import pytest
 from datetime import date, timedelta
+
+import pytest
 
 from ._helpers import FakePeriod
 

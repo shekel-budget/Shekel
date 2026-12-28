@@ -248,7 +248,9 @@ class TestTheLinesInForceAreHeld:
             ) == [Decimal(amount)], held_on
 
     def test_a_line_ended_before_any_paycheck_took_it_is_on_none(self):
-        """Entered to end the day before it starts to be taken: no paycheck takes it, held or not."""
+        """Entered to end the day before it starts to be taken: no paycheck takes it, held or
+        not.
+        """
         rule = twenty_four_rule(date(2026, 12, 18))
         rule.end_date = date(2026, 12, 17)
         basis = job_basis(lines=[FakeDeduction(amount="75.00", recurrence_rule=rule)])

@@ -3,10 +3,10 @@
 from app import ref_cache
 from app.enums import StatusEnum
 from app.services.pay_calendar import FiledRow, calendar_for
-from tests._events import Plan, event_of
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
+from tests._events import Plan, event_of
+from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from tests._test_helpers import rendered_transfer_amount
 
 from ._helpers import _LIVE_PITI, _derived_loan_transfer, _sides

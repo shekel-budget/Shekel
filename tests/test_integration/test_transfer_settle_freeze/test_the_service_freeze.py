@@ -7,12 +7,12 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
-from tests._events import event_of
-from tests._test_helpers import typed, amount_basis_for
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
 from app.models.amount_ownership import AmountOwnership
+from tests._events import event_of
+from tests._test_helpers import typed, amount_basis_for
+from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 
 from ._helpers import _LIVE_PITI, _derived_loan_transfer, _plain_transfer, _sides, _side_settlement
 

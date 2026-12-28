@@ -18,8 +18,8 @@ from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.cash_ledger import _facts as cash_ledger_facts
 from app.services.user_write_lock import _USER_WRITE_LOCK_NAMESPACE
 from app.utils.dates import display_today
-from tests._test_helpers import create_hysa_account, current_pay_period
 from app.services import cash_ledger
+from tests._test_helpers import create_hysa_account, current_pay_period
 
 from ._helpers import _make_checking_account, _make_projected_expense_with_past_dated_entry
 

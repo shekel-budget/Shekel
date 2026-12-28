@@ -11,6 +11,11 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services import balance_at, recurring_view
+from app.services.balance_at import is_standing_loan_payment
+from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
+from app.services.recurrence import _reading
+from app.utils.dates import display_today
 from tests._test_helpers import (
     LoanSpec,
     create_loan_account,
@@ -18,11 +23,6 @@ from tests._test_helpers import (
     make_loan_payment_template,
     make_retired_loan_payment,
 )
-from app.services import balance_at, recurring_view
-from app.services.balance_at import is_standing_loan_payment
-from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
-from app.services.recurrence import _reading
-from app.utils.dates import display_today
 
 from ._helpers import _ctx
 

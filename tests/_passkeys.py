@@ -4,8 +4,8 @@ It does what a phone does in a passkey ceremony, from ``cryptography`` alone:
 a key of any algorithm the options offer (:data:`OFFERED`; an EC P-256 key,
 COSE algorithm -7, ES256, by default, as an Apple passkey's is) makes a
 credential for the options the service sent, and signs real
-``authenticatorData`` and ``clientDataJSON`` for a sign-in.  Each response is the JSON a browser's ``toJSON()`` writes,
-binary as unpadded base64url text, which is what the service reads.
+``authenticatorData`` and ``clientDataJSON`` for a sign-in.  Each response is the JSON a browser's
+``toJSON()`` writes, binary as unpadded base64url text, which is what the service reads.
 
 **Its encodings are its own, not fido2's.**  The COSE key, the attestation
 object and the authenticator data are written here byte by byte from the
@@ -283,7 +283,8 @@ class SoftwareAuthenticator:
         self, alg: int | None = None, *, kty: int | None = None,
         extra: tuple[tuple[bytes, bytes], ...] = (),
     ) -> bytes:
-        """Return the public key as a COSE key (RFC 9052, section 7), its members in canonical order.
+        """Return the public key as a COSE key (RFC 9052, section 7), its members in canonical
+        order.
 
         Args:
             alg: The algorithm id to label it with, or ``None`` for its own.

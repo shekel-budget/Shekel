@@ -12,6 +12,8 @@ from app.models.transfer import Transfer
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._events import Kind, Plan, events_of, purchases_of
 from tests._request_race import race_two_requests, signed_in_clients
+from tests._cards import add_card, add_savings
+from tests._test_helpers import generate_transfer_of, make_transfer_template
 
 from ._helpers import (
     _state,
@@ -26,8 +28,6 @@ from ._helpers import (
     _mark_credit,
     _save_an_actual,
 )
-from tests._cards import add_card, add_savings
-from tests._test_helpers import generate_transfer_of, make_transfer_template
 
 
 #: The purchase door's refusal of a row its recurring item's ARCHIVE hid (ruling R-CC107).
@@ -70,7 +70,9 @@ class TestPurchaseAgainstDelete:
     """The review's own race: a purchase and the owner's Delete on one occurrence."""
 
     def test_delete_first_the_purchase_is_refused_in_words(self, app, seed_user):
-        """Delete lands first: the purchase waits, then meets the door's sentence; nothing is written."""
+        """Delete lands first: the purchase waits, then meets the door's sentence; nothing is
+        written.
+        """
         with app.app_context():
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
@@ -128,7 +130,8 @@ class TestMarkPaidAgainstDelete:
             assert _state(row_id) == (None, 0)
 
     def test_mark_paid_first_the_delete_removes_the_paid_row(self, app, seed_user):
-        """Mark Paid lands first: the delete waits, then reads Hotel Paid and deletes it, payment too.
+        """Mark Paid lands first: the delete waits, then reads Hotel Paid and deletes it, payment
+        too.
 
         The delete reads the row after Mark Paid committed, so it deletes what
         the row now is -- the $120.00 payment goes off the books with it.
@@ -194,7 +197,9 @@ class TestMarkPaidAgainstArchive:
     """Mark Paid on a Hotel occurrence against its definition's archive (ruling R-CC107)."""
 
     def test_archive_first_mark_paid_says_archived(self, app, seed_user):
-        """Archive lands first: Mark Paid waits, then its cell says Hotel was archived; no payment."""
+        """Archive lands first: Mark Paid waits, then its cell says Hotel was archived; no
+        payment.
+        """
         with app.app_context():
             template, row_id = _hotel(seed_user)
             one, two = signed_in_clients(app)
@@ -227,7 +232,9 @@ class TestNoDoorPairDeadlocks:
             assert _state(row_id) == (False, 2)
 
     def test_two_deletes_of_one_row_end_deleted_once(self, app, seed_user):
-        """Two tabs press Delete on one Groceries occurrence: one deletes it, the other is told it is gone."""
+        """Two tabs press Delete on one Groceries occurrence: one deletes it, the other is told it
+        is gone.
+        """
         with app.app_context():
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
@@ -254,7 +261,9 @@ class TestPurchaseAgainstMarkPaid:
     """
 
     def test_purchase_first_mark_paid_settles_at_the_purchases(self, app, seed_user):
-        """Purchase lands first: Mark Paid waits, then settles Groceries at its purchases, $12.34."""
+        """Purchase lands first: Mark Paid waits, then settles Groceries at its purchases,
+        $12.34.
+        """
         with app.app_context():
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
@@ -269,7 +278,9 @@ class TestPurchaseAgainstMarkPaid:
             assert _movements(row_id) == [("12.34", False)]
 
     def test_mark_paid_first_the_purchase_is_refused_in_words(self, app, seed_user):
-        """Mark Paid lands first: the purchase waits, then meets the settled-row refusal, naming the row."""
+        """Mark Paid lands first: the purchase waits, then meets the settled-row refusal, naming
+        the row.
+        """
         with app.app_context():
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)
@@ -376,7 +387,9 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
     """
 
     def test_a_transfers_save(self, app, seed_user):
-        """A note saved on a $75.00 transfer, its Delete waiting: the month is gone, no error page."""
+        """A note saved on a $75.00 transfer, its Delete waiting: the month is gone, no error
+        page.
+        """
         with app.app_context():
             savings = add_savings(seed_user)
             template = make_transfer_template(
@@ -404,7 +417,9 @@ class TestASaveWhoseRowGoesBeforeItsAnswer:
             assert len(template.deleted_occurrences) == 1
 
     def test_a_purchases_change(self, app, seed_user):
-        """A Groceries purchase corrected to $15.00, the row's Delete waiting: gone, no error page."""
+        """A Groceries purchase corrected to $15.00, the row's Delete waiting: gone, no error
+        page.
+        """
         with app.app_context():
             _template, row_id = _groceries(seed_user)
             one, two = signed_in_clients(app)

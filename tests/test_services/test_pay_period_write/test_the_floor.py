@@ -13,8 +13,8 @@ from app.enums import BusinessDayShiftEnum
 from app.extensions import db
 from app.services import pay_calendar, pay_period_admin, pay_period_write, pay_schedule_service
 from app.services.pay_calendar import calendar_for
-from tests._test_helpers import rhythm_of, all_periods
 from app.services.pay_rhythm import FixedDays
+from tests._test_helpers import rhythm_of, all_periods
 
 from ._helpers import _paydays
 
@@ -33,7 +33,8 @@ class TestTheForwardOnlyFloor:
     **The floor is ONE CADENCE, not two days, and this class carries the
     control for the correction.**  C3-b's first cut bounded at
     ``latest_payday + 2`` (the writer's cadence floor, itself deleted at plan
-    step C4-c), which is a paycheck too low: the LAST period runs to ``latest_payday + cadence - 1``, so every
+    step C4-c), which is a paycheck too low: the LAST period runs to
+    ``latest_payday + cadence - 1``, so every
     day between the two split it -- reachable, and P10 says it is not.
     """
 

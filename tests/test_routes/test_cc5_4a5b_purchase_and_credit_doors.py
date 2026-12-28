@@ -37,6 +37,7 @@ from app.services import (
     entry_service,
     match_withdrawal,
 )
+from app.services.statement_match import release_match
 from tests._events import event, matched, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes._statement_forms import ReconcileFormReader
@@ -54,7 +55,6 @@ from tests.test_services.test_statement_match._builders import (
     accepted_acts,
     an_import,
 )
-from app.services.statement_match import release_match
 from tests._cards import add_card
 
 #: The bank's own words for the Kroger line -- distinct from the purchase's
@@ -204,7 +204,9 @@ class TestTheOwnersXNamesWhatItFrees:
     def test_an_unmatched_purchase_asks_as_before_and_sends_nothing(
         self, app, auth_client, seed_user,
     ):
-        """A purchase no match names: "Delete this entry?", an empty field, the press goes ahead."""
+        """A purchase no match names: "Delete this entry?", an empty field, the press goes
+        ahead.
+        """
         with app.app_context():
             txn = _groceries(seed_user)
             plain = _purchase(seed_user, txn, "8.00", "Publix")
@@ -221,7 +223,9 @@ class TestTheOwnersXNamesWhatItFrees:
     def test_a_list_drawn_before_the_match_is_refused_and_drawn_again(
         self, app, auth_client, seed_user,
     ):
-        """The X read before another tab matched Kroger: refused, redrawn, the redrawn X goes ahead."""
+        """The X read before another tab matched Kroger: refused, redrawn, the redrawn X goes
+        ahead.
+        """
         with app.app_context():
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")

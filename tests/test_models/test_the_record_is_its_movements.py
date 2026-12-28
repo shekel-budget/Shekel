@@ -549,7 +549,9 @@ class TestTheDowngradeRefusesADatedRowOutOfTheBand:
         )
         db.session.commit()
 
-        with pytest.raises(RuntimeError, match=r"^1 budget\.transactions row\(s\) outside the settled band carry a settle day"):
+        with pytest.raises(RuntimeError, match=(
+            r"^1 budget\.transactions row\(s\) outside the settled band carry a settle day"
+        )):
             _run(_M.downgrade, db.session)
         # Nothing was committed: the schema is still the one it stepped down from.
         db.session.rollback()

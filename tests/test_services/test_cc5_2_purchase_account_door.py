@@ -170,7 +170,9 @@ class TestWhichAccountAPurchaseNames:
 
 
 class TestWhatTheDoorRefuses:
-    """Foreign -> 404; archived, a card, holding no cash, or the flag beside the card -> refused."""
+    """Foreign -> 404; archived, a card, holding no cash, or the flag beside the card ->
+    refused.
+    """
 
     def test_another_owners_account_is_not_found(self, app, seed_user, seed_periods, second_user):
         """The security response rule: one answer for "not yours" and "no such row"."""
@@ -300,7 +302,8 @@ class TestWhatTheDoorRefuses:
     def test_the_tick_beside_another_account_is_refused_and_alone_files_on_the_card(
         self, app, seed_user, seed_periods,
     ):
-        """The tick and "Paid from" may not both say where the money went; the tick alone names the card.
+        """The tick and "Paid from" may not both say where the money went; the tick alone names the
+        card.
 
         task#2930 (ruling#2888): the CC tick says *this went on
         the card*, and so does a card named as the account.  Both at once is

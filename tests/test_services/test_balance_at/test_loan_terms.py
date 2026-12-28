@@ -355,7 +355,8 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
     def test_a_statement_past_the_term_with_no_payment_estimates_the_contract(
         self, app, seed_user, tracked_from, tracked_at, trued_up_on, estimated_months,
     ):
-        """No payment and a latest statement past the term: the months before tracking are estimated.
+        """No payment and a latest statement past the term: the months before tracking are
+        estimated.
 
         Made-up figures: ``$3,000.00`` at 5% over three months from
         2025-10-15, due the 15th, level payment ``$1,008.34``.  From

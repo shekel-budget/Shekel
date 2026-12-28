@@ -206,7 +206,8 @@ class TestTheCellSaysPressOrOpen:
     def test_a_zero_row_presses_and_the_door_says_why(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """$0.00 Groceries, the Visa alone: it presses, as the ruling says, and is refused in words.
+        """$0.00 Groceries, the Visa alone: it presses, as the ruling says, and is refused in
+        words.
 
         ruling#3112 opens the popover for no card or two or more, and presses
         "on every other row".  The door refuses a
@@ -315,7 +316,9 @@ class TestTheGridPageSaysTheSame:
         assert _OPENS_POPOVER in span
 
     def test_a_transfer_side_offers_no_credit(self, auth_client, seed_user, seed_periods_today):
-        """$200 from checking to Savings in today's paycheck: checking's side carries neither stamp."""
+        """$200 from checking to Savings in today's paycheck: checking's side carries neither
+        stamp.
+        """
         add_card(seed_user)
         savings = add_savings(seed_user)
         db.session.commit()

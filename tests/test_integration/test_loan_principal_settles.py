@@ -77,6 +77,9 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import balance_at, transfer_service
 from app.utils.dates import add_months, display_today
+from app.services.row_valuation import settled_contribution
+from app.services.transfer_legs import parent_of
+from app.models.amount_ownership import AmountOwnership
 from tests._events import Plan, event_of, events_of, side_on
 from tests._test_helpers import (
     add_escrow_line,
@@ -84,10 +87,7 @@ from tests._test_helpers import (
     loan_params_for,
     LoanSpec,
 )
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import parent_of
 from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
-from app.models.amount_ownership import AmountOwnership
 
 
 # -- Hand-computed reference values -----------------------------------------

@@ -84,7 +84,9 @@ class TestTheSignInAsked:
 
     @pytest.mark.usefixtures("user", "clock")
     def test_the_sign_in_names_no_passkey_and_the_person_must_be_verified(self, user):
-        """A sign-in's options exactly: no allowCredentials, so the device must find the passkey."""
+        """A sign-in's options exactly: no allowCredentials, so the device must find the
+        passkey.
+        """
         options, _ = _registered(user, SoftwareAuthenticator())
         assert options["publicKey"] == {
             "challenge": b64url(add_row(user).challenge),
@@ -142,7 +144,9 @@ class TestKeptOnlyAfterBoth:
         assert [each.id for each in passkey_service.list_passkeys(user.id)] == [passkey.id]
         assert passkey_service.has_passkey(user.id) is True
 
-    def test_the_row_holds_the_key_the_registration_read_and_the_sign_ins_moment(self, user, clock):
+    def test_the_row_holds_the_key_the_registration_read_and_the_sign_ins_moment(
+        self, user, clock,
+    ):
         """Registered at T0 + 10 s, signed in at T0 + 20 s: added and last used at T0 + 20 s."""
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
@@ -367,7 +371,9 @@ class TestTheChallenge:
         assert add_row(user) is None
 
     def test_five_minutes_less_a_microsecond_is_kept(self, user, clock):
-        """The last instant it lives, counted from the registration's completion, not its options."""
+        """The last instant it lives, counted from the registration's completion, not its
+        options.
+        """
         authenticator = SoftwareAuthenticator()
         options, state = passkey_service.registration_options(user, origin=ORIGIN)
         clock.at(T0 + timedelta(minutes=1))
@@ -426,7 +432,9 @@ class TestOneAddsStateCompletesNoOther:
 
 
 class TestKeptOnce:
-    """The keeping's own statement is the answer that binds: one credential, one row, ten at most."""
+    """The keeping's own statement is the answer that binds: one credential, one row, ten at
+    most.
+    """
 
     @pytest.mark.usefixtures("user", "clock")
     def test_the_same_sign_in_completed_twice_keeps_one(self, user):

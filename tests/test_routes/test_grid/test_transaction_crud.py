@@ -11,7 +11,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.ref import TransactionType
 from app import ref_cache
 from app.enums import TxnTypeEnum
-
+from app.services.row_valuation import settled_figure
 from tests._events import bought, paid
 from tests._test_helpers import (
     field_is_disabled,
@@ -21,7 +21,6 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
 )
-from app.services.row_valuation import settled_figure
 
 from ._helpers import _TestTransactionCRUDMembers
 
@@ -70,7 +69,8 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         locked so a paid movement cannot be retroactively rewritten (#26): they
         are text, and Undo payment is how they are opened (ruling#6495; they
         were disabled boxes, and a Status box undid the payment, until then).
-        Notes stay editable, and so do the two OBSERVED FACTS -- what the bank took and the day it took it -- because a lock
+        Notes stay editable, and so do the two OBSERVED FACTS -- what the bank took and the day it
+        took it -- because a lock
         protects a decision and an observation gets corrected when the statement
         disagrees (developer ruling, 2026-08-17).
 

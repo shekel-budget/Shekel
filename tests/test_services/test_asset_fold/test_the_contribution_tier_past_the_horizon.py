@@ -338,7 +338,8 @@ class TestTheBaseCountsTheEstimatedTransfers:
     def test_a_transfer_due_mid_paycheck_is_matched_on_its_paychecks_payday(
         self, seed_user, seed_periods,
     ):
-        """A monthly $300.00 transfer due on the 10th counts on the payday of the paycheck holding it.
+        """A monthly $300.00 transfer due on the 10th counts on the payday of the paycheck holding
+        it.
 
         The base is read by payday, so an estimated transfer files under the
         payday of the paycheck its row would live in, as a written transfer

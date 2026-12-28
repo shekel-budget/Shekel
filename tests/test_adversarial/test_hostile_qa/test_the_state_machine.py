@@ -4,14 +4,13 @@ row's worth read at whatever status the walk leaves it in.
 
 from decimal import Decimal
 
-from tests._events import events_of
-from tests._test_helpers import resolved_amount
-
 from app.extensions import db
 from app.models.ref import Status
 from app.services import status_seam
 from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution, settled_figure
+from tests._events import events_of
+from tests._test_helpers import resolved_amount
 from tests._test_helpers import amount_basis_for, priced_alone
 
 from ._helpers import _make_transaction

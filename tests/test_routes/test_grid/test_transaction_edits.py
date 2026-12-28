@@ -13,7 +13,7 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.services import status_seam
 from app.services.pay_calendar import calendar_for
-
+from app.services.row_valuation import settled_contribution, settled_figure
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -21,11 +21,10 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
 )
-from app.services.row_valuation import settled_contribution, settled_figure
-
-from ._helpers import _generate_first_row, _TestTransactionCRUDMembers
 from tests._cards import add_card
 from tests._events import payment_of
+
+from ._helpers import _generate_first_row, _TestTransactionCRUDMembers
 
 
 class TestTransactionCRUD(_TestTransactionCRUDMembers):
@@ -102,7 +101,9 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert txn.status.name == "Cancelled"
             assert settled_contribution(txn) == Decimal("0")
 
-    def test_mark_credit_puts_the_row_on_the_card(self, app, auth_client, seed_user, seed_periods_today):
+    def test_mark_credit_puts_the_row_on_the_card(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
         """POST /transactions/<id>/mark-credit puts the row on the card.
 
         ruling#2887 / ruling#2888 (task#2929): the row settles

@@ -5,7 +5,6 @@
 from app.enums import BusinessDayShiftEnum, PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
 from app.services.pay_calendar import calendar_for
-from tests.oracles.recurrence_baseline import ShapeCadence
 from app.services.recurrence import (
     RecurrenceSpec,
     ResolvedRecurrence,
@@ -13,6 +12,7 @@ from app.services.recurrence import (
     recurrence_spec,
     resolve,
 )
+from tests.oracles.recurrence_baseline import ShapeCadence
 
 
 #: Every column of a rule and of its newest terms a CALLER states.  Named once so

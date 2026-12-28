@@ -104,7 +104,8 @@ class TestThePreloadReadsEverySideInOneStatement:
             ]
 
     def test_a_loaded_list_is_left_as_the_session_holds_it(self, app, seed_user, seed_periods):
-        """A list already loaded is the session's truth: the pre-load leaves it, and a second record is refused.
+        """A list already loaded is the session's truth: the pre-load leaves it, and a second
+        record is refused.
 
         The Checking side's list is loaded, then holds a second, unflushed
         entry the database would refuse
@@ -140,7 +141,9 @@ class TestThePreloadReadsEverySideInOneStatement:
 
 
 class TestALegBuiltFromItsMovementHoldsIt:
-    """``recorded_transfer_legs`` and ``movement_parent`` fill the side's list with the movement in hand."""
+    """``recorded_transfer_legs`` and ``movement_parent`` fill the side's list with the movement in
+    hand.
+    """
 
     def test_the_settled_half_reads_its_legs_records_with_no_query(
         self, app, seed_user, seed_periods,
@@ -172,7 +175,8 @@ class TestALegBuiltFromItsMovementHoldsIt:
             ]
 
     def test_a_movement_staged_for_delete_fills_nothing(self, app, seed_user, seed_periods):
-        """The fill states only what the database would answer, so a staged delete leaves the list to load.
+        """The fill states only what the database would answer, so a staged delete leaves the list
+        to load.
 
         The Checking side's record is staged for delete while its list is
         unloaded.  ``movement_parent`` still answers the side's leg, but the

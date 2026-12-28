@@ -18,6 +18,7 @@ from app.services import transfer_service
 from app.services.auth_service import hash_password
 from app.services import account_service
 from app.utils.dates import display_today
+from app.models.amount_ownership import AmountOwnership
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     generate_transfer_of,
@@ -29,7 +30,6 @@ from tests._test_helpers import (
     state_template_price,
     transfer_repriced_by_the_owner,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 def _create_savings_account(seed_user):

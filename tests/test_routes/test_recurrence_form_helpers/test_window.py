@@ -24,6 +24,7 @@ from app.services.recurrence import (
     end_bound_before_start_message,
 )
 from app.services.recurring_definition import resolved_definition
+from app.services import balance_at, loan_recurrence_sync
 from tests._test_helpers import (
     bind_rule_to_loan,
     create_loan_account,
@@ -34,7 +35,6 @@ from tests._test_helpers import (
     make_loan_payment_template,
     validated_cadence,
 )
-from app.services import balance_at, loan_recurrence_sync
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._recurrence_submission import submission_from
 
@@ -132,7 +132,8 @@ class TestAnUpdateMayNotInvertTheWindow:
     def test_a_loan_cleared_before_its_first_installment_stores_no_inverted_pair(
         self, app, seed_user, monkeypatch,
     ):
-        """The EMPTY derived window is a VALUE the door composes, never a stored pair (plan step R7d-g).
+        """The EMPTY derived window is a VALUE the door composes, never a stored pair (plan step
+        R7d-g).
 
         The same ruling that held ``ck_recurrence_rules_valid_window`` back
         (developer, 2026-08-15) named this loan: it originates 2026-06-20 with
@@ -235,7 +236,8 @@ class TestAnUpdateMayNotInvertTheWindow:
     def test_a_cadence_switch_that_lifts_the_stored_start_past_the_stop_is_refused(
         self, app, seed_user,
     ):
-        """The pair the DOOR would store inverts though the authored pair does not (plan step R7d-g).
+        """The pair the DOOR would store inverts though the authored pair does not (plan step
+        R7d-g).
 
         A MONTH rule ``[2025-06-01, 2025-12-01]`` is ordered and stored.  The
         owner switches "Repeats" to every paycheck and restates neither bound:

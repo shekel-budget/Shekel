@@ -535,7 +535,9 @@ class TestEverythingRecorded:
         ]
 
     def test_several_accounts_at_once(self, world, seed_user):
-        """The Visa's $30.00 and Savings' $500.00, each on its own account, and none of checking's."""
+        """The Visa's $30.00 and Savings' $500.00, each on its own account, and none of
+        checking's.
+        """
         recorded = recorded_on((world.card.id, world.savings.id), seed_user["scenario"].id)
 
         assert {(share.side.account_id, share.amount) for share in recorded} == {

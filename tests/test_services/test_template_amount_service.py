@@ -412,7 +412,9 @@ class TestRestateInEffect:
     def test_the_version_in_effect_on_the_date_is_corrected_in_place(
         self, app, seed_user,
     ):
-        """Geico's three versions, ``on`` inside the June window: June corrected, three stay three."""
+        """Geico's three versions, ``on`` inside the June window: June corrected, three stay
+        three.
+        """
         with app.app_context():
             template = _txn_template(seed_user)
             _seed_geico_history(template)

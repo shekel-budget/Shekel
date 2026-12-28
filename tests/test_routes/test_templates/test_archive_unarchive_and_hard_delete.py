@@ -430,7 +430,9 @@ class TestTemplateHardDelete:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_hard_delete_template_with_history_already_archived(self, app, auth_client, seed_user):
-        """C-5A.5-12b: Already-archived template with Paid history stays archived without re-archiving."""
+        """C-5A.5-12b: Already-archived template with Paid history stays archived without
+        re-archiving.
+        """
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 

@@ -20,6 +20,7 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.schemas.validation import TemplateCreateSchema, TemplateUpdateSchema
+from app.utils.leftover import CHOOSE_WHAT_HAPPENS, ONLY_AN_EXPENSE_HAS_LEFTOVERS
 from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
@@ -27,7 +28,6 @@ from tests._test_helpers import (
     leftover_answer_for,
     is_an_envelope,
 )
-from app.utils.leftover import CHOOSE_WHAT_HAPPENS, ONLY_AN_EXPENSE_HAS_LEFTOVERS
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 

@@ -90,8 +90,8 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
         """No assertion at all means there is nothing to be inside of.
 
         ``ReconciledThrough.covers`` is total in both the argument and the
-        boundary and answers False for a missing assertion, so a fixture that skipped this check would
-        build a purchase the projection reads as outstanding while the test
+        boundary and answers False for a missing assertion, so a fixture that skipped this check
+        would build a purchase the projection reads as outstanding while the test
         asserted the settled figure -- failing later, in the balance, with no
         indication that the ACCOUNT was the problem.
         """

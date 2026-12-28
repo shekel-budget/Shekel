@@ -19,10 +19,10 @@ from app.services import (
 from app.services.ledger_lines import linked_key
 from app.services.loan_ledger import walk_loan_ledgers
 from app.exceptions import NotFoundError, ValidationError
+from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, events_of
 from tests._ledger_reads import account_net, budgeted_lines
 from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec, typed
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import (
     _create_basic_transfer,

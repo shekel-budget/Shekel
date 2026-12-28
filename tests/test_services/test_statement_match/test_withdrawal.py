@@ -57,10 +57,11 @@ from app.services import (
     transaction_service,
     transfer_service,
 )
-
+from app.models.amount_ownership import AmountOwnership
 from tests._events import Plan, all_made, event, events_of, match_on, matches, payment_of
 from tests._explained import lines_explained_on
 from tests._test_helpers import open_books_before_the_first_assertion, typed
+
 from ._builders import (
     a_bank_line,
     a_purchase,
@@ -72,7 +73,6 @@ from ._builders import (
     accepted_acts,
     an_import,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 def _submit(

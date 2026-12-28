@@ -369,7 +369,9 @@ class TestArchivePromotesTheNextOldest:
 
 
 class TestUnarchiveDerivesTheRestoredStart:
-    """POST /transfers/<id>/unarchive: the restored definition is standing, so its start is derived."""
+    """POST /transfers/<id>/unarchive: the restored definition is standing, so its start is
+    derived.
+    """
 
     @pytest.mark.usefixtures("seed_periods")
     def test_into_a_payment_less_loan_the_start_is_derived_and_the_stop_honoured(
@@ -503,7 +505,9 @@ class TestUnarchiveDerivesTheRestoredStart:
 
 
 class TestHardDeletePromotesOnBothArms:
-    """POST /transfers/<id>/hard-delete: both arms take the standing payment out of the active set."""
+    """POST /transfers/<id>/hard-delete: both arms take the standing payment out of the active
+    set.
+    """
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_no_history_arm_deletes_the_standing_payment_and_promotes(
@@ -551,7 +555,8 @@ class TestHardDeletePromotesOnBothArms:
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(
-                "app.routes.transfers.lifecycle.archive_helpers.transfer_template_has_paid_history",
+                "app.routes.transfers.lifecycle.archive_helpers"
+                ".transfer_template_has_paid_history",
                 lambda _template_id: True,
             )
             resp = auth_client.post(f"/transfers/{standing_id}/hard-delete")

@@ -455,7 +455,9 @@ class TestTheBasisReadsEachLinesCadence:
         assert "line_applies_on" in source
 
     def test_a_capped_twenty_four_line_caps_over_the_paydays_it_is_taken_on(self):
-        """The year-to-date sums only admitted paydays: the cap lands one paycheck later than it would at 26."""
+        """The year-to-date sums only admitted paydays: the cap lands one paycheck later than it
+        would at 26.
+        """
         line = FakeDeduction(
             name="HSA", amount="600", annual_cap="1500",
             recurrence_rule=twenty_four_rule(date(2026, 1, 2)),
@@ -550,7 +552,9 @@ class TestALineOnThePaydaysBeforeTheRecord:
                 line = FakeDeduction(recurrence_rule=rule)
                 basis = self._basis(line, date(2025, 1, 1), cadence_days=cadence_days)
                 first = date(2026, 3, 26) - timedelta(
-                    days=cadence_days * ((date(2026, 3, 26) - date(2025, 1, 1)).days // cadence_days)
+                    days=cadence_days * (
+                        (date(2026, 3, 26) - date(2025, 1, 1)).days // cadence_days
+                    )
                 )
                 for number in range(100):
                     day = first + timedelta(days=cadence_days * number)

@@ -303,7 +303,8 @@ class TestRegistration:
     def test_a_registered_owners_first_sign_in_is_held_at_setup(
         self, app, client, monkeypatch,
     ):
-        """A new owner's password signs them in to two-factor setup, and their pages send them back.
+        """A new owner's password signs them in to two-factor setup, and their pages send them
+        back.
 
         Registration writes no two-factor row at all, which makes it the
         commonest way an owner without two-factor reaches production

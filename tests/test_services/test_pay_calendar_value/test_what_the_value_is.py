@@ -145,7 +145,8 @@ class TestTheHistoryBoundIsAFactOfTheCALENDAR:
         stated = date(2020, 6, 1)
 
         assert calendar().history_opens_on is None
-        assert PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=stated,
+        assert PayCalendar.from_paydays(
+            BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=stated,
         ).history_opens_on == stated
 
     def test_two_calendars_differing_only_in_it_are_not_equal(self):
@@ -156,9 +157,11 @@ class TestTheHistoryBoundIsAFactOfTheCALENDAR:
         histories are answered differently by the engine.  Equality that
         ignored it would let a memo hand back the wrong one.
         """
-        unbounded = PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=None,
+        unbounded = PayCalendar.from_paydays(
+            BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=None,
         )
-        bounded = PayCalendar.from_paydays(BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=date(2026, 1, 2),
+        bounded = PayCalendar.from_paydays(
+            BIWEEKLY, eras_of(BIWEEKLY, 14), user_id=1, history_opens_on=date(2026, 1, 2),
         )
 
         assert unbounded != bounded
@@ -187,7 +190,9 @@ class TestTheDerivedPeriodContract:
         assert [period.end_is_projected for period in cal.periods] == [
             False, False, False, True,
         ]
-        assert PayCalendar.from_paydays([], eras_of([], 14), 1, history_opens_on=None).periods == ()
+        assert PayCalendar.from_paydays(
+            [], eras_of([], 14), 1, history_opens_on=None,
+        ).periods == ()
 
     def test_a_projected_span_is_a_derived_period_like_any_other(self):
         """One shape for saved and projected, discriminated only by ``period_id``."""

@@ -11,6 +11,8 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import status_seam, transaction_service, transfer_service
 from app.utils.dates import display_today
+from app.services.row_valuation import settled_contribution
+from app.services.transfer_legs import parent_of
 from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     on_both_sides,
@@ -19,8 +21,6 @@ from tests._test_helpers import (
     an_entered_day,
 )
 from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
-from app.services.row_valuation import settled_contribution
-from app.services.transfer_legs import parent_of
 
 from ._helpers import (
     _LIVE_PITI,

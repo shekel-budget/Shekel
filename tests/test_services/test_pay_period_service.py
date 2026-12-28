@@ -183,7 +183,3 @@ class TestNegativeAndBoundaryPaths:
                 date(2026, 5, 22),
             )
             assert period is None
-
-
-
-

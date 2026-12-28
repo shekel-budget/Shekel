@@ -106,7 +106,7 @@ _DELETE_PER_LOAN_LEDGER_ACCOUNTS_SQL = (
 )
 
 
-def _require_loan_payment_source(connection):
+def _require_loan_payment_source(connection: sa.Connection):
     """Resolve the ``loan_payment`` posting-source id, failing loud if absent.
 
     The source name is seeded by the Commit-1 migration (``f8e025a8be41``, a
@@ -137,7 +137,7 @@ def _require_loan_payment_source(connection):
     return source_kind_id
 
 
-def _remove_loan_payment_postings(connection):
+def _remove_loan_payment_postings(connection: sa.Connection):
     """Remove every loan-payment correction entry and per-loan ledger account.
 
     The downgrade's reversible removal, factored out so it runs with either an

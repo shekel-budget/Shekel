@@ -224,7 +224,7 @@ FK_RENAME_SPECS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
-def _index_exists(bind, schema: str, name: str) -> bool:
+def _index_exists(bind: sa.Connection, schema: str, name: str) -> bool:
     """Return True iff ``schema.name`` is an index in ``pg_indexes``.
 
     Queries ``pg_indexes`` directly so the existence check sees the
@@ -251,7 +251,7 @@ def _index_exists(bind, schema: str, name: str) -> bool:
     ).scalar())
 
 
-def _index_definition(bind, schema: str, name: str) -> str | None:
+def _index_definition(bind: sa.Connection, schema: str, name: str) -> str | None:
     """Return the ``pg_indexes.indexdef`` string, or None if absent.
 
     Args:
@@ -276,7 +276,7 @@ def _index_definition(bind, schema: str, name: str) -> str | None:
     ).scalar()
 
 
-def _constraint_exists(bind, schema: str, name: str) -> bool:
+def _constraint_exists(bind: sa.Connection, schema: str, name: str) -> bool:
     """Return True iff a constraint named ``name`` exists in ``schema``.
 
     Joins ``pg_constraint`` against ``pg_namespace`` so the search is
@@ -307,7 +307,7 @@ def _constraint_exists(bind, schema: str, name: str) -> bool:
 
 
 def _create_index_if_missing(
-    bind, name: str, schema: str, table: str, columns: list
+    bind: sa.Connection, name: str, schema: str, table: str, columns: list
 ) -> bool:
     """Create an index iff PostgreSQL does not already carry it.
 
@@ -339,7 +339,7 @@ def _create_index_if_missing(
 
 
 def _rename_constraint_if_legacy(
-    bind, schema: str, table: str, old_name: str, new_name: str,
+    bind: sa.Connection, schema: str, table: str, old_name: str, new_name: str,
 ) -> bool:
     """Rename ``schema.table``'s constraint iff the legacy name exists.
 
@@ -381,7 +381,7 @@ def _rename_constraint_if_legacy(
 
 
 def _assert_constraint_present_post_rename(
-    bind, schema: str, new_name: str, old_name: str,
+    bind: sa.Connection, schema: str, new_name: str, old_name: str,
 ) -> None:
     """Verify the constraint exists under the new name and not the old.
 

@@ -72,9 +72,6 @@ app/services/tax_liability_service.py
 app/services/transfer_legs/_leg.py
 app/services/transfer_service/_create.py
 app/utils/logging_config.py
-migrations/env.py
-migrations/versions/6b51949c2c1b_an_occurrence_is_known_by_its_place.py
-migrations/versions/c4f0a5b71e83_demote_loan_params_current_principal_.py
 tests/
 tools/quill/_command.py
 tools/quill/_draft.py

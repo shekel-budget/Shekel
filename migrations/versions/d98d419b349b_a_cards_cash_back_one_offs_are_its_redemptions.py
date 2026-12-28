@@ -544,7 +544,7 @@ def _cash_back_words() -> dict:
     }
 
 
-def cash_back_one_offs(bind) -> list:
+def cash_back_one_offs(bind: sa.Connection) -> list:
     """Return every live income one-off on a card whose match names a cash-back line.
 
     Module-level so a test can drive it (the chain's pattern).
@@ -589,7 +589,7 @@ def refusals(one_offs: list) -> list:
     ]
 
 
-def _make_items(bind, rows: list) -> int:
+def _make_items(bind: sa.Connection, rows: list) -> int:
     """Give each card the one-offs *rows* are on its Cash back item, where it has none.
 
     Args:
@@ -616,7 +616,7 @@ def _make_items(bind, rows: list) -> int:
     return len(cards)
 
 
-def rehome(bind, one_offs: list) -> tuple:
+def rehome(bind: sa.Connection, one_offs: list) -> tuple:
     """Make *one_offs* redemptions under their cards' Cash back items; delete them.
 
     The writes of the upgrade, module-level so a test can drive them.
@@ -663,7 +663,7 @@ def rehome(bind, one_offs: list) -> tuple:
     return len(moves), made
 
 
-def _unplaceable(redemption) -> "str | None":
+def _unplaceable(redemption: sa.Row) -> "str | None":
     """Return why the downgrade cannot give *redemption* a one-off, or ``None``.
 
     Args:
@@ -682,7 +682,7 @@ def _unplaceable(redemption) -> "str | None":
     return None
 
 
-def restore_one_offs(bind, redemptions: list) -> int:
+def restore_one_offs(bind: sa.Connection, redemptions: list) -> int:
     """Make each of *redemptions* a one-off of its own; delete the items.
 
     The writes of the downgrade, module-level so a test can drive them.

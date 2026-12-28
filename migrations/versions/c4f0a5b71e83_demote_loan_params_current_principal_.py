@@ -40,6 +40,7 @@ no data is lost, hence the ``Review:`` line per
 """
 
 from alembic import op
+import sqlalchemy as sa
 
 
 # Revision identifiers, used by Alembic.
@@ -81,13 +82,13 @@ def downgrade() -> None:
     """
     conn = op.get_bind()
     null_principal = conn.execute(
-        sa_text(
+        sa.text(
             "SELECT account_id FROM budget.loan_params "
             "WHERE current_principal IS NULL"
         )
     ).fetchall()
     null_rate = conn.execute(
-        sa_text(
+        sa.text(
             "SELECT account_id FROM budget.loan_params "
             "WHERE interest_rate IS NULL"
         )
@@ -116,15 +117,3 @@ def downgrade() -> None:
         nullable=False,
         schema="budget",
     )
-
-
-def sa_text(value: str):
-    """Lazy ``sqlalchemy.text`` import.
-
-    Keeps the migration's top-level imports lean (``alembic.op`` is
-    sufficient for ``alter_column``); ``sqlalchemy.text`` is only
-    needed by ``downgrade``'s diagnostic queries.
-    """
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
-    return text(value)

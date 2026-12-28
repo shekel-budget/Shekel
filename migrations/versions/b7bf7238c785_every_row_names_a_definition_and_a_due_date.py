@@ -121,7 +121,7 @@ _UNKEPT_SQL = (
 )
 
 
-def refuse_what_would_be_lost(bind) -> None:
+def refuse_what_would_be_lost(bind: sa.Connection) -> None:
     """Refuse, writing nothing, while a row holds what the upgrade drops.
 
     **Module-level so a test can drive it** (``3dc073ccf390``'s pattern).

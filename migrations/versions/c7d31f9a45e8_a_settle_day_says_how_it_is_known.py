@@ -190,7 +190,7 @@ def _basis(name: str) -> str:
     return f"(SELECT id FROM ref.settled_day_bases WHERE name = '{name}')"
 
 
-def classify_settle_days(bind) -> None:
+def classify_settle_days(bind: sa.Connection) -> None:
     """Run the three backfill arms against *bind*.
 
     **Module-level so a test can DRIVE it**, which is this chain's own pattern

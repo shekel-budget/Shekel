@@ -228,7 +228,7 @@ class TestHelperReturnValueContracts:
             ctx = MigrationContext.configure(connection=bind)
             with Operations.context(ctx):
                 with patch.object(op, "get_bind", return_value=bind):
-                    result = _M_C43.drop_and_recreate_fk(bind, *spec)
+                    result = _M_C43.drop_and_recreate_fk(bind, spec)
             db.session.commit()
             assert result is True, (
                 "drop_and_recreate_fk returned False when the FK was "

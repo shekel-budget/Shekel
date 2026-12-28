@@ -92,7 +92,7 @@ _CROSS_ACCOUNT_CREATIONS_SQL = (
 )
 
 
-def _refuse_unowned_creations(bind) -> None:
+def _refuse_unowned_creations(bind: sa.Connection) -> None:
     """Refuse to set NOT NULL while a creation has no owner.
 
     Args:
@@ -110,7 +110,7 @@ def _refuse_unowned_creations(bind) -> None:
         )
 
 
-def _refuse_rows_the_old_keys_cannot_hold(bind) -> None:
+def _refuse_rows_the_old_keys_cannot_hold(bind: sa.Connection) -> None:
     """Refuse the downgrade while an envelope sits off its statement's account.
 
     Args:

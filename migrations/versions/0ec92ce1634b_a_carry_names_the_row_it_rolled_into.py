@@ -103,7 +103,7 @@ _RECORDED_CARRIES_SQL = (
 )
 
 
-def refuse_recorded_carries(connection) -> None:
+def refuse_recorded_carries(connection: sa.Connection) -> None:
     """Refuse the downgrade while any row records the row its carry rolled into.
 
     Public because ``tests/test_models/test_the_carry_link_schema.py`` drives

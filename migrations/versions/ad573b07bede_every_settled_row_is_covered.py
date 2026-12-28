@@ -310,7 +310,7 @@ _STRAY_SQL = (
 )
 
 
-def _refuse_if_any(bind, sql: str, sentence: str) -> None:
+def _refuse_if_any(bind: sa.Connection, sql: str, sentence: str) -> None:
     """Refuse with the count and *sentence* when *sql* counts anything.
 
     Args:
@@ -324,7 +324,7 @@ def _refuse_if_any(bind, sql: str, sentence: str) -> None:
         raise RuntimeError(f"{count} {sentence}  Diagnose with: {sql}")
 
 
-def refuse_unanswerable_rows(bind) -> None:
+def refuse_unanswerable_rows(bind: sa.Connection) -> None:
     """Refuse the cutover while any settled row cannot be mirrored without a judgment.
 
     **Module-level so a test can DRIVE each refusal** (the chain's own
@@ -365,7 +365,7 @@ def refuse_unanswerable_rows(bind) -> None:
     )
 
 
-def cover_settled_rows(bind) -> int:
+def cover_settled_rows(bind: sa.Connection) -> int:
     """Write one covering movement per uncovered settled row; return the count.
 
     The ``INSERT ... SELECT`` of the module docstring, idempotent over rows
@@ -381,7 +381,7 @@ def cover_settled_rows(bind) -> int:
     return bind.execute(sa.text(_COVER_SQL)).rowcount
 
 
-def refuse_unless_total(bind) -> None:
+def refuse_unless_total(bind: sa.Connection) -> None:
     """Refuse unless every population row is covered and nothing else is.
 
     The proof of the total rule in both directions (module docstring), run

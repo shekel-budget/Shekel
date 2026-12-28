@@ -61,9 +61,9 @@ false (``scripts/init_db_role.sql`` grants ``USAGE ON ALL SEQUENCES``) -- and
 ``seed_reference_data`` is called from the application factory's dev/test
 bootstrap, which in a container runs as that role (``entrypoint.sh`` exports
 ``DATABASE_URL_APP`` for the web server).  There it would raise
-``InsufficientPrivilege`` straight into the factory's existing ``except ProgrammingError``, i.e. become a
-silent no-op.  Migrations run in ``scripts/deploy.sh`` step 3 under the owner
-role, which is where a privileged one-time repair belongs.
+``InsufficientPrivilege`` straight into the factory's existing ``except
+ProgrammingError``, i.e. become a silent no-op.  Migrations run in ``scripts/deploy.sh``
+step 3 under the owner role, which is where a privileged one-time repair belongs.
 
 **The statement.**  It is written in terms of the NEXT id rather than the last
 one, which is what makes it exact instead of exact-where-measured::

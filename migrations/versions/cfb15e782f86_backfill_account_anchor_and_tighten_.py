@@ -20,13 +20,13 @@ any database already past this revision it never runs again.  And rewinding to
 it requires downgrading through ``a3f7c8e21b64``, whose ``downgrade`` refuses
 **UNCONDITIONALLY** -- its own docstring says "the refusal is unconditional",
 and a first draft here wrote "once any row carries a settle day", which
-misdescribes the gate a future reader would rely on.  The only future execution is a fresh template build over
-an empty table, where these statements match no rows.  The two tests that ran
-this SQL verbatim against a HEAD schema
-(``tests/test_models/test_account_anchor_invariant.py``, C3-1 / C3-2) were
-deleted in the same commit; the source-level ``DIAGNOSTIC_SELECT`` case
-survives.  **Do not edit the frozen SQL below to match the newer schema** -- a
-historical migration records what ran.
+misdescribes the gate a future reader would rely on.  The only future execution is a
+fresh template build over an empty table, where these statements match no rows.  The two
+tests that ran this SQL verbatim against a HEAD schema
+(``tests/test_models/test_account_anchor_invariant.py``, C3-1 / C3-2) were deleted in
+the same commit; the source-level ``DIAGNOSTIC_SELECT`` case survives.  **Do not edit
+the frozen SQL below to match the newer schema** -- a historical migration records what
+ran.
 
 CRIT-01 / F-001 SCOPE_DRIFT eliminates the ``current_anchor_period_id
 IS NULL`` and ``current_anchor_balance IS NULL`` states.  Before this

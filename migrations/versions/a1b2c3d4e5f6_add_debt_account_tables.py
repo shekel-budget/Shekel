@@ -20,6 +20,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add the mortgage and auto loan types and the four tables that describe them."""
     # 1. Insert new account types.
     op.execute(
         "INSERT INTO ref.account_types (name, category) VALUES ('mortgage', 'liability')"
@@ -170,6 +171,7 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the four tables and the two account types."""
     op.drop_index(
         "idx_auto_loan_params_account",
         table_name="auto_loan_params",

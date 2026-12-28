@@ -96,7 +96,7 @@ _MOVEMENT_SOURCES = ("transaction", "purchase", "transfer")
 _LINKED_KIND = "linked"
 
 
-def _openings_from_the_journal(bind) -> dict[int, tuple]:
+def _openings_from_the_journal(bind: sa.Connection) -> dict[int, tuple]:
     """Return ``{account_id: (opened_on, e_entry, e_checked)}`` for non-loans.
 
     Both figures come from rows already stored: no valuation rule is restated
@@ -184,7 +184,7 @@ def _openings_from_the_journal(bind) -> dict[int, tuple]:
     }
 
 
-def _accounts_without_assertions(bind) -> list[tuple]:
+def _accounts_without_assertions(bind: sa.Connection) -> list[tuple]:
     """Return ``[(account_id, created day), ...]`` for accounts carrying none.
 
     An account with NO assertion history has nothing to derive an opening from,
@@ -225,7 +225,7 @@ def _accounts_without_assertions(bind) -> list[tuple]:
     ]
 
 
-def _amortizing_account_ids(bind) -> set[int]:
+def _amortizing_account_ids(bind: sa.Connection) -> set[int]:
     """Return the ids of accounts whose TYPE amortizes.
 
     They carry no ``account_opening`` journal entry -- loans book their
@@ -248,7 +248,7 @@ def _amortizing_account_ids(bind) -> set[int]:
     }
 
 
-def _resolve_openings(bind) -> list[tuple]:
+def _resolve_openings(bind: sa.Connection) -> list[tuple]:
     """Return ``[(account_id, opened_on, opening_equity), ...]`` to insert.
 
     Refuses rather than guesses: an account whose two independent readings

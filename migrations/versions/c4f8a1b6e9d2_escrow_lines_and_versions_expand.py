@@ -170,7 +170,7 @@ _INSERT_TOMBSTONES_SQL = (
 )
 
 
-def _assert_no_overlaps(bind) -> None:
+def _assert_no_overlaps(bind: sa.Connection) -> None:
     """Abort the backfill if any two non-collapsed same-line versions overlap.
 
     A different-amount overlap that the temporal migration backfilled to
@@ -198,7 +198,7 @@ def _assert_no_overlaps(bind) -> None:
         )
 
 
-def backfill_escrow_lines(bind) -> None:
+def backfill_escrow_lines(bind: sa.Connection) -> None:
     """Populate the new escrow tables from ``budget.escrow_components``.
 
     Runs the overlap guard, then inserts lines, real versions, and removal

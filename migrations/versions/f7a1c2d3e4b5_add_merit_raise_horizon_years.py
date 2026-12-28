@@ -26,6 +26,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add the merit horizon, five years for every user, and its CHECK."""
     op.add_column(
         "user_settings",
         sa.Column(
@@ -45,6 +46,7 @@ def upgrade():
 
 
 def downgrade():
+    """Drop the CHECK and the merit horizon."""
     # Drop the CHECK first, then the column.  PostgreSQL would cascade the
     # single-column CHECK on the column drop, but dropping it explicitly
     # keeps the downgrade self-documenting and independent of that cascade

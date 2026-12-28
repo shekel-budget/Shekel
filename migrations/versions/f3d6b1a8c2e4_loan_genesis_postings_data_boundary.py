@@ -111,7 +111,7 @@ _DELETE_EQUITY_OPENING_ACCOUNTS_SQL = (
 )
 
 
-def _require_genesis_source_ids(connection):
+def _require_genesis_source_ids(connection: sa.Connection):
     """Resolve the ``loan_opening`` / ``loan_trueup`` source ids, failing loud if absent.
 
     The source names are seeded by the Commit-1 migration (``d1b22f59ba5b``, a
@@ -144,7 +144,7 @@ def _require_genesis_source_ids(connection):
     return source_ids
 
 
-def _require_equity_opening_kind_id(connection):
+def _require_equity_opening_kind_id(connection: sa.Connection):
     """Resolve the ``equity_opening`` ledger-account kind id, failing loud if absent.
 
     Seeded by the Commit-1 migration (``d1b22f59ba5b``); a missing row is a broken
@@ -174,7 +174,7 @@ def _require_equity_opening_kind_id(connection):
     return kind_id
 
 
-def _remove_loan_genesis_postings(connection):
+def _remove_loan_genesis_postings(connection: sa.Connection):
     """Remove every genesis opening / true-up entry and per-loan opening-equity account.
 
     The downgrade's reversible removal, factored out so it runs with either an

@@ -237,7 +237,7 @@ _DIAGNOSE_NOT_RESTORED = (
 
 
 def _refuse_unconvertible_owners(
-    bind, direction: str, *, dates_an_entry: bool,
+    bind: sa.Connection, direction: str, *, dates_an_entry: bool,
 ) -> None:
     """Refuse a profile whose owner has not exactly one era, or (upgrade) no saved payday.
 

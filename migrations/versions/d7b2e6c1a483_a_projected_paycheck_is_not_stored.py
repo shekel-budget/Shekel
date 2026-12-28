@@ -224,7 +224,7 @@ _RESTORE_FROM_DEFINITION_SQL = f"""
 """
 
 
-def settled_rows_whose_plan_is_not_recoverable(bind) -> list:
+def settled_rows_whose_plan_is_not_recoverable(bind: sa.Connection) -> list:
     """Return the declared SETTLED rows whose plan at settle is stored nowhere.
 
     **The only non-DDL logic here, and it is module-level so a test can drive
@@ -267,7 +267,7 @@ def settled_rows_whose_plan_is_not_recoverable(bind) -> list:
     return [row[0] for row in bind.execute(probe)]
 
 
-def downgrade_rows(bind) -> tuple:
+def downgrade_rows(bind: sa.Connection) -> tuple:
     """Restore every declared row's figure and clear its declaration.
 
     **Module-level so a test can drive it, and the ORDER of the two statements

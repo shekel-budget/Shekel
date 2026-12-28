@@ -171,7 +171,7 @@ _INDEXES = (
 )
 
 
-def refuse_rows_declaring_a_parent_transfer(bind) -> None:
+def refuse_rows_declaring_a_parent_transfer(bind: sa.Connection) -> None:
     """Refuse the upgrade while a stored row declares its amount ``parent_transfer``.
 
     Asked before any write, so a refusal keeps nothing.  Module-level so a
@@ -211,7 +211,7 @@ def refuse_rows_declaring_a_parent_transfer(bind) -> None:
 
 
 def upgrade():
-    """Drop the transaction's transfer column, its keys, the parent-transfer source and the copy."""
+    """Drop a transaction's transfer column, its keys, the parent-transfer source and the copy."""
     bind = op.get_bind()
     refuse_rows_declaring_a_parent_transfer(bind)
     op.drop_constraint(_ONE_LINK, "transactions", schema="budget", type_="check")

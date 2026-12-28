@@ -300,7 +300,7 @@ WHERE u.id = r.unit_id AND p.id = r.placement_id
 """
 
 
-def refuse_unequal_scheduling_day(bind) -> None:
+def refuse_unequal_scheduling_day(bind: sa.Connection) -> None:
     """Raise when a stored scheduling day is not what the survivors derive.
 
     **The grade that lets ``day_of_month`` be dropped four steps ahead of its
@@ -368,7 +368,7 @@ def _pattern_for(interval_n: int, unit_name: str, placement_name: str):
     return None
 
 
-def refuse_unencodable_cadences(bind) -> None:
+def refuse_unencodable_cadences(bind: sa.Connection) -> None:
     """Raise when a rule names a cadence the closed pattern set cannot store.
 
     :func:`downgrade`'s guard, and the reason that function can restore rather

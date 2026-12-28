@@ -65,8 +65,9 @@ production never had, silently.  The model builds the same text from
 :data:`~app.utils.dates.CALENDAR_DATE_MIN` / ``_MAX`` because
 ``db.create_all`` (``scripts/init_database.py``) must install the CURRENT
 bound, and the two are reconciled by a test rather than by memory:
-``tests/test_models/test_pay_schedule.py::TestTheHistoryWindowIsTheApplicationsCalendar::test_the_INSTALLED_constraint_matches_the_model``
-reads the constraint out of the catalogue and compares it with the model's.
+``TestTheHistoryWindowIsTheApplicationsCalendar`` in
+``tests/test_models/test_pay_schedule.py`` reads the constraint out of the catalogue
+and compares it with the model's.
 Changing the window means writing a NEW migration, which is what leaves this
 one's history intact.
 

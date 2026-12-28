@@ -474,7 +474,7 @@ _MATCH_BY_HAND = (
 )
 
 
-def _refuse_if_any(bind, sql: str, sentence: str) -> None:
+def _refuse_if_any(bind: sa.Connection, sql: str, sentence: str) -> None:
     """Refuse, naming what is at fault, when *sql* selects any row.
 
     Args:
@@ -494,7 +494,7 @@ def _refuse_if_any(bind, sql: str, sentence: str) -> None:
         )
 
 
-def refuse_unpairable(bind) -> None:
+def refuse_unpairable(bind: sa.Connection) -> None:
     """Refuse the conversion while any payment cannot be recorded without a judgment.
 
     **Module-level so a test can DRIVE each refusal** (3dc073ccf390's
@@ -566,7 +566,7 @@ def refuse_unpairable(bind) -> None:
     )
 
 
-def card_payments(bind) -> list[dict]:
+def card_payments(bind: sa.Connection) -> list[dict]:
     """Return what the conversion writes for each pair, in the order it writes them.
 
     Read after :func:`refuse_unpairable`, which leaves every line one partner,
@@ -668,7 +668,7 @@ _MEMBERS_SQL = (
 )
 
 
-def _one(bind, sql: str, params: dict) -> int:
+def _one(bind: sa.Connection, sql: str, params: dict) -> int:
     """Run one INSERT and return the id of the one row it wrote.
 
     Args:
@@ -691,7 +691,7 @@ def _one(bind, sql: str, params: dict) -> int:
     return ids[0]
 
 
-def _record_side(bind, pair: dict, *, on_card: bool, transfer_id: int) -> None:
+def _record_side(bind: sa.Connection, pair: dict, *, on_card: bool, transfer_id: int) -> None:
     """Write one side's record of *pair*'s transfer and match it to that side's line.
 
     Args:
@@ -730,7 +730,7 @@ def _record_side(bind, pair: dict, *, on_card: bool, transfer_id: int) -> None:
         )
 
 
-def record(bind, pairs: list[dict]) -> list[dict]:
+def record(bind: sa.Connection, pairs: list[dict]) -> list[dict]:
     """Write each pair as its one-time transfer, settled and matched on both statements.
 
     One statement per planned row, each checked to have written exactly that
@@ -824,7 +824,7 @@ _PAIR_AS_WRITTEN_SQL = (
 )
 
 
-def refuse_unless_recorded(bind, written: list[dict]) -> None:
+def refuse_unless_recorded(bind: sa.Connection, written: list[dict]) -> None:
     """Refuse unless no payment line is left unanswered and each pair stands as written.
 
     The proof of the total rule in both directions (module docstring), run

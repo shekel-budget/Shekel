@@ -265,7 +265,7 @@ _ONE_LINK_SQL = (
 )
 
 
-def rows_the_cutover_cannot_mint(bind) -> list:
+def rows_the_cutover_cannot_mint(bind: sa.Connection) -> list:
     """Return the bare rows no definition can be minted for, and why.
 
     **Module-level so a test can drive it** (the chain's pattern), asked of the
@@ -306,7 +306,7 @@ def rows_the_cutover_cannot_mint(bind) -> list:
     return [tuple(row) for row in bind.execute(probe)]
 
 
-def mint_definitions(bind) -> tuple:
+def mint_definitions(bind: sa.Connection) -> tuple:
     """Mint a definition per bare row, open its series, link and date the row.
 
     Steps 2 to 4 of the module docstring, module-level so a test can drive
@@ -331,7 +331,7 @@ def mint_definitions(bind) -> tuple:
     return minted, dated
 
 
-def reattach_residue_rows(bind) -> int:
+def reattach_residue_rows(bind: sa.Connection) -> int:
     """Re-attach every residue row to its definition (R-BAL37); return the count.
 
     Step 5 of the module docstring.  The order is load-bearing: the version

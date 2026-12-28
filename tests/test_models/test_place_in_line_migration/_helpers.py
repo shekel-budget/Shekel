@@ -48,7 +48,7 @@ def rule_of(  # pylint: disable=too-many-arguments
 ):
     """Return one rule as the backfill's SELECT reads it, built by hand.
 
-    The migration's ``_Rule`` takes a row of that SELECT; a namespace with the same names is
+    The migration's walks take a row of that SELECT; a namespace with the same names is
     that row, so the frozen walk is graded on exactly the values a stored rule hands it.
 
     Pylint: ``too-many-arguments`` (10/5) -- one keyword per column the SELECT reads, each
@@ -68,14 +68,12 @@ def rule_of(  # pylint: disable=too-many-arguments
         card_id: The card a due-date repeat pays.
 
     Returns:
-        The migration's ``_Rule``.
+        The row.
     """
-    # Pylint: ``protected-access`` -- the migration's own record type, which
-    # its backfill builds from each row; a copy here would grade a second one.
-    return PLACES._Rule(SimpleNamespace(  # pylint: disable=protected-access
+    return SimpleNamespace(
         id=RULE_ID, transaction_template_id=7, transfer_template_id=None,
         user_id=3, unit_name=unit, months_per_unit=months_per_unit,
         interval_n=interval_n, starts_on=starts_on, nominal_day=nominal_day,
         weekday_reading=weekday_reading, max_per_month=max_per_month,
         history_opens_on=history_opens_on, to_account_id=card_id,
-    ))
+    )

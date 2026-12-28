@@ -17,6 +17,7 @@ depends_on = None
 
 
 def upgrade():
+    """Add transfer templates, a transfer's link to its template, and a goal's owner."""
     # --- 1. Create budget.transfer_templates table ---
     op.create_table(
         "transfer_templates",
@@ -147,6 +148,7 @@ def upgrade():
 
 
 def downgrade():
+    """Drop a goal's owner, the transfer's link columns and the templates."""
     # --- Reverse 3: Remove user_id from savings_goals ---
     op.drop_column("savings_goals", "user_id", schema="budget")
 

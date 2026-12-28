@@ -276,7 +276,7 @@ days after a typed balance already had it: $200.00 is sent to a card and $800.00
 and the first typed on or after the bank's day, and never one it was known to come after. For a
 payment into a card, whose website drops as soon as it is sent (ruling#6700), the day its line says
 it was sent stands in for the bank's day. That day is read off the line each time
-(`app/services/bank_line_days.py`) and stored nowhere. On checking, and on savings whose interest is
+(`app/utils/bank_line_days.py`) and stored nowhere. On checking, and on savings whose interest is
 not estimated, a typed balance only checks the records (ruling#5020), so which one holds a side
 decides what that balance is compared with, and never the day the side counts from.
 

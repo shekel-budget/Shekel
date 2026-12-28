@@ -328,63 +328,60 @@ def _row_tokens(pane, line_id):
     )
 
 
-class _TestThePaneOffersWHEREADifferenceGoesMembers:
-    """The pane helpers ``TestARefusedApplyKeepsTheOwnersTicks`` reads as well."""
+def a_payroll_deposit(seed_user, amount="2573.43"):
+    """Stage one deposit against a salary row and a flat allowance.
 
-    @staticmethod
-    def _a_payroll_deposit(seed_user, amount="2573.43"):
-        """Stage one deposit against a salary row and a flat allowance.
+    Args:
+        seed_user: The seeded user bundle.
+        amount: What the bank deposited.  The two rows always come to
+            `$2,573.38`, so the default leaves the `$0.05` gap and an
+            exactly-equal figure leaves none.
 
-        Args:
-            seed_user: The seeded user bundle.
-            amount: What the bank deposited.  The two rows always come to
-                `$2,573.38`, so the default leaves the `$0.05` gap and an
-                exactly-equal figure leaves none.
+    Returns:
+        ``(line, salary, allowance)``.
+    """
+    statement = an_import(seed_user)
+    line = a_bank_line(
+        seed_user, statement, amount=amount,
+        posted_on=seed_user["bootstrap_period"].start_date,
+        description="ACH DEPOSIT TOWN OF CLAYTON PAYROLL",
+    )
+    salary = a_transaction(
+        seed_user, name="Data Manager", amount="2473.38", income=True,
+    )
+    allowance = a_transaction(
+        seed_user, name="Health Insurance Allowance", amount="100.00",
+        income=True,
+    )
+    db.session.commit()
+    return line, salary, allowance
 
-        Returns:
-            ``(line, salary, allowance)``.
-        """
-        statement = an_import(seed_user)
-        line = a_bank_line(
-            seed_user, statement, amount=amount,
-            posted_on=seed_user["bootstrap_period"].start_date,
-            description="ACH DEPOSIT TOWN OF CLAYTON PAYROLL",
-        )
-        salary = a_transaction(
-            seed_user, name="Data Manager", amount="2473.38", income=True,
-        )
-        allowance = a_transaction(
-            seed_user, name="Health Insurance Allowance", amount="100.00",
-            income=True,
-        )
-        db.session.commit()
-        return line, salary, allowance
 
-    def _pane(self, auth_client, seed_user, line, rows=(), chosen=None):
-        """Render the MATCH pane as it stands with *rows* ticked.
+def priced_pane(auth_client, seed_user, line, rows=(), chosen=None):
+    """Render the MATCH pane as it stands with *rows* ticked.
 
-        Args:
-            auth_client: The logged-in client.
-            seed_user: The seeded user bundle.
-            line: The bank line whose card is open.
-            rows: The reviewed-row tokens the owner has ticked.
-            chosen: The consent value the owner's tick submits, or ``None``.
+    Args:
+        auth_client: The logged-in client.
+        seed_user: The seeded user bundle.
+        line: The bank line whose card is open.
+        rows: The reviewed-row tokens the owner has ticked.
+        chosen: The consent value the owner's tick submits, or ``None``.
 
-        Returns:
-            The rendered pane, as text.
-        """
-        # The line AS THE SCREEN SHOWED IT travels with every re-price
-        # (ruling R-BI14); it is read off the page rather than spelled here,
-        # as :func:`_line_token` says.
-        page = _page(auth_client, seed_user)
-        body = [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
-        body += [(f"rows-{line.id}", token) for token in rows]
-        if chosen is not None:
-            body.append((f"consent-{line.id}", chosen))
-        return auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
-            data=MultiDict(body),
-        ).get_data(as_text=True)
+    Returns:
+        The rendered pane, as text.
+    """
+    # The line AS THE SCREEN SHOWED IT travels with every re-price
+    # (ruling R-BI14); it is read off the page rather than spelled here,
+    # as :func:`_line_token` says.
+    page = _page(auth_client, seed_user)
+    body = [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
+    body += [(f"rows-{line.id}", token) for token in rows]
+    if chosen is not None:
+        body.append((f"consent-{line.id}", chosen))
+    return auth_client.post(
+        _match_url(seed_user["account"].id, line.id),
+        data=MultiDict(body),
+    ).get_data(as_text=True)
 
 
 def _open_url(account_id, line_id, tab=None):

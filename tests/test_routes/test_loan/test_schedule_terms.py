@@ -377,6 +377,26 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert rule.newest.starts_on == start_before
 
 
+def _capture_schedule_context(app, auth_client, account_id):
+    """Return the context GET ``/loan/schedule`` handed its template."""
+    recorded = []
+
+    def _record(_sender, template, context, **_extra):
+        recorded.append((template, context))
+
+    template_rendered.connect(_record, app)
+    try:
+        response = auth_client.get(f"/accounts/{account_id}/loan/schedule")
+    finally:
+        template_rendered.disconnect(_record, app)
+    assert response.status_code == 200, (
+        f"the schedule returned {response.status_code}; expected 200"
+    )
+    contexts = [c for t, c in recorded if t.name == "loan/schedule.html"]
+    assert contexts, "loan/schedule.html did not render"
+    return contexts[0], response.data.decode()
+
+
 class TestScheduleRowsResolveTheirOwnTerms:
     """Every schedule row's escrow and rate come from ITS OWN installment.
 
@@ -393,26 +413,6 @@ class TestScheduleRowsResolveTheirOwnTerms:
     these read exactly what the route handed the template -- the whole wiring,
     route through builder -- rather than parsing 360 rows of HTML.
     """
-
-    @staticmethod
-    def _capture_schedule_context(app, auth_client, account_id):
-        """Return the context GET ``/loan/schedule`` handed its template."""
-        recorded = []
-
-        def _record(_sender, template, context, **_extra):
-            recorded.append((template, context))
-
-        template_rendered.connect(_record, app)
-        try:
-            response = auth_client.get(f"/accounts/{account_id}/loan/schedule")
-        finally:
-            template_rendered.disconnect(_record, app)
-        assert response.status_code == 200, (
-            f"the schedule returned {response.status_code}; expected 200"
-        )
-        contexts = [c for t, c in recorded if t.name == "loan/schedule.html"]
-        assert contexts, "loan/schedule.html did not render"
-        return contexts[0], response.data.decode()
 
     @staticmethod
     def _mortgage_with_a_future_escrow_step(seed_user, db_session):
@@ -460,7 +460,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         """
         acct = self._mortgage_with_a_future_escrow_step(seed_user, db.session)
 
-        context, _html = self._capture_schedule_context(
+        context, _html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -493,7 +493,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         """
         acct = self._mortgage_with_a_future_escrow_step(seed_user, db.session)
 
-        context, html = self._capture_schedule_context(
+        context, html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -530,7 +530,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             seed_user, db.session, origination_date=date(2026, 1, 1),
         )
 
-        context, html = self._capture_schedule_context(
+        context, html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         assert {
@@ -568,7 +568,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         )
         db.session.commit()
 
-        context, html = self._capture_schedule_context(
+        context, html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -616,7 +616,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         ))
         db.session.commit()
 
-        context, _html = self._capture_schedule_context(
+        context, _html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -692,11 +692,7 @@ class TestTheLoanPageNamesAPaymentByItsInstallment:
         """``#1 . Feb 22, 2026``, escrow ``$100.00``, total ``$1,299.10`` = the cash."""
         acct = self._mortgage_paid_off_day(seed_user, seed_periods, db.session)
 
-        context, html = (
-            TestScheduleRowsResolveTheirOwnTerms._capture_schedule_context(  # pylint: disable=protected-access
-                app, auth_client, acct.id,
-            )
-        )
+        context, html = _capture_schedule_context(app, auth_client, acct.id)
         rows = context["amortization_schedule"]
         assert [row.is_confirmed for row in rows[:2]] == [True, False]
         confirmed = rows[0]

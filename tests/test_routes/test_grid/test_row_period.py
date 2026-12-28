@@ -25,6 +25,41 @@ from tests._test_helpers import (
 from ._helpers import _grid_route_source
 
 
+def _capture_grid_context(app, auth_client):
+    """Return the (template, context) tuple captured from /grid.
+
+    Uses Flask's ``template_rendered`` signal to record what the
+    grid route handed to ``render_template`` so the test can
+    inspect ``matched_by_row_period`` (and any other context key)
+    without parsing rendered HTML.  Returns the first
+    ``grid/grid.html`` record; raises ``AssertionError`` if the
+    route rendered a different template (the ``no_setup`` or
+    ``no_periods`` branch) so the test fails loud rather than
+    silently inspecting the wrong context.
+    """
+    recorded: list[tuple] = []
+
+    def _record(_sender, template, context, **_extra):
+        recorded.append((template, context))
+
+    template_rendered.connect(_record, app)
+    try:
+        response = auth_client.get("/grid")
+    finally:
+        template_rendered.disconnect(_record, app)
+    assert response.status_code == 200, (
+        f"GET /grid returned {response.status_code}; expected 200"
+    )
+    grid_records = [
+        (t, c) for t, c in recorded if t.name == "grid/grid.html"
+    ]
+    assert grid_records, (
+        "GET /grid did not render grid/grid.html; templates "
+        f"rendered: {[t.name for t, _ in recorded]!r}"
+    )
+    return grid_records[0]
+
+
 class TestGridMatchedByRowPeriod:
     """Commit 2 (mobile-first v3): ``matched_by_row_period`` route context.
 
@@ -44,41 +79,6 @@ class TestGridMatchedByRowPeriod:
     matched by the definition and every other row by name -- ruling
     R-BAL34's fork on ``recurs``).
     """
-
-    @staticmethod
-    def _capture_grid_context(app, auth_client):
-        """Return the (template, context) tuple captured from /grid.
-
-        Uses Flask's ``template_rendered`` signal to record what the
-        grid route handed to ``render_template`` so the test can
-        inspect ``matched_by_row_period`` (and any other context key)
-        without parsing rendered HTML.  Returns the first
-        ``grid/grid.html`` record; raises ``AssertionError`` if the
-        route rendered a different template (the ``no_setup`` or
-        ``no_periods`` branch) so the test fails loud rather than
-        silently inspecting the wrong context.
-        """
-        recorded: list[tuple] = []
-
-        def _record(_sender, template, context, **_extra):
-            recorded.append((template, context))
-
-        template_rendered.connect(_record, app)
-        try:
-            response = auth_client.get("/grid")
-        finally:
-            template_rendered.disconnect(_record, app)
-        assert response.status_code == 200, (
-            f"GET /grid returned {response.status_code}; expected 200"
-        )
-        grid_records = [
-            (t, c) for t, c in recorded if t.name == "grid/grid.html"
-        ]
-        assert grid_records, (
-            "GET /grid did not render grid/grid.html; templates "
-            f"rendered: {[t.name for t, _ in recorded]!r}"
-        )
-        return grid_records[0]
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_index_renders_with_new_context(self, app, auth_client):
@@ -122,7 +122,7 @@ class TestGridMatchedByRowPeriod:
             )
             db.session.commit()
 
-            _, context = self._capture_grid_context(app, auth_client)
+            _, context = _capture_grid_context(app, auth_client)
 
             assert "matched_by_row_period" in context, (
                 "render_template kwargs missing matched_by_row_period; "
@@ -233,7 +233,7 @@ class TestGridMatchedByRowPeriod:
             txn_d_id = txn_d.id
             template_id = salary_template.id
 
-            _, context = self._capture_grid_context(app, auth_client)
+            _, context = _capture_grid_context(app, auth_client)
             matched = context["matched_by_row_period"]
 
             # (a) Template-linked: key uses template_id, txn_name from row
@@ -381,9 +381,7 @@ class TestTheGridGroupsAOneOffsRowsByName:
     @staticmethod
     def _expense_rows(app, auth_client):
         """Return ``(expense_row_keys, matched_by_row_period)`` off ``/grid``."""
-        _, context = TestGridMatchedByRowPeriod._capture_grid_context(  # pylint: disable=protected-access
-            app, auth_client,
-        )
+        _, context = _capture_grid_context(app, auth_client)
         return context["expense_row_keys"], context["matched_by_row_period"]
 
     def test_two_same_named_one_offs_are_one_row_with_two_cells(

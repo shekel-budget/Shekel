@@ -378,6 +378,14 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         assert _members(act) == members
 
 
+def _refused():
+    """Run the upgrade, which must refuse, and return what it said."""
+    with pytest.raises(RuntimeError) as caught:
+        _run(_M.upgrade, db.session)
+    db.session.rollback()
+    return str(caught.value)
+
+
 class TestTheUpgradeREFUSESARowMemberItCannotReKey:
     """Ruling **R-CC45**: a member with no payment refuses; nothing is guessed.
 
@@ -390,14 +398,6 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
     statement -- and not this assertion's: the rollback would undo a write
     too.)
     """
-
-    @staticmethod
-    def _refused():
-        """Run the upgrade, which must refuse, and return what it said."""
-        with pytest.raises(RuntimeError) as caught:
-            _run(_M.upgrade, db.session)
-        db.session.rollback()
-        return str(caught.value)
 
     def test_a_row_with_no_payment_refuses(self, seed_user):
         """A Projected row named by an old act -- a Credit or Cancelled close
@@ -417,7 +417,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         _as_the_past_recorded_it(act, unpaid.id)
         (member_id, _row), = _row_members()
 
-        message = self._refused()
+        message = _refused()
 
         assert message.startswith("CC-5-4a-2 refuses to re-key")
         assert (
@@ -453,7 +453,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         assert _payment(hotel).account_id == savings.id
         (member_id, _row), = _row_members()
 
-        message = self._refused()
+        message = _refused()
 
         assert (
             f"1 row member(s) whose covering movement is on another account "
@@ -487,7 +487,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         db.session.commit()
         (member_id, _row), = _row_members()
 
-        message = self._refused()
+        message = _refused()
 
         assert (
             f"1 row member(s) whose covering movement another member already "
@@ -573,7 +573,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         db.session.commit()
         (member_id, _row), = _row_members()
 
-        message = TestTheUpgradeREFUSESARowMemberItCannotReKey._refused()
+        message = _refused()
 
         assert (
             f"1 row member(s) whose row holds no covering movement "

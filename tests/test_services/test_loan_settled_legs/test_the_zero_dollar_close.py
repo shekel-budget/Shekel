@@ -59,8 +59,8 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
     """Ruling R-BAL139: no movement, so no day of its own -- the installment's."""
 
     def test_the_close_is_visible_from_its_installment_not_its_settle_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Closed 03-05 at $0.00 against the 03-01 installment: visible 03-01.
 
         The leg carries no record, so :func:`payment_visible_on` answers the
@@ -74,7 +74,7 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
         with app.app_context():
             loan = _loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=_CLOSED_ON,
                 due_date=_DUE,
@@ -104,8 +104,8 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
             assert _ahead_of(loan, scenario_id, date(2026, 2, 28)) == legs
 
     def test_the_ledger_books_the_unpaid_charge_on_the_installment(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The split correction is keyed (loan_payment, the period, 03-01).
 
         R-BAL139's second half: "the ledger books the correction on that
@@ -117,7 +117,7 @@ class TestAZeroDollarCloseIsDatedByTheInstallmentItSkips:
         with app.app_context():
             loan = _loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=_CLOSED_ON,
                 due_date=_DUE,
@@ -170,8 +170,8 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
     """
 
     def test_a_close_due_mar_10_is_dated_by_the_feb_22_installment(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Due 03-10 on a loan due the 22nd, closed 03-12 at $0.00: dated 02-22.
 
         The latest installment on or before 03-10 is 02-22, and it is the only
@@ -186,7 +186,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             due = date(2026, 3, 10)
             installment = date(2026, 2, 22)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=date(2026, 3, 12),
                 due_date=due,
@@ -234,8 +234,8 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             ) == []
 
     def test_a_close_due_before_the_first_installment_keeps_its_due_date(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Due 02-10, before the 02-22 first installment: it skips none, dated 02-10.
 
         No installment falls on or before 02-10, so there is no interval to
@@ -246,7 +246,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             loan = _off_day_loan(seed_user)
             due = date(2026, 2, 10)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[2], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=date(2026, 2, 11),
                 due_date=due,
@@ -278,8 +278,8 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
     """
 
     def test_an_undated_close_enters_the_pass_on_its_installment(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """An ad-hoc close with no due date in the 02-27 period: seen from 03-01.
 
         Its due date is the first due day on or after its period's start --
@@ -291,7 +291,7 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
         with app.app_context():
             loan = _loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_PERIOD], amount=Decimal("1000.00"),
                 settled_amount=Decimal("0.00"), settled_on=_CLOSED_ON,
             )

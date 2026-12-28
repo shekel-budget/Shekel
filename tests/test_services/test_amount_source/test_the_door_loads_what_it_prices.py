@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, make_transient, selectinload
 
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
@@ -183,7 +183,7 @@ def _forty_rows(seed_user, seed_periods):
     for number in range(4):
         template = _priced_template(seed_user, name=f"Bill {number}")
         ids.update(_template_row(period, template).id for period in seed_periods)
-    _db.session.commit()
+    db.session.commit()
     assert len(ids) == 40
     return sorted(ids)
 
@@ -204,7 +204,7 @@ def _forty_legs(seed_user, seed_periods):
         ids.update(
             _template_transfer(period, template).id for period in seed_periods
         )
-    _db.session.commit()
+    db.session.commit()
     assert len(ids) == 20
     return sorted(ids)
 
@@ -217,7 +217,7 @@ def _statements_for(door, items, basis, *, expired):
     commits first, which expires every attribute of every one.
     """
     if expired:
-        _db.session.commit()
+        db.session.commit()
     _priced, statements = capture_sql_statements(lambda: door(items, basis))
     return _tables(statements)
 
@@ -264,7 +264,7 @@ class TestOneRowCostsWhatFortyDo:
     @pytest.mark.parametrize("kind", sorted(_SETS))
     @pytest.mark.parametrize("door", sorted(_DOORS))
     def test_forty_items_cost_the_statements_one_does(
-        self, app, db, seed_user, seed_periods, door, kind, expired,
+        self, seed_user, seed_periods, door, kind, expired,
     ):
         """Forty items read the same tables, in the same order, as one.
 
@@ -293,9 +293,7 @@ class TestALoadedSetCostsNothing:
 
     @pytest.mark.parametrize("kind", sorted(_SETS))
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_a_loaded_set_prices_with_no_statement(
-        self, app, db, seed_user, seed_periods, door, kind,
-    ):
+    def test_a_loaded_set_prices_with_no_statement(self, seed_user, seed_periods, door, kind):
         """Rows, or legs, loaded with the valuation's options price with no statement."""
         build, loaded, table, _read = _SETS[kind]
         ids = build(seed_user, seed_periods)
@@ -331,7 +329,7 @@ def _every_arm(seed_user, seed_periods):
         _template_row(seed_periods[1], priced, owns=True),
         _template_row(seed_periods[0], salary),
         add_txn(
-            _db.session, seed_user, seed_periods[2], "Water", "40.00",
+            db.session, seed_user, seed_periods[2], "Water", "40.00",
             status_enum=StatusEnum.DONE, settled_amount="41.00",
         ),
     ]
@@ -343,7 +341,7 @@ def _every_arm(seed_user, seed_periods):
         seed_user, derive=False,
         to_account=_mortgage(seed_user, name="Manual Mortgage"),
     )
-    _db.session.commit()
+    db.session.commit()
     legs = [
         leg for xfer in (generated, owned, payment, manual)
         for leg in _legs_of(xfer)
@@ -373,9 +371,7 @@ class TestAfterTheLoadNoRuleArmFetches:
     """
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_pricing_after_the_load_fetches_nothing(
-        self, app, db, seed_user, seed_periods, door,
-    ):
+    def test_pricing_after_the_load_fetches_nothing(self, seed_user, seed_periods, door):
         """Every arm prices with no relationship load and no column refresh."""
         items, (paycheck, installment) = _every_arm(seed_user, seed_periods)
         price, load = _DOORS[door]
@@ -396,9 +392,7 @@ class TestAfterTheLoadNoRuleArmFetches:
 class TestADirtyAttributeSurvivesTheLoad:
     """The door's re-select fills what is unloaded and leaves a change alone."""
 
-    def test_an_unsaved_edit_survives_the_re_select(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_unsaved_edit_survives_the_re_select(self, seed_user, seed_periods):
         """A row edited in memory keeps its edit through the door's re-select.
 
         Under ``no_autoflush``, so the re-select reads the database's old
@@ -428,9 +422,7 @@ class TestADirtyAttributeSurvivesTheLoad:
 class TestTheSettleRefusesBeforeItLoads:
     """A refused settle set loads nothing that could flush a caller's staged state."""
 
-    def test_a_deleted_row_is_refused_before_the_inputs_load(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_deleted_row_is_refused_before_the_inputs_load(self, seed_user, seed_periods):
         """A soft-deleted row in the set is refused, and no input was loaded.
 
         The refusal reads the row's own column; the inputs the settle prices
@@ -472,9 +464,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
     The last case pins the check itself fetching nothing on the way.
     """
 
-    def test_a_definition_the_session_holds_is_not_fetched_again(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_definition_the_session_holds_is_not_fetched_again(self, seed_user, seed_periods):
         """Rows loaded but for their definitions, beside them, cost no statement.
 
         Each row's ``template`` attribute is unloaded, but the definition is
@@ -515,9 +505,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert len(priced) == 40
         assert len(held) == 4
 
-    def test_a_row_that_owns_its_figure_is_missing_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_that_owns_its_figure_is_missing_nothing(self, seed_user, seed_periods):
         """A re-priced row, still linked to its definition, costs no statement.
 
         Rule 1 answers it off its own columns (task#4125's census), so its
@@ -545,9 +533,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert statements == [], _tables(statements)
         assert priced == {row_id: Decimal(_NOT_AN_ANSWER)}
 
-    def test_a_projected_rows_entries_are_no_valuation_input(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_projected_rows_entries_are_no_valuation_input(self, seed_user, seed_periods):
         """Projected rows loaded with the pricing options alone value with no statement.
 
         A valuation reads a row's entries only for a SETTLED row, its record;
@@ -572,9 +558,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert len(valued) == 40
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_a_rule_3_transfers_pay_period_is_no_input(
-        self, app, db, seed_user, seed_periods, door,
-    ):
+    def test_a_rule_3_transfers_pay_period_is_no_input(self, seed_user, seed_periods, door):
         """A rule 3 transfer loaded but for its pay period prices with no statement or flush.
 
         Only rule 4 reads a transfer's period (it dates a loan payment's
@@ -614,9 +598,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         ]
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_a_paycheck_rows_price_series_is_no_input(
-        self, app, db, seed_user, seed_periods, door,
-    ):
+    def test_a_paycheck_rows_price_series_is_no_input(self, seed_user, seed_periods, door):
         """A paycheck row loaded but for its definition's series prices with no statement.
 
         Rule 2 prices it from the salary projection, and its definition
@@ -658,9 +640,8 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert list(priced.values()) == [net]
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_a_derive_mode_payments_price_series_is_no_input(
-        self, app, db, seed_user, seed_periods, door,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_derive_mode_payments_price_series_is_no_input(self, seed_user, door):
         """A derive-mode loan payment loaded but for its series prices with no statement.
 
         Rule 4's derive arm prices it from the loan, and its definition
@@ -704,7 +685,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         ]
 
     def test_the_check_reads_no_condition_through_a_definition_found_missing(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Two transfers over a definition missing its settings rows: the check fetches nothing.
 
@@ -756,7 +737,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
     """
 
     def test_a_projected_expenses_entries_are_loaded_by_the_re_select(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Forty expenses loaded with the pricing options are re-selected for their entries alone.
 
@@ -788,9 +769,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         ]
         assert len(deltas) == 40
 
-    def test_a_projected_incomes_entries_are_no_input(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_projected_incomes_entries_are_no_input(self, seed_user, seed_periods):
         """An income row loaded with the pricing options moves the plan with no statement.
 
         The row carries a purchase, so its entries are a relationship with
@@ -834,12 +813,12 @@ def _pending_copy(row):
     row on a saved definition holds it.  Asked under ``no_autoflush``: the
     reads here would otherwise insert a copy made before them.
     """
-    _db.session.refresh(row)
+    db.session.refresh(row)
     template = row.template
-    _db.session.expunge(row)
+    db.session.expunge(row)
     make_transient(row)
     row.id = None
-    _db.session.add(row)
+    db.session.add(row)
     row.template = template
     return row
 
@@ -860,7 +839,7 @@ def _forty_rows_of_their_own(seed_user, seed_periods):
         )
         for number in range(40)
     ]
-    _db.session.commit()
+    db.session.commit()
     return saved
 
 
@@ -872,7 +851,7 @@ def _expire_the_definitions_of(rows):
     id), so expiring it would grade a state no door meets.
     """
     for row in rows:
-        _db.session.expire(row.template)
+        db.session.expire(row.template)
 
 
 class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
@@ -889,7 +868,7 @@ class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
     def test_a_definition_missing_its_series_alone_is_re_selected_alone(
-        self, app, db, seed_user, seed_periods, door,
+        self, seed_user, seed_periods, door,
     ):
         """Rows holding everything but their definitions' series cost the series alone.
 
@@ -929,7 +908,7 @@ class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
         )
 
     def test_forty_pending_rows_over_forty_expired_definitions_cost_what_one_does(
-        self, app, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Saved definitions beneath pending rows load in one statement per input, for any count.
 

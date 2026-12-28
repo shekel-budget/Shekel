@@ -5,6 +5,7 @@ and each payment's own installment, and nothing after the settle moves it.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.models.transfer import Transfer
 from app.services import cash_ledger, loan_ledger, transfer_legs, transfer_recurrence
@@ -29,7 +30,7 @@ from ._helpers import (
 
 
 def test_settling_derived_loan_payment_captures_live_amount(
-    app, db, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user, seed_periods,
 ):
     """A one-click settle freezes the LIVE payment-date amount, not the estimate.
 
@@ -142,7 +143,7 @@ def _checking_today(seed_user):
 
 
 def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
-    app, db, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user, seed_periods,
 ):
     """Once a loan payment is paid, nothing that happens later moves what it paid.
 
@@ -269,7 +270,7 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
 
 
 def test_settling_with_extra_lands_the_extra_in_principal(
-    app, db, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user, seed_periods,
 ):
     """cash == split with a standing extra: the extra flows into principal.
 
@@ -326,7 +327,7 @@ def test_settling_with_extra_lands_the_extra_in_principal(
 
 
 def test_settling_manual_payment_with_extra_captures_base_plus_extra(
-    app, db, auth_client, seed_user, seed_periods,
+    app, auth_client, seed_user, seed_periods,
 ):
     """Capture-on-settle fires for a MANUAL payment carrying a standing extra.
 
@@ -389,9 +390,7 @@ def test_settling_manual_payment_with_extra_captures_base_plus_extra(
         ) == Decimal("1499.10")
 
 
-def test_each_payments_cash_is_its_own_installments_pi(
-    app, db, seed_user, seed_periods,
-):
+def test_each_payments_cash_is_its_own_installments_pi(app, seed_user, seed_periods):
     """A payment's P&I is its INSTALLMENT's, not the read date's (ruling R-IJ).
 
     **Renamed at plan step balance:X-bi-6-4d-2's checkpoint 2d-a** (it was

@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from tests._test_helpers import create_loan_account, insert_tracking_start_event, LoanSpec
 
@@ -36,7 +37,7 @@ class TestConfirmedViewShapeMatrix:
     """The nine shapes plan step E1c proved, each re-anchored on hand arithmetic."""
 
     def test_escrow_leaves_the_payment_before_it_reaches_principal(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A $3,600/yr escrow takes $300 a month off the cash before principal.
 
@@ -79,7 +80,7 @@ class TestConfirmedViewShapeMatrix:
             assert _balance(loan, seed_user) == Decimal("99397.00")
 
     def test_an_arm_rate_step_lifts_the_interest_and_the_rows_rate(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A rate change to 9% governs every payment DUE after the day it takes effect.
 
@@ -132,7 +133,7 @@ class TestConfirmedViewShapeMatrix:
             ]
 
     def test_a_severe_underpayment_grows_the_balance_every_month(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two $200 payments against ~$500 interest leave the debt LARGER (D5).
 
@@ -160,7 +161,7 @@ class TestConfirmedViewShapeMatrix:
             assert _balance(loan, seed_user) == Decimal("100601.50")
 
     def test_a_late_settled_payment_is_dated_at_its_installment_but_visible_late(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The split keys on the DUE date; visibility keys on the SETTLED date.
 
@@ -222,7 +223,7 @@ class TestConfirmedViewShapeMatrix:
             ) == Decimal("98500.00")
 
     def test_two_payments_in_one_due_month_show_as_two_rows_in_that_month(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A biweekly collision keeps BOTH rows at the true due date, and the
         month is charged ONCE.
@@ -266,7 +267,7 @@ class TestConfirmedViewShapeMatrix:
             ]
 
     def test_a_pre_anchor_payment_accrues_on_origination_then_is_reset(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A payment due BEFORE the latest anchor is subsumed by that anchor's reset.
 
@@ -301,7 +302,7 @@ class TestConfirmedViewShapeMatrix:
             assert _balance(loan, seed_user) == Decimal("100000.00")
 
     def test_a_tracking_start_import_holds_the_opening_flat_then_resets(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A mid-life import opens at ORIGINATION and resets at its tracking start.
 
@@ -347,9 +348,7 @@ class TestConfirmedViewShapeMatrix:
             ]
             assert _balance(loan, seed_user) == Decimal("98997.50")
 
-    def test_a_payoff_and_a_payment_after_it_both_read_zero(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payoff_and_a_payment_after_it_both_read_zero(self, app, seed_user, seed_periods):
         """Cash arriving after payoff is a Refund, not a negative balance.
 
         Trued to $1,000, two $1,500 payments:
@@ -384,9 +383,7 @@ class TestConfirmedViewShapeMatrix:
             ]
             assert _balance(loan, seed_user) == Decimal("0.00")
 
-    def test_rows_are_numbered_continuously_from_origination(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_rows_are_numbered_continuously_from_origination(self, app, seed_user, seed_periods):
         """A row's ``month`` counts installments from ORIGINATION, not from today.
 
         Origination 2025-01-01 makes the first contractual installment

@@ -47,7 +47,7 @@ class TestTransferGeneration:
         """Delegate to the module-level helper (see `make_template_with_rule`)."""
         return make_template_with_rule(seed_user, cadence, **rule_kwargs)
 
-    def test_every_period_generates_for_all(self, app, db, seed_user, seed_periods):
+    def test_every_period_generates_for_all(self, app, seed_user, seed_periods):
         """every_period creates a transfer in every pay period."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -68,9 +68,7 @@ class TestTransferGeneration:
                 # behaviour is preserved for day-less patterns.
                 assert xfer.due_date == xfer.pay_period.start_date
 
-    def test_monthly_due_date_placed_on_day_of_month(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_monthly_due_date_placed_on_day_of_month(self, app, seed_user, seed_periods):
         """Monthly transfers are due on the rule's day_of_month, not payday.
 
         seed_periods is 10 biweekly periods from 2026-01-02, each spanning
@@ -104,7 +102,7 @@ class TestTransferGeneration:
             for xfer in created:
                 assert xfer.due_date.day == 15
 
-    def test_no_rule_returns_empty(self, app, db, seed_user, seed_periods):
+    def test_no_rule_returns_empty(self, app, seed_user, seed_periods):
         """Template with recurrence_rule=None returns empty list."""
         with app.app_context():
             savings = create_account_of_type(
@@ -131,9 +129,7 @@ class TestTransferGeneration:
 
             assert len(created) == 0
 
-    def test_a_rule_less_template_returns_empty(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_rule_less_template_returns_empty(self, app, seed_user, seed_periods):
         """A transfer template that does not repeat auto-generates nothing.
 
         The transfer-side twin of ``test_recurrence_engine.test_generation``'s
@@ -162,7 +158,7 @@ class TestTransferGeneration:
 
             assert len(created) == 0
 
-    def test_skips_existing_entries(self, app, db, seed_user, seed_periods):
+    def test_skips_existing_entries(self, app, seed_user, seed_periods):
         """Does not create duplicates for periods that already have entries."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -184,7 +180,7 @@ class TestTransferGeneration:
             )
             assert len(second_run) == 0
 
-    def test_skips_overridden_and_deleted(self, app, db, seed_user, seed_periods):
+    def test_skips_overridden_and_deleted(self, app, seed_user, seed_periods):
         """Overridden and soft-deleted entries are not duplicated on re-generation."""
         with app.app_context():
             template = self._make_template_with_rule(
@@ -229,7 +225,7 @@ class TestTransferGenerationSharesTheOccurrencePairs:
     """
 
     def test_a_transfer_repeating_inside_one_paycheck_writes_each_occurrence(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``idx_transfers_template_scenario_place`` is the twin index.
 
@@ -296,8 +292,9 @@ class TestTransferGenerationSharesTheOccurrencePairs:
                 pay_period_id=paycheck.id,
             ).count() == 3
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_transfer_occurrence_in_an_absorbed_hole_is_written_too(
-        self, app, db, seed_user, seed_periods, caplog,
+        self, app, seed_user, caplog,
     ):
         """The transfer engine takes the absorption identically (row **P27**).
 
@@ -559,9 +556,7 @@ class TestAGeneratedTransfersCategoryAndKeptRows:
     # ``TestTransferGeneration::test_every_period_generates_for_all`` counts on
     # the same act, failing first when generation skips a period (measured).
 
-    def test_category_id_passed_from_template(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_category_id_passed_from_template(self, app, seed_user, seed_periods):
         """Template category_id flows to every generated transfer.
 
         It read the expense shadow's category beside the transfer's until plan
@@ -585,9 +580,7 @@ class TestAGeneratedTransfersCategoryAndKeptRows:
             for xfer in created:
                 assert xfer.category_id == rent_cat.id
 
-    def test_maintaining_keeps_the_rows_it_already_has(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_maintaining_keeps_the_rows_it_already_has(self, app, seed_user, seed_periods):
         """An amount change reaches every transfer without replacing any.
 
         **RE-RULED at plan step R10-b.**  It asserted every shadow was GONE
@@ -676,9 +669,7 @@ class TestATransferRecordsItsOccurrence:
         db.session.refresh(template)
         return template
 
-    def test_generate_writes_the_occurrence_on_the_transfer(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_generate_writes_the_occurrence_on_the_transfer(self, app, seed_user, seed_periods):
         """Each generated transfer carries the date its cadence names."""
         with app.app_context():
             template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
@@ -701,9 +692,7 @@ class TestATransferRecordsItsOccurrence:
                 == sorted(p.occurrence for p in plan.placements)
             )
 
-    def test_generate_writes_the_place_the_walk_numbers(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_generate_writes_the_place_the_walk_numbers(self, app, seed_user, seed_periods):
         """A pass bounded at the 4th paycheck writes places 4 to 10, never 1 to 7.
 
         The transfer twin of the transaction engine's case
@@ -734,9 +723,7 @@ class TestATransferRecordsItsOccurrence:
                 for place, period in enumerate(seed_periods[3:], start=4)
             ]
 
-    def test_maintain_creates_a_missing_transfer_at_its_place(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_maintain_creates_a_missing_transfer_at_its_place(self, app, seed_user, seed_periods):
         """The maintain pass's create arm writes the 6th payday's transfer at place 6.
 
         Through ``_create_from_definition``, the create arm's writer, keyed by
@@ -790,7 +777,7 @@ class TestATransferRecordsItsOccurrence:
     # the column's one writer is graded by the case above.
 
     def test_a_maintain_pass_retains_an_undated_transfer_and_deletes_nothing(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Finding **REC-516**, the TRANSFER half -- the destructive one.
 

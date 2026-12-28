@@ -33,7 +33,7 @@ def _left_over(seed_user, first, due, effective_from, sits_on=_FEB_14):
     return GenerationSchedule.for_pass(ctx).is_left_over(row, effective_from)
 
 
-@pytest.mark.usefixtures("app", "seed_periods")
+@pytest.mark.usefixtures("seed_periods")
 class TestWhichRowsAreLeftOver:
     """``seed_periods``' paydays run from Jan 2 every two weeks, the last paycheck to May 21."""
 

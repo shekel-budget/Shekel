@@ -8,6 +8,7 @@ import pytest
 from app.models.transaction import Transaction
 from app.services import entry_service
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import cash_ledger, money_moved, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
@@ -60,7 +61,7 @@ class TestASettledRowMayStillGAINAPurchase:
         paid(txn)
 
     def test_a_purchases_basis_close_ADMITS_a_new_purchase(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The row's recorded cost GROWS by exactly the purchase.
 
@@ -99,7 +100,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert len(events_of(txn)) == 2
 
     def test_a_POSTED_addition_adds_its_own_movement_and_moves_nothing_else(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The money property the whole rule rests on.
 
@@ -159,7 +160,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert cash_ledger.posted_purchase_sum(txn) == Decimal("30.00")
 
     def test_a_STORED_FIGURE_close_refuses_a_new_purchase(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The arm that would fabricate an inflow, refused at the door.
 
@@ -190,7 +191,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert not purchases_of(txn)
 
     def test_a_close_of_NOTHING_admits_a_new_purchase_and_then_records_it(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """A ``$0.00`` close holds no covering movement, so nothing doubles.
 
@@ -242,7 +243,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert entry_service.closed_purchases_refusal(txn) is None
 
     def test_the_state_the_refusal_prevents_publishes_a_DOUBLE_COUNT(
-        self, app, db, seed_entry_template,
+        self, app, seed_entry_template,
     ):
         """The guard's firing control, built the only way it can be reached.
 
@@ -310,7 +311,7 @@ class TestASettledRowMayStillGAINAPurchase:
             assert paid_on(txn, txn.account_id) == Decimal("-500.00")
 
     def test_an_UNDATED_purchase_is_admitted_on_a_closed_row_and_is_in_flight(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The un-dated arm is LIFTED (ruling R-BAL77, plan step balance:X-bi-4a).
 
@@ -371,9 +372,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
     boundary that holds on one and not the other.
     """
 
-    def test_the_posting_day_is_written_at_create(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_the_posting_day_is_written_at_create(self, app, seed_user, seed_entry_template):
         """One act, not two.
 
         A follow-up ``update_entry`` would act (and, until
@@ -403,7 +402,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
             assert made.happened_on == posted - timedelta(days=2)
 
     def test_omitting_it_leaves_the_purchase_OUTSTANDING(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The default is unchanged: a hand-typed purchase observes nothing."""
         with app.app_context():
@@ -424,7 +423,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
             assert event(entry.side.id).side.bank_day is None
 
     def test_a_posting_day_BEFORE_the_purchase_day_is_refused(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """Money cannot leave the account before it is spent.
 
@@ -452,9 +451,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                 )
             assert not events_of(txn)
 
-    def test_a_FUTURE_posting_day_is_refused(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_a_FUTURE_posting_day_is_refused(self, app, seed_user, seed_entry_template):
         """Ruling **R-FM**'s bound, applied at both doors rather than one.
 
         A day the bank has not reached releases the purchase's reservation now

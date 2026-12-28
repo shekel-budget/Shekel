@@ -105,7 +105,7 @@ _FORM_STATE = """() => {
 
 
 @pytest.fixture(name="profile")
-def profile_fixture(monkeypatch, seed_user, seed_periods):  # pylint: disable=unused-argument
+def profile_fixture(request, monkeypatch, seed_user):
     """A salary profile on the seeded calendar, today frozen inside it, with one raise.
 
     The raise is a recurring 3% from 2027-01-14 with no end year, the row
@@ -113,9 +113,9 @@ def profile_fixture(monkeypatch, seed_user, seed_periods):  # pylint: disable=un
     conftest freezes it (``tests/test_routes/test_salary/conftest.py``),
     which this module sits outside of.
 
-    Pylint: ``unused-argument`` -- ``seed_periods`` is the calendar the
-    profile's paychecks are generated over, needed for its rows, never read.
+    ``seed_periods`` is the calendar the profile's paychecks are generated over.
     """
+    request.getfixturevalue("seed_periods")
     freeze_today(monkeypatch, date(2026, 3, 20))
     profile = make_salary_profile(seed_user, db.session)
     make_recurring_raise(

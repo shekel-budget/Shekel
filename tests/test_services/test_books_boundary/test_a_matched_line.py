@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from app.enums import AccountOpeningSourceEnum
 
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app import ref_cache
 from app.services.cash_ledger import (
@@ -35,9 +35,7 @@ class TestAMatchedLineBoundsTheBooksToo:
     movement bound calls legal.
     """
 
-    def test_the_reader_returns_the_EARLIEST_matched_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_reader_returns_the_EARLIEST_matched_day(self, app, seed_user, seed_periods):
         """Two lines, one match: the bound is the earlier of them.
 
         The LATER day is the one a movement would carry, so a reader that
@@ -60,9 +58,7 @@ class TestAMatchedLineBoundsTheBooksToo:
 
             assert earliest_matched_line_day(account.id) == early
 
-    def test_the_door_refuses_a_restatement_INTO_the_window(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_door_refuses_a_restatement_INTO_the_window(self, app, seed_user, seed_periods):
         """FIRING CONTROL, and the whole reason this arm exists.
 
         The account records NO movement, so
@@ -90,9 +86,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                     account.id, early + timedelta(days=5),
                 )
 
-    def test_a_restatement_BELOW_the_window_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_restatement_BELOW_the_window_is_accepted(self, app, seed_user, seed_periods):
         """The refusal is a BOUND and not a blanket.
 
         Without this the case above passes against a door that refuses every
@@ -113,9 +107,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 account.id, early - timedelta(days=1),
             )
 
-    def test_the_boundary_is_INCLUSIVE_on_the_lines_own_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_boundary_is_INCLUSIVE_on_the_lines_own_day(self, app, seed_user, seed_periods):
         """A ``<`` written for a ``<=`` passes every case a day either side.
 
         The opening equity is the CLOSING balance for its own day (R-HG), so
@@ -137,8 +129,8 @@ class TestAMatchedLineBoundsTheBooksToo:
                 reject_books_open_on_or_after_matched_lines(account.id, early)
 
     def test_the_DATABASE_refuses_a_member_the_books_cannot_hold(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The structural half, on the client with no door.
 
         Raw SQL on purpose, exactly as ``test_the_database_trigger.py``'s
@@ -166,8 +158,8 @@ class TestAMatchedLineBoundsTheBooksToo:
             db.session.rollback()
 
     def test_the_DATABASE_refuses_the_RESTATEMENT_past_a_matched_line(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The other direction, and the one no write door can see.
 
         Moving the books FORWARD is how an account acquires a pre-opening
@@ -202,8 +194,8 @@ class TestAMatchedLineBoundsTheBooksToo:
             db.session.rollback()
 
     def test_the_DATABASE_refuses_MOVING_a_matched_lines_day_BACK(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """THE EVASION, and the control the repair that closed it owes.
 
         The members trigger grades a day that lives on ANOTHER table, so a
@@ -228,19 +220,19 @@ class TestAMatchedLineBoundsTheBooksToo:
                 early, early + timedelta(days=10),
             )
 
-            _db.session.execute(sa.text(
+            db.session.execute(sa.text(
                 "UPDATE budget.bank_statement_lines SET posted_on = :d "
                 "WHERE account_id = :a AND posted_on = :was"
             ), {"d": opened, "a": account.id, "was": early})
             # The matched-line predicate's own wording, for the reason the
             # member case above states: "books open" is shared by both arms.
             with refused_by_database_rule("bank statement line"):
-                _db.session.commit()
-            _db.session.rollback()
+                db.session.commit()
+            db.session.rollback()
 
     def test_a_matched_lines_day_may_still_move_ABOVE_the_books(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The carve-out's first direction: the bound is a bound.
 
         Without this the case above passes against a trigger that refuses
@@ -259,17 +251,15 @@ class TestAMatchedLineBoundsTheBooksToo:
             )
             moved_to = early + timedelta(days=1)
 
-            _db.session.execute(sa.text(
+            db.session.execute(sa.text(
                 "UPDATE budget.bank_statement_lines SET posted_on = :d "
                 "WHERE account_id = :a AND posted_on = :was"
             ), {"d": moved_to, "a": account.id, "was": early})
-            _db.session.commit()
+            db.session.commit()
 
             assert earliest_matched_line_day(account.id) == moved_to
 
-    def test_an_UNMATCHED_lines_day_may_move_ANYWHERE(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_UNMATCHED_lines_day_may_move_ANYWHERE(self, app, seed_user, seed_periods):
         """The carve-out's SECOND direction, and it is the one that matters.
 
         An imported line the owner has not explained is EVIDENCE, not a
@@ -285,7 +275,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             account = _an_account_with_no_movement(
                 seed_user, "Unmatched Day Free", opened,
             )
-            statement = _db.session.execute(sa.text(
+            statement = db.session.execute(sa.text(
                 "INSERT INTO budget.statement_imports "
                 "(account_id, user_id, source_id, file_name, file_digest, "
                 " declared_start, declared_end) "
@@ -298,25 +288,25 @@ class TestAMatchedLineBoundsTheBooksToo:
                 "digest": f"unmatched-{account.id}",
                 "d": opened + timedelta(days=10),
             }).scalar()
-            line = _db.session.execute(sa.text(
+            line = db.session.execute(sa.text(
                 "INSERT INTO budget.bank_statement_lines "
                 "(account_id, posted_on, amount, sequence_in_group) "
                 "VALUES (:a, :d, -1.00, 0) RETURNING id"
             ), {"a": account.id, "d": opened + timedelta(days=10)}).scalar()
             # The line is held by its import's SIGHTING (plan step
             # ``bank_import:X-f6b-1``); the wording lives there.
-            _db.session.execute(sa.text(
+            db.session.execute(sa.text(
                 "INSERT INTO budget.statement_line_sightings "
                 "(account_id, line_id, import_id, description) "
                 "VALUES (:a, :l, :i, 'UNMATCHED')"
             ), {"a": account.id, "l": line, "i": statement})
-            _db.session.commit()
+            db.session.commit()
 
-            _db.session.execute(sa.text(
+            db.session.execute(sa.text(
                 "UPDATE budget.bank_statement_lines SET posted_on = :d "
                 "WHERE id = :l"
             ), {"d": opened - timedelta(days=5), "l": line})
-            _db.session.commit()
+            db.session.commit()
 
             # It moved, and it bounds nothing: no match names it.
             assert earliest_matched_line_day(account.id) is None

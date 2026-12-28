@@ -73,9 +73,7 @@ class TestABankLevelResetsNothingUntilTheFlip:
         )] == [bank.statement_import_id]
         return account, owner, bank
 
-    def test_the_resolver_still_answers_the_OWNERS_latest(
-        self, app, db, seed_user,
-    ):
+    def test_the_resolver_still_answers_the_OWNERS_latest(self, seed_user):
         """``resolve_anchor`` / ``governing_anchor``: the grid header's figure."""
         account, owner, _bank = self._world(seed_user)
 
@@ -84,9 +82,7 @@ class TestABankLevelResetsNothingUntilTheFlip:
             owner.anchor_id
         )
 
-    def test_the_write_doors_compare_against_the_OWNERS_row(
-        self, app, db, seed_user,
-    ):
+    def test_the_write_doors_compare_against_the_OWNERS_row(self, seed_user):
         """``governing_anchor_on``: ruling R-EQ's did-this-change compare."""
         account, owner, bank = self._world(seed_user)
 
@@ -95,7 +91,7 @@ class TestABankLevelResetsNothingUntilTheFlip:
         assert governing.anchor_id == owner.anchor_id
         assert governing.balance != Decimal("9999.00")
 
-    def test_the_replay_holds_the_OWNERS_rows_alone(self, app, db, seed_user):
+    def test_the_replay_holds_the_OWNERS_rows_alone(self, seed_user):
         """``cash_anchor_facts``: THE RESET.  The bank row is not replayed."""
         account, _owner, bank = self._world(seed_user)
 
@@ -106,9 +102,7 @@ class TestABankLevelResetsNothingUntilTheFlip:
             fact.anchor_balance != Decimal("9999.00") for fact in facts
         )
 
-    def test_the_clearing_boundary_is_the_OWNERS_latest_day(
-        self, app, db, seed_user,
-    ):
+    def test_the_clearing_boundary_is_the_OWNERS_latest_day(self, seed_user):
         """``reconciled_through``: a bank placement extends no clearing."""
         account, owner, _bank = self._world(seed_user)
 
@@ -116,9 +110,7 @@ class TestABankLevelResetsNothingUntilTheFlip:
             owner.observed_on
         )
 
-    def test_the_books_bound_reads_the_OWNERS_earliest(
-        self, app, db, seed_user,
-    ):
+    def test_the_books_bound_reads_the_OWNERS_earliest(self, seed_user):
         """``earliest_assertion_day``: a bank level EARLIER than every owner row.
 
         The one reader whose leak would move in the other direction, so its
@@ -136,9 +128,7 @@ class TestABankLevelResetsNothingUntilTheFlip:
             owner.observed_on
         )
 
-    def test_an_OWNERS_true_up_still_governs_as_before(
-        self, app, db, seed_user,
-    ):
+    def test_an_OWNERS_true_up_still_governs_as_before(self, seed_user):
         """The predicate narrows to the owner; it does not narrow the owner.
 
         A true-up appended through the one writer is read by every reader

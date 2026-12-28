@@ -94,9 +94,8 @@ def _line(seed_user, account, amount, posted_on):
 
 
 @pytest.fixture(name="world")
-def _world(app, seed_user):
+def _world(seed_user):
     """The paycheck the module's docstring describes."""
-    del app
     checking, card, savings = seed_user["account"], add_card(seed_user), savings_of(seed_user)
     groceries = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
     electric = a_plan(seed_user, "Electric", "120.00")
@@ -331,12 +330,11 @@ class TestOneMovementInHand:
 class TestWhatAPlanHolds:
     """``spent_on``, ``purchases_of`` and ``payment_of`` start from a plan, whatever its state."""
 
-    def test_an_open_envelope(self, world, seed_user):
+    def test_an_open_envelope(self, world):
         """$40.25 + $30.00 - $7.10 = $63.15: the bank's day and the Visa change nothing.
 
         By the day each was bought and then the order recorded, a purchase's money going out.
         """
-        del seed_user
 
         assert spent_on(world.groceries) == Decimal("63.15")
         assert _read(purchases_of(world.groceries)) == [

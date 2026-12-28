@@ -1,5 +1,7 @@
 """The analytics page's sign-in gate, its shell and nav, and the retired export and tab URLs."""
 
+import pytest
+
 
 # ── Auth Tests ──────────────────────────────────────────────────────
 
@@ -49,14 +51,14 @@ class TestAnalyticsAuth:
 class TestAnalyticsPage:
     """Tests for GET /analytics page structure and content."""
 
-    def test_analytics_page_renders(self, app, auth_client, seed_user):
+    def test_analytics_page_renders(self, app, auth_client):
         """GET /analytics returns 200 with Analytics heading."""
         with app.app_context():
             resp = auth_client.get("/analytics")
             assert resp.status_code == 200
             assert b"Analytics" in resp.data
 
-    def test_analytics_page_has_pills(self, app, auth_client, seed_user):
+    def test_analytics_page_has_pills(self, app, auth_client):
         """GET /analytics shows the four Slice-4 nav pills.
 
         The Slice-4 shell collapse reduced the nav to four pills: Calendar,
@@ -82,14 +84,14 @@ class TestAnalyticsPage:
             assert b"Income Statement" not in html
             assert b"Balance Sheet" not in html
 
-    def test_analytics_page_has_tab_content_div(self, app, auth_client, seed_user):
+    def test_analytics_page_has_tab_content_div(self, app, auth_client):
         """GET /analytics contains the #tab-content target div for HTMX swaps."""
         with app.app_context():
             resp = auth_client.get("/analytics")
             assert resp.status_code == 200
             assert b'id="tab-content"' in resp.data
 
-    def test_calendar_tab_is_default_load(self, app, auth_client, seed_user):
+    def test_calendar_tab_is_default_load(self, app, auth_client):
         """The shell auto-loads Calendar by default from inside #tab-content.
 
         D13 moved the auto-load off the pill onto the #tab-content spinner
@@ -105,7 +107,7 @@ class TestAnalyticsPage:
             loader = html.split('hx-trigger="load"')[0].rsplit("<div", 1)[1]
             assert "/analytics/calendar" in loader
 
-    def test_other_tabs_no_auto_load(self, app, auth_client, seed_user):
+    def test_other_tabs_no_auto_load(self, app, auth_client):
         """Only one element auto-loads; the pills are click-only (D13).
 
         The pills push their URL on click (hx-push-url) and no longer carry a
@@ -122,14 +124,14 @@ class TestAnalyticsPage:
             # Every pill pushes its own URL (D13).
             assert html.count('hx-push-url="true"') == 4
 
-    def test_tab_content_has_spinner(self, app, auth_client, seed_user):
+    def test_tab_content_has_spinner(self, app, auth_client):
         """The #tab-content div contains spinner markup as initial content."""
         with app.app_context():
             resp = auth_client.get("/analytics")
             assert resp.status_code == 200
             assert b"spinner-border" in resp.data
 
-    def test_analytics_uses_scroll_pills(self, app, auth_client, seed_user):
+    def test_analytics_uses_scroll_pills(self, app, auth_client):
         """GET /analytics uses the shekel-scroll-pills class for scroll behavior."""
         with app.app_context():
             resp = auth_client.get("/analytics")
@@ -151,8 +153,8 @@ class TestCsvExportRetired:
     rather than a download.
     """
 
-    def test_calendar_month_has_no_csv_button(self, app, auth_client, seed_user,
-                                              seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_month_has_no_csv_button(self, app, auth_client):
         """The calendar month view offers no CSV download control."""
         with app.app_context():
             resp = auth_client.get(
@@ -164,8 +166,8 @@ class TestCsvExportRetired:
             assert "format=csv" not in html
             assert "bi-download" not in html
 
-    def test_calendar_year_has_no_csv_button(self, app, auth_client, seed_user,
-                                             seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_calendar_year_has_no_csv_button(self, app, auth_client):
         """The calendar year view offers no CSV download control."""
         with app.app_context():
             resp = auth_client.get(
@@ -177,8 +179,8 @@ class TestCsvExportRetired:
             assert "format=csv" not in html
             assert "bi-download" not in html
 
-    def test_format_csv_is_inert_on_htmx_request(self, app, auth_client,
-                                                 seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_format_csv_is_inert_on_htmx_request(self, app, auth_client):
         """A stale ?format=csv on an HTMX calendar GET renders the grid.
 
         The format arg has no branch anymore, so it is ignored: the request
@@ -193,9 +195,8 @@ class TestCsvExportRetired:
             assert b"calendar-grid" in resp.data
             assert "text/csv" not in resp.headers.get("Content-Type", "")
 
-    def test_format_csv_non_htmx_renders_shell_not_csv(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_format_csv_non_htmx_renders_shell_not_csv(self, app, auth_client):
         """A stale ?format=csv on a direct (non-HTMX) GET serves the shell.
 
         With the CSV branch gone, format=csv no longer bypasses the HTMX
@@ -222,7 +223,7 @@ class TestRetiredTabRedirects:
     the former ?format=csv exports land on the current page instead of 404ing.
     """
 
-    def test_retired_urls_redirect_to_page(self, app, auth_client, seed_user):
+    def test_retired_urls_redirect_to_page(self, app, auth_client):
         """Each retired URL 302s to /analytics for an authenticated user."""
         with app.app_context():
             for url in ("/analytics/variance", "/analytics/trends",
@@ -233,7 +234,7 @@ class TestRetiredTabRedirects:
                     f"{url} did not redirect to /analytics"
                 )
 
-    def test_retired_csv_urls_also_redirect(self, app, auth_client, seed_user):
+    def test_retired_csv_urls_also_redirect(self, app, auth_client):
         """The former ?format=csv exports redirect too (no CSV body)."""
         with app.app_context():
             resp = auth_client.get("/analytics/year-end?format=csv&year=2026")
@@ -255,7 +256,7 @@ class TestRetiredTabRedirects:
 class TestAnalyticsNav:
     """Tests for nav bar updates after Charts-to-Analytics rename."""
 
-    def test_nav_shows_analytics_link(self, app, auth_client, seed_user):
+    def test_nav_shows_analytics_link(self, app, auth_client):
         """Authenticated pages show Analytics link in the nav bar."""
         with app.app_context():
             resp = auth_client.get("/")
@@ -263,7 +264,7 @@ class TestAnalyticsNav:
             assert b"Analytics" in resp.data
             assert b'href="/analytics"' in resp.data
 
-    def test_nav_does_not_show_charts_link(self, app, auth_client, seed_user):
+    def test_nav_does_not_show_charts_link(self, app, auth_client):
         """Nav bar no longer shows a link pointing to /charts."""
         with app.app_context():
             resp = auth_client.get("/")
@@ -271,14 +272,14 @@ class TestAnalyticsNav:
             html = resp.data.decode()
             assert 'href="/charts"' not in html
 
-    def test_charts_route_redirects(self, app, auth_client, seed_user):
+    def test_charts_route_redirects(self, app, auth_client):
         """GET /charts returns 301 redirect to /analytics."""
         with app.app_context():
             resp = auth_client.get("/charts")
             assert resp.status_code == 301
             assert "/analytics" in resp.headers["Location"]
 
-    def test_analytics_active_nav_state(self, app, auth_client, seed_user):
+    def test_analytics_active_nav_state(self, app, auth_client):
         """GET /analytics shows the Analytics nav item as active."""
         with app.app_context():
             resp = auth_client.get("/analytics")

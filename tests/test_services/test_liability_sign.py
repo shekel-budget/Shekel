@@ -83,7 +83,7 @@ class TestTheSignIsFixedOnce:
         assert result.as_tuple().exponent == -2
 
 
-@pytest.mark.usefixtures("db", "seed_user")
+@pytest.mark.usefixtures("seed_user")
 class TestALiabilityDoorSpeaksOwed:
     """R-CC52: a liability's door asks the amount OWED and stores held."""
 
@@ -128,7 +128,7 @@ class TestALiabilityDoorSpeaksOwed:
             assert stored.is_signed() is False
 
 
-@pytest.mark.usefixtures("db", "seed_user")
+@pytest.mark.usefixtures("seed_user")
 class TestAnAssetDoorPassesThrough:
     """Every non-liability door stores and shows the balance unchanged."""
 
@@ -154,7 +154,7 @@ class TestAnAssetDoorPassesThrough:
             )
 
 
-@pytest.mark.usefixtures("db", "seed_user")
+@pytest.mark.usefixtures("seed_user")
 class TestTheCrossingIsItsOwnInverse:
     """What a door stores reads back as what was typed, for every category."""
 
@@ -174,7 +174,7 @@ class TestTheCrossingIsItsOwnInverse:
                 ) == figure
 
 
-@pytest.mark.usefixtures("db", "seed_user")
+@pytest.mark.usefixtures("seed_user")
 class TestAPageStatesABalanceInWords:
     """Ruling#5542: the figure an account's own page prints, and the word after it."""
 
@@ -236,7 +236,7 @@ class TestAPageStatesABalanceInWords:
             )
 
 
-@pytest.mark.usefixtures("db", "seed_user")
+@pytest.mark.usefixtures("seed_user")
 class TestAPageStatesADifferenceInItsTerms:
     """Task#5762: a difference on a card's page is in owed terms, held on every other."""
 

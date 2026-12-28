@@ -3,6 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport, StatementLineSighting
 
@@ -14,9 +15,7 @@ from ._helpers import _ENTRIES, _file, _counts, _record
 class TestItIsIdempotent:
     """R-FP's "re-importing a file cannot duplicate", as a property."""
 
-    def test_the_same_file_twice_records_no_second_line(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_file_twice_records_no_second_line(self, seed_user):
         """The second import adds nothing and says so."""
         _record(seed_user, _file())
 
@@ -26,18 +25,14 @@ class TestItIsIdempotent:
         assert second.already_known == 3
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_the_second_import_is_still_RECORDED_as_an_act(
-        self, app, db, seed_user,
-    ):
+    def test_the_second_import_is_still_RECORDED_as_an_act(self, seed_user):
         """Doing nothing is a fact worth keeping: it is the proof you checked."""
         _record(seed_user, _file())
         _record(seed_user, _file(), file_name="again.csv")
 
         assert db.session.query(StatementImport).count() == 2
 
-    def test_an_overlapping_span_records_only_the_new_lines(
-        self, app, db, seed_user,
-    ):
+    def test_an_overlapping_span_records_only_the_new_lines(self, seed_user):
         """The real shape: each export covers year-to-date, so every import
         after the first overlaps everything before it."""
         _record(seed_user, _file())
@@ -51,9 +46,7 @@ class TestItIsIdempotent:
         assert second.already_known == 3
         assert db.session.query(BankStatementLine).count() == 4
 
-    def test_a_line_keeps_the_import_that_FIRST_recorded_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_keeps_the_import_that_FIRST_recorded_it(self, seed_user):
         """Provenance ACCUMULATES: the second import sights every line.
 
         Under the sighting relation (plan step ``bank_import:X-f6b-1``) a
@@ -77,13 +70,11 @@ class TestItIsIdempotent:
         assert {import_id for _line, import_id in first_by} == {
             first.import_id,
         }
-        assert _counts(db, seed_user["account"].id) == {
+        assert _counts(seed_user["account"].id) == {
             first.import_id: (3, 3), second.import_id: (3, 0),
         }
 
-    def test_two_identical_charges_on_one_day_are_both_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_two_identical_charges_on_one_day_are_both_recorded(self, seed_user):
         """The ordinal's whole purpose, end to end.
 
         Without it the second charge is read as a duplicate of the first and
@@ -99,9 +90,7 @@ class TestItIsIdempotent:
         assert outcome.recorded_count == 2
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_those_two_charges_survive_a_re_import_without_duplicating(
-        self, app, db, seed_user,
-    ):
+    def test_those_two_charges_survive_a_re_import_without_duplicating(self, seed_user):
         """Both halves at once: the ordinal must be STABLE as well as total."""
         entries = [
             (date(2026, 3, 2), "-4.75", "COFFEE"),
@@ -118,9 +107,7 @@ class TestItIsIdempotent:
 class TestItAbsorbsWhatALaterExportAdds:
     """Information GAINED is not a restatement, and it must not be discarded."""
 
-    def test_a_transaction_day_arriving_later_is_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_a_transaction_day_arriving_later_is_recorded(self, seed_user):
         """The arm that MOVES A DATE, not just a display figure.
 
         A line recorded by an adapter that could not read the bank's stated
@@ -154,9 +141,7 @@ class TestItAbsorbsWhatALaterExportAdds:
         db.session.expire_all()
         assert db.session.query(BankStatementLine).one().transaction_on == stated
 
-    def test_a_DISAGREEING_transaction_day_is_left_alone(
-        self, app, db, seed_user,
-    ):
+    def test_a_DISAGREEING_transaction_day_is_left_alone(self, seed_user):
         """Two sightings state two days, and the line reads the EARLIEST.
 
         A stated day is an observation, not a draft: the later sighting
@@ -185,9 +170,7 @@ class TestItAbsorbsWhatALaterExportAdds:
         ) == [date(2026, 2, 27), date(2026, 3, 1)]
         assert line.transaction_on == date(2026, 2, 27)
 
-    def test_a_LATER_sighting_stating_an_EARLIER_day_moves_the_line(
-        self, app, db, seed_user,
-    ):
+    def test_a_LATER_sighting_stating_an_EARLIER_day_moves_the_line(self, seed_user):
         """The other direction of the same rule, so "earliest" is not "first".
 
         A first sighting states 03-01; the re-import's sighting states
@@ -214,9 +197,7 @@ class TestItAbsorbsWhatALaterExportAdds:
             BankStatementLine,
         ).one().transaction_on == date(2026, 2, 27)
 
-    def test_a_running_balance_arriving_later_is_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_a_running_balance_arriving_later_is_recorded(self, seed_user):
         """The path the developer actually took, and it lost the data.
 
         The running-balance column is an export OPTION.  The 10-column file is
@@ -242,9 +223,7 @@ class TestItAbsorbsWhatALaterExportAdds:
             for row in db.session.query(BankStatementLine).all()
         ) == [Decimal("75.00"), Decimal("1534.19"), Decimal("1575.00")]
 
-    def test_a_category_arriving_later_is_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_a_category_arriving_later_is_recorded(self, seed_user):
         """The same rule on the other optional fact."""
         bare = [build.row(date(2026, 3, 2), "-25.00", "COFFEE",
                           running="75.00")]
@@ -259,9 +238,7 @@ class TestItAbsorbsWhatALaterExportAdds:
         )
 
 
-    def test_a_merchant_arriving_later_is_recorded(
-        self, app, db, seed_user,
-    ):
+    def test_a_merchant_arriving_later_is_recorded(self, seed_user):
         """The arm a destination POLICY keys on (plan step X-f6a-3d).
 
         A line whose merchant is NULL joins no policy, so a row recorded by an
@@ -304,9 +281,7 @@ class TestItAbsorbsWhatALaterExportAdds:
             for sighting in line.sightings
         ) == [(first.import_id, None), (second.import_id, line.merchant_id)]
 
-    def test_a_DISAGREEING_merchant_is_left_alone(
-        self, app, db, seed_user,
-    ):
+    def test_a_DISAGREEING_merchant_is_left_alone(self, seed_user):
         """The line's merchant is the EARLIEST naming sighting's, whatever comes later.
 
         A re-export naming a different word records that word's key on its

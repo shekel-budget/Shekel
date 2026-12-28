@@ -5,6 +5,8 @@ paths, and the Section 5 regression baseline.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.ref import AccountType
 from app.models.savings_goal import SavingsGoal
@@ -76,7 +78,7 @@ def _create_other_user_with_goal():
 class TestGoalCreate:
     """Tests for GET /savings/goals/new and POST /savings/goals."""
 
-    def test_new_goal_form(self, app, auth_client, seed_user):
+    def test_new_goal_form(self, app, auth_client):
         """GET /savings/goals/new renders the goal creation form."""
         with app.app_context():
             resp = auth_client.get("/savings/goals/new")
@@ -85,7 +87,8 @@ class TestGoalCreate:
             assert b'name="target_date"' in resp.data
             assert b"New Savings Goal" in resp.data
 
-    def test_create_goal_success(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_goal_success(self, app, auth_client, seed_user):
         """POST /savings/goals creates a goal and redirects to dashboard."""
         with app.app_context():
             acct = _create_savings_account(seed_user)
@@ -107,7 +110,7 @@ class TestGoalCreate:
             assert goal.target_amount == Decimal("15000.00")
             assert goal.account_id == acct.id
 
-    def test_create_goal_validation_error(self, app, auth_client, seed_user):
+    def test_create_goal_validation_error(self, app, auth_client):
         """POST /savings/goals with missing required fields shows error."""
         with app.app_context():
             resp = auth_client.post("/savings/goals", data={
@@ -117,7 +120,7 @@ class TestGoalCreate:
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
 
-    def test_create_goal_invalid_account(self, app, auth_client, seed_user):
+    def test_create_goal_invalid_account(self, app, auth_client):
         """POST /savings/goals with another user's account is rejected."""
         with app.app_context():
             other = _create_other_user_with_goal()
@@ -170,7 +173,8 @@ class TestGoalUpdate:
             assert resp.status_code == 200
             assert b"Vacation Fund" in resp.data
 
-    def test_update_goal_success(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_goal_success(self, app, auth_client, seed_user):
         """POST /savings/goals/<id> updates goal fields."""
         with app.app_context():
             acct = _create_savings_account(seed_user)
@@ -189,9 +193,8 @@ class TestGoalUpdate:
             assert goal.name == "Updated Fund"
             assert goal.target_amount == Decimal("20000.00")
 
-    def test_update_goal_clears_target_date(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_update_goal_clears_target_date(self, app, auth_client, seed_user):
         """An emptied target_date input clears the stored date.
 
         The nullable-field clear rule: ``target_date`` is allow_none
@@ -226,7 +229,7 @@ class TestGoalUpdate:
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
 
-    def test_edit_goal_idor(self, app, auth_client, seed_user):
+    def test_edit_goal_idor(self, app, auth_client):
         """GET /savings/goals/<id>/edit for another user's goal returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_goal()
@@ -237,7 +240,7 @@ class TestGoalUpdate:
             )
             assert resp.status_code == 404
 
-    def test_update_goal_idor(self, app, auth_client, seed_user):
+    def test_update_goal_idor(self, app, auth_client):
         """POST /savings/goals/<id> for another user's goal returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_goal()
@@ -260,7 +263,8 @@ class TestGoalUpdate:
 class TestGoalDelete:
     """Tests for POST /savings/goals/<id>/delete."""
 
-    def test_delete_goal_success(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_delete_goal_success(self, app, auth_client, seed_user):
         """POST /savings/goals/<id>/delete soft-deactivates the goal."""
         with app.app_context():
             acct = _create_savings_account(seed_user)
@@ -276,7 +280,7 @@ class TestGoalDelete:
             db.session.refresh(goal)
             assert goal.is_active is False
 
-    def test_delete_goal_idor(self, app, auth_client, seed_user):
+    def test_delete_goal_idor(self, app, auth_client):
         """POST /savings/goals/<id>/delete for another user's goal returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_goal()
@@ -291,7 +295,7 @@ class TestGoalDelete:
             db.session.refresh(other["goal"])
             assert other["goal"].is_active is True
 
-    def test_delete_nonexistent_goal(self, app, auth_client, seed_user):
+    def test_delete_nonexistent_goal(self, app, auth_client):
         """POST /savings/goals/999999/delete for missing goal returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -307,7 +311,8 @@ class TestGoalDelete:
 class TestGoalIdempotency:
     """Tests for unique constraint on savings goals."""
 
-    def test_duplicate_goal_name_same_account(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_goal_name_same_account(self, app, auth_client, seed_user):
         """POST /savings/goals twice with the same name+account returns a
         flash warning on the second attempt, and creating the same name
         on a different account still succeeds."""
@@ -403,7 +408,7 @@ class TestGoalIdempotency:
 class TestSavingsNegativePaths:
     """Negative-path tests: nonexistent IDs, IDOR, deactivated accounts, validation."""
 
-    def test_edit_nonexistent_goal(self, app, auth_client, seed_user):
+    def test_edit_nonexistent_goal(self, app, auth_client):
         """GET /savings/goals/999999/edit for a nonexistent goal returns 404 (security)."""
         with app.app_context():
             resp = auth_client.get(
@@ -412,7 +417,7 @@ class TestSavingsNegativePaths:
 
             assert resp.status_code == 404
 
-    def test_update_nonexistent_goal(self, app, auth_client, seed_user):
+    def test_update_nonexistent_goal(self, app, auth_client):
         """POST /savings/goals/999999 for a nonexistent goal returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post("/savings/goals/999999", data={
@@ -422,7 +427,7 @@ class TestSavingsNegativePaths:
 
             assert resp.status_code == 404
 
-    def test_delete_nonexistent_goal(self, app, auth_client, seed_user):
+    def test_delete_nonexistent_goal(self, app, auth_client):
         """POST /savings/goals/999999/delete for a nonexistent goal returns 404 (security)."""
         with app.app_context():
             resp = auth_client.post(
@@ -476,9 +481,7 @@ class TestSavingsNegativePaths:
                 "Goal's account_id must not change to another user's account"
             )
 
-    def test_delete_other_users_goal_idor(
-        self, app, auth_client, seed_user, second_user
-    ):
+    def test_delete_other_users_goal_idor(self, app, auth_client, second_user):
         """POST /savings/goals/<id>/delete for another user's goal is blocked."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
@@ -564,9 +567,8 @@ class TestSavingsGoalRegression:
     projections and goal computation.
     """
 
-    def test_full_lifecycle_create_read_update_deactivate(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_full_lifecycle_create_read_update_deactivate(self, app, auth_client, seed_user):
         """Complete goal lifecycle: create -> read on dashboard -> update
         -> deactivate -> verify absent from active views.
 
@@ -625,9 +627,8 @@ class TestSavingsGoalRegression:
             active_names = [g.name for g in active_goals]
             assert "Updated Goal" not in active_names
 
-    def test_goal_with_past_target_date(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_with_past_target_date(self, app, auth_client, seed_user):
         """Goal with target_date in the past must not crash the dashboard.
 
         Users may have goals whose deadlines have passed.  The dashboard
@@ -651,9 +652,8 @@ class TestSavingsGoalRegression:
             assert resp.status_code == 200
             assert b"Overdue Goal" in resp.data
 
-    def test_goal_with_zero_target_amount_rejected(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_with_zero_target_amount_rejected(self, app, auth_client, seed_user):
         """Goal with zero target_amount must fail validation.
 
         The savings_goals table has a CHECK constraint: target_amount > 0.
@@ -672,9 +672,8 @@ class TestSavingsGoalRegression:
             ).count()
             assert count == 0
 
-    def test_goal_without_contribution_per_period(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_without_contribution_per_period(self, app, auth_client, seed_user):
         """Goal without contribution_per_period must still render on dashboard.
 
         contribution_per_period is optional (nullable).  The dashboard
@@ -700,9 +699,8 @@ class TestSavingsGoalRegression:
             assert resp.status_code == 200
             assert b"No Contribution Goal" in resp.data
 
-    def test_goal_without_target_date(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_without_target_date(self, app, auth_client, seed_user):
         """Goal without target_date must still render on dashboard.
 
         target_date is nullable.  The dashboard's remaining_periods
@@ -727,10 +725,10 @@ class TestSavingsGoalRegression:
             assert resp.status_code == 200
             assert b"Dateless Goal" in resp.data
 
-    def test_goal_idor_view_blocked(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_second_user, second_auth_client, seed_second_periods,
-    ):
+    @pytest.mark.usefixtures(
+        "auth_client", "seed_periods", "second_auth_client", "seed_second_periods",
+    )
+    def test_goal_idor_view_blocked(self, app, auth_client, seed_second_user):
         """User A cannot view or edit User B's savings goal.
 
         Verifies the ownership check on the goal edit endpoint returns
@@ -774,9 +772,8 @@ class TestSavingsGoalRegression:
             assert other_goal.name == "Private Goal"
             assert other_goal.target_amount == Decimal("20000.00")
 
-    def test_goal_negative_target_amount_rejected(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_negative_target_amount_rejected(self, app, auth_client, seed_user):
         """Negative target_amount must be rejected by schema validation."""
         with app.app_context():
             acct = _create_savings_account(seed_user, "Neg Target Savings")

@@ -8,6 +8,7 @@ import pytest
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, LedgerAccountKindEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.services.cash_ledger import account_opening_fact, earliest_recorded_movement_day
 from app.services.opening_service import (
@@ -40,17 +41,16 @@ class TestThePostedLedgerFollows:
     @pytest.mark.parametrize(("kind", "then"), [
         ("Checking", []), ("HYSA", [Decimal("-250.00")]),
     ])
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_opening_entry_moves_to_the_new_day_and_the_old_one_nets_to_zero(
-        self, app, db, seed_user, seed_periods, kind, then,
-    ):  # pylint: disable=unused-argument,too-many-arguments
+        self, app, seed_user, kind, then,
+    ):
         """The opening books on its new day and holds nothing on its old one.
 
         The account's OWN line sums to the new equity at the new day and to
         nothing at the old one, rather than to both.  The $400.00 typed for it
         stands beside it: a check on Checking, which books nothing (step#1226), and
         the savings' own balance, 400.00 - 650.00 = -250.00.
-
-        Pylint: ``too-many-arguments`` -- the fixtures, and the kind with what it books.
         """
         with app.app_context():
             account = _cash_account(
@@ -83,9 +83,8 @@ class TestThePostedLedgerFollows:
                 )
             ] == [Decimal("650.00"), *then]
 
-    def test_the_opening_books_its_counter_to_ANCHOR_EQUITY(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_opening_books_its_counter_to_ANCHOR_EQUITY(self, app, seed_user):
         """The counter leg names what the difference WAS (ruling **R-FO**).
 
         An opening is contributed capital, so its counter is ``anchor_equity``
@@ -132,9 +131,8 @@ class TestThePostedLedgerFollows:
                 ): Decimal("-650.00"),
             }
 
-    def test_a_restatement_re_bases_the_LATER_assertions_correction(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_restatement_re_bases_the_LATER_assertions_correction(self, app, seed_user):
         """Moving the level moves every correction stacked on it.
 
         This is what the door's own message warns the owner about, measured:
@@ -195,9 +193,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
     ordinary date box gets.
     """
 
-    def test_the_door_gives_a_SENTENCE_not_a_commit_abort(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_door_gives_a_SENTENCE_not_a_commit_abort(self, app, seed_user, seed_periods):
         """FIRING CONTROL for the door's own call.
 
         The account records NO movement, so the movement bound returns without
@@ -247,9 +243,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
             db.session.rollback()
             assert _opening_count(account) == before
 
-    def test_a_day_BELOW_the_matched_line_still_restates(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_day_BELOW_the_matched_line_still_restates(self, app, seed_user, seed_periods):
         """The bound is a bound: the door still accepts a legal day.
 
         Without this the case above passes against a door that refuses every

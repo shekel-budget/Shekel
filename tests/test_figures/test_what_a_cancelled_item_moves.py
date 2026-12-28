@@ -11,6 +11,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import transfer_service
 from tests._cards import add_savings
 from tests._test_helpers import (
@@ -25,7 +26,7 @@ from tools.ci.exit_status import NOTHING_MEASURED
 _DRAWN = MODULES / "a_cancelled_item_is_drawn.py"
 
 
-def _cancelled(db, seed_user, period, name, amount, **more):
+def _cancelled(seed_user, period, name, amount, **more):
     """Add a one-off called *name*, planned at *amount* in *period* and cancelled."""
     return add_txn(
         db.session, seed_user, period, name, Decimal(amount),
@@ -34,7 +35,7 @@ def _cancelled(db, seed_user, period, name, amount, **more):
 
 
 @pytest.fixture(name="grid")
-def _grid(db, seed_user, seed_periods_today):
+def _grid(seed_user, seed_periods_today):
     """A grid of two paychecks, this one and the next, by the name of each item on it.
 
     Every item but Food, a repeating Rent and one Gas is cancelled.  Another Rent, no part of the
@@ -48,10 +49,10 @@ def _grid(db, seed_user, seed_periods_today):
     savings = add_savings(seed_user, observed_on=first.start_date)
     items = {
         "bonus": _cancelled(
-            db, seed_user, now, "Bonus", "200.00", is_income=True, category_key="Salary"),
-        "one rent": _cancelled(db, seed_user, now, "Rent", "90.00", category_key="Rent"),
-        "no gas": _cancelled(db, seed_user, later, "Gas", "25.00", category_key="Car Payment"),
-        "dues": _cancelled(db, seed_user, first, "Dues ", "12.50"),
+            seed_user, now, "Bonus", "200.00", is_income=True, category_key="Salary"),
+        "one rent": _cancelled(seed_user, now, "Rent", "90.00", category_key="Rent"),
+        "no gas": _cancelled(seed_user, later, "Gas", "25.00", category_key="Car Payment"),
+        "dues": _cancelled(seed_user, first, "Dues ", "12.50"),
         "gas": add_txn(
             db.session, seed_user, later, "Gas", Decimal("30.00"), category_key="Car Payment"),
         "food": add_txn(
@@ -136,9 +137,9 @@ _OPENS_BEFORE = ", ".join([
     "0.00, 350.00", _FOOD_LISTED, "250.00, 250.00, -350.00, 650.00, 30.00, 30.00"])
 
 
-def _becomes(db, tmp_path, kept, pages):
+def _becomes(tmp_path, kept, pages):
     """Ask step#6583's module what the *kept* figures and *pages* become."""
-    done, written = expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {**kept, **pages})
+    done, written = expect(tmp_path, _DRAWN.read_text(encoding="utf-8"), {**kept, **pages})
     assert done.returncode == 0, done.stderr
     said = json.loads(written.read_text(encoding="utf-8"))
     assert {name: said.pop(name) for name in kept} == kept
@@ -146,7 +147,7 @@ def _becomes(db, tmp_path, kept, pages):
 
 
 def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
-    db, seed_user, seed_periods_today, tmp_path, grid,
+    seed_user, seed_periods_today, tmp_path, grid,
 ):
     """The page as it opens, on this paycheck and the next, and the cells of the whole schedule.
 
@@ -164,7 +165,7 @@ def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
     checking = seed_user["account"].id
     first, now, later = (seed_periods_today[at] for at in (0, 4, 5))
 
-    said = _becomes(db, tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
+    said = _becomes(tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
         "page/grid": _OPENS_BEFORE, f"page/grid/on-{checking}": _WHOLE_BEFORE,
     })
 
@@ -190,7 +191,7 @@ def test_a_cancelled_item_gets_a_cell_and_its_place_on_the_page(
 
 
 def test_a_cancelled_item_is_on_the_whole_schedule_of_each_account(
-    db, seed_user, seed_periods_today, tmp_path, grid,
+    seed_user, seed_periods_today, tmp_path, grid,
 ):
     """Checking draws Dues too, above the transfer in the table and alone in the phone's list.
 
@@ -201,7 +202,7 @@ def test_a_cancelled_item_is_on_the_whole_schedule_of_each_account(
     zeros = amounts(_TEN_ZEROS, _TEN_ZEROS, _TEN_ZEROS, *["500.00"] * 10)
     ends = "0.00, 0.00, 0.00, 500.00"
 
-    said = _becomes(db, tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
+    said = _becomes(tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
         "page/grid": _OPENS_BEFORE, f"page/grid/on-{checking}": _WHOLE_BEFORE,
         f"page/grid/on-{savings}": amounts("500.00", zeros, ends),
     })
@@ -220,7 +221,7 @@ def test_a_cancelled_item_is_on_the_whole_schedule_of_each_account(
 
 
 def test_a_cancelled_items_own_pages_say_its_plan_once(
-    db, seed_user, seed_periods_today, tmp_path, grid,
+    seed_user, seed_periods_today, tmp_path, grid,
 ):
     """Its cell asked for alone draws no amount; its card has no box and no amount in a question.
 
@@ -230,7 +231,7 @@ def test_a_cancelled_items_own_pages_say_its_plan_once(
     own = {name: f"page/transactions/row-{item.id}" for name, item in grid.items()}
     card = f"page/transfers/transfer-{grid['transfer'].id}/full-edit"
 
-    said = _becomes(db, tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
+    said = _becomes(tmp_path, _that_stay(seed_user, seed_periods_today, grid), {
         "page/grid": _OPENS_BEFORE,
         f"page/grid/on-{seed_user['account'].id}": _WHOLE_BEFORE,
         f"{own['bonus']}/cell": "200.00, 200.00, 200.00",
@@ -255,10 +256,10 @@ def test_a_cancelled_items_own_pages_say_its_plan_once(
 
 
 def test_a_grid_that_does_not_say_what_its_cells_do_ends_the_run(
-    db, seed_user, seed_periods_today, tmp_path, grid,
+    seed_user, seed_periods_today, tmp_path, grid,
 ):
     """The page says 31.00 where the cell of Gas says 30.00: it says so, and writes nothing."""
-    done, written = expect(db, tmp_path, _DRAWN.read_text(encoding="utf-8"), {
+    done, written = expect(tmp_path, _DRAWN.read_text(encoding="utf-8"), {
         **_that_stay(seed_user, seed_periods_today, grid),
         f"page/grid/on-{seed_user['account'].id}": amounts(
             "1000.00", *["0.00"] * 10, "31.00, 31.00, 31.00"),

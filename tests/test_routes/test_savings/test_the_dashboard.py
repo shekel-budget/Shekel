@@ -5,6 +5,8 @@ the net-worth context and stream it renders.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum, EmployerContributionTypeEnum
 from app.extensions import db
@@ -25,7 +27,7 @@ from tests._test_helpers import (
 from ._helpers import _create_savings_account, _create_goal
 
 
-def _create_investment_account_with_params(seed_user, seed_periods):
+def _create_investment_account_with_params(seed_user):
     """Create a 401k account with investment params (no anchor period, ruling R-EH).
 
     Returns:
@@ -121,14 +123,16 @@ def _create_investment_account_with_contributions(seed_user, seed_periods):
 class TestDashboard:
     """Tests for GET /savings -- the savings dashboard."""
 
-    def test_dashboard_renders(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_renders(self, app, auth_client):
         """Dashboard renders successfully with accounts and periods."""
         with app.app_context():
             resp = auth_client.get("/savings")
             assert resp.status_code == 200
             assert b"savings" in resp.data.lower() or b"Savings" in resp.data
 
-    def test_dashboard_no_savings_accounts(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_no_savings_accounts(self, app, auth_client):
         """Dashboard renders even when user has no savings-type accounts."""
         with app.app_context():
             # seed_user only has a checking account -- no savings accounts.
@@ -137,7 +141,8 @@ class TestDashboard:
             assert b"Accounts" in resp.data
             assert b"No savings goals yet" in resp.data
 
-    def test_dashboard_with_goals(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_with_goals(self, app, auth_client, seed_user):
         """Dashboard displays savings goals when they exist."""
         with app.app_context():
             acct = _create_savings_account(seed_user)
@@ -147,7 +152,8 @@ class TestDashboard:
             assert resp.status_code == 200
             assert b"Vacation Fund" in resp.data
 
-    def test_dashboard_no_goals(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_no_goals(self, app, auth_client, seed_user):
         """Dashboard renders account projections even with no goals."""
         with app.app_context():
             _create_savings_account(seed_user)
@@ -175,7 +181,7 @@ class TestDashboard:
             # ~August 2026 (only 2 milestones would be displayed and
             # the assertion below would fail).
             start = date.today() - timedelta(days=14)
-            periods = record_paydays_across_a_hole(
+            record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
                 first_payday=start,
                 num_periods=40,
@@ -184,7 +190,7 @@ class TestDashboard:
             db.session.flush()
 
             _create_investment_account_with_params(
-                seed_user, periods,
+                seed_user,
             )
 
             resp = auth_client.get("/savings")
@@ -347,7 +353,8 @@ class TestDashboard:
                 f"Amounts on page: {amounts}"
             )
 
-    def test_dashboard_requires_login(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_dashboard_requires_login(self, app, client):
         """Unauthenticated request redirects to login."""
         with app.app_context():
             resp = client.get("/savings", follow_redirects=False)
@@ -503,9 +510,8 @@ class TestSavingsDashboardCountsTransferDeposits:
             # Anchor $3,000 + $1,000 deposit = $4,000 at period 0.
             assert "4,000" in html
 
-    def test_account_with_no_transfers_still_works(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_account_with_no_transfers_still_works(self, app, auth_client, seed_user):
         """Verify that the savings dashboard renders correctly for
         accounts that have no transfers.  The account_id filter must
         produce an empty list without errors, not crash or show stale
@@ -540,9 +546,8 @@ class TestSetupRequiredBadge:
     params record (e.g. account created before auto-creation was added).
     """
 
-    def test_setup_badge_shown_for_hysa_without_params(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_badge_shown_for_hysa_without_params(self, app, auth_client, seed_user):
         """HYSA without InterestParams shows 'Setup Required' badge on dashboard."""
         with app.app_context():
             hysa_type = db.session.query(AccountType).filter_by(
@@ -563,9 +568,8 @@ class TestSetupRequiredBadge:
             assert resp.status_code == 200
             assert b"Setup Required" in resp.data
 
-    def test_setup_badge_hidden_for_hysa_with_params(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_badge_hidden_for_hysa_with_params(self, app, auth_client, seed_user):
         """HYSA with InterestParams does NOT show 'Setup Required' badge."""
         with app.app_context():
             from app.models.interest_params import InterestParams
@@ -597,9 +601,8 @@ class TestSetupRequiredBadge:
             assert resp.status_code == 200
             assert b"Setup Required" not in resp.data
 
-    def test_setup_badge_shown_for_investment_without_params(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_badge_shown_for_investment_without_params(self, app, auth_client, seed_user):
         """401(k) without InvestmentParams shows 'Setup Required' badge."""
         with app.app_context():
             k401_type = db.session.query(AccountType).filter_by(
@@ -620,9 +623,8 @@ class TestSetupRequiredBadge:
             assert resp.status_code == 200
             assert b"Setup Required" in resp.data
 
-    def test_setup_badge_hidden_for_investment_with_params(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_badge_hidden_for_investment_with_params(self, app, auth_client, seed_user):
         """401(k) with InvestmentParams does NOT show 'Setup Required' badge."""
         with app.app_context():
             k401_type = db.session.query(AccountType).filter_by(
@@ -650,9 +652,8 @@ class TestSetupRequiredBadge:
             assert resp.status_code == 200
             assert b"Setup Required" not in resp.data
 
-    def test_setup_badge_not_shown_for_checking(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_setup_badge_not_shown_for_checking(self, app, auth_client):
         """Checking account does not show 'Setup Required' badge."""
         with app.app_context():
             # seed_user already has a checking account.
@@ -660,9 +661,8 @@ class TestSetupRequiredBadge:
             assert resp.status_code == 200
             assert b"Setup Required" not in resp.data
 
-    def test_needs_setup_with_no_params_record(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_needs_setup_with_no_params_record(self, app, auth_client, seed_user):
         """401(k) with missing InvestmentParams renders without error and shows badge.
 
         Verifies the dashboard handles missing params gracefully (no 500)
@@ -715,7 +715,7 @@ class TestDashboardNetWorthContext:
 
         recorded = []
 
-        def _record(sender, template, context, **extra):
+        def _record(_sender, template, context, **_extra):
             recorded.append((template, context))
 
         template_rendered.connect(_record, app)
@@ -736,9 +736,8 @@ class TestDashboardNetWorthContext:
         )
         return records[0]
 
-    def test_context_carries_net_worth_decimal_figures(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_context_carries_net_worth_decimal_figures(self, app, auth_client, seed_user):
         """The context's net_worth dict carries money-precise Decimals.
 
         With the seed Checking ($1,000) plus an added Savings ($4,000) and
@@ -764,9 +763,8 @@ class TestDashboardNetWorthContext:
             assert net_worth.today.net_worth == Decimal("5000.00")
             assert net_worth.today.liquid == Decimal("5000.00")
 
-    def test_chart_json_parses_to_expected_shape_with_floats(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_chart_json_parses_to_expected_shape_with_floats(self, app, auth_client, seed_user):
         """net_worth_chart_json carries both ranges as float series.
 
         The route serializes ONE payload with the ``2 years`` totals (parallel
@@ -840,9 +838,8 @@ class TestDashboardNetWorthContext:
             assert isinstance(horizon["milestones"], list)
             assert horizon["current_index"] == 0
 
-    def test_dashboard_still_renders_with_net_worth_wired(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_still_renders_with_net_worth_wired(self, app, auth_client):
         """The existing /savings page still renders 200 with net worth added.
 
         The template rebuild is a later phase; adding the net-worth context
@@ -862,9 +859,8 @@ class TestNetWorthStreamRender:
     stream canvas plus a composition legend.
     """
 
-    def test_renders_range_toggle_canvas_and_legend(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_renders_range_toggle_canvas_and_legend(self, app, auth_client, seed_user):
         """The stream's range toggle, canvas, and legend render on the page.
 
         With the seed Checking ($1,000) plus an added Savings ($4,000) there

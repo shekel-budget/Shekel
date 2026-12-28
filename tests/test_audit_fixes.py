@@ -142,7 +142,7 @@ class TestEffectiveAmountDecimal:
     step#4093 (ruling#4123: callers price a set).
     """
 
-    def test_transaction_cancelled_returns_decimal(self, app, db, seed_user, seed_periods):
+    def test_transaction_cancelled_returns_decimal(self, seed_user, seed_periods):
         """A Cancelled row's settled contribution is a ``Decimal`` zero."""
         cancelled_status = db.session.query(Status).filter_by(name="Cancelled").one()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -162,7 +162,7 @@ class TestEffectiveAmountDecimal:
         assert isinstance(settled_contribution(txn), Decimal)
         assert settled_contribution(txn) == Decimal("0")
 
-    def test_transfer_cancelled_returns_decimal(self, app, db, seed_user, seed_periods):
+    def test_transfer_cancelled_returns_decimal(self, seed_user, seed_periods):
         """A Cancelled transfer's RESOLVED amount is still a Decimal.
 
         Retargeted at plan step X-au-c2: ``Transfer.effective_amount`` is
@@ -193,7 +193,7 @@ class TestEffectiveAmountDecimal:
         assert isinstance(amount, Decimal)
         assert amount == Decimal("200.00")
 
-    def test_transfer_active_returns_decimal(self, app, db, seed_user, seed_periods):
+    def test_transfer_active_returns_decimal(self, seed_user, seed_periods):
         """An active transfer resolves to its own amount, as a Decimal."""
         projected = db.session.query(Status).filter_by(name="Projected").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
@@ -223,9 +223,8 @@ class TestEffectiveAmountDecimal:
 class TestTransferAccountOwnership:
     """Verify transfer routes reject foreign account IDs."""
 
-    def test_create_template_with_other_users_account(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_template_with_other_users_account(self, auth_client, seed_user):
         """Creating a transfer template with another user's account returns error."""
         other = _create_other_user()
         savings_acct = _create_savings_account(seed_user["user"].id)
@@ -246,9 +245,8 @@ class TestTransferAccountOwnership:
         ).count()
         assert count == 0
 
-    def test_create_template_with_other_users_to_account(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_template_with_other_users_to_account(self, auth_client, seed_user):
         """Creating a transfer template with another user's to_account returns error."""
         other = _create_other_user()
 
@@ -263,9 +261,7 @@ class TestTransferAccountOwnership:
 
         assert b"Invalid destination account" in resp.data
 
-    def test_ad_hoc_with_other_users_account(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    def test_ad_hoc_with_other_users_account(self, auth_client, seed_user, seed_periods):
         """Creating an ad-hoc transfer with foreign account returns 404."""
         other = _create_other_user()
         savings_acct = _create_savings_account(seed_user["user"].id)
@@ -281,8 +277,9 @@ class TestTransferAccountOwnership:
 
         assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_update_transfer_template_with_foreign_from_account(
-        self, app, db, auth_client, seed_user, seed_periods, second_user,
+        self, auth_client, seed_user, second_user,
     ):
         """Updating a transfer template's from_account to a foreign account is rejected.
 
@@ -325,8 +322,9 @@ class TestTransferAccountOwnership:
         assert template.newest_from_account_id == original_from
         assert template.newest_to_account_id == original_to
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_update_transfer_template_with_foreign_to_account(
-        self, app, db, auth_client, seed_user, seed_periods, second_user,
+        self, auth_client, seed_user, second_user,
     ):
         """Updating a transfer template's to_account to a foreign account is rejected.
 
@@ -375,9 +373,7 @@ class TestTransferAccountOwnership:
 class TestSavingsGoalAccountOwnership:
     """Verify savings goal routes reject foreign account IDs."""
 
-    def test_create_goal_with_other_users_account(
-        self, app, db, auth_client, seed_user,
-    ):
+    def test_create_goal_with_other_users_account(self, auth_client, seed_user):
         """Creating a savings goal on another user's account returns error."""
         other = _create_other_user()
 
@@ -393,9 +389,7 @@ class TestSavingsGoalAccountOwnership:
         ).count()
         assert count == 0
 
-    def test_update_savings_goal_with_foreign_account(
-        self, app, db, auth_client, seed_user, second_user,
-    ):
+    def test_update_savings_goal_with_foreign_account(self, auth_client, seed_user, second_user):
         """Updating a savings goal's account_id to a foreign account is rejected.
 
         The update route validates account ownership when account_id is
@@ -439,9 +433,8 @@ class TestSavingsGoalAccountOwnership:
 class TestTemplateOwnership:
     """Verify template routes reject foreign account and category IDs."""
 
-    def test_create_template_with_other_users_account(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_template_with_other_users_account(self, auth_client, seed_user):
         """Creating a transaction template with foreign account returns error."""
         other = _create_other_user()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -461,9 +454,8 @@ class TestTemplateOwnership:
 
         assert b"Invalid account" in resp.data
 
-    def test_create_template_with_other_users_category(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_template_with_other_users_category(self, auth_client, seed_user):
         """Creating a transaction template with foreign category returns error."""
         other = _create_other_user()
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -495,7 +487,7 @@ class TestBalanceWithTransfers:
     one leaves its source's balance where it was.
     """
 
-    def test_outgoing_transfer_reduces_balance(self, app, db, seed_user, seed_periods):
+    def test_outgoing_transfer_reduces_balance(self, seed_user, seed_periods):
         """A Projected transfer reduces its source account's balance by its amount."""
         from app.services import transfer_service
 
@@ -536,7 +528,7 @@ class TestBalanceWithTransfers:
         # Period 1: 1000 - 200 = 800
         assert balances[seed_periods[1].id] == Decimal("800.00")
 
-    def test_incoming_transfer_increases_balance(self, app, db, seed_user, seed_periods):
+    def test_incoming_transfer_increases_balance(self, seed_user, seed_periods):
         """A Projected transfer increases its destination account's balance by its amount."""
         from app.services import transfer_service
 
@@ -577,7 +569,7 @@ class TestBalanceWithTransfers:
         # Period 1: 1000 + 300 = 1300
         assert balances[seed_periods[1].id] == Decimal("1300.00")
 
-    def test_cancelled_transfer_no_effect(self, app, db, seed_user, seed_periods):
+    def test_cancelled_transfer_no_effect(self, seed_user, seed_periods):
         """A Cancelled transfer does not move its source account's balance."""
         from app.services import transfer_service
 
@@ -640,7 +632,7 @@ class TestBalanceWithTransfers:
 class TestUniqueConstraints:
     """Verify duplicate-prevention via unique constraints."""
 
-    def test_duplicate_transfer_template_name_fails(self, app, db, seed_user):
+    def test_duplicate_transfer_template_name_fails(self, seed_user):
         """Two transfer templates with the same name for one user fail."""
         savings_acct = _create_savings_account(seed_user["user"].id)
 
@@ -664,7 +656,7 @@ class TestUniqueConstraints:
             db.session.flush()
         db.session.rollback()
 
-    def test_duplicate_savings_goal_name_fails(self, app, db, seed_user):
+    def test_duplicate_savings_goal_name_fails(self, seed_user):
         """Two savings goals with the same name+account fail."""
         savings_acct = _create_savings_account(seed_user["user"].id)
 
@@ -699,9 +691,8 @@ class TestSelfTransferRejection:
     enforce from_account_id != to_account_id.
     """
 
-    def test_create_self_transfer_template_rejected(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_self_transfer_template_rejected(self, auth_client, seed_user):
         """Creating a transfer template where from == to is rejected.
 
         The TransferTemplateCreateSchema validates_schema method catches
@@ -726,9 +717,7 @@ class TestSelfTransferRejection:
         ).count()
         assert count == 0
 
-    def test_create_ad_hoc_self_transfer_rejected(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
+    def test_create_ad_hoc_self_transfer_rejected(self, auth_client, seed_user, seed_periods):
         """Creating an ad-hoc transfer where from == to is rejected.
 
         The TransferCreateSchema validates_schema method catches

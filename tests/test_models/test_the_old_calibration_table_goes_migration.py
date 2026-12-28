@@ -7,7 +7,7 @@ taxes beside its stub's, and drops ``salary.calibration_overrides``; the same
 change deletes its model, its ``calibration`` backref and its
 ``AUDITED_TABLES`` row.
 
-**Both directions are EXECUTED here.**  The ``db`` fixture re-clones this
+**Both directions are EXECUTED here.**  The ``own_database`` fixture re-clones this
 worker's own database for every test, so the DDL reaches no other worker and
 survives no other case: each refusal case runs the downgrade (the table back,
 empty), seeds the state it grades, then runs the real upgrade.  The rows a
@@ -44,6 +44,7 @@ from sqlalchemy.engine import Engine
 from app import ref_cache
 from app.audit_infrastructure import AUDITED_TABLES
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.extensions import db
 from app.models.pay_stub import PayStub, PayStubLineAmount, PayStubOneOff, PayStubWithholding
 from app.models.salary_profile import SalaryProfile
 from tests._repo_root import REPO_ROOT
@@ -72,7 +73,7 @@ _STUB_TAXES = {
 
 
 @pytest.fixture(name="world")
-def _world(seed_user, db):
+def _world(seed_user):
     """A job and its one pay stub on 2026-03-27 with the four taxes, written past the door.
 
     The door's checks are not this file's subject: the migration reads only a
@@ -180,11 +181,11 @@ class TestChaining:
 class TestTheTableIsGoneAtHead:
     """At head the table, its trigger, its audited entry and its backref are gone."""
 
-    def test_the_table_does_not_exist(self, db):
+    def test_the_table_does_not_exist(self):
         """The upgrade's whole point, against the live catalogue."""
         assert _table_exists(db.session) is False
 
-    def test_no_audit_trigger_is_named_for_it(self, db):
+    def test_no_audit_trigger_is_named_for_it(self):
         """No trigger anywhere carries the dropped table's audit trigger name."""
         found = db.session.execute(text(
             "SELECT count(*) FROM pg_trigger "
@@ -204,7 +205,7 @@ class TestTheTableIsGoneAtHead:
 class TestTheDowngradeRecreatesItEmpty:
     """The downgrade brings the table back EMPTY, in the shape production held (R-SAL124)."""
 
-    def test_the_columns_are_production_s(self, db):
+    def test_the_columns_are_production_s(self):
         """Sixteen columns, in production's order, types, nullability and defaults.
 
         Measured on production's catalogue at ``1712c506ee99`` (the table's
@@ -239,7 +240,7 @@ class TestTheDowngradeRecreatesItEmpty:
             ("updated_at", "timestamp with time zone", None, None, "NO", "now()"),
         ]
 
-    def test_the_constraints_are_production_s(self, db):
+    def test_the_constraints_are_production_s(self):
         """Every key and CHECK, by production's names and definitions (measured 2026-11-02)."""
         _run(db.session, "downgrade")
         constraints = db.session.execute(text(
@@ -277,7 +278,7 @@ class TestTheDowngradeRecreatesItEmpty:
             ("uq_calibration_overrides_profile", "UNIQUE (salary_profile_id)"),
         ]
 
-    def test_it_comes_back_empty_and_untriggered(self, db):
+    def test_it_comes_back_empty_and_untriggered(self):
         """No row is restored (R-SAL124) and no audit trigger is attached."""
         _run(db.session, "downgrade")
         rows = db.session.execute(text(
@@ -290,7 +291,7 @@ class TestTheDowngradeRecreatesItEmpty:
         )).scalar_one()
         assert (rows, triggers) == (0, 0)
 
-    def test_the_upgrade_runs_again_after_it(self, db, capsys):
+    def test_the_upgrade_runs_again_after_it(self, capsys):
         """Down then up: an empty table and an empty log pass, and the table goes."""
         _run(db.session, "downgrade")
         _run(db.session, "upgrade")
@@ -323,7 +324,7 @@ class TestTheRefusal:
         )).scalar_one() == before
         return str(refused.value)
 
-    def test_a_live_calibration_without_its_stub_refuses(self, db, world):
+    def test_a_live_calibration_without_its_stub_refuses(self, world):
         """A live row dated 03-13, where no stub is: refused, naming the date and the job."""
         _run(db.session, "downgrade")
         _insert_calibration(db.session, world["profile"].id, _NO_STUB_DAY)
@@ -335,14 +336,14 @@ class TestTheRefusal:
         assert message.startswith("S11-d refuses: an old calibration has no pay stub")
         assert message.endswith("Nothing was written: the revision rolls back whole.")
 
-    def test_a_live_calibration_with_its_stub_passes(self, db, world):
+    def test_a_live_calibration_with_its_stub_passes(self, world):
         """A live row dated on the stub's payday: the upgrade runs and the table goes."""
         _run(db.session, "downgrade")
         _insert_calibration(db.session, world["profile"].id, PAYDAY)
         _run(db.session, "upgrade")
         assert not _table_exists(db.session)
 
-    def test_a_calibration_only_a_logged_delete_holds_refuses(self, db, world):
+    def test_a_calibration_only_a_logged_delete_holds_refuses(self, world):
         """Inserted before the log began, deleted after: its DELETE's ``old_data`` alone counts.
 
         Production's 2026-03-26 calibration has this shape: the change log
@@ -357,7 +358,7 @@ class TestTheRefusal:
         ), {"id": row_id})
         assert "2026-03-13 for job" in self._refusal(db.session)
 
-    def test_a_state_logged_twice_is_named_once(self, db, world):
+    def test_a_state_logged_twice_is_named_once(self, world):
         """Inserted and deleted under the trigger: the two images are one state.
 
         The date is named ONCE however many images of the table carry it.
@@ -371,7 +372,7 @@ class TestTheRefusal:
         message = self._refusal(db.session)
         assert message.count("2026-03-13 for job") == 1
 
-    def test_the_date_an_update_moved_away_from_still_counts(self, db, world):
+    def test_the_date_an_update_moved_away_from_still_counts(self, world):
         """A row re-dated from 03-13 to the stub's payday: its UPDATE's ``old_data`` refuses.
 
         Written before the log began, so the UPDATE's old image is the only
@@ -387,7 +388,7 @@ class TestTheRefusal:
         assert "2026-03-13 for job" in message
         assert "2026-03-27" not in message
 
-    def test_a_state_only_a_logged_insert_holds_still_counts(self, db, world):
+    def test_a_state_only_a_logged_insert_holds_still_counts(self, world):
         """Logged when inserted, re-dated with no trigger: the INSERT's ``new_data`` counts.
 
         A trigger can be absent for a time (a replay gap, or a trigger dropped
@@ -404,9 +405,7 @@ class TestTheRefusal:
         ), {"day": PAYDAY, "id": row_id})
         assert "2026-03-13 for job" in self._refusal(db.session)
 
-    def test_a_stub_of_another_job_on_that_date_does_not_count(
-        self, db, world, seed_second_user,
-    ):
+    def test_a_stub_of_another_job_on_that_date_does_not_count(self, world, seed_second_user):
         """A second owner's job has a calibration on 03-27, where only the first job has a stub."""
         assert world["stub"].payday == PAYDAY
         other = make_salary_profile(seed_second_user, db.session, name="Night Job")
@@ -416,7 +415,7 @@ class TestTheRefusal:
         message = self._refusal(db.session)
         assert f"2026-03-27 for job '{other.name}' (salary profile {other.id})" in message
 
-    def test_a_stub_switched_off_for_pricing_still_counts(self, db, world):
+    def test_a_stub_switched_off_for_pricing_still_counts(self, world):
         """The switch says whether a stub prices, not whether it is transcribed."""
         stub = world["stub"]
         db.session.execute(text(
@@ -436,7 +435,7 @@ class TestTheRefusal:
 class TestThePrintout:
     """R-SAL127: each of the four taxes that differs from the stub's, "then" and "on the stub"."""
 
-    def test_differing_taxes_are_named_and_agreeing_ones_are_not(self, db, world, capsys):
+    def test_differing_taxes_are_named_and_agreeing_ones_are_not(self, world, capsys):
         """State $91.00 then against the stub's $100.00, and Medicare $40.00 against $42.00."""
         _run(db.session, "downgrade")
         row_id = _insert_calibration(
@@ -452,7 +451,7 @@ class TestThePrintout:
             "Medicare $40.00 then, $42.00 on the stub."
         ) in capsys.readouterr().out.splitlines()
 
-    def test_four_agreeing_taxes_say_so(self, db, world, capsys):
+    def test_four_agreeing_taxes_say_so(self, world, capsys):
         """The worked stub's own four taxes: one line saying they match."""
         _run(db.session, "downgrade")
         row_id = _insert_calibration(db.session, world["profile"].id, PAYDAY)
@@ -461,7 +460,7 @@ class TestThePrintout:
         assert f"calibration {row_id}) matches its pay stub's four taxes." in printed
         assert "S11-d: 1 old calibration(s) found" in printed
 
-    def test_a_tax_the_stub_does_not_record_reads_as_none(self, db, world, capsys):
+    def test_a_tax_the_stub_does_not_record_reads_as_none(self, world, capsys):
         """A stub missing its Medicare row prints "none on the stub" beside the old figure."""
         stub = world["stub"]
         db.session.execute(text(
@@ -474,7 +473,7 @@ class TestThePrintout:
         _run(db.session, "upgrade")
         assert "differ: Medicare $42.00 then, none on the stub." in capsys.readouterr().out
 
-    def test_one_state_held_twice_prints_once(self, db, world, capsys):
+    def test_one_state_held_twice_prints_once(self, world, capsys):
         """A live row's INSERT in the change log is the same state as the row: one line."""
         _run(db.session, "downgrade")
         _attach_the_audit_trigger(db.session)
@@ -486,7 +485,7 @@ class TestThePrintout:
 
 
 @pytest.fixture(name="earnings")
-def _earnings(world, db):
+def _earnings(world):
     """The world's stub given earnings, so its Gross Pay is more than its base pay.
 
     A Phone Allowance paycheck line printed at $60.00 and a "Retro pay"
@@ -576,7 +575,7 @@ class TestTheRehearsalMeasure:
             f"(salary profile {profile.id}), calibration {calibration_id}):"
         )
 
-    def test_five_agreeing_figures_are_shown_and_none_is_flagged(self, db, earnings):
+    def test_five_agreeing_figures_are_shown_and_none_is_flagged(self, earnings):
         """A "no" job: Gross Pay 2884.62 + 60.00 + 55.00 = 2999.62 on both sides, and the taxes."""
         _run(db.session, "downgrade")
         row_id = _insert_calibration(db.session, earnings["profile"].id, PAYDAY)
@@ -597,7 +596,7 @@ class TestTheRehearsalMeasure:
             "S11-d rehearsal: every held calibration has its stub; the drop will not refuse.",
         ]
 
-    def test_a_gross_that_differs_is_flagged(self, db, earnings):
+    def test_a_gross_that_differs_is_flagged(self, earnings):
         """R-SAL127's own example's shape: $3,004.00 then against the stub's $2,999.62."""
         _run(db.session, "downgrade")
         row_id = _insert_calibration(
@@ -610,7 +609,7 @@ class TestTheRehearsalMeasure:
         assert status == 0
         assert "S11-d rehearsal: 1 of 1 held calibration(s) differ" in lines[-2]
 
-    def test_a_tax_that_differs_is_flagged(self, db, earnings):
+    def test_a_tax_that_differs_is_flagged(self, earnings):
         """State $91.00 then against the stub's $100.00; the gross and the other three agree."""
         _run(db.session, "downgrade")
         row_id = _insert_calibration(
@@ -623,7 +622,7 @@ class TestTheRehearsalMeasure:
         ]
         assert status == 0
 
-    def test_a_tax_the_stub_does_not_record_reads_as_none(self, db, earnings):
+    def test_a_tax_the_stub_does_not_record_reads_as_none(self, earnings):
         """The stub's Medicare row deleted: "none on the stub", flagged."""
         db.session.execute(text(
             "DELETE FROM salary.pay_stub_withholdings w USING ref.withholding_kinds k "
@@ -635,7 +634,7 @@ class TestTheRehearsalMeasure:
         block = self._block(measure.run()[0], row_id)
         assert block[5] == "  Medicare: $42.00 then, none on the stub  DIFFERS"
 
-    def test_a_yes_job_s_gross_holds_its_untaxed_pay(self, db, earnings):
+    def test_a_yes_job_s_gross_holds_its_untaxed_pay(self, earnings):
         """A "yes" job: 2884.62 + 60.00 + 55.00 + 25.00 = 3024.62, so $2,999.62 then differs.
 
         The stub page's rule adds the after-tax earnings on such a job
@@ -652,7 +651,7 @@ class TestTheRehearsalMeasure:
         block = self._block(measure.run()[0], row_id)
         assert block[1] == "  Gross Pay: $2,999.62 then, $3,024.62 on the stub  DIFFERS"
 
-    def test_a_calibration_without_its_stub_is_named_and_the_refusal_follows(self, db, world):
+    def test_a_calibration_without_its_stub_is_named_and_the_refusal_follows(self, world):
         """A calibration on 03-13, where no stub is: named, the refusal, and the refusal's status.
 
         The refusal's status is none of Python's own (1 for an uncaught
@@ -673,7 +672,7 @@ class TestTheRehearsalMeasure:
         assert status == measure.EXIT_REFUSES
         assert measure.EXIT_REFUSES not in (0, 1, 2)
 
-    def test_a_state_only_the_change_log_holds_is_measured(self, db, earnings):
+    def test_a_state_only_the_change_log_holds_is_measured(self, earnings):
         """A calibration deleted under the trigger is still shown: "held" is the migration's."""
         _run(db.session, "downgrade")
         _attach_the_audit_trigger(db.session)
@@ -687,7 +686,7 @@ class TestTheRehearsalMeasure:
         assert block[2] == "  Federal income tax: $151.00 then, $150.00 on the stub  DIFFERS"
 
     def test_two_reads_of_one_stub_that_disagree_stop_it_naming_the_stub(
-        self, db, earnings, monkeypatch,
+        self, earnings, monkeypatch,
     ):
         """The app's read finding no stub where the migration's found one: an error naming it.
 
@@ -707,7 +706,7 @@ class TestTheRehearsalMeasure:
         with pytest.raises(RuntimeError, match=re.escape(named)):
             measure.run()
 
-    def test_it_only_reads(self, db, earnings):
+    def test_it_only_reads(self, earnings):
         """Every statement the measure sends is a read: a SELECT, or the collector's WITH."""
         _run(db.session, "downgrade")
         _insert_calibration(db.session, earnings["profile"].id, PAYDAY)

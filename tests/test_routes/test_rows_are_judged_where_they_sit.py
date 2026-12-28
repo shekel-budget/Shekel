@@ -32,7 +32,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.services import definition_unarchive, planned_rows_books, status_seam
@@ -91,15 +91,13 @@ _THE_PASS_WOULD_DELETE_IT = (
 class TestTheOldAccountsRestatement:
     """The books of the account a row was left on hold it (R-PC99)."""
 
-    def test_is_refused_over_ORPHANS_left_there(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_is_refused_over_ORPHANS_left_there(self, app, seed_user, seed_periods):
         """The review's probe P6: orphans on a moved-off account, restated onto the second."""
         with app.app_context():
             old, rows = _account_with_projected_rows(seed_user, seed_periods)
             (first, second), template = _orphaned(rows)
             _moved_to_a_new_account(seed_user, template)
-            _db.session.commit()
+            db.session.commit()
 
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
@@ -114,14 +112,14 @@ class TestTheOldAccountsRestatement:
             ) in str(refused.value)
 
     def test_the_NEW_accounts_restatement_says_the_pass_would_delete_them(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Its walk drops the rows, which sit on the OLD account: never "inside" these books."""
         with app.app_context():
             _old, rows = _account_with_projected_rows(seed_user, seed_periods)
             new = _moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
-            _db.session.commit()
+            db.session.commit()
 
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
@@ -137,8 +135,8 @@ class TestTheOldAccountsRestatement:
 
 
     def test_a_definition_that_moved_off_is_asked_only_where_its_rows_sit(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Its schedule is bounded by books this restatement does not move.
 
         The definition moved onto books opening on its first row's day, so
@@ -152,7 +150,7 @@ class TestTheOldAccountsRestatement:
             later = _account_opened_early(seed_user, name="Later books")
             _open_books_directly(later, first_due)
             rows[0].template.newest_account_id = later.id
-            _db.session.commit()
+            db.session.commit()
 
             outcome = apply_opening_restatement(
                 account=_fresh(old),
@@ -162,8 +160,8 @@ class TestTheOldAccountsRestatement:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_moved_off_definitions_rule_is_not_read(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods, monkeypatch,
+    ):
         """Asked only where its rows sit, it needs no walk (the round-7 review's L2).
 
         No door writes an unreadable rule, so one is forced for the
@@ -175,7 +173,7 @@ class TestTheOldAccountsRestatement:
             old, rows = _account_with_projected_rows(seed_user, seed_periods)
             moved_id = rows[0].template_id
             _moved_to_a_new_account(seed_user, rows[0].template)
-            _db.session.commit()
+            db.session.commit()
             real = planned_rows_books.authored_line
 
             def unreadable_for_the_moved(rule):
@@ -198,8 +196,8 @@ class TestTheOldAccountsRestatement:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_a_hidden_row_its_schedule_drops_names_no_pass(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """No pass reaches a hidden row (the round-7 review's L1): the sentence stops at its schedule.
 
         Its unarchive, not a pass, is what would find it -- and would leave
@@ -210,7 +208,7 @@ class TestTheOldAccountsRestatement:
                 auth_client, seed_user, seed_periods,
             )
             new = _moved_to_a_new_account(seed_user, _fresh_template(template_id))
-            _db.session.commit()
+            db.session.commit()
             day = first.due_date.isoformat()
 
             with pytest.raises(ValidationError) as refused:
@@ -229,8 +227,8 @@ class TestTheOldAccountsRestatement:
 
 
     def test_a_row_another_accounts_books_hold_does_not_block_this_one(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Only the rows sitting on the restated account are asked where they sit.
 
         The rows were left on the old account, whose books are recorded
@@ -242,7 +240,7 @@ class TestTheOldAccountsRestatement:
             new = _moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
             _open_books_directly(old, first_due)
-            _db.session.commit()
+            db.session.commit()
 
             outcome = apply_opening_restatement(
                 account=_fresh(new),
@@ -256,8 +254,8 @@ class TestTheEditDoor:
     """An overdue row goes with its item, so the books it goes to are the ones asked."""
 
     def test_moving_onto_books_opening_on_an_overdue_row_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The save moves it onto Later books (ruling#5375), which open on its day."""
         with app.app_context():
             _old, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -265,7 +263,7 @@ class TestTheEditDoor:
             later = _account_opened_on(seed_user, "Later books", first_due)
             template = rows[0].template
             template.newest_account_id = later.id
-            _db.session.flush()
+            db.session.flush()
 
             refusal = definition_edit_refusal(
                 template, BalanceContext.build(seed_user["user"].id), None,
@@ -282,8 +280,8 @@ class TestTheEditDoor:
             )
 
     def test_the_same_move_onto_books_opening_the_day_before_is_saved(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The other side of the boundary.
 
         Recorded directly: no account can be CREATED with books before the
@@ -296,7 +294,7 @@ class TestTheEditDoor:
             _open_books_directly(later, first_due - _ONE_DAY)
             template = rows[0].template
             template.newest_account_id = later.id
-            _db.session.flush()
+            db.session.flush()
 
             assert definition_edit_refusal(
                 template, BalanceContext.build(seed_user["user"].id), None,
@@ -308,8 +306,8 @@ class TestTheRevert:
     """A settled row left on the old account is judged against ITS books (R-PC99)."""
 
     def test_a_cancelled_row_inside_the_old_accounts_books_stays_cancelled(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The refusal names the books it sits in, not the definition's new account's."""
         with app.app_context():
             old, first = _cancelled_first_row_left_on_the_old_account(
@@ -328,8 +326,8 @@ class TestTheRevert:
             )
 
     def test_the_same_revert_with_books_opening_the_day_before_is_allowed(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The other side of the boundary."""
         with app.app_context():
             old, first = _cancelled_first_row_left_on_the_old_account(
@@ -355,8 +353,8 @@ class TestTheUnarchive:
     """
 
     def test_rows_inside_the_old_accounts_books_stay_deleted_and_are_named(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Both changed by hand, so they stay on the old account, which the notice names."""
         with app.app_context():
             template_id, old, (first, second) = _archived_then_moved(
@@ -364,7 +362,7 @@ class TestTheUnarchive:
             )
             _moved_to_a_new_account(seed_user, _fresh_template(template_id))
             _open_books_directly(old, second.due_date)
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -380,8 +378,8 @@ class TestTheUnarchive:
             _assert_only_deleted(template_id, {first.id, second.id})
 
     def test_rows_inside_the_old_accounts_books_come_back_on_the_new_one(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Nobody changed them, so they go with their item, whose books open before them."""
         with app.app_context():
             template_id, old, (first, second) = _archived_then_moved(
@@ -389,7 +387,7 @@ class TestTheUnarchive:
             )
             new = _moved_to_a_new_account(seed_user, _fresh_template(template_id))
             _open_books_directly(old, second.due_date)
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -401,8 +399,8 @@ class TestTheUnarchive:
             assert {first.account_id, second.account_id} == {new.id}
 
     def test_rows_the_new_accounts_books_hold_stay_deleted_and_are_named(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Moved onto books opening on the second row's day, which hold both."""
         with app.app_context():
             template_id, _old, (first, second) = _archived_then_moved(
@@ -410,7 +408,7 @@ class TestTheUnarchive:
             )
             later = _account_opened_on(seed_user, "Later books", second.due_date)
             _fresh_template(template_id).newest_account_id = later.id
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -425,8 +423,8 @@ class TestTheUnarchive:
             _assert_only_deleted(template_id, {first.id, second.id})
 
     def test_rows_only_the_walk_drops_stay_deleted_for_their_schedule(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Changed by hand, and moved onto books opening on the second row's day.
 
         They stay on the old account, outside those books.
@@ -437,7 +435,7 @@ class TestTheUnarchive:
             )
             later = _account_opened_on(seed_user, "Later books", second.due_date)
             _fresh_template(template_id).newest_account_id = later.id
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -456,9 +454,7 @@ class TestTheUnarchive:
 class TestEachArmOfTheDoors:
     """The round-6 review's M1: each arm a mutation survived, now failing a test."""
 
-    def test_a_transfers_orphan_is_refused_at_the_opening_door(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_transfers_orphan_is_refused_at_the_opening_door(self, app, seed_user, seed_periods):
         """Probe P1: a transfer row sits on both its accounts."""
         with app.app_context():
             savings = _account_opened_early(seed_user, name="Probe savings")
@@ -475,15 +471,15 @@ class TestEachArmOfTheDoors:
             assert f"due {ordered[0].due_date.isoformat()}" in str(refused.value)
 
     def test_a_transfers_orphan_is_not_reverted_inside_its_books(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Probe P2, through the transfer's one status door."""
         with app.app_context():
             savings, first_id, first_due = _paid_first_transfer(
                 auth_client, seed_user, seed_periods,
             )
-            _orphan_transfers(_db.session.get(Transfer, first_id).transfer_template_id)
-            _db.session.commit()
+            _orphan_transfers(db.session.get(Transfer, first_id).transfer_template_id)
+            db.session.commit()
             _restate_directly(savings, first_due)
 
             resp = auth_client.patch(
@@ -494,18 +490,18 @@ class TestEachArmOfTheDoors:
             assert resp.status_code == 400
 
     def test_an_UNDATED_paid_transfer_may_be_reverted(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Probe P5: ruling R-PC96 judges an undated row at the unarchive alone."""
         with app.app_context():
             savings, first_id, first_due = _paid_first_transfer(
                 auth_client, seed_user, seed_periods,
             )
-            undated = _db.session.get(Transfer, first_id)
+            undated = db.session.get(Transfer, first_id)
             # An undated transfer answers no place either (the table refuses one).
             undated.place_in_line = None
             undated.occurs_on = None
-            _db.session.commit()
+            db.session.commit()
             _restate_directly(savings, first_due)
 
             resp = auth_client.patch(
@@ -515,9 +511,7 @@ class TestEachArmOfTheDoors:
 
             assert resp.status_code == 200
 
-    def test_an_envelope_orphan_is_accepted_on_its_payday(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_envelope_orphan_is_accepted_on_its_payday(self, app, seed_user, seed_periods):
         """Probe P3: an envelope's row is compared on its paycheck's LAST day (R-PC89)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(
@@ -533,8 +527,8 @@ class TestEachArmOfTheDoors:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_an_envelope_orphan_is_refused_on_its_paychecks_last_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Probe P4, the other side."""
         with app.app_context():
             account, rows = _account_with_projected_rows(
@@ -554,8 +548,8 @@ class TestEachArmOfTheDoors:
             ) in str(refused.value)
 
     def test_a_hidden_transfer_orphan_stays_deleted_at_the_unarchive(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The unarchive's scope asks a transfer's rows where they sit too."""
         with app.app_context():
             savings = _account_opened_early(seed_user, name="Probe savings")
@@ -575,8 +569,8 @@ class TestEachArmOfTheDoors:
             }
 
     def test_an_UNDATED_planned_row_does_not_bound_the_restatement(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """R-PC96's carve-out at the opening door: the books move stays allowed."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -584,7 +578,7 @@ class TestEachArmOfTheDoors:
             # An undated row answers no place either (the table refuses one).
             first.place_in_line = None
             first.occurs_on = None
-            _db.session.flush()
+            db.session.flush()
 
             outcome = apply_opening_restatement(
                 account=account,
@@ -598,8 +592,8 @@ class TestAFloorlessDefinitionIsNotWalked:
     """The round-6 review's L3: a walk with no books floor drops nothing, so none is taken."""
 
     def test_what_the_books_drop_is_answered_without_walking(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods, monkeypatch,
+    ):
         """A rule the walk could not read refuses nothing where no answer depends on it."""
         with app.app_context():
             _account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -622,8 +616,8 @@ class TestTheLoadersPrefilter:
     """``rows_held_where_they_sit`` loads only rows the books COULD hold -- both ways in."""
 
     def test_an_envelope_due_after_every_opening_is_held_by_its_paychecks_end(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Its due day is past the bound; its paycheck starts before it (the second arm)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(
@@ -633,7 +627,7 @@ class TestTheLoadersPrefilter:
             last_day = seed_periods[1].start_date - _ONE_DAY
             _open_books_directly(account, last_day)
             first.stated_due_date = seed_periods[-1].start_date
-            _db.session.flush()
+            db.session.flush()
 
             held = rows_held_where_they_sit(
                 first.template, (_row_is(first),),
@@ -643,15 +637,15 @@ class TestTheLoadersPrefilter:
             assert held[first.id][0].compared.day == last_day
 
     def test_a_bill_filed_in_a_paycheck_after_every_opening_is_held_by_its_due_day(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Its paycheck starts past the bound; its due day is inside (the first arm)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             _open_books_directly(account, first.due_date)
             first.pay_period_id = seed_periods[-1].id
-            _db.session.flush()
+            db.session.flush()
 
             held = rows_held_where_they_sit(
                 first.template, (_row_is(first),),
@@ -673,7 +667,7 @@ def _cancelled_first_row_left_on_the_old_account(seed_user, seed_periods):
         first, ref_cache.status_id(StatusEnum.CANCELLED),
     )
     _moved_to_a_new_account(seed_user, first.template)
-    _db.session.flush()
+    db.session.flush()
     return old, first
 
 
@@ -693,25 +687,25 @@ def _archived_then_moved(
         ``(template_id, old, (first, second))``.
     """
     old, rows = _account_with_projected_rows(seed_user, seed_periods)
-    _db.session.commit()
+    db.session.commit()
     template_id = rows[0].template_id
     assert auth_client.post(f"/templates/{template_id}/archive").status_code == 302
-    _db.session.expire_all()
+    db.session.expire_all()
     ordered = sorted(_rows_of(template_id), key=lambda row: row.occurs_on)
     for row in ordered[:2]:
         row.is_override = changed_by_hand
-    _db.session.commit()
+    db.session.commit()
     return template_id, old, (ordered[0], ordered[1])
 
 
 def _fresh_template(template_id):
     """The rent's definition, re-read."""
-    return _db.session.get(TransactionTemplate, template_id)
+    return db.session.get(TransactionTemplate, template_id)
 
 
 def _assert_only_deleted(template_id, deleted_ids):
     """Every row of the definition is live except *deleted_ids*."""
-    _db.session.expire_all()
+    db.session.expire_all()
     for row in _rows_of(template_id):
         assert row.is_deleted is (row.id in deleted_ids), row.occurs_on
 
@@ -723,13 +717,13 @@ def _orphan_transfers(template_id):
         The transfers in date order.
     """
     ordered = sorted(
-        _db.session.query(Transfer)
+        db.session.query(Transfer)
         .filter(Transfer.transfer_template_id == template_id)
         .all(),
         key=lambda row: row.occurs_on,
     )
     ordered[0].template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
-    _db.session.flush()
+    db.session.flush()
     return ordered
 
 
@@ -746,7 +740,7 @@ def _paid_first_transfer(auth_client, seed_user, seed_periods):
     assert auth_client.post(
         f"/transfers/instance/{first_id}/mark-done",
     ).status_code == 200
-    _db.session.expire_all()
+    db.session.expire_all()
     return _fresh(savings), first_id, first_due
 
 

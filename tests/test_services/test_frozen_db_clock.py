@@ -29,9 +29,10 @@ never against the helper's own bookkeeping.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import event
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -96,7 +97,7 @@ class TestTheDatabaseClockIsTheTestClock:
         assert "settled_on" not in entry_attrs
 
     def test_a_server_defaulted_instant_lands_on_the_frozen_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An anchor row written with no explicit instant is dated 2026-03-20.
 
@@ -130,7 +131,7 @@ class TestTheDatabaseClockIsTheTestClock:
             )
 
     def test_a_settled_transactions_day_lands_on_the_frozen_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The status seam's ``db.func.now()`` assignment is frozen too.
 
@@ -159,9 +160,7 @@ class TestTheDatabaseClockIsTheTestClock:
                 f"{FROZEN_DATE!r}"
             )
 
-    def test_an_onupdate_column_is_frozen_on_a_row_update(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_onupdate_column_is_frozen_on_a_row_update(self, app, seed_user, seed_periods):
         """``updated_at`` re-stamps from the frozen clock, not the wall clock.
 
         The ``onupdate=NOW()`` mechanism: 23 columns re-stamp on every UPDATE,
@@ -184,9 +183,7 @@ class TestTheDatabaseClockIsTheTestClock:
                 f"updated_at is {txn.updated_at!r}, not the frozen {FROZEN_DATE!r}"
             )
 
-    def test_a_bulk_update_is_frozen_too(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_bulk_update_is_frozen_too(self, app, seed_user, seed_periods):
         """A statement-level UPDATE bypasses the ORM and is frozen anyway.
 
         ``carry_forward_service`` moves rows with ``query.update(...)``, which
@@ -235,12 +232,10 @@ class TestTheDatabaseClockIsTheTestClock:
         """
         with app.app_context():
             assert event.contains(
-                _db.engine, "before_cursor_execute", _rewrite_db_clock_calls,
+                db.engine, "before_cursor_execute", _rewrite_db_clock_calls,
             ), "the frozen-clock rewriter is not bound to the engine"
 
-    def test_a_raw_text_date_default_is_frozen_too(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_raw_text_date_default_is_frozen_too(self, app, seed_user, seed_periods):
         """``entry_date`` defaults to ``CURRENT_DATE`` and must be frozen.
 
         The fourth mechanism, and the one an ``isinstance(..., now)``
@@ -296,9 +291,7 @@ class TestTheDatabaseClockIsTheTestClock:
         rewritten = _rewrite_db_clock_calls(None, None, dml, {}, None, False)[0]
         assert "now()" not in rewritten and "TIMESTAMPTZ '" in rewritten
 
-    def test_rows_written_in_sequence_keep_their_order(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_rows_written_in_sequence_keep_their_order(self, app, seed_user, seed_periods):
         """Two anchors written in order are strictly increasing, not tied.
 
         The reason the frozen clock advances a microsecond per row rather than
@@ -339,9 +332,8 @@ class TestTheDatabaseClockIsTheTestClock:
             # instant, it never overwrites one a fixture chose.
             assert first.created_at.date() == seed_periods[4].start_date
 
-    def test_same_instant_writes_builds_the_tie_production_produces(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_same_instant_writes_builds_the_tie_production_produces(self, app, seed_user):
         """Ledger row **N-209**: the suite gets a door onto the flat instant.
 
         The microsecond step above is deliberate and load-bearing -- and it also

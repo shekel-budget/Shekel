@@ -7,8 +7,11 @@ import re
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctTypeEnum, CompoundingFrequencyEnum
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.interest_params import InterestParams
 from app.models.loan_params import LoanParams
@@ -84,13 +87,15 @@ def _create_hysa_account(seed_user, db_session, name="My HYSA"):
 class TestDashboardGrouping:
     """Dashboard groups accounts by category."""
 
-    def test_dashboard_groups_by_category(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_groups_by_category(self, auth_client):
         """Dashboard shows category headers."""
         resp = auth_client.get("/savings")
         assert resp.status_code == 200
         assert b"Asset" in resp.data
 
-    def test_dashboard_hysa_shows_interest(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_hysa_shows_interest(self, auth_client, seed_user):
         """HYSA account card shows APY info."""
         _create_hysa_account(seed_user, db.session)
         db.session.commit()
@@ -100,7 +105,8 @@ class TestDashboardGrouping:
         assert b"HYSA" in resp.data
         assert b"APY" in resp.data
 
-    def test_dashboard_emergency_includes_hysa(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_emergency_includes_hysa(self, auth_client, seed_user):
         """Emergency fund total includes HYSA balances."""
         # Create a savings account so emergency fund section appears.
         _create_savings_account(seed_user, db.session)
@@ -113,7 +119,8 @@ class TestDashboardGrouping:
         # D6-F fold: the EF card is now the Savings group card's footer line.
         assert b"Emergency fund coverage" in resp.data
 
-    def test_dashboard_savings_goals_unchanged(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_savings_goals_unchanged(self, auth_client, seed_user):
         """Goals section renders correctly (regression)."""
         savings_acct = _create_savings_account(seed_user, db.session)
 
@@ -134,7 +141,8 @@ class TestDashboardGrouping:
         assert b"Emergency Fund" in resp.data
         assert b"Emergency fund coverage" in resp.data
 
-    def test_dashboard_mortgage_shows_rate(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_mortgage_shows_rate(self, auth_client, seed_user):
         """Mortgage card shows interest rate."""
         create_loan_account(
             seed_user, db.session,
@@ -150,7 +158,8 @@ class TestDashboardGrouping:
         assert b"Mortgage" in resp.data
         assert b"6.500%" in resp.data
 
-    def test_dashboard_auto_loan_shows_payment(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_auto_loan_shows_payment(self, auth_client, seed_user):
         """Auto loan card shows monthly payment."""
         create_loan_account(
             seed_user, db.session,
@@ -166,7 +175,8 @@ class TestDashboardGrouping:
         assert b"Auto Loan" in resp.data
         assert b"Monthly Payment" in resp.data
 
-    def test_dashboard_liability_category(self, auth_client, seed_user, db, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_dashboard_liability_category(self, auth_client, seed_user):
         """Liabilities grouped under Liability header."""
         create_loan_account(
             seed_user, db.session,
@@ -185,7 +195,7 @@ class TestDashboardGrouping:
         # allocation bar's legend (seg.label|title), retired with P-AC1.
         assert b"Liabilities" in resp.data
 
-    def test_dashboard_no_accounts(self, app, db, seed_user):
+    def test_dashboard_no_accounts(self, app, seed_user):
         """Empty state renders the dashboard page with navigation elements.
 
         When no active accounts exist, the page should still render the
@@ -201,9 +211,8 @@ class TestDashboardGrouping:
         assert b"Accounts" in resp.data
         assert b"New Account" in resp.data
 
-    def test_emergency_fund_uses_is_liquid(
-        self, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_emergency_fund_uses_is_liquid(self, auth_client, seed_user):
         """Emergency fund total includes all is_liquid=True accounts.
 
         Checking and Savings are is_liquid=True by default. HYSA and
@@ -250,9 +259,8 @@ class TestDashboardGrouping:
         # D6-F fold: the EF card is now the Savings group card's footer line.
         assert b"Emergency fund coverage" in resp.data
 
-    def test_user_created_liquid_type_in_emergency_fund(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_user_created_liquid_type_in_emergency_fund(self, app, auth_client, seed_user):
         """A user-created type with is_liquid=True contributes to emergency fund."""
         from app.enums import AcctCategoryEnum
 
@@ -292,7 +300,7 @@ class TestAccountHardDelete:
     guard chain before permanent deletion is allowed.
     """
 
-    def test_hard_delete_account_no_history(self, app, auth_client, seed_user, db):
+    def test_hard_delete_account_no_history(self, app, auth_client, seed_user):
         """C-5A.5-22: Account with no transactions or templates is permanently deleted.
 
         $0-anchor: a non-zero anchor posts its Step-5 opening correction and
@@ -313,9 +321,7 @@ class TestAccountHardDelete:
             assert b"permanently deleted" in resp.data
             assert db.session.get(Account, acct_id) is None
 
-    def test_hard_delete_nonzero_anchor_deletes_it(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_hard_delete_nonzero_anchor_deletes_it(self, app, auth_client, seed_user):
         """A non-zero-anchor account holding nothing else is deleted.
 
         ruling#2784: the $5000 opening books both its halves on the
@@ -337,7 +343,7 @@ class TestAccountHardDelete:
             assert db.session.get(Account, acct_id) is None
 
     def test_hard_delete_account_with_history(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """C-5A.5-23: Account with transactions is blocked and archived instead."""
         with app.app_context():
@@ -369,8 +375,9 @@ class TestAccountHardDelete:
             assert reloaded is not None
             assert reloaded.is_active is False
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_hard_delete_configured_loan_holding_only_its_opening_is_deleted(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """C-5A.5-24: a configured loan holding only its opening is deleted.
 
@@ -409,9 +416,7 @@ class TestAccountHardDelete:
             assert db.session.get(Account, acct_id) is None
             assert db.session.get(LoanParams, params_id) is None
 
-    def test_hard_delete_blocked_by_transfer_templates(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_hard_delete_blocked_by_transfer_templates(self, app, auth_client, seed_user):
         """C-5A.5-25: Account referenced by a transfer template cannot be deleted."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
@@ -446,9 +451,7 @@ class TestAccountHardDelete:
             db.session.refresh(savings)
             assert savings.is_active is True
 
-    def test_hard_delete_blocked_by_transaction_templates(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_hard_delete_blocked_by_transaction_templates(self, app, auth_client, seed_user):
         """C-5A.5-26: Account referenced by a RECURRING definition cannot be deleted.
 
         The definition carries a cadence since plan step balance:X-bi-7a
@@ -482,7 +485,7 @@ class TestAccountHardDelete:
             db.session.refresh(savings)
             assert savings.is_active is True
 
-    def test_hard_delete_account_idor(self, app, auth_client, seed_user, db):
+    def test_hard_delete_account_idor(self, app, auth_client):
         """C-5A.5-27: Hard-deleting another user's account returns 404 (security)."""
 
         with app.app_context():
@@ -523,9 +526,8 @@ class TestAccountHardDelete:
             assert resp.status_code == 404
             assert db.session.get(Account, other_id) is not None
 
-    def test_cockpit_separates_active_and_archived_accounts(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cockpit_separates_active_and_archived_accounts(self, app, auth_client, seed_user):
         """C-5A.5-28: The cockpit shows active and archived in separate sections.
 
         After Loop B P4 the standalone /accounts table was retired; the
@@ -575,7 +577,7 @@ class TestAccountHardDelete:
             ), "the archived drawer did not render $5,000.00 as Last Balance"
 
     def test_hard_delete_account_with_history_already_archived(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Already-archived account with transactions stays archived without re-archiving."""
         with app.app_context():
@@ -608,9 +610,8 @@ class TestAccountHardDelete:
             assert reloaded is not None
             assert reloaded.is_active is False
 
-    def test_hard_delete_account_with_anchor_history(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_hard_delete_account_with_anchor_history(self, app, auth_client, seed_user):
         """Account with anchor history records but no txns is permanently deleted.
 
         $0-anchor create (no opening posted), then a directly-added history
@@ -643,9 +644,7 @@ class TestAccountHardDelete:
             assert db.session.get(Account, acct_id) is None
             assert db.session.get(AccountAnchorHistory, history_id) is None
 
-    def test_hard_delete_blocked_by_archived_transfer_template(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_hard_delete_blocked_by_archived_transfer_template(self, app, auth_client, seed_user):
         """Account referenced by an archived transfer template is still blocked.
 
         The transfer_templates.from_account_id FK is ON DELETE RESTRICT,
@@ -684,9 +683,7 @@ class TestAccountHardDelete:
             db.session.refresh(savings)
             assert savings.is_active is True
 
-    def test_archive_label_in_flash_accounts(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_archive_label_in_flash_accounts(self, app, auth_client, seed_user):
         """Archive flash message says 'archived' not 'deactivated'."""
         with app.app_context():
             savings = _create_savings_account(

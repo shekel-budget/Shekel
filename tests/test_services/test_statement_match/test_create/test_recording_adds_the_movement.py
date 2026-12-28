@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 
@@ -34,9 +35,7 @@ def _balance_on(seed_user, day):
 class TestRecordingALineAddsTheMovement:
     """The money property: the app now holds what the bank showed."""
 
-    def test_the_balance_falls_by_what_the_bank_took(
-        self, app, db, seed_user,
-    ):
+    def test_the_balance_falls_by_what_the_bank_took(self, app, seed_user):
         """A movement the app did not have is a movement the app now has.
 
         This is the whole point of the step and the reason it is marked MOVES
@@ -61,9 +60,7 @@ class TestRecordingALineAddsTheMovement:
             assert after == before - Decimal("57.96")
 
     @pytest.mark.parametrize("filed_at_import", [False, True])
-    def test_the_act_records_WHICH_consent_it_had(
-        self, app, db, seed_user, filed_at_import,
-    ):
+    def test_the_act_records_WHICH_consent_it_had(self, app, seed_user, filed_at_import):
         """Ruling **R-GT**, at this package's SECOND writer of a match act.
 
         Both doors reach ``record_match``, and ``filed_at_import`` is
@@ -99,9 +96,7 @@ class TestRecordingALineAddsTheMovement:
 
             assert match_on(line.id).filed_at_import is filed_at_import
 
-    def test_the_envelope_s_recorded_cost_grows_by_the_purchase(
-        self, app, db, seed_user,
-    ):
+    def test_the_envelope_s_recorded_cost_grows_by_the_purchase(self, app, seed_user):
         """A ``purchases`` close IS its entries, so the row cost more.
 
         Not a side effect to tolerate: the bank is the evidence that this
@@ -125,9 +120,7 @@ class TestRecordingALineAddsTheMovement:
                 (one.amount for one in events_of(envelope)), Decimal("0"),
             ) == Decimal("177.96")
 
-    def test_the_purchase_carries_BOTH_of_the_banks_days(
-        self, app, db, seed_user,
-    ):
+    def test_the_purchase_carries_BOTH_of_the_banks_days(self, app, seed_user):
         """Ruling **R-FW**: a purchase has a budget clock and a cash clock.
 
         The day it was MADE is what the bank states inside a card line's
@@ -153,9 +146,7 @@ class TestRecordingALineAddsTheMovement:
             assert bought.happened_on == posted - timedelta(days=3)
             assert recorded.made_on == posted - timedelta(days=3)
 
-    def test_the_purchase_says_the_BANK_wrote_its_figure(
-        self, app, db, seed_user,
-    ):
+    def test_the_purchase_says_the_BANK_wrote_its_figure(self, app, seed_user):
         """Ruling **R-BAL61**, at the one site that states ``observed``.
 
         The born-purchase builder (``_create._born_purchase``) is one of the
@@ -181,9 +172,7 @@ class TestRecordingALineAddsTheMovement:
             assert bought.amount == Decimal("57.96")
             assert share_for(bought, envelope).said_by is WhoSaid.BANK
 
-    def test_a_line_stating_no_made_day_takes_the_posting_day(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_stating_no_made_day_takes_the_posting_day(self, app, seed_user):
         """179 of 361 lines state none, so this is the majority arm.
 
         The posting day is the tightest bound a source stating nothing
@@ -203,7 +192,7 @@ class TestRecordingALineAddsTheMovement:
             assert bought.happened_on == posted
             assert bought.side.bank_day.day == posted
 
-    def test_the_line_stops_being_unexplained(self, app, db, seed_user):
+    def test_the_line_stops_being_unexplained(self, app, seed_user):
         """Recorded through the SAME match door as every correspondence.
 
         Ruling **R-FT**'s table and ruling **R-FV**'s identity-only rule are

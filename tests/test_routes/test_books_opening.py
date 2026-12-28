@@ -38,6 +38,8 @@ way -- so the field names asserted below are read out of the RENDERED page.
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, TxnTypeEnum
@@ -132,9 +134,8 @@ def _account_with_a_planned_bill(seed_user, seed_periods):
 class TestTheCardIsRendered:
     """The form's entrance, and the kinds it is withheld from."""
 
-    def test_the_edit_page_carries_the_books_opening_card(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_edit_page_carries_the_books_opening_card(self, app, auth_client, seed_user):
         """GET /accounts/<id>/edit renders the card, its anchor and its POST target."""
         with app.app_context():
             account_id = seed_user["account"].id
@@ -151,9 +152,7 @@ class TestTheCardIsRendered:
             assert 'name="opened_on"' in html
             assert 'name="opening_equity"' in html
 
-    def test_the_create_form_carries_no_books_opening_card(
-        self, app, auth_client, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_the_create_form_carries_no_books_opening_card(self, app, auth_client):
         """GET /accounts/new offers no restatement, and that is not an oversight.
 
         A brand-new account holds no records for an assertion to contain, so
@@ -167,9 +166,8 @@ class TestTheCardIsRendered:
             assert resp.status_code == 200
             assert "When the books opened" not in resp.data.decode()
 
-    def test_a_LOAN_edit_page_carries_no_card(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_LOAN_edit_page_carries_no_card(self, app, auth_client, seed_user):
         """A loan's opening is its original principal, so the card is ABSENT.
 
         Absent rather than disabled: an affordance whose submission is
@@ -187,9 +185,8 @@ class TestTheCardIsRendered:
             assert resp.status_code == 200
             assert "When the books opened" not in resp.data.decode()
 
-    def test_the_balance_history_card_links_to_the_door(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_balance_history_card_links_to_the_door(self, app, auth_client, seed_user):
         """The SECOND entrance: the opening row on the cash detail page.
 
         The card is a RECORD and not a write door -- its own module says so --
@@ -206,9 +203,8 @@ class TestTheCardIsRendered:
             assert f"/accounts/{account_id}/edit#books-opening" in html
             assert "Restate" in html
 
-    def test_an_ARCHIVED_accounts_drawer_card_REACHES_the_form(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_ARCHIVED_accounts_drawer_card_REACHES_the_form(self, app, auth_client, seed_user):
         """Finding **N-430**: the entrance an archived account could not click.
 
         **The destination is FETCHED, not merely asserted.**  A card that
@@ -255,9 +251,8 @@ class TestTheCardIsRendered:
 class TestTheDoor:
     """What the POST does, refuses, and says."""
 
-    def test_a_restatement_is_recorded_and_acknowledged(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_restatement_is_recorded_and_acknowledged(self, app, auth_client, seed_user):
         """The happy path: the row moves and the owner is told what did not.
 
         The acknowledgement names the LIMITATION as well as the change,
@@ -284,9 +279,10 @@ class TestTheDoor:
             assert governing.opening_equity == Decimal("4321.00")
             assert governing.opening_id != standing.opening_id
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_restating_what_already_stands_says_so_without_writing(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """Ruling **R-EQ** at the surface: reported as success, and honestly.
 
         "Nothing was changed" rather than "recorded", which would be false --
@@ -307,9 +303,8 @@ class TestTheDoor:
                 standing.opening_id
             )
 
-    def test_a_FUTURE_day_is_refused_and_the_reason_is_rendered(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_FUTURE_day_is_refused_and_the_reason_is_rendered(self, app, auth_client, seed_user):
         """The service's sentence reaches the page rather than a 500 or silence.
 
         A refusal that renders nothing is the defect this package's own
@@ -331,9 +326,8 @@ class TestTheDoor:
                 standing.opening_id
             )
 
-    def test_a_MISSING_field_is_refused_and_nothing_is_written(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_MISSING_field_is_refused_and_nothing_is_written(self, app, auth_client, seed_user):
         """Both fields are required, and a bad payload writes no row.
 
         A restatement means *the figure on file is wrong and here is the right
@@ -355,9 +349,10 @@ class TestTheDoor:
                 standing.opening_id
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_LOAN_is_refused_at_the_door_as_well_as_in_the_card(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """The card being absent is not the gate, because a KIND is editable.
 
         An account re-typed to a mortgage in a second tab can still have this
@@ -383,9 +378,8 @@ class TestTheDoor:
                 standing.opening_id
             )
 
-    def test_an_ARCHIVED_account_can_COMPLETE_a_restatement(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_ARCHIVED_account_can_COMPLETE_a_restatement(self, app, auth_client, seed_user):
         """A REGRESSION GUARD on the capability this step makes clickable.
 
         **It would pass on the pre-fix tree, and saying so is the point.**  The
@@ -441,9 +435,10 @@ class TestTheDoor:
 class TestWhatTheCardSAYS:
     """The two facts the card renders that nothing else in the app does."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_DERIVED_opening_is_badged_and_a_declared_one_is_not(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """The badge is the card's whole reason for existing, and it was ungraded.
 
         Adversarial review, 2026-08-31: inverting the ``declared`` comparison
@@ -488,9 +483,8 @@ class TestWhatTheCardSAYS:
             assert "Nobody stated this figure" not in declared_page
             assert "888.00" in declared_page
 
-    def test_the_ceiling_STOPS_at_the_earliest_asserted_balance(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_ceiling_STOPS_at_the_earliest_asserted_balance(self, app, auth_client, seed_user):
         """The term that binds on an ordinary account, and the one added last.
 
         **Both ceiling cases here asserted the WRONG bound until 2026-08-31**:
@@ -526,7 +520,7 @@ class TestWhatTheCardSAYS:
 
     def test_the_ceiling_STOPS_before_the_earliest_movement(
         self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    ):
         """The MOVEMENT term, isolated by an account that asserts nothing.
 
         A movement is refused ON the opening day as well as after it, so the
@@ -565,7 +559,7 @@ class TestWhatTheCardSAYS:
 
     def test_the_ceiling_is_TODAY_when_the_account_records_nothing(
         self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    ):
         """The clock term, and the only state in which it is the smallest.
 
         An account with neither an assertion nor a movement is bounded only by
@@ -604,9 +598,10 @@ class TestWhatTheCardSAYS:
             assert f'max="{display_today().isoformat()}"' in html
             assert "has not happened yet" in html
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_account_with_NO_opening_row_still_renders_its_edit_page(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """A broken invariant costs the CARD, never the page.
 
         Adversarial review, 2026-08-31: the context builder read through
@@ -638,9 +633,8 @@ class TestWhatTheCardSAYS:
 class TestOwnership:
     """404 for both "not found" and "not yours", and nothing written either way."""
 
-    def test_an_account_that_does_not_exist_is_404(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_that_does_not_exist_is_404(self, app, auth_client):
         """A missing id answers 404, not a 500 out of the service."""
         with app.app_context():
             resp = auth_client.post(
@@ -652,9 +646,8 @@ class TestOwnership:
             )
             assert resp.status_code == 404
 
-    def test_another_owners_account_is_404_and_UNTOUCHED(
-        self, app, auth_client, seed_user, seed_second_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("auth_client", "seed_second_user", "seed_periods")
+    def test_another_owners_account_is_404_and_UNTOUCHED(self, app, auth_client, seed_second_user):
         """The IDOR case, with the write checked as well as the status.
 
         A 404 from the URL MAP and a 404 from the ownership gate look
@@ -678,9 +671,8 @@ class TestOwnership:
             assert after.opening_id == standing.opening_id
             assert after.opening_equity == standing.opening_equity
 
-    def test_the_route_still_resolves_for_its_own_owner(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_route_still_resolves_for_its_own_owner(self, app, auth_client, seed_user):
         """The URL MAP half, paired with the IDOR case above.
 
         Moving a route leaves its ownership control passing and guarding
@@ -711,9 +703,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
     The route composes both now, and these cases grade that they agree.
     """
 
-    def test_the_MATCHED_LINE_term_bounds_the_box(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_MATCHED_LINE_term_bounds_the_box(self, app, auth_client, seed_user, seed_periods):
         """The fourth term, isolated by an account that records nothing else.
 
         FIRING CONTROL: without it the ceiling reads TODAY on an account whose
@@ -754,8 +744,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert early.strftime("%b %-d, %Y") in html
 
     def test_the_MATCHED_LINE_term_WINS_over_a_LATER_movement(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The PRODUCTION shape, which no other case renders.
 
         Every other matched-line case isolates the term on an account that
@@ -818,8 +808,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "already records money moving" not in html
 
     def test_the_sentence_names_the_bound_the_MAX_came_from(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """FIRING CONTROL for the defect this refactor fixed.
 
         An account asserted early and first settled LATER: the ceiling comes
@@ -860,8 +850,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             assert "already records money moving" not in html
 
     def test_the_PLANNED_ROW_term_bounds_the_box_where_the_door_does(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The fifth term (ruling R-PC88; plan step pay_calendar:C18-a, review M2).
 
         An account whose only record is an every-paycheck recurring bill,
@@ -894,9 +884,8 @@ class TestTheCeilingNamesTheBoundThatBinds:
             ).data.decode()
             assert "Books restated" in accepted
 
-    def test_a_BRAND_NEW_account_is_not_told_it_records_nothing(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_BRAND_NEW_account_is_not_told_it_records_nothing(self, app, auth_client, seed_user):
         """FIRING CONTROL for the TIE, which is the ordinary case and not an edge.
 
         ``account_service.create_account`` writes the origination opening and
@@ -939,8 +928,8 @@ class TestAnUnreadableScheduleIsRefusedNotA500:
     """The step's review, L7: the POST raised on a rule no walk can read."""
 
     def test_the_POST_flashes_the_refusal_and_writes_nothing(
-        self, app, auth_client, db, seed_user, seed_periods, monkeypatch,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
         """The service fails closed, and the page it returns to still renders.
 
         The day is the box's own ``max``, which the walkable schedule ACCEPTS

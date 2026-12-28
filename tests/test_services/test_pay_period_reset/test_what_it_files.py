@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.services import pay_period_admin
 from app.services.ledger_lines import linked_key
@@ -79,9 +80,7 @@ class TestAResetFilesTheLoanGenesis:
     repopulation left both re-syncs at their fixpoint, and went with them.*
     """
 
-    def test_the_genesis_files_anew_and_nets_the_same_after_a_reset(
-        self, app, db, seed_user,
-    ):
+    def test_the_genesis_files_anew_and_nets_the_same_after_a_reset(self, app, seed_user):
         """Genesis nets -(anchor) before AND after reset, re-attributed anew.
 
         Opening -250000 + true-up +150000 = -100000 == -(anchor 100000).  After
@@ -141,9 +140,7 @@ class TestAResetFilesTheAccountOpenings:
     this docstring named it until X-f1c3c.
     """
 
-    def test_the_openings_file_anew_and_net_the_same_after_a_reset(
-        self, app, db, seed_user,
-    ):
+    def test_the_openings_file_anew_and_net_the_same_after_a_reset(self, app, seed_user):
         """The Checking opening nets +1000 before AND after, re-attributed anew.
 
         The seed Checking's $1000.00 opening nets 1000.00 before the reset;

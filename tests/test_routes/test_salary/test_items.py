@@ -101,7 +101,7 @@ class TestDeductions:
             )
             db.session.add(deduction)
             db.session.flush()
-            rule = make_line_cadence_rule(db.session, deduction, 24)
+            rule = make_line_cadence_rule(deduction, 24)
             db.session.commit()
             rule_id, ded_id = rule.id, deduction.id
             assert db.session.get(RecurrenceRule, rule_id).paycheck_line_id == ded_id
@@ -135,7 +135,7 @@ class TestDeductions:
             )
             db.session.add(deduction)
             db.session.flush()
-            rule = make_line_cadence_rule(db.session, deduction, 12)
+            rule = make_line_cadence_rule(deduction, 12)
             db.session.commit()
             rule_id, ded_id = rule.id, deduction.id
 

@@ -9,6 +9,22 @@ from app import create_app
 from app.config import configuration
 from app.utils.log_events import ACCESS, EVT_RATE_LIMIT_EXCEEDED
 from tests._configurations import production_environment
+from tests._limited_app import limited_app
+
+
+def _one_guess_too_many(limited):
+    """Guess the owner's password six times in *limited*, one past the limit of five.
+
+    Returns the last answer.
+    """
+    with limited.app_context():
+        browser = limited.test_client()
+        for _ in range(6):
+            response = browser.post("/login", data={
+                "email": "test@shekel.local",
+                "password": "wrongpassword",
+            })
+    return response
 
 
 class TestErrorPages:
@@ -25,75 +41,32 @@ class TestErrorPages:
     the switch itself.
     """
 
-    def test_404_renders_custom_page(self, app, auth_client):
+    def test_404_renders_custom_page(self, auth_client):
         """GET /nonexistent-path returns 404 with custom template."""
         response = auth_client.get("/this-page-does-not-exist")
         assert response.status_code == 404
         html = response.data.decode()
         assert "Page Not Found" in html
 
-    def test_404_contains_navigation(self, app, auth_client):
+    def test_404_contains_navigation(self, auth_client):
         """404 page contains a recovery link back to the dashboard."""
         response = auth_client.get("/this-page-does-not-exist")
         html = response.data.decode()
         assert "/dashboard" in html
         assert "Back to Dashboard" in html
 
-    def test_429_renders_custom_page(self, app, seed_user):
-        """Rate-limited request returns 429 with custom template.
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_renders_custom_page(self):
+        """Rate-limited request returns 429 with custom template."""
+        with limited_app() as limited:
+            response = _one_guess_too_many(limited)
 
-        ``try``/``finally`` cleanup: the limiter is reset and disabled
-        even when the assertions below fail.  Without this guard a
-        failed assertion would leave ``limiter.enabled = True`` and a
-        populated rate-limit bucket on the Limiter singleton, which
-        every subsequent test on the same xdist worker would
-        inherit -- see ``phase1-flake-investigation.md`` failure
-        shape #1 for the full failure mode.
-        """
-        with app.app_context():
-            # Create a fresh app with rate limiting enabled
-            # (the suite's configuration disables it).
-            rate_app = create_app("testing")
-            rate_app.config["RATELIMIT_ENABLED"] = True
+        assert response.status_code == 429
+        html = response.data.decode()
+        assert "Too Many Requests" in html
 
-            from app.rate_limits import limiter  # pylint: disable=import-outside-toplevel
-            limiter.enabled = True
-            limiter.init_app(rate_app)
-
-            try:
-                rate_client = rate_app.test_client()
-
-                with rate_app.app_context():
-                    # Exceed the 5-per-15-minutes login rate limit.
-                    for _ in range(6):
-                        response = rate_client.post("/login", data={
-                            "email": "test@shekel.local",
-                            "password": "wrongpassword",
-                        })
-
-                    # The last response is guaranteed to be rate-limited.
-                    assert response.status_code == 429
-                    html = response.data.decode()
-                    assert "Too Many Requests" in html
-            finally:
-                # Clean up: dispose the secondary app's engine to
-                # release connections, clear the rate-limit storage's
-                # counters (so a future test that flips
-                # ``limiter.enabled = True`` without calling
-                # ``init_app`` cannot inherit non-zero counts from
-                # this test -- see Issue 2a of
-                # shekel-audits/security-2026-04-15/c-38-followups.md),
-                # and reset limiter for other tests.  The ``finally``
-                # guarantees this runs even if an assertion above
-                # raised.
-                with rate_app.app_context():
-                    from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-                    _db.engine.dispose()
-                if limiter._storage is not None:  # pylint: disable=protected-access
-                    limiter.reset()
-                limiter.enabled = False
-
-    def test_429_includes_retry_after_header(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_includes_retry_after_header(self):
         """429 response includes a Retry-After header near 15 minutes.
 
         The header is computed by Flask-Limiter as
@@ -108,43 +81,19 @@ class TestErrorPages:
         narrow enough that a real regression (e.g. the window
         downgraded to a few seconds) would still fire.  See
         ``phase1-flake-investigation.md`` failure shape #1.
-
-        ``try``/``finally`` cleanup mirrors ``test_429_renders_custom_page``;
-        see that test's docstring for the rationale.
         """
-        with app.app_context():
-            rate_app = create_app("testing")
-            rate_app.config["RATELIMIT_ENABLED"] = True
+        with limited_app() as limited:
+            response = _one_guess_too_many(limited)
 
-            from app.rate_limits import limiter  # pylint: disable=import-outside-toplevel
-            limiter.enabled = True
-            limiter.init_app(rate_app)
+        assert response.status_code == 429
+        retry_after = int(response.headers["Retry-After"])
+        assert 895 <= retry_after <= 900, (
+            f"Retry-After should be ~900s (15-min window), "
+            f"got {retry_after}"
+        )
 
-            try:
-                rate_client = rate_app.test_client()
-
-                with rate_app.app_context():
-                    for _ in range(6):
-                        response = rate_client.post("/login", data={
-                            "email": "test@shekel.local",
-                            "password": "wrongpassword",
-                        })
-
-                    assert response.status_code == 429
-                    retry_after = int(response.headers["Retry-After"])
-                    assert 895 <= retry_after <= 900, (
-                        f"Retry-After should be ~900s (15-min window), "
-                        f"got {retry_after}"
-                    )
-            finally:
-                with rate_app.app_context():
-                    from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-                    _db.engine.dispose()
-                if limiter._storage is not None:  # pylint: disable=protected-access
-                    limiter.reset()
-                limiter.enabled = False
-
-    def test_429_emits_rate_limit_exceeded_event(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_429_emits_rate_limit_exceeded_event(self):
         """429 handler emits a structured ``rate_limit_exceeded`` event.
 
         Audit Commit C-15 / finding F-146.  Without this event, a slow
@@ -155,15 +104,6 @@ class TestErrorPages:
         signal -- not the 429 status code (which only the rate-limited
         client sees).
         """
-        rate_app = create_app("testing")
-        rate_app.config["RATELIMIT_ENABLED"] = True
-
-        from app.rate_limits import limiter  # pylint: disable=import-outside-toplevel
-        limiter.enabled = True
-        limiter.init_app(rate_app)
-
-        rate_client = rate_app.test_client()
-
         captured = []
 
         class _Capture(logging.Handler):
@@ -178,32 +118,12 @@ class TestErrorPages:
         target_logger = logging.getLogger("app")
         target_logger.addHandler(capture_handler)
         try:
-            with rate_app.app_context():
-                # Five attempts succeed under the per-route 5/15min
-                # ceiling; the sixth trips the rate limit.  We make
-                # exactly one extra request after the ceiling so the
-                # captured list contains exactly one ``rate_limit_exceeded``
-                # record for an unambiguous assertion.
-                for _ in range(6):
-                    response = rate_client.post("/login", data={
-                        "email": "test@shekel.local",
-                        "password": "wrongpassword",
-                    })
-
-                assert response.status_code == 429
+            # The limit is five, so the one guess past it writes the one record.
+            with limited_app() as limited:
+                response = _one_guess_too_many(limited)
         finally:
             target_logger.removeHandler(capture_handler)
-            with rate_app.app_context():
-                from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-                _db.engine.dispose()
-            # Clear counters before disabling so a future test that
-            # flips ``limiter.enabled = True`` without calling
-            # ``init_app`` cannot inherit non-zero counts from this
-            # test -- see Issue 2a of
-            # shekel-audits/security-2026-04-15/c-38-followups.md.
-            if limiter._storage is not None:  # pylint: disable=protected-access
-                limiter.reset()
-            limiter.enabled = False
+        assert response.status_code == 429
 
         # Filter to the rate-limit events.  ``log_event`` annotates
         # the record with ``event`` and ``category`` extras so we can
@@ -263,8 +183,8 @@ class TestErrorPages:
 
         # Dispose the secondary app's engine to release connections.
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_400_contains_navigation(self):
         """400 page contains a recovery link back to the dashboard."""
@@ -285,8 +205,8 @@ class TestErrorPages:
             assert "Back to Dashboard" in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_400_does_not_leak_werkzeug_details(self):
         """400 response body does not contain Werkzeug version or debug info.
@@ -315,8 +235,8 @@ class TestErrorPages:
             assert "debugger" not in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_403_renders_custom_page(self):
         """403 error returns the custom error template, not Werkzeug default.
@@ -344,8 +264,8 @@ class TestErrorPages:
             assert "werkzeug" not in html.lower()
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_403_contains_navigation(self):
         """403 page contains a recovery link back to the dashboard."""
@@ -366,8 +286,8 @@ class TestErrorPages:
             assert "Back to Dashboard" in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_403_does_not_leak_werkzeug_details(self):
         """403 response body does not contain Werkzeug version or debug info."""
@@ -390,8 +310,8 @@ class TestErrorPages:
             assert "debugger" not in html
 
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_500_renders_custom_page(self):
         """500 error returns the custom error template."""
@@ -416,8 +336,8 @@ class TestErrorPages:
 
         # Dispose the secondary app's engine to release connections.
         with error_app.app_context():
-            from app.extensions import db as _db  # pylint: disable=import-outside-toplevel
-            _db.engine.dispose()
+            from app.extensions import db  # pylint: disable=import-outside-toplevel
+            db.engine.dispose()
 
     def test_production_debug_false(self, monkeypatch):
         """Production has DEBUG=False."""

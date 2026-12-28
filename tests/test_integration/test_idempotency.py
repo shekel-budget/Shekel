@@ -14,6 +14,8 @@ categories, and pay periods. This file covers the remaining cases.
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.category import Category
 from app.models.paycheck_line import PaycheckLine
@@ -69,7 +71,7 @@ def _create_profile(seed_user):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
 
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -92,7 +94,8 @@ def _create_profile(seed_user):
 class TestLoginDoubleSubmit:
     """Double login refreshes session without error."""
 
-    def test_double_login_succeeds(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_double_login_succeeds(self, app, client):
         """POST /login twice with valid credentials succeeds both times
         and the session remains functional after each login. Verifies
         session integrity is preserved across double-submit."""
@@ -165,7 +168,8 @@ class TestRaiseDoubleSubmit:
     INSERT and the route surfaces idempotent success.
     """
 
-    def test_duplicate_raise_rejected(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_raise_rejected(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises twice creates exactly one raise."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -213,7 +217,8 @@ class TestDeductionDoubleSubmit:
     second INSERT and the route surfaces idempotent success.
     """
 
-    def test_duplicate_deduction_rejected(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_duplicate_deduction_rejected(self, app, auth_client, seed_user):
         """POST /salary/<id>/lines twice creates exactly one deduction."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -426,7 +431,7 @@ class TestTransactionDoubleSubmit:
 class TestPayPeriodGenerationIdempotency:
     """Pay period generation deduplicates by start_date."""
 
-    def test_double_submit_pay_period_generate(self, app, db, bare_user):
+    def test_double_submit_pay_period_generate(self, app, bare_user):
         """Generating pay periods twice with the same start date skips duplicates.
 
         The source checks existing start_dates and skips any that already
@@ -479,7 +484,7 @@ class TestPayPeriodGenerationIdempotency:
                 assert period.start_date == expected_start + timedelta(days=14 * i)
                 assert last_covered_day(period) == expected_start + timedelta(days=14 * i + 13)
 
-    def test_double_submit_pay_period_generate_overlapping_range(self, app, db, bare_user):
+    def test_double_submit_pay_period_generate_overlapping_range(self, app, bare_user):
         """Re-generating with an overlapping ON-GRID tail deduplicates the overlap.
 
         First batch: 10 periods starting 2026-06-01 (through 2026-10-05).
@@ -586,7 +591,7 @@ class TestMarkDoneDoubleSubmit:
 class TestCarryForwardDoubleSubmit:
     """Double carry-forward: second call is a no-op since source has 0 projected."""
 
-    def test_carry_forward_double_submit(self, app, db, seed_user, seed_periods):
+    def test_carry_forward_double_submit(self, app, seed_user, seed_periods):
         """Carrying forward twice moves items only once.
 
         After the first carry-forward, source period has 0 projected

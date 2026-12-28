@@ -254,8 +254,7 @@ def create_transfer(
 
 
 def create_settled_transfer(
-    seed_user, db_session, from_account, to_account, period,
-    amount=Decimal("100.00"), settled_amount=None,
+    seed_user, from_account, to_account, period, amount=Decimal("100.00"), settled_amount=None,
     settled_on=None, name=None, scenario=None, due_date=None,
 ):
     """Create an ad-hoc transfer and settle it (Paid), returning the parent.
@@ -285,8 +284,6 @@ def create_settled_transfer(
     Args:
         seed_user: The ``seed_user`` fixture dict (supplies ``user_id`` and
             the baseline scenario).
-        db_session: The test ``db.session``.  Read by nothing since step#6466: the
-            package's act checks what the app stored.
         from_account: The :class:`~app.models.account.Account` money leaves
             (the from-side).
         to_account: The account money enters (the to-side).
@@ -331,7 +328,6 @@ def create_settled_transfer(
     # pylint: disable=import-outside-toplevel
     from tests._events import transferred
 
-    del db_session
     transfer = create_transfer(
         seed_user, from_account, to_account, period,
         amount=amount, name=name, scenario=scenario, due_date=due_date,

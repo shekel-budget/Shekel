@@ -140,7 +140,7 @@ def the_payment_in_its_balance(seed_user, seed_periods, card):
     payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
     _true_up(card, "800.00", _JAN[17])
     _seed_import(
-        db, card, stated="-800.00", effective_on=_JAN[21], proved=True,
+        card, stated="-800.00", effective_on=_JAN[21], proved=True,
         lines=[(_JAN[18], "200.00")], period=(_JAN[15], _JAN[21]), file_name="jan.ofx",
     )
     db.session.commit()
@@ -256,7 +256,7 @@ def test_a_statement_that_closed_between_the_two_days(seed_user, seed_periods):
     _spent(seed_user, card, seed_periods[0], "1000.00", _JAN[3])
     payment = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN[4])
     _true_up(card, "800.00", _JAN[4])
-    _seed_import(db, card, lines=[(_JAN[6], "200.00")], file_name="jan.ofx")
+    _seed_import(card, lines=[(_JAN[6], "200.00")], file_name="jan.ofx")
     db.session.commit()
     matched(_line_of(card, _JAN[6]), payment)
     _names(payment, card, 1)
@@ -275,7 +275,7 @@ def _the_payment_out_of_checking(seed_user, seed_periods, card):
     payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
     _checking_typed(seed_user, "2000.00", _JAN[17])
     _seed_import(
-        db, checking, lines=[(_JAN[18], "-200.00")], period=(_JAN[15], _JAN[21]),
+        checking, lines=[(_JAN[18], "-200.00")], period=(_JAN[15], _JAN[21]),
         file_name="jan.csv",
     )
     db.session.commit()

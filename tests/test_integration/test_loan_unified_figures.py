@@ -37,6 +37,8 @@ import subprocess
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
@@ -106,7 +108,7 @@ ARM_STARTS_MONTHS_AGO = 6
 # ── Fixture helpers ───────────────────────────────────────────────
 
 
-def _create_fixed_loan(seed_user, period, *, name="C17 Mortgage"):
+def _create_fixed_loan(seed_user, *, name="C17 Mortgage"):
     """Materialise the canonical $300k fixed-rate mortgage.
 
     Mirrors ``test_loan_resolver_single_source._create_fixed_loan``
@@ -118,7 +120,6 @@ def _create_fixed_loan(seed_user, period, *, name="C17 Mortgage"):
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
-        period: The :class:`PayPeriod` to anchor the account to.
         name: The account name.
     """
     account = create_loan_account(
@@ -131,7 +132,7 @@ def _create_fixed_loan(seed_user, period, *, name="C17 Mortgage"):
     return account, loan_params_for(db.session, account.id)
 
 
-def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
+def _create_arm_loan(seed_user, *, name="C17 ARM"):
     """Materialise the canonical 5/5 ARM in its fixed-rate window.
 
     The shared factory carries no ARM knobs, so the ARM columns are set the way
@@ -146,7 +147,6 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
-        period: The :class:`PayPeriod` to anchor the account to.
         name: The account name.
     """
     today = date.today()
@@ -349,9 +349,8 @@ def test_months_saved_single_quantity(
 # ── C17-5: ARM payoff_date consistent across all surfaces ─────────
 
 
-def test_arm_payoff_date_consistent_across_surfaces(
-    app, auth_client, seed_user, seed_periods,
-):
+@pytest.mark.usefixtures("auth_client", "seed_periods")
+def test_arm_payoff_date_consistent_across_surfaces(app, auth_client, seed_user):
     """C17-5 / HIGH-08 / F-023: an ARM loan's payoff is identical across
     surfaces -- each surface compared against the producer it now reads.
 
@@ -387,7 +386,7 @@ def test_arm_payoff_date_consistent_across_surfaces(
     """
     with app.app_context():
         account, _params = _create_arm_loan(
-            seed_user, seed_periods[0],
+            seed_user,
         )
         _add_recurring_payment_with_extra(seed_user, account, Decimal("500.00"))
 
@@ -484,9 +483,8 @@ def _add_recurring_payment_with_extra(seed_user, loan_account, extra):
     db.session.commit()
 
 
-def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(
-    app, seed_user, seed_periods,
-):
+@pytest.mark.usefixtures("seed_periods")
+def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(app, seed_user):
     """R7d-g-3: the resolver's schedule is the CONTRACT; the FOLD carries the extra.
 
     Until plan step R7d-g-3 this test pinned step 8's seam fix the other way
@@ -522,7 +520,7 @@ def test_standing_extra_lives_in_the_fold_not_the_resolver_schedule(
     """
     with app.app_context():
         account, _params = _create_fixed_loan(
-            seed_user, seed_periods[0],
+            seed_user,
         )
         extra = Decimal("500.00")
         _add_recurring_payment_with_extra(seed_user, account, extra)

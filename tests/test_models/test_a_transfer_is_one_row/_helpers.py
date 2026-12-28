@@ -10,9 +10,10 @@ import re
 
 from sqlalchemy import text
 
-from app.extensions import db as _db
+from app.extensions import db
 from tests._test_helpers import (
     create_account_of_type,
+    create_transfer,
     load_migration_module,
     run_migration_callable,
 )
@@ -43,12 +44,12 @@ _TWIN_ROWS_SQL = (
 
 def _downgrade():
     """Run the shipped downgrade: every twin restored or built."""
-    run_migration_callable(_MIGRATION.downgrade, _db.session)
+    run_migration_callable(_MIGRATION.downgrade, db.session)
 
 
 def _upgrade():
     """Run the shipped upgrade: every twin kept and deleted."""
-    run_migration_callable(_MIGRATION.upgrade, _db.session)
+    run_migration_callable(_MIGRATION.upgrade, db.session)
 
 
 #: The downgrade's printed counts, every one of them, in the order it prints
@@ -80,7 +81,7 @@ def _downgrade_counts():
 def _twin_rows(transfer_ids):
     """Return every twin of *transfer_ids*, every column, in id order."""
     return [
-        dict(row) for row in _db.session.execute(
+        dict(row) for row in db.session.execute(
             text(_TWIN_ROWS_SQL), {"ids": list(transfer_ids)},
         ).mappings()
     ]
@@ -90,7 +91,7 @@ def _twin_of(transfer_id, *, income):
     """Return one side's twin of *transfer_id*, every column."""
     rows = [
         row for row in _twin_rows([transfer_id])
-        if (row["account_id"] == _db.session.execute(text(
+        if (row["account_id"] == db.session.execute(text(
             "SELECT CASE WHEN :income THEN to_account_id "
             "ELSE from_account_id END FROM budget.transfers WHERE id = :t"
         ), {"income": income, "t": transfer_id}).scalar_one())
@@ -101,21 +102,21 @@ def _twin_of(transfer_id, *, income):
 
 def _transfer(transfer_id):
     """Return the transfer's columns."""
-    return dict(_db.session.execute(text(
+    return dict(db.session.execute(text(
         "SELECT * FROM budget.transfers WHERE id = :t"
     ), {"t": transfer_id}).mappings().one())
 
 
 def _status_id(name):
     """Return the ``ref.statuses`` id named *name*."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "SELECT id FROM ref.statuses WHERE name = :n"
     ), {"n": name}).scalar_one()
 
 
 def _parent_transfer_id():
     """Return the ``parent_transfer`` amount source's id."""
-    return _db.session.execute(text(
+    return db.session.execute(text(
         "SELECT id FROM ref.amount_sources WHERE name = 'parent_transfer'"
     )).scalar_one()
 
@@ -128,23 +129,40 @@ def _stale_income_twin(seed_user, xfer):
     where the twins exist.  Returns the stale category's id.
     """
     stale = seed_user["categories"]["Rent"].id
-    _db.session.execute(text(
+    db.session.execute(text(
         "UPDATE budget.transactions SET category_id = :c WHERE id = :t"
     ), {"c": stale, "t": _twin_of(xfer.id, income=True)["id"]})
-    _db.session.commit()
+    db.session.commit()
     return stale
 
 
 def _accounts(seed_user):
     """Two savings accounts beside the seed checking account, committed."""
     savings = create_account_of_type(
-        seed_user, _db.session, "Savings", "One Row Savings",
+        seed_user, db.session, "Savings", "One Row Savings",
     )
     van = create_account_of_type(
-        seed_user, _db.session, "Savings", "One Row Van Fund",
+        seed_user, db.session, "Savings", "One Row Van Fund",
     )
-    _db.session.commit()
+    db.session.commit()
     return savings, van
+
+
+def _into_savings(seed_user, period, **stated):
+    """A planned transfer in *period* from Checking into the first of :func:`_accounts`, committed.
+
+    *stated* is what the case states of it, as its amount.  Returns the transfer
+    and the two accounts.
+    """
+    savings, van = _accounts(seed_user)
+    xfer = create_transfer(seed_user, seed_user["account"], savings, period, **stated)
+    db.session.commit()
+    return xfer, savings, van
+
+
+def _by_side(xfer):
+    """Both twins of *xfer*, every column, each under whether it is the money in."""
+    return {income: _twin_of(xfer.id, income=income) for income in (False, True)}
 
 
 #: The fields the upgrade refuses a twin over, spelled HERE rather than read
@@ -163,21 +181,21 @@ _COPIED = (
 
 def _what_if_scenario(seed_user):
     """A second, non-baseline scenario of the seed user, by SQL; its id."""
-    scenario = _db.session.execute(text(
+    scenario = db.session.execute(text(
         "INSERT INTO budget.scenarios (user_id, name, is_baseline) "
         "VALUES (:u, 'One Row What-if', FALSE) RETURNING id"
     ), {"u": seed_user["user"].id}).scalar_one()
-    _db.session.commit()
+    db.session.commit()
     return scenario
 
 
 def _new_category(user_id, group_name, item_name):
     """A category of *user_id* that no other row uses, by SQL; its id."""
-    category = _db.session.execute(text(
+    category = db.session.execute(text(
         "INSERT INTO budget.categories (user_id, group_name, item_name) "
         "VALUES (:u, :g, :i) RETURNING id"
     ), {"u": user_id, "g": group_name, "i": item_name}).scalar_one()
-    _db.session.commit()
+    db.session.commit()
     return category
 
 
@@ -192,9 +210,9 @@ def _second_owner(request):
     """
     second = request.getfixturevalue("seed_second_user")
     savings = create_account_of_type(
-        second, _db.session, "Savings", "Second Owner Savings",
+        second, db.session, "Savings", "Second Owner Savings",
     )
-    _db.session.commit()
+    db.session.commit()
     return {
         "user_id": second["user"].id,
         "checking": second["account"].id,
@@ -206,9 +224,9 @@ def _second_owner(request):
 
 def _set(table, row_id, values):
     """``UPDATE`` *values* onto one row of *table* by SQL, and commit."""
-    _db.session.execute(text(
+    db.session.execute(text(
         f"UPDATE budget.{table} SET "
         + ", ".join(f"{column} = :{column}" for column in values)
         + " WHERE id = :row_id"
     ), {**values, "row_id": row_id})
-    _db.session.commit()
+    db.session.commit()

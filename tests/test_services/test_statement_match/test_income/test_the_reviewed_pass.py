@@ -9,6 +9,7 @@ import pytest
 
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.statement_match import (
     review_set,
@@ -22,9 +23,7 @@ from ._helpers import _a_deposit, _record_ticked
 class TestThePassReportsIt:
     """A receipt that did not name this act would be one of two lies."""
 
-    def test_a_pass_that_ONLY_records_a_deposit_did_not_move_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_pass_that_ONLY_records_a_deposit_did_not_move_nothing(self, seed_user):
         """``moved_nothing`` over a row this pass created and settled.
 
         The exact failure ``repriced_count`` was added for, one door over.
@@ -36,7 +35,7 @@ class TestThePassReportsIt:
         assert outcome.deposited_count == 1
         assert outcome.moved_nothing is False
 
-    def test_it_is_NOT_counted_as_a_purchase(self, app, db, seed_user):
+    def test_it_is_NOT_counted_as_a_purchase(self, seed_user):
         """``recorded_count``'s caption says *as a purchase*, and it is not."""
         line = _a_deposit(seed_user)
 
@@ -45,9 +44,7 @@ class TestThePassReportsIt:
         assert outcome.recorded_count == 0
         assert outcome.envelopes_created == 0
 
-    def test_it_is_NOT_counted_as_a_row_MARKED_AS_HAVING_HAPPENED(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_NOT_counted_as_a_row_MARKED_AS_HAVING_HAPPENED(self, seed_user):
         """The receipt may not claim the bank confirmed a record the owner had.
 
         This row goes through ``record_match`` in ``content.rows``, so it
@@ -65,9 +62,7 @@ class TestThePassReportsIt:
         assert (outcome.settled_count, outcome.corrected_count) == (0, 0)
         assert outcome.redated_count == 0
 
-    def test_the_receipt_names_the_figure_and_says_it_has_no_category(
-        self, app, db, seed_user,
-    ):
+    def test_the_receipt_names_the_figure_and_says_it_has_no_category(self, seed_user):
         """The one thing the owner still has to act on."""
         line = _a_deposit(seed_user, amount="0.15")
 
@@ -77,9 +72,7 @@ class TestThePassReportsIt:
         assert "$0.15" in summary
         assert "no category" in summary
 
-    def test_a_RULE_FILED_deposit_s_receipt_names_its_category(
-        self, app, db, seed_user,
-    ):
+    def test_a_RULE_FILED_deposit_s_receipt_names_its_category(self, seed_user):
         """What the row is filed under, off the row, beside one filed under none.
 
         finding#5658: the sentence said *with no category yet* of every
@@ -103,9 +96,7 @@ class TestThePassReportsIt:
         ]
         assert (outcome.deposited_count, outcome.uncategorized_count) == (2, 1)
 
-    def test_the_receipt_reports_it_in_the_BANKS_direction(
-        self, app, db, seed_user,
-    ):
+    def test_the_receipt_reports_it_in_the_BANKS_direction(self, seed_user):
         """POSITIVE, because the bank paid it in.
 
         The purchase arm negates its own figure onto this convention; doing
@@ -117,9 +108,7 @@ class TestThePassReportsIt:
 
         assert outcome.applied[0].amount == Decimal("0.15")
 
-    def test_a_REFUSED_deposit_does_not_cost_the_others(
-        self, app, db, seed_user,
-    ):
+    def test_a_REFUSED_deposit_does_not_cost_the_others(self, seed_user):
         """The ruled failure policy, over this door's own refusals."""
         good = _a_deposit(seed_user, amount="0.15")
         bad = _a_deposit(seed_user, amount="-180.00")
@@ -151,9 +140,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
     """
 
     @pytest.mark.parametrize("amount", ["-180.00", "0.15"])
-    def test_every_ORDINARY_unexplained_line_is_offered_SOME_act(
-        self, app, db, seed_user, amount,
-    ):
+    def test_every_ORDINARY_unexplained_line_is_offered_SOME_act(self, seed_user, amount):
         """One card or the other, and never neither.
 
         Before this step ``creatable`` took the outflows and NOTHING took the
@@ -176,9 +163,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
         )
         assert offered == [line.id]
 
-    def test_an_IMPOSSIBLE_DAY_outflow_NOW_reaches_a_list(
-        self, app, db, seed_user,
-    ):
+    def test_an_IMPOSSIBLE_DAY_outflow_NOW_reaches_a_list(self, seed_user):
         """The class bank_import:R-GW did not close, closed by X-gm.
 
         An outflow the bank dates as MADE after it POSTED has no day a
@@ -213,7 +198,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
         assert review.creatable[0].withheld is not None
         assert review.creatable[0].placement is None
 
-    def test_a_ZERO_line_cannot_EXIST(self, app, db, seed_user):
+    def test_a_ZERO_line_cannot_EXIST(self, seed_user):
         """The constraint the two doors' totality rests on, graded directly.
 
         A FIRING control on a database guarantee rather than on app code: drop
@@ -244,9 +229,7 @@ class TestTheCARDsOKFilesUnderTheSameAnswerTheCARDSTATES:
     was never `fresh` by then, so the card is what the owner acts on.
     """
 
-    def test_a_TICKED_deposit_is_filed_under_the_rule_the_card_names(
-        self, app, db, seed_user,
-    ):
+    def test_a_TICKED_deposit_is_filed_under_the_rule_the_card_names(self, seed_user):
         """The whole point: what the card says and what the door writes agree.
 
         Driven through ``apply_reviewed`` with ``Consent.TICKED`` -- the door
@@ -272,9 +255,7 @@ class TestTheCARDsOKFilesUnderTheSameAnswerTheCARDSTATES:
         )
         assert recorded.category_id == category.id
 
-    def test_a_TICKED_deposit_with_NO_rule_is_still_uncategorized(
-        self, app, db, seed_user,
-    ):
+    def test_a_TICKED_deposit_with_NO_rule_is_still_uncategorized(self, seed_user):
         """The pairing, so the case above cannot pass by always categorising.
 
         A deposit no rule answers is what this door has always written and

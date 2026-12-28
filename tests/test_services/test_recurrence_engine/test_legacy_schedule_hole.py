@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services._recurrence_common import TemplateRowSelector
@@ -76,7 +78,7 @@ class TestALegacyScheduleHole:
     #: every generated ``due_date`` falls on.
     _DAY_OF_MONTH = 15
 
-    def _schedule_with_a_payday_jump(self, seed_user, seed_periods):
+    def _schedule_with_a_payday_jump(self, seed_user):
         """Append a second batch 43 days after the schedule's horizon.
 
         The whole fixture is the real writer's, which is the point: the shape
@@ -137,9 +139,7 @@ class TestALegacyScheduleHole:
             if first <= date(year, month, day) <= last
         ]
 
-    def test_the_writer_no_longer_leaves_a_gapped_batch(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_writer_no_longer_leaves_a_gapped_batch(self, app, seed_user, seed_periods):
         """The CONTROL: appending a late batch now absorbs the days it skips.
 
         This test used to assert the opposite -- that the real writer leaves a
@@ -178,7 +178,7 @@ class TestALegacyScheduleHole:
             assert preceding.end_date == later_start - timedelta(days=1)
 
     def test_the_calendar_absorbs_the_hole_into_the_preceding_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The occurrence in the hole is SEATED, not skipped.
 
@@ -197,7 +197,7 @@ class TestALegacyScheduleHole:
         absorbed_day = 5
         with app.app_context():
             _later, gap_start, gap_end = self._schedule_with_a_payday_jump(
-                seed_user, seed_periods,
+                seed_user,
             )
             template = self._make_template_with_rule(
                 seed_user, MONTHLY, fires_on_day=absorbed_day,
@@ -256,7 +256,7 @@ class TestALegacyScheduleHole:
                 assert derived.start_date <= row.occurrence <= derived.end_date
 
     def test_the_regenerate_sweep_and_the_regeneration_share_ONE_period_end(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The bound both halves of a regenerate read must be the same end.
 
@@ -291,7 +291,7 @@ class TestALegacyScheduleHole:
         the bound is 2026-06-01.
         """
         with app.app_context():
-            self._schedule_with_a_payday_jump(seed_user, seed_periods)
+            self._schedule_with_a_payday_jump(seed_user)
             template = self._make_template_with_rule(
                 seed_user, MONTHLY, fires_on_day=5,
             )
@@ -376,7 +376,7 @@ class TestALegacyScheduleHole:
             )
 
     def test_an_absorbed_occurrence_is_DATED_by_its_cadence_not_its_paycheck(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Plan ledger row **D18**, closed by plan step R5-a (ruling **R-R94**).
 
@@ -396,7 +396,7 @@ class TestALegacyScheduleHole:
         absorbed_day = 5
         with app.app_context():
             _later, gap_start, gap_end = self._schedule_with_a_payday_jump(
-                seed_user, seed_periods,
+                seed_user,
             )
             template = self._make_template_with_rule(
                 seed_user, MONTHLY, fires_on_day=absorbed_day,
@@ -431,9 +431,8 @@ class TestALegacyScheduleHole:
                 date(2026, 5, absorbed_day),
             ) == 1
 
-    def test_an_absorbed_hole_can_make_one_paycheck_owe_a_bill_twice(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_absorbed_hole_can_make_one_paycheck_owe_a_bill_twice(self, app, seed_user):
         """The cost of absorbing, now WRITTEN rather than refused.
 
         The hole spans a whole calendar month, so the paycheck that absorbs it
@@ -462,7 +461,7 @@ class TestALegacyScheduleHole:
         """
         with app.app_context():
             _later, gap_start, gap_end = self._schedule_with_a_payday_jump(
-                seed_user, seed_periods,
+                seed_user,
             )
             template = self._make_template_with_rule(
                 seed_user, MONTHLY, fires_on_day=self._DAY_OF_MONTH,
@@ -495,7 +494,7 @@ class TestALegacyScheduleHole:
             assert len({row.occurs_on for row in both}) == 2
 
     def test_a_contiguous_schedule_past_its_last_payday_places_nothing_there(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The control that matters: "not yet" is ordinary, and now unique.
 

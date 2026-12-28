@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.user import User, UserSettings
 from app.models.transaction import Transaction
@@ -41,7 +43,8 @@ class TestTransactionNegativePaths:
 
     # ── Nonexistent ID tests ──────────────────────────────────────
 
-    def test_update_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_update_nonexistent_transaction(self, app, auth_client):
         """PATCH /transactions/999999 returns 404 for nonexistent transaction.
 
         The body is ruling **credit_card:R-CC104**'s nameless sentence since
@@ -59,7 +62,8 @@ class TestTransactionNegativePaths:
             assert resp.headers.get("Shekel-Designed-Fragment") == "1"
             assert ROW_NO_LONGER_EXISTS_MSG.encode() in resp.data
 
-    def test_mark_done_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_mark_done_nonexistent_transaction(self, app, auth_client):
         """POST /transactions/999999/mark-done returns 404 for nonexistent transaction.
 
         The body is ruling **credit_card:R-CC104**'s nameless sentence since
@@ -71,40 +75,46 @@ class TestTransactionNegativePaths:
             assert resp.headers.get("Shekel-Designed-Fragment") == "1"
             assert ROW_NO_LONGER_EXISTS_MSG.encode() in resp.data
 
-    def test_cancel_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_cancel_nonexistent_transaction(self, app, auth_client):
         """POST /transactions/999999/cancel returns 404 for nonexistent transaction."""
         with app.app_context():
             resp = auth_client.post("/transactions/999999/cancel")
             assert resp.status_code == 404
             assert b"Not found" in resp.data
 
-    def test_delete_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_delete_nonexistent_transaction(self, app, auth_client):
         """DELETE /transactions/999999 returns 404 for nonexistent transaction."""
         with app.app_context():
             resp = auth_client.delete("/transactions/999999")
             assert resp.status_code == 404
             assert b"Not found" in resp.data
 
-    def test_mark_credit_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_mark_credit_nonexistent_transaction(self, app, auth_client):
         """POST /transactions/999999/mark-credit returns 404 for nonexistent transaction."""
         with app.app_context():
             resp = auth_client.post("/transactions/999999/mark-credit")
             assert resp.status_code == 404
             assert b"Not found" in resp.data
 
-    def test_get_cell_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_get_cell_nonexistent_transaction(self, app, auth_client):
         """GET /transactions/999999/cell returns 404 for nonexistent transaction."""
         with app.app_context():
             resp = auth_client.get("/transactions/999999/cell")
             assert resp.status_code == 404
 
-    def test_get_quick_edit_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_get_quick_edit_nonexistent_transaction(self, app, auth_client):
         """GET /transactions/999999/quick-edit returns 404 for nonexistent transaction."""
         with app.app_context():
             resp = auth_client.get("/transactions/999999/quick-edit")
             assert resp.status_code == 404
 
-    def test_get_full_edit_nonexistent_transaction(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_get_full_edit_nonexistent_transaction(self, app, auth_client):
         """GET /transactions/999999/full-edit returns 404 for nonexistent transaction."""
         with app.app_context():
             resp = auth_client.get("/transactions/999999/full-edit")
@@ -186,9 +196,8 @@ class TestTransactionNegativePaths:
             txn = db.session.query(Transaction).filter_by(name="Zero Amount").one()
             assert resolved_amount(txn) == Decimal("0.00")
 
-    def test_create_transaction_missing_pay_period_id(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_transaction_missing_pay_period_id(self, app, auth_client, seed_user):
         """POST /transactions without required pay_period_id returns 422 with field error."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(
@@ -207,9 +216,8 @@ class TestTransactionNegativePaths:
             resp_json = resp.get_json()
             assert "pay_period_id" in resp_json["errors"]
 
-    def test_create_transaction_with_other_users_pay_period(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_transaction_with_other_users_pay_period(self, app, auth_client, seed_user):
         """POST /transactions with another user's pay_period_id returns 404."""
         with app.app_context():
             # Create a second user with pay periods for IDOR testing.

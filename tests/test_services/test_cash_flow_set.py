@@ -109,9 +109,7 @@ class TestResolveCashFlowSet:
             assert cash_flow.member_ids == (checking.id,)
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_active_cards_join_the_set_after_the_primary_in_one_stable_order(
-        self, app, db, seed_user,
-    ):
+    def test_active_cards_join_the_set_after_the_primary_in_one_stable_order(self, app, seed_user):
         """Two cards, ordered by ``(sort_order, id)``; an inactive one and a loan stay out."""
         with app.app_context():
             checking = seed_user["account"]
@@ -135,9 +133,7 @@ class TestResolveCashFlowSet:
             assert cash_flow.member_ids == (checking.id, first.id, second.id)
 
     @pytest.mark.usefixtures("seed_periods_today", "bare_periods")
-    def test_another_owners_card_is_not_a_member(
-        self, app, db, seed_user, bare_user,
-    ):
+    def test_another_owners_card_is_not_a_member(self, app, seed_user, bare_user):
         """The set is owner-scoped: a card the other user holds never joins it."""
         with app.app_context():
             other = dict(seed_user)
@@ -155,9 +151,7 @@ class TestResolveCashFlowSet:
             assert theirs.id not in cash_flow.member_ids
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_primary_is_the_grid_resolvers_no_override_answer(
-        self, app, db, seed_user,
-    ):
+    def test_the_primary_is_the_grid_resolvers_no_override_answer(self, app, seed_user):
         """``default_grid_account_id`` names the primary, as it names the grid account.
 
         ONE definition of the primary for every reader: the set's first
@@ -181,9 +175,7 @@ class TestResolveCashFlowSet:
             assert cash_flow.member_ids == (savings.id, card.id)
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_override_naming_a_member_moves_the_balance_line_only(
-        self, app, db, seed_user,
-    ):
+    def test_an_override_naming_a_member_moves_the_balance_line_only(self, app, seed_user):
         """``?account_id=<card>``: the card's balance, the same paycheck's rows."""
         with app.app_context():
             checking = seed_user["account"]
@@ -199,7 +191,7 @@ class TestResolveCashFlowSet:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_override_outside_the_set_is_that_accounts_single_account_view(
-        self, app, db, seed_user,
+        self, app, seed_user,
     ):
         """``?account_id=<savings>`` keeps the savings grid exactly as it was.
 
@@ -221,9 +213,7 @@ class TestResolveCashFlowSet:
             assert cash_flow.member_ids == (savings.id,)
 
     @pytest.mark.usefixtures("seed_periods_today", "bare_periods")
-    def test_a_refused_override_falls_through_to_the_primary(
-        self, app, db, seed_user, bare_user,
-    ):
+    def test_a_refused_override_falls_through_to_the_primary(self, app, seed_user, bare_user):
         """Another owner's account, a loan, an id no account holds: the primary's set.
 
         Each refused override falls through to the set the grid always
@@ -255,9 +245,7 @@ class TestResolveCashFlowSet:
                 assert cash_flow.member_ids == (checking.id, card.id), refused
 
     @pytest.mark.usefixtures("bare_periods")
-    def test_an_owner_whose_only_account_is_a_card_gets_a_set_of_that_card(
-        self, app, db, bare_user,
-    ):
+    def test_an_owner_whose_only_account_is_a_card_gets_a_set_of_that_card(self, app, bare_user):
         """The primary can itself be revolving (the resolver's step 4); it is not listed twice."""
         with app.app_context():
             card = create_account_of_type(
@@ -303,7 +291,7 @@ class TestOwnRowsClause:
     """
 
     def test_every_members_rows_load_and_an_outsiders_do_not(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """A card bill is a paycheck row; a savings row is not."""
         with app.app_context():
@@ -327,7 +315,7 @@ class TestOwnRowsClause:
             assert goal.id not in loaded
 
     def test_a_one_member_set_is_the_old_single_account_filter(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """No card: exactly ``account_id == checking`` over the own rows.
 
@@ -375,9 +363,8 @@ class TestIsOnBalanceAccount:
     a bill on the card is counted once, by the card's payment out of checking.
     """
 
-    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_row_is_counted_on_its_own_accounts_line_only(
-        self, app, db, seed_user, seed_periods_today,
+        self, app, seed_user, seed_periods_today,
     ):
         """Rent on checking and the phone on the card, seen from each line."""
         with app.app_context():
@@ -395,10 +382,7 @@ class TestIsOnBalanceAccount:
             assert from_card.is_on_balance_account(phone) is True
             assert from_card.is_on_balance_account(rent) is False
 
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_payment_into_the_card_is_the_drawn_sides(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_a_payment_into_the_card_is_the_drawn_sides(self, app, seed_user, seed_periods_today):
         """A checking -> card payment is drawn from the line's side, and that side counts.
 
         From checking's line the set draws checking's leg (ruling R-CC23), on
@@ -422,10 +406,7 @@ class TestIsOnBalanceAccount:
                 assert leg.account_id == side.id
                 assert cash_flow.is_on_balance_account(leg) is True
 
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_an_item_on_no_member_is_refused(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_an_item_on_no_member_is_refused(self, app, seed_user, seed_periods_today):
         """A savings row is no member's, so the set has no answer and says so."""
         with app.app_context():
             savings = create_savings_account(
@@ -443,9 +424,7 @@ class TestRevolvingFilter:
     """``active_accounts_query``'s orthogonal ``revolving`` value (design 3.8)."""
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_true_false_and_none_partition_the_active_accounts(
-        self, app, db, seed_user,
-    ):
+    def test_true_false_and_none_partition_the_active_accounts(self, app, seed_user):
         """``True`` is the active card, ``False`` the checking account, ``None`` both.
 
         ``None`` is the default, and the inactive card is in none of the three.

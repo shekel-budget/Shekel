@@ -13,7 +13,6 @@ directions.
   database, each carrying an act of either kind across.
 """
 
-import pytest
 import sqlalchemy
 
 from app.extensions import db
@@ -89,9 +88,8 @@ class TestTheColumn:
         assert _the_column(_OLD) is None
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_the_downgrade_restores_the_old_name_with_every_value(self, seed_user):
         """Down: the old name says which act was ticked and which was filed."""

@@ -15,6 +15,7 @@ generated transfers are read directly.
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import balance_at
@@ -32,9 +33,7 @@ class TestLoanPaymentPipeline:
     means the entire payment linkage pipeline works correctly.
     """
 
-    def test_full_payment_pipeline(
-        self, app, auth_client, seed_user, seed_periods, db,
-    ):
+    def test_full_payment_pipeline(self, app, auth_client, seed_user, seed_periods):
         """Full pipeline: create transfer via route, verify the generated
         transfers, the loan dashboard and the balance calculator.
 

@@ -60,9 +60,7 @@ class TestAccountCreationRedirects:
                 account_id=acct.id
             ).first() is not None
 
-    def test_mortgage_creation_redirects_to_dashboard(
-        self, app, auth_client, seed_user,
-    ):
+    def test_mortgage_creation_redirects_to_dashboard(self, app, auth_client):
         """Mortgage creation redirects to loan dashboard with setup=1."""
         with app.app_context():
             mortgage_type = db.session.query(AccountType).filter_by(
@@ -80,9 +78,7 @@ class TestAccountCreationRedirects:
             assert "/loan" in location
             assert "setup=1" in location
 
-    def test_auto_loan_creation_redirects_to_dashboard(
-        self, app, auth_client, seed_user,
-    ):
+    def test_auto_loan_creation_redirects_to_dashboard(self, app, auth_client):
         """Auto loan creation redirects to loan dashboard with setup=1."""
         with app.app_context():
             auto_loan_type = db.session.query(AccountType).filter_by(
@@ -154,9 +150,7 @@ class TestAccountCreationRedirects:
                 account_id=acct.id
             ).first() is not None
 
-    def test_brokerage_creation_redirects_to_investment_dashboard(
-        self, app, auth_client, seed_user,
-    ):
+    def test_brokerage_creation_redirects_to_investment_dashboard(self, app, auth_client):
         """Brokerage creation routes to investment dashboard with InvestmentParams."""
         with app.app_context():
             brokerage_type = db.session.query(AccountType).filter_by(
@@ -174,9 +168,7 @@ class TestAccountCreationRedirects:
             assert "/investment" in location
             assert "setup=1" in location
 
-    def test_checking_creation_redirects_to_cockpit(
-        self, app, auth_client, seed_user,
-    ):
+    def test_checking_creation_redirects_to_cockpit(self, app, auth_client):
         """Checking (non-parameterized) creation redirects to the cockpit, no setup param."""
         with app.app_context():
             checking_type = db.session.query(AccountType).filter_by(
@@ -194,9 +186,7 @@ class TestAccountCreationRedirects:
             assert location.endswith("/savings")
             assert "setup" not in location
 
-    def test_savings_creation_redirects_to_cockpit(
-        self, app, auth_client, seed_user,
-    ):
+    def test_savings_creation_redirects_to_cockpit(self, app, auth_client):
         """Plain savings account creation redirects to the cockpit."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(
@@ -360,9 +350,7 @@ class TestInterestDispatch:
             ).first()
             assert params is not None, "InterestParams not auto-created for HSA"
 
-    def test_create_account_money_market_with_interest(
-        self, app, auth_client, seed_user, db,
-    ):
+    def test_create_account_money_market_with_interest(self, app, auth_client, seed_user):
         """Money Market with has_interest=True auto-creates InterestParams."""
         with app.app_context():
             mm_type = db.session.query(AccountType).filter_by(
@@ -389,9 +377,8 @@ class TestInterestDispatch:
             ).first()
             assert params is not None
 
-    def test_interest_detail_accepts_any_interest_type(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_interest_detail_accepts_any_interest_type(self, app, auth_client, seed_user):
         """Cash detail page renders (with APY) for any has_interest=True type."""
         with app.app_context():
             hsa_type = db.session.query(AccountType).filter_by(name="HSA").one()
@@ -418,9 +405,8 @@ class TestInterestDispatch:
             # The interest-bearing variant shows the parameters card.
             assert b"APY" in resp.data
 
-    def test_has_interest_true_but_no_params_row(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_has_interest_true_but_no_params_row(self, app, auth_client, seed_user):
         """Cash detail REFUSES a missing params row; it does not manufacture one.
 
         **This test asserted the opposite until plan step balance:X-i3**, which
@@ -462,8 +448,9 @@ class TestInterestDispatch:
                 account_id=acct.id,
             ).first() is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_editing_the_TYPE_into_an_interest_kind_seeds_every_account_on_it(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The THIRD door, and the one the step's own first draft missed.
 
@@ -522,8 +509,9 @@ class TestInterestDispatch:
                 f"/accounts/{acct.id}/details",
             ).status_code == 200
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_reclassing_into_an_interest_type_seeds_its_params_row(
-        self, app, auth_client, seed_user, db, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The gap the deleted auto-create was covering, closed at its door.
 
@@ -572,7 +560,7 @@ class TestInvestmentDispatch:
     metadata flags instead of hardcoded type ID frozensets."""
 
     def test_create_account_user_type_retirement_auto_creates_params(
-        self, app, auth_client, seed_user, db,
+        self, app, auth_client, seed_user,
     ):
         """A user-created Retirement type with has_parameters=True auto-creates
         InvestmentParams and redirects to the investment dashboard."""
@@ -639,7 +627,8 @@ class TestInvestmentDispatch:
                 account_id=acct.id,
             ).first() is None
 
-    def test_529_plan_has_parameters_true_in_seed(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_529_plan_has_parameters_true_in_seed(self, app):
         """529 Plan has has_parameters=True in seed data."""
         with app.app_context():
             plan_type = db.session.query(AccountType).filter_by(
@@ -683,9 +672,8 @@ class TestWizardBanner:
     the user just created the account and should review configuration.
     """
 
-    def test_wizard_banner_shown_on_hysa_with_setup_param(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_wizard_banner_shown_on_hysa_with_setup_param(self, app, auth_client, seed_user):
         """HYSA detail page shows wizard banner when ?setup=1 is present."""
         with app.app_context():
             hysa_type = db.session.query(AccountType).filter_by(
@@ -714,9 +702,8 @@ class TestWizardBanner:
             assert b"Configure the settings below" in resp.data
             assert b"alert-dismissible" in resp.data
 
-    def test_wizard_banner_hidden_on_hysa_without_setup_param(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_wizard_banner_hidden_on_hysa_without_setup_param(self, app, auth_client, seed_user):
         """HYSA detail page does NOT show wizard banner without ?setup=1."""
         with app.app_context():
             hysa_type = db.session.query(AccountType).filter_by(
@@ -744,9 +731,8 @@ class TestWizardBanner:
             assert resp.status_code == 200
             assert b"Configure the settings below" not in resp.data
 
-    def test_wizard_banner_shown_on_investment_with_setup_param(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_wizard_banner_shown_on_investment_with_setup_param(self, app, auth_client, seed_user):
         """Investment dashboard shows wizard banner when ?setup=1 is present."""
         with app.app_context():
             k401_type = db.session.query(AccountType).filter_by(
@@ -777,8 +763,9 @@ class TestWizardBanner:
             assert b"Configure the settings below" in resp.data
             assert b"alert-dismissible" in resp.data
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_wizard_banner_hidden_on_investment_without_setup_param(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Investment dashboard does NOT show wizard banner without ?setup=1."""
         with app.app_context():

@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import loan_ledger, transfer_service
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.transfer_legs import leg_of
@@ -83,7 +84,7 @@ class TestALoanPaymentsLegsReadTheLoan:
             assert set(priced.values()) == {_CONTRACT}
 
     def test_a_typed_figure_beats_the_contract_and_reaches_the_split(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Ruling **R-IO**, end to end, on an UNDERPAYMENT.
 
@@ -142,9 +143,7 @@ class TestALoanPaymentsLegsReadTheLoan:
 class TestAnOwnerTypedFigureShowsBeforeItSettles:
     """R-IO on the PROJECTED row, not only through the settle."""
 
-    def test_the_grid_shows_the_typed_figure_not_the_contract(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_grid_shows_the_typed_figure_not_the_contract(self, app, seed_user, seed_periods):
         """What a screen shows for a hand-priced loan payment is the owner's figure.
 
         ``test_a_typed_figure_beats_the_contract_and_reaches_the_split`` grades
@@ -188,7 +187,7 @@ class TestAModeFlipRewritesNoRow:
     """Why ruling R-IN's wider scope needs no writer on the loan routes."""
 
     def test_track_payment_changes_what_the_legs_are_worth_without_touching_them(
-        self, app, db, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """Flipping a MANUAL payment to auto-track re-prices its existing rows.
 

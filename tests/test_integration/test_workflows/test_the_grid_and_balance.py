@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import time_machine
 
+from app.extensions import db
 from app.models.ref import AccountType, Status, TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -50,7 +51,7 @@ from tests._events import events_of
 class TestSalaryToGrid:
     """Salary profile creation → income transactions appear in grid periods."""
 
-    def test_salary_generates_income_per_period(self, app, db, seed_user, seed_periods):
+    def test_salary_generates_income_per_period(self, app, seed_user, seed_periods):
         """Creating a salary template with every_period recurrence populates all periods."""
         with app.app_context():
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -68,7 +69,7 @@ class TestSalaryToGrid:
             db.session.flush()
             state_template_price(template, Decimal("2884.62"))
             # The definition first, then the cadence onto it (plan step R-F6).
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
 
             # Generate income transactions across all 10 periods.
             txns = recurrence_engine.generate_for_template(
@@ -89,7 +90,7 @@ class TestSalaryToGrid:
 class TestTemplateRecurrenceToGrid:
     """Template with monthly recurrence → transactions in correct periods."""
 
-    def test_monthly_recurrence_hits_correct_periods(self, app, db, seed_user, seed_periods):
+    def test_monthly_recurrence_hits_correct_periods(self, app, seed_user, seed_periods):
         """Monthly recurrence on day 15 places transactions in periods containing that day."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -142,7 +143,7 @@ class TestTemplateRecurrenceToGrid:
 class TestTransferToBalance:
     """A transfer moves its source account's cash balance, read off its one row."""
 
-    def test_transfer_reduces_source_balance(self, app, db, seed_user, seed_periods):
+    def test_transfer_reduces_source_balance(self, app, seed_user, seed_periods):
         """A Projected transfer reduces its source account's balance by its amount."""
         with app.app_context():
             from app.services import transfer_service
@@ -196,7 +197,7 @@ class TestTransferToBalance:
 class TestAnchorTrueUpBalance:
     """Anchor balance change → all downstream period balances recalculate."""
 
-    def test_anchor_change_shifts_all_balances(self, app, db, seed_user, seed_periods):
+    def test_anchor_change_shifts_all_balances(self, app, seed_user, seed_periods):
         """Changing anchor balance shifts all downstream period balances by the same delta.
 
         On an account a typed balance sets.  Checking's moves none of them
@@ -267,7 +268,7 @@ class TestAnchorTrueUpBalance:
 # ── Full Workflow Integration Test ───────────────────────────────────
 
 
-def _payoff_rows_in(db, card, period, *, as_of):
+def _payoff_rows_in(card, period, *, as_of):
     """The card's payoff rows filed in *period*: ``(date, price, is projected)``, by date.
 
     Priced by a read pass held at *as_of*, the figure every reader of the row
@@ -288,9 +289,7 @@ def _payoff_rows_in(db, card, period, *, as_of):
 class TestFullBudgetWorkflow:
     """End-to-end payday reconciliation workflow."""
 
-    def test_full_workflow_create_budget_then_reconcile(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_full_workflow_create_budget_then_reconcile(self, app, seed_user, seed_periods):
         """Simulates a complete payday workflow: create → mark done →
         mark credit → carry forward. Verifies final state of all
         transactions across both periods with exact Decimal amounts.
@@ -419,10 +418,10 @@ class TestFullBudgetWorkflow:
             # stays in period 0, cancelled (ruling#4909); until then it was
             # carried beside Jan 16's, and the two split the $75.00.
             assert _payoff_rows_in(
-                db, card, seed_periods[1], as_of=seed_periods[0].start_date,
+                card, seed_periods[1], as_of=seed_periods[0].start_date,
             ) == [(seed_periods[1].start_date, Decimal("75.00"), True)]
             [(payoff_day, _price, payoff_is_projected)] = _payoff_rows_in(
-                db, card, seed_periods[0], as_of=seed_periods[0].start_date,
+                card, seed_periods[0], as_of=seed_periods[0].start_date,
             )
             assert (payoff_day, payoff_is_projected) == (
                 seed_periods[0].start_date, False,

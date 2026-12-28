@@ -781,7 +781,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
             assert 'value=""' in control
             assert "disabled" not in control
 
-    @pytest.mark.usefixtures("seed_user", "seed_periods")
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_preview_skips_the_third_paycheck_under_a_ceiling(
         self, app, auth_client,
     ):

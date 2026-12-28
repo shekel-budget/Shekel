@@ -8,6 +8,7 @@ import pytest
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import status_seam, transaction_service, transfer_service
 from app.utils.dates import display_today
 from tests._events import event_of, events_of, side_on
@@ -40,9 +41,7 @@ class TestTheNamedVerbItself:
     branch nothing exercised.
     """
 
-    def test_it_returns_whether_a_HUMAN_s_figure_was_booked(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_returns_whether_a_HUMAN_s_figure_was_booked(self, app, seed_user, seed_periods):
         """The return value is what the reconcile writer counts (**N-231**).
 
         Three shapes in one case, because the answer is a three-way decision
@@ -93,7 +92,7 @@ class TestTheNamedVerbItself:
             )
 
     def test_settling_an_ALREADY_settled_transfer_writes_nothing(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A settle is idempotent, and the defect this grades was measured.
 
@@ -172,7 +171,7 @@ class TestTheNamedVerbItself:
     # rather than for the subset a predicate happened to select.
 
     def test_a_manual_payment_with_NO_extra_books_its_series_price(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A manual payment with no extra books what its DEFINITION states.
 
@@ -203,9 +202,7 @@ class TestTheNamedVerbItself:
             # step balance:X-bi-6-4d-2).
             assert event_of(xfer).amount == _STALE
 
-    def test_an_undone_payment_settles_again_at_its_derivation(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_undone_payment_settles_again_at_its_derivation(self, app, seed_user, seed_periods):
         """Corrected to $1,512.44, undone, settled with nothing typed: $1,499.10.
 
         The undo takes both sides' records and the figure (step#6229,
@@ -234,7 +231,7 @@ class TestTheNamedVerbItself:
             assert event_of(xfer).amount == _LIVE_PITI
 
     def test_a_settle_carrying_a_CORRECTION_books_the_humans_figure(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A human's correction beats the derivation and is what gets booked.
 
@@ -280,7 +277,7 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
     """
 
     def test_the_offer_equals_the_booking_on_an_undone_transfer(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Paid at a typed $95.50 and undone: offered and booked at its $250.00 plan.
 
@@ -329,7 +326,7 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
             assert event_of(xfer).amount == offered
 
     def test_a_deleted_transfer_is_refused_by_the_rows_guard_in_its_words(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A soft-deleted transfer's offer is refused by the one guard, naming no id.
 

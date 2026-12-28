@@ -5,6 +5,7 @@ parent is.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.money_moved import moved_on, payment_of
 from app.services.transfer_legs import (
@@ -27,8 +28,8 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
     """Leaf ``balance:X-bi-6-4a`` (ruling **R-BAL106**): a paid leg's money through ONE loader."""
 
     def test_recorded_legs_carry_their_transfer_side_and_movement(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """One leg per covering movement: the side is the link's, the account its endpoint.
 
         What a leg moved is its transfer's settled figure, stored once on the
@@ -39,7 +40,7 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 2, 3),
             )
@@ -68,14 +69,14 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
             )
 
     def test_a_legs_fact_names_its_transfer_and_a_rows_names_none(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The fold's two arms: a side's share names its transfer, signed by its side."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             db.session.commit()
@@ -115,14 +116,14 @@ class TestAMovementsParentIsTheLeg:
     """
 
     def test_a_rows_movement_answers_its_row_and_a_transfers_its_leg(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """A plan row's movement is booked under the row; a transfer's under its LEG."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             row = create_settled_cash_transaction(
@@ -143,9 +144,7 @@ class TestAMovementsParentIsTheLeg:
             assert leg.record is out_movement
             assert leg.user_id == seed_user["user"].id
 
-    def test_the_python_twin_agrees_with_the_join(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_python_twin_agrees_with_the_join(self, app, seed_user, seed_periods):
         """``movement_parent`` against ``transfer_movement_rows`` over two whole transfers.
 
         Two settled ``$250.00`` Checking -> Savings transfers.  The ONE join
@@ -172,11 +171,11 @@ class TestAMovementsParentIsTheLeg:
             checking = seed_user["account"]
             savings = _savings(seed_user)
             first = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[2],
+                seed_user, checking, savings, seed_periods[2],
                 amount=_AMOUNT, settled_on=date(2026, 2, 3),
             )
             second = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[3],
+                seed_user, checking, savings, seed_periods[3],
                 amount=_AMOUNT, settled_on=date(2026, 2, 17),
             )
             db.session.commit()

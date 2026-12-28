@@ -24,7 +24,7 @@ Three subjects, and none of them re-runs the migration:
 
 **Running the downgrade for real costs nothing, and an earlier draft of this
 file said otherwise.**  It claimed DDL here would take locks against every
-other xdist worker's database; the ``db`` fixture re-clones THIS worker's own
+other xdist worker's database; the ``own_database`` fixture re-clones THIS worker's own
 database for every test, so the CREATE reaches nobody else and survives no
 other case.  Only the UPGRADE stays source-read, and for a different reason:
 dropping the table would take it out from under the rest of the case.
@@ -230,7 +230,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
     """The downgrade is EXECUTED, and it restores what the chain below reads.
 
     **Executed rather than read from source, unlike the two classes above.**
-    The ``db`` fixture re-clones the worker's own database for every test, so
+    The ``own_database`` fixture re-clones the worker's own database for every test, so
     DDL here reaches no other worker and survives no other case -- which makes
     "the reseed is idempotent" and "the table comes back with production's
     shape" answerable by running them instead of by grepping the statement
@@ -260,9 +260,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
             "SELECT name FROM ref.recurrence_patterns"
         )).scalars().all())
 
-    def test_it_restores_every_pattern_the_previous_revision_LOOKS_UP(
-        self, app, db,
-    ):
+    def test_it_restores_every_pattern_the_previous_revision_LOOKS_UP(self, app):
         """``d9f5c1a48b73``'s downgrade cannot find a name this omits.
 
         That revision re-seats every rule on ``pattern_id`` by NAME, so a name
@@ -286,7 +284,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
             f"looks up by name"
         )
 
-    def test_it_restores_the_retired_row_too(self, app, db):
+    def test_it_restores_the_retired_row_too(self, app):
         """``Once`` comes back, though no cadence reading names it.
 
         It is not in ``_PATTERN_BY_READING`` -- no rule could still be a
@@ -300,7 +298,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
 
             assert _RETIRED_PATTERN_NAME in self._restored_names(db.session)
 
-    def test_it_restores_the_whole_table_and_no_more(self, app, db):
+    def test_it_restores_the_whole_table_and_no_more(self, app):
         """Exactly eight names, which is what production held.
 
         Measured 2026-08-17 on the production database at ``d9f5c1a48b73``:
@@ -320,7 +318,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
         assert len(restored) == 8, sorted(restored)
         assert restored == expected
 
-    def test_the_reseed_really_is_idempotent(self, app, db):
+    def test_the_reseed_really_is_idempotent(self, app):
         """Running the reseed a SECOND time neither raises nor duplicates.
 
         ``ON CONFLICT (name) DO NOTHING`` is what makes a downgrade re-run
@@ -335,7 +333,7 @@ class TestTheDowngradeRestoresWhatTheChainReads:
 
             assert len(self._restored_names(db.session)) == 8
 
-    def test_the_restored_table_has_the_shape_production_had(self, app, db):
+    def test_the_restored_table_has_the_shape_production_had(self, app):
         """Two columns, a PK and a UNIQUE, at the types the table carried.
 
         ``name`` is ``varchar(20)`` because that is what the initial schema

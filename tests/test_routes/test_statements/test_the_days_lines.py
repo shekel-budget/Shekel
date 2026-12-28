@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 import logging
 
+from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.services import entry_service, statement_match
@@ -46,7 +47,7 @@ class TestTheDaysPage:
     """Every line recorded on one day, each with its imports and its Remove."""
 
     def test_it_lists_every_line_of_the_day_with_the_imports_that_show_it(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Two imports showed the two 03-02 lines; 03-03's is not on the page.
 
@@ -79,12 +80,10 @@ class TestTheDaysPage:
                 f'?day=2026-03-02"'
             ) in form
             assert 'name="csrf_token"' in form
-        coffee = _line_on(db, date(2026, 3, 2), "-25.00")
+        coffee = _line_on(date(2026, 3, 2), "-25.00")
         assert _form_for(body, coffee.id)
 
-    def test_a_day_with_nothing_recorded_says_so(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_day_with_nothing_recorded_says_so(self, auth_client, seed_user):
         """A date, not a row: an empty day is a page, and offers no Remove."""
         _upload(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
 
@@ -98,9 +97,7 @@ class TestTheDaysPage:
         )
         assert _remove_forms(body) == []
 
-    def test_a_day_that_is_not_a_day_answers_404(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_day_that_is_not_a_day_answers_404(self, auth_client, seed_user):
         """Nothing composes this URL by hand, so a bad day is a 404."""
         account_id = seed_user["account"].id
         for query in ("", "?day=", "?day=2026-13-01", "?day=two"):
@@ -109,11 +106,9 @@ class TestTheDaysPage:
             )
             assert response.status_code == 404, query
 
-    def test_the_KIND_gate_answers_404_for_a_loan(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_KIND_gate_answers_404_for_a_loan(self, auth_client, seed_user):
         """A loan has no bank statement: no page, and no door."""
-        loan = _a_loan_account(db, seed_user)
+        loan = _a_loan_account(seed_user)
         db.session.commit()
 
         assert _page(auth_client, loan.id, "2026-03-02").status_code == 404
@@ -123,7 +118,7 @@ class TestTheDaysPage:
         ).status_code == 404
 
     def test_ANOTHER_users_account_answers_404_and_their_line_stays(
-        self, auth_client, second_auth_client, db, seed_second_user,
+        self, auth_client, second_auth_client, seed_second_user,
     ):
         """FIRING CONTROL against an IDOR on the read and on the destroy.
 
@@ -134,7 +129,7 @@ class TestTheDaysPage:
         """
         theirs = seed_second_user["account"].id
         _upload(second_auth_client, theirs, _payload(_DAY_OF_TWO))
-        their_line = _line_on(db, date(2026, 3, 3)).id
+        their_line = _line_on(date(2026, 3, 3)).id
 
         assert _page(auth_client, theirs, "2026-03-03").status_code == 404
         attempt = auth_client.post(
@@ -155,7 +150,7 @@ class TestTheDaysPage:
         assert db.session.get(BankStatementLine, their_line) is None
 
     def test_ANOTHER_users_line_through_ones_OWN_account_is_refused_as_missing(
-        self, auth_client, second_auth_client, db, seed_user, seed_second_user,
+        self, auth_client, second_auth_client, seed_user, seed_second_user,
     ):
         """The stranger's line id, posted through the caller's own account.
 
@@ -166,7 +161,7 @@ class TestTheDaysPage:
         """
         theirs = seed_second_user["account"].id
         _upload(second_auth_client, theirs, _payload(_DAY_OF_TWO))
-        their_line = _line_on(db, date(2026, 3, 3)).id
+        their_line = _line_on(date(2026, 3, 3)).id
         no_line = max(
             line.id for line in db.session.query(BankStatementLine)
         ) + 1000
@@ -184,9 +179,7 @@ class TestTheDaysPage:
         assert db.session.get(BankStatementLine, their_line) is not None
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_the_statements_page_links_each_recent_day_here(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_statements_page_links_each_recent_day_here(self, auth_client, seed_user):
         """The way in: the recent lines' posted days."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
@@ -204,9 +197,7 @@ class TestTheDaysPage:
 class TestTheRemoveDoor:
     """The press: what it removes, what it says, and what it refuses."""
 
-    def test_it_removes_the_line_and_comes_back_to_its_day(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_removes_the_line_and_comes_back_to_its_day(self, auth_client, seed_user):
         """Both imports stand; the line and its two sightings go.
 
         The flash names the line, and the page it lands on is the day's,
@@ -216,7 +207,7 @@ class TestTheRemoveDoor:
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO),
                 filename="again.csv")
-        doomed = _line_on(db, date(2026, 3, 2), "-25.00").id
+        doomed = _line_on(date(2026, 3, 2), "-25.00").id
 
         response = _remove(auth_client, account_id, doomed, "2026-03-02")
 
@@ -241,7 +232,7 @@ class TestTheRemoveDoor:
         assert db.session.query(StatementImport).count() == 2
 
     def test_the_EVENT_names_the_line_by_id_and_day_and_every_figure(
-        self, auth_client, db, seed_user, caplog,
+        self, auth_client, seed_user, caplog,
     ):
         """Emitted after the commit, with the act's own counts.
 
@@ -252,7 +243,7 @@ class TestTheRemoveDoor:
         """
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
-        doomed = _line_on(db, date(2026, 3, 2), "-25.00").id
+        doomed = _line_on(date(2026, 3, 2), "-25.00").id
 
         with caplog.at_level(
             logging.INFO, logger="app.routes.accounts.statement_lines",
@@ -277,9 +268,7 @@ class TestTheRemoveDoor:
         assert not hasattr(event, "description")
         assert not hasattr(event, "amount")
 
-    def test_it_DESTROYS_what_the_review_created_and_both_say_so(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_DESTROYS_what_the_review_created_and_both_say_so(self, auth_client, seed_user):
         """Ruling R-GG: the confirmation first, then the receipt.
 
         The `-$25.00` coffee line is recorded as a purchase in a new
@@ -325,7 +314,7 @@ class TestTheRemoveDoor:
         assert db.session.query(BankStatementLine).count() == 0
 
     def test_a_BLOCKED_removal_shows_the_refusal_in_the_buttons_place(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """A created row the owner has edited since refuses the whole act.
 
@@ -368,9 +357,7 @@ class TestTheRemoveDoor:
         assert db.session.get(BankStatementLine, line_id) is not None
         assert len(all_events()) == 1
 
-    def test_a_line_on_ANOTHER_of_the_owners_accounts_is_refused(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_line_on_ANOTHER_of_the_owners_accounts_is_refused(self, auth_client, seed_user):
         """Ownership of the ACCOUNT is not ownership of the LINE.
 
         The route proves the account in the URL; only the service can say
@@ -393,7 +380,7 @@ class TestTheRemoveDoor:
         )
         db.session.commit()
         _upload(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
-        mine = _line_on(db, date(2026, 3, 3)).id
+        mine = _line_on(date(2026, 3, 3)).id
 
         response = _remove(auth_client, second.id, mine, "2026-03-03")
 
@@ -402,13 +389,11 @@ class TestTheRemoveDoor:
         assert "That bank line is no longer there." in toasts[0][1]
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_a_missing_or_NON_ROW_id_is_refused_by_the_schema(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_missing_or_NON_ROW_id_is_refused_by_the_schema(self, auth_client, seed_user):
         """``RowId``: a padded id is the REAL one, refused rather than read."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
-        real = _line_on(db, date(2026, 3, 3)).id
+        real = _line_on(date(2026, 3, 3)).id
 
         missing = auth_client.post(
             f"/accounts/{account_id}/statements/lines/remove?day=2026-03-03",
@@ -422,13 +407,11 @@ class TestTheRemoveDoor:
         assert [category for category, _ in _toasts(padded)] == ["warning"]
         assert db.session.query(BankStatementLine).count() == 3
 
-    def test_a_missing_day_answers_404_and_removes_nothing(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_missing_day_answers_404_and_removes_nothing(self, auth_client, seed_user):
         """The day is where every outcome lands, read before the act."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
-        real = _line_on(db, date(2026, 3, 3)).id
+        real = _line_on(date(2026, 3, 3)).id
 
         response = auth_client.post(
             f"/accounts/{account_id}/statements/lines/remove",
@@ -444,13 +427,11 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
     where it does not: a clause rendered unconditionally would read "0" on
     every press, and a presence-only assertion passes against that."""
 
-    def test_a_skipped_line_says_its_answer_goes(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_skipped_line_says_its_answer_goes(self, auth_client, seed_user):
         """The skip goes with its line, and both say so."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
-        line_id = _line_on(db, date(2026, 3, 3)).id
+        line_id = _line_on(date(2026, 3, 3)).id
         statement_match.skip_line(line_id, seed_user["user"].id, account_id)
         db.session.commit()
 
@@ -466,9 +447,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         )[0][1]
         assert "You had skipped it, and that answer went with it." in message
 
-    def test_a_merchant_only_it_names_is_said_to_be_forgotten(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_merchant_only_it_names_is_said_to_be_forgotten(self, auth_client, seed_user):
         """SECU names a merchant in parentheses; only the 03-02 line does."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload([
@@ -477,7 +456,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
             (date(2026, 3, 3), "1500.00", "ACH DEPOSIT TOWN OF CLAYTON"),
         ]))
         assert db.session.query(Merchant).count() == 1
-        line_id = _line_on(db, date(2026, 3, 2)).id
+        line_id = _line_on(date(2026, 3, 2)).id
 
         body = _page(auth_client, account_id, "2026-03-02").get_data(
             as_text=True,
@@ -497,7 +476,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         assert db.session.query(Merchant).count() == 0
 
     def test_a_balance_worked_out_over_its_day_is_said_to_be_released(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The import's own balance, placed on 03-03, rests on 03-02's lines.
 
@@ -507,7 +486,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         """
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
-        line_id = _line_on(db, date(2026, 3, 2), "-12.00").id
+        line_id = _line_on(date(2026, 3, 2), "-12.00").id
 
         body = _page(auth_client, account_id, "2026-03-02").get_data(
             as_text=True,
@@ -526,9 +505,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
             "lines, so they were released" in message
         )
 
-    def test_a_line_nothing_rests_on_says_none_of_them(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_line_nothing_rests_on_says_none_of_them(self, auth_client, seed_user):
         """The ABSENT half of every clause above, and of the match's.
 
         The file's one placed balance rests on 03-02's lines, so removing the
@@ -541,10 +518,10 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         assert db.session.query(Merchant).count() == 0
         first = _toasts(_remove(
             auth_client, account_id,
-            _line_on(db, date(2026, 3, 2), "-25.00").id, "2026-03-02",
+            _line_on(date(2026, 3, 2), "-25.00").id, "2026-03-02",
         ))[0][1]
         assert "1 checked balance(s) had been worked out over" in first
-        line_id = _line_on(db, date(2026, 3, 3)).id
+        line_id = _line_on(date(2026, 3, 3)).id
 
         form = _form_for(
             _page(auth_client, account_id, "2026-03-03").get_data(

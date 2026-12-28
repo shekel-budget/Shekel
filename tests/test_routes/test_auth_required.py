@@ -54,7 +54,7 @@ import pytest
 from flask import request
 
 from app import create_app
-from app.extensions import db as _db, login_manager
+from app.extensions import db, login_manager
 from app import login_gate
 from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
 from tests._configurations import suite_app_with
@@ -487,7 +487,7 @@ class TestTheDecoratorsExemptionsAreTheGates:
             assert urlsplit(response.headers["Location"]).path == "/login"
         finally:
             with probe_app.app_context():
-                _db.engine.dispose()
+                db.engine.dispose()
 
     def test_login_disabled_switches_the_gate_off(self):
         """Flask-Login's own switch turns the gate off, as it did the decorator.
@@ -509,7 +509,7 @@ class TestTheDecoratorsExemptionsAreTheGates:
             assert response.data == b"reached"
         finally:
             with probe_app.app_context():
-                _db.engine.dispose()
+                db.engine.dispose()
 
 
 class TestWhereTheGateSitsInTheRequest:

@@ -58,7 +58,7 @@ def _an_unpriced_bill(seed_user, period):
     )
     db.session.add(template)
     db.session.flush()
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return generate_row_of(template, period)
 
 
@@ -78,7 +78,7 @@ def _a_transfer(seed_user, period, savings, name, amount):
     db.session.flush()
     if amount is not None:
         state_template_price(template, Decimal(amount))
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return generate_transfer_of(template, period)
 
 

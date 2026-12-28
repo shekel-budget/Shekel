@@ -130,7 +130,7 @@ class TestLoanInterestInYearValue:
     """The figure is the FOLD's actual interest, on the paid-date (display) basis."""
 
     def test_current_year_is_fold_actual_plus_projected(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """Off-schedule confirmed history (fold-actual) + the year's projection.
 
@@ -150,12 +150,12 @@ class TestLoanInterestInYearValue:
             _, _, _, _, _, p1, p2, _ = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("2000.00"),
                 settled_on=date(2026, 2, 15),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 3, 15),
             )
@@ -175,7 +175,7 @@ class TestLoanInterestInYearValue:
             assert result == fold_actual + projected
 
     def test_interest_deducts_in_the_year_it_was_paid(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A 2026-scheduled payment PAID in 2025 deducts in 2025 (pure fold).
 
@@ -190,7 +190,7 @@ class TestLoanInterestInYearValue:
             _, _, _, _, _, p1, _p2, _p3 = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2025, 12, 20),
             )
@@ -204,7 +204,7 @@ class TestLoanInterestInYearValue:
             ) == Decimal("500.00")
 
     def test_new_years_eve_evening_settle_deducts_in_the_display_year(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """THE L9 CASE: 8:05 PM EST Dec 31 deducts in the OLD (display) year.
 
@@ -222,7 +222,7 @@ class TestLoanInterestInYearValue:
             _, _, _, _, _, p1, _p2, _p3 = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2025, 12, 31),
             )
@@ -238,7 +238,7 @@ class TestLoanInterestInYearMerge:
     """One record per installment: an early-settled slot is not counted twice."""
 
     def test_early_settled_slot_counted_exactly_once(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """An early-settled payment's interest counts ONCE -- in the settled half.
 
@@ -266,12 +266,12 @@ class TestLoanInterestInYearMerge:
             _, _, _, _, _, p1, p2, _p3 = SPLIT_LOAN
             loan = _split_loan(seed_user)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p1], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 5),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 10),
             )
@@ -305,7 +305,7 @@ class TestLoanInterestInYearMerge:
             assert result == Decimal("997.50") + projected
 
     def test_evening_settle_utc_rollover_counted_exactly_once(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A payment settled evening-Eastern is counted exactly once.
 
@@ -354,7 +354,7 @@ class TestLoanInterestInYearMerge:
             # from any balance-seed effect.
             assert seed_periods[p2].start_date > date(2026, 1, 31)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[p2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 1, 31),
             )

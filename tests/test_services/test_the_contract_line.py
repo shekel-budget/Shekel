@@ -17,6 +17,7 @@ Every interest figure is the balance x rate / 12, rounded once to the cent
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 # Pylint: ``shekel-private-module-import`` -- the seam publishes the contract
@@ -302,9 +303,7 @@ class TestTheContractFromOrigination:
             (outcome.interest for outcome in line), _ZERO,
         ) == Decimal("327.96")
 
-    def test_a_stored_loan_amortizes_to_zero_over_its_term(
-        self, app, db, seed_user,
-    ):
+    def test_a_stored_loan_amortizes_to_zero_over_its_term(self, app, seed_user):
         """$12,000.00 at 6% over 12 months from Jan 1, 2020: 12 installments to 0.00.
 
         The first installment is a month after origination, Feb 1, 2020: the
@@ -338,7 +337,7 @@ class TestTheContractFromOrigination:
                 date(2021, 1, 1), _ZERO,
             )
 
-    def test_a_mortgage_spans_its_whole_term(self, app, db, seed_user):
+    def test_a_mortgage_spans_its_whole_term(self, app, seed_user):
         """A 360-month mortgage from Jun 1, 2018 bills 360 installments, the last closing it.
 
         Due the 1st: the first is Jul 1, 2018 and the 360th, thirty years of
@@ -364,9 +363,7 @@ class TestTheContractFromOrigination:
                 date(2048, 6, 1), _ZERO,
             )
 
-    def test_a_tracking_start_changes_nothing_from_origination(
-        self, app, db, seed_user,
-    ):
+    def test_a_tracking_start_changes_nothing_from_origination(self, app, seed_user):
         """A mid-life tracking start leaves the contract from origination as it was.
 
         The pass's stream opens a mid-life import at its origination and
@@ -409,9 +406,7 @@ class TestTheContractFromOrigination:
 class TestAStoredLoansContractLine:
     """The pass's own facts and calendar: each installment bills its escrow."""
 
-    def test_each_installment_bills_its_pi_and_escrow_and_the_last_closes(
-        self, app, db, seed_user,
-    ):
+    def test_each_installment_bills_its_pi_and_escrow_and_the_last_closes(self, app, seed_user):
         """$12,000.00 at 6% over 12 months, $1,200.00 a year of escrow, read Jan 10, 2026.
 
         Each installment is $1,032.80 of P&I and $100.00 of escrow,
@@ -451,7 +446,7 @@ class TestAStoredLoansContractLine:
 class TestTheLoanPagesReading:
     """``balance_at.loan_contract_installments``: what the loan page reads of the line."""
 
-    def test_it_is_the_contract_lines_projections(self, app, db, seed_user):
+    def test_it_is_the_contract_lines_projections(self, app, seed_user):
         """$12,000.00 at 6% over 12 months, read Jan 10, 2026: twelve installments.
 
         The seam entry hands the loan page the contract line's projected
@@ -480,7 +475,7 @@ class TestTheLoanPagesReading:
             assert len(installments) == 12
             assert installments[-1].balance_after == _ZERO
 
-    def test_a_retired_loan_has_no_contract_left(self, app, db, seed_user):
+    def test_a_retired_loan_has_no_contract_left(self, app, seed_user):
         """Trued up to $0.00 on Mar 15, 2026, read Mar 20: nothing for the page to show.
 
         The same $12,000.00 loan.  Its contract still names the ten

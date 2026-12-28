@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.ref import LeftoverAnswer, LeftoverAnswerByType
 from app.models.transaction_template import TransactionTemplate
 from app.ref_seeds import seed_reference_data
@@ -88,7 +89,7 @@ def _answers_by_name(session) -> dict:
 class TestTheCatalogue:
     """The three answers, and which each type may have."""
 
-    def test_each_answer_says_whether_its_rows_take_purchases(self, app, db):
+    def test_each_answer_says_whether_its_rows_take_purchases(self, app):
         """Back and carries over do; unpaid until paid does not."""
         with app.app_context():
             assert {
@@ -105,7 +106,7 @@ class TestTheCatalogue:
                     member is not _UNPAID
                 )
 
-    def test_the_pairs_are_these_four_and_a_reseed_adds_none(self, app, db):
+    def test_the_pairs_are_these_four_and_a_reseed_adds_none(self, app):
         """What the migration seeded and what ``app/ref_seeds.py`` seeds are the same four."""
         with app.app_context():
             expected = {
@@ -123,7 +124,7 @@ class TestTheCatalogue:
             seed_reference_data(db.session)
             assert sorted(stored()) == sorted(expected)
 
-    def test_a_reseed_puts_back_a_pair_that_is_missing(self, app, db):
+    def test_a_reseed_puts_back_a_pair_that_is_missing(self, app):
         """The deploy's own seeding, on a database that lost one."""
         with app.app_context():
             db.session.query(LeftoverAnswerByType).filter_by(
@@ -166,13 +167,10 @@ class TestTheDatabaseHoldsIt:
 
     @pytest.mark.parametrize("answer", list(LeftoverAnswerEnum))
     @pytest.mark.parametrize("type_enum", list(TxnTypeEnum))
-    def test_a_definition_holds_only_an_allowed_pair(  # pylint: disable=too-many-arguments
-        self, app, db, seed_user, *, type_enum, answer,
+    def test_a_definition_holds_only_an_allowed_pair(
+        self, app, seed_user, *, type_enum, answer,
     ):
-        """Each of the six pairs, written past the doors.
-
-        Pylint: ``too-many-arguments`` (6/5) -- three fixtures and the pair.
-        """
+        """Each of the six pairs, written past the doors."""
         with app.app_context():
             db.session.add(
                 _definition(seed_user, "A pair", answer=answer, type_enum=type_enum),
@@ -187,9 +185,7 @@ class TestTheDatabaseHoldsIt:
                 "fk_transaction_templates_leftover_answer"
             )
 
-    def test_an_expense_that_carries_over_cannot_become_income_alone(
-        self, app, db, seed_user,
-    ):
+    def test_an_expense_that_carries_over_cannot_become_income_alone(self, app, seed_user):
         """The type's own update is held too: the pair moves together or not at all."""
         with app.app_context():
             definition = _definition(seed_user, "Dining out", answer=_OVER)
@@ -204,7 +200,7 @@ class TestTheDatabaseHoldsIt:
                 "fk_transaction_templates_leftover_answer"
             )
 
-    def test_no_definition_is_stored_without_one(self, app, db, seed_user):
+    def test_no_definition_is_stored_without_one(self, app, seed_user):
         """No default fills it in, so a writer that forgets is refused."""
         with app.app_context():
             db.session.add(_definition(seed_user, "Unanswered", answer=None))
@@ -225,7 +221,7 @@ class TestTheMigration:
         assert len(review) == 1
         assert "ruling#6646" in review[0]
 
-    def test_down_rebuilds_the_yes_or_no_each_answer_means(self, app, db, seed_user):
+    def test_down_rebuilds_the_yes_or_no_each_answer_means(self, app, seed_user):
         """Both pooled answers are yes, the third is no, and the new tables go."""
         with app.app_context():
             for name, answer in (("Gas", _BACK), ("Dining out", _OVER), ("Rent", _UNPAID)):
@@ -242,9 +238,7 @@ class TestTheMigration:
                 "       to_regclass('ref.leftover_answers_by_type')"
             )).one() == (None, None)
 
-    def test_up_gives_each_definition_the_owners_starting_value(
-        self, app, db, seed_user,
-    ):
+    def test_up_gives_each_definition_the_owners_starting_value(self, app, seed_user):
         """ruling#6448, over the old shape: Gas and Groceries back, other envelopes over.
 
         A bill named Gas is still a bill, and an envelope that is income, which
@@ -282,7 +276,7 @@ class TestTheMigration:
                 "  AND column_name = 'is_envelope'"
             )).scalar_one() == 0
 
-    def test_up_seeds_what_the_deploys_reseed_would(self, app, db):
+    def test_up_seeds_what_the_deploys_reseed_would(self, app):
         """The migration's rows alone, before any reseed, are the four pairs."""
         with app.app_context():
             run_migration_callable(put_the_envelope_flag_back, db.session)

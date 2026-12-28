@@ -12,6 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.models.category import Category
 from tests._cards import add_card
 from tests._events import bought, paid, transferred
@@ -34,7 +35,7 @@ _ENVELOPES = ("Returned", "Food", "More food", "Clothes")
 
 
 @pytest.fixture(name="plans")
-def _plans(db, seed_user, seed_periods):
+def _plans(seed_user, seed_periods):
     """What January and February 2026 hold, and each plan's row by its name.
 
     Held as the version before step#6232 held it, which stored a day on each side of a transfer.
@@ -158,9 +159,9 @@ def _change(names, current, prior, delta, is_new):
             "delta": delta, "is_new": str(is_new)}
 
 
-def _asked(db, tmp_path, figures):
+def _asked(tmp_path, figures):
     """Ask step#6232's module what *figures* become."""
-    done, written = expect(db, tmp_path, _COUNTS.read_text(encoding="utf-8"), figures)
+    done, written = expect(tmp_path, _COUNTS.read_text(encoding="utf-8"), figures)
     assert done.returncode == 0, done.stderr
     return json.loads(written.read_text(encoding="utf-8"))
 
@@ -171,12 +172,12 @@ def _category(name):
 
 
 @pytest.mark.usefixtures("plans")
-def test_january_spent_less_than_nothing_in_one_category(db, seed_user, tmp_path):
+def test_january_spent_less_than_nothing_in_one_category(seed_user, tmp_path):
     """1,000.00 - 200.00 = 800.00 spent and 1,200.00 moved, against a December of nothing.
 
     Shares are of what moved: 1,000 / 1,200 and -200 / 1,200.  Nothing is a percent of $0.00.
     """
-    said = _asked(db, tmp_path, _before(seed_user["account"]))
+    said = _asked(tmp_path, _before(seed_user["account"]))
 
     rent = f"category-{_category('Rent')}"
     all_rent = _row("1000.00", "0.8333333333333333333333333333", "1000.00", True)
@@ -214,13 +215,13 @@ def test_january_spent_less_than_nothing_in_one_category(db, seed_user, tmp_path
 
 
 @pytest.mark.usefixtures("plans")
-def test_february_counts_the_open_envelopes_and_lists_no_car(db, seed_user, tmp_path):
+def test_february_counts_the_open_envelopes_and_lists_no_car(seed_user, tmp_path):
     """1,000.00 + (290.00 + 85.00 + 25.00) + 0.00 + 200.00 = 1,600.00 spent.
 
     Against January's 800.00 it is 800.00 more, 100%; against (800 + 0) / 2 = 400.00, 1,200.00
     more, 300%.  Rent was 2 days late, the lunch on the day, the transfer 2 early: 0.00.
     """
-    said = _asked(db, tmp_path, _before(seed_user["account"]))
+    said = _asked(tmp_path, _before(seed_user["account"]))
 
     rent, food, clothes = (f"category-{_category(name)}"
                            for name in ("Rent", "Groceries", "Clothes"))
@@ -269,14 +270,14 @@ def test_february_counts_the_open_envelopes_and_lists_no_car(db, seed_user, tmp_
 
 
 @pytest.mark.usefixtures("plans")
-def test_a_paycheck_holds_the_plans_filed_in_it(db, seed_user, tmp_path):
+def test_a_paycheck_holds_the_plans_filed_in_it(seed_user, tmp_path):
     """January 30's holds all of February's, and stands against no paycheck before it.
 
     January 16's holds nothing, and says so: no category, and no bill to time.
     """
     paycheck, empty = "spending/paycheck-2026-01-30", "spending/paycheck-2026-01-16"
     account = {"scope/account_id": str(seed_user["account"].id), "surprises/net": "0.00"}
-    said = _asked(db, tmp_path, {
+    said = _asked(tmp_path, {
         **_under(paycheck, account), **_under(empty, account),
         **_chart(paycheck, ("paycheck-2026-01-30", "1515.00"), ("None", "None")),
         **_chart(empty, ("paycheck-2026-01-16", "0.00"), ("None", "None")),
@@ -296,7 +297,7 @@ def test_a_paycheck_holds_the_plans_filed_in_it(db, seed_user, tmp_path):
     }
 
 
-def test_remaining_takes_off_a_payment(db, tmp_path, plans):
+def test_remaining_takes_off_a_payment(tmp_path, plans):
     """A 25.00 lunch paid whole has nothing left; Food, closed from purchases, says what it did.
 
     What a list says after Remaining stays, and a list that is not there is not made up.
@@ -308,12 +309,12 @@ def test_remaining_takes_off_a_payment(db, tmp_path, plans):
         f"plan/row-{plans['Lunch'].id}/budgeted": "25.00",
         entries("Food"): "150.00, 140.00, 10.00",
     }
-    assert _asked(db, tmp_path, {**kept, entries("Lunch"): "25.00, 0.50"}) == {
+    assert _asked(tmp_path, {**kept, entries("Lunch"): "25.00, 0.50"}) == {
         **kept, entries("Lunch"): "0.00, 0.50",
     }
 
 
-def test_remaining_on_a_companions_page_takes_off_a_payment(db, seed_user, seed_periods, tmp_path):
+def test_remaining_on_a_companions_page_takes_off_a_payment(seed_user, seed_periods, tmp_path):
     """A 60.00 envelope closed on one payment of 41.60 has 18.40 left, on its paycheck's page.
 
     The page says 41.60 paid, 42.00 in whole dollars, then Remaining, which was the 60.00.  The
@@ -334,7 +335,7 @@ def test_remaining_on_a_companions_page_takes_off_a_payment(db, seed_user, seed_
         "page/companion/period/2026-01-16/as-7": "41.60, 42.00, 60.00",
     }
 
-    assert _asked(db, tmp_path, {**kept, f"{page}/as-7": "60.00, 41.60, 42.00, 60.00, 60.00"}) == {
+    assert _asked(tmp_path, {**kept, f"{page}/as-7": "60.00, 41.60, 42.00, 60.00, 60.00"}) == {
         **kept, f"{page}/as-7": "60.00, 41.60, 42.00, 18.40, 60.00",
     }
 

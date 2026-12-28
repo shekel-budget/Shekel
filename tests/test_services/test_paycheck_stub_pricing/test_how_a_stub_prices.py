@@ -12,6 +12,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import BusinessDayShiftEnum, PaycheckLineKindEnum
+from app.extensions import db
 from app.services import paycheck_calculator
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar
@@ -54,7 +55,7 @@ from ._helpers import (
 class TestTheStubSideIsPricedByWhatTheStubRecords:
     """R-SAL58: the stub's side of the difference reads the kinds the STUB prints."""
 
-    def test_a_line_the_stub_printed_after_tax_is_priced_after_tax_on_its_side(self, owner, db):
+    def test_a_line_the_stub_printed_after_tax_is_priced_after_tax_on_its_side(self, owner):
         """The stub printed Health after tax; the app's Health is before tax.
 
         Stub side: no pre-tax line, so taxable = gross = 3,060.00 and the
@@ -94,10 +95,8 @@ class TestTheFederalLineTakesTheFormulasDifferenceToo:
     77.00``.
     """
 
-    @pytest.mark.usefixtures("app", "seed_periods")
-    def test_a_federal_figure_moves_by_the_formulas_difference(
-        self, db, seed_user, tax_law,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_federal_figure_moves_by_the_formulas_difference(self, seed_user, tax_law):
         """107.00 federal and 77.00 state on 02-13, priced from the 01-16 stub."""
         tax_law(TaxLaw(years=(made_up_year(
             2026, federal=made_up_federal(), federal_credits=made_up_credits(),
@@ -123,7 +122,7 @@ class TestTheFederalLineTakesTheFormulasDifferenceToo:
 class TestEveryPricedTaxStopsAtZero:
     """R-SAL55: a priced tax is never below $0.00, whatever the cause."""
 
-    def test_a_difference_larger_than_the_stubs_figure_floors_at_zero(self, owner, db):
+    def test_a_difference_larger_than_the_stubs_figure_floors_at_zero(self, owner):
         """The stub printed state 0.00 on a 3,100.00 base; the paycheck pays less.
 
         Stub side: gross 3,160.00, taxable 2,960.00, the formulas say state
@@ -143,8 +142,8 @@ class TestEveryPricedTaxStopsAtZero:
 class TestEveryLineFloorsOnItsOwn:
     """R-SAL55 on each of the four lines: "Every priced tax, all four, stops at $0.00"."""
 
-    @pytest.mark.usefixtures("app", "seed_periods")
-    def test_four_negative_differences_each_floor_at_zero(self, db, seed_user, tax_law):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_four_negative_differences_each_floor_at_zero(self, seed_user, tax_law):
         """A stub printing $0.00 for all four taxes on a larger paycheck than this one.
 
         The made-up federal rules of the federal case above; the stub's
@@ -192,8 +191,8 @@ class TestTheSocialSecurityCapThroughAStub:
     the stub-priced figure ``145.00 + 235.00 - 145.00 = 235.00``.
     """
 
-    @pytest.mark.usefixtures("app", "seed_periods")
-    def test_the_crossing_paycheck_and_the_next_are_capped(self, db, seed_user, tax_law):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_crossing_paycheck_and_the_next_are_capped(self, seed_user, tax_law):
         """378.20 on 08-28, 0.00 on 09-11; Medicare is never capped."""
         tax_law(_law())
         profile = make_salary_profile(
@@ -219,7 +218,7 @@ class TestTheSocialSecurityCapThroughAStub:
 class TestAStubIsPricedOnItsOwnYearsLaw:
     """R-SAL77: the stub on its own payday's year, the paycheck on its own."""
 
-    def test_a_december_stub_prices_a_january_paycheck_through_both_years(self, owner, db):
+    def test_a_december_stub_prices_a_january_paycheck_through_both_years(self, owner):
         """2027's 4% reaches the January paycheck: ``143.00 + 114.00 - 143.00 = 114.00``.
 
         The 2026-12-18 stub prints state 143.00 under 2026's 5%.  Priced on
@@ -237,9 +236,7 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         assert breakdown.taxes.stub_payday == date(2026, 12, 18)
         assert breakdown.taxes.state == Decimal("114.00")
 
-    def test_a_2025_stub_prices_a_2026_paycheck_on_each_years_withholding_figures(
-        self, app, db, seed_user,
-    ):
+    def test_a_2025_stub_prices_a_2026_paycheck_on_each_years_withholding_figures(self, seed_user):
         """The shipped law: 2025's stub side withholds on Pub 15-T's and the W-4's figures.
 
         ruling#3213.  Married filing jointly, one child, 4,000.00 a
@@ -276,9 +273,7 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         assert breakdown.taxes.stub_payday == date(2025, 12, 19)
         assert breakdown.taxes.federal == Decimal("231.42")
 
-    def test_a_december_stub_prices_a_january_paycheck_across_nc30s_rate_change(
-        self, app, db, seed_user,
-    ):
+    def test_a_december_stub_prices_a_january_paycheck_across_nc30s_rate_change(self, seed_user):
         """The shipped law: NC-30's allowances do not cancel across a rate change (step#2682).
 
         Married filing jointly, 4 NC-4 allowances, 3,000.00 a paycheck, no
@@ -312,7 +307,7 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
         assert breakdown.taxes.stub_payday == date(2026, 12, 18)
         assert breakdown.taxes.state == Decimal("76.00")
 
-    def test_one_years_law_refuses_a_stub_of_another_year(self, owner, db):
+    def test_one_years_law_refuses_a_stub_of_another_year(self, owner):
         """Handed 2027's law alone, a 2026 stub pricing a 2027 paycheck is refused.
 
         The engine's one-set mode, which lives in the tests' one law
@@ -341,7 +336,7 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
 class TestAStubMissingATaxIsRefused:
     """A stub lacking one of the four taxes is a writer's defect, named rather than priced."""
 
-    def test_a_stub_without_medicare_names_the_missing_tax(self, owner, db):
+    def test_a_stub_without_medicare_names_the_missing_tax(self, owner):
         """The entry door refuses such a stub; one written around it is refused at pricing."""
         add_test_pay_stub(
             owner["profile"], date(2026, 1, 16), "3000.00",
@@ -388,7 +383,7 @@ class TestTheStubSideTakesTheRhythmOnItsOwnPayday:
     ``64.00``.
     """
 
-    def test_a_monthly_stub_prices_a_biweekly_paycheck_at_twelve_a_year(self, app):
+    def test_a_monthly_stub_prices_a_biweekly_paycheck_at_twelve_a_year(self):
         """State $88.00: the stub's side annualised over 12, the paycheck's over 26."""
         none = BusinessDayShiftEnum.NONE
         calendar = PayCalendar.from_paydays(

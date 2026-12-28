@@ -81,9 +81,8 @@ def _occurrences(template, paychecks):
 class TestWhichPaychecksTheWalkPlacesOn:
     """The caller states which paychecks it walks."""
 
-    def test_the_loan_walks_every_paycheck_and_the_cash_tier_only_projected_ones(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_loan_walks_every_paycheck_and_the_cash_tier_only_projected_ones(self, seed_user):
         """An every-paycheck bill with no rows, walked both ways.
 
         Hand count: the rule fires on every payday from the opening one, and
@@ -100,9 +99,8 @@ class TestWhichPaychecksTheWalkPlacesOn:
         )
         assert _occurrences(template, WalkedPaychecks.PROJECTED) == _PROJECTED_PAYDAYS
 
-    def test_each_occurrence_is_dated_as_its_row_would_be(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_each_occurrence_is_dated_as_its_row_would_be(self, seed_user):
         """A monthly bill on the 15th is due on the 15th, in the paycheck holding it.
 
         A calendar cadence funded by the paycheck containing it is due on the
@@ -321,9 +319,8 @@ class TestABatchOfDefinitions:
         ] == [_PROJECTED_PAYDAYS] * len(definitions)
         return [statement for statement, _parameters in statements]
 
-    def test_the_walk_reads_the_openings_once_and_each_table_once(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_walk_reads_the_openings_once_and_each_table_once(self, seed_user):
         """Three statements for two definitions of each kind, and three for eight.
 
         The opening records of every account the batch moves money in, the
@@ -342,7 +339,8 @@ class TestABatchOfDefinitions:
                 f"FROM budget.{table} " in statement for statement in statements
             ) == 1, table
 
-    def test_one_definition_named_twice_is_refused(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_definition_named_twice_is_refused(self, seed_user):
         """A batch answers each definition once, and says which was repeated."""
         rent = make_expense_template(db.session, seed_user, name="Rent")
         db.session.commit()

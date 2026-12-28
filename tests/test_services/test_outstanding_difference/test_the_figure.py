@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ForeignAccountError
+from app.extensions import db
 from app.models.account import Account
 from app.services import account_service, balance_at
 from app.services.balance_at import BalanceContext
@@ -21,9 +22,8 @@ from ._helpers import (
 class TestAnAccountWhoseDeclarationMatchesItsBooks:
     """The healthy steady state, and the one every account is created in."""
 
-    def test_the_seeded_account_starts_at_ZERO(
-        self, app, seed_user, seed_periods, db,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_seeded_account_starts_at_ZERO(self, app, seed_user):
         """Opening $1,000.00, one assertion of $1,000.00, no postings between.
 
         The books produce ``1000.00 + 0.00 = 1000.00`` for 2024-01-05 and the
@@ -41,9 +41,7 @@ class TestAnAccountWhoseDeclarationMatchesItsBooks:
             assert difference.books == _SEED_OPENING
             assert difference.amount == _ZERO
 
-    def test_a_BRAND_NEW_account_has_an_EMPTY_span(
-        self, app, seed_user, seed_periods, db,
-    ):  # pylint: disable=unused-argument
+    def test_a_BRAND_NEW_account_has_an_EMPTY_span(self, app, seed_user, seed_periods):
         """``create_account`` opens the books and asserts on ONE day.
 
         The owner types one balance and it is both the opening equity and the
@@ -81,9 +79,7 @@ class TestAnAccountWhoseDeclarationMatchesItsBooks:
 class TestTheFigureIsTheDeclarationLessTheBooks:
     """The subtraction itself, on money the books do not hold."""
 
-    def test_a_settled_row_the_declaration_does_not_know_about(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_settled_row_the_declaration_does_not_know_about(self, app, seed_user, seed_periods):
         """$150.00 spent, and the owner still declares $1,000.00.
 
         Books at 2026-03-03: ``1000.00 (opening) - 150.00 (the expense)
@@ -94,7 +90,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         with app.app_context():
             a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
 
@@ -105,9 +101,8 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
             assert difference.books == Decimal("850.00")
             assert difference.amount == Decimal("150.00")
 
-    def test_the_span_runs_from_the_day_after_the_books_open(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_span_runs_from_the_day_after_the_books_open(self, app, seed_user):
         """The days the difference accumulated over, and only those.
 
         An opening equity is the CLOSING balance for ``opened_on`` (ruling
@@ -117,7 +112,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         """
         with app.app_context():
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
 
@@ -127,9 +122,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
             assert span.last_day == date(2026, 3, 3)
             assert span.is_empty is False
 
-    def test_a_posting_AFTER_the_declaration_does_not_move_it(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_posting_AFTER_the_declaration_does_not_move_it(self, app, seed_user, seed_periods):
         """``SUM(postings <= that day)``, and the bound is load-bearing.
 
         The same $150.00 expense and the same $1,000.00 declaration for
@@ -141,7 +134,7 @@ class TestTheFigureIsTheDeclarationLessTheBooks:
         with app.app_context():
             a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             a_row_settled_on(
                 seed_user, seed_periods[5], "300.00", date(2026, 3, 16),
@@ -165,7 +158,7 @@ class TestItIsOneFigureAndNotThePerAssertionPlug:
     """Ruling R-FN's telescoping argument, graded rather than described."""
 
     def test_two_corrections_that_CANCEL_leave_nothing_outstanding(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """+$1,000.00 then -$1,000.00 on a card, and the books explain everything.
 
@@ -185,19 +178,19 @@ class TestItIsOneFigureAndNotThePerAssertionPlug:
         ``+$1,000.00``.
         """
         with app.app_context():
-            card = _card_owing(seed_user, db, "0.00")
+            card = _card_owing(seed_user, "0.00")
             a_row_settled_on(
                 seed_user, seed_periods[4], "500.00", date(2026, 3, 2), account=card,
             )
             a_balance_typed_on(
-                seed_user, db, "500.00", date(2026, 3, 2), account=card,
+                seed_user, "500.00", date(2026, 3, 2), account=card,
             )
             a_row_settled_on(
                 seed_user, seed_periods[4], "200.00", date(2026, 3, 4),
                 is_income=True, account=card,
             )
             a_balance_typed_on(
-                seed_user, db, "-300.00", date(2026, 3, 4), account=card,
+                seed_user, "-300.00", date(2026, 3, 4), account=card,
             )
             db.session.commit()
 
@@ -218,7 +211,7 @@ class TestTheBooksSideIsNotTheShippingFOLD:
     """The reset is what the books side must NOT apply."""
 
     def test_the_folded_balance_and_the_books_differ_on_an_asserted_day(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A FIRING control over the producer this figure must not be read off.
 
@@ -230,12 +223,12 @@ class TestTheBooksSideIsNotTheShippingFOLD:
         spent owes $1,150.00, where the owner declared $1,000.00.
         """
         with app.app_context():
-            card = _card_owing(seed_user, db, "1000.00")
+            card = _card_owing(seed_user, "1000.00")
             a_row_settled_on(
                 seed_user, seed_periods[4], "150.00", date(2026, 3, 3), account=card,
             )
             a_balance_typed_on(
-                seed_user, db, "-1000.00", date(2026, 3, 3), account=card,
+                seed_user, "-1000.00", date(2026, 3, 3), account=card,
             )
             db.session.commit()
 
@@ -247,9 +240,7 @@ class TestTheBooksSideIsNotTheShippingFOLD:
             assert difference.books == Decimal("-1150.00")
             assert folded - difference.books == difference.amount == Decimal("150.00")
 
-    def test_checking_HOLDS_its_books_on_an_asserted_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_checking_HOLDS_its_books_on_an_asserted_day(self, app, seed_user, seed_periods):
         """$1,000.00 opened and $150.00 spent: Checking holds $850.00, whatever was typed.
 
         The $1,000.00 typed for that day is a check (step#1226, ruling#5020), so the
@@ -259,7 +250,7 @@ class TestTheBooksSideIsNotTheShippingFOLD:
         with app.app_context():
             a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
 
@@ -276,9 +267,8 @@ class TestTheBooksSideIsNotTheShippingFOLD:
 class TestTheQuestionDoesNotApplyToEveryAccount:
     """Two ``None`` answers, each a statement rather than a gap."""
 
-    def test_a_MODELLED_account_answers_NOTHING(
-        self, app, seed_user, seed_periods, db,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_MODELLED_account_answers_NOTHING(self, app, seed_user):
         """An HYSA's assertion is mark-to-market, not a check against cash.
 
         Ruling **R-FO**: an account whose balance carries a modelled tier has
@@ -297,9 +287,8 @@ class TestTheQuestionDoesNotApplyToEveryAccount:
 
             assert _difference(seed_user, hysa) is None
 
-    def test_an_account_that_has_ASSERTED_NOTHING_answers_NOTHING(
-        self, app, seed_user, seed_periods, db,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_account_that_has_ASSERTED_NOTHING_answers_NOTHING(self, app, seed_user):
         """No declaration exists for the books to disagree with.
 
         Production-unreachable -- ``create_account`` writes an origination
@@ -327,9 +316,7 @@ class TestTheQuestionDoesNotApplyToEveryAccount:
 class TestTheFigureIsScopedToItsOwnAccount:
     """One account's declaration is never measured against another's books."""
 
-    def test_a_SECOND_account_answers_for_itself(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_SECOND_account_answers_for_itself(self, app, seed_user, seed_periods):
         """Two Checking accounts, two different differences.
 
         The seeded account carries a ``$150.00`` difference; a second one built
@@ -340,7 +327,7 @@ class TestTheFigureIsScopedToItsOwnAccount:
         with app.app_context():
             a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             other = create_account_of_type(
                 seed_user, db.session, "Checking", "Second Checking",
@@ -358,9 +345,8 @@ class TestTheFigureIsScopedToItsOwnAccount:
             assert second.asserted_on != seeded.asserted_on
             assert second.amount == _ZERO
 
-    def test_it_refuses_an_account_of_ANOTHER_owner(
-        self, app, seed_user, seed_second_user, seed_periods, db,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
+    def test_it_refuses_an_account_of_ANOTHER_owner(self, app, seed_user, seed_second_user):
         """The read pass owns the ownership refusal, and it fires here too."""
         with app.app_context():
             intruder = BalanceContext.build(seed_second_user["user"].id)

@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.services import balance_at, liability_sign, property_equity_chart
 from app.services.balance_at import BalanceContext
@@ -58,7 +59,7 @@ class TestForwardFoldSeedsFromTheConfirmedPresent:
     """
 
     def test_a_confirmed_rows_stale_balance_never_answers_a_future_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Inside the window, the forward fold answers the TRUE-UP, not a paid row.
 
@@ -134,7 +135,7 @@ class TestLoanTermsAreScenarioIndependent:
     actually has is the fix; these pin both halves of it.
     """
 
-    def _loan(self, db, seed_user, periods):
+    def _loan(self, seed_user):
         """A resolvable 24-month $12,000 loan at 5%, originated 2026-01-01."""
         return create_loan_account(
             seed_user, db.session,
@@ -144,7 +145,7 @@ class TestLoanTermsAreScenarioIndependent:
             ),
         )
 
-    def _drop_baseline(self, db, seed_user):
+    def _drop_baseline(self, seed_user):
         """Remove the user's baseline scenario -- the state baseline_service repairs."""
         # Pylint: ``import-outside-toplevel`` -- model import local to the one
         # helper that needs it, matching this suite's convention.
@@ -154,18 +155,17 @@ class TestLoanTermsAreScenarioIndependent:
         ).delete()
         db.session.commit()
 
-    def test_terms_answer_without_a_baseline_scenario(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_terms_answer_without_a_baseline_scenario(self, app, seed_user):
         """The payment and rate resolve with no scenario at all.
 
         Hand-checked: $12,000 over 24 months at 5%/12 amortizes to a level
         payment of $526.46, and the rate in effect is the origination rate.
         """
         with app.app_context():
-            account = self._loan(db, seed_user, seed_periods)
+            account = self._loan(seed_user)
             db.session.commit()
-            self._drop_baseline(db, seed_user)
+            self._drop_baseline(seed_user)
 
             ctx = BalanceContext.build(seed_user["user"].id)
             assert ctx.scenario is None
@@ -176,9 +176,8 @@ class TestLoanTermsAreScenarioIndependent:
             assert terms.is_originated is True
             assert terms.is_arm is False
 
-    def test_figures_still_fail_loud_without_a_baseline_scenario(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_figures_still_fail_loud_without_a_baseline_scenario(self, app, seed_user):
         """The scenario-scoped bundle still refuses to answer -- deliberately.
 
         The split narrows the dependency; it does not soften the guard.  A payoff
@@ -186,17 +185,16 @@ class TestLoanTermsAreScenarioIndependent:
         answer, so this raises rather than inventing one.
         """
         with app.app_context():
-            account = self._loan(db, seed_user, seed_periods)
+            account = self._loan(seed_user)
             db.session.commit()
-            self._drop_baseline(db, seed_user)
+            self._drop_baseline(seed_user)
 
             ctx = BalanceContext.build(seed_user["user"].id)
             with pytest.raises(ValueError, match="baseline scenario"):
                 balance_at.loan_figures(account, ctx)
 
-    def test_a_non_loan_answers_none_before_any_guard(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_non_loan_answers_none_before_any_guard(self, app, seed_user):
         """Both entries keep the not-a-loan test AHEAD of the scenario guard.
 
         ``home_equity_service`` uses the ``None`` return as its configured-loan
@@ -204,14 +202,13 @@ class TestLoanTermsAreScenarioIndependent:
         must answer rather than raise.
         """
         with app.app_context():
-            self._drop_baseline(db, seed_user)
+            self._drop_baseline(seed_user)
             ctx = BalanceContext.build(seed_user["user"].id)
             assert balance_at.loan_terms(seed_user["account"], ctx) is None
             assert balance_at.loan_figures(seed_user["account"], ctx) is None
 
-    def test_figures_compose_the_same_terms(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_figures_compose_the_same_terms(self, app, seed_user):
         """The wider bundle carries the SAME terms value, not a copy of its fields.
 
         Composition is what keeps the two from drifting: a consumer reading the
@@ -219,7 +216,7 @@ class TestLoanTermsAreScenarioIndependent:
         reading one derivation.
         """
         with app.app_context():
-            account = self._loan(db, seed_user, seed_periods)
+            account = self._loan(seed_user)
             db.session.commit()
 
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -254,9 +251,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
         """Freeze today after the payment (the seed periods run through 2026-05)."""
         freeze_today(monkeypatch, date(2026, 3, 20))
 
-    def test_an_off_day_first_payment_does_not_move_the_start(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_off_day_first_payment_does_not_move_the_start(self, app, seed_user, seed_periods):
         """February stays estimated at $292,068.11 though the first row reads Feb 22."""
         with app.app_context():
             loan = create_loan_account(
@@ -273,7 +268,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
                 date(2026, 3, 1),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[4], amount=Decimal("1798.65"),
                 settled_on=date(2026, 3, 10), due_date=date(2026, 3, 10),
             )
@@ -296,9 +291,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             assert (2026, 3) not in estimated
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_loan_tracked_from_origination_estimates_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_loan_tracked_from_origination_estimates_nothing(self, app, seed_user):
         """No tracking start: the record starts at origination, so no month is estimated."""
         with app.app_context():
             loan = create_loan_account(
@@ -319,7 +312,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             ) == {}
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_start_on_a_due_day_is_not_estimated(self, app, db, seed_user):
+    def test_a_start_on_a_due_day_is_not_estimated(self, app, seed_user):
         """Tracking that starts ON an installment's day estimates the months before it alone.
 
         Made-up figures: ``$3,000.00`` at 5% over three months from
@@ -360,8 +353,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
     )
     @pytest.mark.usefixtures("seed_periods")
     def test_a_statement_past_the_term_with_no_payment_estimates_the_contract(
-        self, app, db, seed_user,
-        tracked_from, tracked_at, trued_up_on, estimated_months,
+        self, app, seed_user, tracked_from, tracked_at, trued_up_on, estimated_months,
     ):
         """No payment and a latest statement past the term: the months before tracking are estimated.
 
@@ -421,9 +413,7 @@ class TestThePreTrackingEstimateReadsTheRecordedStart:
             } == {month: (contract[month], estimated) for month in estimated_months}
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_contract_that_clears_early_estimates_zero_until_tracking(
-        self, app, db, seed_user,
-    ):
+    def test_a_contract_that_clears_early_estimates_zero_until_tracking(self, app, seed_user):
         """A recast that pays the note off in November estimates $0.00 for December and January.
 
         Made-up figures: ``$3,000.00`` at 5% over six months from 2025-08-15,
@@ -529,8 +519,8 @@ class TestNoPaymentMovesTheRecordedStart:
         ids=["settled-day-before", "settled-same-day", "zero-close-due-after"],
     )
     def test_a_payment_around_the_statement_leaves_the_start(
-        self, app, db, seed_user, seed_periods, monkeypatch,
-        period_index, settled_on, due_date, settled_amount,
+        self, app, seed_user, seed_periods, monkeypatch, period_index, settled_on, due_date,
+        settled_amount,
     ):
         """The record starts Mar 1 and Dec-Feb keep the contract's estimates."""
         freeze_today(monkeypatch, date(2026, 3, 25))
@@ -549,7 +539,7 @@ class TestNoPaymentMovesTheRecordedStart:
                 date(2026, 3, 1),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[period_index], amount=Decimal("1798.65"),
                 settled_amount=settled_amount,
                 settled_on=settled_on, due_date=due_date,
@@ -576,7 +566,7 @@ class TestNoPaymentMovesTheRecordedStart:
             )
 
     @staticmethod
-    def _corrected_loan(db, seed_user, seed_periods):
+    def _corrected_loan(seed_user, seed_periods):
         """Ruling R-R113's loan with its three payments, corrected by a TRUE-UP on Apr 1."""
         loan = create_loan_account(
             seed_user, db.session,
@@ -590,7 +580,7 @@ class TestNoPaymentMovesTheRecordedStart:
             (1, date(2026, 1, 22)), (3, date(2026, 2, 22)), (5, date(2026, 3, 22)),
         ):
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[period_index], amount=Decimal("2000.00"),
                 settled_on=paid_on, due_date=paid_on,
             )
@@ -603,12 +593,12 @@ class TestNoPaymentMovesTheRecordedStart:
         return loan
 
     def test_a_corrected_loan_keeps_the_months_before_the_correction(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The record starts at 2025-12-22; Jan-Mar read the ledger, April the correction."""
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
-            loan = self._corrected_loan(db, seed_user, seed_periods)
+            loan = self._corrected_loan(seed_user, seed_periods)
             bctx = BalanceContext.build(seed_user["user"].id)
 
             recorded_start = resolved_loan(loan, bctx).recorded_start
@@ -628,7 +618,7 @@ class TestNoPaymentMovesTheRecordedStart:
             ]
 
     def test_the_property_chart_reads_the_ledger_for_a_corrected_loan(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """The loan's debt line holds Jan-Mar at the ledger's figures, tiered confirmed.
 
@@ -638,7 +628,7 @@ class TestNoPaymentMovesTheRecordedStart:
         """
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
-            loan = self._corrected_loan(db, seed_user, seed_periods)
+            loan = self._corrected_loan(seed_user, seed_periods)
             house = create_account_of_type(
                 seed_user, db.session, AcctTypeEnum.PROPERTY.value, "House",
                 anchor_balance=Decimal("400000.00"),

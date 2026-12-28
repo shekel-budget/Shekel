@@ -18,6 +18,8 @@ estimate's.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.pay_schedule import PaySchedule
 from app.services import pay_period_rolling
@@ -105,9 +107,8 @@ def _moves(series):
 class TestCheckingPastTheHorizon:
     """Checking moves by each projected paycheck, bill and transfer."""
 
-    def test_each_projected_occurrence_moves_checking_on_its_rows_day(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_each_projected_occurrence_moves_checking_on_its_rows_day(self, seed_user):
         """Past 2026-05-21 checking moves on exactly the days its rows would land.
 
         Hand count of the projected paychecks through 2026-07-31, each a
@@ -137,7 +138,8 @@ class TestCheckingPastTheHorizon:
         }
         assert series[_LAST_DAY] - series[_HORIZON] == Decimal("7800.00")
 
-    def test_a_scalar_read_runs_as_far_as_it_asks(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_scalar_read_runs_as_far_as_it_asks(self, seed_user):
         """One date past the horizon counts every occurrence through that day.
 
         The same three definitions read as one scalar at 2026-06-30, with no
@@ -164,9 +166,8 @@ class TestAnArchivedDefinitionIsNotEstimated:
     row, so its estimate would be money no row will ever move.
     """
 
-    def test_an_archived_bill_moves_nothing_past_the_horizon(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_archived_bill_moves_nothing_past_the_horizon(self, seed_user):
         """The $1,500.00 rent, archived, is not estimated; the paycheck beside it is.
 
         Only the paycheck and the rent are authored, and the rent carries the
@@ -202,9 +203,8 @@ class TestAnEstimateCannotHaveAlreadyHappened:
     payday.
     """
 
-    def test_what_is_owed_by_the_as_of_lands_the_day_after(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_what_is_owed_by_the_as_of_lands_the_day_after(self, seed_user):
         """On a pass dated 2026-06-10, everything owed by then lands on 06-11.
 
         Owed by 06-10, each attributed to a day already gone: the 05-22 and
@@ -252,9 +252,8 @@ class TestAnEstimateCannotHaveAlreadyHappened:
                 fact.recorded + fact.asserted + fact.planned + fact.estimated
             ), today
 
-    def test_a_read_ending_on_the_as_of_walks_nothing(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_read_ending_on_the_as_of_walks_nothing(self, seed_user):
         """Checking at 2026-06-10, on the pass dated that day, reads its opening.
 
         The read ends past the last saved paycheck but not past the as-of,
@@ -277,9 +276,8 @@ class TestAnEstimateCannotHaveAlreadyHappened:
 class TestNothingAtOrBeforeTheHorizonMoves:
     """Inside the saved schedule the saved rows are the plan."""
 
-    def test_the_balance_is_flat_through_the_horizon_and_no_walk_runs_for_it(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_balance_is_flat_through_the_horizon_and_no_walk_runs_for_it(self, seed_user):
         """No definition has a row inside the saved schedule, and nothing is estimated there.
 
         Every paycheck from 2026-01-02 to 05-08 owes the paycheck, the rent
@@ -309,9 +307,8 @@ class TestNothingAtOrBeforeTheHorizonMoves:
 class TestBothLegsOfATransferAgree:
     """A transfer's two accounts read one walk of its definition."""
 
-    def test_savings_gains_what_checking_sends_on_the_same_days(
-        self, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_savings_gains_what_checking_sends_on_the_same_days(self, seed_user, monkeypatch):
         """The $200.00 transfer lands +$200.00 on savings each day it leaves checking.
 
         Only the transfer is authored here.  Projected paydays through
@@ -400,9 +397,8 @@ class TestThePayerStopsAtTheLoansPayoff:
             date(2026, 7, 1): Decimal("-1000.00"),
         }
 
-    def test_a_payment_unwritten_inside_the_saved_schedule_is_the_loans_alone(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_payment_unwritten_inside_the_saved_schedule_is_the_loans_alone(self, seed_user):
         """With no row for the 05-01 payment, the loan counts it and checking does not pay it.
 
         The loan and payment above, but the 05-01 payment's row is never
@@ -444,9 +440,8 @@ class TestThePayerStopsAtTheLoansPayoff:
 class TestARollingTopUpMovesNoBalance:
     """Saving a projected paycheck and populating it changes no balance on any date."""
 
-    def test_top_up_then_populate_leaves_every_daily_balance_unchanged(
-        self, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_top_up_then_populate_leaves_every_daily_balance_unchanged(self, seed_user):
         """Three projected paychecks become saved rows, and checking and savings read the same.
 
         Before: 05-22, 06-05 and 06-19 are projected, and their paycheck,

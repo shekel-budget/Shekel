@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.leftover_answer_change import LeftoverAnswerChange
 from tests._test_helpers import (
     constraint_name_from,
@@ -36,7 +37,7 @@ _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _UNPAID = LeftoverAnswerEnum.UNPAID_UNTIL_PAID
 
 
-def _item(db, seed_user, name="Groceries"):
+def _item(seed_user, name="Groceries"):
     """Return a committed expense whose first answer is "Carries over"."""
     template = make_expense_template(
         db.session, seed_user, name=name, category_key="Groceries", is_envelope=True,
@@ -52,7 +53,7 @@ def _change(day, answer=_BACK):
     )
 
 
-def _names_there(db):
+def _names_there():
     """Return whether the table, the superkey and the audit trigger each stand."""
     return db.session.execute(text(
         "SELECT to_regclass('budget.leftover_answer_changes') IS NOT NULL, "
@@ -66,10 +67,10 @@ def _names_there(db):
 class TestTheDatabaseHoldsIt:
     """The last line, behind the service's own rules."""
 
-    def test_one_change_a_day(self, app, db, seed_user):
+    def test_one_change_a_day(self, app, seed_user):
         """Two answers from one paycheck would each claim it."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             template.leftover_changes.append(_change(date(2026, 1, 30)))
             template.leftover_changes.append(_change(date(2026, 1, 30), _UNPAID))
 
@@ -81,16 +82,14 @@ class TestTheDatabaseHoldsIt:
                 "uq_leftover_answer_changes_definition_date"
             )
 
-    def test_an_item_holding_a_change_cannot_become_income_past_the_service(
-        self, app, db, seed_user,
-    ):
+    def test_an_item_holding_a_change_cannot_become_income_past_the_service(self, app, seed_user):
         """The type goes to each change, and income goes back to nothing.
 
         Its FIRST answer is one income may have, so the item's own key passes and
         the change's is what refuses.
         """
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             template.leftover_answer_id = ref_cache.leftover_answer_id(_UNPAID)
             template.leftover_changes.append(_change(date(2026, 1, 30)))
             db.session.commit()
@@ -104,10 +103,10 @@ class TestTheDatabaseHoldsIt:
                 "fk_leftover_answer_changes_answer"
             )
 
-    def test_the_item_takes_its_changes_with_it(self, app, db, seed_user):
+    def test_the_item_takes_its_changes_with_it(self, app, seed_user):
         """Deleted by SQL, so the cascade is the database's and not the mapper's."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             template.leftover_changes.append(_change(date(2026, 1, 30)))
             db.session.commit()
 
@@ -119,10 +118,10 @@ class TestTheDatabaseHoldsIt:
 
             assert db.session.query(LeftoverAnswerChange).count() == 0
 
-    def test_each_write_is_audited(self, app, db, seed_user):
+    def test_each_write_is_audited(self, app, seed_user):
         """Made, changed, and taken away: three lines of the audit log."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             change = _change(date(2026, 1, 30))
             template.leftover_changes.append(change)
             db.session.commit()
@@ -141,30 +140,28 @@ class TestTheDatabaseHoldsIt:
 class TestTheMigration:
     """``c8e3a5f1b702``: an empty table, and a way back while it is empty."""
 
-    def test_down_then_up_leaves_the_items_as_they_were(self, app, db, seed_user):
+    def test_down_then_up_leaves_the_items_as_they_were(self, app, seed_user):
         """With no change held it steps back, and the first answers never move."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             first = template.leftover_answer_id
-            assert _names_there(db) == (True, True, True)
+            assert _names_there() == (True, True, True)
 
             run_migration_callable(_LATER.downgrade, db.session)
             run_migration_callable(_MIGRATION.downgrade, db.session)
-            assert _names_there(db) == (False, False, False)
+            assert _names_there() == (False, False, False)
 
             run_migration_callable(_MIGRATION.upgrade, db.session)
             run_migration_callable(_LATER.upgrade, db.session)
-            assert _names_there(db) == (True, True, True)
+            assert _names_there() == (True, True, True)
             db.session.expire_all()
             assert template.leftover_answer_id == first
             assert template.leftover_changes == []
 
-    def test_down_refuses_while_a_change_is_held_and_names_it(
-        self, app, db, seed_user,
-    ):
+    def test_down_refuses_while_a_change_is_held_and_names_it(self, app, seed_user):
         """Dropping one would move what the paychecks after it say."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             template.leftover_changes.append(_change(date(2026, 1, 30)))
             db.session.commit()
 
@@ -174,5 +171,5 @@ class TestTheMigration:
 
             assert "1 change(s)" in str(refused.value)
             assert "Groceries from 2026-01-30" in str(refused.value)
-            assert _names_there(db) == (True, True, True)
+            assert _names_there() == (True, True, True)
             assert db.session.query(LeftoverAnswerChange).count() == 1

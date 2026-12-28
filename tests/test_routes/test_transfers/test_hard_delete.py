@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
@@ -226,7 +228,7 @@ class TestTransferTemplateHardDelete:
 
             received_status = db.session.query(Status).filter_by(name="Received").one()
             xfer_received = _received_transfer_of(
-                template, seed_periods_today[0], seed_user, "250.00",
+                template, seed_periods_today[0], "250.00",
             )
             db.session.commit()
 
@@ -303,7 +305,7 @@ class TestTransferTemplateHardDelete:
 
             # RECEIVED transfer in period 0 (must survive).
             xfer_received = _received_transfer_of(
-                template, seed_periods_today[0], seed_user, "250.00",
+                template, seed_periods_today[0], "250.00",
             )
             # PROJECTED transfer in period 1 (must be deleted): the engine's.
             xfer_projected = generate_transfer_of(template, seed_periods_today[1])
@@ -391,9 +393,7 @@ class TestTransferTemplateHardDelete:
             for xfer_id in xfer_ids:
                 assert db.session.get(Transfer, xfer_id) is None
 
-    def test_hard_delete_transfer_template_idor(
-        self, app, auth_client, seed_user,
-    ):
+    def test_hard_delete_transfer_template_idor(self, app, auth_client):
         """C-5A.5-20: Hard-deleting another user's template returns 404 (security)."""
         with app.app_context():
             other = _create_other_user_with_template()
@@ -408,9 +408,8 @@ class TestTransferTemplateHardDelete:
             # Other user's template still exists.
             assert db.session.get(TransferTemplate, other_id) is not None
 
-    def test_list_separates_active_and_archived_transfers(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_list_separates_active_and_archived_transfers(self, app, auth_client, seed_user):
         """C-5A.5-21: The unified Recurring surface shows active transfers in
         the Transfers section and archived transfers under the collapsed
         Archived section (reached by following the /transfers redirect)."""

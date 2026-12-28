@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum
+from app.extensions import db
 from app.models.pay_stub import PayStubOneOff
 from tests._test_helpers import add_test_pay_stub, make_flat_paycheck_line
 
@@ -25,7 +26,7 @@ class TestNoStubPricesWithTheFormulasAlone:
         )
         assert breakdown.taxes.stub_payday is None
 
-    def test_a_switched_off_stub_prices_nothing(self, owner, db):
+    def test_a_switched_off_stub_prices_nothing(self, owner):
         """A stub switched off prices every paycheck as if it had never been entered (fork 8a)."""
         _same_lines_stub(
             owner, date(2026, 1, 16), "3000.00",
@@ -36,7 +37,7 @@ class TestNoStubPricesWithTheFormulasAlone:
         assert breakdown.taxes.stub_payday is None
         assert breakdown.taxes.state == Decimal("143.00")
 
-    def test_a_stub_dated_after_the_paycheck_does_not_price_it(self, owner, db):
+    def test_a_stub_dated_after_the_paycheck_does_not_price_it(self, owner):
         """Only a stub ON OR BEFORE the payday prices: the 03-13 stub prices 03-13, never 02-13."""
         _same_lines_stub(
             owner, date(2026, 3, 13), "3000.00",
@@ -51,7 +52,7 @@ class TestNoStubPricesWithTheFormulasAlone:
 class TestASameLinesStubPricesThePaycheck:
     """The latest same-lines stub's taxes plus the formulas' difference (R-SAL42)."""
 
-    def test_at_the_stubs_own_pay_the_paycheck_takes_the_stubs_four_taxes(self, owner, db):
+    def test_at_the_stubs_own_pay_the_paycheck_takes_the_stubs_four_taxes(self, owner):
         """Same lines and pay: the formulas price both paychecks alike, so each tax is the stub's.
 
         The 01-16 stub prints federal 250.00, state 150.00 (not the formulas'
@@ -71,7 +72,7 @@ class TestASameLinesStubPricesThePaycheck:
         assert breakdown.taxes.stub_payday == date(2026, 1, 16)
         assert breakdown.earnings.net_pay == Decimal("2225.91")
 
-    def test_a_pay_change_since_the_stub_is_priced_by_the_formulas(self, owner, db):
+    def test_a_pay_change_since_the_stub_is_priced_by_the_formulas(self, owner):
         """The stub's paycheck paid 2,900.00 base; the formulas price the 100.00 more.
 
         Stub side: gross ``2,900.00 + 60.00 = 2,960.00``, taxable
@@ -97,7 +98,7 @@ class TestASameLinesStubPricesThePaycheck:
         )
         assert breakdown.earnings.net_pay == Decimal("2240.91")
 
-    def test_the_latest_same_lines_stub_beats_a_later_one_of_other_lines(self, owner, db):
+    def test_the_latest_same_lines_stub_beats_a_later_one_of_other_lines(self, owner):
         """A 01-30 stub with a one-off bonus has other lines; the 01-16 stub prices 02-13.
 
         A one-off that changes the stub's taxes -- the Bonus is a taxable
@@ -127,7 +128,7 @@ class TestASameLinesStubPricesThePaycheck:
 class TestTheLatestStubOfItsKindPrices:
     """"The latest": of two same-lines stubs, and of two any-lines stubs, the later prices."""
 
-    def test_of_two_same_lines_stubs_the_later_prices(self, owner, db):
+    def test_of_two_same_lines_stubs_the_later_prices(self, owner):
         """01-16 prints state 150.00, 01-30 prints 155.00: 02-13 takes the 01-30 stub's 155.00."""
         _same_lines_stub(
             owner, date(2026, 1, 16), "3000.00",
@@ -142,7 +143,7 @@ class TestTheLatestStubOfItsKindPrices:
         assert breakdown.taxes.stub_payday == date(2026, 1, 30)
         assert breakdown.taxes.state == Decimal("155.00")
 
-    def test_of_two_other_lines_stubs_the_later_prices(self, owner, db):
+    def test_of_two_other_lines_stubs_the_later_prices(self, owner):
         """Two Health-only stubs: 02-13 priced from 01-30, ``141.00 + 143.00 - 140.00 = 144.00``.
 
         Each prints no Phone line, so neither has the paycheck's lines; both
@@ -164,7 +165,7 @@ class TestTheLatestStubOfItsKindPrices:
 class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
     """R-SAL54: no same-lines stub, the latest stub of ANY lines, the formulas the difference."""
 
-    def test_a_stub_without_the_phone_line_prices_through_the_difference(self, owner, db):
+    def test_a_stub_without_the_phone_line_prices_through_the_difference(self, owner):
         """The 01-16 stub printed no Phone line; it is the only stub, so it prices 02-13.
 
         Stub side: gross 3,000.00, taxable 2,800.00; the formulas say state
@@ -187,7 +188,7 @@ class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
         )
         assert breakdown.taxes.stub_payday == date(2026, 1, 16)
 
-    def test_a_zero_one_off_does_not_make_the_lines_differ(self, owner, db):
+    def test_a_zero_one_off_does_not_make_the_lines_differ(self, owner):
         """A one-off printed at $0.00 moves no tax, so the stub keeps the paycheck's lines.
 
         The 01-16 stub (two lines and a $0.00 "Adjustment" one-off) prices
@@ -210,7 +211,7 @@ class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
         db.session.commit()
         assert _priced(owner, date(2026, 2, 13)).taxes.stub_payday == date(2026, 1, 16)
 
-    def test_a_post_tax_line_does_not_make_the_lines_differ(self, owner, db):
+    def test_a_post_tax_line_does_not_make_the_lines_differ(self, owner):
         """A newer stub that differs only by a post-tax line is a same-lines stub.
 
         RE-DERIVED at plan step salary:S11-c-2c, when "the same lines" was
@@ -264,7 +265,7 @@ class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
             Decimal("260.00"), Decimal("160.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
-    def test_an_after_tax_one_off_does_not_make_the_lines_differ(self, owner, db):
+    def test_an_after_tax_one_off_does_not_make_the_lines_differ(self, owner):
         """A newer stub whose only difference is an after-tax one-off is a same-lines stub.
 
         Ruling R-SAL123 ("Only tax-changing one-offs", amending R-SAL42 fork 8b
@@ -297,7 +298,7 @@ class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
             Decimal("260.00"), Decimal("160.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
-    def test_a_post_tax_one_off_does_not_make_the_lines_differ(self, owner, db):
+    def test_a_post_tax_one_off_does_not_make_the_lines_differ(self, owner):
         """R-SAL123: a post-tax one-off changes no tax either, so the later stub prices.
 
         The 01-30 stub carries a made-up ``$23.61`` post-tax "Union assessment"
@@ -325,7 +326,7 @@ class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
             Decimal("260.00"), Decimal("160.00"), Decimal("189.72"), Decimal("44.37"),
         )
 
-    def test_a_pre_tax_one_off_still_makes_the_lines_differ(self, owner, db):
+    def test_a_pre_tax_one_off_still_makes_the_lines_differ(self, owner):
         """R-SAL123: a pre-tax one-off changes the stub's taxes, so the earlier stub prices.
 
         The 01-30 stub carries a made-up ``$23.61`` pre-tax "Retro HSA"
@@ -354,7 +355,7 @@ class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
         assert breakdown.taxes.stub_payday == date(2026, 1, 16)
         assert breakdown.taxes.state == Decimal("150.00")
 
-    def test_the_paycheck_side_compares_its_taxed_lines_alone(self, owner, db):
+    def test_the_paycheck_side_compares_its_taxed_lines_alone(self, owner):
         """A post-tax line carrying money on the PAYCHECK is not compared either.
 
         The narrowed rule's other side (plan step salary:S11-c-2c): a Roth
@@ -388,7 +389,7 @@ class TestWithNoSameLinesStubTheLatestOfAnyLinesPrices:
         assert breakdown.taxes.stub_payday == date(2026, 1, 16)
         assert breakdown.taxes.state == Decimal("150.00")
 
-    def test_a_pre_tax_line_capped_out_at_zero_is_not_a_different_line(self, owner, db):
+    def test_a_pre_tax_line_capped_out_at_zero_is_not_a_different_line(self, owner):
         """A taxed line its cap used up prices at $0.00; a stub without it has the paycheck's.
 
         An HSA line (pre-tax, ``$100.00`` capped at ``$100.00`` a year) is

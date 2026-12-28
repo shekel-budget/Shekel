@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.enums import LedgerAccountClassEnum, LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.services.cash_ledger import account_opening_fact
 from app.services.ledger_lines import (
@@ -37,7 +37,7 @@ class TestTheLinesAreTheRules:
     """Each kind of line, written out by hand."""
 
     def test_a_paid_bill_is_two_lines_in_its_rows_paycheck_on_its_bank_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """$40.00 Groceries, budgeted in January, paid May 15: two lines.
 
@@ -75,9 +75,7 @@ class TestTheLinesAreTheRules:
                 seed_periods[0].id, seed_periods[0].id,
             ]
 
-    def test_an_opening_and_a_true_up_are_filed_by_their_days(
-        self, app, db, seed_user,
-    ):
+    def test_an_opening_and_a_true_up_are_filed_by_their_days(self, app, seed_user):
         """$1,000.00 asserted May 12, trued up to $1,150.00 May 13: four lines.
 
         The opening books ``+1,000.00`` on the account and ``-1,000.00`` on
@@ -94,16 +92,16 @@ class TestTheLinesAreTheRules:
         with app.app_context():
             asserted_on = _TODAY - timedelta(days=3)
             account = create_account_of_type(
-                seed_user, _db.session, "Money Market", "Filed Money Market",
+                seed_user, db.session, "Money Market", "Filed Money Market",
                 anchor_balance=Decimal("1000.00"), observed_on=asserted_on,
             )
             opened_on = account_opening_fact(account.id).opened_on
             trued_on = asserted_on + timedelta(days=1)
-            _db.session.add(AccountAnchorHistory(
+            db.session.add(AccountAnchorHistory(
                 account_id=account.id, anchor_balance=Decimal("1150.00"),
                 observed_on=trued_on, recorded_on=trued_on,
             ))
-            _db.session.flush()
+            db.session.flush()
             calendar = calendar_for(seed_user["user"].id)
 
             lines = [
@@ -139,9 +137,7 @@ class TestTheLinesAreTheRules:
                 opened_in, opened_in, trued_in, trued_in,
             ]
 
-    def test_two_cancelling_same_day_true_ups_each_keep_their_lines(
-        self, app, db, seed_user,
-    ):
+    def test_two_cancelling_same_day_true_ups_each_keep_their_lines(self, app, seed_user):
         """$1,000.00 -> $1,150.00 -> $1,000.00 on one day: two pairs of lines.
 
         The first true-up books ``1,150.00 - 1,000.00 = +150.00`` on the
@@ -153,16 +149,16 @@ class TestTheLinesAreTheRules:
         with app.app_context():
             opened_on = _TODAY - timedelta(days=3)
             account = create_account_of_type(
-                seed_user, _db.session, "Money Market", "Cancel Money Market",
+                seed_user, db.session, "Money Market", "Cancel Money Market",
                 anchor_balance=Decimal("1000.00"), observed_on=opened_on,
             )
             trued_on = opened_on + timedelta(days=1)
             for balance in ("1150.00", "1000.00"):
-                _db.session.add(AccountAnchorHistory(
+                db.session.add(AccountAnchorHistory(
                     account_id=account.id, anchor_balance=Decimal(balance),
                     observed_on=trued_on, recorded_on=trued_on,
                 ))
-                _db.session.flush()
+                db.session.flush()
 
             trued_up = [
                 line for line in _read(seed_user)
@@ -181,9 +177,7 @@ class TestTheLinesAreTheRules:
                 LedgerLine(interest, None, trued_on, Decimal("150.00")),
             ]
 
-    def test_an_archived_accounts_corrections_are_read(
-        self, app, db, seed_user,
-    ):
+    def test_an_archived_accounts_corrections_are_read(self, app, seed_user):
         """An archived Savings keeps its $500.00 opening's two lines.
 
         Archiving stops new activity and erases no recorded fact, so the read
@@ -192,12 +186,12 @@ class TestTheLinesAreTheRules:
         """
         with app.app_context():
             account = create_account_of_type(
-                seed_user, _db.session, "Savings", "Archived Savings",
+                seed_user, db.session, "Savings", "Archived Savings",
                 anchor_balance=Decimal("500.00"),
                 observed_on=_TODAY - timedelta(days=3),
             )
             account.is_active = False
-            _db.session.flush()
+            db.session.flush()
 
             amounts = sorted(
                 line.amount for line in _read(seed_user)
@@ -206,9 +200,7 @@ class TestTheLinesAreTheRules:
 
             assert amounts == [Decimal("-500.00"), Decimal("500.00")]
 
-    def test_a_loans_anchors_and_payment_split_are_its_lines(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loans_anchors_and_payment_split_are_its_lines(self, app, seed_user, seed_periods):
         """A $1,000.00 payment on a 6% loan trued up to $100,000.00.
 
         The opening ``-250,000.00`` owed against ``+250,000.00`` opening
@@ -222,7 +214,7 @@ class TestTheLinesAreTheRules:
         with app.app_context():
             loan = _trued_up_loan(seed_user, "Lines Loan")
             create_settled_transfer(
-                seed_user, _db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[1], amount=Decimal("1000.00"),
             )
             lines = [

@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.services import transaction_service
 
 from tests._events import BankDay, HowKnown, event_of, match_on, payment_of, side_on
@@ -33,7 +34,7 @@ class TestATransferIsMatchedThroughItsService:
     """
 
     @staticmethod
-    def _a_transfer(db, seed_user, *, amount="75.00", settled=False):
+    def _a_transfer(seed_user, *, amount="75.00", settled=False):
         """Return a transfer off the seeded checking account into a new Savings.
 
         Built through ``transfer_service.create_transfer``, the sole creation
@@ -45,7 +46,6 @@ class TestATransferIsMatchedThroughItsService:
         **R-BAL167** classes 1 and 4).
 
         Args:
-            db: The session fixture.
             seed_user: The seeded user bundle.
             amount: The transfer amount.
             settled: Whether to settle the pair first, so the match CORRECTS a
@@ -96,16 +96,14 @@ class TestATransferIsMatchedThroughItsService:
         assert isinstance(destination, Account)
         return transfer
 
-    def test_a_projected_transfer_settles_through_the_transfer_service(
-        self, app, db, seed_user,
-    ):
+    def test_a_projected_transfer_settles_through_the_transfer_service(self, seed_user):
         """One call settles the transfer and dates both its sides' records.
 
         Each side is its RECORD since plan step ``balance:X-bi-6-4d-2`` (ruling
         **R-BAL167** class 1): the transfer says Paid and each side's record
         is dated, where each shadow said Paid until then.
         """
-        transfer = self._a_transfer(db, seed_user)
+        transfer = self._a_transfer(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-75.00",
@@ -120,7 +118,7 @@ class TestATransferIsMatchedThroughItsService:
         assert transfer.status.is_settled
         assert side_on(moved, transfer.to_account_id).bank_day is not None
 
-    def test_a_settled_transfer_sides_day_is_CORRECTED(self, app, db, seed_user):
+    def test_a_settled_transfer_sides_day_is_CORRECTED(self, seed_user):
         """The majority case on real data, and the one a settle verb cannot do.
 
         ``transfer_service.settle_transfer`` is an idempotent no-op on a
@@ -129,7 +127,7 @@ class TestATransferIsMatchedThroughItsService:
         correct 9 of the developer's own 13 shadow matches.  The dispatch takes
         ``update_transfer`` here instead, and this is the control over it.
         """
-        transfer = self._a_transfer(db, seed_user, settled=True)
+        transfer = self._a_transfer(seed_user, settled=True)
         bank_day = seed_user["bootstrap_period"].start_date
         assert side_on(
             event_of(transfer), transfer.from_account_id,
@@ -147,9 +145,7 @@ class TestATransferIsMatchedThroughItsService:
             event_of(transfer), transfer.from_account_id,
         ).bank_day.day == bank_day
 
-    def test_a_match_states_ITS_side_and_the_far_side_borrows(
-        self, app, db, seed_user,
-    ):
+    def test_a_match_states_ITS_side_and_the_far_side_borrows(self, seed_user):
         """The bank showed Checking; Savings' side borrows that day (ruling R-BAL89).
 
         Plan step ``balance:X-bi-6-4c-3`` (design D5): the matcher states
@@ -157,7 +153,7 @@ class TestATransferIsMatchedThroughItsService:
         for BOTH until then, which is how every far side of a matched transfer
         came to claim a bank line it never had.
         """
-        transfer = self._a_transfer(db, seed_user)
+        transfer = self._a_transfer(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-75.00",
@@ -174,9 +170,7 @@ class TestATransferIsMatchedThroughItsService:
             bank_day, HowKnown.WORKED_OUT,
         )
 
-    def test_a_correction_moves_a_side_that_only_borrowed_its_day(
-        self, app, db, seed_user,
-    ):
+    def test_a_correction_moves_a_side_that_only_borrowed_its_day(self, seed_user):
         """Paid pressed, then the statement: BOTH sides land on the bank's day.
 
         Ruling **R-BAL163**'s worked example: a Paid press leaves both sides
@@ -185,7 +179,7 @@ class TestATransferIsMatchedThroughItsService:
         """
         from app.services import transfer_service  # local: this class only
 
-        transfer = self._a_transfer(db, seed_user)
+        transfer = self._a_transfer(seed_user)
         transfer_service.settle_transfer(transfer.id, seed_user["user"].id)
         db.session.flush()
         bank_day = seed_user["bootstrap_period"].start_date
@@ -208,9 +202,7 @@ class TestATransferIsMatchedThroughItsService:
             bank_day, HowKnown.WORKED_OUT,
         )
 
-    def test_a_correction_leaves_a_far_side_with_its_own_day(
-        self, app, db, seed_user,
-    ):
+    def test_a_correction_leaves_a_far_side_with_its_own_day(self, seed_user):
         """A far side the owner TYPED keeps its day when Checking's statement moves Checking.
 
         Declared change 2 of plan step ``balance:X-bi-6-4c-3``: a statement
@@ -218,7 +210,7 @@ class TestATransferIsMatchedThroughItsService:
         follow (ruling **R-BAL142**).  The ``settled`` fixture states one day
         typed on both sides, the one-box popover's meaning (ruling R-BAL165).
         """
-        transfer = self._a_transfer(db, seed_user, settled=True)
+        transfer = self._a_transfer(seed_user, settled=True)
         typed_day = side_on(event_of(transfer), transfer.to_account_id).bank_day
         assert typed_day.known is HowKnown.OWNER
         bank_day = seed_user["bootstrap_period"].start_date
@@ -236,9 +228,7 @@ class TestATransferIsMatchedThroughItsService:
         )
         assert side_on(moved, transfer.to_account_id).bank_day == typed_day
 
-    def test_a_hidden_TRANSFER_is_not_matchable(
-        self, app, db, seed_user,
-    ):
+    def test_a_hidden_TRANSFER_is_not_matchable(self, seed_user):
         """Not money this account owes, and pricing one asks about a gone row.
 
         The flag is set on the transfer directly rather than through
@@ -249,7 +239,7 @@ class TestATransferIsMatchedThroughItsService:
         """
         from app.models.transfer import Transfer  # local: this test only
 
-        transfer = self._a_transfer(db, seed_user)
+        transfer = self._a_transfer(seed_user)
         parent = db.session.get(Transfer, transfer.id)
         parent.is_deleted = True
         db.session.flush()

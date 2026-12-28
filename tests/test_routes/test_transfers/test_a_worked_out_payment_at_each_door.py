@@ -307,9 +307,8 @@ class TestTheReconcilePanel:
         assert event_of(_row(template, _JAN_16)).amount == Decimal("300.00")
         assert event_of(_row(template, _JAN_30)).amount == Decimal("400.00")
 
-    def test_a_tick_books_the_figure_its_box_showed(
-        self, read_on_feb_2, auth_client, seed_user, template,
-    ):
+    @pytest.mark.usefixtures("read_on_feb_2")
+    def test_a_tick_books_the_figure_its_box_showed(self, auth_client, seed_user, template):
         """A browser posts Jan 30's box as drawn: $200.00 books, and Feb 13 asks the rest.
 
         $700.00 charged, $300.00 typed on Jan 16 and $200.00 left as shown, so
@@ -342,9 +341,8 @@ class TestTheReconcilePanel:
         assert event_of(_row(template, _JAN_30)).amount == Decimal("200.00")
         assert _price(template, date(2026, 2, 13)) == Decimal("200.00")
 
-    def test_the_panels_answer_reads_the_save(
-        self, read_on_feb_2, auth_client, seed_user, template,
-    ):
+    @pytest.mark.usefixtures("read_on_feb_2")
+    def test_the_panels_answer_reads_the_save(self, auth_client, seed_user, template):
         """After $300.00 on Jan 16's tick, the POST's own panel offers Jan 30 at $200.00.
 
         Its answer is drawn off a pass opened after the commit; a pass that had
@@ -386,7 +384,7 @@ class TestCarryForward:
         )
         assert plan.budget == Decimal("500.00")
 
-    def test_a_row_of_a_carried_scenario_refuses(self, seed_user, seed_periods, template):
+    def test_a_row_of_a_carried_scenario_refuses(self, seed_user, template):
         """The deriver answers for its pass's scenario, and a carried one is another.
 
         The amount model's check passes such a row, because the basis names the
@@ -414,8 +412,9 @@ class TestCarryForward:
 class TestCarryForwardThroughTheBrowser:
     """The modal and the press, each on an untyped row, at Feb 2's paycheck."""
 
+    @pytest.mark.usefixtures("read_on_feb_2")
     def test_the_modal_names_the_price_and_the_press_puts_it_off(
-        self, read_on_feb_2, auth_client, seed_periods, template,
+        self, auth_client, seed_periods, template,
     ):
         """Jan 16's paycheck carries into Jan 30's: the modal says $500.00, then it cancels.
 
@@ -439,8 +438,9 @@ class TestCarryForwardThroughTheBrowser:
 class TestTheScreensThatReadThePass:
     """The statement screen, drawn with a worked-out row on it."""
 
+    @pytest.mark.usefixtures("read_on_feb_2")
     def test_the_statement_screen_applies_the_match_it_draws(
-        self, read_on_feb_2, auth_client, seed_user, template,
+        self, auth_client, seed_user, template,
     ):
         """A -$500.00 line, its card opened, the leg ticked, Apply: it books $500.00.
 
@@ -502,8 +502,9 @@ class TestTheStatementReview:
         db.session.expire_all()
         assert event_of(_row(template, _JAN_16)).amount == Decimal("500.00")
 
+    @pytest.mark.usefixtures("read_on_jan_28")
     def test_an_act_that_moved_a_later_payment_refuses_the_later_match(
-        self, read_on_jan_28, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """A stale price is refused by name and never booked, on the card's statement.
 

@@ -88,12 +88,12 @@ def _the_world(account):
     file proves nothing, so it is corroborated by the first.
     """
     _seed_import(
-        db, account, stated="1085.00", effective_on=date(2026, 3, 3),
+        account, stated="1085.00", effective_on=date(2026, 3, 3),
         proved=True, file_name="proved.csv",
         lines=[(date(2026, 3, 1), "100.00"), (date(2026, 3, 3), "-15.00")],
     )
     _seed_import(
-        db, account, stated="1080.00", effective_on=date(2026, 3, 5),
+        account, stated="1080.00", effective_on=date(2026, 3, 5),
         file_name="agrees.csv",
         lines=[(date(2026, 3, 4), "-2.00"), (date(2026, 3, 5), "-3.00")],
     )
@@ -103,9 +103,7 @@ def _the_world(account):
 class TestTheRoundTrip:
     """Head -> down -> up, over an owner's level and two of the bank's."""
 
-    def test_down_restores_what_can_be_known_and_moves_no_balance(
-        self, db, seed_user,
-    ):
+    def test_down_restores_what_can_be_known_and_moves_no_balance(self, seed_user):
         """The proved level is ``file_chain`` again; the one it confirmed, and
         the owner's own, are ``uncorroborated``."""
         _the_world(seed_user["account"])
@@ -127,7 +125,7 @@ class TestTheRoundTrip:
 
         _run(_MIGRATION.upgrade, db.session)
 
-    def test_the_older_schema_is_the_one_it_left(self, db, seed_user):
+    def test_the_older_schema_is_the_one_it_left(self, seed_user):
         """The column is NOT NULL with no default left on it, its key is named
         as it was, and the update refusal is on again."""
         _the_world(seed_user["account"])
@@ -153,7 +151,7 @@ class TestTheRoundTrip:
 
         _run(_MIGRATION.upgrade, db.session)
 
-    def test_up_leaves_the_schema_and_the_rows_it_found(self, db, seed_user):
+    def test_up_leaves_the_schema_and_the_rows_it_found(self, seed_user):
         """Down and up again is the schema at head and every row as it was."""
         _the_world(seed_user["account"])
         before, shape = _levels(), _shape()

@@ -113,7 +113,7 @@ class _Books:
     def moved(self, paying, receiving, amount):
         """Record a transfer of *amount* on day 0; return it and its id on checking."""
         transfer = create_settled_transfer(
-            self.seed_user, db.session, paying, receiving, self.seed_user["bootstrap_period"],
+            self.seed_user, paying, receiving, self.seed_user["bootstrap_period"],
             amount=Decimal(amount), settled_on=_day(self.seed_user),
         )
         return transfer, self.record_of(transfer, self.checking)
@@ -142,9 +142,8 @@ class _Books:
 
 
 @pytest.fixture(name="books")
-def _books(app, seed_user) -> _Books:
+def _books(seed_user) -> _Books:
     """The module docstring's accounts."""
-    del app
     return _Books(seed_user)
 
 

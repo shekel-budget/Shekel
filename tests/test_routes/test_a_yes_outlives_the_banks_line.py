@@ -178,11 +178,8 @@ def _on_jan_22():
 
 
 @pytest.fixture(name="owner")
-def _the_owner(on_jan_22, request, seed_user, seed_periods):  # pylint: disable=unused-argument
-    """The example, nothing typed yet.
-
-    Pylint: ``unused-argument`` -- *on_jan_22* orders the clock before the sign-in.
-    """
+def _the_owner(request, seed_user, seed_periods):
+    """The example, nothing typed yet."""
     client = request.getfixturevalue("auth_client")
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[0], "1000.00", _JAN[3])

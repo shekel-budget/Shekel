@@ -5,8 +5,11 @@ add-purchase form's clock.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from tests._events import bought, event, event_of
@@ -23,9 +26,8 @@ from ._helpers import _make_template
 class TestEntryIntegration:
     """Verify companion can use entry CRUD routes on visible transactions."""
 
-    def test_companion_can_add_entry(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_companion_can_add_entry(self, app, seed_user, seed_periods_today):
         """Plan 10.5: Companion adds entry to visible tracked transaction.
 
         Entry is created with user_id == companion's ID.
@@ -50,7 +52,7 @@ class TestEntryIntegration:
         assert entry.description == "Kroger"
 
     def test_companion_entry_user_id_is_companion(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today, seed_companion,
     ):
         """Plan 10.6: the entry is recorded by the companion, not the owner.
 
@@ -74,9 +76,8 @@ class TestEntryIntegration:
 
         assert event_of(txn).record.recorded_by_id == companion.id
 
-    def test_companion_cannot_access_non_visible_entries(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_companion_cannot_access_non_visible_entries(self, app, seed_user, seed_periods_today):
         """Plan 10.7: Companion gets 404 on entry route for non-visible transaction."""
         template = _make_template(
             seed_user, companion_visible=False, track=True, name="Hidden",
@@ -92,9 +93,9 @@ class TestEntryIntegration:
         })
         assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today", "seed_companion")
     def test_a_crafted_patch_on_a_generated_rows_cell_shows_nothing(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-        seed_companion,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """The owner PATCHes a generated row's ``companion_visible``; nothing changes.
 
@@ -147,9 +148,8 @@ class TestEntryIntegration:
         resp = comp.get(f"/transactions/{txn_id}/entries")
         assert resp.status_code == 404
 
-    def test_companion_cannot_guess_txn_id(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_companion_cannot_guess_txn_id(self, app):
         """Plan 10.8: Random/non-existent txn_id returns 404."""
         comp = sign_in_seed_companion(app)
         resp = comp.post("/transactions/999999/entries", data={
@@ -159,9 +159,7 @@ class TestEntryIntegration:
         })
         assert resp.status_code == 404
 
-    def test_companion_can_delete_entry(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    def test_companion_can_delete_entry(self, app, seed_user, seed_periods_today, seed_companion):
         """Companion can delete an entry on a visible tracked transaction."""
         template = _make_template(
             seed_user, companion_visible=True, track=True, name="Groceries",
@@ -181,9 +179,7 @@ class TestEntryIntegration:
 
         assert event(entry.ref) is None
 
-    def test_companion_can_edit_entry(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    def test_companion_can_edit_entry(self, app, seed_user, seed_periods_today, seed_companion):
         """Companion can edit an entry on a visible tracked transaction."""
         template = _make_template(
             seed_user, companion_visible=True, track=True, name="Groceries",
@@ -220,9 +216,8 @@ class TestEntryIntegration:
 class TestMarkDoneIntegration:
     """Verify companion mark-done through the transactions route."""
 
-    def test_companion_marks_visible_projected_as_paid(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_companion_marks_visible_projected_as_paid(self, app, seed_user, seed_periods_today):
         """Plan 10.9: Companion marks visible PROJECTED transaction as Paid.
 
         Status changes from Projected to Done (Paid).
@@ -241,9 +236,8 @@ class TestMarkDoneIntegration:
         done_id = ref_cache.status_id(StatusEnum.DONE)
         assert txn.status_id == done_id
 
-    def test_companion_mark_done_non_visible_rejected(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_companion_mark_done_non_visible_rejected(self, app, seed_user, seed_periods_today):
         """Plan 10.10: Companion gets 404 for mark-done on non-visible transaction."""
         template = _make_template(
             seed_user, companion_visible=False, name="Mortgage",
@@ -255,8 +249,9 @@ class TestMarkDoneIntegration:
         resp = comp.post(f"/transactions/{txn.id}/mark-done")
         assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_companion_mark_paid_returns_card_and_no_event(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today,
     ):
         """Companion mobile Mark Paid swaps the card in place, no reload.
 
@@ -290,8 +285,9 @@ class TestMarkDoneIntegration:
         assert "Open Full" not in body
         assert "HX-Trigger" not in resp.headers
 
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_companion_view_shows_paid_indicator_after_mark_done(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today,
     ):
         """After marking as Paid, companion view shows the Paid indicator.
 
@@ -314,9 +310,8 @@ class TestMarkDoneIntegration:
         html = resp.data.decode()
         assert "Paid" in html
 
-    def test_companion_mark_done_records_the_entry_sum(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_companion_mark_done_records_the_entry_sum(self, app, seed_user, seed_periods_today):
         """Mark-done on a tracked transaction settles it at its purchases.
 
         Arithmetic: entries = $100 + $50 = $150.
@@ -378,9 +373,9 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
     #: rendered form can only have come from ``display_today``.
     _SENTINEL = date(2019, 7, 4)
 
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_the_companion_card_form_takes_no_day_after_the_users_own(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-        monkeypatch,
+        self, app, seed_user, seed_periods_today, monkeypatch,
     ):
         """The last day the companion's form takes comes from ``display_today``.
 

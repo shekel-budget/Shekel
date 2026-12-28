@@ -21,6 +21,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import BaselineMissingError
+from app.extensions import db
 from app.models.account import Account
 from app.models.scenario import Scenario
 from app.services import balance_at, cash_ledger, dashboard_service
@@ -51,9 +52,7 @@ class TestBillRowSingleBase:
     grouping.
     """
 
-    def _make_entry_tracked_txn(
-        self, db, seed_user, period, estimated,
-    ):
+    def _make_entry_tracked_txn(self, seed_user, period, estimated):
         """Construct an entry-tracked (is_envelope=True) Transaction.
 
         Returns the flushed Transaction: the engine's own row of a priced,
@@ -99,9 +98,7 @@ class TestBillRowSingleBase:
         for amt in amounts:
             bought(txn, Decimal(amt), date(2026, 1, 5), description="purchase")
 
-    def test_an_untracked_bill_shows_what_it_contributes(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_untracked_bill_shows_what_it_contributes(self, app, seed_user, seed_periods):
         """C30-2: a $75.00 bill that tracks no purchases shows its $75.00 contribution."""
         with app.app_context():
             plain = _add_txn(
@@ -116,9 +113,7 @@ class TestBillRowSingleBase:
             assert plain_bill["is_tracked"] is False
             assert plain_bill["amount"] == Decimal("75.00")
 
-    def test_over_budget_consistent_with_amount(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_over_budget_consistent_with_amount(self, app, seed_user, seed_periods):
         """C30-4: an overspent envelope flags over-budget; under-budget does not.
 
         Overspent case: estimated=$100, entries sum $130.
@@ -129,13 +124,13 @@ class TestBillRowSingleBase:
         """
         with app.app_context():
             overspent = self._make_entry_tracked_txn(
-                db, seed_user, seed_periods[0],
+                seed_user, seed_periods[0],
                 estimated="100.00",
             )
             self._add_entries(overspent, "70.00", "60.00")
 
             under = self._make_entry_tracked_txn(
-                db, seed_user, seed_periods[1],
+                seed_user, seed_periods[1],
                 estimated="100.00",
             )
             self._add_entries(under, "40.00")
@@ -175,7 +170,7 @@ class TestComputeBalanceSection:
     the ``balance`` and ``account_id`` the click-to-edit control reads.
     """
 
-    def test_no_account_returns_none_hero(self, app, seed_user, db):
+    def test_no_account_returns_none_hero(self, app, seed_user):
         """No resolvable account -> ``{"hero": None}``.
 
         Deactivating the only account makes ``resolve_grid_account``
@@ -191,9 +186,8 @@ class TestComputeBalanceSection:
             )
             assert result == {"hero": None}
 
-    def test_no_scenario_raises_rather_than_reporting_an_empty_hero(
-        self, app, seed_user, seed_periods_today, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_scenario_raises_rather_than_reporting_an_empty_hero(self, app, seed_user):
         """No baseline scenario -> the seam's named exception, not a blank hero.
 
         **Changed at plan step X-v2** (ruling R-BW).  This producer used to
@@ -243,9 +237,8 @@ class TestComputeBalanceSection:
             assert hero["balance"] == Decimal("1000.00")
             assert hero["account_id"] == seed_user["account"].id
 
-    def test_happy_path_hero_shape_matches_partial(
-        self, app, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_happy_path_hero_shape_matches_partial(self, app, seed_user):
         """Happy path: the hero dict carries exactly the keys the partial reads.
 
         ``_pulse_balance.html`` reads ``pulse.hero.balance`` and
@@ -265,7 +258,7 @@ class TestComputeBalanceSection:
             assert hero["balance"] == Decimal("1000.00")
 
     def test_investment_grid_account_hero_shows_cash_not_modeled(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """An investment grid account's hero is the cash carry, not modeled growth.
 

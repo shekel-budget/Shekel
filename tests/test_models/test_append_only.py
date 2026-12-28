@@ -77,7 +77,7 @@ class TestTheObjectLayerNamesTheRefusal:
     naming a trigger, and that the suite can assert on a Shekel type.
     """
 
-    def test_an_orm_update_raises_a_named_exception(self, app, db, seed_user):
+    def test_an_orm_update_raises_a_named_exception(self, app, seed_user):
         """Editing a loaded assertion raises before any SQL is emitted."""
         with app.app_context():
             row = _governing_assertion(seed_user["account"].id)
@@ -90,7 +90,7 @@ class TestTheObjectLayerNamesTheRefusal:
                 db.session.flush()
             db.session.rollback()
 
-    def test_an_orm_delete_raises_a_named_exception(self, app, db, seed_user):
+    def test_an_orm_delete_raises_a_named_exception(self, app, seed_user):
         """So does removing one, and the message names history's own disposal."""
         with app.app_context():
             row = _governing_assertion(seed_user["account"].id)
@@ -103,9 +103,7 @@ class TestTheObjectLayerNamesTheRefusal:
                 db.session.flush()
             db.session.rollback()
 
-    def test_each_table_raises_its_OWN_type_under_one_base(
-        self, app, db, seed_user,
-    ):
+    def test_each_table_raises_its_OWN_type_under_one_base(self, app, seed_user):
         """A caller may catch one table or all three.
 
         The shared installer would be a regression if it collapsed the three
@@ -134,7 +132,7 @@ class TestTheObjectLayerNamesTheRefusal:
 class TestTheDatabaseRefusesEverySpelling:
     """The trigger half: the tier the object listener cannot see."""
 
-    def test_a_bulk_update_is_refused(self, app, db, seed_user):
+    def test_a_bulk_update_is_refused(self, app, seed_user):
         """``query.update()`` fires no listener, and is refused anyway.
 
         This is the spelling finding **N-287**'s harm sentence names: the app
@@ -154,7 +152,7 @@ class TestTheDatabaseRefusesEverySpelling:
 
             assert _governing_assertion(account.id).observed_on == before
 
-    def test_a_raw_update_is_refused(self, app, db, seed_user):
+    def test_a_raw_update_is_refused(self, app, seed_user):
         """A hand-written statement, which no application tier sees at all."""
         with app.app_context():
             account = seed_user["account"]
@@ -173,9 +171,7 @@ class TestTheDatabaseRefusesEverySpelling:
             ), {"i": row_id}).scalar()
             assert stored == Decimal("1000.00")
 
-    def test_a_bulk_delete_is_refused_while_the_account_stands(
-        self, app, db, seed_user,
-    ):
+    def test_a_bulk_delete_is_refused_while_the_account_stands(self, app, seed_user):
         """The DELETE arm's refusing half, on the spelling the listener misses."""
         with app.app_context():
             account = seed_user["account"]
@@ -196,7 +192,8 @@ class TestTheDatabaseRefusesEverySpelling:
                 account_id=account.id,
             ).count() >= 1
 
-    def test_every_named_table_carries_every_arm(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_every_named_table_carries_every_arm(self, app):
         """The census: every table x three arms, none assumed.
 
         Asserted against ``pg_trigger`` rather than against the module's own
@@ -225,9 +222,8 @@ class TestTheDatabaseRefusesEverySpelling:
                 for name in APPEND_ONLY_TRIGGERS
             }
 
-    def test_the_delete_arm_is_deferred_and_the_others_are_not(
-        self, app, db, seed_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_delete_arm_is_deferred_and_the_others_are_not(self, app):
         """The timings differ ON PURPOSE, so the difference is asserted.
 
         A later hand that "simplified" the three arms back into one
@@ -255,7 +251,7 @@ class TestTheDatabaseRefusesEverySpelling:
                 "ck_append_only_truncate": False,
             }
 
-    def test_the_two_sibling_tables_are_refused_too(self, app, db, seed_user):
+    def test_the_two_sibling_tables_are_refused_too(self, app, seed_user):
         """One rule, four tables, asserted on the sibling two.
 
         ``account_openings`` and ``loan_anchor_events`` carried an ORM listener
@@ -307,9 +303,7 @@ class TestTheDatabaseRefusesEverySpelling:
 class TestDisposingOfAnAccountStillWorks:
     """The carve-out, which is what keeps the rule from being a regression."""
 
-    def test_a_cascade_from_the_account_takes_its_history(
-        self, app, db, seed_user,
-    ):
+    def test_a_cascade_from_the_account_takes_its_history(self, app, seed_user):
         """Deleting the account row disposes of all three tables' rows.
 
         The half a blanket DELETE arm would break.  PostgreSQL runs the
@@ -345,9 +339,7 @@ class TestDisposingOfAnAccountStillWorks:
                 account_id=account_id,
             ).count() == 0
 
-    def test_the_orm_delete_of_an_account_does_not_touch_its_history(
-        self, app, db, seed_user,
-    ):
+    def test_the_orm_delete_of_an_account_does_not_touch_its_history(self, app, seed_user):
         """``session.delete(account)`` leaves the disposal to the database.
 
         The relationship half of the same property: ``Account.anchor_history``
@@ -393,9 +385,8 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
     """
 
     @pytest.mark.parametrize("table", APPEND_ONLY_TABLES)
-    def test_truncate_is_refused_on_every_named_table(
-        self, app, db, seed_user, table,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_truncate_is_refused_on_every_named_table(self, app, table):
         """REFUTATION 1: ``TRUNCATE`` never reaches a row trigger.
 
         Measured on X-f3c-2c's guard: with every account still standing,
@@ -415,7 +406,8 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
                 db.session.execute(sa.text(f"TRUNCATE {table} CASCADE"))
             db.session.rollback()
 
-    def test_the_truncate_arm_is_what_refuses_it(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_truncate_arm_is_what_refuses_it(self, app):
         """The control for the case above: lift the arms and TRUNCATE lands.
 
         Without this, ``test_truncate_is_refused_on_every_named_table`` would
@@ -434,9 +426,7 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
                 assert db.session.query(AccountOpening).count() == 0
             db.session.rollback()
 
-    def test_deleting_an_account_and_recreating_its_id_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_an_account_and_recreating_its_id_is_refused(self, app, seed_user):
         """REFUTATION 2: two ordinary statements defeated the predicate.
 
         ``DELETE FROM budget.accounts WHERE id=N`` then ``INSERT`` of the same
@@ -478,9 +468,7 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
                 "the whole transaction must roll back, history included"
             )
 
-    def test_a_disposal_conserves_every_column_in_the_audit_log(
-        self, app, db, seed_user,
-    ):
+    def test_a_disposal_conserves_every_column_in_the_audit_log(self, app, seed_user):
         """Why these tables need no archive of their own.
 
         The design of X-f3c-2d rests on this: once TRUNCATE is refused, every
@@ -528,9 +516,7 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
                 f"destroyed: {[row[0] for row in conserved]}"
             )
 
-    def test_a_multi_row_account_delete_disposes_of_all_of_them(
-        self, app, db, seed_user,
-    ):
+    def test_a_multi_row_account_delete_disposes_of_all_of_them(self, app, seed_user):
         """One statement deleting several accounts is still a disposal.
 
         The referential action issues one child ``DELETE`` per deleted parent,
@@ -575,9 +561,7 @@ class TestTheShapesThatBrokeTheFIRSTVersion:
 class TestTheGuardCanBeLiftedAndComesBack:
     """The test instrument itself, because a lift that stuck would be silent."""
 
-    def test_the_lift_restores_the_trigger_after_a_refusal(
-        self, app, db, seed_user,
-    ):
+    def test_the_lift_restores_the_trigger_after_a_refusal(self, app, seed_user):
         """A block whose inner control REFUSES still leaves the guard on.
 
         The failure this exists to catch is invisible: a lift that did not
@@ -605,9 +589,8 @@ class TestTheGuardCanBeLiftedAndComesBack:
                 ), {"i": row_id})
             db.session.rollback()
 
-    def test_it_refuses_a_table_that_carries_no_such_trigger(
-        self, app, db, seed_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_it_refuses_a_table_that_carries_no_such_trigger(self, app):
         """A typo would lift nothing and the case would grade the wrong guard."""
         with app.app_context():
             with pytest.raises(AssertionError, match="no append-only trigger"):

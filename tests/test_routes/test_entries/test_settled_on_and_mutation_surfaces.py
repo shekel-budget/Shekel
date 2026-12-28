@@ -5,6 +5,8 @@ grid-cell refresh after each mutation.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.utils.dates import display_today
 
@@ -33,8 +35,7 @@ class TestTheSettledOnEditPath:
     """
 
     def test_flipping_a_TICKED_purchase_to_card_releases_its_link(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_user, seed_entry_template,
     ):
         """A reproducible unhandled 500, found by X-f3b's trace 2026-08-15.
 
@@ -79,10 +80,7 @@ class TestTheSettledOnEditPath:
             )
             assert moved.bank_day is None
 
-    def test_the_edit_form_records_a_posting_day(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_the_edit_form_records_a_posting_day(self, app, auth_client, seed_entry_template):
         """PATCHing ``settled_on`` stores it and fires ``balanceChanged``.
 
         The trigger matters as much as the column: recording a posting day can
@@ -105,10 +103,7 @@ class TestTheSettledOnEditPath:
             db.session.expire_all()
             assert event(entry.ref).side.bank_day.day == date(2026, 1, 7)
 
-    def test_an_empty_value_CLEARS_the_posting_day(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_an_empty_value_CLEARS_the_posting_day(self, app, auth_client, seed_entry_template):
         """An emptied date input puts the purchase back among the outstanding.
 
         This is a real user action -- "I marked this posted and my statement
@@ -134,8 +129,7 @@ class TestTheSettledOnEditPath:
             assert event(entry.ref).side.bank_day is None
 
     def test_a_posting_day_before_the_purchase_is_refused(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """Money cannot leave the account before it was spent.
 
@@ -162,10 +156,7 @@ class TestTheSettledOnEditPath:
             db.session.expire_all()
             assert event(entry.ref).side.bank_day is None
 
-    def test_a_posting_day_after_today_is_REFUSED(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_a_posting_day_after_today_is_REFUSED(self, app, auth_client, seed_entry_template):
         """The upper bound plan step X-f3b added, and why it inverted.
 
         **This test asserted the OPPOSITE until X-f3b** (ruling **R-FM**), on a
@@ -201,10 +192,8 @@ class TestTheSettledOnEditPath:
             db.session.expire_all()
             assert event(entry.ref).side.bank_day is None
 
-    def test_another_users_entry_cannot_be_dated(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_entry_template")
+    def test_another_users_entry_cannot_be_dated(self, app, auth_client):
         """PATCHing another user's entry returns 404 and writes nothing.
 
         Carried over from the retired toggle class: the ownership guard is the
@@ -274,8 +263,7 @@ class TestEntryMutationSurfaces:
     """
 
     def test_create_carries_oob_cell_with_updated_progress(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """A popover-surface create returns the OOB cell with new progress.
 
@@ -311,10 +299,7 @@ class TestEntryMutationSurfaces:
             # ...carrying the refreshed spent/budget progress display.
             assert "$50 / $500" in html
 
-    def test_update_carries_oob_cell(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_update_carries_oob_cell(self, app, auth_client, seed_entry_template):
         """A popover-surface amount update returns the OOB cell.
 
         $50 entry updated to $75 against the $500 budget -> the cell
@@ -335,10 +320,7 @@ class TestEntryMutationSurfaces:
             assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
             assert "$75 / $500" in html
 
-    def test_delete_carries_oob_cell(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_delete_carries_oob_cell(self, app, auth_client, seed_entry_template):
         """A popover-surface delete returns the OOB cell.
 
         Deleting the only $50 entry leaves zero spent; with no entries
@@ -357,10 +339,7 @@ class TestEntryMutationSurfaces:
             assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
             assert "50 / 500" not in html
 
-    def test_recording_a_posting_day_carries_oob_cell(
-        self, app, auth_client, seed_periods,
-        seed_entry_template,
-    ):
+    def test_recording_a_posting_day_carries_oob_cell(self, app, auth_client, seed_entry_template):
         """A popover-surface posting-day edit returns the OOB cell.
 
         Successor to the cleared-toggle case (plan step S1-c): the toggle
@@ -382,10 +361,7 @@ class TestEntryMutationSurfaces:
             html = resp.data.decode()
             assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
 
-    def test_host_tp_reconstructs_inline_card_list_id(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_host_tp_reconstructs_inline_card_list_id(self, app, auth_client, seed_entry_template):
         """``?host=tp`` re-renders under the inline card's prefixed id.
 
         The inline mobile/companion card list targets
@@ -414,10 +390,7 @@ class TestEntryMutationSurfaces:
             # No desktop OOB cell on the inline-card surface.
             assert f'id="txn-cell-{txn.id}"' not in html
 
-    def test_invalid_host_degrades_to_popover_surface(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_invalid_host_degrades_to_popover_surface(self, app, auth_client, seed_entry_template):
         """A host outside the short-token shape renders the bare surface.
 
         Free-form input must not be echoed into a DOM id; the route
@@ -439,10 +412,7 @@ class TestEntryMutationSurfaces:
             assert "NOT a token" not in html
             assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
 
-    def test_list_entries_honors_host(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
+    def test_list_entries_honors_host(self, app, auth_client, seed_entry_template):
         """GET list (edit/cancel buttons) reconstructs the prefixed id too."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -455,8 +425,7 @@ class TestEntryMutationSurfaces:
             assert f'id="entry-list-{txn.id}"' not in html
 
     def test_full_edit_lazy_entry_list_swaps_outerhtml(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
+        self, app, auth_client, seed_entry_template,
     ):
         """The popover's lazy entries container replaces itself outerHTML.
 
@@ -477,10 +446,8 @@ class TestEntryMutationSurfaces:
             assert 'hx-swap="outerHTML"' in tag
             assert f'id="entry-list-{txn.id}"' in tag
 
-    def test_companion_never_receives_oob_cell(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_companion,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
+    def test_companion_never_receives_oob_cell(self, app, seed_user, seed_periods):
         """A companion stripping ``host`` must not get the owner's cell.
 
         The OOB fragment is the OWNER's desktop-grid cell, whose

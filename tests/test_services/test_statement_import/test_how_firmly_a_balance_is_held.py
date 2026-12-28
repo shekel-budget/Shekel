@@ -88,9 +88,7 @@ def _delete(seed_user, outcome):
 class TestTwoStatementsThatAgreeConfirmEachOther:
     """**ruling#5087**, and what it takes for agreement to mean anything."""
 
-    def test_neither_file_proves_itself_and_a_line_lies_between(
-        self, app, db, seed_user,
-    ):
+    def test_neither_file_proves_itself_and_a_line_lies_between(self, seed_user):
         """965.00 on 03-10 less the 3.00 of 03-12 is the 962.00 the second
         states.  The FIRST changes too, which no stored label could have."""
         _upload(seed_user, "one.csv", [_MARCH_5, _MARCH_10], "965.00")
@@ -105,7 +103,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _CORROBORATED, "two.csv": _CORROBORATED,
         }
 
-    def test_the_SAME_file_twice_confirms_nothing(self, app, db, seed_user):
+    def test_the_SAME_file_twice_confirms_nothing(self, seed_user):
         """An assumption checking itself, which an adversarial review
         reproduced in two clicks on 2026-08-23."""
         _upload(seed_user, "one.csv", [_MARCH_5, _MARCH_10], "965.00")
@@ -118,19 +116,17 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "again.csv": _UNCORROBORATED,
         }
 
-    def test_two_DAYS_with_no_line_between_confirm_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_two_DAYS_with_no_line_between_confirm_nothing(self, seed_user):
         """A card's file declares its own days, so the second can end later
         and still hold no new line: 965.00 on 03-10 and on 03-12 is one
         figure said twice."""
         _seed_import(
-            db, seed_user["account"], stated="965.00",
+            seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 10), file_name="one.csv",
             lines=[(date(2026, 3, 5), "-10.00"), (date(2026, 3, 10), "-5.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated="965.00",
+            seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 12), file_name="quiet.csv",
             period=(date(2026, 3, 11), date(2026, 3, 12)),
         )
@@ -139,15 +135,15 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "quiet.csv": _UNCORROBORATED,
         }
 
-    def test_one_CENT_apart_confirms_nothing(self, app, db, seed_user):
+    def test_one_CENT_apart_confirms_nothing(self, seed_user):
         """962.01 is a cent more than 965.00 less 3.00."""
         _seed_import(
-            db, seed_user["account"], stated="965.00",
+            seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 10), file_name="one.csv",
             lines=[(date(2026, 3, 10), "-5.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated="962.01",
+            seed_user["account"], stated="962.01",
             effective_on=date(2026, 3, 12), file_name="two.csv",
             lines=[(date(2026, 3, 11), "-1.00"), (date(2026, 3, 12), "-2.00")],
         )
@@ -156,16 +152,16 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "two.csv": _UNCORROBORATED,
         }
 
-    def test_agreement_ACROSS_A_GAP_confirms_nothing(self, app, db, seed_user):
+    def test_agreement_ACROSS_A_GAP_confirms_nothing(self, seed_user):
         """965.00 on 03-10 less 7.00 on 03-20 is 958.00, and 03-11..03-19 were
         imported by nobody: whatever moved on them is in neither sum."""
         _seed_import(
-            db, seed_user["account"], stated="965.00",
+            seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 10), file_name="one.csv",
             lines=[(date(2026, 3, 10), "-5.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated="958.00",
+            seed_user["account"], stated="958.00",
             effective_on=date(2026, 3, 20), file_name="two.csv",
             lines=[(date(2026, 3, 20), "-7.00")],
         )
@@ -174,9 +170,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "one.csv": _UNCORROBORATED, "two.csv": _UNCORROBORATED,
         }
 
-    def test_a_balance_its_file_PROVES_confirms_one_on_the_same_day(
-        self, app, db, seed_user,
-    ):
+    def test_a_balance_its_file_PROVES_confirms_one_on_the_same_day(self, seed_user):
         """No line lies between the two, and none is needed: the 965.00 stands
         on its own file's lines, not on an assumption."""
         _upload(
@@ -191,9 +185,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             "proved.csv": _FILE_CHAIN, "plain.csv": _CORROBORATED,
         }
 
-    def test_the_run_is_walked_from_the_two_that_agree(
-        self, app, db, seed_user,
-    ):
+    def test_the_run_is_walked_from_the_two_that_agree(self, seed_user):
         """965.00 on 03-10 and 962.00 on 03-12 agree; 900.00 on 03-20 agrees
         with neither (962.00 less 7.00 is 955.00).  The latest would win among
         equals, so what puts 03-12 first is that something confirms it."""
@@ -203,7 +195,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             ("odd.csv", "900.00", (date(2026, 3, 20), "-7.00")),
         ):
             _seed_import(
-                db, seed_user["account"], stated=stated, effective_on=line[0],
+                seed_user["account"], stated=stated, effective_on=line[0],
                 file_name=name, lines=[line],
                 period=(date(2026, 3, 5), date(2026, 3, 20)),
             )
@@ -218,7 +210,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
 class TestItNeverOutlivesTheBalanceItRestedOn:
     """**finding#4894**: each case read *corroborated* with nothing left agreeing."""
 
-    def test_the_LATER_proved_file_is_deleted(self, app, db, seed_user):
+    def test_the_LATER_proved_file_is_deleted(self, seed_user):
         """The older file's 962.00 was checked against 955.00 on 03-20."""
         later = _upload(
             seed_user, "later.csv",
@@ -235,9 +227,7 @@ class TestItNeverOutlivesTheBalanceItRestedOn:
 
         assert _held(seed_user) == {"older.csv": _UNCORROBORATED}
 
-    def test_an_EARLIER_file_is_deleted_whose_lines_another_holds(
-        self, app, db, seed_user,
-    ):
+    def test_an_EARLIER_file_is_deleted_whose_lines_another_holds(self, seed_user):
         """No line goes with it, so nothing is withdrawn; only the balance the
         longer file agreed with is gone."""
         earlier = _upload(
@@ -255,9 +245,7 @@ class TestItNeverOutlivesTheBalanceItRestedOn:
         assert removal.lines_removed == 0
         assert _held(seed_user) == {"longer.csv": _UNCORROBORATED}
 
-    def test_the_import_itself_withdraws_what_it_was_checked_against(
-        self, app, db, seed_user,
-    ):
+    def test_the_import_itself_withdraws_what_it_was_checked_against(self, seed_user):
         """The -6.00 on 03-08 is inside the days 965.00 was worked out over, so
         this import releases it, and its own receipt must not say the two
         agree: 1,000.00 - 20.00 - 10.00 - 6.00 - 5.00 - 3.00 = 956.00."""
@@ -284,7 +272,7 @@ class TestItNeverOutlivesTheBalanceItRestedOn:
             "proved.csv": None, "longer.csv": _UNCORROBORATED,
         }
 
-    def test_one_of_two_that_agreed_is_deleted(self, app, db, seed_user):
+    def test_one_of_two_that_agreed_is_deleted(self, seed_user):
         """The survivor is back where a first import is."""
         first = _upload(seed_user, "one.csv", [_MARCH_5, _MARCH_10], "965.00")
         _upload(
@@ -300,9 +288,7 @@ class TestItNeverOutlivesTheBalanceItRestedOn:
 class TestTheWayOutOfAWrongFirstBalance:
     """A first import a cent out holds every right one back until it goes."""
 
-    def test_deleting_it_and_importing_again_places_the_right_ones(
-        self, app, db, seed_user,
-    ):
+    def test_deleting_it_and_importing_again_places_the_right_ones(self, seed_user):
         """965.01 is a cent out.  962.00 and 955.00 are right, and each is
         refused a place, a cent from it; then the receipt's own steps."""
         wrong = _upload(seed_user, "wrong.csv", [_MARCH_5, _MARCH_10], "965.01")

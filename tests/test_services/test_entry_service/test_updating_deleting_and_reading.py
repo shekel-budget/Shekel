@@ -23,9 +23,7 @@ from ._helpers import _make_entry
 class TestUpdateEntry:
     """Tests for entry_service.update_entry()."""
 
-    def test_update_entry_amount(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_update_entry_amount(self, app, seed_user, seed_entry_template):
         """Update amount on an existing entry."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -37,9 +35,7 @@ class TestUpdateEntry:
 
             assert event(entry.ref).amount == Decimal("75.00")
 
-    def test_update_entry_credit_toggle(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_update_entry_credit_toggle(self, app, seed_user, seed_entry_template):
         """Ticking CC on a checking purchase moves it onto the owner's card.
 
         task#3142, ruling#2888: the tick says where the money
@@ -57,9 +53,7 @@ class TestUpdateEntry:
 
             assert event(entry.ref).side.account_id == card.id
 
-    def test_update_entry_description(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_update_entry_description(self, app, seed_user, seed_entry_template):
         """Update description field."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -71,9 +65,7 @@ class TestUpdateEntry:
 
             assert event(entry.ref).description == "New store"
 
-    def test_update_entry_date(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_update_entry_date(self, app, seed_user, seed_entry_template):
         """Update purchased_on field."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -86,9 +78,7 @@ class TestUpdateEntry:
 
             assert event(entry.ref).happened_on == new_date
 
-    def test_update_entry_multiple_fields(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_update_entry_multiple_fields(self, app, seed_user, seed_entry_template):
         """Update multiple fields in one call."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -107,9 +97,7 @@ class TestUpdateEntry:
             assert now.description == "Updated"
             assert now.side.account_id == card.id
 
-    def test_update_entry_empty_kwargs(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_update_entry_empty_kwargs(self, app, seed_user, seed_entry_template):
         """ValidationError when no fields to update are provided."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -118,9 +106,7 @@ class TestUpdateEntry:
             with pytest.raises(ValidationError, match="No fields to update"):
                 entry_service.update_entry(entry.ref, seed_user["user"].id)
 
-    def test_update_entry_unknown_kwargs(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_update_entry_unknown_kwargs(self, app, seed_user, seed_entry_template):
         """ValidationError when unknown field names are passed."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -132,9 +118,7 @@ class TestUpdateEntry:
                     transaction_id=999,
                 )
 
-    def test_update_entry_rejects_other_user(
-        self, app, db, seed_entry_template, seed_second_user,
-    ):
+    def test_update_entry_rejects_other_user(self, app, seed_entry_template, seed_second_user):
         """NotFoundError when updating an entry the user does not own."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -146,7 +130,7 @@ class TestUpdateEntry:
                     figure=typed(Decimal("99.00")),
                 )
 
-    def test_update_entry_nonexistent(self, app, db, seed_user):
+    def test_update_entry_nonexistent(self, app, seed_user):
         """NotFoundError when entry_id does not exist."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -204,9 +188,7 @@ class TestAFutureEntryDateIsRefused:
             # Nothing was written -- the refusal precedes the INSERT.
             assert not events_of(txn)
 
-    def test_the_create_door_accepts_today(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_the_create_door_accepts_today(self, app, seed_user, seed_entry_template):
         """The boundary is exclusive: the user's own today is allowed.
 
         The add form posts exactly this value, so a refusal here would make the
@@ -229,7 +211,7 @@ class TestAFutureEntryDateIsRefused:
             assert event(entry.side.id).happened_on == today
 
     def test_the_create_door_accepts_a_backdated_purchase(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """Backdating stays allowed -- the real data uses it.
 
@@ -253,7 +235,7 @@ class TestAFutureEntryDateIsRefused:
             assert event(entry.side.id).happened_on == long_ago
 
     def test_the_update_door_refuses_moving_a_date_forward(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """update_entry raises when the new date is past the user's today.
 
@@ -275,9 +257,7 @@ class TestAFutureEntryDateIsRefused:
             # flushes first, so a day that was would show.
             assert event(entry.ref).happened_on == original
 
-    def test_the_update_door_accepts_a_backdated_move(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_the_update_door_accepts_a_backdated_move(self, app, seed_user, seed_entry_template):
         """Correcting a date backwards -- the intended use of the picker."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -291,7 +271,7 @@ class TestAFutureEntryDateIsRefused:
             assert event(entry.ref).happened_on == corrected
 
     def test_a_partial_update_that_omits_the_date_is_unaffected(
-        self, app, db, seed_user, seed_entry_template,
+        self, app, seed_user, seed_entry_template,
     ):
         """The guard fires on the value being SET, never on the stored one.
 
@@ -327,9 +307,7 @@ class TestDeleteEntry:
             assert result == txn.id
             assert event(entry.ref) is None
 
-    def test_delete_entry_returns_transaction_id(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_delete_entry_returns_transaction_id(self, app, seed_user, seed_entry_template):
         """delete_entry returns the id of the row the purchase was filed under."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -338,9 +316,7 @@ class TestDeleteEntry:
             result = entry_service.delete_entry(entry.ref, seed_user["user"].id)
             assert result == txn.id
 
-    def test_delete_entry_rejects_other_user(
-        self, app, db, seed_entry_template, seed_second_user,
-    ):
+    def test_delete_entry_rejects_other_user(self, app, seed_entry_template, seed_second_user):
         """NotFoundError when deleting an entry the user does not own."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -351,7 +327,7 @@ class TestDeleteEntry:
                     entry.ref, seed_second_user["user"].id,
                 )
 
-    def test_delete_entry_nonexistent(self, app, db, seed_user):
+    def test_delete_entry_nonexistent(self, app, seed_user):
         """NotFoundError when entry_id does not exist."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -364,9 +340,7 @@ class TestDeleteEntry:
 class TestGetEntries:
     """Tests for entry_service.get_entries_for_transaction()."""
 
-    def test_get_entries_ordered_by_date(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_get_entries_ordered_by_date(self, app, seed_user, seed_entry_template):
         """The purchases come back by the day each was made, earliest first."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -384,9 +358,7 @@ class TestGetEntries:
             assert len(entries) == 3
             assert [entry.name for entry in entries] == ["First", "Second", "Third"]
 
-    def test_get_entries_empty(
-        self, app, db, seed_user, seed_entry_template,
-    ):
+    def test_get_entries_empty(self, app, seed_user, seed_entry_template):
         """Empty list when transaction has no entries."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -395,9 +367,8 @@ class TestGetEntries:
             )
             assert entries == []
 
-    def test_get_entries_rejects_other_user(
-        self, app, db, seed_user, seed_second_user, seed_entry_template,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_get_entries_rejects_other_user(self, app, seed_second_user, seed_entry_template):
         """NotFoundError when requesting entries for another user's transaction."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -406,7 +377,7 @@ class TestGetEntries:
                     txn.id, seed_second_user["user"].id,
                 )
 
-    def test_get_entries_nonexistent_transaction(self, app, db, seed_user):
+    def test_get_entries_nonexistent_transaction(self, app, seed_user):
         """NotFoundError when transaction does not exist."""
         with app.app_context():
             with pytest.raises(NotFoundError):

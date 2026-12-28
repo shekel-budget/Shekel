@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import (
     balance_at,
     loan_anchor_service,
@@ -57,7 +58,7 @@ class TestLatePaidPaymentDating:
     CASH (which period booked it) and the due date governs only the INSTALLMENT.
     """
 
-    def _settle_late(self, seed_user, loan, db, seed_periods):
+    def _settle_late(self, seed_user, loan, seed_periods):
         """Settle a payment due 2026-02-01 LATE, into the 2026-02-13 period.
 
         ``seed_periods[2]`` (2026-01-30 .. 02-12) is the period that CONTAINS the
@@ -76,9 +77,7 @@ class TestLatePaidPaymentDating:
         db.session.commit()
         return payment
 
-    def test_late_payment_is_dated_at_the_installment_it_paid(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_late_payment_is_dated_at_the_installment_it_paid(self, app, seed_user, seed_periods):
         """The history row reads 2026-02-01, not the re-derived 2026-03-01.
 
         Non-vacuous: the pre-fix derivation is
@@ -89,7 +88,7 @@ class TestLatePaidPaymentDating:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = _make_loan(seed_user, name="Late Paid Loan")
-            self._settle_late(seed_user, loan, db, seed_periods)
+            self._settle_late(seed_user, loan, seed_periods)
 
             # The re-derivation the engine used to perform lands a month later.
             assert monthly_due_date(seed_periods[3].start_date, 1) == date(
@@ -105,7 +104,7 @@ class TestLatePaidPaymentDating:
             assert [row.installment for row in history] == [date(2026, 2, 1)]
 
     def test_every_surface_equals_the_ledger_for_a_late_payment(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Ledger, loan card, seam scalar and per-period map all agree at today.
 
@@ -122,7 +121,7 @@ class TestLatePaidPaymentDating:
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             loan = _make_loan(seed_user, name="Late Paid Surfaces")
-            self._settle_late(seed_user, loan, db, seed_periods)
+            self._settle_late(seed_user, loan, seed_periods)
             scenario = seed_user["scenario"]
 
             ledger = _ledger_balance(loan.id, scenario_id)
@@ -156,9 +155,7 @@ class TestLatePaidPaymentDating:
             # The paydown is real: the balance is strictly below the anchor.
             assert ledger < _ANCHOR_BALANCE
 
-    def test_projected_liability_map_never_increases(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_projected_liability_map_never_increases(self, app, seed_user, seed_periods):
         """What a loan OWES per period is monotonically non-increasing.
 
         The general invariant that makes this whole bug class impossible to ship
@@ -267,7 +264,7 @@ class TestTrueUpAfterLastPaymentIsRead:
     """
 
     def test_scalar_reads_the_ledger_not_the_stale_last_payment_row(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """owed(balance_at) == ledger, though the last schedule row predates the true-up.
 
@@ -335,9 +332,7 @@ class TestADueDateEditMovesTheLedger:
     itself, so this grades the ledger the edit leaves.
     """
 
-    def test_editing_due_date_moves_the_balance(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_editing_due_date_moves_the_balance(self, app, seed_user, seed_periods):
         """A due-date edit alone moves the ledger, and it stays self-consistent."""
         with app.app_context():
             scenario_id = seed_user["scenario"].id

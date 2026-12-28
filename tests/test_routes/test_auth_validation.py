@@ -28,6 +28,8 @@ setup case signs in as the owner after a reset (``no_two_factor_client``).
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+import pytest
+
 from app.extensions import db
 from app.models.user import MfaConfig, User
 from app.services import mfa_service
@@ -45,7 +47,8 @@ _KNOWN_BACKUP_CODES = ["aaaaaaaa", "bbbbbbbb", "cccccccc"]
 class TestLoginSchemaWiring:
     """POST /login validates payload through LoginSchema before bcrypt."""
 
-    def test_oversized_password_rejected_before_bcrypt(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_oversized_password_rejected_before_bcrypt(self, app, client):
         """F-163: a 1MB password is rejected without invoking bcrypt.
 
         The schema's Length(max=72) cap fires at the route boundary,
@@ -189,7 +192,7 @@ class TestRegisterSchemaWiring:
 class TestChangePasswordSchemaWiring:
     """POST /change-password validates payload through ChangePasswordSchema."""
 
-    def test_oversized_current_password_rejected(self, app, auth_client, seed_user):
+    def test_oversized_current_password_rejected(self, app, auth_client):
         """F-163: a 1MB current_password is rejected before bcrypt verify.
 
         ``auth_service.change_password`` calls bcrypt.checkpw on the
@@ -209,7 +212,7 @@ class TestChangePasswordSchemaWiring:
                 assert response.status_code == 200
                 assert mock_check.call_count == 0
 
-    def test_short_new_password_rejected(self, app, auth_client, seed_user):
+    def test_short_new_password_rejected(self, app, auth_client):
         """An 8-char new_password produces 'at least 12 characters' flash."""
         with app.app_context():
             response = auth_client.post("/change-password", data={
@@ -220,7 +223,7 @@ class TestChangePasswordSchemaWiring:
             assert response.status_code == 200
             assert b"at least 12 characters" in response.data
 
-    def test_missing_new_password_rejected(self, app, auth_client, seed_user):
+    def test_missing_new_password_rejected(self, app, auth_client):
         """Missing new_password is rejected with a field-level flash."""
         with app.app_context():
             response = auth_client.post("/change-password", data={
@@ -244,7 +247,7 @@ class TestChangePasswordSchemaWiring:
 class TestReauthSchemaWiring:
     """POST /reauth validates payload through ReauthSchema."""
 
-    def test_oversized_password_rejected_before_bcrypt(self, app, auth_client, seed_user):
+    def test_oversized_password_rejected_before_bcrypt(self, app, auth_client):
         """F-163: oversized password on reauth is rejected before bcrypt.
 
         ``auth_service.verify_password`` is the bcrypt entry point on
@@ -375,7 +378,7 @@ class TestMfaVerifySchemaWiring:
 class TestMfaConfirmSchemaWiring:
     """POST /mfa/confirm validates payload through MfaConfirmSchema."""
 
-    def test_oversized_totp_code_rejected(self, app, no_two_factor_client, seed_user):
+    def test_oversized_totp_code_rejected(self, app, no_two_factor_client):
         """An oversized totp_code on enrolment is rejected as 'Invalid code'.
 
         The route would otherwise pass the value to

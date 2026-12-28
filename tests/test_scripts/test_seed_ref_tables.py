@@ -21,6 +21,7 @@ import sys
 
 from sqlalchemy import text
 
+from app.extensions import db
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
 
@@ -28,7 +29,7 @@ from tests._repo_root import REPO_ROOT
 class TestTheRepairToolRepairs:
     """The tool seeds a missing row instead of dying on it."""
 
-    def test_a_missing_ref_row_is_seeded_back_and_committed(self, app, db):
+    def test_a_missing_ref_row_is_seeded_back_and_committed(self):
         """A deleted enum row is inserted again, and the tool exits 0.
 
         ``ref.statement_sources`` 'secu_checking_csv' backs an enum member the

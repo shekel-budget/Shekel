@@ -23,6 +23,7 @@ the companion is made without it, so a test of hers turns it on.
 
 import logging
 
+import pytest
 import sqlalchemy
 
 from app.config import configuration
@@ -237,11 +238,9 @@ class TestTheTrust:
         assert events.count("device_trusted") == 1
         assert events.count("trusted_device_sign_in") == 1
 
-    def test_the_code_form_offers_the_box(self, app, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_the_code_form_offers_the_box(self, app):
         """The code form carries "Trust this device for 30 days"; the backup form does not."""
-        # Pylint: ``unused-argument`` -- ``seed_user`` is asked for so the
-        # account, made with two-factor, exists to sign in to.
-        # pylint: disable=unused-argument
         browser = app.test_client()
         _password(browser, SEED_USER_EMAIL, SEED_USER_PASSWORD)
 

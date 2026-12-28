@@ -193,9 +193,8 @@ class TestVerifyPasswordC44Hardening:
                 f"({label})"
             )
 
-    def test_authenticate_handles_non_string_password_via_verify_guard(
-        self, app, db, seed_user,
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_authenticate_handles_non_string_password_via_verify_guard(self, app):
         """End-to-end: a non-string password through a stranger's sign-in raises AuthError.
 
         Before C-44, calling ``authenticate(email, b"bytes")`` (the sign-in

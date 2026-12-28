@@ -4,6 +4,8 @@ card shows.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum
 from app.extensions import db
@@ -28,7 +30,7 @@ from ._helpers import _create_savings_account, _create_goal
 class TestIncomeRelativeGoalForm:
     """Tests for income-relative goal mode in the form and dashboard."""
 
-    def test_goal_form_shows_mode_selector(self, app, auth_client, seed_user):
+    def test_goal_form_shows_mode_selector(self, app, auth_client):
         """GET /savings/goals/new renders the mode selector dropdown.
 
         Both goal mode options and the income fields must be present
@@ -44,9 +46,8 @@ class TestIncomeRelativeGoalForm:
             assert 'name="income_unit_id"' in html
             assert 'name="income_multiplier"' in html
 
-    def test_create_income_relative_goal_via_form(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_income_relative_goal_via_form(self, app, auth_client, seed_user):
         """POST creates an income-relative goal with correct field values.
 
         target_amount should be None; income fields should be set.
@@ -75,9 +76,8 @@ class TestIncomeRelativeGoalForm:
             assert goal.income_multiplier == Decimal("3.00")
             assert goal.target_amount is None
 
-    def test_create_fixed_goal_still_works(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_fixed_goal_still_works(self, app, auth_client, seed_user):
         """POST with goal_mode_id=Fixed creates a fixed goal.
 
         Backward compatibility -- income fields should be None.
@@ -104,9 +104,8 @@ class TestIncomeRelativeGoalForm:
             assert goal.income_unit_id is None
             assert goal.income_multiplier is None
 
-    def test_create_goal_without_mode_defaults_fixed(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_goal_without_mode_defaults_fixed(self, app, auth_client, seed_user):
         """POST without goal_mode_id defaults to Fixed via schema load_default.
 
         Backward compatibility for any code path that omits goal_mode_id.
@@ -129,9 +128,8 @@ class TestIncomeRelativeGoalForm:
             ).one()
             assert goal.goal_mode_id == fixed_id
 
-    def test_create_fixed_with_income_fields_cleaned(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_create_fixed_with_income_fields_cleaned(self, app, auth_client, seed_user):
         """POST with fixed mode but stale income fields cleans them.
 
         Hidden form fields still submit their old values.  The route
@@ -161,9 +159,8 @@ class TestIncomeRelativeGoalForm:
             assert goal.income_unit_id is None
             assert goal.income_multiplier is None
 
-    def test_edit_goal_mode_change_fixed_to_relative(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_edit_goal_mode_change_fixed_to_relative(self, app, auth_client, seed_user):
         """POST update changes goal from fixed to income-relative.
 
         target_amount should be cleared; income fields should be set.
@@ -194,9 +191,8 @@ class TestIncomeRelativeGoalForm:
             assert goal.income_multiplier == Decimal("6.00")
             assert goal.target_amount is None
 
-    def test_edit_income_relative_to_fixed(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_edit_income_relative_to_fixed(self, app, auth_client, seed_user):
         """POST update changes goal from income-relative to fixed.
 
         income_unit_id and income_multiplier should be cleared.
@@ -296,9 +292,8 @@ class TestIncomeRelativeGoalForm:
             # The multiplier value should be pre-filled.
             assert '3.00' in html
 
-    def test_dashboard_shows_income_relative_label(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_shows_income_relative_label(self, app, auth_client, seed_user):
         """Dashboard displays the income descriptor for income-relative goals.
 
         The descriptor text (e.g. '3.00 months of salary') should
@@ -326,9 +321,8 @@ class TestIncomeRelativeGoalForm:
             html = resp.data.decode()
             assert "3.00 months of salary" in html
 
-    def test_dashboard_fixed_goal_no_descriptor(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_fixed_goal_no_descriptor(self, app, auth_client, seed_user):
         """Dashboard does NOT show an income descriptor for fixed goals."""
         with app.app_context():
             acct = _create_savings_account(seed_user)
@@ -350,9 +344,8 @@ class TestTrajectoryDisplay:
     pace badges, and required monthly contribution when behind.
     """
 
-    def test_dashboard_displays_trajectory(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_displays_trajectory(self, app, auth_client, seed_user):
         """C-5.15-14: Goal with recurring transfer shows trajectory info.
 
         A monthly transfer of $500 into a savings account with $5,000
@@ -384,9 +377,8 @@ class TestTrajectoryDisplay:
             html = resp.data.decode()
             assert "Projected completion" in html
 
-    def test_dashboard_no_contribution_message(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_no_contribution_message(self, app, auth_client, seed_user):
         """C-5.15-15: Goal with no recurring transfer shows no-contribution message."""
         with app.app_context():
             acct = _create_savings_account(seed_user)
@@ -397,9 +389,8 @@ class TestTrajectoryDisplay:
             html = resp.data.decode()
             assert "No recurring contribution" in html
 
-    def test_dashboard_goal_met_message(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_goal_met_message(self, app, auth_client, seed_user):
         """C-5.15-16: Balance exceeds target shows 'Goal met!' text."""
         with app.app_context():
             # Default savings account has $5,000 balance.
@@ -415,9 +406,8 @@ class TestTrajectoryDisplay:
             html = resp.data.decode()
             assert "Goal met!" in html
 
-    def test_dashboard_trajectory_with_income_relative_goal(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_trajectory_with_income_relative_goal(self, app, auth_client, seed_user):
         """C-5.15-17: Income-relative goal uses resolved target for trajectory.
 
         With a salary profile, the income-relative target is resolved
@@ -463,9 +453,8 @@ class TestTrajectoryDisplay:
             # "No recurring contribution" message.
             assert "No recurring contribution" in html
 
-    def test_dashboard_biweekly_transfer_normalization(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_biweekly_transfer_normalization(self, app, auth_client, seed_user):
         """C-5.15-19: Biweekly transfer normalized to monthly for trajectory.
 
         A biweekly (EVERY_PERIOD) transfer of $500/period should yield
@@ -500,9 +489,8 @@ class TestTrajectoryDisplay:
             html = resp.data.decode()
             assert "Projected completion" in html
 
-    def test_dashboard_no_salary_warning(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_no_salary_warning(self, app, auth_client, seed_user):
         """Dashboard shows warning when income-relative goal has no salary."""
         with app.app_context():
             acct = _create_savings_account(seed_user)
@@ -526,9 +514,8 @@ class TestTrajectoryDisplay:
             html = resp.data.decode()
             assert "No salary profile configured" in html
 
-    def test_dashboard_resolved_target_not_raw(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_dashboard_resolved_target_not_raw(self, app, auth_client, seed_user):
         """Dashboard displays resolved_target, not None, for income-relative goals.
 
         Even without a salary profile (target=$0), the dashboard must

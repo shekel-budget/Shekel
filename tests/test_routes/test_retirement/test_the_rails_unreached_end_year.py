@@ -30,6 +30,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from tests._seed_owner_fixtures import log_in_seed_user
@@ -53,7 +54,7 @@ _REFUSED = (
 )
 
 
-def _seed_the_rulings_case(auth_client, seed_user, db, monkeypatch) -> int:
+def _seed_the_rulings_case(auth_client, seed_user, monkeypatch) -> int:
     """Seed the ruling's raise on a profile paid from 2026-01-02; return the raise id.
 
     Today is pinned inside the 52 paydays from 2026-01-02 (``seed_periods_52``)
@@ -106,7 +107,7 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
     # pylint: disable=protected-access
 
     def test_an_end_year_recorded_pay_holds_is_refused_on_the_year_control(
-        self, auth_client, seed_user, db, monkeypatch,
+        self, auth_client, seed_user, monkeypatch,
     ):
         """Ending the raise after 2025 is a designed 422 in the ruling's words, nothing written.
 
@@ -114,8 +115,8 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         mode select not, the posted pair echoed, and nothing written: the
         row's end year and its optimistic-lock counter are as they were.
         """
-        raise_id = _seed_the_rulings_case(auth_client, seed_user, db, monkeypatch)
-        before = _SAVES._stored(db, raise_id)
+        raise_id = _seed_the_rulings_case(auth_client, seed_user, monkeypatch)
+        before = _SAVES._stored(raise_id)
 
         resp = auth_client.post(
             "/retirement/settings",
@@ -135,16 +136,14 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         select = re.search(r"<select[^>]*>", row).group(0)
         assert "is-invalid" not in select, "the refusal landed on the mode control"
         assert '<option value="year" selected>' in row, "the posted mode was not echoed"
-        assert _SAVES._stored(db, raise_id) == before, "a refused end year was written"
+        assert _SAVES._stored(raise_id) == before, "a refused end year was written"
 
-    def test_an_end_year_still_reaching_pay_is_saved(
-        self, auth_client, seed_user, db, monkeypatch,
-    ):
+    def test_an_end_year_still_reaching_pay_is_saved(self, auth_client, seed_user, monkeypatch):
         """Ending it after 2026 is saved: 2026-06-01 lands after the entry's paycheck opens.
 
         The rail comes back clean at 200, stating the saved year.
         """
-        raise_id = _seed_the_rulings_case(auth_client, seed_user, db, monkeypatch)
+        raise_id = _seed_the_rulings_case(auth_client, seed_user, monkeypatch)
 
         resp = auth_client.post(
             "/retirement/settings",
@@ -153,13 +152,13 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         )
 
         assert resp.status_code == 200
-        assert _SAVES._stored(db, raise_id)[0] == 2026
+        assert _SAVES._stored(raise_id)[0] == 2026
         row = _SAVES._row(resp.data.decode(), raise_id)
         assert "is-invalid" not in row
         assert 'value="2026"' in row
 
     def test_the_probe_at_the_same_end_year_is_not_refused(
-        self, auth_client, seed_user, db, monkeypatch,
+        self, auth_client, seed_user, monkeypatch,
     ):
         """The what-if at "ends after 2025" draws the card: a probe writes nothing.
 
@@ -167,8 +166,8 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         sends it, answers the readiness card at 200 rather than the rail at
         422, and the row is unchanged.
         """
-        raise_id = _seed_the_rulings_case(auth_client, seed_user, db, monkeypatch)
-        before = _SAVES._stored(db, raise_id)
+        raise_id = _seed_the_rulings_case(auth_client, seed_user, monkeypatch)
+        before = _SAVES._stored(raise_id)
 
         resp = auth_client.get(
             "/retirement/readiness",
@@ -178,4 +177,4 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
 
         assert resp.status_code == 200
         assert _REFUSED not in resp.data.decode()
-        assert _SAVES._stored(db, raise_id) == before
+        assert _SAVES._stored(raise_id) == before

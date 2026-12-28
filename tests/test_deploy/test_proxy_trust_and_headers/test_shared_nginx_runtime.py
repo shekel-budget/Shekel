@@ -277,7 +277,7 @@ class TestSharedNginxRuntimeHeaders:
 
     @pytest.fixture(scope="class")
     @classmethod
-    def headers_502(cls, running_stack, headers_200) -> dict[str, str]:  # pylint: disable=unused-argument
+    def headers_502(cls, request, running_stack) -> dict[str, str]:
         """Kill the upstream stub's HTTP listener in place, then
         capture the 5xx response headers.  This is the real-world
         failure mode of a gunicorn process that dies while its
@@ -302,15 +302,16 @@ class TestSharedNginxRuntimeHeaders:
         ``33197999790`` (2026-08-28) and ``33376022611`` attempt 1
         (2026-08-31), each **one** error -- ``12065 passed ... 1
         error`` -- on ``test_server_header_does_not_leak_version_
-        on_200``, with the other nine cases passing.  Naming this
-        dependency puts the real constraint in the fixture graph,
-        where pytest enforces it, instead of leaving it to the
-        scheduler.  ``running_stack``'s readiness poll cannot help:
-        the stack IS ready, and the upstream is dead on purpose.
+        on_200``, with the other nine cases passing.  Asking for
+        it first in the body has pytest build it before the kill,
+        whatever order the scheduler hands the cases out in.
+        ``running_stack``'s readiness poll cannot help: the stack
+        IS ready, and the upstream is dead on purpose.
 
-        Pylint: ``unused-argument`` -- ``headers_200`` is asked for so
-        pytest builds it first, as above; its value is never read.
+        ``headers_200`` is asked for so pytest builds it first, as above; its
+        value is never read.
         """
+        request.getfixturevalue("headers_200")
         host_port, stub_name = running_stack
         # Kill only the recorded server PID; the container (PID 1 is
         # ``tail -f /dev/null``) and its ``shekel-prod-app`` alias

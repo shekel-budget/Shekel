@@ -96,9 +96,8 @@ class TestTheDestinationsStopReachesTheRow:
         """Freeze today mid-loan so the projected payoff does not drift."""
         freeze_today(monkeypatch, _LOAN_TODAY)
 
-    def test_a_live_loan_payments_stop_line_is_the_derived_payoff(
-        self, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_live_loan_payments_stop_line_is_the_derived_payoff(self, seed_user):
         """The rule authors NO stop; the cell names the loan's payoff anyway.
 
         Asserted against the seam's own ``closing_date`` as well as against
@@ -126,9 +125,8 @@ class TestTheDestinationsStopReachesTheRow:
         )
         assert row.next_date >= _LOAN_TODAY
 
-    def test_an_owners_stop_on_the_standing_payment_reaches_the_row(
-        self, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_an_owners_stop_on_the_standing_payment_reaches_the_row(self, seed_user):
         """Ruling **R-R82** on the surface: a stored stop is the owner's word and the row names it.
 
         Until plan step R7d-g this case pinned plan ledger row **D35**'s shape
@@ -163,9 +161,8 @@ class TestTheDestinationsStopReachesTheRow:
         assert row.next_date is not None
         assert row.next_date <= authored
 
-    def test_an_ARCHIVED_loan_payments_stored_stop_is_read_as_its_owners(
-        self, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_an_ARCHIVED_loan_payments_stored_stop_is_read_as_its_owners(self, seed_user):
         """The Archived drawer reads a stored stop as the owner's word, like every reader.
 
         Until plan step R7d-g the drawer showed the cache the chokepoints
@@ -200,9 +197,8 @@ class TestTheDestinationsStopReachesTheRow:
 
         assert rows[0].recurrence.stops == "until Jan 01, 2027"
 
-    def test_a_RETIRED_loan_payments_row_stops_on_the_day_the_loan_closed(
-        self, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_RETIRED_loan_payments_row_stops_on_the_day_the_loan_closed(self, seed_user):
         """The past-and-future closing date, on the surface.
 
         A loan cleared 2026-06-15 has no forward crossing; its closing date is
@@ -244,9 +240,8 @@ class TestTheDestinationsStopReachesTheRow:
         )
         assert view.transfers.subtotal.monthly == Decimal("0.00")
 
-    def test_an_owners_stop_that_has_passed_BLANKS_the_monthly_figure(
-        self, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_an_owners_stop_that_has_passed_BLANKS_the_monthly_figure(self, seed_user):
         """One row agreeing with itself, read after an owner's stop on the standing payment.
 
         Until plan step R7d-g this case pinned plan ledger row **D35**'s shape
@@ -300,9 +295,8 @@ class TestTheDestinationsStopReachesTheRow:
         )
         assert view.transfers.subtotal.monthly == Decimal("0.00")
 
-    def test_the_archived_drawer_names_the_same_stop(
-        self, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_the_archived_drawer_names_the_same_stop(self, seed_user):
         """The drawer reads the same door, so it cannot disagree with the list.
 
         A drawer describing a different narrowing from the active row beside
@@ -318,9 +312,8 @@ class TestTheDestinationsStopReachesTheRow:
 
         assert rows[0].recurrence.stops == "until Jun 15, 2026"
 
-    def test_a_loan_payment_is_RESOLVED_exactly_once_per_build(
-        self, seed_user, seed_periods_52, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_loan_payment_is_RESOLVED_exactly_once_per_build(self, seed_user, monkeypatch):
         """The rule-14 guard on the door: one rule, one resolution per pass.
 
         The resolver's EMPTY test needs the definition's first occurrence, and

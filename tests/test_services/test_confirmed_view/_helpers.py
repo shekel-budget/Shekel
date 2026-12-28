@@ -5,7 +5,7 @@
 from datetime import date
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_params import LoanParams
 from app.models.scenario import Scenario
 from app.services.balance_at import BalanceContext
@@ -60,7 +60,7 @@ _FROZEN_TODAY = date(2027, 1, 1)
 
 def _loan_params(loan) -> LoanParams:
     """Return the loan account's :class:`LoanParams` row."""
-    return _db.session.query(LoanParams).filter_by(account_id=loan.id).one()
+    return db.session.query(LoanParams).filter_by(account_id=loan.id).one()
 
 
 def _make_loan(
@@ -76,7 +76,7 @@ def _make_loan(
     recurrence:R16-c-2, ruling R-R101).
     """
     return create_loan_with_trueup(
-        seed_user, _db.session,
+        seed_user, db.session,
         LoanSpec(
             name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
             origination_date=origination_date,
@@ -92,7 +92,7 @@ def _settle(seed_user, loan, period, cash=Decimal("1000.00"), settled_on=None):
     period's own start so every payment in a shape is visible from a known day.
     """
     return create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=cash,
         settled_on=period.start_date if settled_on is None else settled_on,
     )
@@ -120,7 +120,7 @@ def _balance(loan, seed_user, as_of=_AS_OF, scenario_id=None):
     Returns:
         The cent-quantized balance owed at *as_of*.
     """
-    scenario = _db.session.get(
+    scenario = db.session.get(
         Scenario,
         seed_user["scenario"].id if scenario_id is None else scenario_id,
     )

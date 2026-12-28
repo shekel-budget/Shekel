@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, template_amount_service
 from app.services.balance_at import BalanceContext
@@ -37,9 +38,7 @@ class TestPreviewCarryForwardDiscreteAndTransfer:
     ``tests/test_routes/test_card_row_moved.py``'s.
     """
 
-    def test_discrete_plan_is_actionable(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_discrete_plan_is_actionable(self, app, seed_user, seed_periods):
         """Discrete row -> single actionable plan."""
         with app.app_context():
             template = _create_template(seed_user, name="Rent",
@@ -62,9 +61,7 @@ class TestPreviewCarryForwardDiscreteAndTransfer:
             assert preview.envelope_count == 0
             assert preview.transfer_count == 0
 
-    def test_a_transfer_is_one_unblocked_transfer_plan(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_is_one_unblocked_transfer_plan(self, app, seed_user, seed_periods):
         """A transfer is ONE transfer plan, unblocked, and counted once.
 
         It asserted the preview de-duplicated the transfer's two shadows into
@@ -89,9 +86,7 @@ class TestPreviewCarryForwardDiscreteAndTransfer:
 class TestPreviewCarryForwardOrdering:
     """Plans are ordered envelope -> discrete -> transfer for UX clarity."""
 
-    def test_mixed_batch_orders_envelope_first_transfer_last(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_mixed_batch_orders_envelope_first_transfer_last(self, app, seed_user, seed_periods):
         """Plans appear envelope first (can block), then discrete, then transfer.
 
         The modal's UX places blocking-capable rows at the top so the
@@ -150,9 +145,7 @@ class TestPreviewCarryForwardParityWithMutating:
     to reflect the actual carry-forward behaviour.
     """
 
-    def test_actionable_preview_matches_successful_execution(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_actionable_preview_matches_successful_execution(self, app, seed_user, seed_periods):
         """Preview not-blocked -> mutating call succeeds + numbers match.
 
         Strong parity check: preview's predicted ``target_estimated_after``
@@ -188,7 +181,7 @@ class TestPreviewCarryForwardParityWithMutating:
             )
 
     def test_blocked_preview_matches_validation_error_on_execution(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Preview blocked (AMBIGUOUS) -> mutating call raises ValidationError.
 
@@ -225,7 +218,7 @@ class TestPreviewCarryForwardParityWithMutating:
             db.session.rollback()
 
     def test_predicted_target_after_matches_after_engine_generation(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """When target is missing and engine generates: prediction matches.
 
@@ -281,9 +274,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
     code.
     """
 
-    def test_a_price_scheduled_after_the_target_paycheck(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_price_scheduled_after_the_target_paycheck(self, app, seed_user, seed_periods):
         """A rise dated after the target paycheck: preview and execution name $100.
 
         The opening price is stated on the owner's today (the create door's
@@ -335,9 +326,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
             )
             _assert_rolled_into(target, "180.00", source)
 
-    def test_a_price_change_between_the_targets_two_occurrences(
-        self, app, db, seed_user,
-    ):
+    def test_a_price_change_between_the_targets_two_occurrences(self, app, seed_user):
         """Two rows generated in the target: the preview names the FIRST one's price.
 
         A monthly definition on the pinned 60-day calendar

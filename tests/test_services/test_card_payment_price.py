@@ -125,7 +125,7 @@ def _works_out(seed_user, card, mode, *, on_due_dates=False, paid_from=None):
             template,
         )
     else:
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
     db.session.flush()
     return _generated(seed_user, transfer_recurrence.generate_for_template, template)
 

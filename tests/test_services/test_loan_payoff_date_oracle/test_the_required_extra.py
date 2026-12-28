@@ -305,10 +305,10 @@ class TestLoanRequiredExtraSeam:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             plain, _ = _create_loan(
-                seed_user, current, current.start_date, name="Extra None",
+                seed_user, current.start_date, name="Extra None",
             )
             paying, _ = _create_loan(
-                seed_user, current, current.start_date, name="Extra Rich",
+                seed_user, current.start_date, name="Extra Rich",
             )
             _attach_derive_extra(seed_user, paying, Decimal("500.00"))
             target = add_months(today, 240)
@@ -335,7 +335,7 @@ class TestLoanRequiredExtraSeam:
             today = date.today()
             current = _current_period(seed_periods_today, today)
             account, _ = _create_loan(
-                seed_user, current, current.start_date, name="Agreement",
+                seed_user, current.start_date, name="Agreement",
             )
 
             ctx = BalanceContext.build(seed_user["user"].id)

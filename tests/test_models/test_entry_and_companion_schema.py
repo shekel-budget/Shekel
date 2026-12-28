@@ -81,9 +81,7 @@ class TestTransactionEntryRowDeleteIsRefused:
     the cascade's own test under rule 5, developer-confirmed 2026-09-23.
     """
 
-    def test_a_row_holding_entries_cannot_be_deleted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_holding_entries_cannot_be_deleted(self, app, seed_user, seed_periods):
         """Deleting a transaction holding purchases is refused; both purchases survive.
 
         ``fk_transaction_entries_transaction_id`` is NO ACTION and the
@@ -125,7 +123,7 @@ class TestTransactionEntryAmountCheck:
     nothing is not a purchase.
     """
 
-    def test_transaction_entry_amount_zero_rejected(self, app, db, seed_user, seed_periods):
+    def test_transaction_entry_amount_zero_rejected(self, app, seed_user, seed_periods):
         """Creating an entry with amount=0 raises IntegrityError.
 
         The ck_transaction_entries_positive_amount constraint requires
@@ -147,7 +145,7 @@ class TestTransactionEntryAmountCheck:
                 db.session.flush()
             db.session.rollback()
 
-    def test_transaction_entry_amount_negative_accepted(self, app, db, seed_user, seed_periods):
+    def test_transaction_entry_amount_negative_accepted(self, app, seed_user, seed_periods):
         """A NEGATIVE purchase is a refund, and the table accepts it.
 
         Ruling **bank_import:R-II**: a merchant credit files as a negative
@@ -177,7 +175,7 @@ class TestTransactionEntryAmountCheck:
             stored = db.session.get(TransactionEntry, entry.id)
             assert stored.amount == Decimal("-28.29")
 
-    def test_transaction_entry_amount_positive_accepted(self, app, db, seed_user, seed_periods):
+    def test_transaction_entry_amount_positive_accepted(self, app, seed_user, seed_periods):
         """Creating an entry with a small positive amount succeeds.
 
         amount=0.01 is the smallest valid Numeric(12,2) value above zero.
@@ -215,9 +213,7 @@ class TestTheDowngradeRefusesANegativePurchase:
     CHECK has no negative row in it yet.
     """
 
-    def test_it_passes_when_no_purchase_is_negative(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_passes_when_no_purchase_is_negative(self, app, seed_user, seed_periods):
         """The state an ordinary revert is run in, so it is not refused.
 
         Returns ``None`` rather than raising: the assertion is the ABSENCE of a
@@ -234,9 +230,7 @@ class TestTheDowngradeRefusesANegativePurchase:
                 db.session.connection(),
             ) is None
 
-    def test_it_REFUSES_while_a_refund_is_stored_and_NAMES_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_REFUSES_while_a_refund_is_stored_and_NAMES_it(self, app, seed_user, seed_periods):
         """The arm that keeps *no such rows exist* measured rather than assumed.
 
         Asserts the row's OWN id is in the message, not merely that something
@@ -262,7 +256,7 @@ class TestTheDowngradeRefusesANegativePurchase:
 class TestTemplateFlagsDefault:
     """Verify default values for the new template boolean columns."""
 
-    def test_template_flags_default_false(self, app, db, seed_user):
+    def test_template_flags_default_false(self, app, seed_user):
         """New templates default to is_envelope=False and companion_visible=False.
 
         Both columns have server_default='false' and Python default=False,
@@ -286,7 +280,7 @@ class TestTemplateFlagsDefault:
             assert is_an_envelope(template) is False
             assert template.companion_visible is False
 
-    def test_template_flags_explicit_true(self, app, db, seed_user):
+    def test_template_flags_explicit_true(self, app, seed_user):
         """Templates can be created with tracking and visibility flags set to True.
 
         Verifies the columns accept True values and persist them correctly.
@@ -316,7 +310,7 @@ class TestTemplateFlagsDefault:
 class TestUserRoleDefault:
     """Verify user role_id defaults and linked_owner_id behavior."""
 
-    def test_user_role_default_owner(self, app, db, seed_user):
+    def test_user_role_default_owner(self, app, seed_user):
         """Users created without explicit role_id default to the owner role.
 
         The server_default='1' maps to the 'owner' row in ref.user_roles.
@@ -330,7 +324,7 @@ class TestUserRoleDefault:
             user = db.session.get(User, seed_user["user"].id)
             assert user.role_id == ref_cache.role_id(RoleEnum.OWNER)
 
-    def test_user_linked_owner_nullable(self, app, db, seed_user):
+    def test_user_linked_owner_nullable(self, app, seed_user):
         """Owner users have linked_owner_id=None by default.
 
         The linked_owner_id column is nullable and has no default, so
@@ -341,7 +335,7 @@ class TestUserRoleDefault:
             user = db.session.get(User, seed_user["user"].id)
             assert user.linked_owner_id is None
 
-    def test_companion_linked_to_owner(self, app, db, seed_companion, seed_user):
+    def test_companion_linked_to_owner(self, app, seed_companion, seed_user):
         """Companion users have linked_owner_id pointing to the owner.
 
         The seed_companion fixture creates a companion with role_id=2
@@ -359,7 +353,7 @@ class TestUserRoleDefault:
 class TestUserRoleForeignKey:
     """Verify the role_id FK constraint enforcement."""
 
-    def test_user_role_fk_constraint(self, app, db):
+    def test_user_role_fk_constraint(self, app):
         """Setting role_id to a nonexistent value raises IntegrityError.
 
         The FK from auth.users.role_id to ref.user_roles.id must reject
@@ -384,7 +378,7 @@ class TestUserRoleForeignKey:
 class TestUserRoleRefTable:
     """Verify the user_roles ref table is properly seeded."""
 
-    def test_user_role_ref_table_seeded(self, app, db):
+    def test_user_role_ref_table_seeded(self, app):
         """The ref.user_roles table contains exactly 2 rows: owner and companion.
 
         These are seeded at app startup and must be present for
@@ -398,7 +392,7 @@ class TestUserRoleRefTable:
             assert roles[1].name == "companion"
             assert roles[1].id == 2
 
-    def test_role_enum_cache_loaded(self, app, db):
+    def test_role_enum_cache_loaded(self, app):
         """ref_cache.role_id() returns integer IDs for both RoleEnum members.
 
         The cache is initialized during app setup.  Both OWNER and
@@ -421,7 +415,7 @@ class TestUserRoleRefTable:
 class TestEntryUserCascadeDelete:
     """Verify CASCADE behavior on the user_id FK."""
 
-    def test_entry_user_cascade_delete(self, app, db, seed_user, seed_periods):
+    def test_entry_user_cascade_delete(self, app, seed_user, seed_periods):
         """Deleting the user who created an entry cascades to delete the entry.
 
         The transaction_entries.user_id FK is ON DELETE CASCADE.  When
@@ -464,7 +458,7 @@ class TestEntryUserCascadeDelete:
 class TestTransactionEntriesRelationship:
     """Verify the Transaction.entries relationship behavior."""
 
-    def test_transaction_entries_relationship(self, app, db, seed_user, seed_periods):
+    def test_transaction_entries_relationship(self, app, seed_user, seed_periods):
         """Accessing txn.entries returns entries ordered by purchased_on.
 
         Creates 3 entries with different dates on the same transaction, which
@@ -500,7 +494,7 @@ class TestTransactionEntriesRelationship:
             assert entries[2].description == "Last"
             assert entries[0].purchased_on < entries[1].purchased_on < entries[2].purchased_on
 
-    def test_transaction_entries_empty_by_default(self, app, db, seed_user, seed_periods):
+    def test_transaction_entries_empty_by_default(self, app, seed_user, seed_periods):
         """A transaction with no entries returns an empty list via the relationship.
 
         Verifies that accessing txn.entries does not error when no
@@ -519,7 +513,7 @@ class TestTransactionEntriesRelationship:
 class TestTransactionEntryEdgeCases:
     """Edge case tests beyond the plan baseline."""
 
-    def test_entry_large_amount_accepted(self, app, db, seed_user, seed_periods):
+    def test_entry_large_amount_accepted(self, app, seed_user, seed_periods):
         """Numeric(12,2) supports amounts up to 9999999999.99.
 
         The maximum value for Numeric(12,2) is 10 digits before the
@@ -535,7 +529,7 @@ class TestTransactionEntryEdgeCases:
             db.session.expire(entry)
             assert entry.amount == Decimal("9999999999.99")
 
-    def test_entry_description_max_length(self, app, db, seed_user, seed_periods):
+    def test_entry_description_max_length(self, app, seed_user, seed_periods):
         """A 200-character description is accepted (VARCHAR(200) limit).
 
         Verifies the column stores the full 200-character string.
@@ -550,7 +544,7 @@ class TestTransactionEntryEdgeCases:
             db.session.expire(entry)
             assert len(entry.description) == 200
 
-    def test_entry_description_over_max_rejected(self, app, db, seed_user, seed_periods):
+    def test_entry_description_over_max_rejected(self, app, seed_user, seed_periods):
         """A 201-character description is rejected by the database.
 
         VARCHAR(200) enforces a maximum length at the database level.
@@ -570,7 +564,7 @@ class TestTransactionEntryEdgeCases:
             db.session.rollback()
 
     @pytest.mark.server_clock
-    def test_purchased_on_server_default(self, app, db, seed_user, seed_periods):
+    def test_purchased_on_server_default(self, app, seed_user, seed_periods):
         """Entry date defaults to CURRENT_DATE when not explicitly set.
 
         The server_default=CURRENT_DATE uses the database server's
@@ -598,7 +592,7 @@ class TestTransactionEntryEdgeCases:
                 f"from today {date.today()}"
             )
 
-    def test_multiple_entries_on_same_transaction(self, app, db, seed_user, seed_periods):
+    def test_multiple_entries_on_same_transaction(self, app, seed_user, seed_periods):
         """Multiple entries can be created on the same transaction.
 
         Verifies no unique constraint prevents multiple entries per
@@ -618,7 +612,7 @@ class TestTransactionEntryEdgeCases:
             db.session.expire(txn)
             assert len(txn.entries) == 5
 
-    def test_user_role_relationship_joined(self, app, db, seed_user):
+    def test_user_role_relationship_joined(self, app, seed_user):
         """User.role relationship loads the UserRole via lazy='joined'.
 
         Verifies that user.role returns the correct UserRole object
@@ -630,7 +624,7 @@ class TestTransactionEntryEdgeCases:
             assert user.role is not None
             assert user.role.name == "owner"
 
-    def test_entry_repr(self, app, db, seed_user, seed_periods):
+    def test_entry_repr(self, app, seed_user, seed_periods):
         """TransactionEntry.__repr__ includes description, amount, and id."""
         with app.app_context():
             txn = _make_txn(seed_user, seed_periods)

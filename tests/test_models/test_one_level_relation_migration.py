@@ -161,12 +161,10 @@ def _seed_placed_import(account, *, file_name, stated, day, period):
 class TestTheRoundTrip:
     """Head -> down -> up, over a standing placement and a released one."""
 
-    def test_down_writes_a_standing_placement_back_and_up_moves_it_in_again(
-        self, db, seed_user,
-    ):
+    def test_down_writes_a_standing_placement_back_and_up_moves_it_in_again(self, seed_user):
         """The shipped downgrade and upgrade, graded on the rows they leave.
 
-        Run in the ``db`` fixture's own app context rather than a nested one:
+        Run in the ``own_database`` fixture's own app context rather than a nested one:
         a nested context scopes a SECOND session, and the fixture's session
         then sits idle-in-transaction holding ``ACCESS SHARE`` on the tables
         the seed touched while ``DROP TABLE`` waits for ``ACCESS EXCLUSIVE``
@@ -309,9 +307,7 @@ class TestTheRoundTrip:
         _run(_NOT_STORED.upgrade, db.session)
         _run(_READINGS.upgrade, db.session)
 
-    def test_the_upgrade_refuses_a_database_without_the_evidence_ladder(
-        self, db,
-    ):
+    def test_the_upgrade_refuses_a_database_without_the_evidence_ladder(self):
         """The one precondition, named rather than assumed.
 
         ``4c1f8b7e2a90`` seeds the ladder; a database without its

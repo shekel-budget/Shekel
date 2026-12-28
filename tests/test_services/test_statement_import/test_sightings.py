@@ -29,7 +29,7 @@ from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import StatementSourceEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.statement_import import (
     BankStatementLine,
     StatementImport,
@@ -43,11 +43,7 @@ from app.services.statement_import import (
     recent_lines,
     record_statement,
 )
-# Pylint: protected-access -- the pairing step and the id refusal are private
-# collaborations of the record door with no importer outside the package; a
-# test of the RULE reaches into them, the allowance
-# ``test_anchor/test_the_release.py`` takes for ``resting_on``.
-from app.services.statement_import._plan import (  # pylint: disable=protected-access
+from app.services.statement_import._plan import (
     _held_ids,
     _pair_group,
     _refuse_moved_ids,
@@ -75,7 +71,7 @@ def _incoming(description, *, external_id=None, day=_DAY, amount="-25.00"):
     )
 
 
-def _another_source(db):
+def _another_source():
     """Seed and return the id of a SECOND adapter in ``ref.statement_sources``.
 
     No two sources that ship are for one account's kind, and the cross-source
@@ -102,12 +98,12 @@ def _an_import_from(seed_user, source_id, *, created_at=None):
     )
     if created_at is not None:
         statement.created_at = created_at
-    _db.session.add(statement)
-    _db.session.flush()
+    db.session.add(statement)
+    db.session.flush()
     return statement
 
 
-def _recorded(db, seed_user):
+def _recorded(seed_user):
     """Return the seeded account's lines in ordinal order, sightings loaded."""
     db.session.expire_all()
     return (
@@ -121,9 +117,7 @@ def _recorded(db, seed_user):
 class TestThePairingWithinASource:
     """:func:`_pair_group`'s four steps, and the refusal's reach after them."""
 
-    def test_an_id_pairs_FIRST_even_where_the_wording_differs(
-        self, app, db, seed_user,
-    ):
+    def test_an_id_pairs_FIRST_even_where_the_wording_differs(self, seed_user):
         """Step 1: this source's own id breaks the tie before any wording compare."""
         secu = ref_cache.statement_source_id(_SECU)
         statement = an_import(seed_user)
@@ -135,7 +129,7 @@ class TestThePairingWithinASource:
         incoming = [_incoming("REWORDED BY THE BANK", external_id="FIT-1")]
 
         pairing = _pair_group(
-            incoming, _recorded(db, seed_user), secu,
+            incoming, _recorded(seed_user), secu,
             _held_ids(seed_user["account"].id, secu, incoming),
         )
 
@@ -143,9 +137,7 @@ class TestThePairingWithinASource:
         assert pairing.fresh == []
         assert pairing.restated is None
 
-    def test_wording_pairs_within_this_source_by_its_LATEST_sighting(
-        self, app, db, seed_user,
-    ):
+    def test_wording_pairs_within_this_source_by_its_LATEST_sighting(self, seed_user):
         """Step 2: the wording compared is what THIS source said most recently.
 
         Two same-source sightings of one line with two wordings (an id
@@ -166,7 +158,7 @@ class TestThePairingWithinASource:
             description="OLD WORDING", sequence_in_group=0,
         )
         a_sighting(seed_user, later, line, description="NEW WORDING")
-        recorded = _recorded(db, seed_user)
+        recorded = _recorded(seed_user)
 
         assert _pair_group(
             [_incoming("NEW WORDING")], recorded, secu, {},
@@ -175,9 +167,7 @@ class TestThePairingWithinASource:
         assert stale.fresh == [0]
         assert stale.restated == ("NEW WORDING",)
 
-    def test_a_line_only_ANOTHER_source_showed_pairs_by_COUNT(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_only_ANOTHER_source_showed_pairs_by_COUNT(self, seed_user):
         """Step 3: a different wording across sources is never a restatement.
 
         The other source recorded two same-day same-amount lines; this
@@ -186,7 +176,7 @@ class TestThePairingWithinASource:
         **N-303** closed at the root.
         """
         secu = ref_cache.statement_source_id(_SECU)
-        other = _an_import_from(seed_user, _another_source(db))
+        other = _an_import_from(seed_user, _another_source())
         first = a_bank_line(
             seed_user, other, posted_on=_DAY, amount="-25.00",
             description="THEIR FIRST", sequence_in_group=0,
@@ -198,7 +188,7 @@ class TestThePairingWithinASource:
 
         pairing = _pair_group(
             [_incoming("OUR ONE"), _incoming("OUR TWO")],
-            _recorded(db, seed_user), secu, {},
+            _recorded(seed_user), secu, {},
         )
 
         assert pairing.held == [(0, 0), (1, 1)]
@@ -206,10 +196,10 @@ class TestThePairingWithinASource:
         assert pairing.restated is None
         assert first.sequence_in_group < second.sequence_in_group
 
-    def test_what_nothing_accounts_for_is_FRESH(self, app, db, seed_user):
+    def test_what_nothing_accounts_for_is_FRESH(self, seed_user):
         """Step 4, with the count step exhausted first."""
         secu = ref_cache.statement_source_id(_SECU)
-        other = _an_import_from(seed_user, _another_source(db))
+        other = _an_import_from(seed_user, _another_source())
         a_bank_line(
             seed_user, other, posted_on=_DAY, amount="-25.00",
             description="THEIRS", sequence_in_group=0,
@@ -217,16 +207,14 @@ class TestThePairingWithinASource:
 
         pairing = _pair_group(
             [_incoming("OURS"), _incoming("OURS AGAIN")],
-            _recorded(db, seed_user), secu, {},
+            _recorded(seed_user), secu, {},
         )
 
         assert pairing.held == [(0, 0)]
         assert pairing.fresh == [1]
         assert pairing.restated is None
 
-    def test_the_refusal_keeps_its_reach_within_a_source(
-        self, app, db, seed_user,
-    ):
+    def test_the_refusal_keeps_its_reach_within_a_source(self, seed_user):
         """A same-source member the file no longer states, beside a fresh one."""
         secu = ref_cache.statement_source_id(_SECU)
         statement = an_import(seed_user)
@@ -236,15 +224,13 @@ class TestThePairingWithinASource:
         )
 
         pairing = _pair_group(
-            [_incoming("SOMETHING ELSE")], _recorded(db, seed_user), secu, {},
+            [_incoming("SOMETHING ELSE")], _recorded(seed_user), secu, {},
         )
 
         assert pairing.fresh == [0]
         assert pairing.restated == ("COFFEE",)
 
-    def test_a_member_ANOTHER_source_holds_is_never_a_restatement(
-        self, app, db, seed_user,
-    ):
+    def test_a_member_ANOTHER_source_holds_is_never_a_restatement(self, seed_user):
         """The refusal does not reach across sources.
 
         The other source holds two lines; this file states three.  Two pair
@@ -252,7 +238,7 @@ class TestThePairingWithinASource:
         not this file's to restate -- so nothing is refused.
         """
         secu = ref_cache.statement_source_id(_SECU)
-        other = _an_import_from(seed_user, _another_source(db))
+        other = _an_import_from(seed_user, _another_source())
         for ordinal, wording in enumerate(("THEIRS 1", "THEIRS 2")):
             a_bank_line(
                 seed_user, other, posted_on=_DAY, amount="-25.00",
@@ -261,7 +247,7 @@ class TestThePairingWithinASource:
 
         pairing = _pair_group(
             [_incoming("A"), _incoming("B"), _incoming("C")],
-            _recorded(db, seed_user), secu, {},
+            _recorded(seed_user), secu, {},
         )
 
         assert pairing.held == [(0, 0), (1, 1)]
@@ -272,7 +258,7 @@ class TestThePairingWithinASource:
 class TestASourceNamesOneLinePerId:
     """:func:`_held_ids` and :func:`_refuse_moved_ids` -- the door's rule."""
 
-    def test_a_held_id_on_ANOTHER_day_is_refused(self, app, db, seed_user):
+    def test_a_held_id_on_ANOTHER_day_is_refused(self, seed_user):
         """A held id stated on another day means a second line under it: refused."""
         secu = ref_cache.statement_source_id(_SECU)
         statement = an_import(seed_user)
@@ -293,9 +279,7 @@ class TestASourceNamesOneLinePerId:
         assert caught.value.recorded == (_DAY, Decimal("-25.00"))
         assert caught.value.stated == (date(2026, 3, 9), Decimal("-25.00"))
 
-    def test_the_same_id_on_the_same_line_is_accepted(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_id_on_the_same_line_is_accepted(self, seed_user):
         """A re-import re-sighting a line under its id is the ordinary case."""
         secu = ref_cache.statement_source_id(_SECU)
         statement = an_import(seed_user)
@@ -308,10 +292,10 @@ class TestASourceNamesOneLinePerId:
 
         _refuse_moved_ids(again, _held_ids(seed_user["account"].id, secu, again))
 
-    def test_ANOTHER_sources_id_is_not_this_sources(self, app, db, seed_user):
+    def test_ANOTHER_sources_id_is_not_this_sources(self, seed_user):
         """Ids are per source; the same string from two adapters is two ids."""
         secu = ref_cache.statement_source_id(_SECU)
-        other = _an_import_from(seed_user, _another_source(db))
+        other = _an_import_from(seed_user, _another_source())
         line = a_bank_line(
             seed_user, other, posted_on=_DAY, amount="-25.00",
             description="THEIRS", sequence_in_group=0,
@@ -321,7 +305,7 @@ class TestASourceNamesOneLinePerId:
 
         assert _held_ids(seed_user["account"].id, secu, ours) == {}
 
-    def test_a_file_stating_one_id_TWICE_is_refused(self, app, db, seed_user):
+    def test_a_file_stating_one_id_TWICE_is_refused(self, seed_user):
         """The shape the retired unique index caught, at the door now.
 
         Without this the second line would be minted fresh beside the first
@@ -338,7 +322,7 @@ class TestASourceNamesOneLinePerId:
             _refuse_repeated_ids(twice)
         assert seed_user["account"].id
 
-    def test_a_file_with_no_ids_asks_nothing(self, app, db, seed_user):
+    def test_a_file_with_no_ids_asks_nothing(self, seed_user):
         """SECU's CSV carries none; the lookup issues no statement."""
         secu = ref_cache.statement_source_id(_SECU)
         account_id = seed_user["account"].id
@@ -354,9 +338,7 @@ class TestASourceNamesOneLinePerId:
 class TestTheDoorEndToEnd:
     """Through ``record_statement`` with real CSV bytes, one source."""
 
-    def test_a_same_source_restatement_is_still_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_same_source_restatement_is_still_refused(self, seed_user):
         """Ruling **R-FL** keeps its reach through the relation."""
         entries = [(_DAY, "-25.00", "COFFEE")]
         record_statement(
@@ -377,9 +359,7 @@ class TestTheDoorEndToEnd:
 
         assert db.session.query(StatementLineSighting).count() == 1
 
-    def test_a_re_import_records_a_sighting_per_line_and_no_line(
-        self, app, db, seed_user,
-    ):
+    def test_a_re_import_records_a_sighting_per_line_and_no_line(self, seed_user):
         """What "re-importing cannot duplicate" looks like under the relation."""
         entries = [(_DAY, "-25.00", "COFFEE"), (date(2026, 3, 3), "50.00", "PAY")]
         payload = build.build(build.chained("100.00", entries))
@@ -401,9 +381,7 @@ class TestTheDoorEndToEnd:
 class TestWhatALineReadsOffItsSightings:
     """The two order claims, each with a case where id order disagrees."""
 
-    def test_the_wording_is_the_LATEST_imports_by_act_order_not_by_id(
-        self, app, db, seed_user,
-    ):
+    def test_the_wording_is_the_LATEST_imports_by_act_order_not_by_id(self, seed_user):
         """The later-run import's sighting is written FIRST (lower id)."""
         later = an_import(
             seed_user,
@@ -432,9 +410,7 @@ class TestWhatALineReadsOffItsSightings:
         assert read.source_category == "Later/Category"
         assert read.running_balance is None
 
-    def test_the_transaction_day_is_the_EARLIEST_any_sighting_states(
-        self, app, db, seed_user,
-    ):
+    def test_the_transaction_day_is_the_EARLIEST_any_sighting_states(self, seed_user):
         """Not the latest sighting's, and not the first written."""
         first = an_import(seed_user)
         second = an_import(seed_user)
@@ -455,9 +431,7 @@ class TestWhatALineReadsOffItsSightings:
             date(2026, 2, 27)
         )
 
-    def test_reading_every_lines_facts_is_ONE_statement(
-        self, app, db, seed_user,
-    ):
+    def test_reading_every_lines_facts_is_ONE_statement(self, seed_user):
         """The eagerness, graded: sightings and their imports ride the line's query.
 
         The property ``test_reading_every_lines_merchant_is_ONE_statement``
@@ -490,9 +464,7 @@ class TestWhatALineReadsOffItsSightings:
         ]
         assert len(statements) == 1
 
-    def test_a_bounded_list_counts_LINES_not_joined_rows(
-        self, app, db, seed_user,
-    ):
+    def test_a_bounded_list_counts_LINES_not_joined_rows(self, seed_user):
         """``LIMIT`` over a joined collection bounds the parents.
 
         Three lines, each sighted twice; a limit of 2 must return two LINES,

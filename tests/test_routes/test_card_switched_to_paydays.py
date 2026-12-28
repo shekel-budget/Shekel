@@ -87,9 +87,8 @@ def _clock(today):
 
 
 @pytest.fixture(name="owed")
-def _owed(clock, seed_user, seed_periods):
+def _owed(seed_user, seed_periods):
     """The module's card and its payment on each due date, committed."""
-    del clock
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
     return card, _scheduled(seed_user, card)

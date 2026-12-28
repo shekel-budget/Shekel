@@ -102,7 +102,7 @@ def _transfer_template(seed_user, amount="250.00"):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     tas.set_amount(template, Decimal(amount), effective_on=date(2020, 4, 9))
     db.session.commit()
     return template

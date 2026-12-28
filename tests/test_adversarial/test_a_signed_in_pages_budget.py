@@ -65,15 +65,12 @@ _INVALID_PASSWORD = b"Invalid password."
 
 
 @pytest.fixture(name="rate_app")
-def _rate_app(app):
+def _rate_app():
     """A fresh app with the limiter on from the start, as in production.
 
     Yields:
         The app.
     """
-    # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
-    # built first: the last app built decides whether the one limiter is on.
-    # pylint: disable=unused-argument
     with limited_app() as limited:
         yield limited
 
@@ -103,8 +100,9 @@ def _spend_the_minute(browser):
 class TestASignedInPagesBudget:
     """A known browser's own budget, else the account's, on every signed-in page."""
 
+    @pytest.mark.usefixtures("rate_app", "seed_user")
     def test_a_stolen_session_that_spends_the_accounts_budget_cannot_refuse_the_owner(
-        self, rate_app, seed_user,
+        self, rate_app,
     ):
         """A copy of the session spends the account's thirty; the owner's browser still opens it.
 
@@ -120,7 +118,8 @@ class TestASignedInPagesBudget:
 
             assert _shown(_open(owner))
 
-    def test_a_known_browsers_own_budget_runs_out_on_its_own(self, rate_app, seed_user):
+    @pytest.mark.usefixtures("rate_app", "seed_user")
+    def test_a_known_browsers_own_budget_runs_out_on_its_own(self, rate_app):
         """The owner's browser spends its own thirty, and the account's is untouched.
 
         Its thirty-first is refused, so its budget is a real one and not a
@@ -158,7 +157,8 @@ class TestASignedInPagesBudget:
             assert _refused(_open(made_up))
             assert _shown(_open(owner))
 
-    def test_a_signed_out_visitor_still_counts_by_address(self, rate_app, seed_user):
+    @pytest.mark.usefixtures("rate_app", "seed_user")
+    def test_a_signed_out_visitor_still_counts_by_address(self, rate_app):
         """A signed-out flood from the owner's address spends that address's thirty alone.
 
         Each of its thirty is sent to sign in, having been counted before the
@@ -183,7 +183,8 @@ class TestASignedInPagesBudget:
             assert _shown(_open(owner))
             assert _shown(_open(stolen_session(rate_app, owner)))
 
-    def test_a_signed_in_page_reads_the_browsers_record_once(self, rate_app, seed_user):
+    @pytest.mark.usefixtures("rate_app", "seed_user")
+    def test_a_signed_in_page_reads_the_browsers_record_once(self, rate_app):
         """The cost: one statement for the known browser's record, none for no cookie.
 
         The page reads no record of its own, and the app's two default
@@ -215,7 +216,8 @@ class TestTheBudgetsReadComesBeforeTheLock:
     over one counted meanwhile.
     """
 
-    def test_re_confirm_loads_the_record_only_under_the_lock(self, rate_app, seed_user):
+    @pytest.mark.usefixtures("rate_app", "seed_user")
+    def test_re_confirm_loads_the_record_only_under_the_lock(self, rate_app):
         """A known browser's wrong re-confirm: the id read, then the lock, then the record.
 
         Statements and record loads are logged in one order.  The session is

@@ -131,9 +131,9 @@ class TestThePage:
         assert page.index('id="recurrence-preview"') < page.index('id="deleted-months"')
         assert _MAY_10 not in [one.due_after for one in listed_by(auth_client, rent).dates]
 
-    def test_nothing_deleted(self, auth_client, seed_user, kind, rent):
+    @pytest.mark.usefixtures("rent")
+    def test_nothing_deleted(self, auth_client, seed_user, kind):
         """Another item's page has no list, and neither does the page that makes one."""
-        del rent
         other = _made(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
         door = "/templates/new" if kind == "bill" else "/transfers/new"
 

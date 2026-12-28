@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services import pay_period_write
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.pay_calendar import calendar_for
@@ -41,9 +42,7 @@ class TestThePlannedTier:
     its being entered.
     """
 
-    def test_an_overdue_bill_clamps_forward_instead_of_being_erased(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_overdue_bill_clamps_forward_instead_of_being_erased(self, seed_user, seed_periods):
         """R-G's worked Checking figures, re-based on ruling R-DH (a).
 
         The ruling's shape: an assertion of $2,932.41 on 2026-04-02, a -$108.15
@@ -87,9 +86,7 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 3)] == Decimal("2882.41")
         assert folded[date(2026, 4, 9)] == Decimal("2882.41")
 
-    def test_a_future_bill_lands_on_its_own_due_date(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_future_bill_lands_on_its_own_due_date(self, seed_user, seed_periods):
         """The clamp is a FLOOR, not a re-key: a future bill keeps its date.
 
         A $75.00 bill due 2026-04-08 read at ``as_of = 2026-04-02`` lands on
@@ -114,8 +111,8 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 8)] == Decimal("925.00")
 
     def test_a_due_date_outside_its_period_is_pulled_to_the_boundary(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The shared attribution clamp, pinned at the fold.
 
         The recurrence engine can date a row just outside its own period, so a
@@ -144,9 +141,7 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 9)] == Decimal("910.00")
         assert folded[date(2026, 5, 20)] == Decimal("910.00")
 
-    def test_a_transfer_with_no_due_date_lands_on_its_period_start(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_transfer_with_no_due_date_lands_on_its_period_start(self, seed_user, seed_periods):
         """The attribution fallback, clamped forward like any other.
 
         A $30.00 ad-hoc transfer to savings with no ``due_date``, the one item
@@ -174,9 +169,7 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 23)] == Decimal("1000.00")
         assert folded[date(2026, 4, 24)] == Decimal("970.00")
 
-    def test_income_and_expense_net_within_a_day(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_income_and_expense_net_within_a_day(self, seed_user, seed_periods):
         """Two planned rows sharing a day contribute their signed net.
 
         A +$1,200.00 paycheck and a -$450.00 bill both due 2026-04-08.
@@ -200,9 +193,7 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 7)] == Decimal("1000.00")
         assert folded[date(2026, 4, 8)] == Decimal("1750.00")
 
-    def test_an_envelope_holds_back_its_entries_aware_reservation(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_an_envelope_holds_back_its_entries_aware_reservation(self, seed_user, seed_periods):
         """A planned envelope is worth its reservation, not its raw estimate.
 
         The fold prices its plan through the SHARED amount-model door
@@ -256,8 +247,8 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 5)] == Decimal("920.00")
 
     def test_the_reservation_reads_no_clock_whatever_the_readers_as_of(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """RULED (R-M) and pinned: what a row is WORTH is not a function of *as_of*.
 
         The firing control for plan step X-c2c1's deletion, and the negative
@@ -320,8 +311,8 @@ class TestThePlannedTier:
         assert folded[date(2026, 4, 5)] == Decimal("920.00")
 
     def test_the_LAST_periods_end_is_the_PROJECTED_one_and_clamps_there(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, seed_user, seed_periods,
+    ):
         """The derivation's OTHER branch, driven through the fold.
 
         A middle period's end is ``lead(start_date) - 1``; the LAST one's is
@@ -421,9 +412,8 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
     what it does can be reproduced in one session.
     """
 
-    def test_a_payday_appended_after_the_pass_read_its_calendar_RAISES(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_payday_appended_after_the_pass_read_its_calendar_RAISES(self, seed_user):
         """The pass holds ten paydays; the row it then loads names an eleventh.
 
         The pass memoizes the calendar FIRST (which is what a render does --
@@ -467,9 +457,8 @@ class TestARowFiledOutsideThePassesCalendarIsRefused:
         assert f"pay period id={appended[0].id}," in message
         assert "does not hold" in message
 
-    def test_the_control_shows_the_SAME_shape_folds_on_a_fresh_pass(
-        self, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_control_shows_the_SAME_shape_folds_on_a_fresh_pass(self, seed_user):
         """The firing control: it is the STALE calendar that refuses, not the row.
 
         Same append, same repopulated row, a pass built AFTER it -- which is

@@ -20,6 +20,8 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctTypeEnum, StatementSourceEnum
 from app.extensions import db
@@ -165,9 +167,8 @@ def _a_card_payment(seed_user, posted_on):
 class TestTheDoorIsOnTheGrid:
     """It renders, and it renders whether or not anything is waiting."""
 
-    def test_the_grid_renders_the_door(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_the_grid_renders_the_door(self, app, auth_client):
         """The whole point of the change: findable from the screen in use."""
         with app.app_context():
             response = auth_client.get("/grid")
@@ -176,9 +177,8 @@ class TestTheDoorIsOnTheGrid:
             assert _DOOR.search(response.data) is not None
             assert b"Import statements" in response.data
 
-    def test_it_renders_with_NOTHING_recorded(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_renders_with_NOTHING_recorded(self, app, auth_client):
         """FIRING CONTROL: the state the developer was actually in.
 
         Zero imports, zero lines.  A door gated on ``awaiting`` being
@@ -191,9 +191,8 @@ class TestTheDoorIsOnTheGrid:
             assert _DOOR.search(response.data) is not None
             assert _BADGE.search(response.data) is None
 
-    def test_the_door_actually_OPENS(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_door_actually_OPENS(self, app, auth_client):
         """Every call to action goes somewhere useful (design principle 4).
 
         Follows the rendered href rather than asserting a hardcoded path, so
@@ -206,9 +205,8 @@ class TestTheDoorIsOnTheGrid:
 
             assert auth_client.get(href).status_code == 200
 
-    def test_the_palettes_review_url_also_opens(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_palettes_review_url_also_opens(self, app, auth_client):
         """The Ctrl+K "Review bank matches" action reads this attribute.
 
         It is a second destination the header does not visibly link, so
@@ -224,9 +222,8 @@ class TestTheDoorIsOnTheGrid:
 class TestTheBadgeCountsWhatIsWaiting:
     """The figure, and its agreement with the screen it links to."""
 
-    def test_a_recorded_line_puts_a_COUNT_on_the_door(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_recorded_line_puts_a_COUNT_on_the_door(self, app, auth_client, seed_user):
         """One unmatched line inside the calendar reads 1."""
         with app.app_context():
             _a_recorded_line(seed_user, display_today())
@@ -270,9 +267,8 @@ class TestTheBadgeAndThePageItOPENSAgree:
     -- the disagreement the grid template's own comment forbids.
     """
 
-    def test_the_door_opens_the_RECONCILE_page(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_the_door_opens_the_RECONCILE_page(self, app, auth_client, seed_user):
         """The destination itself, asserted rather than only followed.
 
         ``test_the_door_actually_OPENS`` follows the href and asserts 200,
@@ -294,9 +290,8 @@ class TestTheBadgeAndThePageItOPENSAgree:
             # so it is a second destination nothing else would catch rotting.
             assert review_url == href
 
-    def test_the_number_on_the_door_is_the_number_on_the_page(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_number_on_the_door_is_the_number_on_the_page(self, app, auth_client, seed_user):
         """One ordinary line and one PARKED card payment, counted both ways.
 
         The parked line is what makes this case bite: it is the class the two
@@ -362,8 +357,9 @@ class TestTheGateOnWhichAccountsGetADoor:
         db.session.commit()
         return ira
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_no_door_when_the_grid_account_cannot_hold_statements(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """FIRING CONTROL: gate the door on the grid's own rule and it 404s.
 
@@ -379,9 +375,8 @@ class TestTheGateOnWhichAccountsGetADoor:
             assert response.status_code == 200
             assert _DOOR.search(response.data) is None
 
-    def test_and_the_statements_page_really_DOES_refuse_it(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_and_the_statements_page_really_DOES_refuse_it(self, app, auth_client, seed_user):
         """The other half: proves the gate above is load-bearing, not cosmetic.
 
         Without this, a later change making the statements page serve every

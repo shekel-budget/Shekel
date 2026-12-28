@@ -49,12 +49,8 @@ _WHERE = (
 
 
 @pytest.fixture(name="card")
-def _card(app, db, seed_user):  # pylint: disable=unused-argument
-    """The owner's one credit card, owing $800.00, with no rule at all.
-
-    Pylint: ``unused-argument`` -- ``app`` is asked for so the card is made
-    inside the suite's app, as every fixture beside it is.
-    """
+def _card(seed_user):
+    """The owner's one credit card, owing $800.00, with no rule at all."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
         anchor_balance=Decimal("-800.00"),
@@ -111,7 +107,7 @@ class TestTheImportMessage:
     """The flash an import leaves, and the event it logs."""
 
     def test_a_card_with_NO_RULE_is_never_told_its_rules_filed_anything(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """The real upload: cash back gets its own sentence, and no rule is named.
 
@@ -142,7 +138,7 @@ class TestTheImportMessage:
         ) == (1, "25.00", 1, "25.00")
 
     def test_a_rule_filed_swipe_and_cash_back_are_two_sentences_each_its_figure(
-        self, app, db, seed_user, card,
+        self, seed_user, card,
     ):
         """A $40.00 swipe the owner's rule files and $25.00 of cash back.
 
@@ -175,7 +171,7 @@ class TestTheImportMessage:
         ) == (1, 0, 1, 2)
 
     def test_cash_back_held_back_is_left_for_review_under_a_lead_in_true_of_it(
-        self, app, db, seed_user, card,
+        self, seed_user, card,
     ):
         """$5.00 recorded by hand the day $25.00 arrives: held back, and no rule named.
 
@@ -200,7 +196,7 @@ class TestTheFiledAtImportList:
     """The statements page's list of what an import filed with no press."""
 
     def test_its_footer_says_what_filed_cash_back_and_offers_no_answer_to_change(
-        self, auth_client, db, seed_user, card,
+        self, auth_client, seed_user, card,
     ):
         """A card whose only filed act is a redemption.
 

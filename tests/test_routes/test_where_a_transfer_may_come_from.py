@@ -30,11 +30,12 @@ _NONE_CHOSEN = "Choose an account"
 
 
 @pytest.fixture(name="loan_page")
-def _loan_page(seed_user, seed_periods_today):  # pylint: disable=unused-argument
+def _loan_page(request, seed_user):
     """The page of a loan no recurring transfer pays, whose payment card asks for one.
 
-    Pylint: ``unused-argument`` -- ``seed_periods_today`` is asked for its rows.
+    ``seed_periods_today`` is asked for its rows.
     """
+    request.getfixturevalue("seed_periods_today")
     return f"/accounts/{create_loan_account(seed_user, db.session).id}/loan"
 
 

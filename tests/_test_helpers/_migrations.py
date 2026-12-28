@@ -222,7 +222,7 @@ def replay_paycheck_lines_rename(db_session):
 
     :func:`rewind_paycheck_lines_rename`'s inverse: the head names back, so a
     test that drove an older revision's statement can read the result through
-    the ORM models this tree maps.  Not needed for isolation -- the ``db``
+    the ORM models this tree maps.  Not needed for isolation -- the ``own_database``
     fixture re-clones the per-worker database for every test -- only for a
     case that reads lines back after the older statement ran.
 
@@ -301,7 +301,7 @@ def restore_pay_period_derived_columns(db_session):
     that C4-c is simply the first step to make fire; it is recorded as ledger
     row ``balance:P79`` rather than fixed inside this step.*
 
-    No restore is needed afterwards: the ``db`` fixture drops each test's clone
+    No restore is needed afterwards: the ``own_database`` fixture drops each test's clone
     of the per-worker database when the test ends, so a schema this leaves off
     head cannot reach the next one.
 
@@ -363,7 +363,7 @@ def relax_pay_schedule_shift_not_null(db_session):
     Everything :func:`restore_pay_period_derived_columns` says about scope
     applies unchanged -- the database is left at head minus one constraint
     rather than at any particular revision, no restore is needed because the
-    ``db`` fixture re-clones per test, and the call belongs on the session
+    ``own_database`` fixture re-clones per test, and the call belongs on the session
     holding the table's locks.  This is the same latent category error ledger
     row ``balance:P79`` records, met from the other direction.
 

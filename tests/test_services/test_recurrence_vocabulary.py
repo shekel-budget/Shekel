@@ -165,7 +165,7 @@ class TestAnUnmodelledRowIsInvisible:
 class TestTheUnreadableCadenceMessage:
     """What an edit form TELLS the user about a rule it cannot preselect."""
 
-    def test_it_names_the_state_and_the_repair(self, app):
+    def test_it_names_the_state_and_the_repair(self):
         """The copy has to do the whole job, because no control shows the state.
 
         Before plan step R7b-2 the message sat above a ``<select>`` that still

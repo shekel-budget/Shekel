@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import LedgerAccountKindEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.models.scenario import Scenario
 from app.services import loan_ledger, loan_loaders
@@ -60,7 +60,7 @@ def _make_tracking_start_loan(
     tracking balance and never on the origination principal.
     """
     loan = create_loan_account(
-        user, _db.session,
+        user, db.session,
         LoanSpec(
             name=name, principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
             origination_date=_ORIGINATION_DATE,
@@ -69,7 +69,7 @@ def _make_tracking_start_loan(
     insert_tracking_start_event(
         loan_loaders.load_loan_params(loan.id), tracking_balance, tracking_date,
     )
-    _db.session.commit()
+    db.session.commit()
     return loan
 
 
@@ -80,15 +80,15 @@ def _add_rate_change(loan, effective_date, rate):
     so both suites drive an ARM step the same way: the rate feed the walk reads
     picks it up, so the step governs the installment due on its day.
     """
-    _db.session.add(RateHistory(
+    db.session.add(RateHistory(
         account_id=loan.id, effective_date=effective_date, interest_rate=rate,
     ))
-    _db.session.flush()
+    db.session.flush()
 
 
 def _loan_ledger_net(loan, kind, scenario_id: int) -> Decimal:
     """Return the net of a loan's own line of *kind*."""
-    return ledger_net(_db.session, loan_key(kind, loan.id), scenario_id)
+    return ledger_net(db.session, loan_key(kind, loan.id), scenario_id)
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +106,7 @@ class TestLedgerAgainstHandWorkedFigures:
     """
 
     def test_a_scheduled_payment_books_its_hand_worked_principal(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Paying exactly the contract's P&I books its principal, worked by hand.
 
@@ -126,13 +126,13 @@ class TestLedgerAgainstHandWorkedFigures:
 
             assert _ledger_balance(loan.id, scenario_id) == _ONE_SCHEDULED_MONTH
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99001.12")
             assert loan_correction_lines(db.session, xfer.id, loan.id) != []
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_tracking_start_opening_books_from_the_tracking_balance(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A mid-life tracking-start loan accrues from the tracking balance, not origination.
 
@@ -154,7 +154,7 @@ class TestLedgerAgainstHandWorkedFigures:
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_two_scheduled_payments_compound_on_the_lower_balance(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two on-schedule payments: the second month's interest is on the lower balance.
 
@@ -175,9 +175,7 @@ class TestLedgerAgainstHandWorkedFigures:
             assert _ledger_balance(loan.id, scenario_id) == _TWO_SCHEDULED_MONTHS
             _assert_loan_reconciles(loan, scenario_id)
 
-    def test_a_short_payment_books_its_real_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_short_payment_books_its_real_principal(self, app, seed_user, seed_periods):
         """A short payment books only the principal the cash covers.
 
         Arithmetic (100000 @ 6%): interest 500.00; a $1,000 payment is short of
@@ -194,13 +192,11 @@ class TestLedgerAgainstHandWorkedFigures:
             assert _ledger_balance(loan.id, scenario_id) == Decimal("99500.00")
             # Genesis: opening (-250000) + true-up (+150000) + principal (+500).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99500.00")
             _assert_loan_reconciles(loan, scenario_id)
 
-    def test_extra_principal_books_the_whole_excess(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_extra_principal_books_the_whole_excess(self, app, seed_user, seed_periods):
         """An overpayment books the whole excess as principal.
 
         Arithmetic (100000 @ 6%): interest 500.00; a $2,000 payment exceeds the
@@ -217,12 +213,12 @@ class TestLedgerAgainstHandWorkedFigures:
             assert _ledger_balance(loan.id, scenario_id) == Decimal("98500.00")
             # Genesis: opening (-250000) + true-up (+150000) + principal (+1500).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-98500.00")
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_arm_rate_step_matches_a_hand_computed_post_step_balance(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An ARM rate step: the ledger balance equals a HAND-COMPUTED literal.
 
@@ -257,12 +253,12 @@ class TestLedgerAgainstHandWorkedFigures:
             assert _ledger_balance(loan.id, scenario_id) == Decimal("99495.00")
             assert _posted_balance(loan.id, scenario_id) == Decimal("99495.00")
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99495.00")
             _assert_loan_reconciles(loan, scenario_id)
 
     def test_pre_anchor_payment_is_correctly_summed_under_genesis(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A pre-anchor payment is SPLIT and summed, not excluded -- genesis fix.
 
@@ -302,7 +298,7 @@ class TestLedgerAgainstHandWorkedFigures:
 
             # -(linked net) is the verified true-up, which subsumes P1.
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == -_ANCHOR_BALANCE  # -100000.00, no pre-anchor pollution
 
 
@@ -315,7 +311,7 @@ class TestSupersedesCashInvariantForLoans:
     """The loan-aware invariant holds exactly where the cash per-account one breaks."""
 
     def test_loan_aware_invariant_holds_where_cash_invariant_breaks(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Once a correction exists, the loan nets to principal, not to the cash.
 
@@ -337,7 +333,7 @@ class TestSupersedesCashInvariantForLoans:
             _settle(seed_user, loan, seed_periods[_P1], amount=Decimal("1000.00"))
             db.session.commit()
 
-            linked = account_net(_db.session, loan.id, scenario_id)
+            linked = account_net(db.session, loan.id, scenario_id)
             cash_effect = settled_transfer_effect(
                 loan.id, scenario_id,
             )
@@ -368,9 +364,7 @@ class TestSupersedesCashInvariantForLoans:
 class TestRichFixtureFullSweep:
     """A payoff-overpayment on an escrow loan books all four parts and reconciles."""
 
-    def test_escrow_and_refund_reconcile_full_sweep(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_escrow_and_refund_reconcile_full_sweep(self, app, seed_user, seed_periods):
         """One $2,000 payment on a $1,000 escrow loan books interest, escrow, refund.
 
         Arithmetic (anchor 1,000 @ 6%, escrow $1,200/yr = $100.00/mo): interest =
@@ -405,7 +399,7 @@ class TestRichFixtureFullSweep:
             ) == Decimal("895.00")
             # Paid off: opening (-250000) + true-up (+249000) + principal (+1000).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("0.00")
             # Per-loan net = non-principal (1000) + opening-equity legs (+1000,
             # the negatives of opening -250000 + true-up +249000).
@@ -425,9 +419,7 @@ class TestRichFixtureFullSweep:
 class TestScenarioAndOwnerIsolation:
     """Corrections in one scenario / owner never reconcile against another's."""
 
-    def test_two_scenarios_reconcile_independently(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_scenarios_reconcile_independently(self, app, seed_user, seed_periods):
         """A payment in each of two scenarios reconciles independently.
 
         The loan's anchor and rate live on the account, so a $1,000 payment splits
@@ -458,17 +450,16 @@ class TestScenarioAndOwnerIsolation:
 
             # Each scenario nets -99500 in isolation -- never -199000.
             assert account_net(
-                _db.session, loan.id, baseline.id,
+                db.session, loan.id, baseline.id,
             ) == Decimal("-99500.00")
             assert account_net(
-                _db.session, loan.id, whatif.id,
+                db.session, loan.id, whatif.id,
             ) == Decimal("-99500.00")
             _assert_loan_reconciles(loan, baseline.id)
             _assert_loan_reconciles(loan, whatif.id)
 
     def test_two_owners_reconcile_independently(
-        self, app, db, seed_user, seed_second_user, seed_periods,
-        seed_second_periods,
+        self, app, seed_user, seed_second_user, seed_periods, seed_second_periods,
     ):
         """Two owners each settle a loan payment; neither sees the other's.
 
@@ -492,10 +483,10 @@ class TestScenarioAndOwnerIsolation:
             # Genesis linked net = opening (-250000) + true-up (+150000) + real
             # principal: owner 1 -> -99500 (+500), owner 2 -> -98500 (+1500).
             assert account_net(
-                _db.session, loan1.id, scenario1,
+                db.session, loan1.id, scenario1,
             ) == Decimal("-99500.00")
             assert account_net(
-                _db.session, loan2.id, scenario2,
+                db.session, loan2.id, scenario2,
             ) == Decimal("-98500.00")
 
             _assert_loan_reconciles(loan1, scenario1)

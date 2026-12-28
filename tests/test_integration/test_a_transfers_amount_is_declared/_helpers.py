@@ -5,7 +5,7 @@
 
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import account_service
 from tests._test_helpers import create_transfer
@@ -34,16 +34,16 @@ def _plain_transfer(seed_user, seed_periods, amount="250.00"):
             anchor_balance=Decimal("100.00"),
         ),
     )
-    _db.session.flush()
+    db.session.flush()
     xfer = create_transfer(
         seed_user, seed_user["account"], savings,
         seed_periods[0], amount=Decimal(amount),
     )
-    _db.session.flush()
+    db.session.flush()
     return xfer
 
 
 def _reread(xfer_id):
     """Return the transfer *xfer_id* as the database now holds it."""
-    _db.session.expire_all()
-    return _db.session.get(Transfer, xfer_id)
+    db.session.expire_all()
+    return db.session.get(Transfer, xfer_id)

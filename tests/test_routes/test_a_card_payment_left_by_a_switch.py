@@ -73,11 +73,8 @@ class TestAStatementsPayment:
     """Jan 27's, overdue on Feb 2, when the payment is made each payday from Jan 30."""
 
     @pytest.fixture(name="overdue")
-    def _overdue(self, on_feb_2, auth_client, seed_user, seed_periods):  # pylint: disable=unused-argument
-        """Jan 27's payment, left by the switch.
-
-        Pylint: ``unused-argument`` -- *on_feb_2* orders the clock before the sign-in.
-        """
+    def _overdue(self, auth_client, seed_user, seed_periods):
+        """Jan 27's payment, left by the switch."""
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         row = _row_of(_scheduled(seed_user, card), _JAN_27)
@@ -107,14 +104,12 @@ class TestAPaydaysPayment:
     """Jan 16's, overdue on Feb 2, when the payment is made on each due date from Feb 27."""
 
     def test_put_off_it_moves_with_its_amount_and_cancels_nothing(
-        self, on_feb_2, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, auth_client, seed_user, seed_periods,
     ):
         """Put in Mar 13's paycheck: its $300.00 goes there, and Feb 27's still asks.
 
         Cancelled, as a payday's own payment is (**ruling#4910**), its $300.00 would be
         planned nowhere: paid on due dates, Mar 13's paycheck has no payment to take over.
-
-        Pylint: ``unused-argument`` -- *on_feb_2* orders the clock before the sign-in.
         """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)

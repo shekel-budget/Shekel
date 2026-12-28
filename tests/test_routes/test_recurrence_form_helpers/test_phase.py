@@ -2,6 +2,8 @@
 of a rule that states its start (D1).
 """
 
+import pytest
+
 from app import ref_cache
 from app.enums import RecurrenceUnitEnum
 from app.routes._recurrence_form_helpers import resolve_recurrence_rule_for_update
@@ -41,8 +43,9 @@ class TestAnEditCannotRePhaseARule:
     interval.  So the cases below state a bound, which is what a real row has.
     """
 
+    @pytest.mark.usefixtures("auth_client")
     def test_a_cadence_edit_re_derives_the_phase_from_the_unchanged_bound(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
     ):
         """Changing the interval does not move which paychecks the rule opens on.
 
@@ -77,9 +80,8 @@ class TestAnEditCannotRePhaseARule:
             # never sees a stray kwarg.
             assert data == {}
 
-    def test_an_offset_in_the_payload_is_not_read_at_all(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_an_offset_in_the_payload_is_not_read_at_all(self, app, seed_user, seed_periods):
         """A hand-crafted ``offset_periods`` cannot reach the rule.
 
         The schemas no longer DECLARE the field, so marshmallow's ``EXCLUDE``
@@ -107,9 +109,8 @@ class TestAnEditCannotRePhaseARule:
             assert _phase_of(rule) == 3
             assert data == {"offset_periods": 0}
 
-    def test_the_phase_survives_through_the_dispatcher(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_phase_survives_through_the_dispatcher(self, app, seed_user, seed_periods):
         """The same at another bound and interval, its context spelled out in full.
 
         ``resolve_recurrence_rule_for_update`` takes the in-place update
@@ -166,8 +167,9 @@ class TestUpdateKeepsTheStatedStartsPhase:
     period on an edit that changed only the amount.
     """
 
+    @pytest.mark.usefixtures("auth_client")
     def test_an_edit_does_not_re_phase_a_rule_with_a_stated_start(
-        self, app, auth_client, seed_user, db, seed_periods,  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
     ):
         """The phase stays ``period_index % interval_n`` across an edit.
 

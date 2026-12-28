@@ -180,7 +180,7 @@ def _estimated(plan):
     )
 
 
-@pytest.mark.usefixtures("db", "seed_periods")
+@pytest.mark.usefixtures("seed_periods")
 class TestEveryDefinitionIsSummed:
     """D47: every recurring transfer into a loan is a payment against it."""
 
@@ -270,7 +270,7 @@ class TestEveryDefinitionIsSummed:
         # rule's first occurrence is a payday, which the loan door never
         # writes, so it is stated here.
         clear_the_schedule(template)
-        make_every_period_rule(db.session, template)
+        make_every_period_rule(template)
         db.session.flush()
 
         plan = loan_plan(account, ctx)
@@ -285,7 +285,7 @@ class TestEveryDefinitionIsSummed:
         assert {p.cash for p in _estimated(plan)} == {Decimal("900.00")}
 
 
-@pytest.mark.usefixtures("db", "seed_periods")
+@pytest.mark.usefixtures("seed_periods")
 class TestAnOccurrenceNoRowAnswers:
     """R-R64: what nothing answers is priced; what the owner un-planned is not."""
 
@@ -458,7 +458,7 @@ class TestAnOccurrenceNoRowAnswers:
         assert min(p.due_date for p in plan.payments) == date(2026, 2, 1)
 
 
-@pytest.mark.usefixtures("db", "seed_periods")
+@pytest.mark.usefixtures("seed_periods")
 class TestTheEstimateIsWhatGenerationWouldWrite:
     """R-R67 / R-R69: generating the rows changes nothing the fold reads."""
 
@@ -543,7 +543,7 @@ class TestTheEstimateIsWhatGenerationWouldWrite:
         )
 
 
-@pytest.mark.usefixtures("db", "seed_periods")
+@pytest.mark.usefixtures("seed_periods")
 class TestTheChargeCalendarIsTheContracts:
     """R-R68 / R-R71: charges follow the contract's installments, seed-aware."""
 
@@ -732,7 +732,7 @@ class TestTheChargeCalendarIsTheContracts:
             PayPeriod, calendar.span_containing(date(2026, 4, 1)).period_id,
         )
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account, april,
+            seed_user, seed_user["account"], account, april,
             amount=_LEVEL, settled_on=date(2026, 4, 1), due_date=date(2026, 4, 1),
         )
         create_transfer(
@@ -772,7 +772,7 @@ class TestTheChargeCalendarIsTheContracts:
         assert ahead[len(forward)] == date(2026, 8, 1)
 
 
-@pytest.mark.usefixtures("db", "seed_periods")
+@pytest.mark.usefixtures("seed_periods")
 class TestTheLatestAssertionIsTheBoundary:
     """R-R72: the plan folds nothing the loan's latest assertion subsumes."""
 

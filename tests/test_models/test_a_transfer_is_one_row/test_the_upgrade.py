@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import transfer_service
 from tests._test_helpers import (
     create_account_of_type,
@@ -28,6 +28,7 @@ from ._helpers import (
     _twin_of,
     _transfer,
     _accounts,
+    _into_savings,
     _COPIED,
     _what_if_scenario,
     _new_category,
@@ -50,10 +51,10 @@ def _assert_nothing_written(transfer_ids, twins_before):
     visible here and gone once rolled back (cp1d review L-2).
     """
     assert _twin_rows(transfer_ids) == twins_before
-    assert _db.session.execute(text(
+    assert db.session.execute(text(
         "SELECT to_regclass('system.transfer_twin_purge') IS NULL"
     )).scalar_one() is True
-    assert _db.session.execute(text(
+    assert db.session.execute(text(
         "SELECT count(*) FROM pg_constraint "
         "WHERE conname = 'ck_transactions_names_no_transfer'"
     )).scalar_one() == 0
@@ -101,7 +102,7 @@ def _cross_user_references():
     Returned as ``(table, row id)`` pairs, so an empty list says no row of
     either table names another user's category.
     """
-    return [tuple(row) for row in _db.session.execute(text(
+    return [tuple(row) for row in db.session.execute(text(
         "SELECT 'transfers', x.id FROM budget.transfers x "
         "JOIN budget.categories c ON c.id = x.category_id "
         "WHERE c.user_id <> x.user_id "
@@ -115,9 +116,7 @@ def _cross_user_references():
 class TestTheUpgrade:
     """The upgrade keeps each twin whole, deletes it, and refuses a new one."""
 
-    def test_it_keeps_every_twin_whole_and_deletes_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_keeps_every_twin_whole_and_deletes_it(self, app, seed_user, seed_periods):
         """Each twin goes into the copy with its side's record flag, then away."""
         with app.app_context():
             savings, _van = _accounts(seed_user)
@@ -126,7 +125,7 @@ class TestTheUpgrade:
                 seed_periods[0], amount=Decimal("100.00"),
             )
             paid = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             db.session.commit()
@@ -161,15 +160,10 @@ class TestTheUpgrade:
                 row["transfer_id"]: row["transfer_version_id"] for row in kept
             } == {i: _transfer(i)["version_id"] for i in ids}
 
-    def test_the_database_refuses_a_twin(self, app, db, seed_user, seed_periods):
+    def test_the_database_refuses_a_twin(self, app, seed_user, seed_periods):
         """A row naming a transfer is refused at the write (ruling R-BAL258)."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             twin = _twin_rows([xfer.id])[0]
             _upgrade()
@@ -185,17 +179,10 @@ class TestTheUpgrade:
                 db.session.commit()
             db.session.rollback()
 
-    def test_it_refuses_a_twin_another_row_names(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_refuses_a_twin_another_row_names(self, app, seed_user, seed_periods):
         """A card payback naming a twin refuses the upgrade, writing nothing."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             twin = _twin_of(xfer.id, income=False)
             payback = dict(twin)
@@ -225,17 +212,10 @@ class TestTheUpgrade:
             db.session.commit()
             _upgrade()
 
-    def test_it_refuses_a_transfer_whose_twins_are_not_a_pair(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_refuses_a_transfer_whose_twins_are_not_a_pair(self, app, seed_user, seed_periods):
         """A transfer missing its income twin refuses the upgrade by name."""
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             income = _twin_of(xfer.id, income=True)
             db.session.execute(text(
@@ -260,9 +240,7 @@ class TestTheUpgrade:
             db.session.commit()
             _upgrade()
 
-    def test_it_refuses_a_transfer_holding_two_expense_twins(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_refuses_a_transfer_holding_two_expense_twins(self, app, seed_user, seed_periods):
         """A transfer holding a second (deleted) expense twin refuses the upgrade.
 
         The EXPENSE arm of the pair test; the case above drives the income
@@ -271,12 +249,7 @@ class TestTheUpgrade:
         die on ``uq_transactions_transfer_type_active``.
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             second = _twin_of(xfer.id, income=False)
             second.pop("id")
@@ -302,9 +275,7 @@ class TestTheUpgrade:
             db.session.commit()
             _upgrade()
 
-    def test_it_refuses_a_twin_a_movement_names(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_refuses_a_twin_a_movement_names(self, app, seed_user, seed_periods):
         """A movement naming a twin refuses the upgrade by its key's name.
 
         The second arm graded by a plant, on a table other than the twin's
@@ -315,7 +286,7 @@ class TestTheUpgrade:
         with app.app_context():
             savings, _van = _accounts(seed_user)
             paid = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("60.00"),
             )
             db.session.commit()
@@ -362,7 +333,7 @@ class TestTheUpgrade:
             db.session.commit()
             _upgrade()
 
-    def test_the_catalog_names_every_key_into_transactions(self, app, db):
+    def test_the_catalog_names_every_key_into_transactions(self, app):
         """The refusal is asked over every foreign key into a transaction.
 
         A catalog read that found nothing would leave the refusal asking
@@ -381,9 +352,7 @@ class TestTheUpgrade:
                 ("budget.transactions", "credit_payback_for_id"),
             }, found
 
-    def test_a_transfer_holding_no_twin_passes_and_gets_two(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_transfer_holding_no_twin_passes_and_gets_two(self, app, seed_user, seed_periods):
         """A twinless transfer is already one row: no refusal, two on the way down.
 
         The create door at this revision builds no twin, so a transfer it
@@ -427,12 +396,7 @@ class TestTheUpgrade:
         """
         field, income = drift
         with app.app_context():
-            savings, van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            _db.session.commit()
+            xfer, _savings, van = _into_savings(seed_user, seed_periods[0])
             _downgrade()
             twin = _twin_of(xfer.id, income=income)
             values, named = _twin_drift(
@@ -445,7 +409,7 @@ class TestTheUpgrade:
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
             _assert_nothing_written([xfer.id], before)
-            _db.session.rollback()
+            db.session.rollback()
             assert "1 twin(s) are not a copy of their transfer" in str(
                 refused.value
             )
@@ -489,20 +453,15 @@ class TestTheUpgrade:
         """
         income, deleted = shape
         with app.app_context():
-            savings = _accounts(seed_user)[0]
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            _db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             rent = seed_user["categories"]["Rent"].id
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, category_id=rent,
             )
-            _db.session.commit()
+            db.session.commit()
             if deleted:
                 transfer_service.hide_transfer(xfer.id, seed_user["user"].id)
-                _db.session.commit()
+                db.session.commit()
             _downgrade()
             twin = _twin_of(xfer.id, income=income)
             assert twin["category_id"] == rent
@@ -515,7 +474,7 @@ class TestTheUpgrade:
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
             _assert_nothing_written([xfer.id], before)
-            _db.session.rollback()
+            db.session.rollback()
             assert (
                 "1 twin(s) are filed under a category that is not their "
                 "owner's"
@@ -534,7 +493,7 @@ class TestTheUpgrade:
             _set("transactions", twin["id"], {"category_id": rent})
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
-            _db.session.rollback()
+            db.session.rollback()
             assert "twin(s) are filed under" not in str(refused.value)
             assert (
                 "1 transfer(s) are filed under a category that is not their "
@@ -544,7 +503,7 @@ class TestTheUpgrade:
             _upgrade()
 
     def test_the_release_path_refuses_a_twin_filed_under_another_users_category(
-        self, app, seed_user, seed_second_user, seed_periods,
+        self, seed_user, seed_second_user, seed_periods,
     ):
         """Below ``e616adf7fe22``, a twin under another user's category: the release refuses.
 
@@ -555,28 +514,27 @@ class TestTheUpgrade:
         refusal names the twin as the row to repair.  Not inside a nested
         application context, for the chain test's reason.
         """
-        del app
         savings = create_account_of_type(
-            seed_user, _db.session, "Savings", "Kept Category Savings",
+            seed_user, db.session, "Savings", "Kept Category Savings",
         )
-        _db.session.commit()
+        db.session.commit()
         xfer_id = create_transfer(
             seed_user, seed_user["account"], savings,
             seed_periods[0],
         ).id
-        _db.session.commit()
+        db.session.commit()
         _downgrade()
-        run_migration_callable(_BELOW.downgrade, _db.session)
+        run_migration_callable(_BELOW.downgrade, db.session)
         twin = _twin_of(xfer_id, income=True)
         foreign = seed_second_user["categories"]["Rent"].id
         _set("transactions", twin["id"], {"category_id": foreign})
-        run_migration_callable(_BELOW.upgrade, _db.session)
+        run_migration_callable(_BELOW.upgrade, db.session)
         before = _twin_rows([xfer_id])
 
         with pytest.raises(RuntimeError) as refused:
             _upgrade()
         _assert_nothing_written([xfer_id], before)
-        _db.session.rollback()
+        db.session.rollback()
         assert _transfer(xfer_id)["category_id"] is None
         assert (
             f"({xfer_id}, {twin['id']}, {foreign}, "
@@ -605,17 +563,12 @@ class TestTheUpgrade:
         its RV-A1a).  The copied-field refusal names the same twin.
         """
         with app.app_context():
-            savings, van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            _db.session.commit()
+            xfer, _savings, van = _into_savings(seed_user, seed_periods[0])
             rent = seed_user["categories"]["Rent"].id
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, category_id=rent,
             )
-            _db.session.commit()
+            db.session.commit()
             _downgrade()
             twin = _twin_of(xfer.id, income=income)
             assert twin["category_id"] == rent
@@ -628,7 +581,7 @@ class TestTheUpgrade:
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
             _assert_nothing_written([xfer.id], before)
-            _db.session.rollback()
+            db.session.rollback()
             assert f"({xfer.id}, {twin['id']}, {named!r})" in str(refused.value)
             assert (
                 f"({xfer.id}, {twin['id']}, {rent}, {seed_user['user'].id}, "
@@ -656,12 +609,7 @@ class TestTheUpgrade:
         refusal, option D, decided by the coordinator 2026-10-11).
         """
         with app.app_context():
-            savings, _van = _accounts(seed_user)
-            xfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            _db.session.commit()
+            xfer = _into_savings(seed_user, seed_periods[0])[0]
             _downgrade()
             twin = _twin_of(xfer.id, income=True)
             rent = seed_second_user["categories"]["Rent"].id
@@ -675,7 +623,7 @@ class TestTheUpgrade:
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
             _assert_nothing_written([xfer.id], before)
-            _db.session.rollback()
+            db.session.rollback()
             assert (
                 f"({xfer.id}, {twin['id']}, {groceries}, {second}, {rent}, "
                 f"{second})"
@@ -691,7 +639,7 @@ class TestTheUpgrade:
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
             _assert_nothing_written([xfer.id], before)
-            _db.session.rollback()
+            db.session.rollback()
             assert "twin(s) are filed under" not in str(refused.value)
             assert f"({xfer.id}, {rent}, {second}, {owner})" in str(
                 refused.value
@@ -732,9 +680,9 @@ class TestTheUpgrade:
                 seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
-            _db.session.commit()
+            db.session.commit()
             transfer_service.update_transfer(xfer.id, owner, category_id=rent)
-            _db.session.commit()
+            db.session.commit()
             _downgrade()
             twin = _twin_of(xfer.id, income=not given_away)
             if given_away:
@@ -749,7 +697,7 @@ class TestTheUpgrade:
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
             _assert_nothing_written([xfer.id], before)
-            _db.session.rollback()
+            db.session.rollback()
             assert (
                 f"({xfer.id}, {twin['id']}, {category}, {second}, {rent}, "
                 f"{owner})"
@@ -795,12 +743,12 @@ class TestTheUpgrade:
                 seed_user, seed_user["account"], savings,
                 seed_periods[0],
             )
-            _db.session.commit()
+            db.session.commit()
             transfer_service.update_transfer(xfer.id, owner, category_id=rent)
-            _db.session.commit()
+            db.session.commit()
             if state == "soft_deleted":
                 transfer_service.hide_transfer(xfer.id, owner)
-                _db.session.commit()
+                db.session.commit()
             if state != "twinless":
                 _downgrade()
             assert len(_twin_rows([xfer.id])) == (
@@ -814,7 +762,7 @@ class TestTheUpgrade:
             with pytest.raises(RuntimeError) as refused:
                 _upgrade()
             _assert_nothing_written([xfer.id], before)
-            _db.session.rollback()
+            db.session.rollback()
             assert (
                 "1 transfer(s) are filed under a category that is not their "
                 "owner's"
@@ -828,7 +776,7 @@ class TestTheUpgrade:
             _upgrade()
 
     def test_an_ordinary_settled_row_beside_the_twins_is_not_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The reference census names TWINS: a settled ordinary row's movement passes.
 
@@ -856,7 +804,7 @@ class TestTheUpgrade:
             assert _twin_rows([xfer.id]) == []
 
     def test_an_ordinary_row_under_another_users_category_is_not_refused(
-        self, app, db, seed_user, seed_second_user, seed_periods,
+        self, app, seed_user, seed_second_user, seed_periods,
     ):
         """The category refusal names TWINS: an ordinary row is not its to ask.
 

@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.statement_match import (
     Consent,
@@ -24,7 +25,7 @@ from app.services.statement_match import (
     refused_adds,
     review_set,
 )
-from app.services.statement_match._card_sections import (  # pylint: disable=protected-access
+from app.services.statement_match._card_sections import (
     to_explain_sections,
 )
 
@@ -45,7 +46,7 @@ MERCHANT = "Food Lion"
 
 
 @pytest.fixture(name="statement")
-def _statement(app, seed_user):  # pylint: disable=unused-argument
+def _statement(seed_user):
     """The import the charges came in."""
     return an_import(seed_user)
 
@@ -94,9 +95,7 @@ def _groceries_named(seed_user, name="Lowe's runs"):
 class TestWhichCardsComeBack:
     """The refused ADD's, and no other."""
 
-    def test_the_refused_card_opens_on_ADD_and_offers_no_one_click_OK(
-        self, app, db, seed_user, statement,
-    ):
+    def test_the_refused_card_opens_on_ADD_and_offers_no_one_click_OK(self, seed_user, statement):
         """A rule names Groceries; the owner had picked Pets.
 
         The rows listed are what the press was refused over, the pick is what
@@ -126,9 +125,7 @@ class TestWhichCardsComeBack:
         assert card.panel.add.chosen == str(pets.id)
         assert [row.label for row in card.already_held.rows] == ["Pets: Target"]
 
-    def test_no_one_click_OK_where_NOTHING_is_held_either(
-        self, app, db, seed_user, statement,
-    ):
+    def test_no_one_click_OK_where_NOTHING_is_held_either(self, seed_user, statement):
         """Refused for its day alone, with the owner's own pick on the card.
 
         The summary's sentence is the rule's, and an OK beside it would file
@@ -150,9 +147,7 @@ class TestWhichCardsComeBack:
         assert not card.offers_ok
         assert card.opens_on is Verb.ADD
 
-    def test_a_card_nobody_pressed_does_not(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_card_nobody_pressed_does_not(self, seed_user, statement):
         """Beside one that was refused, in the same inbox."""
         groceries = an_envelope(seed_user)
         a_purchase(seed_user, groceries, amount="50.00", description=MERCHANT)
@@ -169,9 +164,7 @@ class TestWhichCardsComeBack:
         assert _card(seed_user, pressed, echo).came_back
         assert not _card(seed_user, other, echo).came_back
 
-    def test_a_line_whose_ADD_is_SHUT_is_drawn_as_any_other(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_line_whose_ADD_is_SHUT_is_drawn_as_any_other(self, seed_user, statement):
         """No paycheck holds the day, so there is no ADD to go back to."""
         groceries = an_envelope(seed_user)
         line = _a_charge(
@@ -190,9 +183,7 @@ class TestWhichCardsComeBack:
         assert not card.came_back
         assert card.opens_on in card.panel.open_verbs
 
-    def test_a_line_that_is_now_the_OTHER_doors_is_drawn_as_that(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_line_that_is_now_the_OTHER_doors_is_drawn_as_that(self, seed_user, statement):
         """Pressed as income; since then its merchant was answered for.
 
         Money from a merchant whose spending has a home is a refund, so the
@@ -211,9 +202,7 @@ class TestWhichCardsComeBack:
         assert not card.came_back
         assert card.panel.add.records_a_refund
 
-    def test_a_line_the_app_now_SUGGESTS_a_row_for_is_a_MATCH_card(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_line_the_app_now_SUGGESTS_a_row_for_is_a_MATCH_card(self, seed_user, statement):
         """What the refusal told the owner to do is what the card offers."""
         groceries = an_envelope(seed_user)
         line = _a_charge(seed_user, statement)
@@ -234,7 +223,7 @@ class TestWhereARefusedAddIsAimedNow:
     """Pressed again as it stands, it must join what its own press just made."""
 
     @staticmethod
-    def _names(db, name):
+    def _names(name):
         """Return how many rows the owner has called *name*."""
         return db.session.query(Transaction).filter_by(name=name).count()
 
@@ -264,9 +253,7 @@ class TestWhereARefusedAddIsAimedNow:
         assert [item.line_ids for item in outcome.refused] == [(second.id,)]
         return first, second, echo
 
-    def test_a_NEW_envelope_the_press_MADE_is_what_it_is_aimed_at(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_NEW_envelope_the_press_MADE_is_what_it_is_aimed_at(self, seed_user, statement):
         """And ticking the box and pressing again makes no second one."""
         wanted = _groceries_named(seed_user)
         _, second, echo = self._one_of_two(
@@ -281,11 +268,9 @@ class TestWhereARefusedAddIsAimedNow:
             line_id=second.id, transaction_id=int(card.panel.add.chosen),
         ))
         assert _press(seed_user, again)[0].recorded_count == 1
-        assert self._names(db, wanted.name) == 1
+        assert self._names(wanted.name) == 1
 
-    def test_a_NEW_envelope_nothing_made_comes_back_as_it_was_typed(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_NEW_envelope_nothing_made_comes_back_as_it_was_typed(self, seed_user, statement):
         """One of that name under ANOTHER category is another budget line."""
         rent = seed_user["categories"]["Rent"].id
         a_one_off_envelope(seed_user, name="Shop")
@@ -302,9 +287,7 @@ class TestWhereARefusedAddIsAimedNow:
         assert add.opens_on_a_new_envelope
         assert add.new_envelope == wanted
 
-    def test_nor_is_it_the_RULES_one_off_of_that_name(
-        self, app, db, seed_user, statement,
-    ):
+    def test_nor_is_it_the_RULES_one_off_of_that_name(self, seed_user, statement):
         """The rule places Shop under Groceries; the owner typed Shop, Rent.
 
         This paycheck holds no row of the rule's Shop, so the rule's answer is
@@ -336,9 +319,7 @@ class TestWhereARefusedAddIsAimedNow:
         assert add.opens_on_a_new_envelope
         assert add.new_envelope == wanted
 
-    def test_a_ONE_OFF_the_press_PLACED_is_the_row_it_placed(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_ONE_OFF_the_press_PLACED_is_the_row_it_placed(self, seed_user, statement):
         """Asked for by its definition, whose one row per paycheck now stands."""
         later = a_later_period(seed_user)
         definition = a_one_off_envelope(seed_user, name="Garden").template_id
@@ -370,9 +351,7 @@ class TestWhereARefusedAddIsAimedNow:
 
         assert _card(seed_user, second, echo).panel.add.chosen == str(placed.id)
 
-    def test_a_RULES_new_envelope_made_in_another_paycheck_is_PLACED(
-        self, app, db, seed_user, statement,
-    ):
+    def test_a_RULES_new_envelope_made_in_another_paycheck_is_PLACED(self, seed_user, statement):
         """The first charge made the definition, so the second needs its row.
 
         Food Lion's rule asks for a new envelope.  Its first charge makes it in
@@ -415,7 +394,7 @@ class TestOneSpellingOfWhatTheControlHolds:
 
     @pytest.mark.parametrize("answer", ["recurring", "one-off", "new"])
     def test_a_submitted_ADD_spells_its_option_as_the_suggestion_does(
-        self, app, db, seed_user, statement, answer,
+        self, seed_user, statement, answer,
     ):
         """All three arms a purchase can be filed under."""
         # The one-off's own row is in the first paycheck, so only a charge in

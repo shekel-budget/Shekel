@@ -9,10 +9,12 @@ types the owner's own code (``tests._two_factor_sign_in.two_factor_secret_of``).
 
 from datetime import datetime, timedelta, timezone
 
-from app import create_app
+import pytest
+
 from app.extensions import db
 from app.models.user import User
 from tests._guess_records import count_of, locked_until_of, set_record
+from tests._limited_app import limited_app
 from tests._trusted_devices import trust_browser
 from tests._two_factor_sign_in import code_now, redirect_path, two_factor_secret_of
 
@@ -38,7 +40,8 @@ class TestLogin:
             assert response.status_code == 302
             assert "/" in response.headers.get("Location", "")
 
-    def test_failed_login(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_failed_login(self, app, client):
         """POST /login with wrong password shows error."""
         with app.app_context():
             response = client.post("/login", data={
@@ -72,60 +75,18 @@ class TestLogin:
             # Route shows generic message (doesn't reveal account status).
             assert b"Invalid email or password" in response.data
 
-    def test_rate_limiting_after_5_attempts(self, app, seed_user):
-        """POST /login is rate-limited to 5 attempts per 15 minutes.
+    @pytest.mark.usefixtures("seed_user")
+    def test_rate_limiting_after_5_attempts(self):
+        """POST /login is rate-limited to 5 attempts per 15 minutes."""
+        guess = {"email": "test@shekel.local", "password": "wrongpassword"}
+        with limited_app() as limited, limited.app_context():
+            browser = limited.test_client()
+            # Make 5 failed login attempts (within the limit).
+            for _ in range(5):
+                browser.post("/login", data=guess)
 
-        ``try``/``finally`` cleanup: the limiter is reset and disabled
-        even when the assertion below fails.  Without this guard a
-        failed assertion would leave ``limiter.enabled = True`` and a
-        populated rate-limit bucket on the Limiter singleton, which
-        every subsequent test on the same xdist worker would
-        inherit -- see ``phase1-flake-investigation.md`` failure
-        shape #1 for the full failure mode.
-        """
-        with app.app_context():
-            # Create a fresh app with rate limiting enabled (the suite disables it).
-            rate_app = create_app("testing")
-            rate_app.config["RATELIMIT_ENABLED"] = True
-
-            # Re-initialize limiter with rate limiting enabled.
-            from app.rate_limits import limiter
-            limiter.enabled = True
-            limiter.init_app(rate_app)
-
-            try:
-                rate_client = rate_app.test_client()
-
-                with rate_app.app_context():
-                    # Make 5 failed login attempts (within the limit).
-                    for _ in range(5):
-                        rate_client.post("/login", data={
-                            "email": "test@shekel.local",
-                            "password": "wrongpassword",
-                        })
-
-                    # 6th attempt should be rate-limited.
-                    response = rate_client.post("/login", data={
-                        "email": "test@shekel.local",
-                        "password": "wrongpassword",
-                    })
-                    assert response.status_code == 429
-            finally:
-                # Clean up: dispose the secondary app's engine to
-                # release connections, clear the rate-limit storage's
-                # counters (so a future test that flips
-                # ``limiter.enabled = True`` without calling
-                # ``init_app`` cannot inherit non-zero counts from
-                # this test -- see Issue 2a of
-                # shekel-audits/security-2026-04-15/c-38-followups.md),
-                # and reset limiter for other tests.  The ``finally``
-                # guarantees this runs even if an assertion above
-                # raised.
-                with rate_app.app_context():
-                    db.engine.dispose()
-                if limiter._storage is not None:  # pylint: disable=protected-access
-                    limiter.reset()
-                limiter.enabled = False
+            # 6th attempt should be rate-limited.
+            assert browser.post("/login", data=guess).status_code == 429
 
     def test_login_nonexistent_email(self, app, client):
         """POST /login with nonexistent email shows the same generic error.
@@ -159,7 +120,8 @@ class TestLogin:
             assert b"Invalid email or password" in response.data
             assert b"Internal Server Error" not in response.data
 
-    def test_login_missing_password_field(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_login_missing_password_field(self, app, client):
         """POST /login with no password field returns generic error, not a crash.
 
         The route uses request.form.get('password', '') which defaults to
@@ -207,7 +169,8 @@ class TestLogin:
             assert b'<script>alert("xss")</script>' not in response.data
             assert b"Internal Server Error" not in response.data
 
-    def test_login_xss_in_password_field(self, app, client, seed_user):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_login_xss_in_password_field(self, app, client):
         """POST /login with XSS payload in password does not render unescaped HTML.
 
         Password fields are never echoed, but verify no injection path
@@ -471,9 +434,8 @@ class TestLoginLockoutIntegration:
     account's email remain consistent under the new behaviour.
     """
 
-    def test_failed_login_increments_db_counter(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_failed_login_increments_db_counter(self, app, client):
         """A bad-password POST persists the increment across requests.
 
         Verifies the ``db.session.commit`` inside ``authenticate``
@@ -488,9 +450,8 @@ class TestLoginLockoutIntegration:
             }, follow_redirects=True)
             assert count_of("test@shekel.local") == 1
 
-    def test_threshold_failures_lock_account_via_route(
-        self, app, client, seed_user, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_threshold_failures_lock_account_via_route(self, app, client, monkeypatch):
         """Threshold-many bad POSTs through /login lock the account.
 
         Uses a low threshold (3) to avoid running into the @limiter
@@ -512,9 +473,8 @@ class TestLoginLockoutIntegration:
             assert locked_until is not None
             assert locked_until > datetime.now(timezone.utc)
 
-    def test_locked_account_login_returns_generic_error(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_locked_account_login_returns_generic_error(self, app, client):
         """A POST during lockout shows the generic invalid-credential message.
 
         The server MUST NOT distinguish the lockout state from a wrong

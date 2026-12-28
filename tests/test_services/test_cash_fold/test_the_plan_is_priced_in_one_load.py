@@ -19,7 +19,7 @@ import gc
 from datetime import date
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._events import bought
 from tests._settle_days import display_instant
@@ -61,12 +61,12 @@ def _plan_in(seed_user, period, savings):
     ``10.00`` more in flight.
     """
     expense = add_txn(
-        _db.session, seed_user, period, "Groceries", _ESTIMATE,
+        db.session, seed_user, period, "Groceries", _ESTIMATE,
         category_key="Groceries", is_envelope=True,
     )
     bought(expense, _PURCHASE, date(2026, 1, 2))
     add_txn(
-        _db.session, seed_user, period, "Paycheck", _PAYCHECK,
+        db.session, seed_user, period, "Paycheck", _PAYCHECK,
         is_income=True, category_key="Salary",
     )
     create_transfer(
@@ -87,7 +87,7 @@ def _fold_read(account, scenario):
     parentheses: its ``IN`` list grows with the plan, which is the one
     difference this control allows.
     """
-    _db.session.commit()
+    db.session.commit()
     gc.collect()
     ctx = read_pass(account, scenario, _AS_OF)
     balances, statements = capture_sql_statements(
@@ -100,9 +100,7 @@ def _fold_read(account, scenario):
 class TestTheFoldPricesItsPlanInOneLoad:
     """A fold over ten periods' plan issues the statements one period's does."""
 
-    def test_ten_periods_of_plan_cost_the_statements_one_does(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_ten_periods_of_plan_cost_the_statements_one_does(self, seed_user, seed_periods):
         """One period's plan, then ten: the same statements, and every item counted.
 
         Hand-computed: the books open at $1,000.00, and each period's plan

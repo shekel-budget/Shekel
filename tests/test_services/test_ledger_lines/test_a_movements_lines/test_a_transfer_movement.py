@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.utils.dates import display_today
 from tests._events import event_of
 from tests._ledger_reads import account_net
@@ -45,7 +43,6 @@ class TestATransferMovementIsReadUnderItsLeg:
     ``TestASettledTransferBooksEachSideAgainstTransit``.
     """
 
-    @pytest.mark.usefixtures("db")
     def test_a_transfer_deleted_around_the_service_holds_nothing(
         self, app, seed_user, savings,
     ):
@@ -68,13 +65,13 @@ class TestATransferMovementIsReadUnderItsLeg:
         with app.app_context():
             checking = seed_user["account"]
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_on=display_today(),
             )
-            _db.session.commit()
-            _db.session.execute(
-                _db.text(
+            db.session.commit()
+            db.session.execute(
+                db.text(
                     "UPDATE budget.transfers SET is_deleted = TRUE WHERE id = :id"
                 ),
                 {"id": transfer.id},
@@ -83,17 +80,16 @@ class TestATransferMovementIsReadUnderItsLeg:
             with refused_by_database_rule(
                 "was deleted while it still holds a recorded payment",
             ) as caught:
-                _db.session.commit()
-            _db.session.rollback()
+                db.session.commit()
+            db.session.rollback()
 
             assert f"transfer {transfer.id} " in str(caught.value)
-            _db.session.expire_all()
+            db.session.expire_all()
             assert transfer.is_deleted is False
             assert [side.account_id for side in event_of(transfer).sides] == [
                 checking.id, savings.id,
             ]
 
-    @pytest.mark.usefixtures("db")
     def test_the_oracle_counts_a_dated_leg_whatever_the_transfers_status(
         self, app, seed_user, savings,
     ):
@@ -122,18 +118,18 @@ class TestATransferMovementIsReadUnderItsLeg:
             checking = seed_user["account"]
             scenario_id = _scenario_id(seed_user)
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
                 settled_on=display_today(),
             )
-            _db.session.commit()
-            _db.session.execute(
-                _db.text(
+            db.session.commit()
+            db.session.execute(
+                db.text(
                     "UPDATE budget.transfers SET status_id = :s WHERE id = :id"
                 ),
                 {"s": ref_cache.status_id(StatusEnum.PROJECTED), "id": transfer.id},
             )
-            _db.session.expire_all()
+            db.session.expire_all()
 
             for account, opening, effect in (
                 (checking, Decimal("1000.00"), Decimal("-100.00")),
@@ -143,17 +139,17 @@ class TestATransferMovementIsReadUnderItsLeg:
                     account.id, scenario_id,
                 ) == effect
                 assert account_net(
-                    _db.session, account.id, scenario_id,
+                    db.session, account.id, scenario_id,
                 ) == opening + effect
 
             with refused_by_database_rule(
                 "is not settled but holds 2 payment record",
             ) as caught:
-                _db.session.commit()
-            _db.session.rollback()
+                db.session.commit()
+            db.session.rollback()
 
             assert f"transfer {transfer.id} " in str(caught.value)
-            _db.session.expire_all()
+            db.session.expire_all()
             assert transfer.status.is_settled
             sides = event_of(transfer).sides
             assert [side.account_id for side in sides] == [checking.id, savings.id]

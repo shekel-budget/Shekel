@@ -39,12 +39,12 @@ from app.routes.static_pass import (
 class TestServiceWorkerPassthrough:
     """Tests for GET /sw.js."""
 
-    def test_sw_js_returns_200(self, app, client, db):
+    def test_sw_js_returns_200(self, client):
         """GET /sw.js returns 200 OK."""
         response = client.get("/sw.js")
         assert response.status_code == 200
 
-    def test_sw_js_content_type_is_javascript(self, app, client, db):
+    def test_sw_js_content_type_is_javascript(self, client):
         """GET /sw.js responds with application/javascript.
 
         Firefox refuses to register a service worker served with any
@@ -54,7 +54,7 @@ class TestServiceWorkerPassthrough:
         response = client.get("/sw.js")
         assert "application/javascript" in response.content_type
 
-    def test_sw_js_no_authentication_required(self, app, client, db):
+    def test_sw_js_no_authentication_required(self, client):
         """GET /sw.js is reachable without an authenticated session.
 
         The browser issues this request on every page load, including
@@ -65,9 +65,7 @@ class TestServiceWorkerPassthrough:
         response = client.get("/sw.js")
         assert response.status_code == 200
 
-    def test_sw_js_body_is_on_disk_file_with_version_substituted(
-        self, app, client, db
-    ):
+    def test_sw_js_body_is_on_disk_file_with_version_substituted(self, app, client):
         """The /sw.js body is app/static/sw.js with the version filled in.
 
         The route substitutes the ``__ASSET_VERSION__`` placeholder in
@@ -87,9 +85,7 @@ class TestServiceWorkerPassthrough:
         assert body == expected
         assert _VERSION_PLACEHOLDER not in body
 
-    def test_sw_js_body_contains_static_cache_invariant(
-        self, app, client, db
-    ):
+    def test_sw_js_body_contains_static_cache_invariant(self, client):
         """The served worker enforces the static-only cache invariant.
 
         Asserts the response body declares a ``shekel-static-<hash>``
@@ -106,7 +102,7 @@ class TestServiceWorkerPassthrough:
         assert _VERSION_PLACEHOLDER not in body
         assert "/static/" in body
 
-    def test_sw_js_cache_version_is_deterministic(self, app, client, db):
+    def test_sw_js_cache_version_is_deterministic(self, app, client):
         """The injected cache version is identical across requests.
 
         A service worker only reinstalls when its bytes change, so the
@@ -134,13 +130,13 @@ class TestWebManifest:
     closeout plan / css_architecture_audit.md section 5 residue).
     """
 
-    def test_manifest_returns_200_with_manifest_mimetype(self, app, client, db):
+    def test_manifest_returns_200_with_manifest_mimetype(self, client):
         """GET /manifest.json returns 200 with the PWA manifest MIME type."""
         response = client.get("/manifest.json")
         assert response.status_code == 200
         assert response.mimetype == "application/manifest+json"
 
-    def test_manifest_no_authentication_required(self, app, client, db):
+    def test_manifest_no_authentication_required(self, client):
         """The manifest is a public asset reachable without a session.
 
         The browser fetches it during PWA install before any login, so
@@ -149,7 +145,7 @@ class TestWebManifest:
         response = client.get("/manifest.json")
         assert response.status_code == 200
 
-    def test_manifest_is_no_store(self, app, client, db):
+    def test_manifest_is_no_store(self, client):
         """The manifest response is no-store.
 
         The manifest URL itself is unversioned, so it must not be pinned
@@ -160,7 +156,7 @@ class TestWebManifest:
         response = client.get("/manifest.json")
         assert "no-store" in response.headers["Cache-Control"]
 
-    def test_manifest_icons_are_content_versioned(self, app, client, db):
+    def test_manifest_icons_are_content_versioned(self, app, client):
         """Every icon ``src`` carries the file's exact content hash.
 
         This is the regression lock for the residue item 8 closes: a

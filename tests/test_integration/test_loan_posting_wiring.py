@@ -36,7 +36,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import LedgerAccountKindEnum, StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import (
     loan_anchor_service,
@@ -82,7 +82,7 @@ def _freeze_today(monkeypatch):
 def _make_loan(seed_user, *, anchor_balance=_ANCHOR_BALANCE, rate=_RATE):
     """Create a resolvable amortizing loan with the suite's controlled anchor."""
     return create_loan_with_trueup(
-        seed_user, _db.session,
+        seed_user, db.session,
         LoanSpec(
             name="Split Loan", principal=_ORIGINATION_PRINCIPAL, rate=rate, term=360,
             origination_date=_ORIGINATION_DATE,
@@ -93,7 +93,7 @@ def _make_loan(seed_user, *, anchor_balance=_ANCHOR_BALANCE, rate=_RATE):
 def _settle(seed_user, loan, period, amount=Decimal("1000.00"), scenario=None):
     """Settle a Checking -> loan payment transfer through the service."""
     return create_settled_transfer(
-        seed_user, _db.session, seed_user["account"], loan, period,
+        seed_user, seed_user["account"], loan, period,
         amount=amount, scenario=scenario,
     )
 
@@ -106,9 +106,7 @@ def _interest_key(loan):
 class TestASettleBooksItsSplit:
     """Settling a loan payment books its split correction."""
 
-    def test_settle_books_split_correction(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settle_books_split_correction(self, app, seed_user, seed_periods):
         """A single $1,000 settle books Loan -500 / Interest +500.
 
         Arithmetic: interest round(100000 * 0.005) = 500.00; principal 500.00.
@@ -128,18 +126,16 @@ class TestASettleBooksItsSplit:
 
             # The loan's lines: opening (-250000) + true-up (+150000) + principal (+500).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99500.00")
             assert ledger_net(
                 db.session, _interest_key(loan), scenario_id,
             ) == Decimal("500.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("0.00")
 
-    def test_settle_with_actual_amount_splits_from_actual_cash(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_settle_with_actual_amount_splits_from_actual_cash(self, app, seed_user, seed_periods):
         """Settling with an actual over the estimate splits from the ACTUAL cash.
 
         A single payoff-overpayment isolates the correction's cash-reading.  On a $300
@@ -158,7 +154,7 @@ class TestASettleBooksItsSplit:
             scenario_id = seed_user["scenario"].id
             loan = _make_loan(seed_user, anchor_balance=Decimal("300.00"))
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[_P1], amount=Decimal("100.00"),
                 settled_amount=Decimal("1000.00"),
             )
@@ -173,16 +169,14 @@ class TestASettleBooksItsSplit:
             )
             # Paid off: opening (-250000) + true-up (+249700) + principal (+300).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("0.00")
 
 
 class TestRevertAndDeleteTakeTheFullCashOff:
     """The CRITICAL 8.5 regression: a correction never shortens the cash reversal."""
 
-    def test_revert_takes_the_full_cash_and_the_correction_off(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_revert_takes_the_full_cash_and_the_correction_off(self, app, seed_user, seed_periods):
         """Reverting a corrected payment returns Checking to its $1000.00 opening.
 
         The correction (Loan -500 / Interest +500) links no row (ruling
@@ -202,7 +196,7 @@ class TestRevertAndDeleteTakeTheFullCashOff:
             db.session.commit()
             # Opening (-250000) + true-up (+150000) + principal (+500).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-99500.00")
 
             transfer_service.update_transfer(
@@ -213,19 +207,19 @@ class TestRevertAndDeleteTakeTheFullCashOff:
 
             # The full cash off: Checking back to exactly its 1000 opening.
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             # Payment correction + cash gone; opening + true-up remain, so the
             # loan returns to the trued-up baseline -(verified 100000).
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert ledger_net(
                 db.session, _interest_key(loan), scenario_id,
             ) == Decimal("0.00")
 
     def test_hard_delete_strands_nothing_and_takes_the_full_cash_off(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Hard-deleting a corrected payment strands nothing; the loan resets to baseline.
 
@@ -250,19 +244,17 @@ class TestRevertAndDeleteTakeTheFullCashOff:
             db.session.commit()
 
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
             # Opening + true-up remain; only the payment correction goes.
             assert account_net(
-                _db.session, loan.id, scenario_id,
+                db.session, loan.id, scenario_id,
             ) == Decimal("-100000.00")
             assert ledger_net(
                 db.session, interest_key, scenario_id,
             ) == Decimal("0.00")
 
-    def test_delete_resplits_downstream_payments(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_delete_resplits_downstream_payments(self, app, seed_user, seed_periods):
         """Deleting an earlier payment re-splits the later one (running-balance coupling).
 
         P1 (interest 500.00) and P2 (interest round(99500*0.005)=497.50) settle,
@@ -300,7 +292,7 @@ class TestTrueUp:
     """A balance true-up re-bases every scenario's split; Checking is never touched."""
 
     def test_trueup_resplits_later_keeps_earlier_checking_untouched(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A new trueup re-splits later payments, keeps earlier, never moves Checking.
 
@@ -325,7 +317,7 @@ class TestTrueUp:
                 db.session, interest_key, scenario_id,
             ) == Decimal("997.50")
             checking_before = account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             )
             assert checking_before == Decimal("-1000.00")
 
@@ -340,12 +332,10 @@ class TestTrueUp:
                 db.session, interest_key, scenario_id,
             ) == Decimal("950.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == checking_before
 
-    def test_trueup_resplits_every_scenario(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_trueup_resplits_every_scenario(self, app, seed_user, seed_periods):
         """One true-up re-splits the payments in every scenario the loan has.
 
         A P1 payment settles in the baseline AND a second (what-if) scenario,
@@ -389,9 +379,7 @@ class TestTrueUp:
                 db.session, interest_key, whatif.id,
             ) == Decimal("450.00")
 
-    def test_trueup_resubmit_is_idempotent(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_trueup_resubmit_is_idempotent(self, app, seed_user, seed_periods):
         """A re-submit of the governing (date, balance) is an idempotent no-op.
 
         The second identical submit matches the governing ``user_trueup``, so
@@ -430,9 +418,7 @@ class TestTrueUp:
 class TestNonLoanTransferIgnored:
     """A non-loan transfer settle books no loan-payment correction."""
 
-    def test_savings_transfer_posts_no_loan_correction(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_savings_transfer_posts_no_loan_correction(self, app, seed_user, seed_periods):
         """Settling a Checking -> Savings transfer books no payment split.
 
         classify_account(Savings) is not AMORTIZING, so the read books no
@@ -457,7 +443,7 @@ class TestNonLoanTransferIgnored:
             _settle(seed_user, loan, seed_periods[_P2])
             db.session.commit()
             xfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[_P1], amount=Decimal("250.00"),
             )
             db.session.commit()
@@ -476,9 +462,7 @@ class TestNonLoanTransferIgnored:
 class TestRouteChokepoints:
     """The route chokepoints (rate change, params create) re-split the payments."""
 
-    def test_rate_change_route_resplits_interest(
-        self, app, db, seed_user, seed_periods, auth_client,
-    ):
+    def test_rate_change_route_resplits_interest(self, app, seed_user, seed_periods, auth_client):
         """POSTing an ARM rate change re-splits a later payment's interest.
 
         P1 (due 02-01, 6% origination rate) and P2 (due 03-01) settle:
@@ -519,7 +503,7 @@ class TestRouteChokepoints:
             ) == Decimal("1495.00")
 
     def test_params_update_origination_rate_resplits_interest(
-        self, app, db, seed_user, seed_periods, auth_client,
+        self, app, seed_user, seed_periods, auth_client,
     ):
         """POSTing a new origination rate re-splits every confirmed payment's interest.
 
@@ -549,7 +533,7 @@ class TestRouteChokepoints:
             ) == Decimal("666.67")
 
     def test_params_payment_day_change_resplits_across_trueup(
-        self, app, db, seed_user, seed_periods, auth_client,
+        self, app, seed_user, seed_periods, auth_client,
     ):
         """Changing payment_day alone re-splits -- it moves the anchor boundary.
 
@@ -598,7 +582,7 @@ class TestRouteChokepoints:
             ) == Decimal("1250.00")
 
     def test_params_created_after_settle_split_the_payment(
-        self, app, db, seed_user, seed_periods, auth_client,
+        self, app, seed_user, seed_periods, auth_client,
     ):
         """A payment settled before loan setup gets its correction on setup (N1).
 

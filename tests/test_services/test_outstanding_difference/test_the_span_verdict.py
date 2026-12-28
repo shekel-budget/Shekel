@@ -3,6 +3,9 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
@@ -41,7 +44,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
     """
 
     def test_every_day_imported_compared_and_agreeing_RECONCILES(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """Books open 2026-03-01; two lines, two rows that match them.
 
@@ -54,7 +57,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account, stated="1000.00",
+                account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
                 lines=[(date(2026, 3, 2), "-50.00"),
@@ -69,7 +72,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 account=account,
             )
             a_balance_typed_on(
-                seed_user, db, "425.00", date(2026, 3, 4),
+                seed_user, "425.00", date(2026, 3, 4),
                 account=account,
             )
             db.session.commit()
@@ -86,9 +89,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.disagreeing == 0
             assert over.reconciles is True
 
-    def test_one_disagreeing_day_is_not_reconciliation(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_one_disagreeing_day_is_not_reconciliation(self, app, seed_user, seed_periods):
         """The same span, plus ``$10.00`` the app records and the bank does not.
 
         2026-03-03 carries a row and no line, so its residue is ``-10.00`` --
@@ -98,7 +99,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account, stated="1000.00",
+                account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
                 lines=[(date(2026, 3, 2), "-50.00"),
@@ -117,7 +118,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 account=account,
             )
             a_balance_typed_on(
-                seed_user, db, "415.00", date(2026, 3, 4),
+                seed_user, "415.00", date(2026, 3, 4),
                 account=account,
             )
             db.session.commit()
@@ -129,9 +130,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.disagreeing == 1
             assert over.reconciles is False
 
-    def test_a_GAP_between_two_imports_is_not_reconciliation(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_GAP_between_two_imports_is_not_reconciliation(self, app, seed_user, seed_periods):
         """A day between two imports is NOT COMPARED, and ``unimported`` says why.
 
         Books open 2026-02-28.  One import's lines run 2026-03-01..2026-03-02
@@ -156,14 +155,14 @@ class TestWhetherAStatementReconcilesTheSPAN:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 2, 28))
             _seed_import(
-                db, account, stated="1000.00",
+                account, stated="1000.00",
                 effective_on=date(2026, 3, 2), proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
             )
             _seed_import(
-                db, account,
+                account,
                 lines=[(date(2026, 3, 5), "-25.00"),
                        (date(2026, 3, 6), "-10.00")],
                 file_name="second.csv",
@@ -177,7 +176,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
                     account=account,
                 )
             a_balance_typed_on(
-                seed_user, db, "395.00", date(2026, 3, 6),
+                seed_user, "395.00", date(2026, 3, 6),
                 account=account,
             )
             db.session.commit()
@@ -201,7 +200,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.reconciles is False
 
     def test_a_books_day_before_the_first_entry_is_COMPARED_not_unchecked(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """The fixture the mirror control used to stand on, and its answer now.
 
@@ -223,7 +222,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 anchor_balance=Decimal("500.00"),
             )
             _seed_import(
-                db, late, stated="500.00",
+                late, stated="500.00",
                 effective_on=date(2026, 3, 19), proved=True,
                 period=(date(2026, 1, 2), date(2026, 3, 19)),
                 lines=[(date(2026, 1, 2), "-40.00"),
@@ -249,7 +248,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.reconciles is False
 
     def test_imported_days_past_the_TWO_YEAR_drawing_bound_are_not_reconciliation(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A FIRING control over the ``unchecked`` term.
 
@@ -275,9 +274,9 @@ class TestWhetherAStatementReconcilesTheSPAN:
         statement past the bound, which is why the page draws one.
         """
         with app.app_context():
-            a_balance_typed_on(seed_user, db, "925.00", date(2026, 3, 3))
+            a_balance_typed_on(seed_user, "925.00", date(2026, 3, 3))
             _seed_import(
-                db, seed_user["account"],
+                seed_user["account"],
                 lines=[(date(2024, 1, 5), "-5.00"),
                        (date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
@@ -311,9 +310,8 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert over.disagreeing == 0
             assert over.reconciles is False
 
-    def test_an_EMPTY_span_reconciles_NOTHING(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_EMPTY_span_reconciles_NOTHING(self, app, seed_user):
         """A span with no day in it satisfies "nothing disagreed" for free.
 
         The state every account is CREATED in: the books open and the
@@ -325,7 +323,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
-                db, account, stated="1000.00",
+                account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
@@ -340,9 +338,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             assert resolved.reconciliation.disagreeing == 0
             assert resolved.reconciliation.reconciles is False
 
-    def test_an_account_with_NO_statement_has_NO_verdict(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_an_account_with_NO_statement_has_NO_verdict(self, app, seed_user, seed_periods):
         """An absence, never an empty comparison.
 
         "Nobody has imported a statement" and "the statements say nothing
@@ -352,7 +348,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         with app.app_context():
             a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
 
@@ -365,9 +361,8 @@ class TestWhetherAStatementReconcilesTheSPAN:
 class TestTheStatesADVERSARIALReviewAskedFor:
     """Four shapes the code reaches that its first build left ungraded."""
 
-    def test_a_BACK_DATED_assertion_BELOW_the_books_never_governs(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_BACK_DATED_assertion_BELOW_the_books_never_governs(self, app, seed_user):
         """Finding N-400's state reaches this figure at all -- and it does not.
 
         Nothing bounds an assertion at its account's ``opened_on``
@@ -391,7 +386,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 10))
             a_balance_typed_on(
-                seed_user, db, "600.00", date(2026, 3, 5),
+                seed_user, "600.00", date(2026, 3, 5),
                 account=account,
             )
             db.session.commit()
@@ -408,9 +403,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             # which is the only way this state is reachable.
             assert difference.span.is_empty is True
 
-    def test_TWO_assertions_on_ONE_day_take_the_LAST(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_TWO_assertions_on_ONE_day_take_the_LAST(self, app, seed_user, seed_periods):
         """The governing declaration is the last one TYPED, not the first.
 
         The shape this arc measured on production Checking 2026-04-15 -- three
@@ -428,10 +421,10 @@ class TestTheStatesADVERSARIALReviewAskedFor:
         with app.app_context():
             a_row_settled_on(seed_user, seed_periods[4], "150.00", date(2026, 3, 3))
             a_balance_typed_on(
-                seed_user, db, "900.00", date(2026, 3, 3),
+                seed_user, "900.00", date(2026, 3, 3),
             )
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             db.session.commit()
 
@@ -443,7 +436,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             assert difference.amount == Decimal("150.00")
 
     def test_a_CREDIT_CARD_is_served_and_its_signs_are_LEDGER_NATIVE(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A liability the cash detail page serves, and nothing else covered.
 
@@ -474,7 +467,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
                 account=card,
             )
             a_balance_typed_on(
-                seed_user, db, "-300.00", date(2026, 3, 20),
+                seed_user, "-300.00", date(2026, 3, 20),
                 account=card,
             )
             db.session.commit()
@@ -486,9 +479,8 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             assert difference.books == Decimal("-250.00")
             assert difference.amount == Decimal("-50.00")
 
-    def test_a_span_of_TWO_YEARS_costs_no_day_list(
-        self, app, seed_user, seed_periods, db,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_span_of_TWO_YEARS_costs_no_day_list(self, app, seed_user):
         """The seeded account's own span is 789 days, and that is the ordinary case.
 
         Its books open 2024-01-04 and a declaration lands 2026-03-03, so the
@@ -504,10 +496,10 @@ class TestTheStatesADVERSARIALReviewAskedFor:
         """
         with app.app_context():
             a_balance_typed_on(
-                seed_user, db, "1000.00", date(2026, 3, 3),
+                seed_user, "1000.00", date(2026, 3, 3),
             )
             _seed_import(
-                db, seed_user["account"], stated="1000.00",
+                seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],

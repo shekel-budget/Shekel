@@ -4,7 +4,8 @@ import logging
 import re
 from datetime import timedelta
 
-from app import create_app
+import pytest
+
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
@@ -16,6 +17,7 @@ from app.models.pay_era import CADENCE_DAYS_MAX, CADENCE_DAYS_MIN
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.schemas.validation.pay_periods import PERIOD_BATCH_MAX
 from app.utils.dates import display_today
+from tests._limited_app import limited_app
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._test_helpers import enable_mfa, register_form_data
 from tests._two_factor_sign_in import (
@@ -101,9 +103,7 @@ class TestRegistration:
             assert f'min="{CALENDAR_DATE_MIN.isoformat()}"'.encode() in body
             assert f'max="{CALENDAR_DATE_MAX.isoformat()}"'.encode() in body
 
-    def test_register_persists_a_stated_pay_history_opening(
-        self, app, db, client,
-    ):
+    def test_register_persists_a_stated_pay_history_opening(self, app, client):
         """The form's fourth control reaches ``budget.pay_schedule``.
 
         Plan step **balance:X-bh-2**.  End to end over HTTP rather than at the
@@ -131,9 +131,7 @@ class TestRegistration:
                 user.id,
             ).history_opens_on.isoformat() == opening
 
-    def test_register_with_the_history_box_untouched_stores_NULL(
-        self, app, db, client,
-    ):
+    def test_register_with_the_history_box_untouched_stores_NULL(self, app, client):
         """THE CONTROL, and the commonest sign-up.
 
         ``register_form_data`` posts ``history_opens_on=""`` because that is
@@ -158,9 +156,8 @@ class TestRegistration:
                 user.id,
             ).history_opens_on is None
 
-    def test_register_preserves_the_pay_schedule_inputs_on_error(
-        self, app, client, seed_user,
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_register_preserves_the_pay_schedule_inputs_on_error(self, app, client):
         """A rejected submission re-renders with the stated schedule intact.
 
         The credential fields already survived a round trip; the three new
@@ -349,9 +346,8 @@ class TestRegistration:
                 ("GET", "/settings", "settings.show"),
             ]
 
-    def test_register_success_new_user_sees_empty_grid(
-        self, app, client, seed_user, seed_periods_today
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_register_success_new_user_sees_empty_grid(self, app, client):
         """A newly registered user sees an empty grid with no seed user data.
 
         Verifies complete data isolation: the new user's grid does not
@@ -384,9 +380,8 @@ class TestRegistration:
             # Should NOT contain seed user data.
             assert b"Rent Payment" not in grid_resp.data
 
-    def test_register_duplicate_email_shows_error(
-        self, app, client, seed_user
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_register_duplicate_email_shows_error(self, app, client):
         """POST /register with an existing email shows the conflict error.
 
         Uses the seed_user fixture (test@shekel.local) to trigger a
@@ -403,9 +398,8 @@ class TestRegistration:
             assert response.status_code == 200
             assert b"already exists" in response.data
 
-    def test_register_duplicate_email_preserves_form_input(
-        self, app, client, seed_user
-    ):
+    @pytest.mark.usefixtures("client", "seed_user")
+    def test_register_duplicate_email_preserves_form_input(self, app, client):
         """POST /register with a duplicate email preserves the submitted values.
 
         After a conflict error, the form should be re-rendered with the
@@ -487,9 +481,7 @@ class TestRegistration:
             location = response.headers.get("Location", "")
             assert "register" not in location
 
-    def test_register_post_redirects_when_authenticated(
-        self, app, auth_client, seed_user
-    ):
+    def test_register_post_redirects_when_authenticated(self, app, auth_client):
         """POST /register redirects when already logged in, creating no new user.
 
         Verifies that authenticated users cannot create additional
@@ -628,63 +620,16 @@ class TestRegistration:
             assert response.status_code == 200
             assert b"Create an account" in response.data
 
-    def test_register_post_rate_limited(self, app):
-        """POST /register is rate-limited to 3 per hour (H5).
-
-        Uses the same pattern as test_rate_limiting_after_5_attempts:
-        create a fresh app with RATELIMIT_ENABLED=True, then verify
-        the 4th POST triggers a 429.
-
-        ``try``/``finally`` cleanup: the limiter is reset and disabled
-        even when the assertion below fails.  Without this guard a
-        failed assertion would leave ``limiter.enabled = True`` and a
-        populated rate-limit bucket on the Limiter singleton, which
-        every subsequent test on the same xdist worker would
-        inherit -- see ``phase1-flake-investigation.md`` failure
-        shape #1 for the full failure mode.
-        """
-        with app.app_context():
-            rate_app = create_app("testing")
-            rate_app.config["RATELIMIT_ENABLED"] = True
-
-            from app.rate_limits import limiter
-            limiter.enabled = True
-            limiter.init_app(rate_app)
-
-            try:
-                rate_client = rate_app.test_client()
-
-                with rate_app.app_context():
-                    # Make 3 registration attempts (within the limit).
-                    for i in range(3):
-                        rate_client.post("/register", data=register_form_data(
-                            email=f"bot{i}@example.com",
-                            display_name=f"Bot {i}",
-                            password="securepass123",
-                            confirm_password="securepass123",
-                        ))
-
-                    # 4th attempt should be rate-limited.
-                    response = rate_client.post("/register", data=register_form_data(
-                        email="bot3@example.com",
-                        display_name="Bot 3",
-                        password="securepass123",
-                        confirm_password="securepass123",
-                    ))
-                    assert response.status_code == 429
-            finally:
-                # Clean up: dispose the secondary app's engine to
-                # release connections, clear the rate-limit storage's
-                # counters (so a future test that flips
-                # ``limiter.enabled = True`` without calling
-                # ``init_app`` cannot inherit non-zero counts from
-                # this test -- see Issue 2a of
-                # shekel-audits/security-2026-04-15/c-38-followups.md),
-                # and reset limiter for other tests.  The ``finally``
-                # guarantees this runs even if an assertion above
-                # raised.
-                with rate_app.app_context():
-                    db.engine.dispose()
-                if limiter._storage is not None:  # pylint: disable=protected-access
-                    limiter.reset()
-                limiter.enabled = False
+    def test_register_post_rate_limited(self):
+        """POST /register is rate-limited to 3 per hour (H5): the 4th is refused."""
+        with limited_app() as limited, limited.app_context():
+            browser = limited.test_client()
+            # 3 registration attempts are within the limit; the 4th is past it.
+            for i in range(4):
+                response = browser.post("/register", data=register_form_data(
+                    email=f"bot{i}@example.com",
+                    display_name=f"Bot {i}",
+                    password="securepass123",
+                    confirm_password="securepass123",
+                ))
+            assert response.status_code == 429

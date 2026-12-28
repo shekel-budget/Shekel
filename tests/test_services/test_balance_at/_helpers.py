@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import AcctTypeEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import CalcMethod, PaycheckLineKind
 from app.models.transaction_template import TransactionTemplate
@@ -51,7 +52,7 @@ def _no_baseline(user_id):
 _NOT_THE_SERIES = Decimal("7.77")
 
 
-def _derived_income_row(db, seed_user, account, period, amount):
+def _derived_income_row(seed_user, account, period, amount):
     """A projected income row DECLARED derived, priced by a definition's series.
 
     **What replaced a monkeypatched read-time repair at plan step X-au-d.**  A
@@ -90,7 +91,6 @@ def _derived_income_row(db, seed_user, account, period, amount):
     ``_stated_amount`` reading the newest version: both cases fail.
 
     Args:
-        db: The test session fixture.
         seed_user: The seeded owner bundle.
         account: The account the row's money moves through.
         period: The pay period the row is funded in.
@@ -119,16 +119,15 @@ def _derived_income_row(db, seed_user, account, period, amount):
     )
     assert newest_price(template) == _NOT_THE_SERIES
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     return generate_row_of(template, period)
 
 
-def _make_hysa(db, seed_user, anchor_period, balance):
+def _make_hysa(seed_user, anchor_period, balance):
     """Create an HYSA account (INTEREST) via the shared factory (5% APY daily).
 
-    Thin adapter over :func:`tests._test_helpers.create_hysa_account` that
-    keeps this suite's ``(db, seed_user, ...)`` call convention while the HYSA
-    construction itself lives in the one shared home.
+    Thin adapter over :func:`tests._test_helpers.create_hysa_account`, the one
+    shared home of the HYSA construction, handing it the suite's session.
     """
     return create_hysa_account(seed_user, db.session, anchor_period, balance)
 
@@ -151,10 +150,7 @@ def _owed_today(account, ctx) -> Decimal:
     return liability_sign.owed(balance_at.balance_at(account, ctx, ctx.as_of))
 
 
-def _make_mortgage(
-    db, seed_user, anchor_period, balance, origination_date, name="Mortgage",
-    *, tracked_from=None,
-):
+def _make_mortgage(seed_user, balance, origination_date, name="Mortgage", *, tracked_from=None):
     """Create a Mortgage (AMORTIZING) through the shared loan factory.
 
     ``name`` is parameterised so a test can seed two mortgages in one user
@@ -235,7 +231,7 @@ def _paid_then_trued_loan(seed_user, db_session, periods):
     # (``create_settled_transfer`` otherwise settles at ``now()``).
     for idx, paid in ((1, date(2026, 2, 1)), (3, date(2026, 3, 1))):
         create_settled_transfer(
-            seed_user, db_session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             periods[idx], amount=Decimal("2000.00"),
             settled_on=paid,
         )
@@ -248,7 +244,7 @@ def _paid_then_trued_loan(seed_user, db_session, periods):
     return loan
 
 
-def _add_flat_deduction(db, profile, account, amount):
+def _add_flat_deduction(profile, account, amount):
     """Add an active flat pre-tax paycheck deduction targeting *account*.
 
     The growth engine's contribution feed: a flat per-period employee
@@ -409,7 +405,7 @@ def _column(
     )
 
 
-def _seed_grid_activity(db, seed_user, periods):
+def _seed_grid_activity(seed_user, periods):
     """Add one projected income and one projected expense to the grid account.
 
     Gives the columns something to be non-zero ABOUT: an all-empty account

@@ -40,7 +40,7 @@ import pytest
 from limits.storage import MemoryStorage
 
 from app import create_app
-from app.extensions import db as _db
+from app.extensions import db
 from app.rate_limits import limiter, rate_limit_key
 from app.utils.log_events import EVT_RATE_LIMIT_EXCEEDED
 from tests._configurations import suite_app_with
@@ -112,7 +112,7 @@ def _disable_limiter(rate_app):
     shekel-audits/security-2026-04-15/c-38-followups.md Issue 2a.
     """
     with rate_app.app_context():
-        _db.engine.dispose()
+        db.engine.dispose()
     # ``limiter.reset()`` asserts ``_storage is not None`` internally;
     # the helper is only ever called after ``_enable_limiter_on_fresh_
     # app`` has run ``init_app`` (which populates ``_storage``), so the
@@ -136,7 +136,7 @@ class TestDefaultLimitCeiling:
     request rate.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_default_per_minute_limit_trips_on_undecorated_route(self):
         """A route with no @limiter.limit gets the default per-minute ceiling.
 
@@ -182,7 +182,7 @@ class TestDefaultLimitCeiling:
         finally:
             _disable_limiter(rate_app)
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_default_limit_emits_retry_after_header(self):
         """A 429 from the default ceiling carries a Retry-After header.
 
@@ -242,7 +242,7 @@ class TestHealthEndpointExemption:
     self-inflicted DoS on rate limiting.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_health_bypasses_per_minute_default_ceiling(self):
         """/health must succeed past the 30/minute default ceiling.
 
@@ -285,7 +285,7 @@ class TestFailClosedOnStorageOutage:
     during a Valkey outage.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_storage_outage_returns_5xx_not_200(self):
         """A storage exception during a rate-limit check produces 5xx.
 
@@ -439,13 +439,8 @@ class TestEachClientHasItsOwnCounter:
     """Requests through nginx count per client, and no header buys another count."""
 
     @pytest.fixture
-    def rate_client(self, app):  # pylint: disable=unused-argument
+    def rate_client(self):
         """A client of a fresh app with the limiter on.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
-        app is built before this one: each ``create_app`` re-initialises the
-        one global limiter, and the last app built decides whether it is on
-        (``tests/_limited_app.py``).
 
         Yields:
             The test client.
@@ -547,7 +542,7 @@ class TestEachAccountHasItsOwnCounter:
     """
 
     @pytest.fixture
-    def counted_app(self, app):  # pylint: disable=unused-argument
+    def counted_app(self):
         """A fresh app with the limiter on and an undecorated gated route.
 
         The limiter is on from the start of ``create_app``, as in production,
@@ -558,9 +553,6 @@ class TestEachAccountHasItsOwnCounter:
 
         The route costs nothing to answer and carries only the default
         ceiling, so its 30-a-minute clause is what a test spends.
-
-        Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's
-        app is built before this one, for the reason ``rate_client`` gives.
 
         Yields:
             The app.
@@ -662,7 +654,7 @@ class TestRateLimitHeaders:
     to inspect Valkey directly to learn current consumption.
     """
 
-    @pytest.mark.usefixtures("app", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_x_ratelimit_headers_present_on_limited_route(self):
         """A limited request carries X-RateLimit-Limit and -Remaining headers.
 
@@ -779,4 +771,3 @@ class TestStorageBackendIsConfigDriven:
 # for several tests in this module.  Importing it implicitly via
 # function arguments wires the fixture chain; an explicit pytest.mark
 # is not needed.
-pytestmark = pytest.mark.usefixtures("setup_database")

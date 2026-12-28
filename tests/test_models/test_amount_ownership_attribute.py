@@ -143,7 +143,7 @@ class TestTheEmptyPairIsTheDatabasesToRefuse:
         )
 
     def test_a_row_stating_no_ownership_is_refused_at_the_database(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A row that never states its ownership, stopped by the CHECK.
 
@@ -177,9 +177,7 @@ class TestTheFactoryAbsorbsTheEmptyPair:
     ``Session.is_modified`` on a pending row whose composite was never set.
     """
 
-    def test_reading_the_composites_history_does_not_raise(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_reading_the_composites_history_does_not_raise(self, app, seed_user, seed_periods):
         """Re-declare an expired row, then ask SQLAlchemy what changed."""
         with app.app_context():
             txn = _row(
@@ -200,7 +198,7 @@ class TestTheFactoryAbsorbsTheEmptyPair:
             db.session.rollback()
 
     def test_is_modified_on_a_row_that_never_stated_its_ownership(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The second path SQLAlchemy builds the empty pair on.
 
@@ -225,7 +223,7 @@ class TestTheFactoryAbsorbsTheEmptyPair:
 class TestThePublicNamesAreReadOnly:
     """Every write spelling raises, including the two a census cannot see."""
 
-    def test_a_direct_assignment_raises(self, app, db, seed_user, seed_periods):
+    def test_a_direct_assignment_raises(self, app, seed_user, seed_periods):
         """``row.estimated_amount = x`` -- the spelling four services used."""
         with app.app_context():
             txn = _row(
@@ -234,9 +232,7 @@ class TestThePublicNamesAreReadOnly:
             with pytest.raises(AttributeError):
                 txn.estimated_amount = Decimal("2.00")
 
-    def test_a_setattr_over_a_variable_name_raises(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_setattr_over_a_variable_name_raises(self, app, seed_user, seed_periods):
         """The SPLAT shape, and the reason the census was never enough.
 
         ``recurrence_engine/_maintain.py`` and
@@ -253,9 +249,7 @@ class TestThePublicNamesAreReadOnly:
                 with pytest.raises(AttributeError):
                     setattr(txn, field, Decimal("2.00"))
 
-    def test_the_declarative_constructor_raises(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_declarative_constructor_raises(self, app, seed_user, seed_periods):
         """``Transaction(estimated_amount=...)`` raises at construction.
 
         SQLAlchemy's declarative ``__init__`` is a ``setattr`` loop, so the
@@ -266,7 +260,7 @@ class TestThePublicNamesAreReadOnly:
             with pytest.raises(AttributeError):
                 _row(seed_user, seed_periods, estimated_amount=Decimal("1.00"))
 
-    def test_the_transfer_twin_is_read_only_too(self, app, db, seed_full_user_data):
+    def test_the_transfer_twin_is_read_only_too(self, app, seed_full_user_data):
         """``Transfer.amount`` is the same rule on the second table."""
         with app.app_context():
             xfer = Transfer(
@@ -286,9 +280,7 @@ class TestThePublicNamesAreReadOnly:
 class TestTheReadsAndQueriesAreUnchanged:
     """The shims are why 414 call sites did not have to learn the pair."""
 
-    def test_the_shims_project_both_states(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_shims_project_both_states(self, app, seed_user, seed_periods):
         """An OWN row and a DERIVED row read back through the old names."""
         with app.app_context():
             own = _row(
@@ -306,7 +298,7 @@ class TestTheReadsAndQueriesAreUnchanged:
             assert derived.amount_source_id == template
 
     def test_a_row_with_no_ownership_reads_none_rather_than_raising(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The shims read the COLUMN, so a half-built row answers.
 
@@ -320,9 +312,7 @@ class TestTheReadsAndQueriesAreUnchanged:
             assert bare.amount_source_id is None
             assert bare.amount_ownership is None
 
-    def test_the_class_level_names_are_still_query_expressions(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_class_level_names_are_still_query_expressions(self, app, seed_user, seed_periods):
         """``filter``, ``order_by`` and ``is_()`` keep working unchanged.
 
         The property that let the shims be ``hybrid_property`` rather than
@@ -345,9 +335,7 @@ class TestTheReadsAndQueriesAreUnchanged:
             ).all()
             assert [r.id for r in found] == [txn.id]
 
-    def test_a_composite_write_is_visible_before_the_flush(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_composite_write_is_visible_before_the_flush(self, app, seed_user, seed_periods):
         """A door that states an amount can read it back in the same act.
 
         ``carry_forward_service`` and ``mutations`` both write the ownership

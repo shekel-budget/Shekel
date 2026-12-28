@@ -22,6 +22,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app import models
 from app.audit_infrastructure import AUDITED_TABLES, EXPECTED_TRIGGER_COUNT
+from app.extensions import db
 from tests._test_helpers import (
     load_migration_module,
     make_salary_profile,
@@ -95,14 +96,14 @@ class TestTheRevision:
 class TestItIsGoneAtHead:
     """What a database at head, and the code beside it, no longer holds."""
 
-    def test_the_table_and_its_sequence_are_gone(self, db):
+    def test_the_table_and_its_sequence_are_gone(self):
         """Neither the table nor the id sequence it owned exists."""
         assert not _exists(db.session)
         assert db.session.execute(
             text("SELECT to_regclass('salary.ytd_tax_checkpoints_id_seq')"),
         ).scalar_one() is None
 
-    def test_the_audited_list_omits_it_and_the_count_agrees(self, db):
+    def test_the_audited_list_omits_it_and_the_count_agrees(self):
         """``AUDITED_TABLES`` does not name it, and head's triggers are exactly its own.
 
         A forgotten entry would leave the deploy expecting a trigger no table
@@ -119,7 +120,7 @@ class TestItIsGoneAtHead:
 class TestTheDowngradeRecreatesIt:
     """The downgrade brings the table back in production's shape, empty."""
 
-    def test_the_columns_are_production_s(self, db):
+    def test_the_columns_are_production_s(self):
         """Each column in production's order, with its type, nullability and default."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         columns = db.session.execute(text(
@@ -131,7 +132,7 @@ class TestTheDowngradeRecreatesIt:
         )).all()
         assert [tuple(row) for row in columns] == PRODUCTION_COLUMNS
 
-    def test_the_constraints_are_production_s(self, db):
+    def test_the_constraints_are_production_s(self):
         """Every key, CHECK and NOT NULL, by production's names and definitions."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         constraints = db.session.execute(text(
@@ -140,7 +141,7 @@ class TestTheDowngradeRecreatesIt:
         ), {"t": _TABLE}).all()
         assert [tuple(row) for row in constraints] == PRODUCTION_CONSTRAINTS
 
-    def test_the_indexes_are_production_s(self, db):
+    def test_the_indexes_are_production_s(self):
         """Every index, by production's names and definitions."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         indexes = db.session.execute(text(
@@ -150,7 +151,7 @@ class TestTheDowngradeRecreatesIt:
         )).all()
         assert [tuple(row) for row in indexes] == PRODUCTION_INDEXES
 
-    def test_the_audit_trigger_is_production_s(self, db):
+    def test_the_audit_trigger_is_production_s(self):
         """The audit trigger an earlier image's deploy asks for, and no other."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         triggers = db.session.execute(text(
@@ -160,7 +161,7 @@ class TestTheDowngradeRecreatesIt:
         ), {"t": _TABLE}).all()
         assert [tuple(row) for row in triggers] == PRODUCTION_TRIGGERS
 
-    def test_the_earlier_image_s_trigger_count_is_met(self, db):
+    def test_the_earlier_image_s_trigger_count_is_met(self):
         """One more audit trigger than head: what the earlier image's deploy counts."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT + 1
@@ -169,7 +170,7 @@ class TestTheDowngradeRecreatesIt:
 class TestTheUpgrade:
     """The drop runs only over an empty table, and stops whole otherwise."""
 
-    def test_down_and_up_again_leaves_nothing(self, db):
+    def test_down_and_up_again_leaves_nothing(self):
         """A rollback and re-deploy: the recreated empty table drops again."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         assert _exists(db.session)
@@ -177,7 +178,7 @@ class TestTheUpgrade:
         assert not _exists(db.session)
         assert _audit_trigger_count(db.session) == EXPECTED_TRIGGER_COUNT
 
-    def test_a_checkpoint_row_refuses_the_drop(self, db, seed_user):
+    def test_a_checkpoint_row_refuses_the_drop(self, seed_user):
         """A row stops the upgrade, naming its job and date, and the row stays.
 
         The refusal comes before any statement, so the table and the row are
@@ -200,7 +201,7 @@ class TestTheUpgrade:
             text("SELECT count(*) FROM salary.ytd_tax_checkpoints"),
         ).scalar_one() == 1
 
-    def test_a_key_added_later_refuses_the_drop(self, db):
+    def test_a_key_added_later_refuses_the_drop(self):
         """No CASCADE: a key onto the table from outside stops the upgrade whole.
 
         A CASCADE would drop the key and say nothing.

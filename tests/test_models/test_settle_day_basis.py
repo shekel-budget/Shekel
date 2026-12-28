@@ -196,9 +196,7 @@ class TestTheDayAndItsBasisArePairedBothWays:
     a basis with no day is residue nothing means.
     """
 
-    def test_a_purchase_day_with_no_basis_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_day_with_no_basis_is_refused(self, app, seed_user, seed_periods):
         """The ``->`` direction: a day nobody can classify is unstorable."""
         with app.app_context():
             _, entry = _make_envelope_with_purchase(
@@ -215,9 +213,7 @@ class TestTheDayAndItsBasisArePairedBothWays:
             )
             db.session.rollback()
 
-    def test_a_purchase_basis_with_no_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_basis_with_no_day_is_refused(self, app, seed_user, seed_periods):
         """The ``<-`` direction: a basis left behind with no day."""
         with app.app_context():
             _, entry = _make_envelope_with_purchase(
@@ -236,9 +232,7 @@ class TestTheDayAndItsBasisArePairedBothWays:
             )
             db.session.rollback()
 
-    def test_the_whole_pair_together_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_whole_pair_together_is_accepted(self, app, seed_user, seed_periods):
         """The legitimate act, so the refusals above are not a blanket ban.
 
         Without this the two cases are satisfied by a constraint that refuses
@@ -257,9 +251,7 @@ class TestTheDayAndItsBasisArePairedBothWays:
             assert recorded_settle_day(entry) == an_asserted_day(day)
             db.session.rollback()
 
-    def test_both_columns_empty_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_both_columns_empty_is_accepted(self, app, seed_user, seed_periods):
         """A purchase the bank has not taken yet carries neither."""
         with app.app_context():
             _, entry = _make_envelope_with_purchase(seed_user, seed_periods)
@@ -321,9 +313,7 @@ class TestAPurchasesDayRefusesAnInstant:
     :func:`app.models.mixins.reject_settle_instant`.
     """
 
-    def test_a_purchase_refuses_an_instant_on_assignment(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_refuses_an_instant_on_assignment(self, app, seed_user, seed_periods):
         """``entry.settled_on = <datetime>`` raises before anything is stored."""
         with app.app_context():
             _, entry = _make_envelope_with_purchase(
@@ -340,9 +330,7 @@ class TestAPurchasesDayRefusesAnInstant:
             assert entry.settled_on == seed_periods[0].start_date
             db.session.rollback()
 
-    def test_a_purchase_refuses_an_instant_in_its_constructor(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_purchase_refuses_an_instant_in_its_constructor(self, app, seed_user, seed_periods):
         """The declarative constructor assigns through ``setattr`` too."""
         with app.app_context():
             with pytest.raises(TypeError, match="must be a date"):
@@ -360,9 +348,7 @@ class TestThePairHasOneReader:
     ``tests/test_services/test_money_writer``.
     """
 
-    def test_it_answers_the_day_and_the_basis_on_every_basis(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_it_answers_the_day_and_the_basis_on_every_basis(self, app, seed_user, seed_periods):
         """Every member is read back as stored, so none is silently dropped."""
         with app.app_context():
             _, entry = _make_envelope_with_purchase(seed_user, seed_periods)
@@ -378,9 +364,7 @@ class TestThePairHasOneReader:
                 )
             db.session.rollback()
 
-    def test_the_reader_refuses_a_half_pair(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_reader_refuses_a_half_pair(self, app, seed_user, seed_periods):
         """A pair written around every door FAILS LOUD rather than reading as none.
 
         Unreachable through the constraint, which is the point: this is what
@@ -487,7 +471,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
     """
 
     @staticmethod
-    def _unpair(db):
+    def _unpair():
         """Drop both pairing CHECKs and restore the row column the backfill reads.
 
         So the pre-backfill state is expressible and the frozen arms run
@@ -506,7 +490,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         ))
 
     @staticmethod
-    def _basis_names(db):
+    def _basis_names():
         """Return ``{transaction id: basis name}`` for every dated row."""
         rows = db.session.execute(sqlalchemy.text(
             "SELECT t.id, b.name FROM budget.transactions t "
@@ -516,7 +500,7 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         )).all()
         return {row[0]: row[1] for row in rows}
 
-    def _dated_row(self, db, seed_user, seed_periods, day, *, reconciled_by_id=None):
+    def _dated_row(self, seed_user, seed_periods, day, *, reconciled_by_id=None):
         """Stage one settled row carrying *day* and NO basis, and return it.
 
         In SQL: the row's own copy is no column of the mapped class.
@@ -533,29 +517,25 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         ), {"day": day, "balance": reconciled_by_id, "id": txn.id})
         return txn
 
-    def test_a_row_carrying_its_anchors_own_day_is_ASSERTED(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_carrying_its_anchors_own_day_is_ASSERTED(self, app, seed_user, seed_periods):
         """The reconcile panel's shape: the link AND the assertion's own day."""
         with app.app_context():
-            self._unpair(db)
+            self._unpair()
             anchor = append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(last_covered_day(seed_periods[0])),
             )
             txn = self._dated_row(
-                db, seed_user, seed_periods, anchor.observed_on,
+                seed_user, seed_periods, anchor.observed_on,
                 reconciled_by_id=anchor.id,
             )
 
             _MIGRATION.classify_settle_days(db.session.connection())
 
-            assert self._basis_names(db)[txn.id] == "asserted"
+            assert self._basis_names()[txn.id] == "asserted"
             db.session.rollback()
 
-    def test_a_LINKED_row_whose_day_has_MOVED_is_ENTERED(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_LINKED_row_whose_day_has_MOVED_is_ENTERED(self, app, seed_user, seed_periods):
         """The firing control the arm's predicate exists for.
 
         Delete the arm's `settled_on = <the anchor's own observed_on>` test --
@@ -565,40 +545,36 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         the classifier of record.
         """
         with app.app_context():
-            self._unpair(db)
+            self._unpair()
             anchor = append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(last_covered_day(seed_periods[0])),
             )
             moved = anchor.observed_on - timedelta(days=4)
             txn = self._dated_row(
-                db, seed_user, seed_periods, moved,
+                seed_user, seed_periods, moved,
                 reconciled_by_id=anchor.id,
             )
 
             _MIGRATION.classify_settle_days(db.session.connection())
 
-            assert self._basis_names(db)[txn.id] == "entered"
+            assert self._basis_names()[txn.id] == "entered"
             db.session.rollback()
 
-    def test_a_row_with_no_evidence_at_all_is_ENTERED(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_with_no_evidence_at_all_is_ENTERED(self, app, seed_user, seed_periods):
         """Every dated row lands somewhere: the arm that admits the rest."""
         with app.app_context():
-            self._unpair(db)
+            self._unpair()
             txn = self._dated_row(
-                db, seed_user, seed_periods, seed_periods[0].start_date,
+                seed_user, seed_periods, seed_periods[0].start_date,
             )
 
             _MIGRATION.classify_settle_days(db.session.connection())
 
-            assert self._basis_names(db)[txn.id] == "entered"
+            assert self._basis_names()[txn.id] == "entered"
             db.session.rollback()
 
-    def test_no_dated_row_is_left_unclassified(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_dated_row_is_left_unclassified(self, app, seed_user, seed_periods):
         """The arms are EXHAUSTIVE, which is what the pairing CHECK then needs.
 
         The migration adds the biconditional immediately after the backfill, so
@@ -607,23 +583,23 @@ class TestTheBackfillArmsAreExactOverTheirOwnPredicates:
         about any one of them.
         """
         with app.app_context():
-            self._unpair(db)
+            self._unpair()
             anchor = append_balance_assertion(
                 db.session, seed_user["account"],
                 Decimal("1000.00"), settle_instant_on(last_covered_day(seed_periods[0])),
             )
             self._dated_row(
-                db, seed_user, seed_periods, anchor.observed_on,
+                seed_user, seed_periods, anchor.observed_on,
                 reconciled_by_id=anchor.id,
             )
             self._dated_row(
-                db, seed_user, seed_periods,
+                seed_user, seed_periods,
                 anchor.observed_on - timedelta(days=4),
             )
 
             _MIGRATION.classify_settle_days(db.session.connection())
 
-            assert None not in self._basis_names(db).values()
+            assert None not in self._basis_names().values()
             db.session.rollback()
 
     def test_the_three_members_are_seeded_and_resolvable(self, app):
@@ -650,9 +626,7 @@ class TestTheDayBasisMovesNoMoney:
     project's own reader must answer the same figure whatever its basis says.
     """
 
-    def test_every_basis_values_the_row_identically(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_every_basis_values_the_row_identically(self, app, seed_user, seed_periods):
         """One row, three bases, one figure."""
         # pylint: disable-next=import-outside-toplevel
         from app.services.row_valuation import settled_figure
@@ -676,9 +650,7 @@ class TestTheDayBasisMovesNoMoney:
             assert figures == {Decimal("300.00")}
             db.session.rollback()
 
-    def test_the_day_itself_survives_a_basis_change(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_day_itself_survives_a_basis_change(self, app, seed_user, seed_periods):
         """Raising a basis does not move the day the ledger files money under.
 
         This is what makes the confirmation arm safe: the matcher writes
@@ -707,9 +679,7 @@ class TestTheFigureBasisAndTheDayBasisAreDifferentColumns:
     and repeating it for the DAY would be the same defect one column over.
     """
 
-    def test_an_undo_takes_the_day_pair_and_what_moved(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_undo_takes_the_day_pair_and_what_moved(self, app, seed_user, seed_periods):
         """Paid at a typed $287.31 and undone: the day, its basis and the figure go.
 
         step#6229's first Decision.  The figure was kept until then: the

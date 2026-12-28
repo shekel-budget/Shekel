@@ -68,9 +68,8 @@ def _on_jan_22():
 
 
 @pytest.fixture(name="card")
-def _the_card(on_jan_22, seed_user, seed_periods):
+def _the_card(seed_user, seed_periods):
     """The Visa, $800.00 on it from Jan 6 under a checking envelope, nothing ticked."""
-    del on_jan_22
     card = _card(seed_user)
     row = _envelope(seed_user, seed_periods[0], "900.00")
     _swipe(seed_user, row, card, "800.00", _JAN_6)

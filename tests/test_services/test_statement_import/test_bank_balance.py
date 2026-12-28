@@ -16,6 +16,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum
+from app.extensions import db
 from app.models.statement_import import (
     BankStatementLine,
     StatementLineSighting,
@@ -40,16 +41,14 @@ _UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
 class TestTheFoldWalksFromTheAnchor:
     """The bank's balance at the end of any day the lines reach."""
 
-    def test_the_anchors_OWN_day_is_the_figure_verbatim(
-        self, app, db, seed_user,
-    ):
+    def test_the_anchors_OWN_day_is_the_figure_verbatim(self, seed_user):
         """The fold's fixed point: at the anchor's day nothing has been added.
 
         It is the one day whose answer no arithmetic can get wrong, which is
         what makes every other day checkable against it.
         """
         _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
@@ -60,13 +59,13 @@ class TestTheFoldWalksFromTheAnchor:
             seed_user["account"].id, date(2026, 3, 3),
         ) == Decimal("1085.00")
 
-    def test_a_LATER_day_adds_the_lines_between(self, app, db, seed_user):
+    def test_a_LATER_day_adds_the_lines_between(self, seed_user):
         """1085.00 at 03-03, then +60.00 on 03-05, is 1145.00 at 03-05.
 
         03-04 carries no line, so the balance holds; 03-05 adds its own.
         """
         _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "25.00"),
                    (date(2026, 3, 5), "60.00")],
@@ -80,9 +79,7 @@ class TestTheFoldWalksFromTheAnchor:
             account_id, date(2026, 3, 5),
         ) == Decimal("1145.00")
 
-    def test_a_day_PAST_the_recorded_span_is_not_answered(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_PAST_the_recorded_span_is_not_answered(self, seed_user):
         """Nobody has imported that day, so nobody knows what posted on it.
 
         **The most tempting wrong answer in the module**: the arithmetic runs
@@ -93,7 +90,7 @@ class TestTheFoldWalksFromTheAnchor:
         unfounded line.
         """
         _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "25.00"),
                    (date(2026, 3, 5), "60.00")],
@@ -103,16 +100,14 @@ class TestTheFoldWalksFromTheAnchor:
             seed_user["account"].id, date(2026, 3, 6),
         ) is None
 
-    def test_an_EARLIER_day_subtracts_with_no_branch_deciding_the_sign(
-        self, app, db, seed_user,
-    ):
+    def test_an_EARLIER_day_subtracts_with_no_branch_deciding_the_sign(self, seed_user):
         """Before the anchor the same subtraction runs the other way.
 
         1085.00 at 03-03 less the 03-03 line (+25.00) is 1060.00 at 03-02, and
         less 03-02's (-40.00) too is 1100.00 at 03-01.
         """
         _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
@@ -127,7 +122,7 @@ class TestTheFoldWalksFromTheAnchor:
             account_id, date(2026, 3, 1),
         ) == Decimal("1100.00")
 
-    def test_the_SCALAR_is_a_sample_of_the_SERIES(self, app, db, seed_user):
+    def test_the_SCALAR_is_a_sample_of_the_SERIES(self, seed_user):
         """One derivation, two grains -- asserted rather than assumed.
 
         The codebase has measured what a second walk costs: a cash scalar and
@@ -135,7 +130,7 @@ class TestTheFoldWalksFromTheAnchor:
         Checking account.  This pins that the two entries here cannot.
         """
         _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
@@ -157,9 +152,7 @@ class TestTheFoldWalksFromTheAnchor:
                 account_id, day,
             )
 
-    def test_it_sums_only_ITS_OWN_accounts_lines(
-        self, app, db, seed_user, seed_second_user,
-    ):
+    def test_it_sums_only_ITS_OWN_accounts_lines(self, seed_user, seed_second_user):
         """A real second account holding its own anchor and its own lines.
 
         A FIRING control, and it is seeded through ``seed_second_user`` rather
@@ -170,12 +163,12 @@ class TestTheFoldWalksFromTheAnchor:
         leaves the test green.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 2), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
-            db, seed_second_user["account"], stated="9000.00",
+            seed_second_user["account"], stated="9000.00",
             effective_on=date(2026, 3, 2), proved=True,
             file_name="other.csv",
             lines=[(date(2026, 3, 1), "8000.00"),
@@ -199,7 +192,7 @@ class TestAnAccountWithNoAnchorHasNoBankBalance:
     with that ruling.
     """
 
-    def test_no_import_at_all_answers_NOTHING(self, app, db, seed_user):
+    def test_no_import_at_all_answers_NOTHING(self, seed_user):
         """Nothing recorded, so no run and nothing to walk from."""
         folded = fold_bank_balances(
             seed_user["account"].id, [date(2026, 3, 1)],
@@ -211,7 +204,7 @@ class TestAnAccountWithNoAnchorHasNoBankBalance:
             seed_user["account"].id, date(2026, 3, 1),
         ) is None
 
-    def test_an_UNANCHORED_import_places_no_figure(self, app, db, seed_user):
+    def test_an_UNANCHORED_import_places_no_figure(self, seed_user):
         """A date-range export states TODAY's balance and anchors nothing.
 
         Measured: the developer's 2026-01-02..2026-03-31 export, pulled
@@ -220,7 +213,7 @@ class TestAnAccountWithNoAnchorHasNoBankBalance:
         there, and it anchors on nothing (ruling **R-BAL64**).
         """
         _seed_import(
-            db, seed_user["account"], stated="2459.60", effective_on=None,
+            seed_user["account"], stated="2459.60", effective_on=None,
             lines=[(date(2026, 3, 1), "100.00")],
         )
 
@@ -245,12 +238,10 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
     level rests on lines that changed, so it anchors nothing either.
     """
 
-    def test_an_OWNERS_level_inside_the_run_is_not_an_anchor(
-        self, app, db, seed_user,
-    ):
+    def test_an_OWNERS_level_inside_the_run_is_not_an_anchor(self, seed_user):
         """Lines recorded, no placed statement, one true-up: nothing prices."""
         _seed_import(
-            db, seed_user["account"], stated="2459.60", effective_on=None,
+            seed_user["account"], stated="2459.60", effective_on=None,
             lines=[(date(2026, 3, 1), "100.00"),
                                   (date(2026, 3, 2), "-40.00")],
         )
@@ -269,14 +260,14 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
         assert [run.anchor for run in folded.runs] == [None]
         assert folded.balances == {}
 
-    def test_a_RELEASED_level_is_not_an_anchor(self, app, db, seed_user):
+    def test_a_RELEASED_level_is_not_an_anchor(self, seed_user):
         """Withdrawn by a later import's line, the level prices no day.
 
         The level row is still in the relation -- append-only -- and the
         release beside it is what takes it out of the walk's domain.
         """
         _seed_import(
-            db, seed_user["account"], stated="1085.00",
+            seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "25.00")],
@@ -285,7 +276,7 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
             seed_user["account"].id, date(2026, 3, 3),
         ) == Decimal("1085.00")
         cause = _seed_import(
-            db, seed_user["account"],
+            seed_user["account"],
             lines=[(date(2026, 3, 2), "-40.00")], file_name="later.csv",
         )
         release_anchors_from(
@@ -305,18 +296,16 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
 class TestTheStrongestAnchorIsWalkedFrom:
     """Chosen by evidence, with recency only as a tie-break."""
 
-    def test_a_stronger_anchor_beats_a_more_recent_weaker_one(
-        self, app, db, seed_user,
-    ):
+    def test_a_stronger_anchor_beats_a_more_recent_weaker_one(self, seed_user):
         """1,000.00 proved on 03-01 anchors, not 9,999.00 a day later that
         nothing confirms."""
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "10.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated="9999.00",
+            seed_user["account"], stated="9999.00",
             effective_on=date(2026, 3, 2),
             file_name="later.csv", lines=[(date(2026, 3, 2), "20.00")],
         )
@@ -333,9 +322,7 @@ class TestTheStrongestAnchorIsWalkedFrom:
 class TestADayTheLinesCannotREACHIsNotAnswered:
     """A gap between imports is lines nobody has imported."""
 
-    def test_a_day_across_a_GAP_is_absent_from_the_fold(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_across_a_GAP_is_absent_from_the_fold(self, seed_user):
         """Summing across a hole yields a confident wrong number.
 
         Two imports covering 03-01..03-02 and 03-10..03-11 leave 03-03..03-09
@@ -344,12 +331,12 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
         balance.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 2), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated=None, file_name="later.csv",
+            seed_user["account"], stated=None, file_name="later.csv",
             lines=[(date(2026, 3, 10), "5.00"), (date(2026, 3, 11), "5.00")],
         )
         account_id = seed_user["account"].id
@@ -364,7 +351,7 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
         assert date(2026, 3, 11) not in folded.balances
         assert bank_balance_on(account_id, date(2026, 3, 10)) is None
 
-    def test_two_ADJACENT_spans_MERGE_into_one_run(self, app, db, seed_user):
+    def test_two_ADJACENT_spans_MERGE_into_one_run(self, seed_user):
         """A span ending on the 2nd and one starting on the 3rd are contiguous.
 
         **The crossing must span BOTH**, or the test cannot see the merge.
@@ -377,12 +364,12 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
         answer blanks a report's whole bank column.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated=None, file_name="next.csv",
+            seed_user["account"], stated=None, file_name="next.csv",
             lines=[(date(2026, 3, 3), "5.00"), (date(2026, 3, 4), "7.00")],
         )
 
@@ -390,12 +377,10 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
             seed_user["account"].id, date(2026, 3, 4),
         ) == Decimal("1032.00")
 
-    def test_a_day_INSIDE_one_span_is_answered_either_side_of_the_anchor(
-        self, app, db, seed_user,
-    ):
+    def test_a_day_INSIDE_one_span_is_answered_either_side_of_the_anchor(self, seed_user):
         """The crossing is empty or wholly covered, so both directions answer."""
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 5), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 9), "20.00")],
         )
@@ -412,9 +397,7 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
 class TestCoverageIsTheDeclaredWindowOfEveryImport:
     """Ruling **R-BAL71** (amending **R-BAL53**), plan step ``bank_import:X-f6b-1``."""
 
-    def test_a_reimport_that_SIGHTED_the_lines_keeps_them_and_their_coverage(
-        self, app, db, seed_user,
-    ):
+    def test_a_reimport_that_SIGHTED_the_lines_keeps_them_and_their_coverage(self, seed_user):
         """The mutation control the sighting relation exists for.
 
         The defect an adversarial review reproduced on 2026-08-24 -- deleting
@@ -429,18 +412,18 @@ class TestCoverageIsTheDeclaredWindowOfEveryImport:
         sighting and the SECOND fails -- that is why both are graded.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
         )
         february = _seed_import(
-            db, seed_user["account"], stated=None, file_name="feb.csv",
+            seed_user["account"], stated=None, file_name="feb.csv",
             lines=[(date(2026, 2, 15), "-150.00")],
             period=(date(2026, 2, 1), date(2026, 2, 28)),
         )
         again = _seed_import(
-            db, seed_user["account"], stated=None, file_name="feb-again.csv",
+            seed_user["account"], stated=None, file_name="feb-again.csv",
             lines=[], period=(date(2026, 2, 1), date(2026, 2, 28)),
         )
         [line] = db.session.query(BankStatementLine).filter(
@@ -470,9 +453,7 @@ class TestCoverageIsTheDeclaredWindowOfEveryImport:
             account_id, date(2026, 2, 28),
         ) == Decimal("850.00")
 
-    def test_an_import_that_sighted_NO_line_still_declares_its_window(
-        self, app, db, seed_user,
-    ):
+    def test_an_import_that_sighted_NO_line_still_declares_its_window(self, seed_user):
         """A zero-line window is an observation: nothing posted in it.
 
         **This is the ruled consequence of deleting the owns-a-line gate**,
@@ -483,13 +464,13 @@ class TestCoverageIsTheDeclaredWindowOfEveryImport:
         contributed no span and the day below was unanswerable.*
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
         )
         _seed_import(
-            db, seed_user["account"], stated=None, file_name="quiet-feb.csv",
+            seed_user["account"], stated=None, file_name="quiet-feb.csv",
             lines=[], period=(date(2026, 2, 1), date(2026, 2, 28)),
         )
         account_id = seed_user["account"].id
@@ -514,9 +495,7 @@ class TestTheWalkAnchorsPerRun:
     empty.
     """
 
-    def test_a_disconnected_run_is_priced_from_its_OWN_anchor(
-        self, app, db, seed_user,
-    ):
+    def test_a_disconnected_run_is_priced_from_its_OWN_anchor(self, seed_user):
         """N-343's shape, reproduced 2026-08-24 and priced now.
 
         January: ``file_chain`` 1000.00 at 01-31.  March, across an
@@ -529,13 +508,13 @@ class TestTheWalkAnchorsPerRun:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="1000.00", effective_on=date(2026, 1, 31),
+            account, stated="1000.00", effective_on=date(2026, 1, 31),
             proved=True, lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
         _seed_import(
-            db, account, stated="500.00", effective_on=date(2026, 3, 20),
+            account, stated="500.00", effective_on=date(2026, 3, 20),
             file_name="march.csv",
             lines=[(date(2026, 3, 15), "50.00"), (date(2026, 3, 20), "-5.00")],
         )
@@ -561,9 +540,7 @@ class TestTheWalkAnchorsPerRun:
             date(2026, 3, 20): Decimal("500.00"),
         }
 
-    def test_each_run_chooses_the_strongest_then_the_latest_WITHIN_it(
-        self, app, db, seed_user,
-    ):
+    def test_each_run_chooses_the_strongest_then_the_latest_WITHIN_it(self, seed_user):
         """The account-wide rank, applied per run.
 
         Run one holds a proved level at 03-01 and an assumed one at 03-05:
@@ -572,22 +549,22 @@ class TestTheWalkAnchorsPerRun:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="1000.00", effective_on=date(2026, 3, 1),
+            account, stated="1000.00", effective_on=date(2026, 3, 1),
             proved=True, lines=[(date(2026, 3, 1), "10.00")],
             file_name="proved.csv",
         )
         _seed_import(
-            db, account, stated="9999.00", effective_on=date(2026, 3, 5),
+            account, stated="9999.00", effective_on=date(2026, 3, 5),
             file_name="assumed.csv",
             lines=[(date(2026, 3, 2), "20.00"), (date(2026, 3, 5), "1.00")],
         )
         _seed_import(
-            db, account, stated="700.00", effective_on=date(2026, 4, 10),
+            account, stated="700.00", effective_on=date(2026, 4, 10),
             file_name="april-early.csv",
             lines=[(date(2026, 4, 10), "5.00")],
         )
         _seed_import(
-            db, account, stated="710.00", effective_on=date(2026, 4, 12),
+            account, stated="710.00", effective_on=date(2026, 4, 12),
             file_name="april-late.csv",
             lines=[(date(2026, 4, 11), "3.00"), (date(2026, 4, 12), "7.00")],
         )
@@ -601,9 +578,7 @@ class TestTheWalkAnchorsPerRun:
             date(2026, 4, 12), "april-late.csv",
         )
 
-    def test_two_levels_on_ONE_day_are_told_apart_by_id_then_by_file(
-        self, app, db, seed_user,
-    ):
+    def test_two_levels_on_ONE_day_are_told_apart_by_id_then_by_file(self, seed_user):
         """A re-import of one file places a second figure on the same day.
 
         ``uq_anchor_history_statement_import`` is per import (ruling
@@ -614,12 +589,12 @@ class TestTheWalkAnchorsPerRun:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="1000.00", effective_on=date(2026, 3, 2),
+            account, stated="1000.00", effective_on=date(2026, 3, 2),
             file_name="first.csv",
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
-            db, account, stated="1000.00", effective_on=date(2026, 3, 2),
+            account, stated="1000.00", effective_on=date(2026, 3, 2),
             file_name="again.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 2)),
         )
@@ -633,9 +608,7 @@ class TestTheWalkAnchorsPerRun:
         assert checkpoint.walked == checkpoint.observed == Decimal("1000.00")
         assert checkpoint.agrees
 
-    def test_every_other_level_in_the_run_is_a_checkpoint_walked_minus_observed(
-        self, app, db, seed_user,
-    ):
+    def test_every_other_level_in_the_run_is_a_checkpoint_walked_minus_observed(self, seed_user):
         """The bank's record checked against itself.
 
         Anchor: proved 1000.00 at 03-05 over +100.00 (03-01), -40.00 (03-03),
@@ -652,24 +625,24 @@ class TestTheWalkAnchorsPerRun:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="1020.00", effective_on=date(2026, 3, 6),
+            account, stated="1020.00", effective_on=date(2026, 3, 6),
             file_name="later.csv",
             lines=[(date(2026, 3, 6), "15.00")],
         )
         _seed_import(
-            db, account, stated="1000.00", effective_on=date(2026, 3, 5),
+            account, stated="1000.00", effective_on=date(2026, 3, 5),
             proved=True, file_name="ytd.csv",
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "-40.00"),
                    (date(2026, 3, 5), "25.00")],
         )
         _seed_import(
-            db, account, stated="1075.00", effective_on=date(2026, 3, 3),
+            account, stated="1075.00", effective_on=date(2026, 3, 3),
             file_name="guessed.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         _seed_import(
-            db, account, stated="975.00", effective_on=date(2026, 3, 3),
+            account, stated="975.00", effective_on=date(2026, 3, 3),
             file_name="agreeing.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -704,9 +677,7 @@ class TestTheWalkAnchorsPerRun:
             date(2026, 3, 6): Decimal("1015.00"),
         }
 
-    def test_a_run_with_no_level_beside_an_anchored_one_anchors_on_NOTHING(
-        self, app, db, seed_user,
-    ):
+    def test_a_run_with_no_level_beside_an_anchored_one_anchors_on_NOTHING(self, seed_user):
         """Ruling **R-BAL64**: neither across the gap nor from a true-up.
 
         March is anchored; April holds lines, an owner's true-up inside it,
@@ -715,12 +686,12 @@ class TestTheWalkAnchorsPerRun:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="500.00", effective_on=date(2026, 3, 20),
+            account, stated="500.00", effective_on=date(2026, 3, 20),
             file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
         )
         _seed_import(
-            db, account, stated=None, file_name="april.csv",
+            account, stated=None, file_name="april.csv",
             lines=[(date(2026, 4, 1), "50.00"), (date(2026, 4, 5), "-20.00")],
         )
         db.session.add(AccountAnchorHistory(
@@ -741,9 +712,7 @@ class TestTheWalkAnchorsPerRun:
         assert april.checkpoints == ()
         assert folded.balances == {date(2026, 3, 20): Decimal("500.00")}
 
-    def test_a_level_on_the_day_BEFORE_a_runs_first_line_belongs_to_the_run(
-        self, app, db, seed_user,
-    ):
+    def test_a_level_on_the_day_BEFORE_a_runs_first_line_belongs_to_the_run(self, seed_user):
         """The within-file bound admits ``period_start - 1``, and so does the run.
 
         A file whose stated figure IS its opening places its level on the day
@@ -753,7 +722,7 @@ class TestTheWalkAnchorsPerRun:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="1000.00", effective_on=date(2026, 2, 28),
+            account, stated="1000.00", effective_on=date(2026, 2, 28),
             proved=True, lines=[(date(2026, 3, 1), "10.00")],
         )
 
@@ -770,9 +739,7 @@ class TestTheWalkAnchorsPerRun:
             date(2026, 3, 1): Decimal("1010.00"),
         }
 
-    def test_anchor_for_names_the_anchor_that_PRICED_the_day(
-        self, app, db, seed_user,
-    ):
+    def test_anchor_for_names_the_anchor_that_PRICED_the_day(self, seed_user):
         """What the import door says an opening was worked from (R-BAL66).
 
         Two runs, two anchors: a day in each names its own run's anchor, and
@@ -780,12 +747,12 @@ class TestTheWalkAnchorsPerRun:
         """
         account = seed_user["account"]
         _seed_import(
-            db, account, stated="1000.00", effective_on=date(2026, 1, 31),
+            account, stated="1000.00", effective_on=date(2026, 1, 31),
             proved=True, lines=[(date(2026, 1, 31), "10.00")],
             file_name="january.csv",
         )
         _seed_import(
-            db, account, stated="500.00", effective_on=date(2026, 3, 20),
+            account, stated="500.00", effective_on=date(2026, 3, 20),
             file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
         )

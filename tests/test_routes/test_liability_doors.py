@@ -30,6 +30,8 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
@@ -82,9 +84,8 @@ def _stored(account):
 class TestTheCreateDoor:
     """R-CC52 at the create form: a liability's figure is typed owed, stored held."""
 
-    def test_a_card_typed_as_owing_1000_is_stored_minus_1000(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_typed_as_owing_1000_is_stored_minus_1000(self, app, auth_client):
         """1,000.00 typed on a Credit Card: opening and assertion both -1,000.00."""
         with app.app_context():
             resp = _create(auth_client, "Credit Card", "Visa", "1000.00")
@@ -93,9 +94,8 @@ class TestTheCreateDoor:
                 Decimal("-1000.00"), Decimal("-1000.00"),
             )
 
-    def test_a_card_credit_typed_negative_is_stored_as_a_positive_hold(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_credit_typed_negative_is_stored_as_a_positive_hold(self, app, auth_client):
         """-50.00 typed (the issuer owes the owner $50.00) stores +50.00 held."""
         with app.app_context():
             _create(auth_client, "Credit Card", "Amex", "-50.00")
@@ -103,9 +103,8 @@ class TestTheCreateDoor:
                 Decimal("50.00"), Decimal("50.00"),
             )
 
-    def test_a_loan_without_terms_typed_5000_is_stored_minus_5000(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_loan_without_terms_typed_5000_is_stored_minus_5000(self, app, auth_client):
         """R-CC52's own worked case: a car loan typed 5,000.00 holds -5,000.00.
 
         The create door redirects an amortizing account to its setup page, and
@@ -120,9 +119,8 @@ class TestTheCreateDoor:
             assert b'name="anchor_balance"' in resp.data
             assert b'value="5000.00"' in resp.data
 
-    def test_an_asset_is_stored_exactly_as_typed(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_asset_is_stored_exactly_as_typed(self, app, auth_client):
         """The asset arm crosses nothing: 1,000.00 and an overdrawn -25.00 stand."""
         with app.app_context():
             _create(auth_client, "Checking", "Joint checking", "1000.00")
@@ -135,9 +133,8 @@ class TestTheCreateDoor:
             )
 
 
-    def test_a_custom_liability_type_asks_owed_and_stores_held(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_custom_liability_type_asks_owed_and_stores_held(self, app, auth_client, seed_user):
         """An owner's own Liability-category type with no schedule is a liability.
 
         The review's L6: the seeded types alone cannot tell "every liability
@@ -168,9 +165,7 @@ class TestTheCreateDoor:
 class TestTheCreateFormAsksInTheTypesWords:
     """R-CC58: the box is labelled by the type; without a script it names both."""
 
-    def test_exactly_the_liability_types_are_marked_to_ask_owed(
-        self, app, auth_client, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_exactly_the_liability_types_are_marked_to_ask_owed(self, app, auth_client):
         """Every visible type's option carries ``data-asks-owed`` iff it is a liability.
 
         Classified here by the cached category id, never by a type name, so a
@@ -193,9 +188,7 @@ class TestTheCreateFormAsksInTheTypesWords:
                     acct_type.category_id == liability_id
                 ), acct_type.id
 
-    def test_without_the_script_the_box_names_both_cases(
-        self, app, auth_client, seed_user,
-    ):  # pylint: disable=unused-argument
+    def test_without_the_script_the_box_names_both_cases(self, app, auth_client):
         """The server-rendered label and help: R-CC58's no-script fallback.
 
         Plus the two wordings the script chooses between and the script
@@ -221,9 +214,8 @@ class TestTheCreateFormAsksInTheTypesWords:
             assert 'data-held-help="What the account holds today."' in html
             assert "js/account_form.js" in html
 
-    def test_the_edit_form_marks_nothing_and_loads_no_script(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_edit_form_marks_nothing_and_loads_no_script(self, app, auth_client, seed_user):
         """The edit form asks no balance, so it carries neither mark nor script."""
         with app.app_context():
             html = auth_client.get(
@@ -244,9 +236,8 @@ class TestTheAnchorEditor:
         db.session.commit()
         return card
 
-    def test_a_card_owing_1000_opens_on_1000(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_owing_1000_opens_on_1000(self, app, auth_client, seed_user):
         """Held -1,000.00 pre-fills 1,000.00 under a visible "Amount owed"."""
         with app.app_context():
             card = self._card(seed_user, Decimal("-1000.00"))
@@ -269,9 +260,8 @@ class TestTheAnchorEditor:
             # What the box asked, submitted with the figure (ruling R-CC61).
             assert '<input type="hidden" name="asks_owed" value="true">' in html
 
-    def test_a_card_in_credit_opens_on_a_negative_owed(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_in_credit_opens_on_a_negative_owed(self, app, auth_client, seed_user):
         """Held +50.00 (the issuer owes the owner) pre-fills -50.00 owed."""
         with app.app_context():
             card = self._card(seed_user, Decimal("50.00"))
@@ -280,9 +270,8 @@ class TestTheAnchorEditor:
             ).data.decode()
             assert 'value="-50.00"' in html
 
-    def test_an_asset_opens_exactly_as_it_did(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_asset_opens_exactly_as_it_did(self, app, auth_client, seed_user):
         """Checking pre-fills its held balance, aria-labelled, no owed wording."""
         with app.app_context():
             checking = seed_user["account"]
@@ -296,9 +285,8 @@ class TestTheAnchorEditor:
             assert "A credit is a negative amount." not in html
             assert 'name="asks_owed"' not in html
 
-    def test_typing_1200_on_a_card_stores_minus_1200(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_typing_1200_on_a_card_stores_minus_1200(self, app, auth_client, seed_user):
         """The save crosses once: 1,200.00 owed is a -1,200.00 assertion."""
         with app.app_context():
             card = self._card(seed_user, Decimal("-1000.00"))
@@ -311,9 +299,8 @@ class TestTheAnchorEditor:
                 db.session.get(Account, card.id),
             ).balance == Decimal("-1200.00")
 
-    def test_a_credit_typed_negative_stores_a_positive_hold(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_credit_typed_negative_stores_a_positive_hold(self, app, auth_client, seed_user):
         """-50.00 typed on a card owing 1,000.00 records a +50.00 credit."""
         with app.app_context():
             card = self._card(seed_user, Decimal("-1000.00"))
@@ -325,9 +312,8 @@ class TestTheAnchorEditor:
                 db.session.get(Account, card.id),
             ).balance == Decimal("50.00")
 
-    def test_a_refused_card_submission_echoes_what_was_typed(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_refused_card_submission_echoes_what_was_typed(self, app, auth_client, seed_user):
         """A future day is refused; the box re-shows 1200.00 owed, not -1200.00.
 
         The echo is the owner's own text, which on a liability is already the
@@ -352,9 +338,8 @@ class TestTheAnchorEditor:
                 db.session.get(Account, card.id),
             ).balance == Decimal("-1000.00")
 
-    def test_the_acknowledgement_names_the_figure_owed(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_acknowledgement_names_the_figure_owed(self, app, auth_client, seed_user):
         """Re-recording 1,000.00 owed for today reads "$1,000.00 owed".
 
         The fixture asserts -1,000.00 for YESTERDAY, so the same figure for
@@ -376,9 +361,8 @@ class TestTheAnchorEditor:
                 '<span class="font-mono">$1,000.00</span> owed'
             ) in html
 
-    def test_the_display_cell_keeps_the_held_sign(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_display_cell_keeps_the_held_sign(self, app, auth_client, seed_user):
         """The cell the editor opens FROM is not crossed (R-CC57): -$1,000."""
         with app.app_context():
             card = self._card(seed_user, Decimal("-1000.00"))
@@ -403,9 +387,10 @@ class TestTheDifferencePreview:
             },
         ).data.decode()
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_card_owing_1000_typed_as_1200_reads_200_unrecorded_spend(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """Records -1,000.00; typed 1,200.00 owed = -1,200.00 held.
 
         Held difference: -1,200.00 - (-1,000.00) = -200.00, which is spend
@@ -423,9 +408,8 @@ class TestTheDifferencePreview:
             assert figures == ["$1,000.00", "$1,200.00", "$200.00"]
             assert "spend Shekel has not recorded" in html
 
-    def test_a_card_in_credit_typed_as_its_own_credit_agrees(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_in_credit_typed_as_its_own_credit_agrees(self, app, auth_client, seed_user):
         """Records +50.00 held; typed -50.00 owed = +50.00 held: no difference."""
         with app.app_context():
             card = create_account_of_type(
@@ -439,9 +423,10 @@ class TestTheDifferencePreview:
             assert "your records agree with this balance" in html
 
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_card_owing_1000_typed_as_800_reads_money_not_accounted_for(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """Records -1,000.00; typed 800.00 owed = -800.00 held.
 
         Held difference: -800.00 - (-1,000.00) = +200.00, money Shekel has not
@@ -471,9 +456,10 @@ class TestTheBooksOpeningCard:
         db.session.commit()
         return card
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_card_states_and_prefills_what_its_books_opened_owing(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """Opened holding -1,000.00: "owing $1,000.00", pre-filled 1000.00."""
         with app.app_context():
             card = self._card(seed_user, Decimal("-1000.00"))
@@ -489,9 +475,8 @@ class TestTheBooksOpeningCard:
             assert "What you really owed at the end of that day." in html
             assert '<input type="hidden" name="asks_owed" value="true">' in html
 
-    def test_restating_a_card_stores_the_held_sign(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_restating_a_card_stores_the_held_sign(self, app, auth_client, seed_user):
         """1,500.00 owed restated one day earlier stores -1,500.00."""
         with app.app_context():
             card = self._card(seed_user, Decimal("-1000.00"))
@@ -516,9 +501,8 @@ class TestTheBooksOpeningCard:
             assert governing.opening_equity == Decimal("-1500.00")
             assert "owing $1500.00" in resp.data.decode()
 
-    def test_an_asset_card_reads_as_it_did(
-        self, app, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_asset_card_reads_as_it_did(self, app, auth_client, seed_user):
         """Checking keeps "holding", "Opening equity" and its own help text."""
         with app.app_context():
             html = auth_client.get(
@@ -543,9 +527,8 @@ class TestTheLoanCellShowsNoFigure:
         db.session.commit()
         return loan
 
-    def test_the_display_cell_points_to_the_loan_page(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_display_cell_points_to_the_loan_page(self, app, auth_client, seed_user):
         """No figure from the typed row, in either sign; a link to the loan."""
         with app.app_context():
             loan = self._mortgage(seed_user)
@@ -557,9 +540,8 @@ class TestTheLoanCellShowsNoFigure:
             assert f'href="/accounts/{loan.id}/loan"' in html
             assert "Balance on the loan's page" in html
 
-    def test_a_raced_loan_submission_refuses_beside_the_pointer(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_raced_loan_submission_refuses_beside_the_pointer(self, app, auth_client, seed_user):
         """The N-199 race's 422 names where the balance lives, and no figure."""
         with app.app_context():
             loan = self._mortgage(seed_user)
@@ -577,9 +559,8 @@ class TestTheLoanCellShowsNoFigure:
 class TestTheLoanSetupPrefill:
     """The setup page's "Balance today" is an OWED field (``min="0"``)."""
 
-    def test_an_unconfigured_loan_prefills_what_it_owes(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_unconfigured_loan_prefills_what_it_owes(self, app, auth_client, seed_user):
         """A loan with no terms holding -5,000.00 opens its setup on 5000.00.
 
         Read raw, the field would open on -5000.00, which its own ``min="0"``
@@ -624,9 +605,10 @@ class TestTheStaleFormIsRefused:
         db.session.expire_all()
         return db.session.query(model).filter_by(account_id=account_id).count()
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_an_asset_editor_saved_after_the_account_became_a_card(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """The review's measured race: $0 Checking, re-typed, 2,500.00 saved.
 
         Without the guard it stored -2,500.00 (a card owing $2,500.00) from a
@@ -679,9 +661,10 @@ class TestTheStaleFormIsRefused:
                 db.session.get(Account, account.id),
             ).balance == Decimal("0.00")
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_card_editor_saved_after_the_account_became_an_asset(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """The reverse: 1,200.00 typed as owed, the account now Checking."""
         with app.app_context():
             card = create_account_of_type(
@@ -709,9 +692,10 @@ class TestTheStaleFormIsRefused:
             assert "1,200.00" not in html
             assert self._rows(AccountAnchorHistory, card.id) == before
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_preview_of_a_stale_form_says_why_instead_of_pricing_it(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """An asset editor's preview on an account that is now a card."""
         with app.app_context():
             account = create_account_of_type(
@@ -730,9 +714,8 @@ class TestTheStaleFormIsRefused:
             assert "so saving this box would be refused." in html
             assert "font-mono" not in html
 
-    def test_a_forged_mark_on_the_preview_is_refused_not_a_500(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_forged_mark_on_the_preview_is_refused_not_a_500(self, app, auth_client, seed_user):
         """A mark that is not a boolean reads as "balance": a card refuses it."""
         with app.app_context():
             card = create_account_of_type(
@@ -751,9 +734,10 @@ class TestTheStaleFormIsRefused:
             assert resp.status_code == 200
             assert "so saving this box would be refused." in resp.data.decode()
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_books_card_posted_after_the_account_became_an_asset(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
+    ):
         """The restatement door refuses too, and no opening row is appended."""
         with app.app_context():
             card = create_account_of_type(

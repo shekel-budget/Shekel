@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import transfer_service
 from tests._test_helpers import create_settled_transfer, insert_trueup_event
 
@@ -28,7 +29,7 @@ class TestConfirmedViewRowEconomics:
     """
 
     def test_on_schedule_rows_match_the_contractual_amortization(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Two exactly-contractual payments amortize the $100,000 anchor.
 
@@ -68,7 +69,7 @@ class TestConfirmedViewRowEconomics:
             # the hand-worked figures above are what grade the rows.*
 
     def test_extra_payment_row_shows_the_actual_split_and_extra(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """An off-schedule extra payment's row carries its real economics.
 
@@ -95,9 +96,7 @@ class TestConfirmedViewRowEconomics:
             assert row.remaining_balance == Decimal("98500.00")
             assert row.is_confirmed is True
 
-    def test_short_payment_row_shows_negative_principal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_short_payment_row_shows_negative_principal(self, app, seed_user, seed_periods):
         """An underpayment's row surfaces the real negative principal.
 
         A $400 payment against 500.00 accrued interest: principal
@@ -118,7 +117,7 @@ class TestConfirmedViewRowEconomics:
             assert row.remaining_balance == Decimal("100100.00")
 
     def test_payoff_overpayment_row_caps_principal_and_excludes_the_refund(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A payoff overpayment's row ends at 0.00 with the refund excluded.
 
@@ -146,7 +145,7 @@ class TestConfirmedViewRowEconomics:
             assert _balance(loan, seed_user) == Decimal("0.00")
 
     def test_trueup_between_payments_moves_the_next_row_balance(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A mid-history true-up resets the balance the NEXT row reads.
 
@@ -178,7 +177,7 @@ class TestConfirmedViewRowEconomics:
             assert _balance(loan, seed_user) == Decimal("94475.00")
 
     def test_trueup_dated_on_a_due_date_applies_after_that_days_payment(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A true-up dated exactly on a due date subsumes that day's payment.
 
@@ -211,9 +210,7 @@ class TestConfirmedViewRowEconomics:
             ]
             assert _balance(loan, seed_user) == Decimal("95000.00")
 
-    def test_a_reverted_payment_leaves_no_trace_in_the_rows(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_reverted_payment_leaves_no_trace_in_the_rows(self, app, seed_user, seed_periods):
         """A payment reverted to Projected is not a settled fact, so it folds nowhere.
 
         The walk's payment set is the loan's SETTLED payments, so a
@@ -227,7 +224,7 @@ class TestConfirmedViewRowEconomics:
             loan = _make_loan(seed_user)
             _settle(seed_user, loan, seed_periods[_P1], Decimal("1100.00"))
             reverted = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[2], amount=Decimal("1000.00"),
                 settled_on=date(2026, 2, 20),
             )
@@ -245,9 +242,7 @@ class TestConfirmedViewRowEconomics:
             ]
             assert _balance(loan, seed_user) == Decimal("99400.00")
 
-    def test_the_last_row_balance_is_the_folds_balance(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_last_row_balance_is_the_folds_balance(self, app, seed_user, seed_periods):
         """The rows and the balance are two derivations that must agree.
 
         Three $1,000 payments on the shrinking real balance:

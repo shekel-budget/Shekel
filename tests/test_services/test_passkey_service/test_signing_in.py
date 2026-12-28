@@ -61,7 +61,8 @@ def _refused(user, response, *, state):
 class TestTheOptions:
     """A sign-in names no account."""
 
-    def test_no_credential_is_listed_and_the_person_must_be_verified(self, clock):
+    @pytest.mark.usefixtures("clock")
+    def test_no_credential_is_listed_and_the_person_must_be_verified(self):
         """The device offers whichever passkey it holds for this site."""
         options, state = passkey_service.sign_in_options(origin=ORIGIN)
         assert options["publicKey"] == {
@@ -114,7 +115,8 @@ class TestTheAccount:
         json.dumps({"type": "public-key", "rawId": 5, "response": {}}),
         json.dumps([1, 2]),
     ])
-    def test_a_response_that_is_not_a_credential_names_no_one(self, user, clock, response):
+    @pytest.mark.usefixtures("user", "clock")
+    def test_a_response_that_is_not_a_credential_names_no_one(self, response):
         """Refused alike with an unknown id: the caller cannot tell them apart."""
         _, state = passkey_service.sign_in_options(origin=ORIGIN)
         assert passkey_service.sign_in_account(response, state=state) is None

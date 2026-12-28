@@ -66,11 +66,8 @@ def _six_things(seed_user, savings, scenario):
     (("what-if",), [], []),
     (("real", "what-if"), _ON_CHECKING, _ON_SAVINGS),
 ])
-def test_only_the_real_budgets_money_is_offered(
-    app, seed_user, budgets, offered, elsewhere,
-):
+def test_only_the_real_budgets_money_is_offered(seed_user, budgets, offered, elsewhere):
     """The same six things count where they are the real budget's, and only there."""
-    del app
     savings = savings_of(seed_user)
     what_if = Scenario(user_id=seed_user["user"].id, name="What if", is_baseline=False)
     db.session.add(what_if)

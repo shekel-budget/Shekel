@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import event
 
+from app.extensions import db
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.services import spending_analysis
@@ -86,15 +87,15 @@ def _pay_period_selects(engine):
 class TestHero:
     """Hero comparisons: vs-prior, vs-average, None-safety."""
 
-    def test_vs_prior_pct(self, app, seed_user, seed_periods, db):
+    def test_vs_prior_pct(self, app, seed_user, seed_periods):
         """vs-prior compares the immediately preceding same-type window.
 
         period[0] spends 1000, period[1] spends 1500.  Window = period[1]:
         delta 500, pct 500/1000*100 = 50.00.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "A", "Rent", "1000.00")
-            _txn(db, seed_user, seed_periods[1], "B", "Rent", "1500.00")
+            _txn(seed_user, seed_periods[0], "A", "Rent", "1000.00")
+            _txn(seed_user, seed_periods[1], "B", "Rent", "1500.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -106,10 +107,10 @@ class TestHero:
             assert report.hero.vs_prior.delta == Decimal("500.00")
             assert report.hero.vs_prior.pct == Decimal("50.00")
 
-    def test_vs_prior_none_when_no_prior_period(self, app, seed_user, seed_periods, db):
+    def test_vs_prior_none_when_no_prior_period(self, app, seed_user, seed_periods):
         """The earliest period has no prior window -> a None comparison."""
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "A", "Rent", "1000.00")
+            _txn(seed_user, seed_periods[0], "A", "Rent", "1000.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -120,14 +121,14 @@ class TestHero:
             assert report.hero.vs_prior.delta is None
             assert report.hero.vs_prior.pct is None
 
-    def test_vs_prior_empty_prior_is_pct_none(self, app, seed_user, seed_periods, db):
+    def test_vs_prior_empty_prior_is_pct_none(self, app, seed_user, seed_periods):
         """An empty (zero-spend) prior window gives a real delta but None pct.
 
         period[0] has no spend; period[1] spends 800.  Prior exists (a lean
         period) so baseline 0, delta 800, but pct is None (no percent of 0).
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[1], "B", "Rent", "800.00")
+            _txn(seed_user, seed_periods[1], "B", "Rent", "800.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -138,9 +139,7 @@ class TestHero:
             assert report.hero.vs_prior.delta == Decimal("800.00")
             assert report.hero.vs_prior.pct is None
 
-    def test_vs_average_over_six_windows(
-        self, app, seed_user, seed_periods, db, monkeypatch,
-    ):
+    def test_vs_average_over_six_windows(self, app, seed_user, seed_periods, monkeypatch):
         """vs-average uses the trailing six same-type windows.
 
         period[0..5] spend 100,200,300,400,500,600; window = period[6] spends
@@ -151,9 +150,9 @@ class TestHero:
         freeze_today(monkeypatch, seed_periods[6].start_date)
         with app.app_context():
             for idx, amt in enumerate([100, 200, 300, 400, 500, 600]):
-                _txn(db, seed_user, seed_periods[idx], f"P{idx}", "Rent",
+                _txn(seed_user, seed_periods[idx], f"P{idx}", "Rent",
                      f"{amt}.00")
-            _txn(db, seed_user, seed_periods[6], "W", "Rent", "1000.00")
+            _txn(seed_user, seed_periods[6], "W", "Rent", "1000.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -164,10 +163,10 @@ class TestHero:
             assert report.hero.vs_average.delta == Decimal("650.00")
             assert report.hero.vs_average.pct == Decimal("185.71")
 
-    def test_vs_average_none_when_no_prior(self, app, seed_user, seed_periods, db):
+    def test_vs_average_none_when_no_prior(self, app, seed_user, seed_periods):
         """No trailing windows -> a None average comparison."""
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "A", "Rent", "500.00")
+            _txn(seed_user, seed_periods[0], "A", "Rent", "500.00")
             db.session.commit()
 
             report = compute_spending_report(
@@ -177,7 +176,7 @@ class TestHero:
             assert report.hero.vs_average.baseline is None
             assert report.hero.vs_average.pct is None
 
-    def test_payment_timing_scoped_to_window(self, app, seed_user, seed_periods, db):
+    def test_payment_timing_scoped_to_window(self, app, seed_user, seed_periods):
         """Payment timing reuses the year-end rule over the window's rows.
 
         Two settled bills in the window, both paid on their due date (0 days):
@@ -187,9 +186,9 @@ class TestHero:
             due = seed_periods[0].start_date
             # The day paid IS the due date: 0 days early, which is on time.
             paid = due
-            _txn(db, seed_user, seed_periods[0], "R", "Rent", "1200.00",
+            _txn(seed_user, seed_periods[0], "R", "Rent", "1200.00",
                  actual="1200.00", due_date=due, settled_on=paid)
-            _txn(db, seed_user, seed_periods[0], "G", "Groceries", "400.00",
+            _txn(seed_user, seed_periods[0], "G", "Groceries", "400.00",
                  actual="400.00", due_date=due, settled_on=paid)
             db.session.commit()
 
@@ -411,7 +410,7 @@ class TestTheChartReadsTheDerivedOrdinal:
     """
 
     def test_another_owners_period_id_buys_no_bar_of_this_owners_money(
-        self, app, seed_user, second_user, seed_periods, db,
+        self, app, seed_user, second_user, seed_periods,
     ):
         """A FOREIGN period id resolves nothing, chips included.
 
@@ -443,7 +442,7 @@ class TestTheChartReadsTheDerivedOrdinal:
                 .all()
             )
             for idx in range(5):
-                _txn(db, seed_user, seed_periods[idx], f"P{idx}", "Rent",
+                _txn(seed_user, seed_periods[idx], f"P{idx}", "Rent",
                      f"{(idx + 1) * 100}.00")
             db.session.commit()
 
@@ -465,7 +464,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             assert report.breakdown == [] and report.changes == []
 
     def test_the_report_reads_pay_periods_exactly_once(
-        self, app, seed_user, seed_periods, db, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A report reads one ``budget.pay_periods`` row set and hydrates none.
 
@@ -505,7 +504,7 @@ class TestTheChartReadsTheDerivedOrdinal:
         freeze_today(monkeypatch, seed_periods[9].start_date)
         with app.app_context():
             for idx in range(10):
-                _txn(db, seed_user, seed_periods[idx], f"P{idx}", "Rent",
+                _txn(seed_user, seed_periods[idx], f"P{idx}", "Rent",
                      "100.00")
             db.session.commit()
             with _pay_period_selects(db.engine) as selects, \
@@ -527,9 +526,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             )
 
     @pytest.mark.parametrize("band", [PlanBand.HOLDS_MONEY, PlanBand.SETTLED])
-    def test_no_expense_row_query_loads_a_pay_period(
-        self, app, seed_user, seed_periods, db, band,
-    ):
+    def test_no_expense_row_query_loads_a_pay_period(self, app, seed_user, seed_periods, band):
         """Neither window's ROW query hydrates ``Transaction.pay_period``, of either band.
 
         The legs half (leaf ``balance:X-bi-6-1b``) loads the parent's period
@@ -547,8 +544,8 @@ class TestTheChartReadsTheDerivedOrdinal:
         it -- and drops only the hydration.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "A", "Rent", "100.00")
-            _txn(db, seed_user, seed_periods[1], "B", "Rent", "200.00")
+            _txn(seed_user, seed_periods[0], "A", "Rent", "100.00")
+            _txn(seed_user, seed_periods[1], "B", "Rent", "200.00")
             db.session.commit()
 
             # The set of one account is the old single-account filter, byte
@@ -593,8 +590,7 @@ class TestTheChartReadsTheDerivedOrdinal:
 class TestSeries:
     """The trailing same-type window series the chart and hero share."""
 
-    def test_series_shape_and_pay_period_totals(self, app, seed_user,
-                                                seed_periods, db):
+    def test_series_shape_and_pay_period_totals(self, app, seed_user, seed_periods):
         """Twelve points, viewed last; each point totals its own window.
 
         period[0..2] spend 100/200/300; window = period[2].  The series is
@@ -604,7 +600,7 @@ class TestSeries:
         """
         with app.app_context():
             for idx, amt in enumerate(["100.00", "200.00", "300.00"]):
-                _txn(db, seed_user, seed_periods[idx], f"T{idx}", "Rent", amt)
+                _txn(seed_user, seed_periods[idx], f"T{idx}", "Rent", amt)
             db.session.commit()
 
             report = compute_spending_report(
@@ -622,7 +618,7 @@ class TestSeries:
                 p.window is None and p.total is None for p in series[:-3]
             )
 
-    def test_series_month_zero_vs_none(self, app, seed_user, seed_periods, db):
+    def test_series_month_zero_vs_none(self, app, seed_user, seed_periods):
         """A tracked zero-spend month is 0; a pre-history month is None.
 
         seed_periods span 2026-01-02 .. 2026-05-21.  Viewing March 2026:
@@ -632,9 +628,9 @@ class TestSeries:
         baseline ticks).
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
+            _txn(seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
                  due_date=date(2026, 1, 10))
-            _txn(db, seed_user, seed_periods[5], "MarBill", "Rent", "300.00",
+            _txn(seed_user, seed_periods[5], "MarBill", "Rent", "300.00",
                  due_date=date(2026, 3, 15))
             db.session.commit()
 
@@ -651,8 +647,7 @@ class TestSeries:
             assert series[10].total == Decimal("0")   # Feb: tracked, no spend
             assert series[11].total == Decimal("300.00")  # March (viewed)
 
-    def test_year_window_series_end_to_end(self, app, seed_user,
-                                           seed_periods, db):
+    def test_year_window_series_end_to_end(self, app, seed_user, seed_periods):
         """A YEAR window produces a full twelve-point series through the report.
 
         The arm had no end-to-end case: the only ``window_type="year"`` outside
@@ -665,7 +660,7 @@ class TestSeries:
         period and are ``None``.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
+            _txn(seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
                  due_date=date(2026, 1, 10))
             db.session.commit()
 
@@ -684,8 +679,7 @@ class TestSeries:
             assert report.hero.vs_prior.baseline is None
             assert report.hero.vs_average.baseline is None
 
-    def test_hero_baselines_read_the_series(self, app, seed_user,
-                                            seed_periods, db):
+    def test_hero_baselines_read_the_series(self, app, seed_user, seed_periods):
         """The hero's baselines derive from the series (one data source).
 
         Same data as above, viewing March: vs-prior baseline is the
@@ -695,9 +689,9 @@ class TestSeries:
         600.00; delta 300 - 600 = -300.00; pct -300/600*100 = -50.00.
         """
         with app.app_context():
-            _txn(db, seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
+            _txn(seed_user, seed_periods[0], "JanRent", "Rent", "1200.00",
                  due_date=date(2026, 1, 10))
-            _txn(db, seed_user, seed_periods[5], "MarBill", "Rent", "300.00",
+            _txn(seed_user, seed_periods[5], "MarBill", "Rent", "300.00",
                  due_date=date(2026, 3, 15))
             db.session.commit()
 

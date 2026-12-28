@@ -12,6 +12,7 @@ the same file imported again and recorded.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.line_source_id import LineSourceId
 from app.models.statement_import import BankStatementLine, StatementImport
 from tests._test_helpers import create_account_of_type
@@ -68,9 +69,7 @@ def _assert_refused_onto(response, account_id, day):
 class TestARestatementLeadsToItsLine:
     """``StatementLineConflict``: the bank reworded a line the app holds."""
 
-    def test_refused_onto_its_day_then_removed_and_imported_again(
-        self, auth_client, db, seed_user,
-    ):
+    def test_refused_onto_its_day_then_removed_and_imported_again(self, auth_client, seed_user):
         """The whole repair, one import showing the line.
 
         The refusal lands on 03-02's page, which lists the recorded coffee
@@ -79,7 +78,7 @@ class TestARestatementLeadsToItsLine:
         """
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_FIRST))
-        recorded = _line_on(db, _MARCH_2)
+        recorded = _line_on(_MARCH_2)
 
         response = _upload(
             auth_client, account_id, _payload(_REWORDED),
@@ -110,15 +109,13 @@ class TestARestatementLeadsToItsLine:
         assert again.request.path == f"/accounts/{account_id}/statements"
         assert _toasts(again)[0][1].startswith("Recorded 1 new line(s) from ")
         db.session.expire_all()
-        assert _line_on(db, _MARCH_2).description == (
+        assert _line_on(_MARCH_2).description == (
             "POINT OF SALE DEBIT L340 COFFEE ROASTERS"
         )
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(StatementImport).count() == 2
 
-    def test_a_line_shown_by_three_imports_is_one_Remove(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_line_shown_by_three_imports_is_one_Remove(self, auth_client, seed_user):
         """Three imports show the coffee: one Remove clears the way.
 
         Deleting imports cleared it only with the last of the three, taking
@@ -129,7 +126,7 @@ class TestARestatementLeadsToItsLine:
         account_id = seed_user["account"].id
         for name in ("first.csv", "second.csv", "third.csv"):
             _upload(auth_client, account_id, _payload(_FIRST), filename=name)
-        recorded = _line_on(db, _MARCH_2)
+        recorded = _line_on(_MARCH_2)
         assert len(recorded.sightings) == 3
 
         response = _upload(
@@ -158,15 +155,13 @@ class TestARestatementLeadsToItsLine:
 
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 4
-        assert _line_on(db, _MARCH_2).description == (
+        assert _line_on(_MARCH_2).description == (
             "POINT OF SALE DEBIT L340 COFFEE ROASTERS"
         )
-        assert len(_line_on(db, _MARCH_2).sightings) == 1
-        assert len(_line_on(db, date(2026, 3, 3)).sightings) == 4
+        assert len(_line_on(_MARCH_2).sightings) == 1
+        assert len(_line_on(date(2026, 3, 3)).sightings) == 4
 
-    def test_two_lines_in_the_way_are_both_named_and_both_must_go(
-        self, auth_client, db, seed_user,
-    ):
+    def test_two_lines_in_the_way_are_both_named_and_both_must_go(self, auth_client, seed_user):
         """Removing one of two leaves the file refused, naming the other.
 
         The app holds two same-day 4.75 lines the file no longer states, and
@@ -213,13 +208,13 @@ class TestARestatementLeadsToItsLine:
         )
 
         _remove(
-            auth_client, account_id, _line_on(db, _MARCH_2).id, "2026-03-02",
+            auth_client, account_id, _line_on(_MARCH_2).id, "2026-03-02",
         )
         recorded = _upload(auth_client, account_id, restated, filename="r.csv")
 
         assert _toasts(recorded)[0][1].startswith("Recorded 1 new line(s) from ")
         db.session.expire_all()
-        assert _line_on(db, _MARCH_2).description == "SOMETHING ELSE ENTIRELY"
+        assert _line_on(_MARCH_2).description == "SOMETHING ELSE ENTIRELY"
         assert db.session.query(BankStatementLine).count() == 1
 
 
@@ -227,7 +222,7 @@ class TestAMovedIdLeadsToTheLineHoldingIt:
     """``StatementLineIdMoved``: a source's id now names another day."""
 
     def test_refused_onto_the_HELD_day_then_removed_and_imported_again(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The card's id ``TRN-881`` on 03-04, then the same id on 03-09.
 
@@ -251,7 +246,7 @@ class TestAMovedIdLeadsToTheLineHoldingIt:
         moved = ofx.build([
             ofx.line(stated_on, "-12.50", "GROCER 1234", line_id="TRN-881"),
         ])
-        recorded = _line_on(db, held_on)
+        recorded = _line_on(held_on)
 
         response = _upload(
             auth_client, card.id, moved,
@@ -285,9 +280,7 @@ class TestAMovedIdLeadsToTheLineHoldingIt:
 class TestEveryOtherRefusalStaysOnTheStatementsPage:
     """No recorded line stands behind it, so there is no day to lead to."""
 
-    def test_a_wrong_account_file_comes_back_to_the_statements_page(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_wrong_account_file_comes_back_to_the_statements_page(self, auth_client, seed_user):
         """``StatementAccountMismatch`` is repaired on the statements page."""
         account_id = seed_user["account"].id
         _upload(auth_client, account_id, _payload(_FIRST))

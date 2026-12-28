@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services import calendar_service, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.calendar_items import query_transactions_for_range
@@ -27,7 +28,7 @@ from tests._test_helpers import (
 class TestEdgeCases:
     """Edge case tests for the calendar service."""
 
-    def test_feb_leap_year(self, app, seed_user, db):
+    def test_feb_leap_year(self, app, seed_user):
         """Txn due_date Feb 29, 2028 (leap year) appears in day_entries[29]."""
         with app.app_context():
             # Create a period that overlaps Feb 2028.
@@ -54,9 +55,7 @@ class TestEdgeCases:
             )
             assert [e.item_key for e in result.day_entries[29]] == [leap_day.id]
 
-    def test_a_projected_transfer_is_a_day_cell_on_its_due_day(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_projected_transfer_is_a_day_cell_on_its_due_day(self, app, seed_user, seed_periods):
         """A projected $500.00 checking -> savings transfer due 01-05 is one cell.
 
         On checking's calendar the transfer is its from-side LEG, on its due
@@ -112,9 +111,7 @@ class TestATransferIsALegOfItsParent:
     the fold's: settled with a record, and excluded.
     """
 
-    def test_the_loader_answers_own_rows_and_both_sides_legs(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_the_loader_answers_own_rows_and_both_sides_legs(self, app, seed_user, seed_periods):
         """Each account's load is its own rows and the transfer's leg on its side.
 
         Checking holds a $300.00 Rent row and the from-side of a $250.00
@@ -165,9 +162,7 @@ class TestATransferIsALegOfItsParent:
             ]
             assert on_savings[0].is_income is True
 
-    def test_a_settled_leg_is_a_paid_cell_worth_its_record(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_settled_leg_is_a_paid_cell_worth_its_record(self, app, seed_user, seed_periods):
         """$250.00 planned, $240.00 moved: the cell reads $240.00, paid, keyed by the pair."""
         with app.app_context():
             checking = seed_user["account"]
@@ -175,7 +170,7 @@ class TestATransferIsALegOfItsParent:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             settled = create_settled_transfer(
-                seed_user, db.session, checking, savings, seed_periods[0],
+                seed_user, checking, savings, seed_periods[0],
                 amount=Decimal("250.00"), settled_amount=Decimal("240.00"),
                 settled_on=date(2026, 1, 6), due_date=date(2026, 1, 6),
             )
@@ -206,7 +201,7 @@ class TestATransferIsALegOfItsParent:
             assert savings_view.total_income == Decimal("240.00")
 
     def test_a_transfer_into_a_member_off_the_balance_line_is_that_members_cell(
-        self, app, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """A $300.00 savings -> card transfer on checking's calendar (set
         ``(checking, card)``): one INCOME cell, the card's leg, 300.00 in and
@@ -239,9 +234,7 @@ class TestATransferIsALegOfItsParent:
             )
             assert (view.total_income, view.total_expenses) == (Decimal("0"), Decimal("0"))
 
-    def test_a_cancelled_transfers_leg_is_not_a_cell(
-        self, app, seed_user, seed_periods, db,
-    ):
+    def test_a_cancelled_transfers_leg_is_not_a_cell(self, app, seed_user, seed_periods):
         """A $250.00 checking -> savings transfer due 01-06, then cancelled: no cell on the 6th.
 
         The calendar loads the balance-contributing band

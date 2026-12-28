@@ -127,7 +127,7 @@ class TestBothDirections:
     """Down puts the account keys back, and up moves them to the owner again."""
 
     def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(
-        self, app, db, seed_user, seed_second_user,
+        self, seed_user, seed_second_user,
     ):
         """TWO owners, so a backfill writing one constant cannot pass.
 
@@ -215,9 +215,7 @@ class TestBothDirections:
 class TestTheDowngradeRefuses:
     """What the old keys cannot hold is the owner's to undo, never a downgrade's."""
 
-    def test_while_a_cards_answer_names_a_checking_envelope(
-        self, app, db, seed_user,
-    ):
+    def test_while_a_cards_answer_names_a_checking_envelope(self, seed_user):
         """One answer and no act: each count is stated on its own."""
         _an_answer_naming(seed_user, _an_envelope(seed_user), _a_card(seed_user))
         held = _constraints()
@@ -229,9 +227,7 @@ class TestTheDowngradeRefuses:
 
         assert _constraints() == held
 
-    def test_while_a_cards_act_made_a_checking_envelope(
-        self, app, db, seed_user,
-    ):
+    def test_while_a_cards_act_made_a_checking_envelope(self, seed_user):
         """One act and no answer."""
         _an_act_that_made(seed_user, _an_envelope(seed_user), _a_card(seed_user))
         held = _constraints()

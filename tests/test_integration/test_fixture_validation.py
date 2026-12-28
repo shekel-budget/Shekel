@@ -14,6 +14,7 @@ import pytest
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import RecurrenceWindowError
+from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
@@ -58,7 +59,7 @@ class TestSeedSecondUser:
         assert seed_second_user["user"].email == "second@shekel.local"
         assert seed_second_user["user"].display_name == "Second User"
 
-    def test_has_own_settings(self, db, seed_second_user):
+    def test_has_own_settings(self, seed_second_user):
         """Second user has exactly one UserSettings row."""
         rows = (
             db.session.query(UserSettings)
@@ -84,7 +85,7 @@ class TestSeedSecondUser:
         assert seed_second_user["scenario"].is_baseline is True
         assert seed_user["scenario"].user_id != seed_second_user["scenario"].user_id
 
-    def test_has_own_categories(self, db, seed_user, seed_second_user):
+    def test_has_own_categories(self, seed_user, seed_second_user):
         """Second user has 5 categories, none shared with first user."""
         user_a_cat_ids = {c.id for c in seed_user["categories"].values()}
         user_b_cat_ids = {c.id for c in seed_second_user["categories"].values()}
@@ -121,17 +122,14 @@ class TestSeedSecondPeriods:
         for period in seed_second_periods:
             assert period.user_id == user_b_id
 
-    def test_periods_independent_from_first_user(
-        self, seed_user, seed_periods, seed_second_user, seed_second_periods
-    ):
+    def test_periods_independent_from_first_user(self, seed_periods, seed_second_periods):
         """No period ID appears in both users' period sets."""
         user_a_ids = {p.id for p in seed_periods}
         user_b_ids = {p.id for p in seed_second_periods}
         assert user_a_ids.isdisjoint(user_b_ids)
 
-    def test_the_anchor_assertion_is_the_owners_own_bootstrap_day(
-        self, db, seed_second_user, seed_second_periods,
-    ):
+    @pytest.mark.usefixtures("seed_second_periods")
+    def test_the_anchor_assertion_is_the_owners_own_bootstrap_day(self, seed_second_user):
         """The second user's account resolves an anchor, dated where it was written.
 
         It read ``account.current_anchor_period_id == seed_second_periods[0].id``
@@ -162,23 +160,21 @@ class TestSeedSecondPeriods:
 class TestSecondAuthClient:
     """Validate the second_auth_client fixture."""
 
-    def test_second_client_is_authenticated(self, seed_second_user, second_auth_client):
+    def test_second_client_is_authenticated(self, second_auth_client):
         """Second client can access protected pages."""
         resp = second_auth_client.get("/settings")
         assert resp.status_code == 200
 
-    def test_second_client_is_different_user(
-        self, seed_user, auth_client, seed_second_user, second_auth_client
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_second_client_is_different_user(self, auth_client, second_auth_client):
         """Both clients are authenticated simultaneously."""
         resp_a = auth_client.get("/settings")
         resp_b = second_auth_client.get("/settings")
         assert resp_a.status_code == 200
         assert resp_b.status_code == 200
 
-    def test_second_client_independent_session(
-        self, seed_user, auth_client, seed_second_user, second_auth_client
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_second_client_independent_session(self, auth_client, second_auth_client):
         """Logging out User B does not affect User A's session."""
         second_auth_client.post("/logout")
 
@@ -365,9 +361,8 @@ class TestSeedFullSecondUserData:
 class TestBothFullFixturesTogether:
     """Validate that both full fixtures can coexist in a single test."""
 
-    def test_both_fixtures_coexist(
-        self, db, seed_full_user_data, seed_full_second_user_data
-    ):
+    @pytest.mark.usefixtures("seed_full_user_data", "seed_full_second_user_data")
+    def test_both_fixtures_coexist(self):
         """Both fixtures load without FK conflicts or unique violations."""
         user_count = db.session.query(User).count()
         assert user_count == 2
@@ -378,9 +373,7 @@ class TestBothFullFixturesTogether:
         template_count = db.session.query(TransactionTemplate).count()
         assert template_count == 2
 
-    def test_database_isolation_query(
-        self, db, seed_full_user_data, seed_full_second_user_data
-    ):
+    def test_database_isolation_query(self, seed_full_user_data, seed_full_second_user_data):
         """The query pattern used by the grid route returns only the correct user's data."""
         data_a = seed_full_user_data
         data_b = seed_full_second_user_data
@@ -427,7 +420,7 @@ class TestGenerateRowOf:
     helper's refusal being code a green suite never runs otherwise.
     """
 
-    def test_the_row_is_the_engines(self, app, db, seed_user, seed_periods):
+    def test_the_row_is_the_engines(self, app, seed_user, seed_periods):
         """Derived, dated, answering an occurrence, Projected, not overridden.
 
         Every column here is one the engine sets and a hand-built fixture used
@@ -451,9 +444,7 @@ class TestGenerateRowOf:
                 AmountSourceEnum.TEMPLATE,
             )
 
-    def test_the_row_is_worth_what_its_definition_states(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_row_is_worth_what_its_definition_states(self, app, seed_user, seed_periods):
         """The figure a fixture expects is the template's series' answer."""
         with app.app_context():
             template = make_expense_template(
@@ -467,18 +458,14 @@ class TestGenerateRowOf:
                 ),
             ) == Decimal("1234.56")
 
-    def test_a_definition_with_no_cadence_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_definition_with_no_cadence_is_refused(self, app, seed_user, seed_periods):
         """A template that does not repeat has no row for the engine to write."""
         with app.app_context():
             template = bare_expense_template(db.session, seed_user)
             with pytest.raises(ValueError, match="has no cadence"):
                 generate_row_of(template, seed_periods[0])
 
-    def test_a_second_row_in_the_same_paycheck_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_second_row_in_the_same_paycheck_is_refused(self, app, seed_user, seed_periods):
         """The engine writes nothing where a row already claims the occurrence."""
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
@@ -486,8 +473,9 @@ class TestGenerateRowOf:
             with pytest.raises(ValueError, match="wrote 0 rows"):
                 generate_row_of(template, seed_periods[0])
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_paycheck_is_refused_before_any_write(
-        self, app, db, seed_user, seed_periods, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """A period outside the owner's calendar never reaches the engine.
 
@@ -505,7 +493,7 @@ class TestGenerateRowOf:
             ).count() == 0
 
     def test_a_paycheck_the_rule_names_no_occurrence_in_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A monthly rule that starts AFTER the paycheck fires nowhere in it.
 
@@ -523,9 +511,7 @@ class TestGenerateRowOf:
                 template_id=template.id,
             ).count() == 0
 
-    def test_a_cadence_firing_twice_in_one_paycheck_is_refused(
-        self, app, db, seed_user,
-    ):
+    def test_a_cadence_firing_twice_in_one_paycheck_is_refused(self, app, seed_user):
         """A monthly rule inside a 60-day paycheck names two occurrences.
 
         The engine writes both -- a paycheck CAN hold two rows of one
@@ -545,9 +531,7 @@ class TestGenerateRowOf:
                 template_id=template.id,
             ).count() == 2
 
-    def test_the_pinned_definition_fires_ONCE_in_the_paycheck_before(
-        self, app, db, seed_user,
-    ):
+    def test_the_pinned_definition_fires_ONCE_in_the_paycheck_before(self, app, seed_user):
         """The same definition's first paycheck holds exactly one occurrence.
 
         The other half of :func:`definition_firing_twice_in_a_paycheck`'s
@@ -581,7 +565,7 @@ class TestOneOffRowOf:
     builder's one refusal fires: another owner's paycheck, before any write.
     """
 
-    def test_the_row_is_the_producers(self, app, db, seed_user, seed_periods):
+    def test_the_row_is_the_producers(self, app, seed_user, seed_periods):
         """A rule-less definition, TEMPLATE-priced, given no day and due on its payday."""
         with app.app_context():
             row = one_off_row_of(
@@ -610,9 +594,7 @@ class TestOneOffRowOf:
                 AmountSourceEnum.TEMPLATE,
             )
 
-    def test_the_row_is_worth_what_it_was_placed_at(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_row_is_worth_what_it_was_placed_at(self, app, seed_user, seed_periods):
         """The figure a fixture expects is the definition's one version."""
         with app.app_context():
             row = one_off_row_of(
@@ -631,7 +613,7 @@ class TestOneOffRowOf:
             ) == Decimal("1234.56")
 
     def test_a_stated_day_is_the_rows_and_the_flags_are_the_definitions(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """R-BAL22's owner-stated day; R-BAL36's flags on the definition."""
         with app.app_context():
@@ -651,8 +633,9 @@ class TestOneOffRowOf:
             assert row.template.companion_visible is True
             assert row.visible_to_companion is True
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_paycheck_is_refused_before_any_write(
-        self, app, db, seed_user, seed_periods, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """A period outside the owner's calendar never reaches the producer."""
         with app.app_context():
@@ -684,9 +667,7 @@ class TestGenerateTransferOf:
     (ruling **R-BAL167** class 1).
     """
 
-    def test_the_transfer_is_the_engines(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_transfer_is_the_engines(self, app, seed_user, seed_periods):
         """Derived, dated, answering an occurrence, Projected.
 
         Every column here is one the engine sets and a hand-built fixture
@@ -743,9 +724,7 @@ class TestGenerateTransferOf:
                 AmountSourceEnum.TEMPLATE,
             )
 
-    def test_the_transfer_is_worth_what_its_definition_states(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_transfer_is_worth_what_its_definition_states(self, app, seed_user, seed_periods):
         """The figure a fixture expects is the transfer template's series' answer."""
         with app.app_context():
             savings = create_savings_account(
@@ -762,9 +741,7 @@ class TestGenerateTransferOf:
                 ),
             ) == Decimal("321.09")
 
-    def test_a_second_transfer_in_the_same_paycheck_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_second_transfer_in_the_same_paycheck_is_refused(self, app, seed_user, seed_periods):
         """The transfer engine writes nothing where a transfer claims the occurrence."""
         with app.app_context():
             savings = create_savings_account(
@@ -778,8 +755,9 @@ class TestGenerateTransferOf:
                 transfer_template_id=template.id,
             ).count() == 1
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_another_owners_paycheck_is_refused_before_any_write(
-        self, app, db, seed_user, seed_periods, seed_second_periods,
+        self, app, seed_user, seed_second_periods,
     ):
         """A period outside the owner's calendar never reaches the engine.
 
@@ -815,7 +793,7 @@ class TestClearTheSchedule:
     """
 
     def test_every_row_of_a_transaction_definition_answers_its_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A deleted row and another scenario's lose their places too; a sibling keeps its own.
 
@@ -859,7 +837,7 @@ class TestClearTheSchedule:
             assert db.session.get(Transaction, ids[1]).place_in_line == 1
 
     def test_every_transfer_of_a_transfer_template_answers_its_date(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The edit door's own clear: the rule goes and each transfer leaves its line."""
         with app.app_context():
@@ -887,7 +865,7 @@ class TestClearTheSchedule:
                 xfer_id: (None, day) for xfer_id, day in answers.items()
             }
 
-    def test_a_definition_with_no_schedule_is_refused(self, app, db, seed_user):
+    def test_a_definition_with_no_schedule_is_refused(self, app, seed_user):
         """A clear of nothing is a fixture mistake, refused by name."""
         with app.app_context():
             template = bare_expense_template(db.session, seed_user, name="Never repeated")

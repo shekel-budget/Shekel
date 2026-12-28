@@ -38,9 +38,7 @@ def _receipt(seed_user, account, *lines):
     )
 
 
-def test_what_to_do_about_another_account_is_said_once(
-    app, db, seed_user,  # pylint: disable=unused-argument
-):
+def test_what_to_do_about_another_account_is_said_once(seed_user):
     """Two charges held back by two shops on Checking: two reasons, one piece of advice."""
     card = add_card(seed_user, "Everyday Card")
     for merchant, name, amount in (
@@ -74,9 +72,7 @@ def test_what_to_do_about_another_account_is_said_once(
     )
 
 
-def test_a_reason_that_is_a_whole_sentence_ends_in_ONE_full_stop(
-    app, db, seed_user,  # pylint: disable=unused-argument
-):
+def test_a_reason_that_is_a_whole_sentence_ends_in_ONE_full_stop(seed_user):
     """A $312.00 deposit beside $300.00 received, both on Checking: no advice after it."""
     a_transaction(seed_user, name="Acme refund", amount="300.00", income=True)
     a_rule(

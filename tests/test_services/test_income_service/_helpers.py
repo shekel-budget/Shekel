@@ -126,7 +126,7 @@ def _make_salary_template(seed_user, profile, *, name="Paycheck", account=None):
     db.session.add(template)
     db.session.flush()
     # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(db.session, template)
+    make_every_period_rule(template)
     profile.template_id = template.id
     db.session.flush()
     return template

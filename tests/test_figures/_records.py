@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.account import Account
 from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
@@ -53,15 +54,15 @@ class Records:
     card: int
 
 
-def add_records(db, seed_user, periods, world) -> Records:
+def add_records(seed_user, periods, world) -> Records:
     """Commit what :class:`Records` describes over the world ``build_world`` made."""
-    installment = _pay_a_loan(db, seed_user, periods, world)
+    installment = _pay_a_loan(seed_user, periods, world)
     bills = create_account_via_service(
         seed_user, db.session, "Checking", "Bills", Decimal("2000.00"),
         observed_on=periods[2].start_date,
     )
-    _import_a_bank_file(db, seed_user, periods[2], bills)
-    closed, still_open = _carry_an_envelope(db, seed_user, periods, bills)
+    _import_a_bank_file(seed_user, periods[2], bills)
+    closed, still_open = _carry_an_envelope(seed_user, periods, bills)
     card = add_card(seed_user)
     db.session.commit()
     return Records(
@@ -78,7 +79,7 @@ class _PaidLoan:
     day: date
 
 
-def _pay_a_loan(db, seed_user, periods, world) -> _PaidLoan:
+def _pay_a_loan(seed_user, periods, world) -> _PaidLoan:
     """Open the car loan and pay its first installment twice, on the day it is due.
 
     The loan opens on the first of the month the first paycheck starts in, so the installment
@@ -101,13 +102,13 @@ def _pay_a_loan(db, seed_user, periods, world) -> _PaidLoan:
     savings = db.session.get(Account, world.savings)
     for amount in (Decimal("500.00"), Decimal("100.00")):
         create_settled_transfer(
-            seed_user, db.session, savings, loan, paycheck,
+            seed_user, savings, loan, paycheck,
             amount=amount, settled_on=day, due_date=day,
         )
     return _PaidLoan(car_loan=loan.id, day=day)
 
 
-def _import_a_bank_file(db, seed_user, period, bills) -> None:
+def _import_a_bank_file(seed_user, period, bills) -> None:
     """Record the water bill and the bank file that holds it and one line more."""
     opened, day = period.start_date, timedelta(days=1)
     create_settled_cash_transaction(
@@ -115,13 +116,13 @@ def _import_a_bank_file(db, seed_user, period, bills) -> None:
         settled_on=opened + day,
     )
     _seed_import(
-        db, bills, stated="1963.00", effective_on=opened + 3 * day,
+        bills, stated="1963.00", effective_on=opened + 3 * day,
         lines=[(opened + day, "-30.00"), (opened + 2 * day, "-7.00")],
         period=(opened - day, opened + 3 * day),
     )
 
 
-def _carry_an_envelope(db, seed_user, periods, bills) -> "tuple[int, int]":
+def _carry_an_envelope(seed_user, periods, bills) -> "tuple[int, int]":
     """Carry an envelope's unspent 40.00 into today's paycheck; both rows' ids."""
     definition = make_expense_template(
         db.session, seed_user, amount="100.00", name="Food", category_key="Groceries",

@@ -21,6 +21,7 @@ from html import unescape
 
 import pytest
 
+from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.tax_law import TaxLaw
@@ -33,7 +34,7 @@ _NC_2025_2026 = (
 )
 
 
-def _seed_profile(seed_user, db, state_code="NC"):
+def _seed_profile(seed_user, state_code="NC"):
     """Seed one active single salary profile in *state_code*, $130,000.00 a year.
 
     The route builds the report from it; no pay period falls in the years
@@ -69,12 +70,12 @@ class TestTheRulesLine:
     """The Assumptions card's Tax year row prints which year's rules priced the tab."""
 
     def test_a_year_the_law_carries_prints_the_bare_year(
-        self, app, auth_client, seed_user, db, tax_law,
+        self, app, auth_client, seed_user, tax_law,
     ):
         """2026 is in the law: the row is the year alone, with no note."""
         tax_law(TaxLaw(years=_NC_2025_2026))
         with app.app_context():
-            _seed_profile(seed_user, db)
+            _seed_profile(seed_user)
 
             text = _tab_text(auth_client, 2026)
 
@@ -83,12 +84,12 @@ class TestTheRulesLine:
             assert "Shekel doesn't have" not in text
 
     def test_a_year_after_the_newest_prints_the_newest_years_rules(
-        self, app, auth_client, seed_user, db, tax_law,
+        self, app, auth_client, seed_user, tax_law,
     ):
         """2030 is past the newest year, 2026: every part priced on 2026's (R-SAL76)."""
         tax_law(TaxLaw(years=_NC_2025_2026))
         with app.app_context():
-            _seed_profile(seed_user, db)
+            _seed_profile(seed_user)
 
             text = _tab_text(auth_client, 2030)
 
@@ -98,12 +99,12 @@ class TestTheRulesLine:
             ) in text
 
     def test_a_year_before_the_first_prints_the_first_years_rules(
-        self, app, auth_client, seed_user, db, tax_law,
+        self, app, auth_client, seed_user, tax_law,
     ):
         """A typed 2019 is before the law's first year, 2025 (finding N-235's own case)."""
         tax_law(TaxLaw(years=_NC_2025_2026))
         with app.app_context():
-            _seed_profile(seed_user, db)
+            _seed_profile(seed_user)
 
             text = _tab_text(auth_client, 2019)
 
@@ -113,12 +114,12 @@ class TestTheRulesLine:
             ) in text
 
     def test_a_year_without_its_state_prints_each_parts_year(
-        self, app, auth_client, seed_user, db, tax_law,
+        self, app, auth_client, seed_user, tax_law,
     ):
         """2027 shipped without NC (R-SAL86): federal and FICA 2027's, NC 2026's."""
         tax_law(TaxLaw(years=(*_NC_2025_2026, made_up_year(2027))))
         with app.app_context():
-            _seed_profile(seed_user, db)
+            _seed_profile(seed_user)
 
             text = _tab_text(auth_client, 2027)
 
@@ -129,7 +130,7 @@ class TestTheRulesLine:
             ) in text
 
     def test_a_year_past_a_newest_lacking_its_state_has_none_of_its_rules(
-        self, app, auth_client, seed_user, db, tax_law,
+        self, app, auth_client, seed_user, tax_law,
     ):
         """2028, with 2027 shipped without the state: each part's year, and none of 2028's.
 
@@ -146,7 +147,7 @@ class TestTheRulesLine:
             made_up_year(2027),
         )))
         with app.app_context():
-            _seed_profile(seed_user, db, state_code="SC")
+            _seed_profile(seed_user, state_code="SC")
 
             text = _tab_text(auth_client, 2028)
 
@@ -163,7 +164,7 @@ class TestTheStateIsNamedFromTheProfile:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_profile_in_another_listed_state_labels_the_tab_with_it(
-        self, app, auth_client, seed_user, db, tax_law,
+        self, app, auth_client, seed_user, tax_law,
     ):
         """A made-up law listing South Carolina alone: the tab says SC wherever it named NC.
 
@@ -178,7 +179,7 @@ class TestTheStateIsNamedFromTheProfile:
             made_up_year(2026, states={"SC": made_up_state(Decimal("0.0500"))}),
         )))
         with app.app_context():
-            _seed_profile(seed_user, db, state_code="SC")
+            _seed_profile(seed_user, state_code="SC")
 
             text = _tab_text(auth_client, 2026)
 

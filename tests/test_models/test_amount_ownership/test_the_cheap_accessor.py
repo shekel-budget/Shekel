@@ -10,6 +10,7 @@ import pytest
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from tests._events import paid
 from tests._test_helpers import make_every_period_rule, priced_alone
@@ -59,9 +60,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
     a settled status in SQL, so the refusal is graded where it lives.
     """
 
-    def test_a_derived_transaction_refuses(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_derived_transaction_refuses(self, app, seed_user, seed_periods):
         """A Projected row with no figure of its own raises rather than answering."""
         with app.app_context():
             txn = _make_transaction(
@@ -78,9 +77,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             ):
                 _ = settled_contribution(txn)
 
-    def test_a_projected_row_that_OWNS_its_figure_refuses_too(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_projected_row_that_OWNS_its_figure_refuses_too(self, app, seed_user, seed_periods):
         """The case plan step X-bx added, and the one that was silently WRONG.
 
         This row carries ``estimated_amount`` of ``$100.00``, so the deleted
@@ -108,7 +105,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             ):
                 _ = settled_contribution(txn)
 
-    def test_a_derived_transfer_refuses(self, app, db, seed_full_user_data):
+    def test_a_derived_transfer_refuses(self, app, seed_full_user_data):
         """The transfer twin refuses on the same shape.
 
         The transfer is the engine's, so it carries the date its definition
@@ -139,7 +136,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
             db.session.flush()
             # A cadence and no price: the engine writes its transfer (derived,
             # on its own date) and nothing can then answer for it.
-            make_every_period_rule(db.session, template)
+            make_every_period_rule(template)
             xfer = _make_transfer(
                 seed_full_user_data, transfer_template_id=template.id,
             )
@@ -155,9 +152,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
                     ),
                 )
 
-    def test_a_settlement_record_answers_for_a_derived_row(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_settlement_record_answers_for_a_derived_row(self, app, seed_user, seed_periods):
         """A derived row that has SETTLED answers from its record, not a refusal.
 
         The ruling plan step X-au-c owed and this leaf makes structural: what a
@@ -194,9 +189,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
 
             assert settled_contribution(txn) == Decimal("412.55")
 
-    def test_an_excluded_status_answers_zero_for_a_derived_row(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_an_excluded_status_answers_zero_for_a_derived_row(self, app, seed_user, seed_periods):
         """A Cancelled derived row is worth zero, not a refusal.
 
         The status gates stay ABOVE the refusal: a row that contributes nothing
@@ -216,9 +209,7 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
 
             assert settled_contribution(txn) == Decimal("0")
 
-    def test_a_soft_deleted_derived_row_answers_zero(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_soft_deleted_derived_row_answers_zero(self, app, seed_user, seed_periods):
         """A soft-deleted derived row is worth zero, for the same reason."""
         with app.app_context():
             txn = _make_transaction(

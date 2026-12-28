@@ -20,6 +20,7 @@ import sqlalchemy as sa
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.opening_infrastructure import (
     LOAN_ORIGINATION_ARM,
@@ -69,11 +70,8 @@ class TestTheLoanRevisionCensusesBothDirections:
     """
 
     @staticmethod
-    def _executor(db):
+    def _executor():
         """Return an executor running each statement on the test session.
-
-        Args:
-            db: The ``db`` fixture.
 
         Returns:
             A single-argument callable for the builders.
@@ -105,9 +103,7 @@ class TestTheLoanRevisionCensusesBothDirections:
         assert _ARMS_BEFORE == previous_arms
         assert _ARMS_AFTER == (*previous_arms, LOAN_ORIGINATION_ARM)
 
-    def test_a_clean_database_passes_both_censuses(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_clean_database_passes_both_censuses(self, app, seed_user, seed_periods):
         """Both censuses run their real SQL against the real schema.
 
         A loan whose payment settles after its origination and after its
@@ -120,7 +116,7 @@ class TestTheLoanRevisionCensusesBothDirections:
                 LoanSpec(name="Clean Loan", origination_date=date(2026, 1, 1)),
             )
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[5], amount=Decimal("50.00"),
                 settled_on=date(2026, 3, 13),
             )
@@ -129,13 +125,13 @@ class TestTheLoanRevisionCensusesBothDirections:
             connection = db.session.connection()
 
             apply_opening_functions(
-                self._executor(db), arms=_ARMS_AFTER,
+                self._executor(), arms=_ARMS_AFTER,
             )
             assert _REJECT_UPGRADE(
                 connection,
             ) is None
             apply_opening_functions(
-                self._executor(db), arms=_ARMS_BEFORE,
+                self._executor(), arms=_ARMS_BEFORE,
             )
             assert _REJECT_DOWNGRADE(
                 connection,
@@ -143,7 +139,7 @@ class TestTheLoanRevisionCensusesBothDirections:
             db.session.rollback()
 
     def test_a_payment_before_the_origination_stops_the_upgrade(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """FIRING CONTROL: the state ruling#3954 makes illegal.
 
@@ -171,13 +167,13 @@ class TestTheLoanRevisionCensusesBothDirections:
             # periods[8] starts 2026-04-24: the installment is after the
             # origination either way, while the money moves on 2026-03-10.
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[8], amount=Decimal("1200.00"),
                 settled_on=date(2026, 3, 10),
             )
             give_the_bill_row_its_day_back(db.session)
             apply_opening_infrastructure(
-                self._executor(db), arms=_ARMS_BEFORE,
+                self._executor(), arms=_ARMS_BEFORE,
             )
             db.session.commit()
             db.session.execute(sa.text(
@@ -188,7 +184,7 @@ class TestTheLoanRevisionCensusesBothDirections:
             loan_id = loan.id
 
             apply_opening_functions(
-                self._executor(db), arms=_ARMS_AFTER,
+                self._executor(), arms=_ARMS_AFTER,
             )
             with pytest.raises(RuntimeError) as caught:
                 _REJECT_UPGRADE(
@@ -203,7 +199,7 @@ class TestTheLoanRevisionCensusesBothDirections:
         assert "earliest movement 2026-03-10" in message
 
     def test_a_payment_on_the_opening_record_stops_the_downgrade(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """FIRING CONTROL: the state the arm admits and the old day refuses.
 
@@ -219,7 +215,7 @@ class TestTheLoanRevisionCensusesBothDirections:
             )
             paid_on = date(2026, 3, 13)
             create_settled_transfer(
-                seed_user, db.session, seed_user["account"], loan,
+                seed_user, seed_user["account"], loan,
                 seed_periods[5], amount=Decimal("50.00"), settled_on=paid_on,
             )
             db.session.commit()
@@ -238,7 +234,7 @@ class TestTheLoanRevisionCensusesBothDirections:
 
             give_the_bill_row_its_day_back(db.session)
             apply_opening_functions(
-                self._executor(db), arms=_ARMS_BEFORE,
+                self._executor(), arms=_ARMS_BEFORE,
             )
             with pytest.raises(RuntimeError) as caught:
                 _REJECT_DOWNGRADE(

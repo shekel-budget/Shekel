@@ -12,6 +12,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.enums import RecurrenceUnitEnum
+from app.extensions import db
 from app.services import account_service
 from tests._test_helpers import cadence_payload, leftover_answer_for
 
@@ -39,8 +40,8 @@ class TestThePreviewTakesTheBooks:
     """The source accounts bound the preview; foreign ones are refused."""
 
     def test_a_LATER_opened_account_drops_the_paychecks_on_or_before_its_books(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Opened on the third payday: the first three paychecks are not listed.
 
         The same request without the account lists the first paycheck, so the
@@ -70,8 +71,8 @@ class TestThePreviewTakesTheBooks:
             assert _listed(seed_periods[3]) in bounded.data
 
     def test_a_transfer_SOURCE_opened_later_bounds_it_too(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Money leaves the source; its books bind as the destination's do."""
         with app.app_context():
             opened = seed_periods[2].start_date
@@ -97,8 +98,8 @@ class TestThePreviewTakesTheBooks:
             assert _listed(seed_periods[3]) in resp.data
 
     def test_an_ENVELOPES_answer_lists_the_paycheck_the_books_open_inside(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Ruling R-PC89 in the preview: the answer decides which dates saving writes.
 
         Books opening three days into the third paycheck: as a bill its row
@@ -134,9 +135,8 @@ class TestThePreviewTakesTheBooks:
             assert _listed(seed_periods[1]) not in envelope.data
 
     def test_another_owners_account_is_404_on_every_account_control(
-        self, app, db, auth_client, seed_user, seed_periods,
-        seed_second_user,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_periods, seed_second_user,
+    ):
         """Each id names a row, so each goes through the ownership gate."""
         with app.app_context():
             foreign = seed_second_user["account"].id

@@ -56,9 +56,7 @@ def _create_transaction(seed_user, seed_periods):
 class TestAuditTriggerInsert:
     """Verify audit_log rows are created on INSERT."""
 
-    def test_insert_transaction_creates_audit_row(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_insert_transaction_creates_audit_row(self, seed_user, seed_periods):
         """INSERT on budget.transactions produces an audit_log row."""
         _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
@@ -70,9 +68,7 @@ class TestAuditTriggerInsert:
         assert txn_row["operation"] == "INSERT"
         assert txn_row["table_schema"] == "budget"
 
-    def test_insert_captures_new_data(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_insert_captures_new_data(self, seed_user, seed_periods):
         """INSERT audit_log row contains the full new row as JSONB."""
         txn = _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
@@ -81,23 +77,20 @@ class TestAuditTriggerInsert:
         assert txn_row["new_data"]["name"] == "Test Expense"
         assert txn_row["new_data"]["id"] == txn.id
 
-    def test_insert_old_data_is_null(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_insert_old_data_is_null(self, seed_user, seed_periods):
         """INSERT audit_log row has old_data=NULL."""
         _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
         assert rows[-1]["old_data"] is None
 
-    def test_insert_captures_row_id(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_insert_captures_row_id(self, seed_user, seed_periods):
         """INSERT audit_log row captures the row's id."""
         txn = _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
         assert rows[-1]["row_id"] == txn.id
 
-    def test_insert_on_account_creates_audit_row(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_insert_on_account_creates_audit_row(self):
         """INSERT on budget.accounts produces an audit_log row."""
         # seed_user already creates an account, so check for it.
         rows = _get_audit_rows("accounts", "INSERT")
@@ -105,9 +98,7 @@ class TestAuditTriggerInsert:
         assert len(rows) == 1
         assert rows[-1]["table_schema"] == "budget"
 
-    def test_insert_on_salary_profile_creates_audit_row(
-        self, app, db, seed_user
-    ):
+    def test_insert_on_salary_profile_creates_audit_row(self, seed_user):
         """INSERT on salary.salary_profiles produces an audit_log row."""
         from app.models.ref import FilingStatus
         filing = db.session.query(FilingStatus).first()
@@ -126,9 +117,8 @@ class TestAuditTriggerInsert:
         assert len(rows) == 1
         assert rows[-1]["table_schema"] == "salary"
 
-    def test_insert_on_auth_user_settings_creates_audit_row(
-        self, app, db, seed_user
-    ):
+    @pytest.mark.usefixtures("seed_user")
+    def test_insert_on_auth_user_settings_creates_audit_row(self):
         """INSERT on auth.user_settings produces an audit_log row."""
         # seed_user creates UserSettings, so check for it.
         rows = _get_audit_rows("user_settings", "INSERT")
@@ -143,9 +133,7 @@ class TestAuditTriggerInsert:
 class TestAuditTriggerUpdate:
     """Verify audit_log rows are created on UPDATE with changed fields."""
 
-    def test_update_transaction_creates_audit_row(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_update_transaction_creates_audit_row(self, seed_user, seed_periods):
         """UPDATE on budget.transactions produces an audit_log row."""
         txn = _create_transaction(seed_user, seed_periods)
         # The ROW's own column: a one-off's figure is its definition's, and
@@ -157,9 +145,7 @@ class TestAuditTriggerUpdate:
         # Exactly 1 UPDATE from changing notes
         assert len(rows) == 1
 
-    def test_update_captures_changed_fields(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_update_captures_changed_fields(self, seed_user, seed_periods):
         """UPDATE audit_log row lists only the columns that changed."""
         txn = _create_transaction(seed_user, seed_periods)
         db.session.commit()
@@ -172,9 +158,7 @@ class TestAuditTriggerUpdate:
         # estimated_amount was NOT changed, so it should not be listed.
         assert "estimated_amount" not in last["changed_fields"]
 
-    def test_update_captures_old_and_new_data(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_update_captures_old_and_new_data(self, seed_user, seed_periods):
         """UPDATE audit_log row contains both old_data and new_data."""
         txn = _create_transaction(seed_user, seed_periods)
         db.session.commit()
@@ -187,9 +171,7 @@ class TestAuditTriggerUpdate:
         assert last["old_data"]["name"] == "Test Expense"
         assert last["new_data"]["name"] == "Changed Name"
 
-    def test_update_no_change_skips_audit(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_update_no_change_skips_audit(self, seed_user, seed_periods):
         """UPDATE with no actual value changes does not create an audit row."""
         txn = _create_transaction(seed_user, seed_periods)
         db.session.commit()
@@ -205,7 +187,7 @@ class TestAuditTriggerUpdate:
         count_after = len(_get_audit_rows("transactions", "UPDATE"))
         assert count_after == count_before
 
-    def test_update_on_account_creates_audit_row(self, app, db, seed_user):
+    def test_update_on_account_creates_audit_row(self, seed_user):
         """UPDATE on budget.accounts produces an audit_log row."""
         account = seed_user["account"]
         account.name = "Updated Checking"
@@ -221,9 +203,7 @@ class TestAuditTriggerUpdate:
 class TestAuditTriggerDelete:
     """Verify audit_log rows are created on DELETE."""
 
-    def test_delete_transaction_creates_audit_row(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_delete_transaction_creates_audit_row(self, seed_user, seed_periods):
         """DELETE on budget.transactions produces an audit_log row."""
         txn = _create_transaction(seed_user, seed_periods)
         db.session.commit()
@@ -236,9 +216,7 @@ class TestAuditTriggerDelete:
         # Exactly 1 DELETE from the raw SQL delete above
         assert len(rows) == 1
 
-    def test_delete_captures_old_data(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_delete_captures_old_data(self, seed_user, seed_periods):
         """DELETE audit_log row contains the deleted row as old_data."""
         txn = _create_transaction(seed_user, seed_periods)
         txn_id = txn.id
@@ -254,9 +232,7 @@ class TestAuditTriggerDelete:
         assert last["old_data"]["id"] == txn_id
         assert last["old_data"]["name"] == "Test Expense"
 
-    def test_delete_new_data_is_null(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_delete_new_data_is_null(self, seed_user, seed_periods):
         """DELETE audit_log row has new_data=NULL."""
         txn = _create_transaction(seed_user, seed_periods)
         db.session.commit()
@@ -275,9 +251,7 @@ class TestAuditTriggerDelete:
 class TestAuditTriggerMetadata:
     """Verify metadata fields on audit_log rows."""
 
-    def test_table_schema_and_name_captured(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_table_schema_and_name_captured(self, seed_user, seed_periods):
         """audit_log row captures the correct table_schema and table_name."""
         _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
@@ -286,9 +260,7 @@ class TestAuditTriggerMetadata:
         assert last["table_name"] == "transactions"
 
     @pytest.mark.server_clock
-    def test_executed_at_is_populated(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_executed_at_is_populated(self, seed_user, seed_periods):
         """audit_log row has a recent executed_at timestamp from PG now()."""
         _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
@@ -303,9 +275,7 @@ class TestAuditTriggerMetadata:
             f"executed_at is {delta} from now, expected < 5s"
         )
 
-    def test_db_user_is_populated(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_db_user_is_populated(self, seed_user, seed_periods):
         """audit_log row captures the PostgreSQL db_user matching the test config role."""
         _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
@@ -317,9 +287,7 @@ class TestAuditTriggerMetadata:
         ).scalar()
         assert rows[-1]["db_user"] == actual_db_user
 
-    def test_user_id_is_null_without_middleware(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_user_id_is_null_without_middleware(self, seed_user, seed_periods):
         """Without SET LOCAL, user_id in audit_log is NULL."""
         # Tests run without the middleware setting app.current_user_id
         # via the before_request hook (direct db operations), so user_id
@@ -341,7 +309,7 @@ class TestAuditTriggerAllTables:
     cannot pass this test by accident.
     """
 
-    def test_trigger_exists_on_all_audited_tables(self, app, db):
+    def test_trigger_exists_on_all_audited_tables(self):
         """Every entry in AUDITED_TABLES has an audit trigger attached.
 
         Walks the full canonical list rather than a hard-coded subset
@@ -369,7 +337,7 @@ class TestAuditTriggerAllTables:
                 "the rebuild migration."
             )
 
-    def test_trigger_count_matches_expected(self, app, db):
+    def test_trigger_count_matches_expected(self):
         """Total ``audit_*`` trigger count equals EXPECTED_TRIGGER_COUNT.
 
         Mirrors the count the deploy's check
@@ -397,9 +365,7 @@ class TestAuditTriggerAllTables:
 class TestAuditUserIdCapture:
     """Verify that the Flask middleware propagates user_id to audit_log."""
 
-    def test_authenticated_request_captures_user_id(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    def test_authenticated_request_captures_user_id(self, auth_client, seed_user, seed_periods):
         """An authenticated POST that modifies data records user_id in audit_log."""
         projected = db.session.query(Status).filter_by(name="Projected").one()
         expense = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -426,9 +392,7 @@ class TestAuditUserIdCapture:
         assert len(middleware_rows) == 1
         assert middleware_rows[0]["user_id"] == seed_user["user"].id
 
-    def test_unauthenticated_request_has_null_user_id(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_unauthenticated_request_has_null_user_id(self, seed_user, seed_periods):
         """Direct database operations without middleware produce user_id=NULL."""
         _create_transaction(seed_user, seed_periods)
         rows = _get_audit_rows("transactions", "INSERT")
@@ -440,7 +404,7 @@ class TestAuditUserIdCapture:
         assert len(txn_row) == 1
         assert txn_row[-1]["user_id"] is None
 
-    def test_set_local_is_transaction_scoped(self, app, db, seed_user):
+    def test_set_local_is_transaction_scoped(self, seed_user):
         """A transaction-local setting resets after commit -- next txn has no user_id.
 
         Set the way the application sets it (``app.audit_infrastructure``'s

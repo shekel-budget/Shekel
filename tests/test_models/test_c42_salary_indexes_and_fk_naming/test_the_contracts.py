@@ -10,6 +10,8 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import text
 
+from app.extensions import db
+
 from ._helpers import (
     _create_index_if_missing,
     _rename_if_legacy,
@@ -29,7 +31,7 @@ class TestHelperReturnValueContracts:
     """The migration's idempotency helpers return True iff DDL ran."""
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_create_index_returns_true_when_creating(self, app, db):
+    def test_create_index_returns_true_when_creating(self, app):
         """``_create_index_if_missing`` returns True on real DDL.
 
         Drops the index, calls the helper, asserts True.  The
@@ -59,7 +61,7 @@ class TestHelperReturnValueContracts:
             )
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_rename_constraint_returns_true_when_renaming(self, app, db):
+    def test_rename_constraint_returns_true_when_renaming(self, app):
         """``_rename_constraint_if_legacy`` returns True on real DDL."""
         with app.app_context():
             _rename_constraint_raw(
@@ -84,7 +86,7 @@ class TestHelperReturnValueContracts:
                 "contract is broken."
             )
 
-    def test_rename_constraint_returns_false_when_no_legacy(self, app, db):
+    def test_rename_constraint_returns_false_when_no_legacy(self, app):
         """``_rename_constraint_if_legacy`` returns False when the source is absent.
 
         Confirms the no-op signal.  Calls the helper against a DB
@@ -117,7 +119,7 @@ class TestHelperReturnValueContracts:
 class TestPostRenameShapeCheck:
     """``_assert_constraint_present_post_rename`` refuses degraded states."""
 
-    def test_shape_check_passes_when_new_present_and_old_absent(self, app, db):
+    def test_shape_check_passes_when_new_present_and_old_absent(self, app):
         """The canonical post-upgrade state passes the shape check."""
         with app.app_context():
             bind = db.session.connection()
@@ -128,7 +130,7 @@ class TestPostRenameShapeCheck:
                 old_name="scenarios_cloned_from_id_fkey",
             )
 
-    def test_shape_check_raises_when_new_is_missing(self, app, db):
+    def test_shape_check_raises_when_new_is_missing(self, app):
         """The shape check raises when the new name is absent.
 
         Simulates a degraded state where the rename helper believes
@@ -145,7 +147,7 @@ class TestPostRenameShapeCheck:
                 )
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_shape_check_raises_when_both_present(self, app, db):
+    def test_shape_check_raises_when_both_present(self, app):
         """The shape check raises when both names exist simultaneously.
 
         Simulates a state where the rename helper short-circuited

@@ -8,7 +8,7 @@ the ``TaxType`` model, the ref cache's ``tax_type_id`` and the five
 ``AUDITED_TABLES`` rows.
 
 **Both directions are EXECUTED here**, each through
-:func:`tests._test_helpers.run_migration_callable`, which commits.  The ``db``
+:func:`tests._test_helpers.run_migration_callable`, which commits.  The ``own_database``
 fixture re-clones this worker's own database for every test, so the DDL
 reaches no other worker and survives no other case: each refusal case runs the
 downgrade (the tables back, empty), stores the rows it grades, then runs the
@@ -33,6 +33,7 @@ from sqlalchemy import text
 
 from app import models, ref_cache
 from app.audit_infrastructure import AUDITED_TABLES
+from app.extensions import db
 from tests._test_helpers import load_migration_module, run_migration_callable
 from tests.test_models._production_tax_tables_2026_11_10 import (
     PRODUCTION_COLUMNS,
@@ -498,11 +499,11 @@ class TestTheTablesAreGoneAtHead:
     """At head the six tables, their triggers, their audited rows and their code are gone."""
 
     @pytest.mark.parametrize("table", _ALL_TABLES)
-    def test_the_table_does_not_exist(self, db, table):
+    def test_the_table_does_not_exist(self, table):
         """The upgrade's whole point, against the live catalogue."""
         assert _exists(db.session, table) is False
 
-    def test_no_audit_trigger_is_named_for_them(self, db):
+    def test_no_audit_trigger_is_named_for_them(self):
         """No trigger anywhere carries one of the five tables' audit trigger names."""
         found = db.session.execute(text(
             "SELECT count(*) FROM pg_trigger WHERE tgname = ANY(:names)"
@@ -530,7 +531,7 @@ class TestTheDowngradeRecreatesThemEmpty:
     """The downgrade brings the six back in production's shape (ruling#3211)."""
 
     @pytest.mark.parametrize("table", _ALL_TABLES)
-    def test_the_columns_are_production_s(self, db, table):
+    def test_the_columns_are_production_s(self, table):
         """Each column in production's order, with its type, nullability and default."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         schema, name = table.split(".")
@@ -543,7 +544,7 @@ class TestTheDowngradeRecreatesThemEmpty:
         assert [tuple(row) for row in columns] == PRODUCTION_COLUMNS[table]
 
     @pytest.mark.parametrize("table", _ALL_TABLES)
-    def test_the_constraints_are_production_s(self, db, table):
+    def test_the_constraints_are_production_s(self, table):
         """Every key and CHECK, by production's names and definitions."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         constraints = db.session.execute(text(
@@ -553,7 +554,7 @@ class TestTheDowngradeRecreatesThemEmpty:
         assert [tuple(row) for row in constraints] == PRODUCTION_CONSTRAINTS[table]
 
     @pytest.mark.parametrize("table", _ALL_TABLES)
-    def test_the_indexes_are_production_s(self, db, table):
+    def test_the_indexes_are_production_s(self, table):
         """Every index, by production's names and definitions."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         schema, name = table.split(".")
@@ -563,13 +564,13 @@ class TestTheDowngradeRecreatesThemEmpty:
         ), {"schema": schema, "name": name}).all()
         assert [tuple(row) for row in indexes] == PRODUCTION_INDEXES[table]
 
-    def test_the_tax_types_come_back_by_name(self, db):
+    def test_the_tax_types_come_back_by_name(self):
         """The three names the previous image's ref cache reads, and nothing else."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         names = db.session.execute(text("SELECT name FROM ref.tax_types")).scalars().all()
         assert sorted(names) == ["bracket", "flat", "none"]
 
-    def test_the_five_come_back_empty_and_audited(self, db):
+    def test_the_five_come_back_empty_and_audited(self):
         """No row is restored, and each carries production's audit trigger again.
 
         The previous image refuses a deploy while a table its ``AUDITED_TABLES``
@@ -594,7 +595,7 @@ class TestTheDowngradeRecreatesThemEmpty:
             for row in triggers
         )
 
-    def test_the_upgrade_runs_again_after_it(self, db, capsys):
+    def test_the_upgrade_runs_again_after_it(self, capsys):
         """Down then up: empty tables pass, and all six go again."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         run_migration_callable(_MIGRATION.upgrade, db.session)
@@ -611,7 +612,7 @@ class TestTheDowngradeRecreatesThemEmpty:
 class TestTheLawsOwnRowsPass:
     """The rows signup copied, unchanged, are dropped (production's case, measured 2026-11-10)."""
 
-    def test_two_users_full_copies_pass_and_go(self, db, seed_user, seed_second_user, capsys):
+    def test_two_users_full_copies_pass_and_go(self, seed_user, seed_second_user, capsys):
         """Two users' every row of both years: the upgrade passes and drops them.
 
         Production held this shape: 260 rows, two users' 2025 and 2026.
@@ -632,7 +633,7 @@ class TestTheLawsOwnRowsPass:
             "112 in salary.state_child_deductions."
         ) in capsys.readouterr().out
 
-    def test_a_row_the_law_has_and_a_table_lacks_refuses_nothing(self, db, seed_user):
+    def test_a_row_the_law_has_and_a_table_lacks_refuses_nothing(self, seed_user):
         """A missing rung and a missing tier throw no figure away."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         set_ids = _store_the_law(db.session, seed_user["user"].id)
@@ -667,7 +668,7 @@ class TestTheRefusal:
         assert message.endswith("Nothing was written: the revision rolls back whole.")
         return message
 
-    def test_a_hand_typed_correct_figure_refuses(self, db, seed_user):
+    def test_a_hand_typed_correct_figure_refuses(self, seed_user):
         """The ruling's example: 2026 head-of-household's 24% rung typed as $201,750.
 
         The IRS figure, and the one X-at-7 gives the code, but the row is not a
@@ -687,7 +688,7 @@ class TestTheRefusal:
             "max_income 201750.00, rate 0.2400"
         ) in self._refusal(db.session)
 
-    def test_a_changed_standard_deduction_refuses(self, db, seed_user):
+    def test_a_changed_standard_deduction_refuses(self, seed_user):
         """2025 single's $15,000.00 changed to $15,750.00 on the bracket set."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id
@@ -700,7 +701,7 @@ class TestTheRefusal:
             "tax_year 2025, filing_status single, standard_deduction 15750.00"
         ) in self._refusal(db.session)
 
-    def test_an_extra_rung_refuses(self, db, seed_user):
+    def test_an_extra_rung_refuses(self, seed_user):
         """An eighth rung on 2026 single's ladder: its top rung's figures, at position 7.
 
         Only its position differs from a row of the law, so the case grades
@@ -713,7 +714,7 @@ class TestTheRefusal:
             self._refusal(db.session)
         )
 
-    def test_a_year_the_law_never_had_refuses(self, db, seed_user):
+    def test_a_year_the_law_never_had_refuses(self, seed_user):
         """A 2024 FICA row: a year the app never carried."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id
@@ -725,7 +726,7 @@ class TestTheRefusal:
             f"(user {user_id}): tax_year 2024, ss_rate 0.0620, ss_wage_base 176100.00"
         ) in self._refusal(db.session)
 
-    def test_a_state_the_law_never_had_refuses(self, db, seed_user):
+    def test_a_state_the_law_never_had_refuses(self, seed_user):
         """A South Carolina row holding North Carolina's 2026 single figures exactly.
 
         Only its state differs from a row of the law, so the case grades the
@@ -744,7 +745,7 @@ class TestTheRefusal:
         ) in self._refusal(db.session)
 
     @pytest.mark.parametrize(("move", "fields"), _ONE_COLUMN_MOVED)
-    def test_one_column_moved_alone_refuses(self, db, seed_user, move, fields):
+    def test_one_column_moved_alone_refuses(self, seed_user, move, fields):
         """Each compared column the named cases do not move alone, moved alone, refuses.
 
         With the named cases, every column of :data:`FIELDS` is moved alone by
@@ -757,7 +758,7 @@ class TestTheRefusal:
         move(db.session, user_id, set_ids)
         assert f"(user {user_id}): {fields}.  " in self._refusal(db.session)
 
-    def test_a_filing_status_the_law_never_had_refuses(self, db, seed_user):
+    def test_a_filing_status_the_law_never_had_refuses(self, seed_user):
         """A tier under a fifth filing status the law does not model."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id
@@ -773,7 +774,7 @@ class TestTheRefusal:
             self._refusal(db.session)
         )
 
-    def test_a_changed_tax_type_refuses(self, db, seed_user):
+    def test_a_changed_tax_type_refuses(self, seed_user):
         """North Carolina 2025 single stored as a bracket state."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id
@@ -788,7 +789,7 @@ class TestTheRefusal:
             self._refusal(db.session)
         )
 
-    def test_a_changed_child_deduction_refuses(self, db, seed_user):
+    def test_a_changed_child_deduction_refuses(self, seed_user):
         """2026 joint filers' lowest tier given $3,500.00 a child."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id
@@ -803,7 +804,7 @@ class TestTheRefusal:
             "agi_max 40000.00, deduction_per_child 3500.00"
         ) in self._refusal(db.session)
 
-    def test_a_changed_fica_figure_refuses(self, db, seed_user):
+    def test_a_changed_fica_figure_refuses(self, seed_user):
         """2026's Social Security wage base stored as the 2025 figure."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id
@@ -815,9 +816,7 @@ class TestTheRefusal:
             self._refusal(db.session)
         )
 
-    def test_the_second_owner_s_row_is_named_with_its_owner(
-        self, db, seed_user, seed_second_user,
-    ):
+    def test_the_second_owner_s_row_is_named_with_its_owner(self, seed_user, seed_second_user):
         """The comparison reads every user's rows: the second owner's edit refuses too."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         _store_the_law(db.session, seed_user["user"].id)
@@ -830,7 +829,7 @@ class TestTheRefusal:
             f"salary.tax_bracket_sets row {set_ids['2025 married_jointly']} (user {other}):"
         ) in self._refusal(db.session)
 
-    def test_every_differing_row_is_named(self, db, seed_user):
+    def test_every_differing_row_is_named(self, seed_user):
         """Two edits in two tables: both named, and the count says two."""
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id

@@ -159,7 +159,7 @@ class TestStrongSessionProtection:
             f"{post.headers['Location']!r}"
         )
 
-    @pytest.mark.usefixtures("db", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_a_changed_address_through_nginx_invalidates_session(self, client):
         """A request through nginx from another client address must
         be treated as anonymous.
@@ -206,7 +206,7 @@ class TestStrongSessionProtection:
             f"{drift.headers['Location']!r}"
         )
 
-    @pytest.mark.usefixtures("db", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_a_stolen_session_naming_the_owners_address_is_signed_out(self, app):
         """A copy of the owner's session, sent from another address
         with the owner's address forged leftmost in
@@ -256,7 +256,7 @@ class TestStrongSessionProtection:
             f"{forged.headers['Location']!r}"
         )
 
-    @pytest.mark.usefixtures("db", "seed_user")
+    @pytest.mark.usefixtures("seed_user")
     def test_an_untrusted_callers_forwarded_address_moves_nothing(self, client):
         """A caller the app does not trust cannot change the address
         its session is bound to by sending ``X-Forwarded-For``.

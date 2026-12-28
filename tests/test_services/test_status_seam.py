@@ -80,9 +80,7 @@ def _settled_day(txn):
 class TestApplyStatusChangeSettleDay:
     """settled_on is derived from the new status unless explicitly supplied."""
 
-    def test_enter_settled_stamps_the_users_today(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_enter_settled_stamps_the_users_today(self, app, seed_user, seed_periods):
         """Projected -> Paid with no explicit day stamps the user's civil today.
 
         A ``date``, not an instant: since plan step X-f1 the column stores the
@@ -114,7 +112,7 @@ class TestApplyStatusChangeSettleDay:
             )
 
     def test_the_stamped_day_is_the_users_day_not_the_process_utc_day(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """An evening-Eastern settle is filed on the EASTERN day (ruling R-DH (b)).
 
@@ -161,9 +159,7 @@ class TestApplyStatusChangeSettleDay:
                 "(ruling R-DH (b))."
             )
 
-    def test_explicit_day_written_verbatim(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_explicit_day_written_verbatim(self, app, seed_user, seed_periods):
         """A caller-supplied day (the correction door) is used as-is."""
         with app.app_context():
             txn = _make_txn(
@@ -180,9 +176,7 @@ class TestApplyStatusChangeSettleDay:
             db.session.refresh(txn)
             assert _settled_day(txn) == explicit
 
-    def test_an_instant_never_REACHES_this_seam(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_instant_never_REACHES_this_seam(self, app, seed_user, seed_periods):
         """A ``datetime`` is refused one layer out, so no call is ever made.
 
         Finding **N-179**, and it is a refusal rather than a conversion because
@@ -230,9 +224,7 @@ class TestApplyStatusChangeSettleDay:
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert _settled_day(txn) is None
 
-    def test_a_day_for_a_non_settled_status_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_day_for_a_non_settled_status_is_refused(self, app, seed_user, seed_periods):
         """Supplying a day while moving OUT of the settled band raises.
 
         Finding **N-183**.  The invariant this step establishes is that a row
@@ -255,9 +247,7 @@ class TestApplyStatusChangeSettleDay:
             assert "not a settled status" in str(exc.value)
             assert _settled_day(txn) is None
 
-    def test_re_settle_preserves_an_existing_day(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_re_settle_preserves_an_existing_day(self, app, seed_user, seed_periods):
         """An idempotent re-settle (Paid -> Paid) does NOT churn settled_on.
 
         ``apply_status_change`` stamps the user's today only when entering a
@@ -303,9 +293,7 @@ class TestApplyStatusChangeSettleDay:
                 f"{settled_a_month_ago} -> {_settled_day(txn)} (finding N-146)."
             )
 
-    def test_leave_settled_clears_the_day(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_leave_settled_clears_the_day(self, app, seed_user, seed_periods):
         """Paid -> Projected (a revert) clears settled_on."""
         with app.app_context():
             txn = _make_txn(
@@ -328,9 +316,7 @@ class TestApplyStatusChangeSettleDay:
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert _settled_day(txn) is None
 
-    def test_enter_non_settled_leaves_the_day_none(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_enter_non_settled_leaves_the_day_none(self, app, seed_user, seed_periods):
         """Projected -> Cancelled (non-settled) leaves settled_on None."""
         with app.app_context():
             txn = _make_txn(
@@ -349,9 +335,7 @@ class TestApplyStatusChangeSettleDay:
 class TestApplyStatusChangeTransition:
     """The seam enforces the state machine and refreshes the status relationship."""
 
-    def test_illegal_transition_raises(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_illegal_transition_raises(self, app, seed_user, seed_periods):
         """An illegal move (Paid -> Cancelled) raises ValidationError, no mutation.
 
         Done -> Cancelled is not a legal transaction transition (the state
@@ -372,9 +356,7 @@ class TestApplyStatusChangeTransition:
             # status_id is unchanged -- verify_transition runs before the assign.
             assert txn.status_id == done_id
 
-    def test_status_relationship_is_fresh_after_change(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_status_relationship_is_fresh_after_change(self, app, seed_user, seed_periods):
         """The eagerly-joined status relationship reflects the NEW status pre-commit.
 
         Loads the (cached) Projected relationship first, so without the seam's
@@ -396,9 +378,7 @@ class TestApplyStatusChangeTransition:
             # expire_on_commit.
             assert txn.status.id == done_id
 
-    def test_does_not_commit(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_does_not_commit(self, app, seed_user, seed_periods):
         """The seam mutates in place but never commits -- a rollback reverts it."""
         with app.app_context():
             txn = _make_txn(
@@ -431,9 +411,8 @@ class TestSettleDayForStatus:
     PATCH cannot answer it differently.
     """
 
-    def test_a_day_for_a_settled_status_is_kept(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_for_a_settled_status_is_kept(self, app, seed_user):
         """Moving into (or staying in) the settled band keeps the typed day.
 
         The correction case ruling R-ED exists for: the user read their
@@ -464,9 +443,8 @@ class TestSettleDayForStatus:
                     f"status {status_id} dropped a legitimate correction"
                 )
 
-    def test_a_day_beside_a_revert_is_dropped(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_beside_a_revert_is_dropped(self, app, seed_user):
         """A day submitted alongside a non-settled status is dropped, not kept.
 
         The stale-echo case.  Handing the day on to the seam would raise
@@ -498,9 +476,8 @@ class TestSettleDayForStatus:
                     f"status {status_id} kept a day for a row with no movement"
                 )
 
-    def test_no_submitted_day_is_none_for_every_status(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_submitted_day_is_none_for_every_status(self, app, seed_user):
         """An absent day yields ``None``, which the seam reads as "derive it".
 
         The everyday path: a form that carries no settle day at all (the
@@ -515,7 +492,7 @@ class TestSettleDayForStatus:
                 ) is None
 
     def test_the_door_drops_exactly_what_the_service_guard_refuses(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The two halves are exact complements, across EVERY status.
 
@@ -585,7 +562,7 @@ class TestRejectFutureSettleDay:
     = today so the browser refuses first.
     """
 
-    def test_a_future_day_is_refused(self, app, db, seed_user, seed_periods):
+    def test_a_future_day_is_refused(self, app, seed_user, seed_periods):
         """Tomorrow is refused, and the row is left entirely untouched.
 
         The untouched half matters as much as the refusal: the guard is ordered
@@ -608,9 +585,7 @@ class TestRejectFutureSettleDay:
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert _settled_day(txn) is None
 
-    def test_today_and_the_past_are_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_today_and_the_past_are_accepted(self, app, seed_user, seed_periods):
         """Today is on the allowed side, and so is any day back to the floor.
 
         The boundary control: the comparison is ``>`` today, not ``>=``, because
@@ -637,9 +612,7 @@ class TestRejectFutureSettleDay:
                 )
                 assert _settled_day(txn) == day
 
-    def test_the_refusal_reads_the_DISPLAY_clock(
-        self, app, db, monkeypatch, seed_user, seed_periods,
-    ):
+    def test_the_refusal_reads_the_DISPLAY_clock(self, app, monkeypatch, seed_user, seed_periods):
         """The bound is the USER's today, not the process's UTC day.
 
         Ruling R-DH (b), one layer down.  Frozen at 01:00 UTC -- 20:00 EST /
@@ -675,9 +648,7 @@ class TestRejectFutureSettleDay:
                 )
             assert "has not happened yet" in str(exc.value)
 
-    def test_no_day_supplied_is_always_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_no_day_supplied_is_always_accepted(self, app, seed_user, seed_periods):
         """``None`` passes: it means "derive the day", the everyday path.
 
         Every mark-done, cancel and notes-only edit reaches the seam with no
@@ -717,9 +688,8 @@ class TestTheSettleDayFloor:
     floor an anchor's ``observed_on`` has used since finding **N-133**.
     """
 
-    def test_a_day_before_the_schedule_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_day_before_the_schedule_is_refused(self, app, seed_user):
         """One day below the floor raises.
 
         Asserted at the boundary rather than at an arbitrary depth, so the
@@ -736,9 +706,8 @@ class TestTheSettleDayFloor:
                 )
             assert "before this budget's schedule starts" in str(exc.value)
 
-    def test_the_floor_itself_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_floor_itself_is_accepted(self, app, seed_user):
         """The floor day is legal -- the bound is inclusive.
 
         Paired with the case above so neither can pass while the comparison is
@@ -751,9 +720,8 @@ class TestTheSettleDayFloor:
                 user_id, ref_cache.status_id(StatusEnum.DONE), floor,
             ) == an_entered_day(floor)
 
-    def test_a_dropped_day_is_never_bounded(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_dropped_day_is_never_bounded(self, app, seed_user):
         """A day beside a REVERT is dropped without being graded.
 
         The interaction ruling R-EG and ruling R-EL have with each other, and it
@@ -769,7 +737,7 @@ class TestTheSettleDayFloor:
             ) is None
 
     def test_the_service_itself_still_accepts_a_pre_schedule_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``apply_status_change`` does NOT enforce the floor, on purpose.
 
@@ -803,9 +771,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
     closed, and stating a figure with the day records the payment on it.
     """
 
-    def test_a_day_alone_on_a_recordless_settled_row_dates_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_day_alone_on_a_recordless_settled_row_dates_it(self, app, seed_user, seed_periods):
         """The shape that used to be refused: settled, no record, asked for a day.
 
         The day lands and no movement is written -- a movement of nothing is
@@ -830,7 +796,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
             )
 
     def test_the_same_day_with_a_record_writes_the_movement_on_that_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Both halves in one act, which is what the Actual box beside the day box expresses."""
         with app.app_context():
@@ -854,7 +820,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
             )
 
     def test_an_ordinary_day_correction_is_untouched_by_the_guard(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A row that ALREADY records something corrects its day as before.
 

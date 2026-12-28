@@ -36,9 +36,6 @@ AFTER the origination assertion -- so the settled effect is exactly the
 post-assertion effect riding on top of the opening.  All money is ``Decimal``
 from strings, with the arithmetic shown per the testing standard.
 """
-# pylint: disable=redefined-outer-name
-# Rationale: ``redefined-outer-name`` is the canonical pytest fixture
-# pattern; test bodies bind fixtures by name.
 from __future__ import annotations
 
 from decimal import Decimal
@@ -47,7 +44,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.ledger_lines import linked_key, transit_key
@@ -76,7 +73,7 @@ def _family_nets(transfer, scenario_id):
 
     Both sides file in the transfer's one paycheck, and the unpacking says so.
     """
-    ((period_id, nets),) = budgeted_nets_by_period(_db.session, scenario_id).items()
+    ((period_id, nets),) = budgeted_nets_by_period(db.session, scenario_id).items()
     assert period_id == transfer.pay_period_id
     return nets
 
@@ -131,7 +128,7 @@ def _assert_reconciles(scenario_id, *accounts):
     from independent producers so a divergence fails loudly.
     """
     for account in accounts:
-        posted = account_net(_db.session, account.id, scenario_id)
+        posted = account_net(db.session, account.id, scenario_id)
         effect = settled_transfer_effect(account.id, scenario_id)
         opening = cash_ledger.resolve_anchor(account).balance
         assert posted == opening + effect, (
@@ -140,20 +137,20 @@ def _assert_reconciles(scenario_id, *accounts):
         )
 
 
-@pytest.fixture()
-def savings(app, db, seed_user):  # pylint: disable=unused-argument
+@pytest.fixture(name="savings")
+def _savings(seed_user):
     """A second (Savings) account so a transfer has a destination.
 
-    Created in the ``db`` fixture's app context (no nested context) so the
+    Created in the ``own_database`` fixture's app context (no nested context) so the
     returned account stays bound to the live session, the pattern ``seed_user``
     uses.  It pairs no ledger-account row: the read keys the account by its
     own id (``ledger_lines.linked_key``), and the sync hook that paired one
     went at task#3133.
     """
     acct = create_account_of_type(
-        seed_user, _db.session, "Savings", "Lifecycle Savings",
+        seed_user, db.session, "Savings", "Lifecycle Savings",
     )
-    _db.session.commit()
+    db.session.commit()
     return acct
 
 
@@ -165,9 +162,7 @@ def savings(app, db, seed_user):  # pylint: disable=unused-argument
 class TestSettleBooksBothSides:
     """Settling a transfer through the service books its effect."""
 
-    def test_mark_done_books_both_sides_against_transit(
-        self, app, db, seed_user, savings,
-    ):
+    def test_mark_done_books_both_sides_against_transit(self, app, seed_user, savings):
         """projected -> done books -100 / +100 via transit; the ledger reconciles.
 
         Arithmetic: settling a $100 Checking -> Savings transfer books each
@@ -184,10 +179,10 @@ class TestSettleBooksBothSides:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             assert _family_nets(transfer, scenario_id) == {
                 linked_key(checking): Decimal("-100.00"),
@@ -195,13 +190,11 @@ class TestSettleBooksBothSides:
                 transit_key(): Decimal("0.00"),
             }
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             _assert_reconciles(scenario_id, checking, savings)
 
-    def test_done_to_settled_archive_is_noop(
-        self, app, db, seed_user, savings,
-    ):
+    def test_done_to_settled_archive_is_noop(self, app, seed_user, savings):
         """done -> settled books nothing more (already at target).
 
         Arithmetic: the settle booked +100 to Savings (total 200.00 on the
@@ -215,18 +208,18 @@ class TestSettleBooksBothSides:
             transfer = _create_projected_transfer(
                 seed_user, seed_user["account"], savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             _assert_reconciles(scenario_id, seed_user["account"], savings)
 
@@ -239,9 +232,7 @@ class TestSettleBooksBothSides:
 class TestRevertReverses:
     """Reverting a settled transfer takes its effect back off."""
 
-    def test_revert_to_projected_reverses_to_zero(
-        self, app, db, seed_user, savings,
-    ):
+    def test_revert_to_projected_reverses_to_zero(self, app, seed_user, savings):
         """done -> projected takes the effect off; Savings is back on its opening.
 
         Arithmetic: the settle booked +100 on Savings and -100 on Checking
@@ -257,18 +248,18 @@ class TestRevertReverses:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
             _assert_reconciles(scenario_id, checking, savings)
 
@@ -281,9 +272,7 @@ class TestRevertReverses:
 class TestCancelPostsNothing:
     """Cancelling a never-settled transfer books nothing."""
 
-    def test_cancel_projected_posts_nothing(
-        self, app, db, seed_user, savings,
-    ):
+    def test_cancel_projected_posts_nothing(self, app, seed_user, savings):
         """projected -> cancelled books nothing (never settled).
 
         Arithmetic: a Projected transfer has no posted effect; cancelling keeps
@@ -298,16 +287,16 @@ class TestCancelPostsNothing:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id,
                 status_id=ref_cache.status_id(StatusEnum.CANCELLED),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
             _assert_reconciles(scenario_id, checking, savings)
 
@@ -321,7 +310,7 @@ class TestDeleteAndRestore:
     """Deleting a settled transfer reverses it; restoring brings back a plan."""
 
     def test_hard_delete_settled_reverses_and_pairs_survive_null_links(
-        self, app, db, seed_user, savings,
+        self, app, seed_user, savings,
     ):
         """Hard-delete of a settled transfer: the row goes, and its effect with it.
 
@@ -341,18 +330,18 @@ class TestDeleteAndRestore:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
             transfer_id = transfer.id
 
             transfer_service.delete_transfer(transfer_id, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             # The transfer row is gone.
-            assert _db.session.get(Transfer, transfer_id) is None
+            assert db.session.get(Transfer, transfer_id) is None
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
 
 
@@ -364,9 +353,7 @@ class TestDeleteAndRestore:
 class TestZeroCorrectionWithdrawsTheLegs:
     """Correcting a settled transfer to $0.00 reverses both sides' legs."""
 
-    def test_zero_figure_on_a_settled_transfer_reverses_both_sides(
-        self, app, db, seed_user, savings,
-    ):
+    def test_zero_figure_on_a_settled_transfer_reverses_both_sides(self, app, seed_user, savings):
         """A settled $100 transfer corrected to $0.00 nets to zero everywhere.
 
         The status seam WITHDRAWS a covering movement a ``$0.00`` record lands
@@ -394,22 +381,22 @@ class TestZeroCorrectionWithdrawsTheLegs:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             transfer_service.update_transfer(
                 transfer.id, user_id, figure=typed(Decimal("0.00")),
             )
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("100.00")
             assert account_net(
-                _db.session, checking.id, scenario_id,
+                db.session, checking.id, scenario_id,
             ) == Decimal("1000.00")
-            assert ledger_net(_db.session, transit_key(), scenario_id) == 0
+            assert ledger_net(db.session, transit_key(), scenario_id) == 0
             assert not events_of(transfer)
             _assert_reconciles(scenario_id, checking, savings)
 
@@ -422,9 +409,7 @@ class TestZeroCorrectionWithdrawsTheLegs:
 class TestDoubleMarkDoneIdempotent:
     """Marking a transfer done twice books it once."""
 
-    def test_double_mark_done_does_not_double_post(
-        self, app, db, seed_user, savings,
-    ):
+    def test_double_mark_done_does_not_double_post(self, app, seed_user, savings):
         """A second mark-done (done -> done) books nothing more.
 
         Arithmetic: the first mark-done posts +100 on Savings; the identity
@@ -438,15 +423,15 @@ class TestDoubleMarkDoneIdempotent:
             transfer = _create_projected_transfer(
                 seed_user, seed_user["account"], savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
             _settle(transfer, user_id)
-            _db.session.commit()
+            db.session.commit()
 
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("200.00")
             _assert_reconciles(scenario_id, seed_user["account"], savings)
 
@@ -459,9 +444,7 @@ class TestDoubleMarkDoneIdempotent:
 class TestSettleWithActualSameCall:
     """Settling and setting actual_amount in one call posts the actual amount."""
 
-    def test_settle_with_actual_amount_in_one_call_posts_actual(
-        self, app, db, seed_user, savings,
-    ):
+    def test_settle_with_actual_amount_in_one_call_posts_actual(self, app, seed_user, savings):
         """One call settling AND setting actual_amount posts the ACTUAL effect.
 
         A settle can state what moved (``figure``) in the same
@@ -485,16 +468,16 @@ class TestSettleWithActualSameCall:
             transfer = _create_projected_transfer(
                 seed_user, checking, savings, Decimal("100.00"),
             )
-            _db.session.commit()
+            db.session.commit()
 
             # Settle and record the actual in ONE call (the trap).
             _settle(transfer, user_id, figure=typed(Decimal("88.00")))
-            _db.session.commit()
+            db.session.commit()
 
             nets = _family_nets(transfer, scenario_id)
             assert nets[linked_key(checking)] == Decimal("-88.00")
             assert nets[linked_key(savings)] == Decimal("88.00")
             assert account_net(
-                _db.session, savings.id, scenario_id,
+                db.session, savings.id, scenario_id,
             ) == Decimal("188.00")
             _assert_reconciles(scenario_id, checking, savings)

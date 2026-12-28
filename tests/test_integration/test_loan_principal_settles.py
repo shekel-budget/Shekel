@@ -168,12 +168,7 @@ def _after_the_money_moved(months_later: int = 0) -> date:
     return add_months(display_today(), months_later)
 
 
-def _create_mortgage(
-    seed_user,
-    anchor_period,
-    *,
-    escrow_annual: Decimal | None = None,
-):
+def _create_mortgage(seed_user, *, escrow_annual: Decimal | None = None):
     """Materialise the canonical fixed-rate mortgage ready for the resolver.
 
     Routes through the shared :func:`create_loan_account` factory (Mortgage
@@ -186,8 +181,6 @@ def _create_mortgage(
 
     Args:
         seed_user: The ``seed_user`` fixture dict (supplies owner + scenario).
-        anchor_period: The :class:`PayPeriod` to anchor the Account against
-            (E-19 / Commit 3 requires every Account to have one).
         escrow_annual: If provided, attach a single escrow line (one
             origination-dated version) with this annual amount so the
             resolved monthly escrow is a non-zero figure.
@@ -215,7 +208,7 @@ def _create_mortgage(
     return account, loan_params
 
 
-def _create_piti_transfer(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def _create_piti_transfer(  # pylint: disable=too-many-arguments
     *,
     user_id: int,
     from_account_id: int,
@@ -233,6 +226,8 @@ def _create_piti_transfer(  # pylint: disable=too-many-arguments,too-many-positi
     the door also wrote the two shadows Transfer Invariant 1 named.  Status
     is Projected; the caller settles via the live ``mark_done`` route when
     it wants the balance seam to count the payment as settled.
+
+    Pylint: ``too-many-arguments`` (7/5) -- each is one field of the transfer, by name.
     """
     projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
     xfer = transfer_service.create_transfer(
@@ -321,7 +316,7 @@ class TestLoanPrincipalSettles:
 
         escrow_annual = MONTHLY_ESCROW_ANNUAL if escrow else None
         mortgage, _ = _create_mortgage(
-            seed_user, periods[0], escrow_annual=escrow_annual,
+            seed_user, escrow_annual=escrow_annual,
         )
         db.session.commit()
 
@@ -335,7 +330,7 @@ class TestLoanPrincipalSettles:
         }
 
     def test_settled_transfer_reduces_principal(  # C14-1
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """C14-1: One settled PITI transfer drops the loan's balance by
         exactly the hand-computed principal portion.
@@ -421,7 +416,7 @@ class TestLoanPrincipalSettles:
             )
 
     def test_escrow_interest_do_not_reduce_principal(  # C14-2
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """C14-2: E-01 split -- escrow rides through checking but never
         reduces loan principal.
@@ -507,8 +502,9 @@ class TestLoanPrincipalSettles:
                 "treated as extra principal."
             )
 
+    @pytest.mark.usefixtures("auth_client")
     def test_unsettled_transfer_no_reduction(  # C14-3
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, seed_user, seed_periods,
     ):
         """C14-3: A Projected (unconfirmed) transfer leaves the loan's
         balance unchanged.
@@ -518,17 +514,14 @@ class TestLoanPrincipalSettles:
         the principal.  Without this guard the balance would
         double-count every projected
         recurrence-engine row alongside the actual settlements.
-        The ``auth_client`` fixture is included to keep the test
-        symmetric with the settle-driven cases (and to confirm the
-        Flask test context is live), but no HTTP POST is issued --
-        the transfer remains Projected.
+        It runs signed in, as the settle-driven cases do, but no HTTP
+        POST is issued -- the transfer remains Projected.
 
         The pre-condition reads the transfer and its loan side's record,
         where it read the loan-side income shadow's status until plan step
         ``balance:X-bi-6-4d-2`` made a transfer one row (ruling **R-BAL167**
         class 1): Projected, and no payment recorded on the loan.
         """
-        _ = auth_client  # Fixture kept for context-setup symmetry.
         with app.app_context():
             ctx = self._setup_loan(seed_user, seed_periods)
 
@@ -558,7 +551,7 @@ class TestLoanPrincipalSettles:
             )
 
     def test_multiple_settlements_cumulative(  # C14-4
-        self, app, auth_client, seed_user, seed_periods, db,
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """C14-4: Three settled transfers reduce the loan's balance by
         the sum of their principal portions.
@@ -630,7 +623,7 @@ class TestLoanPrincipalSettles:
     ids=["as_of_+1mo", "as_of_+2mo", "as_of_+3mo", "as_of_+6mo"],
 )
 def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
-    app, auth_client, seed_user, seed_periods, db, as_of_offset_months,
+    app, auth_client, seed_user, seed_periods, as_of_offset_months,
 ):
     """Symptom-#3 corollary: once a transfer settles, the loan's balance is
     the same for any ``as_of`` after the money moved, regardless of how far
@@ -656,7 +649,7 @@ def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
         periods = seed_periods
         category = seed_user["categories"]["Car Payment"]
 
-        mortgage, _ = _create_mortgage(seed_user, periods[0])
+        mortgage, _ = _create_mortgage(seed_user)
         db.session.commit()
 
         xfer = _create_piti_transfer(
@@ -687,7 +680,7 @@ def test_resolved_balance_stable_across_future_as_of(  # noqa: D401
 
 @pytest.mark.parametrize("days_before_settle", [1, 0])
 def test_the_seam_counts_a_payment_from_the_day_the_money_moved(
-    app, auth_client, seed_user, seed_periods, db, days_before_settle,
+    app, auth_client, seed_user, seed_periods, days_before_settle,
 ):
     """Plan step **X-an** / finding **N-187**: a payment counts from its cash day.
 
@@ -714,7 +707,7 @@ def test_the_seam_counts_a_payment_from_the_day_the_money_moved(
         periods = seed_periods
         category = seed_user["categories"]["Car Payment"]
 
-        mortgage, _ = _create_mortgage(seed_user, periods[0])
+        mortgage, _ = _create_mortgage(seed_user)
         db.session.commit()
 
         xfer = _create_piti_transfer(

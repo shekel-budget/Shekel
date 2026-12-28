@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.services.balance_at import _asset_contributions, _cash_fold
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.cash_ledger import ReconciledThrough
@@ -59,7 +60,7 @@ class TestTheContributionTier:
     """
 
     def test_a_flat_percentage_employer_contributes_with_no_employee_feed(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The real Empower shape: 5% of gross, and no deduction at all.
 
@@ -100,7 +101,7 @@ class TestTheContributionTier:
         ctx = _ctx(seed_user)
 
         columns = _view(
-            account, ctx, seed_periods[:2], params=params,
+            account, ctx, params=params,
             feed=_feed_for(seed_user, account, params),
         )
         assert columns[seed_periods[0].id].contribution == Decimal("0.00")
@@ -133,7 +134,7 @@ class TestTheContributionTier:
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
         columns = _view(
-            account, ctx, seed_periods[:2], params=params,
+            account, ctx, params=params,
             feed=feed,
         )
         assert columns[seed_periods[1].id].contribution == Decimal("500.00")
@@ -170,15 +171,13 @@ class TestTheContributionTier:
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
         columns = _view(
-            account, ctx, seed_periods[:3], params=_params_for(account),
+            account, ctx, params=_params_for(account),
             feed=feed,
         )
         assert columns[seed_periods[1].id].contribution == Decimal("0.00")
         assert columns[seed_periods[2].id].contribution == Decimal("500.00")
 
-    def test_a_recorded_transfer_is_counted_once_not_twice(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_recorded_transfer_is_counted_once_not_twice(self, seed_user, seed_periods):
         """Ruling R-R's partition: the row is cash, never a modelled contribution.
 
         The account carries a $100.00 payroll deduction, so the modelled
@@ -201,7 +200,7 @@ class TestTheContributionTier:
         )
         _salaried_deduction(seed_user, account, "100.00")
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[1], amount=Decimal("500.00"),
             settled_on=date(2026, 1, 20),
         )
@@ -217,13 +216,10 @@ class TestTheContributionTier:
         step = folded[date(2026, 1, 20)] - folded[date(2026, 1, 19)]
         assert Decimal("500.00") < step < Decimal("505.00")
         assert _view(
-            account, ctx, seed_periods[:2],
-            params=params, feed=feed,
+            account, ctx, params=params, feed=feed,
         )[seed_periods[1].id].contribution == Decimal("100.00")
 
-    def test_a_withdrawal_gives_none_of_the_years_limit_back(
-        self, db, seed_user, seed_periods,
-    ):
+    def test_a_withdrawal_gives_none_of_the_years_limit_back(self, seed_user, seed_periods):
         """ruling#4200: what is taken out does not make room to put more in.
 
         $500.00 off each paycheck against a $4,000.00 limit, at 0%, with
@@ -256,7 +252,7 @@ class TestTheContributionTier:
         ) == {last_saved_day: Decimal("22500.00")}
 
     def test_the_employer_match_sizes_off_the_resolved_employee_total(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """Ruling R-R consequence (a): the match reads BOTH feeds' total.
 
@@ -285,7 +281,7 @@ class TestTheContributionTier:
         )
         _salaried_deduction(seed_user, account, "100.00")
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], account,
+            seed_user, seed_user["account"], account,
             seed_periods[1], amount=Decimal("300.00"),
             settled_on=date(2026, 1, 20),
         )
@@ -295,14 +291,13 @@ class TestTheContributionTier:
         params = _params_for(account)
         feed = _feed_for(seed_user, account, params)
         columns = _view(
-            account, ctx, seed_periods[:2], params=_params_for(account),
+            account, ctx, params=_params_for(account),
             feed=feed,
         )
         assert columns[seed_periods[1].id].contribution == Decimal("190.58")
 
-    # pylint: disable-next=protected-access
     def test_a_LINKED_feed_pricing_zero_folds_exactly_as_NO_feed_does(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The state plan step salary:S3-e-1's gate change moved, measured.
 
@@ -338,10 +333,10 @@ class TestTheContributionTier:
         periods = seed_periods[:3]
 
         linked_but_zero = _view(
-            account, ctx, periods, params=params,
+            account, ctx, params=params,
             feed=_flat_feed("0"),
         )
-        no_feed_at_all = _view(account, ctx, periods, params=params)
+        no_feed_at_all = _view(account, ctx, params=params)
         assert linked_but_zero == no_feed_at_all
 
         # Non-vacuity: the harness CAN tell two feeds apart, so the equality
@@ -353,7 +348,7 @@ class TestTheContributionTier:
         # ``$0.00``, an all-$500 map holds ``$500``) and is stated because a
         # reader would otherwise assume the fold is scoped to those three.
         paying = _view(
-            account, ctx, periods, params=params,
+            account, ctx, params=params,
             feed=_flat_feed("500.00"),
         )
         assert paying != no_feed_at_all
@@ -701,7 +696,7 @@ class TestTheContributionTierIsDecidedByTheKind:
     """
 
     def test_a_property_handed_an_investments_feed_contributes_nothing(
-        self, db, seed_user, seed_periods,
+        self, seed_user, seed_periods,
     ):
         """The Property appreciates and receives no contribution at all.
 
@@ -731,8 +726,7 @@ class TestTheContributionTierIsDecidedByTheKind:
         ctx = _ctx(seed_user)
 
         columns = _view(
-            house, ctx, seed_periods[:2],
-            params=_params_for(investment),
+            house, ctx, params=_params_for(investment),
             feed=_feed_for(seed_user, investment),
         )
         assert columns[seed_periods[0].id].accrual == Decimal("113.44")

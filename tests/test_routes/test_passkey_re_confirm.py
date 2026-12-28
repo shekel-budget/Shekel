@@ -204,15 +204,15 @@ def _forger(authenticator):
 
 
 @pytest.fixture(name="owner")
-def _owner(seed_user, auth_client):
+def _owner(request, seed_user):
     """The seed user, signed in on ``auth_client``, holding one passkey.
 
     Returns:
         ``(user, passkey_id, authenticator)``.
     """
-    # Pylint: ``unused-argument`` -- ``auth_client`` is asked for so the
-    # browser signs in before the passkey is added; the case reads it by name.
-    # pylint: disable=unused-argument
+    # ``auth_client`` is asked for so the browser signs in before the passkey
+    # is added; the case reads it by name.
+    request.getfixturevalue("auth_client")
     user = seed_user["user"]
     passkey_id, authenticator = add_committed(user)
     return user, passkey_id, authenticator
@@ -221,12 +221,9 @@ def _owner(seed_user, auth_client):
 class TestThePage:
     """The re-confirm page offers a passkey to an account holding one, beside its password."""
 
-    def test_a_passkey_account_is_offered_its_passkey_beside_the_password(
-        self, auth_client, owner,
-    ):
+    @pytest.mark.usefixtures("auth_client", "owner")
+    def test_a_passkey_account_is_offered_its_passkey_beside_the_password(self, auth_client):
         """The passkey form posts to its door and names its options; the password form stays."""
-        # Pylint: ``unused-argument`` -- ``owner`` adds the account's passkey.
-        # pylint: disable=unused-argument
         page, form = _offered(auth_client)
 
         assert form.action == "/reauth/passkey"
@@ -646,15 +643,12 @@ class TestTheTries:
     """One of this door's tries is spent first, five per counter, its own (ruling#3071)."""
 
     @pytest.fixture(name="rate_app")
-    def _rate_app(self, app):
+    def _rate_app(self):
         """A fresh app with the limiter on from the start, as in production.
 
         Yields:
             The app.
         """
-        # Pylint: ``unused-argument`` -- ``app`` is asked for so the suite's app is
-        # built first: the last app built decides whether the one limiter is on.
-        # pylint: disable=unused-argument
         with limited_app() as limited:
             yield limited
 

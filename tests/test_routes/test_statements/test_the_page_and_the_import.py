@@ -9,6 +9,7 @@ import re
 
 import pytest
 
+from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.user import User, UserSettings
 from app.services import auth_service
@@ -88,9 +89,7 @@ class TestThePageReadsForItsOwner:
 
         assert b"secu_checking_csv" in response.data
 
-    def test_a_CARDS_page_offers_the_cards_file_and_no_other(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_CARDS_page_offers_the_cards_file_and_no_other(self, auth_client, seed_user):
         """The choice, the picker and the words under it are all the card's.
 
         ``.ofx`` is what lets the owner pick the file at all, and the note is
@@ -128,9 +127,7 @@ class TestThePageReadsForItsOwner:
         assert "Export your transactions as CSV" in page
         assert "Capital One" not in page
 
-    def test_a_debt_that_is_no_card_has_NO_upload_form(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_debt_that_is_no_card_has_NO_upload_form(self, auth_client, seed_user):
         """Every file would be refused, so the page says so instead of asking."""
         debt = create_custom_debt(seed_user, db.session)
         db.session.commit()
@@ -159,7 +156,7 @@ class TestItRefusesAnotherUsersAccount:
     """Firing controls against an IDOR on a record of real bank activity."""
 
     @pytest.fixture()
-    def other_users_account(self, db, seed_user):
+    def other_users_account(self, seed_user):
         """Return an account id belonging to a DIFFERENT user."""
         stranger = User(
             email="stranger@shekel.local",
@@ -198,9 +195,7 @@ class TestItRefusesAnotherUsersAccount:
 
         assert response.status_code == 404
 
-    def test_the_import_answers_404(
-        self, auth_client, db, other_users_account,
-    ):
+    def test_the_import_answers_404(self, auth_client, other_users_account):
         """The write door is decorated independently of the read."""
         response = auth_client.post(
             f"/accounts/{other_users_account}/statements",
@@ -218,9 +213,7 @@ class TestItRefusesAnotherUsersAccount:
 class TestTheImportPost:
     """The write door, end to end through HTTP."""
 
-    def test_a_CARDS_file_is_recorded_on_the_card(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_CARDS_file_is_recorded_on_the_card(self, auth_client, seed_user):
         """The second source through the real request path.
 
         Two charges, 12.50 and 7.50, on a card that held 0.00: it holds -20.00,
@@ -251,9 +244,7 @@ class TestTheImportPost:
             for line in db.session.query(BankStatementLine)
         } == {(card.id, Decimal("-7.50")), (card.id, Decimal("-12.50"))}
 
-    def test_it_records_the_file_and_says_what_it_did(
-        self, auth_client, db, seed_user,
-    ):
+    def test_it_records_the_file_and_says_what_it_did(self, auth_client, seed_user):
         """The happy path, with the count in the flash."""
         response = _upload(auth_client, seed_user["account"].id, _payload())
 
@@ -261,9 +252,7 @@ class TestTheImportPost:
         assert b"Recorded 2 new line" in response.data
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_a_second_identical_upload_reports_nothing_new(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_second_identical_upload_reports_nothing_new(self, auth_client, seed_user):
         """Idempotency, as the user experiences it."""
         _upload(auth_client, seed_user["account"].id, _payload())
 
@@ -272,18 +261,14 @@ class TestTheImportPost:
         assert b"Nothing new" in response.data
         assert db.session.query(BankStatementLine).count() == 2
 
-    def test_the_import_is_COMMITTED_not_merely_staged(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_import_is_COMMITTED_not_merely_staged(self, auth_client, seed_user):
         """The route owns the unit of work, so the rows survive the request."""
         _upload(auth_client, seed_user["account"].id, _payload())
 
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 1
 
-    def test_a_rule_covered_swipe_is_FILED_by_the_import_itself(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_rule_covered_swipe_is_FILED_by_the_import_itself(self, auth_client, seed_user):
         """Ruling **R-GH** through the real door, and it MOVES MONEY.
 
         The whole point of the step: the owner stated once where Food Lion
@@ -326,9 +311,7 @@ class TestTheImportPost:
             in response.data
         assert b"match_id" in response.data
 
-    def test_the_receipt_SENDS_the_owner_where_the_acts_actually_are(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_receipt_SENDS_the_owner_where_the_acts_actually_are(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gf-2`` moved them; this sentence follows.
 
         The receipt is bounded at ``RECEIPT_LIMIT``, so it names the place
@@ -401,9 +384,7 @@ class TestTheImportPost:
         assert f'href="{merchants}#merchant-rules"' in page
         assert f'href="/accounts/{account_id}/statements/register"' not in page
 
-    def test_undoing_a_filed_act_LEAVES_THE_OWNER_HERE(
-        self, auth_client, db, seed_user,
-    ):
+    def test_undoing_a_filed_act_LEAVES_THE_OWNER_HERE(self, auth_client, seed_user):
         """Plan step ``bank_import:X-gf-2``: a door returns you where you were.
 
         This receipt lists up to twenty acts a standing rule performed, and an
@@ -452,7 +433,7 @@ class TestTheImportPost:
         assert not matches()
 
     def test_an_import_whose_rules_file_NOTHING_says_nothing_about_them(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The control that stops the receipt sentence appearing always.
 
@@ -474,9 +455,7 @@ class TestTheImportPost:
             not in response.data
         assert not all_events()
 
-    def test_the_filing_is_COMMITTED_with_the_import(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_filing_is_COMMITTED_with_the_import(self, auth_client, seed_user):
         """ONE unit of work: the lines and the purchases land together.
 
         The route commits once, so an import whose filing died outside a
@@ -505,7 +484,7 @@ class TestTheImportPost:
         assert [match.filed_at_import for match in matches()].count(True) == 1
 
     def test_a_BUDGET_the_app_cannot_derive_still_records_the_bank_s_lines(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """Found by adversarial security review 2026-08-26.
 
@@ -559,9 +538,7 @@ class TestTheImportPost:
         # ...and nothing was filed into the budget.
         assert not all_events()
 
-    def test_a_missing_file_is_refused_without_a_500(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_missing_file_is_refused_without_a_500(self, auth_client, seed_user):
         """Submitting the form with no file chosen."""
         response = _upload(auth_client, seed_user["account"].id, None)
 
@@ -569,7 +546,7 @@ class TestTheImportPost:
         assert b"Choose a file" in response.data
         assert db.session.query(StatementImport).count() == 0
 
-    def test_an_unknown_source_is_refused(self, auth_client, db, seed_user):
+    def test_an_unknown_source_is_refused(self, auth_client, seed_user):
         """A submitted source with no adapter, e.g. a tampered form."""
         response = _upload(
             auth_client, seed_user["account"].id, _payload(),
@@ -580,9 +557,7 @@ class TestTheImportPost:
         assert b"Must be one of" in response.data
         assert db.session.query(StatementImport).count() == 0
 
-    def test_a_file_that_is_not_a_statement_shows_the_refusal(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_file_that_is_not_a_statement_shows_the_refusal(self, auth_client, seed_user):
         """The service's own sentence reaches the user, not a generic error."""
         response = _upload(
             auth_client, seed_user["account"].id, b"not,a,statement\r\n1,2,3\r\n",
@@ -592,9 +567,7 @@ class TestTheImportPost:
         assert b"not a SECU transaction export" in response.data
         assert db.session.query(StatementImport).count() == 0
 
-    def test_a_file_that_contradicts_itself_shows_the_refusal(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_file_that_contradicts_itself_shows_the_refusal(self, auth_client, seed_user):
         """The running-balance chain, refused through the real request path.
 
         Written by breaking the chain rather than by mocking the checker, so
@@ -610,7 +583,7 @@ class TestTheImportPost:
         assert db.session.query(BankStatementLine).count() == 0
 
     def test_a_refusal_after_a_good_import_leaves_the_good_one_intact(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The rollback must not take the previous request's work with it."""
         _upload(auth_client, seed_user["account"].id, _payload())
@@ -624,9 +597,7 @@ class TestTheImportPost:
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(StatementImport).count() == 1
 
-    def test_a_wrong_account_file_shows_the_refusal(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_wrong_account_file_shows_the_refusal(self, auth_client, seed_user):
         """R-FP's mapping check, through HTTP."""
         _upload(auth_client, seed_user["account"].id, _payload())
 
@@ -656,7 +627,7 @@ class TestWhichDaysThePageSaysAreCovered:
     """
 
     @pytest.fixture(name="card_id")
-    def _card_id(self, db, seed_user):
+    def _card_id(self, seed_user):
         """The owner's credit card, owing nothing."""
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Everyday Card",
@@ -677,9 +648,7 @@ class TestWhichDaysThePageSaysAreCovered:
             source="capital_one_card_ofx", filename=name,
         ).get_data(as_text=True)
 
-    def test_a_file_with_NO_line_is_recorded_and_says_so(
-        self, auth_client, db, card_id,
-    ):
+    def test_a_file_with_NO_line_is_recorded_and_says_so(self, auth_client, card_id):
         """Its days and its balance are what it brought, and both are said."""
         page = self._send(
             auth_client, card_id, "quiet.ofx", [],

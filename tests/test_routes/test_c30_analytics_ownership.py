@@ -90,9 +90,8 @@ class TestCalendarTabAccountIdOwnership:
     and to integration tests.
     """
 
-    def test_own_account_id_html_succeeds(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_own_account_id_html_succeeds(self, app, auth_client, seed_user):
         """A's HTMX calendar request with their own ``account_id`` returns 200.
 
         Establishes the success baseline so a regression that
@@ -109,9 +108,8 @@ class TestCalendarTabAccountIdOwnership:
                 f"{resp.status_code}"
             )
 
-    def test_own_account_id_non_htmx_renders_shell(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_own_account_id_non_htmx_renders_shell(self, app, auth_client, seed_user):
         """A's direct (non-HTMX) calendar GET with their own ``account_id`` is 200.
 
         D13 makes a direct tab navigation render the shell (Calendar active)
@@ -128,9 +126,9 @@ class TestCalendarTabAccountIdOwnership:
             assert resp.status_code == 200
             assert "shekel-scroll-pills" in resp.data.decode()
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_cross_user_account_id_html_returns_404(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_user,
+        self, app, auth_client, seed_user, seed_second_user,
     ):
         """A's HTMX calendar request with B's ``account_id`` returns 404.
 
@@ -158,10 +156,8 @@ class TestCalendarTabAccountIdOwnership:
                 "service-layer fallback re-emerged as the response."
             )
 
-    def test_cross_user_account_id_non_htmx_returns_404(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_cross_user_account_id_non_htmx_returns_404(self, app, auth_client, seed_second_user):
         """A's direct (non-HTMX) calendar GET with B's ``account_id`` is 404.
 
         F-039 on the non-HTMX path: D13 renders the shell on a direct
@@ -183,10 +179,8 @@ class TestCalendarTabAccountIdOwnership:
                 "cross-user probe cannot even reach a rendered page"
             )
 
-    def test_cross_user_account_id_year_view_returns_404(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_user,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_cross_user_account_id_year_view_returns_404(self, app, auth_client, seed_second_user):
         """A's calendar year view with B's ``account_id`` returns 404.
 
         ``view=year`` calls ``calendar_service.get_year_overview``
@@ -203,9 +197,8 @@ class TestCalendarTabAccountIdOwnership:
             )
             assert resp.status_code == 404
 
-    def test_nonexistent_account_id_returns_404(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_nonexistent_account_id_returns_404(self, app, auth_client):
         """A non-existent ``account_id`` returns 404 (treats not found same as not yours).
 
         ``9_999_999`` is a deliberately out-of-range integer that
@@ -221,9 +214,8 @@ class TestCalendarTabAccountIdOwnership:
             )
             assert resp.status_code == 404
 
-    def test_no_account_id_param_uses_default(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_account_id_param_uses_default(self, app, auth_client):
         """A calendar request without ``account_id`` falls back to the user's default.
 
         Confirms the validation helper bypasses the check when the
@@ -238,9 +230,8 @@ class TestCalendarTabAccountIdOwnership:
             )
             assert resp.status_code == 200
 
-    def test_malformed_account_id_uses_default(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_malformed_account_id_uses_default(self, app, auth_client):
         """A non-integer ``account_id`` is treated as absent.
 
         ``request.args.get("account_id", None, type=int)`` returns
@@ -279,9 +270,9 @@ class TestCrossUserAuditEvent:
     rather than scanning the message string.
     """
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_cross_user_account_id_emits_audit_event(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_user, caplog,
+        self, app, auth_client, seed_user, seed_second_user, caplog,
     ):
         """A cross-user account_id probe writes ``access_denied_cross_user`` at WARNING.
 
@@ -327,9 +318,9 @@ class TestCrossUserAuditEvent:
                 == seed_second_user["user"].id
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_cross_user_period_id_emits_audit_event(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_user, seed_second_periods, caplog,
+        self, app, auth_client, seed_user, seed_second_user, seed_second_periods, caplog,
     ):
         """A cross-user period_id probe writes ``access_denied_cross_user`` at WARNING.
 
@@ -387,9 +378,7 @@ class TestIncomeStatementTabPeriodIdOwnership:
     ``_resolve_window_params`` runs, exactly like ``variance_tab``.
     """
 
-    def test_own_period_id_html_succeeds(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    def test_own_period_id_html_succeeds(self, app, auth_client, seed_periods):
         """A legitimate same-user ``period_id`` renders successfully."""
         with app.app_context():
             resp = auth_client.get(
@@ -400,8 +389,7 @@ class TestIncomeStatementTabPeriodIdOwnership:
             assert resp.status_code == 200
 
     def test_cross_user_period_id_html_returns_404(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_periods,
+        self, app, auth_client, seed_periods, seed_second_periods,
     ):
         """A cross-user ``period_id`` returns 404 before the label is built."""
         with app.app_context():
@@ -417,9 +405,9 @@ class TestIncomeStatementTabPeriodIdOwnership:
             )
             assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_cross_user_period_id_does_not_leak_start_date(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_periods,
+        self, app, auth_client, seed_second_periods,
     ):
         """A 404 response must not embed the victim's period ``start_date``.
 
@@ -453,9 +441,8 @@ class TestIncomeStatementTabPeriodIdOwnership:
                 f"Response body leaked victim's start_date {victim_start!r}"
             )
 
-    def test_nonexistent_period_id_returns_404(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_nonexistent_period_id_returns_404(self, app, auth_client):
         """A non-existent ``period_id`` returns 404 (same as 'not yours')."""
         with app.app_context():
             resp = auth_client.get(
@@ -465,9 +452,9 @@ class TestIncomeStatementTabPeriodIdOwnership:
             )
             assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_cross_user_period_id_with_month_window_returns_404(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-        seed_second_periods,
+        self, app, auth_client, seed_second_periods,
     ):
         """A cross-user ``period_id`` still 404s under a ``month`` window.
 

@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import pay_calendar, statement_match, status_seam, transaction_service
 from tests._events import payment_of, purchases_of
@@ -45,9 +46,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             for destination in _offerable(seed_user)
         }
 
-    def test_the_span_ends_the_day_before_the_NEXT_payday(
-        self, app, db, seed_user,
-    ):
+    def test_the_span_ends_the_day_before_the_NEXT_payday(self, app, seed_user):
         """THE control: the stored column and the derivation disagree by seven days.
 
         A payday eight days after the bootstrap period's stored ``end_date``
@@ -69,9 +68,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
                 derived_end
             )
 
-    def test_the_span_is_the_calendar_it_was_GIVEN_and_not_one_it_RE_READS(
-        self, app, db, seed_user,
-    ):
+    def test_the_span_is_the_calendar_it_was_GIVEN_and_not_one_it_RE_READS(self, app, seed_user):
         """THE control for this leaf's central claim, which had none.
 
         Every argument for the accessor is that ONE mapping is both the scan's
@@ -109,9 +106,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             assert projected_end != re_read_end
             assert offered[envelope.id].period.end_date == projected_end
 
-    def test_the_LABEL_a_reviewer_READS_carries_the_derived_end(
-        self, app, db, seed_user,
-    ):
+    def test_the_LABEL_a_reviewer_READS_carries_the_derived_end(self, app, seed_user):
         """The span is not an internal: it is what the chooser prints.
 
         ``PurchaseDestination.label`` is what the destination ``<select>``
@@ -136,9 +131,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             )
             assert str(stored_end) not in label
 
-    def test_the_period_it_carries_is_the_ROWs_OWN_paycheck(
-        self, app, db, seed_user,
-    ):
+    def test_the_period_it_carries_is_the_ROWs_OWN_paycheck(self, app, seed_user):
         """Indexed by the row's ``pay_period_id``, over a calendar of three.
 
         A mapping indexed by anything else -- the first key, the line's
@@ -168,7 +161,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             assert offered[there.id].period.period_id == last.id
 
     def test_a_row_filed_in_ANOTHER_owners_paycheck_is_NOT_offered(
-        self, app, db, seed_user, second_user,
+        self, app, seed_user, second_user,
     ):
         """Ownership, and it is the CALENDAR that states it.
 
@@ -224,9 +217,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             )
             assert mine.id in self._by_id(seed_user)
 
-    def test_an_EMPTY_calendar_admits_NOTHING_rather_than_everything(
-        self, app, db, seed_user,
-    ):
+    def test_an_EMPTY_calendar_admits_NOTHING_rather_than_everything(self, app, seed_user):
         """A scope with no periods is empty, not absent.
 
         The producer's ownership clause IS the calendar's saved ids since
@@ -257,9 +248,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
                 pay_calendar.calendar_for(seed_user["user"].id),
             ) != []
 
-    def test_the_ORDER_is_by_PAYDAY_and_not_by_period_id(
-        self, app, db, seed_user,
-    ):
+    def test_the_ORDER_is_by_PAYDAY_and_not_by_period_id(self, app, seed_user):
         """"Oldest pay period first" is what the producer promises.
 
         It sorted on ``pay_period_id`` until C4-a-4, which is the same order
@@ -319,7 +308,7 @@ class TestWhatTheScreenMayOFFER:
             for destination in _offerable(seed_user)
         }
 
-    def test_a_PROJECTED_envelope_is_offered(self, app, db, seed_user):
+    def test_a_PROJECTED_envelope_is_offered(self, app, seed_user):
         """The open case: a purchase joins a budget still being spent."""
         with app.app_context():
             envelope = a_transaction(
@@ -327,9 +316,7 @@ class TestWhatTheScreenMayOFFER:
             )
             assert envelope.id in self._offered(seed_user)
 
-    def test_an_envelope_CLOSED_AT_ITS_PURCHASES_is_offered(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_CLOSED_AT_ITS_PURCHASES_is_offered(self, app, seed_user):
         """29 of the developer's 37 closed envelopes are in this state.
 
         Its figure IS its entries, so a new purchase raises what the row cost
@@ -340,9 +327,7 @@ class TestWhatTheScreenMayOFFER:
             envelope = _closed_from_purchases(seed_user)
             assert envelope.id in self._offered(seed_user)
 
-    def test_an_envelope_closed_at_a_FIXED_FIGURE_is_not(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_closed_at_a_FIXED_FIGURE_is_not(self, app, seed_user):
         """THE money clause.  See the refusal test for the measurement.
 
         That test is ``test_what_the_door_refuses.py``'s
@@ -359,7 +344,7 @@ class TestWhatTheScreenMayOFFER:
             )
             assert envelope.id not in self._offered(seed_user)
 
-    def test_an_envelope_closed_at_NOTHING_is_offered(self, app, db, seed_user):
+    def test_an_envelope_closed_at_NOTHING_is_offered(self, app, seed_user):
         """A ``$0.00`` close holds no covering movement, so it is a destination.
 
         Ruling **R-BAL82** (plan step ``balance:X-bi-4b-1``): the money
@@ -383,7 +368,7 @@ class TestWhatTheScreenMayOFFER:
             assert payment_of(envelope) is None
             assert envelope.id in self._offered(seed_user)
 
-    def test_a_CANCELLED_envelope_is_not(self, app, db, seed_user):
+    def test_a_CANCELLED_envelope_is_not(self, app, seed_user):
         """A cancelled row records no cash, so a purchase under it posts none."""
         with app.app_context():
             envelope = a_transaction(
@@ -392,13 +377,13 @@ class TestWhatTheScreenMayOFFER:
             )
             assert envelope.id not in self._offered(seed_user)
 
-    def test_a_NON_ENVELOPE_row_is_not(self, app, db, seed_user):
+    def test_a_NON_ENVELOPE_row_is_not(self, app, seed_user):
         """``create_entry`` refuses a parent that does not track purchases."""
         with app.app_context():
             bill = a_transaction(seed_user, name="Electricity", amount="180.00")
             assert bill.id not in self._offered(seed_user)
 
-    def test_an_INCOME_row_is_not(self, app, db, seed_user):
+    def test_an_INCOME_row_is_not(self, app, seed_user):
         """Money coming in is not a purchase."""
         with app.app_context():
             deposit = a_transaction(
@@ -406,9 +391,7 @@ class TestWhatTheScreenMayOFFER:
             )
             assert deposit.id not in self._offered(seed_user)
 
-    def test_an_envelope_closed_at_its_purchases_is_never_MATCHED_as_a_row(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_closed_at_its_purchases_is_never_MATCHED_as_a_row(self, app, seed_user):
         """The one envelope a purchase may join cannot be a match's own row.
 
         Through plan step ``balance:X-bi-4a``'s first cut this case matched

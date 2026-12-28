@@ -67,7 +67,8 @@ class _ScriptedPage:
 
     It records what was typed into each field, and its ``wait_for_url``
     raises Playwright's own timeout when the page is not where the predicate
-    asks, as a real page does once its wait runs out.
+    asks, as a real page does once its wait runs out.  Each names the keyword
+    Playwright's own takes, so a misspelled one is refused here too.
     """
 
     def __init__(self, *landings):
@@ -76,34 +77,23 @@ class _ScriptedPage:
         self.typed = {}
         self._landings = list(landings)
 
-    def goto(self, url, wait_until=None):  # pylint: disable=unused-argument
-        """Open *url*.
-
-        Pylint: ``unused-argument`` -- ``wait_until`` is Playwright's keyword,
-        which the sign-in passes; a page here has nothing to wait for.
-        """
+    def goto(self, url, *, wait_until):
+        """Open *url*, which here has loaded by the time it is asked for."""
+        assert wait_until in ("commit", "domcontentloaded", "load", "networkidle")
         self.url = url
 
     def fill(self, selector, value):
         """Type *value* into the field *selector* names."""
         self.typed[selector] = value
 
-    def click(self, selector):  # pylint: disable=unused-argument
-        """Submit the form: the page lands on the next landing.
-
-        Pylint: ``unused-argument`` -- ``selector`` is Playwright's; every
-        click here submits the page's one form.
-        """
+    def click(self, _selector):
+        """Submit the page's one form: the page lands on the next landing."""
         self.url = _DEV_APP + self._landings.pop(0)
 
-    def wait_for_url(self, predicate, timeout):  # pylint: disable=unused-argument
-        """Return at once when *predicate* holds of the page, else time out.
-
-        Pylint: ``unused-argument`` -- ``timeout`` is Playwright's keyword,
-        which the sign-in passes; the page here never moves on its own.
-        """
+    def wait_for_url(self, predicate, *, timeout):
+        """Return at once when *predicate* holds of the page, else time out."""
         if not predicate(self.url):
-            raise PlaywrightTimeoutError(f"still at {self.url}")
+            raise PlaywrightTimeoutError(f"still at {self.url} after {timeout} ms")
 
 
 #: The dev app's origin the stand-in page answers for.

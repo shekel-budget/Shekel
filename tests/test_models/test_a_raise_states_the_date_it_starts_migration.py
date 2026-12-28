@@ -150,9 +150,8 @@ def _add_raise(profile_id: int, starts: date) -> int:
     return row.id
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone)."""
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone)."""
 
     def test_down_rebuilds_the_pair_and_up_rebuilds_the_date(self, app, seed_user):
         """A July 1 raise round-trips through year 2026, month 7 exactly."""

@@ -90,11 +90,8 @@ def _on_jan_17():
 
 
 @pytest.fixture(name="client")
-def _client(on_jan_17, request):  # pylint: disable=unused-argument
-    """The signed-in client.
-
-    Pylint: ``unused-argument`` -- *on_jan_17* orders the clock before the sign-in.
-    """
+def _client(request):
+    """The signed-in client."""
     return request.getfixturevalue("auth_client")
 
 
@@ -113,11 +110,12 @@ def _the_payoff(seed_user, card):
 
 
 @pytest.fixture(name="bill_ticked")
-def _the_bill_ticked(seed_user, card, payoff):  # pylint: disable=unused-argument
+def _the_bill_ticked(request, seed_user, card):
     """The $800.00 bill, ticked on Jan 10's balance, so it is on no list after.
 
-    Pylint: ``unused-argument`` -- *payoff* is built first, as it is in every case.
+    *payoff* is built first, as it is in every case.
     """
+    request.getfixturevalue("payoff")
     _typed(card, "800.00", _JAN_10)
     assert _tick(_statement(seed_user, card), rows={_the_row(card).id}) == 1
 
@@ -206,7 +204,7 @@ def _unticked_on(day, seed_user, card, row):
     """:func:`_unticked` on *day*, asked of the service: the sign-in does not reach it."""
     with _held_at(day):
         statement = _statement(seed_user, card)
-        shown = {
+        listed = {
             payment.transfer_id: payment
             for payment in reconcile_service.marked_payments(statement).held
         }
@@ -219,10 +217,10 @@ def _unticked_on(day, seed_user, card, row):
             balance_answers={
                 payment.transfer_id: (
                     payment.unticked if payment.transfer_id == row.id else payment.ticked
-                ) for payment in shown.values()
+                ) for payment in listed.values()
             },
         )
-        assert row.id in shown
+        assert row.id in listed
         db.session.commit()
     db.session.refresh(row)
 

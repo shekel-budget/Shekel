@@ -5,8 +5,11 @@ income-relative goal's resolved target.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import GoalModeEnum, IncomeUnitEnum
+from app.extensions import db
 from app.models.savings_goal import SavingsGoal
 from app.services import dashboard_service
 from app.services import savings_dashboard_service
@@ -24,9 +27,8 @@ from ._helpers import _TODAY
 class TestTracksGoals:
     """Savings-goal metro tracks reshaped from compute_goal_progress."""
 
-    def test_goal_track_passes_through_trajectory(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_track_passes_through_trajectory(self, app, seed_user):
         """A goal track carries name, percent, balance, target, and trajectory.
 
         A $2,500.00 savings account against a $10,000.00 fixed target:
@@ -68,9 +70,8 @@ class TestTracksGoals:
             assert "required_monthly" in track
             assert "monthly_contribution" in track
 
-    def test_goal_track_matches_savings_trajectory(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_goal_track_matches_savings_trajectory(self, app, seed_user):
         """The track's trajectory fields equal the /savings producer's verbatim.
 
         Proves the reshape passes calculate_trajectory's outputs through
@@ -111,7 +112,8 @@ class TestTracksGoals:
             assert track["required_monthly"] == sav.trajectory.required_monthly
             assert track["progress_pct"] == sav.progress_pct
 
-    def test_no_goals_empty_list(self, app, seed_user, seed_periods, db):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_goals_empty_list(self, app, seed_user):
         """No active goals -> goals is an empty list."""
         with app.app_context():
             tracks = dashboard_service.compute_tracks_section(
@@ -129,7 +131,8 @@ class TestTracksDebt:
     answered.
     """
 
-    def test_no_debt_returns_none(self, app, seed_user, seed_periods, db):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_no_debt_returns_none(self, app, seed_user):
         """No loan accounts -> debt is None (no track rendered)."""
         with app.app_context():
             tracks = dashboard_service.compute_tracks_section(
@@ -137,9 +140,8 @@ class TestTracksDebt:
             )
             assert tracks["debt"] is None
 
-    def test_debt_track_is_the_summary_whole(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_track_is_the_summary_whole(self, app, seed_user):
         """A loan -> the very DebtSummary /savings renders, fraction included.
 
         A $1,000.00 auto loan originated 2026-01-01 at 5% for 24 months.
@@ -194,9 +196,8 @@ class TestTracksDebt:
             )
             assert fraction == expected
 
-    def test_debt_fraction_zero_before_any_payment(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_debt_fraction_zero_before_any_payment(self, app, seed_user):
         """A loan whose balance still equals its original -> fraction 0.
 
         Originate the loan TODAY (frozen 2026-03-20) so no scheduled
@@ -221,9 +222,8 @@ class TestTracksDebt:
             # No principal paid yet -> fraction is exactly 0.
             assert debt.principal_paid_fraction == Decimal("0")
 
-    def test_one_render_projects_the_debt_accounts_once(
-        self, app, seed_user, seed_periods, db, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_one_render_projects_the_debt_accounts_once(self, app, seed_user, monkeypatch):
         """ONE tracks render runs the debt projection ONCE (finding N-109).
 
         The guard for the redundancy plan step X-u deleted, written against
@@ -274,9 +274,8 @@ class TestTracksDebt:
 class TestTracksIncomeRelativeGoal:
     """An income-relative goal resolves a real target on the track."""
 
-    def test_income_relative_goal_track_has_positive_target(
-        self, app, seed_user, seed_periods, db,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_income_relative_goal_track_has_positive_target(self, app, seed_user):
         """An income-relative goal's resolved target is positive on the track.
 
         With a salary profile, the NULL stored target resolves to a real

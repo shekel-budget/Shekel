@@ -12,6 +12,8 @@ Tests the resolve_grid_account() fallback chain:
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.extensions import db
@@ -58,7 +60,7 @@ def _create_mortgage_account(seed_user, name="Mortgage", sort_order=0):
 class TestResolveGridAccount:
     """Tests for resolve_grid_account()."""
 
-    def test_no_setting_returns_checking(self, app, db, seed_user):
+    def test_no_setting_returns_checking(self, app, seed_user):
         """Without any setting, returns the first checking account."""
         with app.app_context():
             result = resolve_grid_account(seed_user["user"].id)
@@ -66,7 +68,7 @@ class TestResolveGridAccount:
             assert result.id == seed_user["account"].id
             assert result.name == "Checking"
 
-    def test_setting_configured_returns_that_account(self, app, db, seed_user):
+    def test_setting_configured_returns_that_account(self, app, seed_user):
         """When default_grid_account_id is set, returns that account."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
@@ -90,7 +92,7 @@ class TestResolveGridAccount:
             result = resolve_grid_account(seed_user["user"].id, settings)
             assert result.id == savings.id
 
-    def test_inactive_configured_account_falls_back(self, app, db, seed_user):
+    def test_inactive_configured_account_falls_back(self, app, seed_user):
         """When configured account is inactive, falls back to checking."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
@@ -115,7 +117,7 @@ class TestResolveGridAccount:
             result = resolve_grid_account(seed_user["user"].id, settings)
             assert result.id == seed_user["account"].id
 
-    def test_override_takes_precedence(self, app, db, seed_user):
+    def test_override_takes_precedence(self, app, seed_user):
         """override_account_id takes priority over setting."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
@@ -144,7 +146,7 @@ class TestResolveGridAccount:
             )
             assert result.id == savings.id
 
-    def test_override_validates_ownership(self, app, db, seed_user):
+    def test_override_validates_ownership(self, app, seed_user):
         """Override with wrong user's account falls back."""
         with app.app_context():
             from app.models.user import User
@@ -186,7 +188,7 @@ class TestResolveGridAccount:
             # Should NOT return other user's account; falls back to own checking.
             assert result.id == seed_user["account"].id
 
-    def test_no_accounts_returns_none(self, app, db, seed_user):
+    def test_no_accounts_returns_none(self, app, seed_user):
         """When user has no active accounts, returns None."""
         with app.app_context():
             acct = db.session.get(Account, seed_user["account"].id)
@@ -196,7 +198,7 @@ class TestResolveGridAccount:
             result = resolve_grid_account(seed_user["user"].id)
             assert result is None
 
-    def test_no_checking_returns_first_active(self, app, db, seed_user):
+    def test_no_checking_returns_first_active(self, app, seed_user):
         """Without a checking account, returns first active of any type."""
         with app.app_context():
             # Deactivate checking.
@@ -219,7 +221,7 @@ class TestResolveGridAccount:
             result = resolve_grid_account(seed_user["user"].id)
             assert result.id == savings.id
 
-    def test_deterministic_ordering(self, app, db, seed_user):
+    def test_deterministic_ordering(self, app, seed_user):
         """With multiple checking accounts, returns the one with lowest sort_order then id."""
         with app.app_context():
             checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
@@ -242,7 +244,7 @@ class TestResolveGridAccount:
             # Should return the original (lower id).
             assert result.id == seed_user["account"].id
 
-    def test_override_inactive_falls_back(self, app, db, seed_user):
+    def test_override_inactive_falls_back(self, app, seed_user):
         """Override with inactive account falls back to checking."""
         with app.app_context():
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
@@ -275,7 +277,7 @@ class TestGridKindGate:
     resolver).
     """
 
-    def test_override_amortizing_loan_falls_back(self, app, db, seed_user):
+    def test_override_amortizing_loan_falls_back(self, app, seed_user):
         """``?account_id=<loan>`` behaves like a missing account: fallback."""
         with app.app_context():
             loan = _create_mortgage_account(seed_user)
@@ -286,7 +288,7 @@ class TestGridKindGate:
             )
             assert result.id == seed_user["account"].id
 
-    def test_default_setting_amortizing_loan_ignored(self, app, db, seed_user):
+    def test_default_setting_amortizing_loan_ignored(self, app, seed_user):
         """A saved default naming a loan is ignored, like an archived one."""
         with app.app_context():
             loan = _create_mortgage_account(seed_user)
@@ -300,7 +302,7 @@ class TestGridKindGate:
             result = resolve_grid_account(seed_user["user"].id, settings)
             assert result.id == seed_user["account"].id
 
-    def test_any_type_fallback_skips_amortizing_loan(self, app, db, seed_user):
+    def test_any_type_fallback_skips_amortizing_loan(self, app, seed_user):
         """Step 4 skips a loan even when its sort order would win."""
         with app.app_context():
             # No checking account, so the resolver reaches step 4.
@@ -327,7 +329,7 @@ class TestGridKindGate:
             result = resolve_grid_account(seed_user["user"].id)
             assert result.id == savings.id
 
-    def test_only_loans_returns_none(self, app, db, seed_user):
+    def test_only_loans_returns_none(self, app, seed_user):
         """A user whose only active account is a loan gets None, not the loan."""
         with app.app_context():
             acct = db.session.get(Account, seed_user["account"].id)
@@ -337,7 +339,7 @@ class TestGridKindGate:
 
             assert resolve_grid_account(seed_user["user"].id) is None
 
-    def test_list_grid_accounts_excludes_amortizing(self, app, db, seed_user):
+    def test_list_grid_accounts_excludes_amortizing(self, app, seed_user):
         """The settings picker's option list never offers a loan."""
         with app.app_context():
             loan = _create_mortgage_account(seed_user)
@@ -373,7 +375,7 @@ class TestAnalyticsKindGate:
     line.
     """
 
-    def test_explicit_amortizing_loan_returns_none(self, app, db, seed_user):
+    def test_explicit_amortizing_loan_returns_none(self, app, seed_user):
         """An explicit ``?account_id=<loan>`` resolves to None, not the loan."""
         with app.app_context():
             loan = _create_mortgage_account(seed_user)
@@ -382,9 +384,7 @@ class TestAnalyticsKindGate:
                 seed_user["user"].id, None, loan.id,
             ) is None
 
-    def test_refused_loan_does_not_fall_through_like_the_grid(
-        self, app, db, seed_user,
-    ):
+    def test_refused_loan_does_not_fall_through_like_the_grid(self, app, seed_user):
         """The two resolvers refuse the SAME loan in two different ways.
 
         Both gate on kind, but the analytics path returns ``None``
@@ -417,7 +417,7 @@ class TestAnalyticsKindGate:
             assert grid_set.balance.id == checking_id
             assert analytics is None
 
-    def test_explicit_cash_account_still_resolves(self, app, db, seed_user):
+    def test_explicit_cash_account_still_resolves(self, app, seed_user):
         """The gate refuses ONLY amortizing kinds, not every explicit id.
 
         A savings account is an owned cash-flow account OUTSIDE the set, so
@@ -446,7 +446,7 @@ class TestAnalyticsKindGate:
             assert result.balance.id == savings.id
             assert result.member_ids == (savings.id,)
 
-    def test_fallback_branch_unaffected_by_a_loan(self, app, db, seed_user):
+    def test_fallback_branch_unaffected_by_a_loan(self, app, seed_user):
         """``account_id=None`` still resolves checking when a loan exists.
 
         The primary chain never lands on an amortizing kind, so the gate has
@@ -462,9 +462,7 @@ class TestAnalyticsKindGate:
             assert result.balance.id == seed_user["account"].id
             assert result.member_ids == (seed_user["account"].id,)
 
-    def test_default_reads_the_saved_default_grid_account(
-        self, app, db, seed_user,
-    ):
+    def test_default_reads_the_saved_default_grid_account(self, app, seed_user):
         """The default is the set's PRIMARY: the saved default grid account.
 
         ``resolve_analytics_account`` read "first active checking" and no
@@ -494,9 +492,7 @@ class TestAnalyticsKindGate:
             assert with_layer.balance.id == hysa.id
             assert without.balance.id == seed_user["account"].id
 
-    def test_a_member_goes_on_the_line_behind_the_sets_rows(
-        self, app, db, seed_user,
-    ):
+    def test_a_member_goes_on_the_line_behind_the_sets_rows(self, app, seed_user):
         """An explicit id naming a CARD keeps the set and puts the card on the line.
 
         The grid's meaning of ``?account_id=`` (ruling R-CC16): the same
@@ -532,12 +528,12 @@ class TestHoldsAnchoredCash:
     one.
     """
 
-    def test_a_checking_account_is_held(self, app, db, seed_user):
+    def test_a_checking_account_is_held(self, app, seed_user):
         """The ordinary case: the seeded grid account."""
         with app.app_context():
             assert holds_anchored_cash(seed_user["account"]) is True
 
-    def test_a_credit_card_is_held(self, app, db, seed_user):
+    def test_a_credit_card_is_held(self, app, seed_user):
         """A card's balance is an anchored cash fold, though its page is its own.
 
         Its page (``card.dashboard``, step#1035) hosts the reconcile panel,
@@ -553,12 +549,13 @@ class TestHoldsAnchoredCash:
 
             assert holds_anchored_cash(card) is True
 
-    def test_a_loan_is_refused(self, app, db, seed_user):
+    def test_a_loan_is_refused(self, app, seed_user):
         """Amortizing kinds keep their own screens (ruling D4 / step A1)."""
         with app.app_context():
             assert holds_anchored_cash(_create_mortgage_account(seed_user)) is False
 
-    def test_an_account_with_no_type_row_is_held(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_account_with_no_type_row_is_held(self, app):
         """The degenerate branch, matching ``classify_account``'s None-is-PLAIN.
 
         A partially loaded account must not make the door disappear; the
@@ -573,7 +570,7 @@ class TestHoldsAnchoredCash:
                 SimpleNamespace(account_type=None),
             ) is True
 
-    def test_it_is_STRICTER_than_the_cash_flow_gate(self, app, db, seed_user):
+    def test_it_is_STRICTER_than_the_cash_flow_gate(self, app, seed_user):
         """FIRING CONTROL: the two predicates genuinely differ.
 
         A Roth IRA passes ``is_cash_flow_account`` -- it is not amortizing --
@@ -607,12 +604,12 @@ class TestServesCashDetail:
     inverts this, and the cash page, its band and its hero gate on it.
     """
 
-    def test_a_checking_account_is_served(self, app, db, seed_user):
+    def test_a_checking_account_is_served(self, app, seed_user):
         """The ordinary case: the seeded grid account."""
         with app.app_context():
             assert serves_cash_detail(seed_user["account"]) is True
 
-    def test_a_credit_card_is_NOT_served(self, app, db, seed_user):
+    def test_a_credit_card_is_NOT_served(self, app, seed_user):
         """FIRING CONTROL: the one kind the two predicates part on.
 
         The card's balance is held (:class:`TestHoldsAnchoredCash`), and its
@@ -629,12 +626,13 @@ class TestServesCashDetail:
             assert holds_anchored_cash(card) is True
             assert serves_cash_detail(card) is False
 
-    def test_what_holds_no_anchored_cash_is_not_served(self, app, db, seed_user):
+    def test_what_holds_no_anchored_cash_is_not_served(self, app, seed_user):
         """A loan, refused by the wider rule, is refused here too."""
         with app.app_context():
             assert serves_cash_detail(_create_mortgage_account(seed_user)) is False
 
-    def test_an_account_with_no_type_row_is_served(self, app, db, seed_user):
+    @pytest.mark.usefixtures("seed_user")
+    def test_an_account_with_no_type_row_is_served(self, app):
         """The degenerate branch: None-is-PLAIN, and a plain account is no card."""
         with app.app_context():
             assert serves_cash_detail(

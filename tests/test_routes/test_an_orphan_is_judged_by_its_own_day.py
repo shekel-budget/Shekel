@@ -27,7 +27,7 @@ import pytest
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -72,8 +72,8 @@ class TestTheOpeningDoor:
     """R-PC88's restatement, over a live orphan and an archived definition's hidden one."""
 
     def test_a_restatement_onto_a_live_orphans_due_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The review's P5: the start moved later, the books restated onto the first old row."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -90,9 +90,7 @@ class TestTheOpeningDoor:
                 f"{first.due_date.isoformat()}"
             ) in str(refused.value)
 
-    def test_the_day_BEFORE_the_first_orphan_is_accepted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_the_day_BEFORE_the_first_orphan_is_accepted(self, app, seed_user, seed_periods):
         """The other side, so a strict comparison for the inclusive one fails a test."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
@@ -106,8 +104,8 @@ class TestTheOpeningDoor:
             assert outcome is OpeningRestatementOutcome.RESTATED
 
     def test_an_archived_definitions_hidden_orphan_is_refused_over(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The review's P4: archived, the start moved later, then the books restated.
 
         The unarchive would bring the hidden orphan back inside the books, so
@@ -115,14 +113,14 @@ class TestTheOpeningDoor:
         """
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             first = min(rows, key=lambda row: row.occurs_on)
             first_due, template_id = first.due_date, first.template_id
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
             ).status_code == 302
-            _db.session.expire_all()
-            template = _db.session.get(TransactionTemplate, template_id)
+            db.session.expire_all()
+            template = db.session.get(TransactionTemplate, template_id)
             _orphaned(_rows_of(template_id))
 
             with pytest.raises(ValidationError) as refused:
@@ -141,8 +139,8 @@ class TestTheUnarchive:
     """R-PC95/96's scope: a hidden orphan inside the books stays deleted, and is named."""
 
     def test_the_unarchive_keeps_both_orphans_deleted_and_says_so(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The scope judges each hidden row as it STANDS.
 
         The books are moved onto the second orphan's day by a direct record,
@@ -155,17 +153,17 @@ class TestTheUnarchive:
         """
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             template_id = rows[0].template_id
             assert auth_client.post(
                 f"/templates/{template_id}/archive",
             ).status_code == 302
-            _db.session.expire_all()
+            db.session.expire_all()
             (first, second), _template = _orphaned(_rows_of(template_id))
             orphan_ids = {first.id, second.id}
             first_due, second_due = first.due_date, second.due_date
             _open_books_directly(account, second_due)
-            _db.session.commit()
+            db.session.commit()
 
             resp = auth_client.post(
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
@@ -177,7 +175,7 @@ class TestTheUnarchive:
                 f"{second_due.isoformat()} stay deleted: they fall inside "
                 f"{account.name}'s books, which open {second_due.isoformat()}."
             ) in resp.data
-            _db.session.expire_all()
+            db.session.expire_all()
             for row in _rows_of(template_id):
                 assert row.is_deleted is (row.id in orphan_ids), row.occurs_on
 
@@ -191,8 +189,8 @@ class TestTheEditDoor:
     """
 
     def test_moving_the_account_onto_an_orphans_due_day_is_refused(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The orphan goes with its item, onto books that count its day already.
 
         One save moves the start later AND the item onto books opening on
@@ -220,8 +218,8 @@ class TestTheEditDoor:
             )
 
     def test_unticking_the_envelope_box_puts_the_orphan_inside_its_own_books(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The save changes the orphan's own day: its paycheck's last day becomes its payday.
 
         The books of the account it sits on open ON its payday, which holds
@@ -233,7 +231,7 @@ class TestTheEditDoor:
                 seed_user, seed_periods, day_before=False,
             )
             ordered[0].template.leftover_answer_id = leftover_answer_for()
-            _db.session.flush()
+            db.session.flush()
 
             refusal = definition_edit_refusal(
                 ordered[0].template,
@@ -251,15 +249,15 @@ class TestTheEditDoor:
             ) in refusal
 
     def test_the_same_untick_over_books_opening_the_day_before_is_saved(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Books opening the day BEFORE the payday hold nothing: the save is not refused."""
         with app.app_context():
             _account, ordered = _envelope_orphan_on_books_opening_on_its_payday(
                 seed_user, seed_periods, day_before=True,
             )
             ordered[0].template.leftover_answer_id = leftover_answer_for()
-            _db.session.flush()
+            db.session.flush()
 
             assert definition_edit_refusal(
                 ordered[0].template,
@@ -272,14 +270,14 @@ class TestTheRevert:
     """R-PC97's revert refusal, over an orphan, an envelope and a placed-after occurrence."""
 
     def test_a_cancelled_orphan_on_its_books_stays_cancelled(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Setting a cancelled orphan back to projected inside its books is refused (400)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             (first, _second), _template = _orphaned(rows)
-            _db.session.commit()
+            db.session.commit()
             first_id, first_due, name = first.id, first.due_date, first.name
             assert auth_client.post(
                 f"/transactions/{first_id}/cancel",
@@ -294,20 +292,20 @@ class TestTheRevert:
             assert _rendered(
                 f'"{name}" is due {first_due.isoformat()}, on or before '
             ) in resp.data
-            _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).status_id == (
+            db.session.expire_all()
+            assert db.session.get(Transaction, first_id).status_id == (
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
 
     def test_the_same_revert_with_books_opening_the_day_before_is_allowed(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """The other side of the orphan's own day."""
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _db.session.commit()
+            db.session.commit()
             (first, _second), _template = _orphaned(rows)
-            _db.session.commit()
+            db.session.commit()
             first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transactions/{first_id}/cancel",
@@ -319,18 +317,18 @@ class TestTheRevert:
             )
 
             assert resp.status_code == 200
-            _db.session.expire_all()
-            assert _db.session.get(Transaction, first_id).status_id == _projected()
+            db.session.expire_all()
+            assert db.session.get(Transaction, first_id).status_id == _projected()
 
     def test_an_envelope_is_named_by_its_paychecks_last_day(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Review M2: the revert's envelope wording, which no test graded (R-PC89)."""
         with app.app_context():
             account, rows = _account_with_projected_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
-            _db.session.commit()
+            db.session.commit()
             first = min(rows, key=lambda row: row.due_date)
             first_id, name = first.id, first.name
             last_day = seed_periods[1].start_date - _ONE_DAY
@@ -350,8 +348,8 @@ class TestTheRevert:
             ) in resp.data
 
     def test_an_occurrence_placed_into_a_LATER_paycheck_is_held(
-        self, app, auth_client, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, seed_periods,
+    ):
         """Review H1: production row 788's shape, which the lane once said was not held.
 
         A monthly rule placed into the paycheck starting ON OR AFTER its
@@ -382,9 +380,7 @@ class TestTheRevert:
 class TestARuleLessEnvelopeAtTheUnarchive:
     """Review M2: R-PC96's own day for a rule-less ENVELOPE is its paycheck's last day."""
 
-    def test_books_opening_on_its_payday_restore_it(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_books_opening_on_its_payday_restore_it(self, app, seed_user, seed_periods):
         """Its money is spent across the paycheck, so books opening on the payday hold none of it."""
         with app.app_context():
             account, template, first = _rule_less_hidden_envelope(
@@ -399,8 +395,8 @@ class TestARuleLessEnvelopeAtTheUnarchive:
             assert first.id not in scope.own_day_inside
 
     def test_books_opening_on_its_paychecks_last_day_keep_it_deleted(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The other side: the paycheck's last day is inside books opening on it."""
         with app.app_context():
             account, template, first = _rule_less_hidden_envelope(
@@ -433,7 +429,7 @@ def _orphaned(rows):
     ordered = sorted(rows, key=lambda row: row.occurs_on)
     template = ordered[0].template
     template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
-    _db.session.flush()
+    db.session.flush()
     return (ordered[0], ordered[1]), template
 
 
@@ -444,7 +440,7 @@ def _first_row_cancelled(seed_user, seed_periods):
     status_seam.apply_status_change(
         ordered[0], ref_cache.status_id(StatusEnum.CANCELLED),
     )
-    _db.session.flush()
+    db.session.flush()
     return ordered
 
 
@@ -453,13 +449,13 @@ def _edited_onto(ordered, account):
     template = ordered[0].template
     template.newest_account_id = account.id
     template.recurrence_rule.newest.starts_on = ordered[2].occurs_on
-    _db.session.flush()
+    db.session.flush()
     return template
 
 
 def _rows_of(template_id):
     """Every transaction of the definition, deleted or not."""
-    return _db.session.query(Transaction).filter(
+    return db.session.query(Transaction).filter(
         Transaction.template_id == template_id,
     ).all()
 
@@ -471,7 +467,7 @@ def _open_books_directly(account, day):
     written without the refusal, for the scope tests that judge a state as it
     stands.
     """
-    _db.session.add(AccountOpening(
+    db.session.add(AccountOpening(
         account_id=account.id,
         opened_on=day,
         opening_equity=Decimal("0.00"),
@@ -479,7 +475,7 @@ def _open_books_directly(account, day):
             AccountOpeningSourceEnum.USER_DECLARED,
         ),
     ))
-    _db.session.flush()
+    db.session.flush()
 
 
 def _rule_less_hidden_envelope(seed_user, seed_periods):
@@ -510,15 +506,15 @@ def _first_row_of_a_monthly_first_bill(seed_user, seed_periods, account, starts_
         leftover_answer_id=leftover_answer_for(),
         name="Monthly-first bill",
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     state_template_price(template, Decimal("10.00"))
     make_cadence_rule(template, MONTHLY_FIRST, starts_on=starts_on)
-    _db.session.refresh(template)
+    db.session.refresh(template)
     rows = recurrence_engine.generate_for_template(
         template, _schedule(seed_user, seed_periods), seed_user["scenario"].id,
     )
-    _db.session.commit()
+    db.session.commit()
     assert rows, "the fixture must generate rows"
     return min(rows, key=lambda row: row.occurs_on)
 

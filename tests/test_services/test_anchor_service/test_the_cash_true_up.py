@@ -10,6 +10,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.ref import AccountType
 from app.services import account_service, cash_anchor_service
@@ -25,9 +26,8 @@ from ._helpers import _make_savings_account, _make_projected_expense_with_past_d
 class TestApplyAnchorTrueUpCommitted:
     """COMMITTED outcome: helper writes balance + history and commits."""
 
-    def test_savings_true_up_commits_without_touching_entries(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_savings_true_up_commits_without_touching_entries(self, app, seed_user):
         """Non-checking account: helper commits without touching entries.
 
         Setup: a Savings account anchored at periods[0]; one
@@ -91,9 +91,8 @@ class TestApplyAnchorTrueUpCommitted:
                 "purchases (ruling R-DH (d))."
             )
 
-    def test_checking_true_up_records_no_posting_day(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_checking_true_up_records_no_posting_day(self, app, seed_user):
         """RE-RULED: a checking true-up touches NO entry (ruling R-DH (d)).
 
         Setup: the seed_user account is Checking; one projected
@@ -123,7 +122,7 @@ class TestApplyAnchorTrueUpCommitted:
         while the UI said it saved.
 
         Re-fetches the account via ``db.session.get`` so it is
-        attached to the current scoped session.  The conftest's ``db``
+        attached to the current scoped session.  The conftest's ``own_database``
         fixture removes/disposes the session at the start of each
         test, so the cached ``seed_user["account"]`` reference is in
         a stale session and would not flush correctly otherwise.  This
@@ -182,9 +181,8 @@ class TestApplyAnchorTrueUpUnchanged:
     way; it answered the THIRD wrongly, and no test had ever asked it.
     """
 
-    def test_double_call_same_balance_returns_unchanged(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_double_call_same_balance_returns_unchanged(self, app, seed_user):
         """Two identical helper calls produce exactly one history row.
 
         The retry case the rule exists for.  ``apply_anchor_true_up`` called
@@ -228,9 +226,8 @@ class TestApplyAnchorTrueUpUnchanged:
                 f"{len(rows_at_duplicate_balance)}."
             )
 
-    def test_same_day_different_balance_both_commit(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_same_day_different_balance_both_commit(self, app, seed_user):
         """Same-day true-ups with different balances both succeed.
 
         A legitimate same-day correction (the user noticed an error and
@@ -272,9 +269,8 @@ class TestApplyAnchorTrueUpUnchanged:
                 "$1000.00 history row must survive the same-day double."
             )
 
-    def test_reasserting_a_superseded_balance_is_recorded(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_reasserting_a_superseded_balance_is_recorded(self, app, seed_user):
         """Re-asserting a balance that was corrected away is a real change.
 
         **The defect ruling R-EQ exists for, and the deleted unique index's
@@ -342,9 +338,8 @@ class TestApplyAnchorTrueUpReraisesUnknownIntegrityError:
     ruling R-EQ was ruled on.
     """
 
-    def test_integrity_error_from_the_commit_is_not_swallowed(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_integrity_error_from_the_commit_is_not_swallowed(self, app, seed_user):
         """An ``IntegrityError`` raised by the door's commit reaches the caller.
 
         Engineered at the commit rather than at a real constraint because
@@ -477,7 +472,7 @@ class TestApplyAnchorTrueUpModuleContract:
             "COMMITTED", "UNCHANGED",
         }
 
-    def test_neither_anchor_table_carries_a_uniqueness_guard(self, app, db):
+    def test_neither_anchor_table_carries_a_uniqueness_guard(self, app):
         """Ruling R-EQ's structural claim, asserted against the LIVE schema.
 
         The duplicate rule is a write-door comparison, and re-adding a unique
@@ -519,9 +514,7 @@ class TestApplyAnchorTrueUpModuleContract:
                 f"a legitimate re-assertion."
             )
 
-    def test_the_content_key_predicate_fires_on_the_index_r_eq_deleted(
-        self, app, db,
-    ):
+    def test_the_content_key_predicate_fires_on_the_index_r_eq_deleted(self, app):
         """Plant the index R-EQ deleted; see the predicate report it.
 
         The firing control for the test above.  A predicate that answers "no
@@ -563,9 +556,8 @@ class TestApplyAnchorTrueUpModuleContract:
 class TestApplyAnchorTrueUpKindGate:
     """The D4 / A1 amortizing-kind guard on the CASH true-up entry point."""
 
-    def test_refuses_amortizing_loan_before_staging(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_refuses_amortizing_loan_before_staging(self, app, seed_user):
         """An amortizing account raises, with NOTHING staged or written.
 
         Finding B-15: this entry point wrote

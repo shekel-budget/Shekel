@@ -19,6 +19,9 @@ end-of-file appends conflict (the coordinator's instruction, 2026-09-23).
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.card_figures import CreditUsed
@@ -61,9 +64,8 @@ def _owed_today(loan, ctx):
 class TestAConfiguredLoanReportsTheHeldSign:
     """The seam's two configured-loan arms report minus what the loan owes."""
 
-    def test_the_scalar_the_dates_and_the_period_map_are_minus_positions(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_scalar_the_dates_and_the_period_map_are_minus_positions(self, app, seed_user):
         """``balance_at``, ``balance_map`` and ``build_maps`` negate ``positions``.
 
         The Car Loan (``$12,000.00`` at 5% over 24 months from 2026-01-01)
@@ -89,9 +91,8 @@ class TestAConfiguredLoanReportsTheHeldSign:
                 assert held_map[period_id] == -owed_in_period
                 assert batch_map[period_id] == -owed_in_period
 
-    def test_the_forward_view_reports_what_the_loan_holds(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_forward_view_reports_what_the_loan_holds(self, app, seed_user):
         """``forward_balances`` reads held: negative for a loan owing.
 
         Handed the loan's HELD balance as its today figure (what the hero
@@ -126,9 +127,8 @@ class TestACardHoldingACreditIsACreditOnEveryNetWorthSurface:
     read the loan PLUS fifty: net worth low by twice the credit.
     """
 
-    def test_every_liability_figure_counts_the_credit_against_the_debt(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_every_liability_figure_counts_the_credit_against_the_debt(self, app, seed_user):
         """Hero, trend, Horizon index 0 and subtotal: ``loan owed - 50.00``."""
         with app.app_context():
             loan = _car_loan(seed_user, db.session)
@@ -187,9 +187,8 @@ class TestACardHoldingACreditIsACreditOnEveryNetWorthSurface:
             assert by_id[loan.id].current_balance == -loan_owed
             assert by_id[loan.id].shown_balance == loan_owed
 
-    def test_a_card_owing_shows_what_it_owes_on_its_tile(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_card_owing_shows_what_it_owes_on_its_tile(self, app, seed_user):
         """A Visa holding ``-1,000.00`` shows ``1,000.00`` (R-CC47's own example)."""
         with app.app_context():
             visa = create_account_of_type(
@@ -215,7 +214,7 @@ class TestAnArchivedDebtShowsWhatItOwesToday:
     """Ruling R-CC67 (with R-CC53; ledger row CC-362): an archived debt's figure."""
 
     def test_an_archived_card_reads_its_balance_today_not_its_last_assertion(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The ruling's own example: typed as owing ``$1,000.00``, then ``$200.00``.
 
@@ -248,9 +247,8 @@ class TestAnArchivedDebtShowsWhatItOwesToday:
             assert row.is_debt
             assert row.owed == Decimal("1200.00")
 
-    def test_an_archived_loan_reads_what_it_owes_and_an_asset_its_assertion(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_archived_loan_reads_what_it_owes_and_an_asset_its_assertion(self, app, seed_user):
         """A configured loan reads its schedule's owed (R-CC53); an asset is unchanged."""
         with app.app_context():
             loan = _car_loan(seed_user, db.session)
@@ -282,9 +280,8 @@ class TestAnArchivedDebtShowsWhatItOwesToday:
 class TestATileTracesWhatADebtOwes:
     """The tile's sparkline and its caption speak the tile's own words."""
 
-    def test_a_loans_sparkline_falls_as_what_it_owes_falls(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loans_sparkline_falls_as_what_it_owes_falls(self, app, seed_user):
         """The Car Loan's series is what it OWES per period: positive, falling.
 
         Its map is HELD, so drawn raw the same loan would climb toward zero
@@ -303,9 +300,8 @@ class TestATileTracesWhatADebtOwes:
             assert all(point > Decimal("0.00") for point in series)
             assert series[0] > series[-1]
 
-    def test_a_cards_caption_states_what_it_owes_against_its_limit(
-        self, app, db, seed_user, seed_periods_52,
-    ):
+    @pytest.mark.usefixtures("seed_periods_52")
+    def test_a_cards_caption_states_what_it_owes_against_its_limit(self, app, seed_user):
         """A Visa holding ``-1,000.00`` uses ``1,000.00`` of a ``$5,000.00`` limit.
 
         Its caption is its credit used and its next payment since ruling#5672

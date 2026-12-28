@@ -76,9 +76,8 @@ def _opened_jan_20(seed_user, kind, name):
 
 
 @pytest.fixture(name="checking")
-def _checking(on_jan_22, seed_user):
+def _checking(seed_user):
     """A second checking account, its books open Jan 20 at $1,000.00."""
-    del on_jan_22
     return _opened_jan_20(seed_user, "Checking", "Second Checking")
 
 

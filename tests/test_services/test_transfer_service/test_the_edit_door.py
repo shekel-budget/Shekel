@@ -15,6 +15,7 @@ from app.models.ref import Status
 from app.services import transfer_service
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError, ValidationError
+from app.extensions import db
 from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     an_entered_day,
@@ -224,7 +225,7 @@ class TestUpdateTransfer:
 
             assert _reread(xfer_id).is_override is True
 
-    def test_wrong_user_rejected(self, app, db, transfer_data, second_user):
+    def test_wrong_user_rejected(self, app, transfer_data, second_user):
         """Update by non-owner raises NotFoundError."""
         with app.app_context():
             td = transfer_data
@@ -236,7 +237,7 @@ class TestUpdateTransfer:
                     amount_ownership=AmountOwnership.own(Decimal("100")),
                 )
 
-    def test_nonexistent_rejected(self, app, db, transfer_data):
+    def test_nonexistent_rejected(self, app, transfer_data):
         """Update of non-existent transfer raises NotFoundError."""
         with app.app_context():
             with pytest.raises(NotFoundError):
@@ -245,7 +246,7 @@ class TestUpdateTransfer:
                     amount_ownership=AmountOwnership.own(Decimal("100")),
                 )
 
-    def test_update_soft_deleted_transfer_raises_not_found(self, app, db, transfer_data):
+    def test_update_soft_deleted_transfer_raises_not_found(self, app, transfer_data):
         """Verify that calling update_transfer on a soft-deleted transfer
         raises NotFoundError, not a misleading data integrity ValidationError.
         The transfer service treats soft-deleted transfers as non-existent to
@@ -270,7 +271,7 @@ class TestUpdateTransfer:
                     amount_ownership=AmountOwnership.own(Decimal("500.00")),
                 )
 
-    def test_validates_positive_amount(self, app, db, transfer_data):
+    def test_validates_positive_amount(self, app, transfer_data):
         """Update with zero amount raises ValidationError."""
         with app.app_context():
             td = transfer_data
@@ -280,7 +281,7 @@ class TestUpdateTransfer:
                 transfer_service.update_transfer(
                     xfer.id, td["user"].id, amount_ownership=AmountOwnership.own(Decimal("0")), )
 
-    def test_validates_period_ownership(self, app, db, transfer_data, second_user):
+    def test_validates_period_ownership(self, app, transfer_data, second_user):
         """Update with period belonging to another user raises NotFoundError."""
         with app.app_context():
             td = transfer_data
@@ -339,9 +340,7 @@ class TestUpdateTransfer:
 
             assert _reread(xfer.id).category_id is None
 
-    def test_an_undo_is_what_clears_a_settled_transfers_figure(
-        self, app, db, transfer_data,
-    ):
+    def test_an_undo_is_what_clears_a_settled_transfers_figure(self, app, transfer_data):
         """Paid at a typed ``$100.00`` and undone: both records and the one figure go.
 
         step#6229's first Decision, under ruling#2030: the payment is stored
@@ -370,9 +369,7 @@ class TestUpdateTransfer:
             assert not events_of(xfer)
             assert (xfer.settled_figure, xfer.settled_figure_source_id) == (None, None)
 
-    def test_settle_day_defaults_to_today_when_omitted(
-        self, app, db, transfer_data
-    ):
+    def test_settle_day_defaults_to_today_when_omitted(self, app, transfer_data):
         """F-048 / C-22: settling with no explicit day defaults to the user's today.
 
         Defense-in-depth for the route layer: any caller that
@@ -402,9 +399,7 @@ class TestUpdateTransfer:
                     f"failed."
                 )
 
-    def test_an_explicit_day_wins_over_the_default_on_a_settle(
-        self, app, db, transfer_data
-    ):
+    def test_an_explicit_day_wins_over_the_default_on_a_settle(self, app, transfer_data):
         """F-048 / C-22: an explicit settle DAY takes precedence over today.
 
         **This test asserted that ``settled_on=None`` could settle a transfer
@@ -447,9 +442,7 @@ class TestUpdateTransfer:
                     f"{day} instead of the explicit {explicit}."
                 )
 
-    def test_settle_day_cleared_on_revert_to_non_settled(
-        self, app, db, transfer_data
-    ):
+    def test_settle_day_cleared_on_revert_to_non_settled(self, app, transfer_data):
         """F-048 / C-22: reverting to non-settled clears the stale settle day.
 
         Maintains the settled-iff-dated invariant: a Paid

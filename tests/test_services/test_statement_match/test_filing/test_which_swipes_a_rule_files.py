@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import transaction_service
@@ -27,9 +28,7 @@ from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchas
 class TestARuleFilesANewSwipeByItself:
     """The money property: consent given once files a line with no press."""
 
-    def test_a_template_answer_files_the_swipe_and_moves_the_balance(
-        self, app, db, seed_user,
-    ):
+    def test_a_template_answer_files_the_swipe_and_moves_the_balance(self, app, seed_user):
         """Ruling **R-GH**'s worked example, end to end.
 
         The `$10.89` Food Lion swipe becomes a Groceries purchase dated the day
@@ -60,9 +59,7 @@ class TestARuleFilesANewSwipeByItself:
                 before - Decimal("10.89")
             )
 
-    def test_the_act_records_that_a_RULE_performed_it(
-        self, app, db, seed_user,
-    ):
+    def test_the_act_records_that_a_RULE_performed_it(self, app, seed_user):
         """Ruling **R-GT**: which consent this act had is stored, not derived.
 
         It is the whole reason the column exists -- the receipt and the review
@@ -82,9 +79,7 @@ class TestARuleFilesANewSwipeByItself:
             (match,) = matches()
             assert match.filed_at_import is True
 
-    def test_a_new_envelope_answer_MINTS_the_container_and_files_into_it(
-        self, app, db, seed_user,
-    ):
+    def test_a_new_envelope_answer_MINTS_the_container_and_files_into_it(self, app, seed_user):
         """The second of the two container answers (ruling **R-GI**).
 
         Developer ruling 2026-08-26: it files too, rather than waiting for
@@ -130,9 +125,7 @@ class TestARuleFilesANewSwipeByItself:
             assert stored.envelope_name is None
             assert stored.category_id is None
 
-    def test_three_swipes_on_one_answer_share_ONE_minted_envelope(
-        self, app, db, seed_user,
-    ):
+    def test_three_swipes_on_one_answer_share_ONE_minted_envelope(self, app, seed_user):
         """Finding **N-327**, on the door that has no press to bound it.
 
         The within-request registry is what stops a rule fragmenting its own
@@ -173,9 +166,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("77.41")
             )
 
-    def test_it_files_into_an_envelope_that_has_ALREADY_CLOSED(
-        self, app, db, seed_user,
-    ):
+    def test_it_files_into_an_envelope_that_has_ALREADY_CLOSED(self, app, seed_user):
         """Developer ruling 2026-08-26, on measurement.
 
         Of the 80 lines a rule would file on the developer's own year, 33 go
@@ -224,9 +215,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("10.89"), Decimal("130.11"),
             ]
 
-    def test_an_envelope_holding_a_purchase_NO_LINE_EXPLAINS_withholds(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_holding_a_purchase_NO_LINE_EXPLAINS_withholds(self, app, seed_user):
         """Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``.
 
         The case above with the bank's `$130.11` line absent: the envelope's
@@ -267,9 +256,7 @@ class TestARuleFilesANewSwipeByItself:
             ]
 
 
-    def test_a_purchase_dated_AFTER_the_newest_line_withholds(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_dated_AFTER_the_newest_line_withholds(self, app, seed_user):
         """**ruling#4889**'s example: `$50.00` logged two days after the
         bank's only line, `$54.12`.  Filed, Groceries would hold `$104.12` for
         one purchase; withheld, it holds the `$50.00` the owner wrote."""
@@ -302,9 +289,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("50.00"),
             ]
 
-    def test_a_bill_PLANNED_for_the_next_paycheck_withholds_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_bill_PLANNED_for_the_next_paycheck_withholds_nothing(self, app, seed_user):
         """The other half of the ruling: a plan is not a record."""
         with app.app_context():
             envelope = _groceries(seed_user)
@@ -330,9 +315,7 @@ class TestARuleFilesANewSwipeByItself:
                 Decimal("54.12"),
             ]
 
-    def test_an_EMPTY_envelope_named_for_the_merchant_takes_BOTH_swipes(
-        self, app, db, seed_user,
-    ):
+    def test_an_EMPTY_envelope_named_for_the_merchant_takes_BOTH_swipes(self, app, seed_user):
         """An envelope with nothing bought from it yet is a plan, not money.
 
         `$500.00` set aside for Food Lion and two Food Lion swipes: both are
@@ -365,9 +348,7 @@ class TestARuleFilesANewSwipeByItself:
 class TestOnlyANewSwipeIsFiled:
     """Ruling **R-GI**: a rule applies to NEW swipe lines and nothing else."""
 
-    def test_a_line_an_EARLIER_import_recorded_is_left_alone(
-        self, app, db, seed_user,
-    ):
+    def test_a_line_an_EARLIER_import_recorded_is_left_alone(self, app, seed_user):
         """The freshness rule, with its positive control beside it.
 
         Two swipes, one recorded by the import being filed and one by an
@@ -398,9 +379,7 @@ class TestOnlyANewSwipeIsFiled:
                 Decimal("10.89"),
             ]
 
-    def test_running_the_door_TWICE_files_nothing_the_second_time(
-        self, app, db, seed_user,
-    ):
+    def test_running_the_door_TWICE_files_nothing_the_second_time(self, app, seed_user):
         """Idempotency, which is what makes a re-import safe.
 
         The second pass sees the same import id and the same lines -- but the
@@ -432,9 +411,7 @@ class TestAnAnswerlessMerchantIsLeftForTheOwner:
     """The three answers that place nothing, and the bar beside them."""
 
     @pytest.mark.parametrize("answer", ["none", "always_ask", "never"])
-    def test_a_merchant_with_no_container_answer_files_nothing(
-        self, app, db, seed_user, answer,
-    ):
+    def test_a_merchant_with_no_container_answer_files_nothing(self, app, seed_user, answer):
         """A rule that names no container REACHES nothing (ruling **R-GS**).
 
         *You have not said*, *ask me every time* and *never a purchase* place
@@ -475,9 +452,7 @@ class TestAnAnswerlessMerchantIsLeftForTheOwner:
                 Decimal("10.89"),
             ]
 
-    def test_a_template_answer_that_reaches_no_row_HERE_files_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_template_answer_that_reaches_no_row_HERE_files_nothing(self, app, seed_user):
         """An UNRESOLVED placement is not an act (``_placement``'s rule).
 
         The rule names a template whose row is in the BOOTSTRAP period, and the
@@ -509,9 +484,7 @@ class TestAnAnswerlessMerchantIsLeftForTheOwner:
 class TestALineOutsideTheCalendarIsLeftAlone:
     """A swipe with no paycheck to belong to is not filed anywhere."""
 
-    def test_a_swipe_past_the_last_saved_period_files_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_swipe_past_the_last_saved_period_files_nothing(self, app, seed_user):
         """It is SKIPPED rather than refused, and that is the honest answer.
 
         A purchase is budgeted in the period holding the day it was made, so a

@@ -21,6 +21,8 @@ concurrent lanes add to that file, and two end-of-file appends conflict.
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import GoalModeEnum, TxnTypeEnum
 from app.extensions import db
@@ -138,7 +140,7 @@ class TestTheTileRuleHasOneHome:
     """Ruling R-CC88 / ledger row CC-371: one rule for the tile, the list, the goal."""
 
     def test_a_card_tile_reads_the_period_end_and_a_loan_the_day(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The live tile IS the rule: the card at its period's end, the loan on the day.
 
@@ -162,9 +164,7 @@ class TestTheTileRuleHasOneHome:
             assert by_id[loan.id].current_balance == Decimal("-12000.00")
             assert tile_balance_on(loan, ctx, today) == Decimal("-12000.00")
 
-    def test_an_archived_card_shows_what_its_live_tile_showed(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_an_archived_card_shows_what_its_live_tile_showed(self, app, seed_user, seed_periods):
         """CC-371: archived, the Visa reads ``$1,200.00`` owed, its tile's figure.
 
         CC-5-5c read the day (``$1,000.00``), which is the tile's rule for a
@@ -188,9 +188,7 @@ class TestTheTileRuleHasOneHome:
 class TestACardGoalKeepsTheStartItRecorded:
     """Rulings R-CC70, R-CC88, R-CC91: a card goal's start is what it recorded."""
 
-    def test_the_card_worked_example_reads_zero_then_57_14(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_the_card_worked_example_reads_zero_then_57_14(self, app, seed_user, seed_periods):
         """R-CC88's own numbers: start ``$1,200.00``, 0.00%, then ``$800.00``.
 
         Next period: (1,200 - 800) / (1,200 - 500) = 400 / 700 = 57.14%.
@@ -222,9 +220,7 @@ class TestACardGoalKeepsTheStartItRecorded:
             assert next_period.shown_balance == Decimal("800.00")
             assert next_period.progress_pct == Decimal("57.14")
 
-    def test_a_payment_later_in_the_set_period_counts(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_payment_later_in_the_set_period_counts(self, app, seed_user, seed_periods):
         """The review's H1, ruled R-CC91: a $300 payment on day 5 reads 42.86%.
 
         Paid 02-20, inside the set day's period (02-13 .. 02-26): the tile at
@@ -255,9 +251,7 @@ class TestACardGoalKeepsTheStartItRecorded:
             assert gd.shown_balance == Decimal("900.00")
             assert gd.progress_pct == Decimal("42.86")
 
-    def test_a_start_already_under_the_target_still_reads_met(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_start_already_under_the_target_still_reads_met(self, app, seed_user, seed_periods):
         """Met is met even when the start leaves no span to divide.
 
         The Visa owes ``$1,200.00`` both at its recorded start and now, under a
@@ -279,7 +273,7 @@ class TestACardGoalKeepsTheStartItRecorded:
             assert gd.trajectory.months_to_goal == 0
 
     def test_a_start_under_the_target_while_owing_more_reads_zero(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Owing ``$1,500.00`` against a ``$1,200.00`` start and a ``$1,250.00`` target: 0%.
 
@@ -320,7 +314,7 @@ class TestALoanGoalReReadsItsStart:
     """Rulings R-CC70, R-CC71: a loan goal's start is re-read on its set day."""
 
     def test_a_loan_goal_runs_from_what_it_owed_the_day_it_was_set(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """12,000 owed on 02-15; two $1,000 payments; 10,000 on 03-20: 66.67%.
 
@@ -339,7 +333,7 @@ class TestALoanGoalReReadsItsStart:
                 (seed_periods[5], date(2026, 3, 15)),
             ):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     amount=Decimal("1000.00"), settled_on=paid_on,
                 )
             db.session.commit()
@@ -360,9 +354,7 @@ class TestALoanGoalReReadsItsStart:
             assert at_later.required_contribution is None
             assert at_later.trajectory.required_monthly is None
 
-    def test_a_debt_at_or_under_its_target_reads_met(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_debt_at_or_under_its_target_reads_met(self, app, seed_user, seed_periods):
         """Owing 10,000 against a 10,000 target is 100% and months-to-goal 0."""
         with app.app_context():
             loan = _zero_rate_loan(seed_user)
@@ -372,7 +364,7 @@ class TestALoanGoalReReadsItsStart:
                 (seed_periods[5], date(2026, 3, 15)),
             ):
                 create_settled_transfer(
-                    seed_user, db.session, seed_user["account"], loan, period,
+                    seed_user, seed_user["account"], loan, period,
                     amount=Decimal("1000.00"), settled_on=paid_on,
                 )
             db.session.commit()
@@ -385,9 +377,8 @@ class TestALoanGoalReReadsItsStart:
             assert met.trajectory.months_to_goal == 0
             assert met.trajectory.projected_completion_date == later
 
-    def test_a_goal_on_an_archived_debt_reads_what_it_owes(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_goal_on_an_archived_debt_reads_what_it_owes(self, app, seed_user):
         """An archived debt has no projection; its goal reads 12,000 owed, 0.00%.
 
         Not ``$0.00`` owed and "met".  Nothing is planned or paid, so its plan
@@ -417,9 +408,8 @@ class TestALoanGoalReReadsItsStart:
 class TestTheProjectedDateIsTheTilesFirstDayUnder:
     """Ruling R-CC73 read by R-CC88's rule: when the tile first shows it under."""
 
-    def test_a_zero_target_on_a_loan_is_its_payoff_installment(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_zero_target_on_a_loan_is_its_payoff_installment(self, app, seed_user):
         """ONE walk: a ``$0.00`` goal's date is the payoff installment's day.
 
         A 5% loan read 2026-03-15 with its payoff far ahead: the installment is
@@ -445,7 +435,7 @@ class TestTheProjectedDateIsTheTilesFirstDayUnder:
             assert gd.trajectory.projected_completion_date == payoff
 
     def test_an_overdue_installment_crosses_on_the_day_the_tile_shows_it(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Review M2: the date is the VISIBLE day, never a past DUE day.
 
@@ -481,7 +471,7 @@ class TestTheProjectedDateIsTheTilesFirstDayUnder:
             assert owed[crossing] == Decimal("10500.00")
 
     def test_a_card_crosses_on_the_first_day_of_the_period_that_gets_it_under(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The Visa owes ``$800.00`` at the next period's end, so under ``$900.00``
         its tile first shows it on that period's first day; the seam's own
@@ -508,9 +498,7 @@ class TestTheProjectedDateIsTheTilesFirstDayUnder:
                 visa, ctx, period_ends[current.start_date],
             ) == Decimal("-1200.00")
 
-    def test_a_debt_nothing_planned_gets_under_has_no_date(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_debt_nothing_planned_gets_under_has_no_date(self, app, seed_user, seed_periods):
         """Under ``$100.00`` no planned row gets the Visa there: no date, 'behind'."""
         with app.app_context():
             visa, today = _visa_with_planned_rows(seed_user, seed_periods)
@@ -542,7 +530,7 @@ class TestTheGoalDoor:
         return GoalProposal(**fields)
 
     def test_a_card_target_is_judged_against_its_tile_and_its_start_recorded(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Tile ``$1,200.00``: ``$1,200.00`` refused; ``$1,199.99`` admitted with start 1,200.
 
@@ -565,9 +553,8 @@ class TestTheGoalDoor:
             assert admitted.refusal is None
             assert admitted.start_owed == Decimal("1200.00")
 
-    def test_a_loan_goal_records_no_start(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_goal_records_no_start(self, app, seed_user):
         """A loan goal re-reads its start (R-CC71), so the door records none."""
         with app.app_context():
             loan = _zero_rate_loan(seed_user)
@@ -581,9 +568,7 @@ class TestTheGoalDoor:
             assert verdict.refusal is None
             assert verdict.start_owed is None
 
-    def test_a_loan_type_without_terms_takes_no_goal(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_loan_type_without_terms_takes_no_goal(self, app, seed_user, seed_periods):
         """Ruling R-CC93: an Auto Loan with no terms is refused a goal; nothing recorded.
 
         Its terms would later make it a loan read by the day under a start
@@ -609,9 +594,7 @@ class TestTheGoalDoor:
             )
             assert verdict.start_owed is None
 
-    def test_zero_is_a_debt_target_and_not_a_savings_one(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_zero_is_a_debt_target_and_not_a_savings_one(self, app, seed_user, seed_periods):
         """Ruling R-CC72: ``$0.00`` pays a debt off; a savings goal is refused it."""
         with app.app_context():
             visa, today = _visa_with_planned_rows(seed_user, seed_periods)
@@ -628,7 +611,7 @@ class TestTheGoalDoor:
             ).refusal == "Target amount is required for fixed-amount goals."
 
     def test_a_debt_goal_is_fixed_and_carries_no_per_period_figure(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Income-relative is refused (R-CC69's premise); so is a contribution (R-CC90)."""
         with app.app_context():
@@ -652,9 +635,7 @@ class TestTheGoalDoor:
             ).refusal
             assert contribution is not None and "per-period" in contribution
 
-    def test_a_goal_moves_only_between_savings_accounts(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_goal_moves_only_between_savings_accounts(self, app, seed_user, seed_periods):
         """Ruling R-CC87, all four directions."""
         with app.app_context():
             visa, today = _visa_with_planned_rows(seed_user, seed_periods)
@@ -694,7 +675,7 @@ class TestTheGoalDoor:
             assert moved.refusal is None and moved.start_owed is None
 
     def test_an_unchanged_target_is_not_re_judged_against_today(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A goal the debt has already passed can be renamed; a NEW target cannot sit above it."""
         with app.app_context():
@@ -714,7 +695,7 @@ class TestTheGoalDoor:
             ).refusal is not None
 
     def test_an_edit_cannot_move_a_goal_onto_an_archived_account(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The edit route checked ownership only; the create refused an archived account."""
         with app.app_context():

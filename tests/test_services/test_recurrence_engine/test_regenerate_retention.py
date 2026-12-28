@@ -11,6 +11,7 @@ from app.models.transaction import Transaction
 from app.models.ref import AccountType, TransactionType
 from app.services import recurrence_engine
 from app.exceptions import RecurrenceConflict
+from app.extensions import db
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -32,7 +33,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
     """Keeps, retires, carries; members on _TestRegenerateForTemplateMembers."""
 
     def test_regeneration_keeps_the_purchases_recorded_against_a_row(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A template edit must not destroy what the owner recorded buying.
 
@@ -86,7 +87,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert resolved_amount(txn) == Decimal("200.00")
 
     def test_a_row_the_rule_STOPPED_naming_is_retired_though_the_rule_remains(
-        self, app, db, auth_client, seed_user, seed_periods
+        self, app, auth_client, seed_user, seed_periods,
     ):
         """The RETIRE branch fires for a LIVE rule, not only a cleared one.
 
@@ -144,7 +145,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                 )
 
     def test_a_row_the_rule_no_longer_names_is_retained_when_it_holds_a_purchase(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """Clearing a recurrence must not take a part-spent envelope with it.
 
@@ -185,7 +186,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert db.session.get(Transaction, empty_id) is None
 
     def test_an_account_move_carries_a_row_holding_a_purchase_and_leaves_the_purchase(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A moved row LEAVES its purchases where their money moved (ruling **R-CC36**).
 
@@ -255,9 +256,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             # And a row with no purchases follows exactly as it always did.
             assert db.session.get(Transaction, empty_id).account_id == moved_to.id
 
-    def test_a_note_alone_retains_an_orphaned_row(
-        self, app, db, seed_user, seed_periods
-    ):
+    def test_a_note_alone_retains_an_orphaned_row(self, app, seed_user, seed_periods):
         """Purchases are not the only thing a template cannot reconstruct.
 
         ``notes`` is free text the owner typed and no writer derives, so the
@@ -296,7 +295,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             assert db.session.get(Transaction, blank_id) is None
 
     def test_every_derived_column_is_maintained_not_just_the_amount(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """A maintained row takes ALL SIX derived columns from its template.
 
@@ -372,7 +371,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
                 assert txn.due_date.day == 5
 
     def test_propagating_carries_a_row_holding_records_when_its_account_moves(
-        self, app, db, seed_user, seed_periods
+        self, app, seed_user, seed_periods,
     ):
         """The same decision the regular pass makes, on the same two functions.
 

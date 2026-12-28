@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import WithholdingKindEnum
+from app.extensions import db
 from app.models.pension_profile import PensionProfile
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -58,7 +59,7 @@ class TestTheRetirementDateAloneMovesThePension:
     """
 
     @staticmethod
-    def _seed(db, seed_user):
+    def _seed(seed_user):
         """Commit the class's owner: a job, its raise and its pension."""
         filing = db.session.query(FilingStatus).first()
         profile = SalaryProfile(
@@ -92,12 +93,11 @@ class TestTheRetirementDateAloneMovesThePension:
     @pytest.mark.parametrize(
         "opened", [date(2027, 3, 20), date(2029, 3, 20), date(2031, 3, 20)],
     )
-    def test_the_day_the_page_is_opened_moves_nothing(
-        self, app, db, seed_user, seed_periods, opened,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_day_the_page_is_opened_moves_nothing(self, app, seed_user, opened):
         """Three years before the date, one before it, and a year after it: one figure."""
         with app.app_context():
-            self._seed(db, seed_user)
+            self._seed(seed_user)
             pension = _picture(seed_user["user"].id, as_of=opened).pension
             benefit = pension.per_pension[0]["benefit"]
             assert benefit.high_months[0].first == date(2026, 6, 1)
@@ -114,12 +114,11 @@ class TestTheRetirementDateAloneMovesThePension:
         # (2,895,984.00 - 52,000.00 + 76,133.20) / 48 = 60,835.775.
         (2, "60835.78"),
     ])
-    def test_retiring_later_moves_the_months_with_the_date(
-        self, app, db, seed_user, seed_periods, later, average,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_retiring_later_moves_the_months_with_the_date(self, app, seed_user, later, average):
         """The retire-later search averages the 48 months before ITS date."""
         with app.app_context():
-            self._seed(db, seed_user)
+            self._seed(seed_user)
             stored = _picture(seed_user["user"].id, as_of=date(2027, 3, 20))
             picture = picture_at(
                 stored.inputs, replace(stored.point, month_offset=later),
@@ -182,7 +181,7 @@ class TestTheTargetIsThePassPricers:
         tax_law(fica_only_law())
 
     @staticmethod
-    def _seed_owner(db, seed_user, *, stubbed):
+    def _seed_owner(seed_user, *, stubbed):
         """The owner above, with the pay stub present or not.
 
         The stub is dated on the pay list's first payday, the calendar's first
@@ -211,9 +210,8 @@ class TestTheTargetIsThePassPricers:
             )
         db.session.commit()
 
-    def test_the_stub_priced_net_is_what_the_verdict_reads(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_stub_priced_net_is_what_the_verdict_reads(self, app, seed_user):
         """A pay stub reaches the income target: $1,547.00 a paycheck.
 
         ``1,547.00 x 26 / 12 = 3,351.8333...`` -> ``3,351.83``.  The door
@@ -221,13 +219,12 @@ class TestTheTargetIsThePassPricers:
         ``4,001.83``.
         """
         with app.app_context():
-            self._seed_owner(db, seed_user, stubbed=True)
+            self._seed_owner(seed_user, stubbed=True)
             picture = _picture(seed_user["user"].id)
             assert picture.net.pre_retirement_net_monthly == Decimal("3351.83")
 
-    def test_without_a_stub_the_formulas_net_is_what_it_reads(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_without_a_stub_the_formulas_net_is_what_it_reads(self, app, seed_user):
         """The same owner with no pay stub: $1,847.00 a paycheck.
 
         ``1,847.00 x 26 / 12 = 4,001.8333...`` -> ``4,001.83``.  The pair is
@@ -235,6 +232,6 @@ class TestTheTargetIsThePassPricers:
         ``$300.00`` of federal and state and nothing else.
         """
         with app.app_context():
-            self._seed_owner(db, seed_user, stubbed=False)
+            self._seed_owner(seed_user, stubbed=False)
             picture = _picture(seed_user["user"].id)
             assert picture.net.pre_retirement_net_monthly == Decimal("4001.83")

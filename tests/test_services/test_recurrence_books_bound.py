@@ -45,7 +45,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum, TxnTypeEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import account_service, obligations_aggregator
@@ -400,8 +400,8 @@ class TestTheRowDateIsOneDerivation:
     """The day the walk bounds by is the day the written row carries."""
 
     def test_row_date_agrees_with_compute_due_date_on_every_placed_period(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Graded against the rule-row reading, where the row day is not the occurrence.
 
         ``compute_due_date`` reads a stored rule; ``row_date`` reads the
@@ -454,8 +454,8 @@ class TestTheFloorIsTheAccounts:
         assert _monthly(date(2026, 3, 22)).books_opened == ByDay(None)
 
     def test_a_transaction_template_takes_its_account_s_opening(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The one account a transaction template moves money in."""
         with app.app_context():
             opened = seed_periods[3].start_date
@@ -468,9 +468,7 @@ class TestTheFloorIsTheAccounts:
 
             assert ctx.resolved_recurrence_of(rule).books_opened == ByDay(opened)
 
-    def test_a_transfer_takes_the_LATER_of_its_two_openings(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_transfer_takes_the_LATER_of_its_two_openings(self, app, seed_user, seed_periods):
         """Money leaves one account and reaches the other; both books bind.
 
         The later opening is the binding one, whichever end it is on.
@@ -502,9 +500,7 @@ class TestTheFloorIsTheAccounts:
                 AuthoredLine(newest=spec), swapped,
             ).books_opened == ByDay(later)
 
-    def test_a_definition_moving_no_money_has_no_floor(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_definition_moving_no_money_has_no_floor(self, app, seed_user, seed_periods):
         """A payroll line's rule: no template, no account, no floor."""
         with app.app_context():
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -521,8 +517,8 @@ class TestGenerationStopsAtTheBooks:
     """PC-500's regression: no row is generated on or before its books."""
 
     def test_a_template_on_a_LATER_opened_account_generates_only_above_it(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The seeded account's books open before the schedule; this one's do not.
 
         Two templates, one rule each, every paycheck: the one on the seeded
@@ -551,11 +547,11 @@ class TestGenerationStopsAtTheBooks:
             recurrence_engine.generate_for_template(
                 late, schedule, seed_user["scenario"].id,
             )
-            _db.session.flush()
+            db.session.flush()
 
             def due_days(template):
                 return sorted(
-                    row.due_date for row in _db.session.query(Transaction)
+                    row.due_date for row in db.session.query(Transaction)
                     .filter_by(template_id=template.id, is_deleted=False)
                 )
 
@@ -671,8 +667,8 @@ class TestTheEnvelopeFlagIsTheDefinitions:
     """The read pass attaches the definition's envelope flag beside its floor."""
 
     def test_an_envelope_and_a_bill_stating_one_spec_resolve_APART(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The memo keys on the flag: a bill never walks an envelope's value.
 
         Two templates on one account, one cadence each, the same spec: they
@@ -701,9 +697,7 @@ class TestTheEnvelopeFlagIsTheDefinitions:
             assert as_envelope.books_opened == as_bill.books_opened == ByDay(opened)
             assert replace(as_envelope, envelopes=as_bill.envelopes) == as_bill
 
-    def test_a_transfer_is_never_an_envelope(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+    def test_a_transfer_is_never_an_envelope(self, app, seed_user, seed_periods):
         """A transfer template carries no flag; it compares its due day."""
         with app.app_context():
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -724,8 +718,8 @@ class TestTheEnvelopeFlagIsTheDefinitions:
             )
 
     def test_generation_writes_the_envelope_of_the_straddled_paycheck(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """Books opening INSIDE the fourth paycheck: the envelope's row is written.
 
         The bill on the same account and cadence starts one paycheck later,
@@ -750,11 +744,11 @@ class TestTheEnvelopeFlagIsTheDefinitions:
                 recurrence_engine.generate_for_template(
                     template, schedule, seed_user["scenario"].id,
                 )
-            _db.session.flush()
+            db.session.flush()
 
             def first_due(template):
                 return min(
-                    row.due_date for row in _db.session.query(Transaction)
+                    row.due_date for row in db.session.query(Transaction)
                     .filter_by(template_id=template.id, is_deleted=False)
                 )
 
@@ -842,8 +836,8 @@ class TestTheBooksNeverEndTheRule:
         )
 
     def test_the_recurring_totals_drop_a_rule_spent_below_the_books(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, seed_user, seed_periods,
+    ):
         """The review's probe, through the read pass and the Recurring screen's reader.
 
         Both templates sit on an account whose books open at the second
@@ -894,7 +888,7 @@ def _account_opened_on(seed_user, name, opened_on):
             observed_on=opened_on,
         ),
     )
-    _db.session.flush()
+    db.session.flush()
     return account
 
 
@@ -908,8 +902,8 @@ def _transaction_template(seed_user, name, *, account_id=None, is_envelope=False
         name=name,
         leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
     )
-    _db.session.add(template)
-    _db.session.flush()
+    db.session.add(template)
+    db.session.flush()
     # A generated row stores no figure and is priced by this series on its own
     # due date (plan step balance:X-au-e), so a template must state one.
     state_template_price(template, Decimal("10.00"))
@@ -923,7 +917,7 @@ def _monthly_rule(template, starts_on, *, cadence=MONTHLY):
     occurrence) or ``MONTHLY_FIRST`` (by the first starting on or after it).
     """
     rule = make_cadence_rule(template, cadence, starts_on=starts_on)
-    _db.session.refresh(template)
+    db.session.refresh(template)
     return rule
 
 
@@ -939,8 +933,8 @@ def _count_bounded_monthly_rule(template, starts_on, *, times):
         calendar_for(template.user_id),
         template,
     )
-    _db.session.flush()
-    _db.session.refresh(template)
+    db.session.flush()
+    db.session.refresh(template)
     return rule
 
 
@@ -954,5 +948,5 @@ def _every_paycheck_template(
     make_cadence_rule(
         template, EVERY_PERIOD, starts_on=seed_periods[0].start_date,
     )
-    _db.session.refresh(template)
+    db.session.refresh(template)
     return template

@@ -18,6 +18,7 @@ from app.enums import (
     TxnTypeEnum,
 )
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.card_item import CardItem
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -76,9 +77,7 @@ from ._helpers import (
 class TestTheOldShapeIsWhatTheFixtureBuilds:
     """The rows the migration starts from are one-offs, as the import made them."""
 
-    def test_each_cash_back_row_is_a_one_off_of_its_own(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_each_cash_back_row_is_a_one_off_of_its_own(self, app, card, books):
         """No item yet; each row is derived from its own one-off's price."""
         with app.app_context():
             for row_id, figure in zip(
@@ -97,9 +96,7 @@ class TestTheOldShapeIsWhatTheFixtureBuilds:
 class TestTheUpgrade:
     """Both cash-back one-offs become redemptions under one item; nothing else moves."""
 
-    def test_each_payment_is_a_redemption_in_the_items_row(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_each_payment_is_a_redemption_in_the_items_row(self, app, seed_user, card, books):
         """One Paid spending row for the paycheck holding -$15.00 and -$25.00."""
         with app.app_context():
             before = [_kept(entry_id) for entry_id in books["payments"]]
@@ -135,9 +132,7 @@ class TestTheUpgrade:
             # The movement's own account, days and match are as they were.
             assert [_kept(entry_id) for entry_id in books["payments"]] == before
 
-    def test_they_are_what_the_import_writes_now(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_they_are_what_the_import_writes_now(self, app, seed_user, books):
         """The same two lines on a second card, through the door: equal, column for column.
 
         Once ``e5a91c7d3f28`` has cleared the payday this revision gave its row, which
@@ -166,7 +161,7 @@ class TestTheUpgrade:
                 _written(entry_id) for entry_id in imported
             ]
 
-    def test_two_on_one_day_are_two_redemptions(self, app, db, seed_user, card):
+    def test_two_on_one_day_are_two_redemptions(self, app, seed_user, card):
         """$15.00 and $25.00 both on day 5: one row, two entries."""
         with app.app_context():
             payments = [
@@ -184,7 +179,8 @@ class TestTheUpgrade:
                 (payments[0], Decimal("-15.00")), (payments[1], Decimal("-25.00")),
             ]
 
-    def test_each_paycheck_has_a_row_of_its_own(self, app, db, seed_user, card, books):
+    @pytest.mark.usefixtures("books")
+    def test_each_paycheck_has_a_row_of_its_own(self, app, seed_user, card):
         """A third redemption the next paycheck: two rows, and one price for them."""
         with app.app_context():
             later = a_later_period(seed_user)
@@ -206,9 +202,7 @@ class TestTheUpgrade:
             ) == [1, 2]
             assert _versions(item.id) == [(None, NO_PRICE)]
 
-    def test_a_category_the_owner_filed_it_under_does_not_stay(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_category_the_owner_filed_it_under_does_not_stay(self, app, seed_user, card):
         """The owner's income answer filed it as Salary; the item has none."""
         with app.app_context():
             row = _filed_as_income(
@@ -226,9 +220,8 @@ class TestTheUpgrade:
             assert row.template_id == held_cash_back_item(card.id).id
             assert row.category_id is None
 
-    def test_the_item_is_the_one_the_producer_makes(
-        self, app, db, seed_user, card, books,
-    ):
+    @pytest.mark.usefixtures("books")
+    def test_the_item_is_the_one_the_producer_makes(self, app, seed_user, card):
         """No category, a spending envelope, $0.00 with no date, linked."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -248,9 +241,7 @@ class TestTheUpgrade:
             assert _versions(item.id) == [(None, NO_PRICE)]
             assert db.session.query(CardItem).count() == 1
 
-    def test_the_emptied_one_offs_are_gone(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_the_emptied_one_offs_are_gone(self, app, books):
         """R-BAL27: a rule-less definition with no row defines nothing."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -262,9 +253,7 @@ class TestTheUpgrade:
                 assert db.session.get(TransactionTemplate, template_id) is None
                 assert _versions(template_id) == []
 
-    def test_the_deposit_and_the_cash_back_on_checking_are_untouched(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_the_deposit_and_the_cash_back_on_checking_are_untouched(self, app, books):
         """Not cash back on a card: every column, definition and price as it was."""
         with app.app_context():
             before = [_whole(books[key]) for key in ("deposit", "on_checking")]
@@ -275,7 +264,8 @@ class TestTheUpgrade:
                 _whole(books[key]) for key in ("deposit", "on_checking")
             ] == before
 
-    def test_no_balance_moves(self, app, db, seed_user, card, books):
+    @pytest.mark.usefixtures("books")
+    def test_no_balance_moves(self, app, seed_user, card):
         """The card holds -800.00 + 15.00 + 25.00 + 40.00 = -720.00 both sides."""
         with app.app_context():
             checking = seed_user["account"]
@@ -289,9 +279,8 @@ class TestTheUpgrade:
                 _balance(seed_user, card), _balance(seed_user, checking),
             ) == held
 
-    def test_a_second_upgrade_moves_nothing(
-        self, app, db, seed_user, card, books,
-    ):
+    @pytest.mark.usefixtures("books")
+    def test_a_second_upgrade_moves_nothing(self, app):
         """No income one-off is left matched to cash back, so the next pass finds none."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -303,9 +292,7 @@ class TestTheUpgrade:
 class TestTheUndoAfterTheUpgrade:
     """The act that made a one-off can take back the redemption it became."""
 
-    def test_the_first_leaves_the_row_for_the_other(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_the_first_leaves_the_row_for_the_other(self, app, seed_user, card, books):
         """Undone, the $15.00 goes; the row stays holding the $25.00."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -323,9 +310,7 @@ class TestTheUndoAfterTheUpgrade:
             # -800.00 + 25.00 + 40.00.
             assert _balance(seed_user, card) == Decimal("-735.00")
 
-    def test_the_last_takes_the_row_and_the_item(
-        self, app, db, seed_user, card, books,
-    ):
+    def test_the_last_takes_the_row_and_the_item(self, app, seed_user, card, books):
         """The second undone, then the first, whose act made the row: nothing left."""
         with app.app_context():
             _run(_MIGRATION.upgrade)
@@ -344,7 +329,7 @@ class TestTheUndoAfterTheUpgrade:
 
     @pytest.mark.parametrize("there_and_back", (False, True))
     def test_one_the_owner_had_edited_is_still_refused(
-        self, app, db, seed_user, card, books, there_and_back,
+        self, app, seed_user, card, books, there_and_back,
     ):
         """A note on the one-off since its act: the undo refuses before, after, and back."""
         with app.app_context():
@@ -368,9 +353,7 @@ class TestACardThatHoldsAnItemAlready:
     """A redemption the import placed since step#1038, beside an old one-off."""
 
     @pytest.mark.parametrize("old_day", (5, 7))
-    def test_the_one_off_joins_the_row_the_item_holds(
-        self, app, db, seed_user, card, old_day,
-    ):
+    def test_the_one_off_joins_the_row_the_item_holds(self, app, seed_user, card, old_day):
         """One item, one row, two redemptions, on the same day or another.
 
         The row's close and the item's price stand, and the old act is not
@@ -403,7 +386,7 @@ class TestACardThatHoldsAnItemAlready:
 class TestTheUpgradeRefuses:
     """Rows it cannot move without guessing money or a day."""
 
-    def test_a_row_set_back_to_projected(self, app, db, seed_user, card):
+    def test_a_row_set_back_to_projected(self, app, seed_user, card):
         """The owner says it has not come, its matched line says it has: named, unchanged."""
         with app.app_context():
             row = _as_before_the_ruling(
@@ -437,7 +420,7 @@ class TestTheUpgradeRefuses:
         ),
     )
     def test_a_match_naming_cash_back_and_another_line(
-        self, app, db, seed_user, card, merchant, amount,
+        self, app, seed_user, card, merchant, amount,
     ):
         """Part of the row is something else: named, nothing changed."""
         with app.app_context():
@@ -462,9 +445,7 @@ class TestTheUpgradeRefuses:
 
             assert _whole(row.id) == before
 
-    def test_a_match_naming_cash_back_and_another_row(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_match_naming_cash_back_and_another_row(self, app, seed_user, card):
         """The store's deposit row joins the cash back's match: named, nothing changed.
 
         Staged in SQL by moving the deposit's movement into the cash back
@@ -506,9 +487,7 @@ class TestTheUpgradeRefuses:
 class TestItMovesWhatTheImportCallsCashBack:
     """The rows it moves are the ones the import's own rule calls redemptions."""
 
-    def test_the_rows_moved_are_the_import_rules_answer(
-        self, app, db, seed_user, card,
-    ):
+    def test_the_rows_moved_are_the_import_rules_answer(self, app, seed_user, card):
         """Graded against ``redeems_cash_back`` itself, over five deposits.
 
         Day 1: Capital One's ``CASH BACK``.  Day 2: SECU's download naming
@@ -567,9 +546,7 @@ class TestItMovesWhatTheImportCallsCashBack:
 class TestWhatTheUpgradeLeaves:
     """A row the import never filed as cash back is not one of its redemptions."""
 
-    def test_an_expense_row_matched_to_cash_back_is_left(
-        self, app, db, seed_user, card,
-    ):
+    def test_an_expense_row_matched_to_cash_back_is_left(self, app, seed_user, card):
         """The import made only income one-offs: the row and its definition as they were.
 
         Staged in SQL by making the cash back one-off an expense, row and
@@ -596,9 +573,7 @@ class TestWhatTheUpgradeLeaves:
             assert _whole(row.id) == before
             assert held_cash_back_item(card.id) is None
 
-    def test_a_row_of_a_definition_that_repeats_is_left(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_row_of_a_definition_that_repeats_is_left(self, app, seed_user, card):
         """Not a one-off: the row, its definition and its repeat stay."""
         with app.app_context():
             row = _as_before_the_ruling(
@@ -620,9 +595,7 @@ class TestWhatTheUpgradeLeaves:
             ).recurs is True
             assert held_cash_back_item(card.id) is None
 
-    def test_a_row_of_a_definition_holding_another_row_is_left(
-        self, app, db, seed_user, card,
-    ):
+    def test_a_row_of_a_definition_holding_another_row_is_left(self, app, seed_user, card):
         """Not a one-off: neither of its rows moves, and no item is made."""
         with app.app_context():
             row = _as_before_the_ruling(

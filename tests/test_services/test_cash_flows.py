@@ -61,6 +61,7 @@ in a basis one screen away.
 from datetime import date
 from decimal import Decimal
 
+from app.extensions import db
 from app.services import transaction_service
 from app.services.cash_ledger import planned_deltas
 from app.services.money_moved import on_its_way
@@ -147,9 +148,7 @@ class TestOnlyProjectedRowsContribute:
     last row stored in Credit (ruling#5552).
     """
 
-    def test_a_settled_row_contributes_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_settled_row_contributes_nothing(self, app, seed_user, seed_periods):
         """A settled (DONE) row with entries is excluded: it is no longer a plan.
 
         Its $450.00 actual has already left the account, so counting it here
@@ -170,9 +169,7 @@ class TestOnlyProjectedRowsContribute:
 
             assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}
 
-    def test_a_cancelled_row_contributes_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_cancelled_row_contributes_nothing(self, app, seed_user, seed_periods):
         """A Cancelled row with entries is excluded.
 
         Written by hand: no door cancels an envelope that holds a purchase
@@ -193,9 +190,7 @@ class TestOnlyProjectedRowsContribute:
 class TestTheTwoLegs:
     """Income counts at its amount; expense counts at its reservation."""
 
-    def test_income_never_takes_the_entry_formula(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_income_never_takes_the_entry_formula(self, app, seed_user, seed_periods):
         """An income row contributes ``effective_amount`` on the INCOME leg.
 
         The split follows the transaction TYPE, so the entries-aware
@@ -233,7 +228,7 @@ class TestTheTwoLegs:
                 txn: Decimal("2000.00"),
             }
 
-    def test_every_loaded_entry_counts(self, app, db, seed_user, seed_periods):
+    def test_every_loaded_entry_counts(self, app, seed_user, seed_periods):
         """The door sees every entry, whatever date each carries.
 
         est=500 with debits of 200.00 (bought and posted Jan 5) and 250.00
@@ -296,9 +291,7 @@ class TestEachItemIsPricedByItsOwnRule:
             seed_user["account"].id, seed_user["scenario"].id,
         )
 
-    def test_two_envelopes_each_take_their_own_entries(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_two_envelopes_each_take_their_own_entries(self, app, seed_user, seed_periods):
         """Two tracked expenses in one period do not share a reservation.
 
         Groceries: est=500, uncleared_debit=200, credit=100 ->
@@ -337,9 +330,7 @@ class TestEachItemIsPricedByItsOwnRule:
             }
             assert sum(deltas.values()) == Decimal("-480.00")
 
-    def test_a_row_without_entries_sums_beside_one_with_them(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_a_row_without_entries_sums_beside_one_with_them(self, app, seed_user, seed_periods):
         """Tracked expense + plain expense + income, all in one ask.
 
         Groceries: est=500, uncleared_debit=300, credit=100 ->
@@ -382,7 +373,7 @@ class TestEachItemIsPricedByItsOwnRule:
             assert sum(deltas.values()) == Decimal("400.00")
 
     def test_a_transfers_leaving_leg_is_priced_like_any_other_row(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A transfer's leaving side is worth its amount, not a reservation rule.
 

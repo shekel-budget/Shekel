@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.services import balance_at
 from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
@@ -29,14 +30,14 @@ from ._helpers import ZERO
 class TestDegradeCases:
     """No profile -> None; no periods -> all-modeled zero report."""
 
-    def test_no_active_profile_returns_none(self, db, seed_user):
+    def test_no_active_profile_returns_none(self, seed_user):
         """A user with a baseline scenario but no active profile -> None."""
         db.session.commit()
         assert compute_tax_report(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         ) is None
 
-    def test_zero_period_year_degrades_to_zero(self, db, seed_user):
+    def test_zero_period_year_degrades_to_zero(self, seed_user):
         """Profile but no 2026 periods -> zeros, no crash, effective None.
 
         Withholding is all zero (empty periods, no checkpoint); the
@@ -72,7 +73,7 @@ class TestDegradeCases:
 class TestMultiProfileSum:
     """Two active profiles sum; filing inputs come from the primary."""
 
-    def test_sum_wages_primary_filing_inputs(self, db, seed_user):
+    def test_sum_wages_primary_filing_inputs(self, seed_user):
         """Primary (single, 2 kids, 130k) + secondary (MFJ, 100k), summed.
 
         **The report's wages are what the 26 MODELLED PAYCHECKS pay, not the
@@ -154,9 +155,7 @@ class TestScheduleAMortgageInterest:
     silently asserted a nonzero home-mortgage deduction built from a car loan.
     """
 
-    def test_mortgage_interest_matches_year_end_hybrid(
-        self, db, seed_user, monkeypatch,
-    ):
+    def test_mortgage_interest_matches_year_end_hybrid(self, seed_user, monkeypatch):
         """A seeded mortgage gives nonzero 2026 interest == the seam figure.
 
         Standing up a fresh liability/withholding fixture plus a full loan
@@ -212,7 +211,7 @@ class TestScheduleAMortgageInterest:
         assert report.schedule_a.components.property_tax is None
 
     def test_schedule_a_deducts_the_hand_computed_interest_in_the_year_paid(
-        self, db, seed_user, monkeypatch,
+        self, seed_user, monkeypatch,
     ):
         """THE VALUE: $500.00 of interest, PAID in 2025, deducts in 2025.
 
@@ -258,7 +257,7 @@ class TestScheduleAMortgageInterest:
         )
         # Due 2026-02-01 (period index 1, payment_day 1); settled 2025-12-20.
         create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             periods[1], amount=Decimal("1000.00"),
             settled_on=date(2025, 12, 20),
         )
@@ -294,9 +293,7 @@ class TestScheduleAMortgageInterest:
             Decimal("500.00") + report.withholding.total.state
         )
 
-    def test_a_car_loans_interest_is_not_home_mortgage_interest(
-        self, db, seed_user, monkeypatch,
-    ):
+    def test_a_car_loans_interest_is_not_home_mortgage_interest(self, seed_user, monkeypatch):
         """An AUTO_LOAN contributes NOTHING to the Schedule A mortgage term.
 
         Personal interest is not deductible.  The pre-fix ``_load_debt_accounts``

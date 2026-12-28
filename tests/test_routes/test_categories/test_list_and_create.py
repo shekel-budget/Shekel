@@ -12,7 +12,7 @@ from app.models.category import Category
 class TestCategoryList:
     """Tests for GET /categories."""
 
-    def test_list_categories_redirects_to_settings(self, app, auth_client, seed_user):
+    def test_list_categories_redirects_to_settings(self, app, auth_client):
         """GET /categories returns 302 redirect to settings dashboard."""
         with app.app_context():
             resp = auth_client.get("/categories")
@@ -44,7 +44,7 @@ class TestCategoryCreate:
             ).one()
             assert cat.group_name == "Utilities"
 
-    def test_create_category_htmx(self, app, auth_client, seed_user):
+    def test_create_category_htmx(self, app, auth_client):
         """POST /categories with HX-Request returns partial HTML row."""
         with app.app_context():
             resp = auth_client.post("/categories", data={
@@ -85,7 +85,7 @@ class TestCategoryCreate:
             # group dropdown.
             assert b"GhostGroup" not in resp.data
 
-    def test_create_category_validation_error(self, app, auth_client, seed_user):
+    def test_create_category_validation_error(self, app, auth_client):
         """POST /categories with missing fields shows validation error."""
         with app.app_context():
             resp = auth_client.post("/categories", data={
@@ -95,7 +95,7 @@ class TestCategoryCreate:
             assert resp.status_code == 200
             assert b"Please correct the highlighted errors" in resp.data
 
-    def test_create_category_duplicate(self, app, auth_client, seed_user):
+    def test_create_category_duplicate(self, app, auth_client):
         """POST /categories with existing group+item shows duplicate warning."""
         with app.app_context():
             # "Home" / "Rent" already exists from seed_user.
@@ -107,7 +107,7 @@ class TestCategoryCreate:
             assert resp.status_code == 200
             assert b"already exists" in resp.data
 
-    def test_create_category_htmx_validation_error(self, app, auth_client, seed_user):
+    def test_create_category_htmx_validation_error(self, app, auth_client):
         """POST /categories via HTMX with missing fields returns 400 JSON."""
         with app.app_context():
             resp = auth_client.post("/categories", data={

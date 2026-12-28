@@ -11,6 +11,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
+from app.extensions import db
 from app.services.one_off import place_row_of
 from tests._cadences import ANNUAL, MONTHLY
 from tests._card_items import cash_back_item_for
@@ -31,7 +32,7 @@ _HERS, _COMING = "page/companion/as-7", "page/companion/coming-up/as-7"
 
 
 @pytest.fixture(name="items")
-def _items(db, seed_user, seed_periods_today):
+def _items(seed_user, seed_periods_today):
     """Each item's row by its name, all hers to see but Old, Secret and Cash back.
 
     This paycheck: an Allowance of 25.00 comes in.  Gas of 50.00 is closed from 45.25 of
@@ -110,9 +111,9 @@ _WHOLE_TABLE = amounts(
 
 
 @pytest.fixture(name="ask")
-def _ask(db, tmp_path):
+def _ask(tmp_path):
     """Ask step#7082's module what a reading becomes: the finished process, and its file."""
-    return lambda figures: expect(db, tmp_path, _LEFT.read_text(encoding="utf-8"), figures)
+    return lambda figures: expect(tmp_path, _LEFT.read_text(encoding="utf-8"), figures)
 
 
 @pytest.fixture(name="before")

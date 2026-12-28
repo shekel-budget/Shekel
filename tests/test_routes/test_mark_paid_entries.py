@@ -437,9 +437,8 @@ class TestPostPaidEntryMutation:
             assert settled_figure(txn) == Decimal("400.00")
             assert event(entry_ids[0]).amount == Decimal("250.00")
 
-    def test_projected_entry_mutation_does_not_set_actual(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_projected_entry_mutation_does_not_set_actual(self, app, seed_user, seed_periods):
         """Entry mutations on projected transactions do not touch actual_amount.
 
         The entry-mutation hook (``_resync_settled_envelope`` since plan

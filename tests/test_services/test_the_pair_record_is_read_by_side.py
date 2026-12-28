@@ -57,7 +57,7 @@ class TestEachSideReadsItsOwnRecord:
             )
             db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             db.session.commit()
@@ -101,7 +101,7 @@ class TestAnUndoneTransferMovedAndSettledBooksThePlan:
             )
             db.session.commit()
             transfer = create_settled_transfer(
-                seed_user, db.session, seed_user["account"], savings,
+                seed_user, seed_user["account"], savings,
                 seed_periods[0], amount=Decimal("250.00"),
             )
             db.session.commit()

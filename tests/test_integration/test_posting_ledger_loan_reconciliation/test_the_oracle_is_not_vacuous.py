@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
+from app.extensions import db
 # The two families' kind tables are the chart's own, package-private since
 # task#3155 deleted their public sets (the stored chart's writer filed the
 # two under different columns); a family filter reads them by name so the fact
@@ -40,7 +41,7 @@ class TestOracleIsNotVacuous:
     """Prove the superseding invariant and trial balance catch real breakage."""
 
     def test_the_superseding_invariant_catches_a_wrong_read(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A read that loses a loan's component lines breaks the loan-aware invariant.
 
@@ -71,7 +72,7 @@ class TestOracleIsNotVacuous:
                 _assert_loan_reconciles(loan, scenario_id)
 
     def test_the_trial_balance_catches_a_wrong_read(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A read that loses a payment's interest line pushes the trial balance off zero.
 
@@ -93,7 +94,7 @@ class TestOracleIsNotVacuous:
             assert trial_balance(db.session) == Decimal("-500.00")
 
     def test_walk_interest_injection_fails_the_value_checks_not_the_sweep(
-        self, app, db, seed_user, seed_periods, monkeypatch,
+        self, app, seed_user, seed_periods, monkeypatch,
     ):
         """A +$10 interest bug in the walk fails the value checks, survives the sweep.
 

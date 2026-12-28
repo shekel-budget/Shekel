@@ -4,8 +4,11 @@ balance each count as what they say in the rates the page blends and displays.
 
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
+from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.models.user import UserSettings
 from app.services import retirement_dashboard_service, retirement_plan
@@ -26,9 +29,8 @@ class TestSwrResolverConsistency:
     explicit zero is a real zero on both surfaces.
     """
 
-    def test_explicit_zero_swr_no_phantom_income(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_explicit_zero_swr_no_phantom_income(self, app, seed_user):
         """C20-1: explicit zero SWR shows $0.00 income AND 0.00% slider.
 
         Reproduction of the CRIT-04 phantom-income failure mode:
@@ -95,9 +97,8 @@ class TestSwrResolverConsistency:
                 "(CRIT-04 / F-042)."
             )
 
-    def test_none_swr_uses_the_documented_default(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_none_swr_uses_the_documented_default(self, app, seed_user):
         """C20-2: a ``None`` SWR falls back to the documented default.
 
         Splices ``safe_withdrawal_rate = None`` (the column is
@@ -140,9 +141,8 @@ class TestWeightedReturnZeroIsAValue:
     "missing" (skipped).
     """
 
-    def test_zero_return_account_in_weighted_avg(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_zero_return_account_in_weighted_avg(self, app, seed_user):
         """C20-3: two $100k accounts at 0% and 7% blend to 3.50%.
 
         Hand arithmetic (CRIT-04 / F-042 / PA-04):
@@ -189,9 +189,8 @@ class TestWeightedReturnZeroIsAValue:
                 "denominator (CRIT-04 / F-042 / PA-04)."
             )
 
-    def test_c4_1_zero_balance_account_included_at_weight_zero(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_c4_1_zero_balance_account_included_at_weight_zero(self, app, seed_user):
         """F-11: zero-balance account is included in the loop at weight 0.
 
         Pins the upstream ``proj.get("current_balance", ...)`` contract
@@ -258,9 +257,8 @@ class TestWeightedReturnZeroIsAValue:
                 "contract drifted)."
             )
 
-    def test_c4_1_zero_balance_account_increments_total_balance(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_c4_1_zero_balance_account_increments_total_balance(self, app, seed_user):
         """F-11: ``compute_gap_data`` exposes both projections so the
         upstream ``proj`` dict carries ``current_balance = Decimal("0")``
         for a real zero-balance account.
@@ -300,9 +298,8 @@ class TestWeightedReturnZeroIsAValue:
             )
             assert isinstance(target["current_balance"], Decimal)
 
-    def test_none_params_excluded_zero_return_included(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_none_params_excluded_zero_return_included(self, app, seed_user):
         """C20-4: an account with no ``InvestmentParams`` row is "missing"
         and skipped; an account with an explicit zero return contributes.
 

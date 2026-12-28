@@ -180,9 +180,8 @@ def _functions_present():
 class TestTheRuleRefusesAProfileLeftEmpty:
     """Each event that can leave a profile with no entry is refused at commit."""
 
-    def test_a_raw_delete_of_the_last_entry_is_refused_at_commit(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_raw_delete_of_the_last_entry_is_refused_at_commit(self, app, seed_user):
         """The DELETE itself runs; the COMMIT is refused, and the entry stands."""
         with app.app_context():
             profile_id, entry_id = _job(seed_user)
@@ -218,9 +217,8 @@ class TestTheRuleRefusesAProfileLeftEmpty:
 
             assert (_entry_count(source_id), _entry_count(target_id)) == (1, 1)
 
-    def test_a_profile_inserted_with_no_entry_is_refused(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_profile_inserted_with_no_entry_is_refused(self, app, seed_user):
         """A raw INSERT of a profile, and nothing after it: refused, and not stored."""
         with app.app_context():
             profile_id, _ = _job(seed_user)
@@ -232,9 +230,8 @@ class TestTheRuleRefusesAProfileLeftEmpty:
 
             assert not _profile_exists(bare_id)
 
-    def test_a_profile_renumbered_with_no_entry_is_refused_under_its_new_id(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_profile_renumbered_with_no_entry_is_refused_under_its_new_id(self, app, seed_user):
         """The INSERT's check reads the row as it was, finds no profile, and passes.
 
         So it is the ``UPDATE OF id`` arm that refuses, naming the NEW number.
@@ -298,9 +295,8 @@ class TestTheLegalWritesBesideItPass:
 
             assert (_entry_count(source_id), _entry_count(target_id)) == (1, 2)
 
-    def test_an_update_naming_the_profile_but_keeping_it_commits(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_update_naming_the_profile_but_keeping_it_commits(self, app, seed_user):
         """``SET salary_profile_id = salary_profile_id`` fires the arm and passes."""
         with app.app_context():
             profile_id, entry_id = _job(seed_user)
@@ -346,9 +342,8 @@ class TestTheLegalWritesBesideItPass:
             assert not _profile_exists(profile_id)
             assert _entry_count(profile_id) == 0
 
-    def test_a_profile_deleted_raw_takes_its_entries_by_the_key(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_profile_deleted_raw_takes_its_entries_by_the_key(self, app, seed_user):
         """``ON DELETE CASCADE`` deletes the entries AFTER the profile; it commits too."""
         with app.app_context():
             profile_id, _ = _job(seed_user)
@@ -363,9 +358,8 @@ class TestTheLegalWritesBesideItPass:
 class TestRemovesOwnRefusalComesFirst:
     """The door refuses in its words; the rule is under it, never reached."""
 
-    def test_the_door_refuses_the_only_entry_before_any_write(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_door_refuses_the_only_entry_before_any_write(self, app, seed_user):
         """``remove_entry`` raises its sentence and stages nothing, so the commit is clean."""
         with app.app_context():
             profile_id, entry_id = _job(seed_user)
@@ -377,8 +371,9 @@ class TestRemovesOwnRefusalComesFirst:
 
             assert _entry_count(profile_id) == 1
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_entry_taken_off_the_list_around_the_door_is_refused_at_commit(
-        self, app, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """The list's ``delete-orphan`` cascade DELETEs it; the rule refuses the commit."""
         with app.app_context():
@@ -431,7 +426,7 @@ class TestTwoTabsRemovingTheLastTwoEntries:
                 return client.post(url, data=controls)
 
             first, second = race_two_requests(
-                app, owner_id,
+                owner_id,
                 lambda: remove(first_id),
                 lambda: remove(second_id),
             )
@@ -508,9 +503,8 @@ class TestTwoRawWritersWithoutTheOwnersLock:
 class TestTheMigration:
     """``c3a7e5d91f42``: a census first, then the triggers; and its downgrade removes them."""
 
-    def test_the_upgrade_refuses_a_profile_already_holding_none(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_upgrade_refuses_a_profile_already_holding_none(self, app, seed_user):
         """With the rule lifted, a profile with no entry is stored; the census names it."""
         with app.app_context():
             profile_id, _ = _job(seed_user)
@@ -524,9 +518,8 @@ class TestTheMigration:
                 _MIGRATION.refuse_profiles_without_pay(db.session.connection())
             db.session.rollback()
 
-    def test_it_round_trips_installing_what_the_template_build_applies(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_it_round_trips_installing_what_the_template_build_applies(self, app, seed_user):
         """Down: no trigger, no function, and a bare profile stores.  Up: refused, then exact.
 
         The template carries the rule from :func:`apply_pay_entry_infrastructure`

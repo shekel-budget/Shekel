@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -136,7 +137,7 @@ def _statements_issued():
     """
     seen = []
 
-    def _record(conn, cursor, statement, params, context, executemany):  # noqa: ARG001
+    def _record(_conn, _cursor, statement, _params, _context, _executemany):
         seen.append(" ".join(statement.split()))
 
     event.listen(Engine, "before_cursor_execute", _record)
@@ -186,7 +187,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
     """
 
     def test_the_price_is_unchanged_when_every_unsettled_payment_row_is_deleted(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Deleting every unsettled payment row into the loan moves neither its terms nor a price.
 
@@ -245,7 +246,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
             assert _last_installment_price(seed_user, loan) == last_before
 
     def test_pricing_a_loan_issues_no_statement_against_the_payment_rows(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The terms load and an installment before the last query no payment table.
 
@@ -313,9 +314,8 @@ class TestOnePassReadsOneLoanCalendar:
     the term's last installment read one load of it.
     """
 
-    def test_pricing_after_the_walk_loads_no_terms_again(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_pricing_after_the_walk_loads_no_terms_again(self, app, seed_user):
         """The walk loads the terms; the pass's pricer then issues no terms query."""
         with app.app_context():
             loan = _create_loan_account(seed_user)
@@ -336,8 +336,9 @@ class TestOnePassReadsOneLoanCalendar:
                 f"the pricer loaded the loan's terms a second time: {touching}"
             )
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_pricing_the_last_installment_after_the_walk_loads_no_payment_again(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user,
     ):
         """The walk loads the loan's record; the last installment's price reads that load.
 
@@ -365,9 +366,8 @@ class TestOnePassReadsOneLoanCalendar:
                 f"the pricer loaded the loan's record a second time: {touching}"
             )
 
-    def test_the_probe_sees_the_record_load_without_the_walk(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_probe_sees_the_record_load_without_the_walk(self, app, seed_user):
         """The control: with no walk first, the last installment's price DOES load the record."""
         with app.app_context():
             loan = _create_loan_account(seed_user)
@@ -382,9 +382,8 @@ class TestOnePassReadsOneLoanCalendar:
 
             assert any("budget.transfers" in sql for sql in seen), seen
 
-    def test_the_probe_sees_the_terms_load_without_the_walk(
-        self, app, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_probe_sees_the_terms_load_without_the_walk(self, app, seed_user):
         """The control: with no walk first, the same price DOES load the terms.
 
         Without it the case above could pass on a probe that sees nothing.

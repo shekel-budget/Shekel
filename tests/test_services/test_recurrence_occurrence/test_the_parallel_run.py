@@ -279,7 +279,6 @@ def _committed_indices() -> dict[str, list[int]]:
     )
 
 
-@pytest.mark.usefixtures("app")
 class TestTheParallelRun:
     """The shipped engine against the snapshot and an independent oracle."""
 
@@ -643,7 +642,6 @@ class TestTheParallelRun:
         assert checked == 41, f"{checked} period-space shapes"
 
 
-@pytest.mark.usefixtures("app")
 class TestTheParallelRunFiringControls:
     """The gate must FAIL when the engine changes -- shown, not asserted.
 

@@ -291,22 +291,22 @@ class TestWhatTheReadLeavesAlone:
 class TestWhenThereIsNothingToDraw:
     """A read that cannot answer leaves the page as it is, and says nothing of why."""
 
-    def test_no_paycheck_named(self, app, auth_client, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_no_paycheck_named(self, app, auth_client):
         """204, with nothing in it."""
         with app.app_context():
             answer = auth_client.get("/grid/phone")
         assert (answer.status_code, answer.data) == (204, b"")
 
-    def test_no_paycheck_covers_today(self, app, auth_client, seed_user, seed_periods):
+    def test_no_paycheck_covers_today(self, app, auth_client, seed_periods):
         """The page is the one that says so, and it asks for no read."""
         with app.app_context():
             assert 'id="phone-read"' not in grid_page(auth_client)
             answer = auth_client.get(f"/grid/phone?period_id={seed_periods[0].id}")
         assert (answer.status_code, answer.data) == (204, b"")
 
-    def test_a_companion_is_not_answered(
-        self, app, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_a_companion_is_not_answered(self, app, seed_periods_today):
         """The owner's figures are the owner's alone; the address is there for the owner."""
         period = seed_periods_today[4].id
         answer = sign_in_seed_companion(app).get(f"/grid/phone?period_id={period}")

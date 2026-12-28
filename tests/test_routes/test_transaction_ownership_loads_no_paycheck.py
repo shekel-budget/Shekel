@@ -91,7 +91,7 @@ class TestCellFragmentsResolveOwnershipStructurally:
         and decides which account the row is booked against.
         """
         with app.app_context():
-            other = _create_other_user_with_txn(seed_user, seed_periods_today)
+            other = _create_other_user_with_txn()
             args = self._own_cell(seed_user, seed_periods_today)
             args["account_id"] = other["account"].id
             resp = auth_client.get(endpoint, query_string=args)
@@ -138,7 +138,7 @@ class TestCellFragmentsResolveOwnershipStructurally:
         replaced with the assertion that branch is actually there to make.
         """
         with app.app_context():
-            other = _create_other_user_with_txn(seed_user, seed_periods_today)
+            other = _create_other_user_with_txn()
             base = self._own_cell(seed_user, seed_periods_today)
 
             foreign = dict(base, period_id=other["period"].id)
@@ -239,12 +239,11 @@ class TestWriteDoorsResolveOwnershipStructurally:
             name="Expense",
         ).one().id
 
-    def test_inline_create_hydrates_no_pay_period_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_inline_create_hydrates_no_pay_period_row(self, app, auth_client, seed_user):
         """POST /transactions/inline refuses a foreign period, loading none."""
         with app.app_context():
-            other = _create_other_user_with_txn(seed_user, seed_periods_today)
+            other = _create_other_user_with_txn()
             payload = {
                 "estimated_amount": "50.00",
                 "category_id": seed_user["categories"]["Groceries"].id,
@@ -263,12 +262,11 @@ class TestWriteDoorsResolveOwnershipStructurally:
                 f"the submitted id against the owner's derived calendar"
             )
 
-    def test_adhoc_create_hydrates_no_pay_period_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_adhoc_create_hydrates_no_pay_period_row(self, app, auth_client, seed_user):
         """POST /transactions refuses a foreign period, loading none."""
         with app.app_context():
-            other = _create_other_user_with_txn(seed_user, seed_periods_today)
+            other = _create_other_user_with_txn()
             payload = {
                 "name": "Sneaky Expense",
                 "estimated_amount": "50.00",
@@ -298,7 +296,7 @@ class TestWriteDoorsResolveOwnershipStructurally:
         door above and never reach the FK probe at all.
         """
         with app.app_context():
-            other = _create_other_user_with_txn(seed_user, seed_periods_today)
+            other = _create_other_user_with_txn()
             mine = one_off_row_of(
                 seed_periods_today[0],
                 name="Mine",

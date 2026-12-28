@@ -7,6 +7,8 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
+from app.extensions import db
+
 from ._helpers import (
     _M_C42,
     _assert_sorts_desc,
@@ -43,7 +45,7 @@ class TestPostUpgradeDbShape:
         [spec[:2] for spec in _M_C42.INDEX_SPECS],
         ids=[spec[0] for spec in _M_C42.INDEX_SPECS],
     )
-    def test_index_present(self, app, db, name, schema):
+    def test_index_present(self, app, name, schema):
         """Each of the six C-42 indexes exists in pg_indexes."""
         with app.app_context():
             assert _index_exists(db.session, schema, name), (
@@ -57,7 +59,7 @@ class TestPostUpgradeDbShape:
         [(spec[0], *spec[2:]) for spec in _M_C42.FK_RENAME_SPECS],
         ids=[spec[3] for spec in _M_C42.FK_RENAME_SPECS],
     )
-    def test_fk_renamed(self, app, db, schema, old_name, new_name):
+    def test_fk_renamed(self, app, schema, old_name, new_name):
         """Each of the three C-42 FKs carries the new ``fk_*`` name.
 
         Two-step assertion: the new name is present AND the legacy
@@ -81,7 +83,7 @@ class TestPostUpgradeDbShape:
                 f"rename produced a duplicate constraint."
             )
 
-    def test_rate_history_index_has_desc_ordering(self, app, db):
+    def test_rate_history_index_has_desc_ordering(self, app):
         """The composite rate_history index encodes DESC on effective_date.
 
         The DESC ordering is the load-bearing detail for the
@@ -104,7 +106,7 @@ class TestPostUpgradeDbShape:
                 f"indexdef: {definition!r}"
             )
 
-    def test_renamed_fks_preserve_ondelete_semantics(self, app, db):
+    def test_renamed_fks_preserve_ondelete_semantics(self, app):
         """ALTER ... RENAME CONSTRAINT preserved every FK's ondelete behavior.
 
         The migration's rename pass is metadata-only -- the column
@@ -158,7 +160,7 @@ class TestRateHistoryDescShapeCheck:
     despite the index covering both filter and order columns.
     """
 
-    def test_shape_check_passes_for_canonical_index(self, app, db):
+    def test_shape_check_passes_for_canonical_index(self, app):
         """The canonical post-upgrade DB passes the shape check."""
         with app.app_context():
             bind = db.session.connection()
@@ -166,7 +168,7 @@ class TestRateHistoryDescShapeCheck:
             _assert_sorts_desc(bind)
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_shape_check_raises_when_index_missing(self, app, db):
+    def test_shape_check_raises_when_index_missing(self, app):
         """The shape check raises RuntimeError if the index is absent.
 
         Sets up the failure mode the helper guards against: the
@@ -185,7 +187,7 @@ class TestRateHistoryDescShapeCheck:
                 _assert_sorts_desc(bind)
 
     @pytest.mark.usefixtures("restore_c42_state")
-    def test_shape_check_raises_when_desc_missing(self, app, db):
+    def test_shape_check_raises_when_desc_missing(self, app):
         """The shape check raises if the index is ASC-only.
 
         Simulates a hand-recreation that forgot the DESC keyword.

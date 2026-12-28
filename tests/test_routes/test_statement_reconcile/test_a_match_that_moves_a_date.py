@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from app.extensions import db
 from tests._events import event
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -53,7 +54,7 @@ class TestTheCardSaysItBesideTheOneClickOK:
     """The summary, which is all an owner reads before pressing OK."""
 
     def test_the_summary_says_from_which_day_to_which(
-        self, auth_client, db, seed_user, bank_day, envelope, line,
+        self, auth_client, seed_user, bank_day, envelope, line,
     ):
         """A purchase typed three days after the bank posted its charge."""
         typed = bank_day + timedelta(days=3)
@@ -71,7 +72,7 @@ class TestTheCardSaysItBesideTheOneClickOK:
         )
 
     def test_the_bulk_control_says_it_changes_the_date(
-        self, auth_client, db, seed_user, bank_day, envelope, line,
+        self, auth_client, seed_user, bank_day, envelope, line,
     ):
         """The caption, on the control whose class the card carries."""
         a_purchase(
@@ -93,7 +94,7 @@ class TestEachRowSaysIt:
     """The MATCH pane, on both of the ways it reaches the owner."""
 
     @pytest.fixture(name="staged")
-    def _staged(self, db, seed_user, bank_day, envelope, line):
+    def _staged(self, seed_user, bank_day, envelope, line):
         """Two purchases no tier proposes: one the bank contradicts, one not.
 
         Neither is `$25.00`, so both are rows the owner would tick by hand.

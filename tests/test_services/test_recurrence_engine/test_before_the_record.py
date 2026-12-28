@@ -51,7 +51,7 @@ def _filed(template):
     }
 
 
-@pytest.mark.usefixtures("app", "seed_periods")
+@pytest.mark.usefixtures("seed_periods")
 class TestABillFromBeforeTheRecord:
     """The rows a "first paycheck on or after the 1st" bill dated 2019-01-01 writes."""
 

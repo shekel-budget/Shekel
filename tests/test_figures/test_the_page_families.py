@@ -586,7 +586,7 @@ class TestWhichPages:
         """Files are imported until the newest page holds no more, and one is on a second."""
         account, day = db.session.get(Account, world.checking), world.paydays[0]
         for number in count():
-            _seed_import(db, account, period=(day, day), file_name=f"{number}.csv")
+            _seed_import(account, period=(day, day), file_name=f"{number}.csv")
             db.session.commit()
             if last_import_page(account.id) == 2:
                 break

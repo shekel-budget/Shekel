@@ -3,6 +3,7 @@
 """
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.services.spending_report_service import SpendingWindow
 from tests._test_helpers import add_txn
 
@@ -10,10 +11,9 @@ from tests._test_helpers import add_txn
 # ── Helpers ──────────────────────────────────────────────────────────
 
 
-def _txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    db, seed_user, period, name, category_key, estimated,
-    *, actual=None, status_enum=StatusEnum.DONE, is_income=False,
-    is_deleted=False, due_date=None, settled_on=None, account=None,
+def _txn(  # pylint: disable=too-many-arguments
+    seed_user, period, name, category_key, estimated, *, actual=None, status_enum=StatusEnum.DONE,
+    is_income=False, is_deleted=False, due_date=None, settled_on=None, account=None,
 ):
     """Create one transaction for report testing (a paid expense by default).
 
@@ -21,6 +21,8 @@ def _txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     savings account); the seed's checking account by default.  *actual* is a
     figure a HUMAN typed; with none, a settled row's is its own plan.  The
     settle DAY defaults as :func:`add_txn`'s does.
+
+    Pylint: ``too-many-arguments`` (12/5) -- each is one thing a report reads of a row.
     """
     return add_txn(
         db.session, seed_user, period, name, estimated, status_enum=status_enum,

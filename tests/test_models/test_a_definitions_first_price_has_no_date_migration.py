@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.template_amount_version import TemplateAmountVersion
 from app.services import template_amount_service as tas
 from tests._test_helpers import (
@@ -63,20 +63,20 @@ def _states(definition, *versions, recorded=_RECORDED):
     INSERTs before it DELETEs, so two first prices would meet in one flush.
     """
     definition.amount_versions.clear()
-    _db.session.flush()
+    db.session.flush()
     for effective_date, amount in versions:
         definition.amount_versions.append(TemplateAmountVersion(
             series_number=1, effective_date=effective_date, amount=Decimal(amount),
             created_at=recorded,
         ))
-    _db.session.flush()
+    db.session.flush()
     return definition
 
 
 def _expense(seed_user, name, *versions, recorded=_RECORDED):
     """Return an expense definition named *name* stating *versions*."""
     return _states(
-        make_expense_template(_db.session, seed_user, name=name),
+        make_expense_template(db.session, seed_user, name=name),
         *versions, recorded=recorded,
     )
 
@@ -84,16 +84,16 @@ def _expense(seed_user, name, *versions, recorded=_RECORDED):
 def _transfer(seed_user, name, *versions, recorded=_RECORDED):
     """Return a transfer definition named *name*, into a savings account of its own."""
     savings = create_savings_account(
-        seed_user, _db.session, name, Decimal("0.00"),
+        seed_user, db.session, name, Decimal("0.00"),
     )
-    definition = make_transfer_template(_db.session, seed_user, savings)
+    definition = make_transfer_template(db.session, seed_user, savings)
     definition.name = name
     return _states(definition, *versions, recorded=recorded)
 
 
 def _stored(definition):
     """Return *definition*'s series as the database holds it, oldest first."""
-    _db.session.expire_all()
+    db.session.expire_all()
     return [
         (effective_date, str(amount))
         for effective_date, amount in tas.series_image(definition)
@@ -102,7 +102,7 @@ def _stored(definition):
 
 def _prices(definition):
     """Return what *definition* is worth on each of :data:`_DAYS`, at head."""
-    _db.session.expire_all()
+    db.session.expire_all()
     return [tas.amount_as_of(definition, day) for day in _DAYS]
 
 
@@ -124,13 +124,13 @@ def _prices_below(definition):
 
 def _schema():
     """Return the date's nullability and both indexes' definitions."""
-    nullable = _db.session.execute(text(
+    nullable = db.session.execute(text(
         "SELECT is_nullable FROM information_schema.columns "
         "WHERE table_schema = 'budget' "
         "AND table_name = 'template_amount_versions' "
         "AND column_name = 'effective_date'"
     )).scalar_one()
-    indexes = dict(_db.session.execute(text(
+    indexes = dict(db.session.execute(text(
         "SELECT indexname, indexdef FROM pg_indexes "
         "WHERE schemaname = 'budget' AND indexname = ANY(:names)"
     ), {"names": [_TRANSACTION_INDEX, _TRANSFER_INDEX]}).all())
@@ -140,15 +140,12 @@ def _schema():
 class TestTheUpgrade:
     """Dated series in, each with an undated first price out."""
 
-    def test_each_series_first_price_loses_its_date_and_no_other(
-        self, app, db, seed_user,
-    ):
+    def test_each_series_first_price_loses_its_date_and_no_other(self, seed_user):
         """Two definitions of each kind, so no series is read as another's.
 
         The second of each states the price the first one's series would put
         just before it: read as one series, it would be deleted as no change.
         """
-        del app
         geico = _expense(
             seed_user, "Geico",
             (date(2026, 9, 1), "165.30"), (date(2026, 4, 1), "178.00"),
@@ -174,11 +171,8 @@ class TestTheUpgrade:
         ]
         assert _stored(holiday) == [(None, "300.00")]
 
-    def test_a_series_nothing_prices_from_today_is_converted_too(
-        self, app, db, seed_user,
-    ):
+    def test_a_series_nothing_prices_from_today_is_converted_too(self, seed_user):
         """A salary profile prices this definition; its series waits for an archive."""
-        del app
         paycheck = _expense(
             seed_user, "Paycheck", (date(2026, 4, 1), "2000.00"),
         )
@@ -192,15 +186,12 @@ class TestTheUpgrade:
 
         assert _stored(paycheck) == [(None, "2000.00")]
 
-    def test_a_version_that_states_no_change_is_deleted(
-        self, app, db, seed_user,
-    ):
+    def test_a_version_that_states_no_change_is_deleted(self, seed_user):
         """100, 100, 120, 120, 120, 100 is a rise in June and a fall in September.
 
         The September $100.00 stays though an earlier version states it: it is
         compared with the version before it, $120.00.
         """
-        del app
         bill = _expense(
             seed_user, "Water",
             (date(2026, 4, 1), "100.00"), (date(2026, 5, 1), "100.00"),
@@ -238,14 +229,13 @@ class TestTheDowngrade:
     ])
     @pytest.mark.parametrize("make", [_expense, _transfer])
     def test_it_is_dated_when_recorded_or_the_day_before_the_next_change(
-        self, app, db, seed_user, make, recorded, later, expected,
+        self, seed_user, make, recorded, later, expected,
     ):
         """The first price takes *expected*; every change keeps its own date.
 
         A second definition whose only change is years earlier stands beside
         it, so a date worked from another series' change would show.
         """
-        del app
         changes = [
             (day, f"{110 + index}.00") for index, day in enumerate(sorted(later))
         ]
@@ -260,11 +250,8 @@ class TestTheDowngrade:
         assert _stored(definition) == [(expected, "100.00"), *changes]
         assert _prices_below(definition) == before
 
-    def test_a_first_price_with_no_day_left_is_refused_and_nothing_is_written(
-        self, app, db, seed_user,
-    ):
+    def test_a_first_price_with_no_day_left_is_refused_and_nothing_is_written(self, seed_user):
         """A change on 2000-01-01, the range CHECK's first day, leaves none before it."""
-        del app
         stuck = _expense(
             seed_user, "Stuck", (None, "100.00"), (date(2000, 1, 1), "120.00"),
         )
@@ -289,13 +276,12 @@ class TestTheDowngrade:
 class TestTheSchema:
     """A first price needs no date, and a definition has only one."""
 
-    def test_the_round_trip(self, app, db):
+    def test_the_round_trip(self):
         """Down requires the date and lets NULLs differ; up undoes both exactly.
 
         Asked at this revision's own schema: a later one's column goes first, as
         ``flask db downgrade`` walks them.
         """
-        del app
         _run(_SERIES_REVISION.downgrade, db.session)
         head = _schema()
         assert head[0] == "YES"
@@ -318,11 +304,8 @@ class TestTheSchema:
     @pytest.mark.parametrize("make, index", [
         (_expense, _TRANSACTION_INDEX), (_transfer, _TRANSFER_INDEX),
     ])
-    def test_a_second_first_price_is_refused(
-        self, app, db, seed_user, make, index,
-    ):
+    def test_a_second_first_price_is_refused(self, seed_user, make, index):
         """Two definitions may each hold one; neither may hold two."""
-        del app
         definition = make(seed_user, "One", (None, "100.00"))
         make(seed_user, "Another", (None, "100.00"))
         db.session.commit()

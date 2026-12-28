@@ -237,8 +237,9 @@ def _ends_select(body):
 class TestTheLockedEndsRowReadsTheResolver:
     """What the locked control DISPLAYS, per shape the resolver can answer."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_stored_stop_on_the_standing_payment_is_what_the_locked_row_shows(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Ruling **R-R82** on the locked row: a stored stop is the owner's, and it is displayed.
 
@@ -281,9 +282,8 @@ class TestTheLockedEndsRowReadsTheResolver:
                 "the owner's stop was captioned as the loan's payoff"
             )
 
-    def test_a_loan_that_never_pays_off_reads_Never(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_loan_that_never_pays_off_reads_Never(self, app, auth_client, seed_user):
         """The INDEFINITE shape takes the control's own word for "no stop".
 
         A $240,000 / 30-year contract at 6% trued up to $900,000: the level
@@ -322,8 +322,9 @@ class TestTheLockedEndsRowReadsTheResolver:
             assert "projected payoff" in help_text
             assert "A stop set before this became the loan" not in help_text
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_loan_cleared_before_its_first_installment_reads_never_runs(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The EMPTY shape, which no Ends shape can spell and the phrase can.
 
@@ -355,8 +356,9 @@ class TestTheLockedEndsRowReadsTheResolver:
             assert "disabled" in select_tag
             assert options == ["never runs"], options
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_owner_with_no_pay_periods_gets_a_locked_row_and_no_phrase(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """The door resolves nothing without a schedule, and the row says so by saying nothing.
 
@@ -385,8 +387,9 @@ class TestTheLockedEndsRowReadsTheResolver:
             assert options == [""], options
             assert "projected payoff" in body
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_second_transfer_into_the_same_loan_keeps_an_open_row(
-        self, app, auth_client, seed_user, seed_periods,
+        self, app, auth_client, seed_user,
     ):
         """Ruling **R-R56**, and plan ledger row **D49**'s lock arm dispositioned.
 
@@ -445,9 +448,8 @@ class TestABaselineLessOwnerIsRefusedTheLoanPaymentsForm:
         scenario.is_baseline = False
         db.session.commit()
 
-    def test_the_standing_payments_form_is_the_recovery_page(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_standing_payments_form_is_the_recovery_page(self, app, auth_client, seed_user):
         """The loan payment's edit GET answers the setup card, status 200."""
         with app.app_context():
             loan = _loan(seed_user)
@@ -461,9 +463,8 @@ class TestABaselineLessOwnerIsRefusedTheLoanPaymentsForm:
             assert "Setup Incomplete" in body
             assert 'id="recurrence_end_mode"' not in body
 
-    def test_a_savings_transfers_form_still_renders(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_savings_transfers_form_still_renders(self, app, auth_client, seed_user):
         """The control: no loan behind it, so nothing asks for a scenario."""
         with app.app_context():
             savings = create_account_of_type(
@@ -486,9 +487,8 @@ class TestABaselineLessOwnerIsRefusedTheLoanPaymentsForm:
 class TestTheIdentityIsReadOffThePass:
     """Plan ledger row **N-511**: the lookup the pass already holds runs once."""
 
-    def test_a_form_render_looks_the_standing_payment_up_once(
-        self, app, seed_user, seed_periods, monkeypatch,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_form_render_looks_the_standing_payment_up_once(self, app, seed_user, monkeypatch):
         """Locks, door arm and resolver share ONE memoised lookup per pass.
 
         ``owns_validity_window`` ran ``active_recurring_transfer_template``
@@ -538,9 +538,8 @@ class TestTheIdentityIsReadOffThePass:
 class TestTheInvertedWindowRefusalReadsTheDoor:
     """The refusal grades the bound the DOOR reads, and carries no skip."""
 
-    def test_a_second_transfers_authored_bound_is_still_graded(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_second_transfers_authored_bound_is_still_graded(self, app, seed_user):
         """The arm answers ``NEVER_ENDS`` for the standing payment ALONE.
 
         A second transfer into the same loan authored a stop; moving its start
@@ -593,9 +592,8 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
             )
             assert second.recurrence_rule.newest.starts_on == starts_on_before
 
-    def test_the_standing_payment_can_store_no_inverted_pair_to_refuse(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_standing_payment_can_store_no_inverted_pair_to_refuse(self, app, seed_user):
         """The state the deleted skip existed for is unconstructible (plan step R7d-g).
 
         Until R7d-g the sync wrote an inverted pair for a loan cleared before
@@ -623,9 +621,8 @@ class TestTheInvertedWindowRefusalReadsTheDoor:
 class TestAnUnrelatedEditLeavesTheStoredBoundAlone:
     """The re-author carries the stored closing bound through untouched."""
 
-    def test_a_cadence_edit_writes_the_stored_bound_back_unchanged(
-        self, app, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_cadence_edit_writes_the_stored_bound_back_unchanged(self, app, seed_user):
         """The re-point branch re-authors the stored bound on every edit.
 
         For the standing payment the form locks the control and posts nothing

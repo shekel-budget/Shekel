@@ -6,6 +6,8 @@ Split from ``tests/test_routes/test_salary.py`` by ``tools/split`` (ruling R-BAL
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.salary_raise import SalaryRaise
 from app.models.pay_period import PayPeriod
@@ -36,9 +38,8 @@ class TestButtonPlacement:
     create-form's hidden state.
     """
 
-    def test_salary_form_edit_buttons_appear_before_deductions(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_salary_form_edit_buttons_appear_before_deductions(self, app, auth_client, seed_user):
         """Edit-form nav buttons appear before the Deductions section."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -53,9 +54,8 @@ class TestButtonPlacement:
             assert cockpit_pos < deductions_pos
             assert projection_pos < deductions_pos
 
-    def test_salary_form_edit_buttons_link_to_correct_routes(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_salary_form_edit_buttons_link_to_correct_routes(self, app, auth_client, seed_user):
         """Edit-form buttons target the cockpit (profile focused), the
         projection page, and the DIRECT settings tax section (no redirect
         bounce through /salary/tax-config)."""
@@ -69,9 +69,7 @@ class TestButtonPlacement:
             assert f"/salary/{profile.id}/projection" in html
             assert "/settings?section=tax" in html
 
-    def test_salary_form_create_hides_buttons(
-        self, app, auth_client, seed_user
-    ):
+    def test_salary_form_create_hides_buttons(self, app, auth_client):
         """The create-profile form hides the profile-scoped nav buttons."""
         with app.app_context():
             response = auth_client.get("/salary/new")
@@ -80,9 +78,8 @@ class TestButtonPlacement:
             assert "Open cockpit" not in html
             assert "Projection ledger" not in html
 
-    def test_salary_form_buttons_inline_with_submit(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_salary_form_buttons_inline_with_submit(self, app, auth_client, seed_user):
         """Nav buttons share the submit row, above the deductions section."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -106,9 +103,8 @@ class TestButtonPlacement:
             projection_url = f"/salary/{profile.id}/projection"
             assert html.count(projection_url) == 1
 
-    def test_breakdown_route_accessible_from_button(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_breakdown_route_accessible_from_button(self, app, auth_client, seed_user):
         """The breakdown URL that buttons link to redirects into the cockpit."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -122,9 +118,8 @@ class TestButtonPlacement:
             # carries since ruling R-SAL126.
             assert b'id="anatomy-composition"' in response.data
 
-    def test_projection_route_accessible_from_button(
-        self, app, auth_client, seed_user, seed_periods
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_projection_route_accessible_from_button(self, app, auth_client, seed_user):
         """The projection URL that buttons link to returns a successful response."""
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -138,7 +133,8 @@ class TestButtonPlacement:
 class TestCockpitContext:
     """Cockpit context contract: selection, chips, composition, chart JSON."""
 
-    def test_context_single_profile(self, app, auth_client, seed_user, seed_periods, tax_law):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_context_single_profile(self, app, auth_client, seed_user, tax_law):
         """Chips/composition are hand-correct for a no-tax $75,000 profile.
 
         Under the no-tax law every withholding is $0, so net == gross.
@@ -167,7 +163,8 @@ class TestCockpitContext:
             assert ctx["composition"]["taxes_total"] == Decimal("0")
             assert ctx["composition"]["pct_net"] == Decimal("100.0")
 
-    def test_chart_json_structure(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_chart_json_structure(self, app, auth_client, seed_user):
         """chart_json carries the periods/thirds/raises/today contract.
 
         seed_periods anchors on 2026-01-02, cadence 14: three periods start
@@ -196,7 +193,7 @@ class TestCockpitContext:
             # No raises configured.
             assert chart["raises"] == []
 
-    def test_empty_state_no_profiles(self, app, auth_client, seed_user):
+    def test_empty_state_no_profiles(self, app, auth_client):
         """Zero active profiles renders the create-CTA empty state."""
         with app.app_context():
             response, ctx = _capture_render(
@@ -222,7 +219,8 @@ class TestCockpitContext:
             assert ctx["chips"] is None
             assert b"Generate pay periods" in response.data
 
-    def test_profile_query_other_user_404(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_profile_query_other_user_404(self, app, auth_client, seed_user):
         """?profile=<other user's id> is 404 (owned-and-active required)."""
         with app.app_context():
             _create_profile(seed_user)
@@ -231,7 +229,8 @@ class TestCockpitContext:
             resp = auth_client.get(f"/salary?profile={other['profile'].id}")
             assert resp.status_code == 404
 
-    def test_profile_query_inactive_404(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_profile_query_inactive_404(self, app, auth_client, seed_user):
         """?profile=<own but inactive id> is 404 (inactive is not a target)."""
         with app.app_context():
             _create_profile(seed_user)  # active default so we reach selection
@@ -240,14 +239,16 @@ class TestCockpitContext:
             resp = auth_client.get(f"/salary?profile={inactive.id}")
             assert resp.status_code == 404
 
-    def test_period_query_nonexistent_404(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_period_query_nonexistent_404(self, app, auth_client, seed_user):
         """?period=<nonexistent id> is 404."""
         with app.app_context():
             _create_profile(seed_user)
             resp = auth_client.get("/salary?period=999999")
             assert resp.status_code == 404
 
-    def test_period_query_other_user_404(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_period_query_other_user_404(self, app, auth_client, seed_user):
         """?period=<other user's period id> is 404 (owned period required)."""
         with app.app_context():
             _create_profile(seed_user)
@@ -261,7 +262,8 @@ class TestCockpitContext:
             resp = auth_client.get(f"/salary?period={other_period.id}")
             assert resp.status_code == 404
 
-    def test_multi_profile_switcher(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_multi_profile_switcher(self, app, auth_client, seed_user):
         """Two active profiles put both in context and render the switcher."""
         with app.app_context():
             _create_profile(seed_user)
@@ -329,7 +331,7 @@ class TestAnatomyFragment:
             assert f"/anatomy/{seed_periods[1].id}" in html
             assert "disabled" in html
 
-    def test_anatomy_other_user_profile_404(self, app, auth_client, seed_user, seed_periods):
+    def test_anatomy_other_user_profile_404(self, app, auth_client, seed_periods):
         """The fragment 404s for another user's profile."""
         with app.app_context():
             other = _create_other_user_profile()
@@ -338,7 +340,8 @@ class TestAnatomyFragment:
             )
             assert resp.status_code == 404
 
-    def test_anatomy_nonexistent_period_404(self, app, auth_client, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_anatomy_nonexistent_period_404(self, app, auth_client, seed_user):
         """The fragment 404s for a nonexistent period."""
         with app.app_context():
             profile = _create_profile(seed_user)

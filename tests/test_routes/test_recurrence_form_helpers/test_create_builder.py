@@ -3,6 +3,7 @@ through the schema's own consumer.
 """
 
 from flask import Response
+import pytest
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
@@ -24,9 +25,8 @@ class TestBuildRecurrenceRuleFromForm:
     route helper ``recurrence_spec_from_form`` until then.
     """
 
-    def test_no_pattern_returns_none_and_pops_all_keys(
-        self, app, auth_client, seed_user,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_no_pattern_returns_none_and_pops_all_keys(self, app, seed_user):
         """C2-1: no pattern -> None, every recurrence key popped.
 
         So the caller's ``TransactionTemplate`` constructor receives no
@@ -58,9 +58,8 @@ class TestBuildRecurrenceRuleFromForm:
             assert result is None
             assert data == {"name": "Should survive"}
 
-    def test_every_n_periods_auto_offset(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_every_n_periods_auto_offset(self, app, seed_user, seed_periods_today):
         """C2-3: EVERY_N_PERIODS + a stated "Starts on" -> offset derived.
 
         Hand-arithmetic: the bound falls in the period whose
@@ -99,9 +98,8 @@ class TestBuildRecurrenceRuleFromForm:
             # Roll back so the test does not pollute the session.
             db.session.rollback()
 
-    def test_the_builder_has_no_user_input_failure_left(
-        self, app, auth_client, seed_user,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("auth_client")
+    def test_the_builder_has_no_user_input_failure_left(self, app, seed_user):
         """It returns a rule or ``None``, never a redirect (plan step R7b-4).
 
         **Two IDOR regressions used to live here and have MOVED, not gone**

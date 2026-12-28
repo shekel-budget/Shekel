@@ -32,6 +32,7 @@ import sqlalchemy
 
 from app import ref_cache, ref_loader
 from app.enums import RecurrenceUnitEnum
+from app.extensions import db
 from app.models.ref import RecurrenceUnit
 from app.ref_seeds import _REF_TABLE_SEEDS
 from app.services.pay_calendar import PayCadence
@@ -63,7 +64,7 @@ _EXPECTED = {
 }
 
 
-def _stored(db):
+def _stored():
     """Return ``{name: (months_per_unit, has_day_of_month)}`` by raw SQL.
 
     Raw rather than through the model so it reads the same after the
@@ -77,7 +78,7 @@ def _stored(db):
     return {name: (months, flag) for name, months, flag in rows}
 
 
-def _columns(db):
+def _columns():
     """Return the set of ``ref.recurrence_units``' column names right now."""
     return set(db.session.execute(sqlalchemy.text(
         "SELECT column_name FROM information_schema.columns "
@@ -88,18 +89,16 @@ def _columns(db):
 class TestWhatTheRowsSay:
     """Each unit's span and flag, from the database and from the seed file."""
 
-    def test_each_unit_states_its_months_and_the_flag_follows(self, app, db):
+    def test_each_unit_states_its_months_and_the_flag_follows(self, app):
         """Month 1 and year 12 name a day of the month; paycheck and week do not.
 
         The flag is read back from the GENERATED column, so this also grades
         that the database computed it: no writer stated it.
         """
         with app.app_context():
-            assert _stored(db) == _EXPECTED
+            assert _stored() == _EXPECTED
 
-    def test_the_seeder_and_the_database_agree_on_each_units_months(
-        self, app, db,
-    ):
+    def test_the_seeder_and_the_database_agree_on_each_units_months(self, app):
         """Leg 3 of the dual seed for the one non-name value this table holds.
 
         ``_seed_other_ref_tables`` INSERTS a missing row and leaves a present
@@ -123,7 +122,7 @@ class TestWhatTheRowsSay:
 class TestTheSpanCheck:
     """``ck_recurrence_units_positive_months``."""
 
-    def test_a_zero_span_is_refused(self, app, db):
+    def test_a_zero_span_is_refused(self, app):
         """A zero span would raise from the ``range`` its stride walks."""
         with app.app_context():
             with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
@@ -138,9 +137,7 @@ class TestTheSpanCheck:
 class TestTheMigration:
     """``c4e8a1f7d2b6`` over this test's own clone, in both directions."""
 
-    def test_the_downgrade_removes_the_three_and_the_upgrade_restores_them(
-        self, app, db,
-    ):
+    def test_the_downgrade_removes_the_three_and_the_upgrade_restores_them(self, app):
         """Down drops the span, the flag and the superkey; up writes them back.
 
         The upgrade writes the spans from nothing, so the values it leaves are
@@ -150,10 +147,10 @@ class TestTheMigration:
         with app.app_context():
             rewind_rule_unit_flag(db.session)
             run_migration_callable(_MIGRATION.downgrade, db.session)
-            assert not {"months_per_unit", "has_day_of_month"} & _columns(db)
+            assert not {"months_per_unit", "has_day_of_month"} & _columns()
 
             run_migration_callable(_MIGRATION.upgrade, db.session)
-            assert _stored(db) == _EXPECTED
+            assert _stored() == _EXPECTED
             superkeys = db.session.execute(sqlalchemy.text(
                 "SELECT count(*) FROM pg_constraint "
                 "WHERE conname = 'uq_recurrence_units_id_has_day_of_month'"
@@ -161,9 +158,7 @@ class TestTheMigration:
             assert superkeys == 1
             db.session.rollback()
 
-    def test_the_upgrade_refuses_a_database_missing_a_calendar_row(
-        self, app, db,
-    ):
+    def test_the_upgrade_refuses_a_database_missing_a_calendar_row(self, app):
         """A ``year`` row the upgrade cannot find is refused, naming the count.
 
         Without the refusal the year unit would carry no span, and every
@@ -203,7 +198,7 @@ class TestTheEngineReadsTheRow:
             }
             assert answered == _EXPECTED
 
-    def test_the_stride_follows_a_span_changed_on_the_row(self, app, db):
+    def test_the_stride_follows_a_span_changed_on_the_row(self, app):
         """A yearly span of 24 makes a one-year stride 24 months.
 
         No reader would author this; it is here because it is the one way to
@@ -227,7 +222,7 @@ class TestTheEngineReadsTheRow:
                 ref_loader.load(db.session)
             assert _months.months_per_step(RecurrenceUnitEnum.YEAR, 1) == 12
 
-    def test_the_flag_follows_a_span_changed_on_the_row(self, app, db):
+    def test_the_flag_follows_a_span_changed_on_the_row(self, app):
         """A week given a span names a day of the month, and the predicate says so.
 
         The one way to show the predicate holds no list of its own: a literal
@@ -248,7 +243,7 @@ class TestTheEngineReadsTheRow:
                 ref_loader.load(db.session)
             assert not has_day_of_month_coordinate(RecurrenceUnitEnum.WEEK)
 
-    def test_the_rewrite_to_years_follows_a_span_changed_on_the_row(self, app, db):
+    def test_the_rewrite_to_years_follows_a_span_changed_on_the_row(self, app):
         """A month of two makes six of them one year: the rewrite reads the stride.
 
         It divided the authored interval by twelve, which assumes a month spans
@@ -272,7 +267,7 @@ class TestTheEngineReadsTheRow:
                 interval_n=6, unit=RecurrenceUnitEnum.MONTH,
             )
 
-    def test_the_yearly_count_follows_a_span_changed_on_the_row(self, app, db):
+    def test_the_yearly_count_follows_a_span_changed_on_the_row(self, app):
         """A yearly span of 24 is half a unit a year (finding#2801).
 
         The count the monthly equivalent reads and the stride above read one

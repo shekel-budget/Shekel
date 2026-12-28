@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import RequiredRecordMissing
+from app.extensions import db
 from app.models.account import Account
 from app.models.asset_appreciation_params import AssetAppreciationParams
 from app.models.investment_params import InvestmentParams
@@ -17,12 +18,11 @@ from ._helpers import _property_type_id, _make_property
 class TestCreateProperty:
     """Creating a Property routes through the appreciation setup page."""
 
-    def test_create_auto_creates_params_and_redirects(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_create_auto_creates_params_and_redirects(self, app, auth_client, seed_user):
         """Property create seeds a zero-rate params row, redirects to setup."""
         with app.app_context():
-            type_id = _property_type_id(db)
+            type_id = _property_type_id()
 
         resp = auth_client.post("/accounts", data={
             "name": "My House",
@@ -60,7 +60,8 @@ class TestCreateProperty:
 class TestPropertyDetailPage:
     """The detail page renders the equity figures and the rate form."""
 
-    def test_detail_renders_equity(self, app, auth_client, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_detail_renders_equity(self, app, auth_client, seed_user):
         """GET the property page shows market value, equity, and LTV.
 
         Label strings match the Fable 5 band rebuild
@@ -70,7 +71,7 @@ class TestPropertyDetailPage:
         """
         with app.app_context():
             acct = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, rate=Decimal("0.03000"),
             )
             acct_id = acct.id
 
@@ -85,8 +86,9 @@ class TestPropertyDetailPage:
         # Market value renders (entered as 400000.00).
         assert b"400,000" in body
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_the_page_REFUSES_a_missing_params_row_rather_than_creating_one(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The appreciation twin of the interest refusal (plan step X-i3).
 
@@ -102,7 +104,7 @@ class TestPropertyDetailPage:
         """
         with app.app_context():
             acct = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, rate=Decimal("0.03000"),
             )
             acct_id = acct.id
             db.session.query(AssetAppreciationParams).filter_by(
@@ -120,8 +122,9 @@ class TestPropertyDetailPage:
                 account_id=acct_id,
             ).first() is None, "the render manufactured a row on its way out"
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_reclassing_INTO_a_property_type_seeds_its_params_row(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The APPRECIATING arm of the shared seeder, at the re-class door.
 
@@ -151,11 +154,12 @@ class TestPropertyDetailPage:
             ).one()
             assert params.annual_appreciation_rate == Decimal("0")
 
-    def test_update_appreciation_rate(self, app, auth_client, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_update_appreciation_rate(self, app, auth_client, seed_user):
         """POSTing a percent rate stores the decimal fraction."""
         with app.app_context():
             acct = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.00000"),
+                seed_user, rate=Decimal("0.00000"),
             )
             acct_id = acct.id
 
@@ -177,10 +181,11 @@ class TestPropertyDetailPage:
 class TestCollateralLinkRoute:
     """The loan-side "secured by" picker sets and clears the link."""
 
-    def test_link_loan_to_property(self, app, auth_client, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_link_loan_to_property(self, app, auth_client, seed_user):
         """Linking a loan to a Property sets the FK and the secured_loans backref."""
         with app.app_context():
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             prop_id, loan_id = prop.id, loan.id
 
@@ -195,10 +200,11 @@ class TestCollateralLinkRoute:
             prop = db.session.get(Account, prop_id)
             assert loan_id in [secured.id for secured in prop.secured_loans]
 
-    def test_clear_link(self, app, auth_client, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_clear_link(self, app, auth_client, seed_user):
         """Submitting an empty value clears an existing link."""
         with app.app_context():
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -213,8 +219,9 @@ class TestCollateralLinkRoute:
             loan = db.session.get(Account, loan_id)
             assert loan.collateral_account_id is None
 
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_a_value_that_names_no_id_is_refused_and_the_link_survives(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Plan step X-ae: a malformed submission is not a clear.
 
@@ -228,7 +235,7 @@ class TestCollateralLinkRoute:
         naming no account, and the loan keeps what it had.
         """
         with app.app_context():
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -247,9 +254,8 @@ class TestCollateralLinkRoute:
             loan = db.session.get(Account, loan_id)
             assert loan.collateral_account_id == prop_id
 
-    def test_a_whitespace_only_value_does_not_clear_the_link(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_a_whitespace_only_value_does_not_clear_the_link(self, app, auth_client, seed_user):
         """A forged space is not the picker's blank option.
 
         Caught by adversarial review of the first build, which kept the
@@ -261,7 +267,7 @@ class TestCollateralLinkRoute:
         ``value=""`` and nothing else, so only ``""`` clears.
         """
         with app.app_context():
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -283,9 +289,8 @@ class TestCollateralLinkRoute:
                     f"{blank!r} cleared the link"
                 )
 
-    def test_an_absent_field_does_not_clear_the_link(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_an_absent_field_does_not_clear_the_link(self, app, auth_client, seed_user):
         """A POST with no ``collateral_account_id`` at all is not a clear.
 
         The second adversarial review's finding, one input over from the
@@ -297,7 +302,7 @@ class TestCollateralLinkRoute:
         picker's own blank option, clears.
         """
         with app.app_context():
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -316,9 +321,8 @@ class TestCollateralLinkRoute:
             loan = db.session.get(Account, loan_id)
             assert loan.collateral_account_id == prop_id
 
-    def test_a_padded_id_is_refused_like_every_other_door(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_a_padded_id_is_refused_like_every_other_door(self, app, auth_client, seed_user):
         """Four doors, ONE rule -- which a pre-normalizing door defeats.
 
         The first build stripped here and nowhere else, so ``" 2 "`` linked
@@ -327,7 +331,7 @@ class TestCollateralLinkRoute:
         normalizes before applying it is not sharing it.
         """
         with app.app_context():
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
@@ -344,9 +348,8 @@ class TestCollateralLinkRoute:
             loan = db.session.get(Account, loan_id)
             assert loan.collateral_account_id is None
 
-    def test_an_id_spelled_in_another_digit_script_is_refused(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_an_id_spelled_in_another_digit_script_is_refused(self, app, auth_client, seed_user):
         """One account id has ONE spelling (X-ae's ASCII ruling).
 
         Eastern Arabic numerals pass ``isdigit()`` and convert cleanly, so a
@@ -354,7 +357,7 @@ class TestCollateralLinkRoute:
         The picker emits ``str(int)``; anything else names no id.
         """
         with app.app_context():
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
@@ -381,12 +384,13 @@ class TestCollateralLinkRoute:
 class TestPropertyDeletion:
     """Deleting a Property clears the link (SET NULL) and its params row."""
 
-    def test_delete_property_nulls_loan_link(self, app, db, seed_user, seed_periods_today):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_delete_property_nulls_loan_link(self, app, seed_user):
         """ON DELETE SET NULL keeps the loan alive with its link cleared."""
         with app.app_context():
             # No appreciation params row -> a plain ORM delete suffices to
             # exercise the DB-level SET NULL on the loan's FK.
-            prop = _make_property(db, seed_user, seed_periods_today)
+            prop = _make_property(seed_user)
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))
             loan.collateral_account_id = prop.id
             db.session.commit()
@@ -399,16 +403,15 @@ class TestPropertyDeletion:
             assert survived is not None
             assert survived.collateral_account_id is None
 
-    def test_hard_delete_property_cleans_up_params(
-        self, app, auth_client, db, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods_today")
+    def test_hard_delete_property_cleans_up_params(self, app, auth_client, seed_user):
         """Hard-deleting a Property removes its appreciation params row."""
         with app.app_context():
             # $0 anchor: a non-zero anchor posts its Step-5 opening and the
             # hard delete would archive instead (Guard 5); the subject here
             # is the params-row cleanup on a real delete.
             prop = _make_property(
-                db, seed_user, seed_periods_today, rate=Decimal("0.03000"),
+                seed_user, rate=Decimal("0.03000"),
                 anchor_balance=Decimal("0.00"),
             )
             loan = create_loan_account(seed_user, db.session, LoanSpec(name="Mtg"))

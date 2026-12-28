@@ -101,8 +101,8 @@ QUERY_SITES = (
 )
 
 
-@pytest.fixture()
-def world(app, seed_user, seed_periods_today):
+@pytest.fixture(name="world")
+def _world(app, seed_user, seed_periods_today):
     """Seed the rows each site needs before its integer is read.
 
     The salary cockpit reads ``?profile`` only once a profile exists, the

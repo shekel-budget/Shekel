@@ -6,6 +6,8 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
@@ -55,8 +57,9 @@ class TestAnchorDifference:
             f"/accounts/{account_id}/anchor-difference", query_string=params,
         ).data.decode()
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_editor_mounts_the_region_without_previewing_its_prefill(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The region is present, empty, and NOT triggered on load.
 
@@ -90,8 +93,9 @@ class TestAnchorDifference:
             # and the ``change`` arm sees the typed value for the first time.
             assert "," not in spec, f"more than one trigger spec: {spec!r}"
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_region_targets_itself_rather_than_inheriting_the_forms(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The preview swaps into ITSELF, never into the form containing it.
 
@@ -142,9 +146,8 @@ class TestAnchorDifference:
                 f"the preview targets {target.group(1)!r}, not itself"
             )
 
-    def test_it_renders_records_entered_and_difference(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_renders_records_entered_and_difference(self, app, auth_client, seed_user):
         """All three figures render, against the RECORDS.
 
         The entered balance is placed a known distance below the records', so a
@@ -171,8 +174,9 @@ class TestAnchorDifference:
             assert "-$48.25" in html
             assert day.strftime("%b %-d, %Y") in html
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_it_reports_the_records_gap_on_a_day_already_recorded(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """Re-opening a recorded day compares against the RECORDS, not the entry.
 
@@ -215,9 +219,8 @@ class TestAnchorDifference:
             # for -- not the "-$180.00" a comparison against the entry produces.
             assert "Your bank has more: money that came in is not recorded here" in html
 
-    def test_the_three_verdicts_each_render_their_own_sentence(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_three_verdicts_each_render_their_own_sentence(self, app, auth_client, seed_user):
         """Negative, zero and positive each get their own caption.
 
         The sign's MEANING is decided in the route (``difference_verdict``) and
@@ -250,9 +253,8 @@ class TestAnchorDifference:
                 )
                 assert expected in html, f"delta {delta} rendered: {html!r}"
 
-    def test_a_modelled_account_previews_nothing(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_modelled_account_previews_nothing(self, app, auth_client, seed_user):
         """An account carrying a modelled tier renders an EMPTY region.
 
         A brokerage is not being reconciled against a bank statement, and its
@@ -276,9 +278,8 @@ class TestAnchorDifference:
 
             assert html.strip() == ""
 
-    def test_a_blank_balance_box_previews_nothing(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_blank_balance_box_previews_nothing(self, app, auth_client, seed_user):
         """Clearing the balance leaves an EMPTY region, not a placeholder.
 
         A rendered ``$0.00`` difference is indistinguishable from "your records
@@ -295,9 +296,8 @@ class TestAnchorDifference:
 
             assert html.strip() == ""
 
-    def test_a_blank_date_box_means_today(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_blank_date_box_means_today(self, app, auth_client, seed_user):
         """An empty date box previews TODAY, the same default the save applies.
 
         ``resolve_observation_day`` owns "when is an assertion dated" for both
@@ -314,9 +314,8 @@ class TestAnchorDifference:
 
             assert display_today().strftime("%b %-d, %Y") in html
 
-    def test_an_unparseable_day_is_refused_not_defaulted(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_unparseable_day_is_refused_not_defaulted(self, app, auth_client, seed_user):
         """A date box holding a non-date says so instead of previewing today.
 
         Blank means "now"; ``2026-13-40`` means the user is mid-edit on a day
@@ -338,8 +337,9 @@ class TestAnchorDifference:
             # is labelled "Balance as of", not "observed_on".
             assert "observed_on" not in html
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_a_future_day_is_refused_by_the_write_door_s_own_rule(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """A day the save would refuse previews the refusal, not a figure."""
         with app.app_context():
@@ -354,9 +354,8 @@ class TestAnchorDifference:
             assert "has not happened yet" in html
             assert "Your records" not in html
 
-    def test_a_day_below_the_schedule_is_refused(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_day_below_the_schedule_is_refused(self, app, auth_client, seed_user):
         """The FLOOR is previewed as a refusal too, not only the ceiling."""
         with app.app_context():
             user_id = seed_user["user"].id
@@ -373,9 +372,8 @@ class TestAnchorDifference:
             assert "recorded history starts" in html
             assert "Your records" not in html
 
-    def test_it_refuses_an_amortizing_loan(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_it_refuses_an_amortizing_loan(self, app, auth_client, seed_user):
         """A loan previews the kind refusal, matching both anchor doors.
 
         Reachable as a RACE rather than an ordinary click -- an account's kind is
@@ -399,9 +397,8 @@ class TestAnchorDifference:
             assert "not a cash anchor" in html
             assert "Your records" not in html
 
-    def test_another_users_account_is_not_previewable(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_another_users_account_is_not_previewable(self, app, auth_client):
         """The preview is an ownership-scoped read, like every other anchor route.
 
         It renders a real balance, so an unscoped one would be an IDOR that leaks
@@ -448,8 +445,9 @@ class TestTheBalanceHistoryCard:
         )
         assert response.status_code == 200
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_page_carries_the_log_and_refreshes_it_on_a_write(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The card renders on the page and re-fetches on ``balanceChanged``.
 
@@ -474,9 +472,8 @@ class TestTheBalanceHistoryCard:
             )[0]
             assert "$1,234.56" in html
 
-    def test_the_fragment_shows_a_write_the_page_predates(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_fragment_shows_a_write_the_page_predates(self, app, auth_client, seed_user):
         """The refresh target really does pick up a newly appended row.
 
         The region's trigger is asserted above; this is the other half -- that
@@ -498,9 +495,8 @@ class TestTheBalanceHistoryCard:
             ).data.decode()
             assert "$4,321.00" in after
 
-    def test_the_default_view_is_capped_and_says_what_it_hides(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_default_view_is_capped_and_says_what_it_hides(self, app, auth_client, seed_user):
         """Past twelve rows the card discloses the rest rather than growing.
 
         The real Checking account carries 57 assertions over 133 days and grows
@@ -542,9 +538,8 @@ class TestTheBalanceHistoryCard:
             hidden = html.split('class="collapse"', 1)[1].split("</tbody>", 1)[0]
             assert hidden.count("<tr>") == 3
 
-    def test_the_rows_shown_are_the_most_recently_RECORDED(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_rows_shown_are_the_most_recently_RECORDED(self, app, auth_client, seed_user):
         """A back-dated write is visible without expanding the disclosure.
 
         The card's whole job is giving that write a retrieval path (**N-205**),
@@ -591,9 +586,8 @@ class TestTheBalanceHistoryCard:
                 "reader cannot tell it from a balance that was true that day"
             )
 
-    def test_an_ordinary_row_does_not_claim_to_be_back_dated(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_an_ordinary_row_does_not_claim_to_be_back_dated(self, app, auth_client, seed_user):
         """The non-vacuity control for the caption above.
 
         A same-day true-up records one civil day under both names, so the
@@ -627,8 +621,9 @@ class TestTheBalanceHistoryCard:
             row = html.split("$1,500.00", 1)[0].rsplit("<tr>", 1)[1]
             assert "entered" not in row
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_entered_day_is_stored_not_read_back_off_created_at(
-        self, app, auth_client, db, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The caption's day is the app's, and moving ``created_at`` cannot move it.
 
@@ -695,9 +690,8 @@ class TestTheBalanceHistoryCard:
                 "created_at is what made the caption compare two clocks"
             )
 
-    def test_a_modelled_account_shows_no_reconciliation_columns(
-        self, app, auth_client, seed_user, db, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_modelled_account_shows_no_reconciliation_columns(self, app, auth_client, seed_user):
         """An HYSA logs what was declared and claims no reconciliation.
 
         The walk sees recorded CASH only, so an accruing account's difference
@@ -735,9 +729,8 @@ class TestTheBalanceHistoryCard:
             assert "Correction" not in html
             assert "nothing here to reconcile against" in html
 
-    def test_checking_shows_what_was_typed_alone(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_checking_shows_what_was_typed_alone(self, app, auth_client, seed_user):
         """A balance typed for checking corrects nothing, so its rows name no correction.
 
         It is a check (ruling#5020), and the difference it leaves is shown for the
@@ -755,9 +748,8 @@ class TestTheBalanceHistoryCard:
             assert "Ledger" not in html
             assert "Correction" not in html
 
-    def test_a_card_shows_them(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_a_card_shows_them(self, app, auth_client, seed_user):
         """The non-vacuity control for the two cases above.
 
         Same route, same fixture shape, only the KIND differs -- so the missing
@@ -782,8 +774,9 @@ class TestTheBalanceHistoryCard:
             assert "Ledger" in html
             assert "Correction" in html
 
+    @pytest.mark.usefixtures("seed_periods_today")
     def test_the_opening_is_its_own_row_and_the_assertions_publish_their_pair(
-        self, app, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user,
     ):
         """The books are a row of their own; the ASSERTIONS carry the pair.
 
@@ -827,9 +820,8 @@ class TestTheBalanceHistoryCard:
             # And the correction the assertion publishes is a real figure.
             assert "$0.00" in html
 
-    def test_a_companion_cannot_reach_the_card(
-        self, app, companion_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("companion_client", "seed_periods_today")
+    def test_a_companion_cannot_reach_the_card(self, app, companion_client, seed_user):
         """The owner-role decorator on the fragment is graded, not assumed.
 
         The COMPANION is the case that matters rather than an unrelated
@@ -849,9 +841,8 @@ class TestTheBalanceHistoryCard:
             f"/accounts/{account_id}/balance-history",
         ).status_code == 404
 
-    def test_another_users_account_is_not_reachable(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_another_users_account_is_not_reachable(self, app, auth_client):
         """404 for both "not found" and "not yours" (the security rule).
 
         The card publishes an account's whole balance history, so an

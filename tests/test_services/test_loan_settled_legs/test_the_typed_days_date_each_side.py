@@ -65,7 +65,7 @@ class TestTheLoanReadsTheDaysTypedIntoThePopover:
         """The $1,000.00 loan payment, Paid on 03-05 through the door."""
         loan = _loan(seed_user)
         transfer = create_settled_transfer(
-            seed_user, db.session, seed_user["account"], loan,
+            seed_user, seed_user["account"], loan,
             seed_periods[_PERIOD], amount=Decimal("1000.00"),
             settled_on=_CLOSED_ON, due_date=_DUE,
         )

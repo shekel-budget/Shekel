@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.services import transfer_service
 from app.services.ledger_lines import transit_key
 from app.utils.dates import display_today
@@ -57,7 +57,7 @@ class TestAHalfPair:
         with app.app_context():
             checking = seed_user["account"]
             transfer = create_settled_transfer(
-                seed_user, _db.session, checking, savings,
+                seed_user, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
             )
             transfer_service.update_transfer(
@@ -65,31 +65,31 @@ class TestAHalfPair:
                     checking.id, savings.id, an_entered_day(display_today()),
                 ),
             )
-            _db.session.commit()
+            db.session.commit()
             assert ledger_net(
-                _db.session, transit_key(), _scenario_id(seed_user),
+                db.session, transit_key(), _scenario_id(seed_user),
             ) == Decimal("0.00")
             # Remove the to-side's record via raw SQL, around the service: a
             # record is no longer deleted with anything (R-CC54; rule-5
             # re-expression, developer-confirmed 2026-09-23), and it is the
             # TRANSFER's, by its side link, since plan step
             # balance:X-bi-6-4d-2.  STAGED: not committed.
-            _db.session.execute(_db.text(
+            db.session.execute(db.text(
                 "DELETE FROM budget.transaction_entries "
                 "WHERE income_transfer_id = :t"
             ), {"t": transfer.id})
-            _db.session.expire_all()
+            db.session.expire_all()
 
             assert ledger_net(
-                _db.session, transit_key(), _scenario_id(seed_user),
+                db.session, transit_key(), _scenario_id(seed_user),
             ) == Decimal("100.00")
             # 1000.00 - 100.00 = 900.00: the from-side still books.
             assert account_net(
-                _db.session, checking.id, _scenario_id(seed_user),
+                db.session, checking.id, _scenario_id(seed_user),
             ) == Decimal("900.00")
             # The missing side books nothing: Savings sits on its opening.
             assert account_net(
-                _db.session, savings.id, _scenario_id(seed_user),
+                db.session, savings.id, _scenario_id(seed_user),
             ) == Decimal("100.00")
 
             # The band rule refuses the half pair at the commit (ruling
@@ -97,6 +97,6 @@ class TestAHalfPair:
             with refused_by_database_rule(
                 "is settled but holds 1 payment record",
             ) as caught:
-                _db.session.commit()
-            _db.session.rollback()
+                db.session.commit()
+            db.session.rollback()
             assert f"transfer {transfer.id} " in str(caught.value)

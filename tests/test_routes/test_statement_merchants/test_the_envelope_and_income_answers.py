@@ -2,6 +2,7 @@
 
 import re
 
+from app.extensions import db
 from app.models.category import Category
 from tests._statement_rows import a_merchant, a_rule
 from tests.test_routes._statement_forms import rule_form_controls
@@ -59,9 +60,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         )
         return options[0] if options else None
 
-    def test_neither_field_is_hidden_by_a_class(
-        self, auth_client, db, seed_user,
-    ):
+    def test_neither_field_is_hidden_by_a_class(self, auth_client, seed_user):
         """FIRING CONTROL: both containers carried ``d-none`` before the fix.
 
         Asked of a merchant with NO rule, which is the state the class was
@@ -79,9 +78,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         )
         assert "js/statement_rules.js" not in page
 
-    def test_the_answer_LANDS_from_what_a_no_script_browser_can_send(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_answer_LANDS_from_what_a_no_script_browser_can_send(self, auth_client, seed_user):
         """The whole round trip, with every value taken off the page.
 
         The category is set to one the page's OWN picker offers, because that
@@ -99,13 +96,13 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         ``tests/test_arch/test_a_control_rendered_invisible_has_a_rule_that_shows_it.py``.
         Measured by adversarial test-quality review 2026-08-31.
         """
-        merchant, page, payload = _opened(auth_client, db, seed_user)
+        merchant, page, payload = _opened(auth_client, seed_user)
         category_id, _ = self._category_offered(page, merchant.id)
         payload[f"rule-{merchant.id}"] = "new"
         payload[f"rule_category-{merchant.id}"] = category_id
 
         response = auth_client.post(_save_action(page), data=payload)
-        rule = _rule_of(db, merchant.id)
+        rule = _rule_of(merchant.id)
 
         assert response.status_code == 200, response.get_data(as_text=True)
         assert rule is not None
@@ -116,9 +113,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         assert rule.envelope_name == "Walmart"
         assert rule.category_id == int(category_id)
 
-    def test_the_name_the_page_PREFILLS_is_what_lands(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_name_the_page_PREFILLS_is_what_lands(self, auth_client, seed_user):
         """The scraped name is the merchant's, and it is not hard-coded here.
 
         Reading it back off the page rather than asserting the literal is what
@@ -139,11 +134,9 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         auth_client.post(_save_action(page), data=payload)
 
         assert scraped[f"rule_name-{merchant.id}"] == "Food Lion"
-        assert _rule_of(db, merchant.id).envelope_name == "Food Lion"
+        assert _rule_of(merchant.id).envelope_name == "Food Lion"
 
-    def test_a_new_envelope_stated_by_HALVES_is_still_refused(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_new_envelope_stated_by_HALVES_is_still_refused(self, auth_client, seed_user):
         """The door's own rule, unchanged: the fix reveals, it does not admit.
 
         Posting the page's bytes with only the ANSWER changed is what a person
@@ -152,7 +145,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         refused, because the row is unwritable
         (``ck_merchant_rules_one_answer``).
         """
-        merchant, page, payload = _opened(auth_client, db, seed_user)
+        merchant, page, payload = _opened(auth_client, seed_user)
         payload[f"rule-{merchant.id}"] = "new"
 
         response = auth_client.post(_save_action(page), data=payload)
@@ -161,7 +154,7 @@ class TestTheNewEnvelopeAnswerNeedsNOTHINGToRun:
         assert "needs both a name and a category" in response.get_data(
             as_text=True,
         )
-        assert _rule_of(db, merchant.id) is None
+        assert _rule_of(merchant.id) is None
 
 
 class TestTheINCOMEAnswerIsReachableFromABrowser:
@@ -183,9 +176,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
             auth_client, seed_user["account"].id, edit=merchant_id,
         )
 
-    def test_the_page_OFFERS_an_income_category_option(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_page_OFFERS_an_income_category_option(self, auth_client, seed_user):
         """An answer with no option is one no owner can ever give.
 
         This is the check that would have caught N-403 and N-404 on their own
@@ -209,9 +200,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
             page,
         ), "the income option is not offered with its category named"
 
-    def test_posting_what_the_page_EMITS_stores_the_income_answer(
-        self, auth_client, db, seed_user,
-    ):
+    def test_posting_what_the_page_EMITS_stores_the_income_answer(self, auth_client, seed_user):
         """The whole round trip, in the direction a browser drives it.
 
         **The WHOLE payload is what the page emits, and the ACTION is the
@@ -242,7 +231,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
         )
 
         assert response.status_code == 200
-        stored = _rule_of(db, merchant_id)
+        stored = _rule_of(merchant_id)
         assert stored.income_category_id == category.id
         # ...and no OTHER answer's column came with it, which is what the
         # widened CHECK makes unwritable and what a shared field would have
@@ -252,9 +241,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
         assert stored.category_id is None
         assert stored.never_a_purchase is False
 
-    def test_a_STORED_income_answer_renders_back_SELECTED(
-        self, auth_client, db, seed_user,
-    ):
+    def test_a_STORED_income_answer_renders_back_SELECTED(self, auth_client, seed_user):
         """The defect class this arc has paid for three times.
 
         A select whose stored value carries no ``selected`` option displays --
@@ -276,7 +263,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
         ), "the stored income answer rendered without SELECTED"
 
     def test_an_ARCHIVED_income_answer_still_round_trips_from_the_browser(
-        self, auth_client, db, seed_user,
+        self, auth_client, seed_user,
     ):
         """The option with no ``selected`` value, on the newest arm.
 
@@ -305,9 +292,7 @@ class TestTheINCOMEAnswerIsReachableFromABrowser:
 
         assert controls[f"rule-{merchant_id}"] == f"i:{category_id}"
 
-    def test_the_row_SAYS_the_income_answer_without_opening_it(
-        self, auth_client, db, seed_user,
-    ):
+    def test_the_row_SAYS_the_income_answer_without_opening_it(self, auth_client, seed_user):
         """A closed row states its answer, or the page cannot be read.
 
         It is the arm ``says_of`` fell through on: before this step a stored

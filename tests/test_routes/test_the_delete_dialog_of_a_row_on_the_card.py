@@ -46,8 +46,9 @@ def _row(seed_user, periods, name="Groceries", amount="800.00", **fields):
 
 
 @pytest.fixture(name="card")
-def _card(seed_user, seed_periods_today):  # pylint: disable=unused-argument
+def _card(request, seed_user):
     """The owner's Visa."""
+    request.getfixturevalue("seed_periods_today")
     card = add_card(seed_user)
     db.session.commit()
     return card

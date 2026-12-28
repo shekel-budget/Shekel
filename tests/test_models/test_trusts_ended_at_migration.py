@@ -14,7 +14,6 @@ value carry over in both directions.
 
 from datetime import datetime, timezone
 
-import pytest
 import sqlalchemy
 
 from app.extensions import db
@@ -68,9 +67,8 @@ class TestTheColumn:
         assert _the_column(_OLD) is None
 
 
-@pytest.mark.usefixtures("db")
 class TestTheRoundTrip:
-    """Both directions run on this test's own database (the ``db`` fixture's clone).
+    """Both directions run on this test's own database (the ``own_database`` fixture's clone).
 
     In the test's own app context: renaming a column of ``auth.users`` locks
     it, and the runner commits only the session it is handed

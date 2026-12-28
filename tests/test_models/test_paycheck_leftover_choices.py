@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import LeftoverAnswerEnum, TxnTypeEnum
+from app.extensions import db
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
 from tests._test_helpers import (
     constraint_name_from,
@@ -29,7 +30,7 @@ _OVER = LeftoverAnswerEnum.CARRIES_OVER
 _UNPAID = LeftoverAnswerEnum.UNPAID_UNTIL_PAID
 
 
-def _item(db, seed_user):
+def _item(seed_user):
     """Return a committed "Groceries" that carries over."""
     template = make_expense_template(
         db.session, seed_user, name="Groceries", category_key="Groceries",
@@ -52,7 +53,7 @@ def _choice(seed_user, template, period, answer=_BACK, **changes):
     })
 
 
-def _refused_by(db, *rows):
+def _refused_by(*rows):
     """Commit *rows* and return the name of the constraint that refused them."""
     db.session.add_all(rows)
     with pytest.raises(IntegrityError) as refused:
@@ -61,7 +62,7 @@ def _refused_by(db, *rows):
     return constraint_name_from(refused.value)
 
 
-def _names_there(db):
+def _names_there():
     """Return whether the table, the superkey and the audit trigger each stand."""
     return db.session.execute(text(
         "SELECT to_regclass('budget.paycheck_leftover_choices') IS NOT NULL, "
@@ -75,72 +76,68 @@ def _names_there(db):
 class TestTheDatabaseHoldsIt:
     """The last line, behind the service's own rules."""
 
-    def test_one_choice_for_an_item_in_a_paycheck(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_one_choice_for_an_item_in_a_paycheck(self, app, seed_user, seed_periods):
         """Two would each claim the one leftover.  Another paycheck's is its own."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             db.session.add(_choice(seed_user, template, seed_periods[0]))
             db.session.add(_choice(seed_user, template, seed_periods[1]))
             db.session.commit()
 
             assert _refused_by(
-                db, _choice(seed_user, template, seed_periods[0], _OVER),
+                _choice(seed_user, template, seed_periods[0], _OVER),
             ) == "uq_paycheck_leftover_choices_item_paycheck"
 
-    def test_unpaid_until_paid_is_no_choice(self, app, db, seed_user, seed_periods):
+    def test_unpaid_until_paid_is_no_choice(self, app, seed_user, seed_periods):
         """The flag must be the answer's own, and it must be true."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
 
             assert _refused_by(
-                db, _choice(seed_user, template, seed_periods[0], _UNPAID),
+                _choice(seed_user, template, seed_periods[0], _UNPAID),
             ) == "fk_paycheck_leftover_choices_pooled_answer"
             assert _refused_by(
-                db, _choice(
+                _choice(
                     seed_user, template, seed_periods[0], _UNPAID, is_pooled=False,
                 ),
             ) == "ck_paycheck_leftover_choices_is_pooled"
 
     def test_the_item_and_the_paycheck_are_one_owners(
-        self, app, db, seed_user, seed_second_user, seed_second_periods,
+        self, app, seed_user, seed_second_user, seed_second_periods,
     ):
         """Whichever owner the row states, the other's half is refused."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             theirs = seed_second_periods[0]
 
             assert _refused_by(
-                db, _choice(seed_user, template, theirs),
+                _choice(seed_user, template, theirs),
             ) == "fk_paycheck_leftover_choices_owner_period"
             assert _refused_by(
-                db, _choice(
+                _choice(
                     seed_user, template, theirs,
                     user_id=seed_second_user["user"].id,
                 ),
             ) == "fk_paycheck_leftover_choices_owner_item"
 
     def test_an_item_holding_a_choice_cannot_become_income_past_the_service(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """The type goes to the choice, and income has no leftover to choose for."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             db.session.add(_choice(seed_user, template, seed_periods[0]))
             template.leftover_answer_id = ref_cache.leftover_answer_id(_UNPAID)
             db.session.commit()
 
             template.transaction_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-            assert _refused_by(db) == "fk_paycheck_leftover_choices_answer"
+            assert _refused_by() == "fk_paycheck_leftover_choices_answer"
 
     @pytest.mark.parametrize("gone", ["transaction_templates", "pay_periods"])
-    def test_it_goes_with_its_item_or_its_paycheck(
-        self, app, db, seed_user, seed_periods, gone,
-    ):
+    def test_it_goes_with_its_item_or_its_paycheck(self, app, seed_user, seed_periods, gone):
         """Deleted by SQL, so the cascade is the database's."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             db.session.add(_choice(seed_user, template, seed_periods[3]))
             db.session.commit()
             ids = {
@@ -154,10 +151,10 @@ class TestTheDatabaseHoldsIt:
 
             assert db.session.query(PaycheckLeftoverChoice).count() == 0
 
-    def test_each_write_is_audited(self, app, db, seed_user, seed_periods):
+    def test_each_write_is_audited(self, app, seed_user, seed_periods):
         """Made, changed, and taken away: three lines of the audit log."""
         with app.app_context():
-            choice = _choice(seed_user, _item(db, seed_user), seed_periods[0])
+            choice = _choice(seed_user, _item(seed_user), seed_periods[0])
             db.session.add(choice)
             db.session.commit()
             choice.leftover_answer_id = ref_cache.leftover_answer_id(_OVER)
@@ -175,25 +172,23 @@ class TestTheDatabaseHoldsIt:
 class TestTheMigration:
     """``d4b7e1a90c36``: an empty table, and a way back while it is empty."""
 
-    def test_down_then_up_brings_the_table_back_empty(self, app, db, seed_user):
+    def test_down_then_up_brings_the_table_back_empty(self, app, seed_user):
         """With no choice held it steps back, and forward again."""
         with app.app_context():
-            _item(db, seed_user)
-            assert _names_there(db) == (True, True, True)
+            _item(seed_user)
+            assert _names_there() == (True, True, True)
 
             run_migration_callable(_MIGRATION.downgrade, db.session)
-            assert _names_there(db) == (False, False, False)
+            assert _names_there() == (False, False, False)
 
             run_migration_callable(_MIGRATION.upgrade, db.session)
-            assert _names_there(db) == (True, True, True)
+            assert _names_there() == (True, True, True)
             assert db.session.query(PaycheckLeftoverChoice).count() == 0
 
-    def test_down_refuses_while_a_choice_is_held_and_names_it(
-        self, app, db, seed_user, seed_periods,
-    ):
+    def test_down_refuses_while_a_choice_is_held_and_names_it(self, app, seed_user, seed_periods):
         """Dropping one would let its paycheck do the other thing."""
         with app.app_context():
-            template = _item(db, seed_user)
+            template = _item(seed_user)
             db.session.add(_choice(seed_user, template, seed_periods[1]))
             db.session.commit()
             day = seed_periods[1].start_date.isoformat()
@@ -204,5 +199,5 @@ class TestTheMigration:
 
             assert "1 choice(s)" in str(refused.value)
             assert f"Groceries in {day}" in str(refused.value)
-            assert _names_there(db) == (True, True, True)
+            assert _names_there() == (True, True, True)
             assert db.session.query(PaycheckLeftoverChoice).count() == 1

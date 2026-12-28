@@ -5,6 +5,9 @@ inline entry list and its tap to expand.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from app.extensions import db
 from tests._events import bought, paid
 from tests._test_helpers import generate_row_of
 from tests._two_factor_sign_in import sign_in_seed_companion
@@ -18,9 +21,8 @@ from ._helpers import _make_template
 class TestEntryDataInHTML:
     """Verify companion view renders correct entry progress information."""
 
-    def test_tracked_txn_with_entries_shows_progress(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_tracked_txn_with_entries_shows_progress(self, app, seed_user, seed_periods_today):
         """An envelope bought from says what is left of it (ruling#7349, 3A).
 
         Arithmetic: $500 planned less $200 bought leaves $300.  What is spent
@@ -41,9 +43,8 @@ class TestEntryDataInHTML:
         assert "of $500" in html
         assert "$200 / $500" not in html
 
-    def test_tracked_txn_without_entries_shows_estimated(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_tracked_txn_without_entries_shows_estimated(self, app, seed_user, seed_periods_today):
         """Visible tracked transaction without entries shows estimated amount only.
 
         No progress bar, just the estimated amount.
@@ -62,9 +63,8 @@ class TestEntryDataInHTML:
         # No progress format -- should not contain " / ".
         assert "/ $500" not in html
 
-    def test_non_tracked_txn_shows_estimated_amount(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_non_tracked_txn_shows_estimated_amount(self, app, seed_user, seed_periods_today):
         """Visible non-tracked transaction shows estimated amount."""
         template = _make_template(
             seed_user, companion_visible=True, track=False, name="Birthday Gift",
@@ -80,9 +80,8 @@ class TestEntryDataInHTML:
         assert "Birthday Gift" in html
         assert "$100" in html
 
-    def test_over_budget_shows_over_indicator(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_over_budget_shows_over_indicator(self, app, seed_user, seed_periods_today):
         """An overspent envelope says by how much, in red (ruling#7349, 3A).
 
         Arithmetic: $120 bought of $100 planned is $20 over.
@@ -103,9 +102,8 @@ class TestEntryDataInHTML:
         assert "of $100" in html
         assert "text-danger" in html
 
-    def test_progress_bar_pct_rendered_as_decimal_string(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_progress_bar_pct_rendered_as_decimal_string(self, app, seed_user, seed_periods_today):
         """C9-4 (F-23 / MED-04 / E-16): the rendered ``data-progress-pct``
         attribute carries the Decimal-quantised percentage produced by
         :func:`entry_service.pct_complete`, not the legacy
@@ -161,8 +159,9 @@ class TestMarkPaidButtonVisibility:
     action affordance present, Settled = badge only) is unchanged.
     """
 
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_projected_transaction_shows_mark_paid_button(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today,
     ):
         """PROJECTED transaction shows the 'Mark Paid' button.
 
@@ -185,9 +184,8 @@ class TestMarkPaidButtonVisibility:
         html = resp.data.decode()
         assert "Mark Paid" in html
 
-    def test_paid_transaction_shows_paid_indicator(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_paid_transaction_shows_paid_indicator(self, app, seed_user, seed_periods_today):
         """Paid (Done) transaction shows the settled badge, not a button.
 
         The shared ``render_row_card`` macro emits
@@ -239,9 +237,8 @@ class TestEntryListInlineRendering:
     ``today``, and includes the entries template inline.
     """
 
-    def test_envelope_txn_renders_entries_inline(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_envelope_txn_renders_entries_inline(self, app, seed_user, seed_periods_today):
         """Envelope transaction card renders the entries list server-side.
 
         Asserts the inline entries list div is in the response body and
@@ -277,9 +274,8 @@ class TestEntryListInlineRendering:
         # lazy-loader wrapper.
         assert 'hx-trigger="load"' not in html
 
-    def test_non_envelope_txn_has_no_entries_section(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_non_envelope_txn_has_no_entries_section(self, app, seed_user, seed_periods_today):
         """Non-envelope transaction card does NOT render an entries section.
 
         Only envelope templates (``is_envelope=True``) get the inline
@@ -324,9 +320,8 @@ class TestCardTapToExpand:
     which is exactly why the interactivity regression slipped through.
     """
 
-    def test_companion_card_has_tap_to_expand_attribute(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
-    ):
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
+    def test_companion_card_has_tap_to_expand_attribute(self, app, seed_user, seed_periods_today):
         """Companion (can_edit=False) card carries data-mobile-txn-id.
 
         Without the attribute the tap handler in mobile_grid.js skips
@@ -346,8 +341,9 @@ class TestCardTapToExpand:
         html = resp.data.decode()
         assert f'data-mobile-txn-id="{txn.id}"' in html
 
+    @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_companion_card_keeps_owner_only_controls_hidden(
-        self, app, db, seed_user, seed_periods_today, seed_companion,
+        self, app, seed_user, seed_periods_today,
     ):
         """can_edit=False still drops the owner-only Edit/Open buttons.
 

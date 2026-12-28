@@ -201,8 +201,9 @@ def _live_rows_of(template_id):
 class TestArchivePromotesTheNextOldest:
     """POST /transfers/<id>/archive: the standing payment leaves, the next is promoted."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_promoted_transfers_start_becomes_the_contracts_and_its_stop_is_honoured(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """Archive the standing payment: the second transfer is standing now.
 
@@ -236,9 +237,8 @@ class TestArchivePromotesTheNextOldest:
             assert promoted.recurrence_rule.end_date == _OWNERS_STOP
             assert promoted.recurrence_rule.max_occurrences is None
 
-    def test_the_promoted_transfers_rows_follow_its_rule(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_promoted_transfers_rows_follow_its_rule(self, app, auth_client, seed_user):
         """The second transfer's rows, generated on the 15th, move to the 1st.
 
         Before the archive its rows sit on the owner's dates; the promotion
@@ -270,8 +270,9 @@ class TestArchivePromotesTheNextOldest:
             assert after[0] == _FIRST_INSTALLMENT
             assert len(after) == len(set(after)), "a date is doubled"
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_promoted_stop_the_contracts_start_would_pass_refuses_the_archive_whole(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """The one pair ``ck_recurrence_rules_valid_window`` refuses, at this door.
 
@@ -311,8 +312,9 @@ class TestArchivePromotesTheNextOldest:
             assert untouched.newest.starts_on == _EARLY_START
             assert untouched.end_date == _STOP_BEFORE_FIRST_INSTALLMENT
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_concurrent_edit_is_a_flash_not_a_500(
-        self, app, auth_client, seed_user, seed_periods, monkeypatch,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user, monkeypatch,
     ):
         """The version-pinned UPDATE lands at the FIRST flush, under the guard.
 
@@ -369,8 +371,9 @@ class TestArchivePromotesTheNextOldest:
 class TestUnarchiveDerivesTheRestoredStart:
     """POST /transfers/<id>/unarchive: the restored definition is standing, so its start is derived."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_into_a_payment_less_loan_the_start_is_derived_and_the_stop_honoured(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """REC-522's start half, closed at the door that makes it standing.
 
@@ -405,9 +408,8 @@ class TestUnarchiveDerivesTheRestoredStart:
             assert rows, "the restored definition generated nothing"
             assert min(row.occurs_on for row in rows) >= _FIRST_INSTALLMENT
 
-    def test_restored_rows_on_the_owners_dates_are_not_doubled(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_restored_rows_on_the_owners_dates_are_not_doubled(self, app, auth_client, seed_user):
         """The review's finding: restored 15th rows beside new 1st rows, two debits a month.
 
         The transfer was archived THROUGH the door with rows on the 15th
@@ -440,8 +442,9 @@ class TestUnarchiveDerivesTheRestoredStart:
             months = [(d.year, d.month) for d in after]
             assert len(months) == len(set(months)), f"a month is doubled: {after}"
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_older_transfer_unarchived_beside_a_live_payment_is_standing_by_the_seams_word(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """The case the emptiness reading would miss (rejected under R-R85).
 
@@ -470,8 +473,9 @@ class TestUnarchiveDerivesTheRestoredStart:
             assert _reload(older_id).recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert _reload(live_id).recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_restored_stop_the_contracts_start_would_pass_refuses_the_unarchive_whole(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """Refused whole: the transfer stays archived, its rows stay retired."""
         with app.app_context():
@@ -501,8 +505,9 @@ class TestUnarchiveDerivesTheRestoredStart:
 class TestHardDeletePromotesOnBothArms:
     """POST /transfers/<id>/hard-delete: both arms take the standing payment out of the active set."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_no_history_arm_deletes_the_standing_payment_and_promotes(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """No settled history: the template is destroyed, the second is promoted."""
         with app.app_context():
@@ -522,8 +527,9 @@ class TestHardDeletePromotesOnBothArms:
             assert promoted.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert promoted.recurrence_rule.end_date == _OWNERS_STOP
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_history_arm_archives_the_standing_payment_and_promotes(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """Settled history: archived instead, and the promotion runs through the same archive.
 
@@ -559,8 +565,9 @@ class TestHardDeletePromotesOnBothArms:
             assert promoted.recurrence_rule.newest.starts_on == _FIRST_INSTALLMENT
             assert promoted.recurrence_rule.end_date == _OWNERS_STOP
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_promoted_stop_the_contracts_start_would_pass_refuses_the_delete_whole(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """Refused whole on the no-history arm: the template survives, its rule untouched."""
         with app.app_context():
@@ -591,8 +598,9 @@ class TestHardDeletePromotesOnBothArms:
 class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
     """POST /transfers/<id>: a paycheck-dated row on or before the loan's start is never walked."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_every_paycheck_second_transfer_starts_on_the_first_paycheck_after_origination(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """ruling#4233: a loan's start bounds its recurring payments as every account's books do.
 
@@ -664,9 +672,8 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
 class TestTheUpdateDoorTranslatesTheServicesRefusal:
     """POST /transfers/<id>: a row the transfer service refuses at regeneration is a flash."""
 
-    def test_a_source_moved_onto_a_loan_is_a_flash_not_a_500(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_source_moved_onto_a_loan_is_a_flash_not_a_500(self, app, auth_client, seed_user):
         """The service's refusal of a transfer out of a loan, met at the regeneration.
 
         ``transfer_service`` refuses a transfer OUT of an amortizing loan
@@ -742,8 +749,9 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
 class TestTheUpdateDoorReadsTheSeamsIdentity:
     """An OLDER repeating transfer moved onto a paid loan is the seam's standing payment."""
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_older_transfer_moved_onto_a_paid_loan_is_derived(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """The door reads 'would it be the oldest active', not 'is the loan empty'.
 
@@ -816,8 +824,9 @@ class TestTheUpdateDoorReDerivesAfterACadenceUnitEdit:
             **cadence_payload(unit=unit, states_a_start=False),
         })
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_every_paycheck_to_monthly_lands_on_the_first_installment(
-        self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
+        self, app, auth_client, seed_user,
     ):
         """PERIOD -> MONTH: the stored payday would become the monthly day.
 

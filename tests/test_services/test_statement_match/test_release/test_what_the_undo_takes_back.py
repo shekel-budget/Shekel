@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -49,9 +50,7 @@ from ._helpers import (
 class TestTheCreateArmHasAnInverse:
     """Finding **N-333**: the pass could create a purchase and never remove it."""
 
-    def test_the_undo_removes_the_purchase_and_the_balance_returns(
-        self, app, db, seed_user,
-    ):
+    def test_the_undo_removes_the_purchase_and_the_balance_returns(self, seed_user):
         """The whole point of the step, asserted as MONEY.
 
         Recording a `-$57.96` line takes the balance down by `$57.96`;
@@ -83,9 +82,7 @@ class TestTheCreateArmHasAnInverse:
         assert released.removed_cash == Decimal("-57.96")
         assert released.kept_containers == 0
 
-    def test_the_undo_removes_the_budget_line_it_minted(
-        self, app, db, seed_user,
-    ):
+    def test_the_undo_removes_the_budget_line_it_minted(self, seed_user):
         """Ruling **R-GG**: an empty, untouched container states nothing.
 
         The owner never asked for a budget line in the abstract; they
@@ -106,9 +103,7 @@ class TestTheCreateArmHasAnInverse:
 
         assert db.session.get(Transaction, envelope_id) is None
 
-    def test_the_undo_puts_the_merchants_answer_back_before_the_definition_goes(
-        self, app, db, seed_user,
-    ):
+    def test_the_undo_puts_the_merchants_answer_back_before_the_definition_goes(self, seed_user):
         """Leaf 7b-3 of ``balance:X-bi-7b``: the flip has an inverse too.
 
         The merchant's NEW-ENVELOPE answer came true at the act, so the rule
@@ -152,9 +147,7 @@ class TestTheCreateArmHasAnInverse:
         assert stored.envelope_name == "Walmart"
         assert stored.category_id == category.id
 
-    def test_undo_then_RE_RECORD_does_not_double_book(
-        self, app, db, seed_user,
-    ):
+    def test_undo_then_RE_RECORD_does_not_double_book(self, seed_user):
         """The defect this step closes, as its own control.
 
         Measured before the remedy: one `-$57.96` line recorded, released and
@@ -183,9 +176,7 @@ class TestTheCreateArmHasAnInverse:
             Transaction.name == "Walmart",
         ).count() == 1
 
-    def test_a_purchase_the_owner_EDITED_refuses_the_undo(
-        self, app, db, seed_user,
-    ):
+    def test_a_purchase_the_owner_EDITED_refuses_the_undo(self, seed_user):
         """Their record now, so this act may not take it.
 
         The predicate is the row's own revision counter, so ANY edit counts
@@ -211,7 +202,7 @@ class TestTheCreateArmHasAnInverse:
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert accepted_acts(seed_user)
 
-    def test_the_line_is_unexplained_again(self, app, db, seed_user):
+    def test_the_line_is_unexplained_again(self, seed_user):
         """What a release restores is the QUESTION.
 
         With the purchase gone there is nothing left for the matcher to pair
@@ -243,9 +234,7 @@ class TestOnePressRecordsONEContainer:
     same envelope for removal twice, and the second undo would find it gone.
     """
 
-    def test_a_sweep_records_two_purchases_and_one_container(
-        self, app, db, seed_user,
-    ):
+    def test_a_sweep_records_two_purchases_and_one_container(self, seed_user):
         """Measured shape: 11 of the developer's 47 envelopes hold 2-4."""
         answer = _a_new_envelope(seed_user)
         first_line = _a_swipe(seed_user, sequence=0)
@@ -278,9 +267,7 @@ class TestOnePressRecordsONEContainer:
 class TestWhatTheUndoLEAVESStanding:
     """A container is decided on different terms, and it never refuses."""
 
-    def test_an_envelope_still_holding_a_purchase_STAYS(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_still_holding_a_purchase_STAYS(self, seed_user):
         """One press can file several lines into one envelope.
 
         Releasing the act that MADE the container while another line's
@@ -313,9 +300,7 @@ class TestWhatTheUndoLEAVESStanding:
         assert released.removed_rows == 1
         assert released.kept_containers == 1
 
-    def test_an_envelope_the_owner_EDITED_stays_without_refusing(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_the_owner_EDITED_stays_without_refusing(self, seed_user):
         """A budget line they have adopted is theirs, and the undo says so.
 
         The asymmetry with a created PURCHASE is the ruling: a purchase the
@@ -339,9 +324,7 @@ class TestWhatTheUndoLEAVESStanding:
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert released.kept_containers == 1
 
-    def test_an_envelope_the_owner_PICKED_is_never_removed(
-        self, app, db, seed_user,
-    ):
+    def test_an_envelope_the_owner_PICKED_is_never_removed(self, seed_user):
         """The destination arm creates no container, so none can go.
 
         The purchase goes and the envelope's recorded cost falls back by
@@ -378,9 +361,7 @@ class TestWhatTheUndoLEAVESStanding:
         assert released.removed_cash == Decimal("-57.96")
         assert _balance_on(seed_user, read_on) == before
 
-    def test_a_leftover_goes_to_no_other_account_while_its_line_is_shared(
-        self, app, db, seed_user,
-    ):
+    def test_a_leftover_goes_to_no_other_account_while_its_line_is_shared(self, seed_user):
         """The undo asks no account, and this is what makes that safe (step#6233).
 
         Two bills of $100.00 and $80.00 against one line of -$190.00 leave
@@ -435,9 +416,7 @@ class TestWhatTheUndoLEAVESStanding:
         )
         assert db.session.get(Transaction, leftover_id) is None
 
-    def test_a_match_between_EXISTING_rows_removes_nothing(
-        self, app, db, seed_user,
-    ):
+    def test_a_match_between_EXISTING_rows_removes_nothing(self, seed_user):
         """The rule is what the act CREATED, never what it named."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)

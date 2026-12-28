@@ -16,6 +16,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.extensions import db
 from app.services.statement_match import review_set
 from app.services.transaction_service import settle_transaction
 from tests._events import payment_of
@@ -27,11 +28,10 @@ from ._builders import a_bank_line, a_scope, a_transaction, an_import
 _MERCHANT = "Amazon"
 
 
-def _a_payment_from_checking(db, seed_user, bill_name):
+def _a_payment_from_checking(seed_user, bill_name):
     """Pay a ``$120.00`` bill planned on Amazon Savings from Checking.
 
     Args:
-        db: The database fixture.
         seed_user: The seeded user bundle.
         bill_name: What the bill is called.
 
@@ -52,7 +52,7 @@ def _a_payment_from_checking(db, seed_user, bill_name):
     return payment
 
 
-def _an_amazon_line(db, seed_user, amount):
+def _an_amazon_line(seed_user, amount):
     """Record one Amazon charge of *amount* on Checking, a day after the payment."""
     line = a_bank_line(
         seed_user, an_import(seed_user), amount=amount, merchant=_MERCHANT,
@@ -72,11 +72,11 @@ def _the_card_for(review, line):
 class TestADDAsksOnlyWhereTheBillIsNamedForTheMerchant:
     """At a figure no suggestion reaches: ``$54.12`` beside ``$120.00``."""
 
-    def test_a_hotel_is_not_asked_about(self, app, db, seed_user):
+    def test_a_hotel_is_not_asked_about(self, app, seed_user):
         """The row is held, under the words the page says, and names nothing."""
         with app.app_context():
-            payment = _a_payment_from_checking(db, seed_user, "Hotel")
-            line = _an_amazon_line(db, seed_user, "-54.12")
+            payment = _a_payment_from_checking(seed_user, "Hotel")
+            line = _an_amazon_line(seed_user, "-54.12")
 
             review = review_set(a_scope(seed_user))
 
@@ -89,11 +89,11 @@ class TestADDAsksOnlyWhereTheBillIsNamedForTheMerchant:
             )]
             assert _the_card_for(review, line).already_held is None
 
-    def test_a_bill_called_after_the_store_is(self, app, db, seed_user):
+    def test_a_bill_called_after_the_store_is(self, app, seed_user):
         """``Amazon Prime`` is asked about, and the sentence keeps the words."""
         with app.app_context():
-            payment = _a_payment_from_checking(db, seed_user, "Amazon Prime")
-            line = _an_amazon_line(db, seed_user, "-54.12")
+            payment = _a_payment_from_checking(seed_user, "Amazon Prime")
+            line = _an_amazon_line(seed_user, "-54.12")
 
             held = _the_card_for(
                 review_set(a_scope(seed_user)), line,
@@ -111,13 +111,11 @@ class TestANearMissIsSuggestedOnlyThereToo:
     @pytest.mark.parametrize(("bill_name", "suggested"), [
         ("Hotel", False), ("Amazon Prime", True),
     ])
-    def test_the_bills_name_decides(
-        self, app, db, seed_user, bill_name, suggested,
-    ):
+    def test_the_bills_name_decides(self, app, seed_user, bill_name, suggested):
         """One figure and one day apart, so nothing but the name differs."""
         with app.app_context():
-            payment = _a_payment_from_checking(db, seed_user, bill_name)
-            line = _an_amazon_line(db, seed_user, "-120.05")
+            payment = _a_payment_from_checking(seed_user, bill_name)
+            line = _an_amazon_line(seed_user, "-120.05")
 
             pairs = [
                 (proposal.lines[0].line_id, proposal.rows[0].row_id)

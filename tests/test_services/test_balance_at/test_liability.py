@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import AcctTypeEnum
+from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
@@ -84,7 +85,7 @@ class TestScalarAndMapAgree:
                 f"map={bmap[period.id]} scalar@{probe}={scalar}"
             )
 
-    def test_every_enumerated_loan_shape(self, app, db, seed_user, seed_periods):
+    def test_every_enumerated_loan_shape(self, app, seed_user, seed_periods):
         """Seven shapes, including the two this arc was built to handle.
 
         The frozen 2026-03-20 clock (this package's autouse fixture) puts six of

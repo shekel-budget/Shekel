@@ -23,7 +23,7 @@ import re
 import pytest
 
 from app.enums import StatusEnum
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.user import User, UserSettings
@@ -52,7 +52,7 @@ def _day_url(account_id, day):
     return f"/accounts/{account_id}/statements/agreement/day?day={day}"
 
 
-def _an_account_with_no_anchor(db, seed_user):
+def _an_account_with_no_anchor(seed_user):
     """Return a second cash account holding a statement that states no balance.
 
     The books-vs-bank page renders its two balance paragraphs in mutually
@@ -60,7 +60,6 @@ def _an_account_with_no_anchor(db, seed_user):
     is the state both of the developer's first two real imports are in.
 
     Args:
-        db: The session fixture.
         seed_user: The seeded user bundle.
 
     Returns:
@@ -81,7 +80,7 @@ def _an_account_with_no_anchor(db, seed_user):
         anchor_balance=Decimal("0.00"),
     )
     _seed_import(
-        db, account, stated=None, lines=[(date(2026, 3, 2), "-60.00")],
+        account, stated=None, lines=[(date(2026, 3, 2), "-60.00")],
     )
     return account
 
@@ -137,13 +136,13 @@ def _bank_balance_cell(row):
 def _settled(seed_user, period, name, amount, day):
     """Insert one SETTLED expense whose cash moved on *day*."""
     return add_txn(
-        _db.session, seed_user, period, name, amount,
+        db.session, seed_user, period, name, amount,
         status_enum=StatusEnum.DONE, settled_on=day,
     )
 
 
-@pytest.fixture()
-def a_disagreement(db, seed_user, seed_periods):
+@pytest.fixture(name="a_disagreement")
+def _a_disagreement(seed_user, seed_periods):
     """Seed the shape the whole design turns on, and return its day.
 
     A ``$100.00`` row the bank never posted, on books that opened ``$100.00``
@@ -155,7 +154,7 @@ def a_disagreement(db, seed_user, seed_periods):
     """
     day = date(2026, 3, 3)
     _seed_import(
-        db, seed_user["account"], stated="1000.00",
+        seed_user["account"], stated="1000.00",
         effective_on=date(2026, 3, 4), proved=True,
         lines=[(date(2026, 3, 2), "50.00"), (date(2026, 3, 4), "-25.00")],
     )
@@ -181,9 +180,8 @@ class TestThePageReportsForItsOwner:
         assert response.status_code == 200
         assert b"Nothing to compare yet" in response.data
 
-    def test_it_says_it_changes_nothing(
-        self, auth_client, seed_user, a_disagreement,
-    ):
+    @pytest.mark.usefixtures("auth_client", "a_disagreement")
+    def test_it_says_it_changes_nothing(self, auth_client, seed_user):
         """Ruling R-GF: an instrument, never a gate.
 
         A page of red figures about money must say on its face that looking at
@@ -215,9 +213,8 @@ class TestThePageReportsForItsOwner:
         bank_balance, app_balance = _money_cells(row)[-2:]
         assert bank_balance == app_balance
 
-    def test_it_names_the_day_the_records_begin(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_it_names_the_day_the_records_begin(self, auth_client, seed_user):
         """Finding N-314 labelled rather than counted 83 times.
 
         The day lies before the books open, so they state neither a movement
@@ -233,7 +230,7 @@ class TestThePageReportsForItsOwner:
         )
         before = walk.anchor_facts[0].observed_on.civil - timedelta(days=3)
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=before, proved=True,
             lines=[(before, "-77.00")],
         )
@@ -252,7 +249,7 @@ class TestThePageReportsForItsOwner:
         assert _money_cells(row) == ["-$77.00", "$1,000.00"]
 
     def test_each_row_says_WHICH_side_does_not_know_the_day(
-        self, auth_client, db, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Three labels, one per absence (rulings R-BAL286, R-BAL291, finding BAL-650).
 
@@ -272,14 +269,14 @@ class TestThePageReportsForItsOwner:
             anchor_balance=Decimal("500.00"),
         )
         _seed_import(
-            db, late,
+            late,
             lines=[(date(2025, 12, 30), "-20.00"),
                    (date(2026, 1, 1), "-25.00"),
                    (date(2026, 1, 2), "-40.00")],
             file_name="a.csv",
         )
         _seed_import(
-            db, late, lines=[(date(2026, 1, 20), "-15.00")],
+            late, lines=[(date(2026, 1, 20), "-15.00")],
             file_name="b.csv",
         )
         a_row_settled_on(seed_user, seed_periods[0], "30.00", date(2026, 1, 10),
@@ -306,8 +303,9 @@ class TestThePageReportsForItsOwner:
         # The day both records cover and disagree on IS flagged.
         assert "table-warning" in _row_for(body, date(2026, 1, 2))
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_an_account_whose_files_state_no_balance_still_reports_movement(
-        self, auth_client, db, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """The state BOTH of the developer's real imports are in.
 
@@ -316,7 +314,7 @@ class TestThePageReportsForItsOwner:
         empty rather than leave two blank columns unexplained.
         """
         _seed_import(
-            db, seed_user["account"], stated=None,
+            seed_user["account"], stated=None,
             lines=[(date(2026, 3, 2), "-60.00")],
         )
         db.session.commit()
@@ -327,9 +325,8 @@ class TestThePageReportsForItsOwner:
         assert b"No statement here places a balance on a day" in response.data
 
 
-    def test_a_statement_entirely_in_the_future_says_so_plainly(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_statement_entirely_in_the_future_says_so_plainly(self, auth_client, seed_user):
         """Not "no bank lines" -- the lines are there and none is comparable.
 
         The page must not tell the owner their account holds no statement while
@@ -341,7 +338,7 @@ class TestThePageReportsForItsOwner:
             days=5,
         )
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=beyond, proved=True,
             lines=[(beyond, "-99.00")],
         )
@@ -365,16 +362,15 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
     adversarial review 2026-08-24.
     """
 
-    def test_it_says_when_the_bank_side_rests_on_an_ASSUMPTION(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_it_says_when_the_bank_side_rests_on_an_ASSUMPTION(self, auth_client, seed_user):
         """The step's explicit "which side rests on an assumption".
 
         A first import seats its anchor by assumption (**N-342**), which is the
         LIVE state on the developer's own account -- not an edge case.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3),
             lines=[(date(2026, 3, 3), "-40.00")],
         )
@@ -385,8 +381,9 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"Nothing has confirmed that figure" in response.data
         assert b"uncorroborated" in response.data
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_NEITHER_paragraph_prescribes_the_export_option_SECU_dropped(
-        self, auth_client, db, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """Plan step X-gc: this page told the owner to tick an option twice.
 
@@ -401,7 +398,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         own state, so a single-state test would grade half of it.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3),
             lines=[(date(2026, 3, 3), "-40.00")],
         )
@@ -411,7 +408,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         ).get_data(as_text=True)
 
         # ...and the other arm, on an account whose file states no balance.
-        other = _an_account_with_no_anchor(db, seed_user)
+        other = _an_account_with_no_anchor(seed_user)
         db.session.commit()
         without_anchor = auth_client.get(
             _url(other.id)
@@ -423,12 +420,11 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             assert "running-balance option" not in body
             assert "option ticked" not in body
 
-    def test_a_PROVED_anchor_is_not_captioned_as_an_assumption(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_PROVED_anchor_is_not_captioned_as_an_assumption(self, auth_client, seed_user):
         """The other side of the same control, so it discriminates."""
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "-40.00")],
         )
@@ -439,9 +435,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"Nothing has confirmed that figure" not in response.data
         assert b"proved by the file" in response.data
 
-    def test_a_CONSTANT_offset_is_named_on_the_page(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    def test_a_CONSTANT_offset_is_named_on_the_page(self, auth_client, seed_user, seed_periods):
         """R-GF / N-342's stated signature, rendered.
 
         Two compared days whose movements agree and whose balances stand apart
@@ -456,7 +450,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             opening + timedelta(days=1), opening + timedelta(days=2),
         )
         _seed_import(
-            db, seed_user["account"], stated="500.00",
+            seed_user["account"], stated="500.00",
             effective_on=second,
             lines=[(first, "-40.00"), (second, "-10.00")],
         )
@@ -468,9 +462,8 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
 
         assert b"the offset is constant" in response.data
 
-    def test_a_TRUNCATED_span_says_so(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("auth_client", "seed_periods")
+    def test_a_TRUNCATED_span_says_so(self, auth_client, seed_user):
         """A report of part of the record must not read as the whole record."""
         from app.services.balance_at import BalanceContext
 
@@ -478,7 +471,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             days=9,
         )
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "-40.00"), (beyond, "-1.00")],
         )
@@ -489,9 +482,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         assert b"statements run to" in response.data
         assert str(beyond).encode() in response.data
 
-    def test_the_TRUE_UP_is_its_own_column(
-        self, auth_client, db, seed_user, a_disagreement,
-    ):
+    def test_the_TRUE_UP_is_its_own_column(self, auth_client, seed_user, a_disagreement):
         """One of the THREE numbers the whole design pivot rests on.
 
         Without it the page shows a residue and two balances that agree, and
@@ -516,8 +507,9 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
             "-$100.00", "$275.00", "$1,025.00", "$1,175.00", "$150.00",
         ]
 
+    @pytest.mark.usefixtures("auth_client", "a_disagreement")
     def test_the_two_balances_DIFFERENCE_is_given_not_left_to_the_eye(
-        self, auth_client, seed_user, a_disagreement,
+        self, auth_client, seed_user,
     ):
         """The spec's own "difference ... REPORTED per day".
 
@@ -540,19 +532,18 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
     service tests cannot see is a paragraph a template edit deletes silently.
     """
 
-    def test_each_run_gets_its_own_block_naming_its_file(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_each_run_gets_its_own_block_naming_its_file(self, auth_client, seed_user):
         """Two disconnected runs, two blocks, two files; the later run priced."""
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
         _seed_import(
-            db, seed_user["account"], stated="500.00",
+            seed_user["account"], stated="500.00",
             effective_on=date(2026, 3, 10),
             file_name="march.csv",
             lines=[(date(2026, 3, 5), "50.00"), (date(2026, 3, 10), "-5.00")],
@@ -573,19 +564,18 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         # Only the gap between the runs is unpriced: 02-01..03-03, 31 days.
         assert "31 day(s) not priced" in body
 
-    def test_the_unconfirmed_caption_is_PER_RUN(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_unconfirmed_caption_is_PER_RUN(self, auth_client, seed_user):
         """A proved run and an assumed run: the caption appears once, under the second."""
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
         _seed_import(
-            db, seed_user["account"], stated="500.00",
+            seed_user["account"], stated="500.00",
             effective_on=date(2026, 3, 10),
             file_name="march.csv", lines=[(date(2026, 3, 10), "-5.00")],
         )
@@ -607,12 +597,11 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
             "Nothing has confirmed that figure",
         )
 
-    def test_a_checkpoint_is_listed_with_its_verdict(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_checkpoint_is_listed_with_its_verdict(self, auth_client, seed_user):
         """One agreeing statement and one off by -$100.00, each named."""
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 5), proved=True,
             file_name="ytd.csv",
             lines=[(date(2026, 3, 1), "100.00"),
@@ -620,13 +609,13 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
                    (date(2026, 3, 5), "25.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated="1075.00",
+            seed_user["account"], stated="1075.00",
             effective_on=date(2026, 3, 3),
             file_name="guessed.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         _seed_import(
-            db, seed_user["account"], stated="975.00",
+            seed_user["account"], stated="975.00",
             effective_on=date(2026, 3, 3),
             file_name="agreeing.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
@@ -655,17 +644,16 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         # The checkpoint moves nothing: 03-03's bank balance is the walk's.
         assert "$975.00" in _bank_balance_cell(_row_for(body, date(2026, 3, 3)))
 
-    def test_a_run_with_no_figure_says_so_beside_an_anchored_one(
-        self, auth_client, db, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_run_with_no_figure_says_so_beside_an_anchored_one(self, auth_client, seed_user):
         """Ruling **R-BAL64**: both blocks on one page, and the count."""
         _seed_import(
-            db, seed_user["account"], stated="500.00",
+            seed_user["account"], stated="500.00",
             effective_on=date(2026, 2, 20),
             file_name="february.csv", lines=[(date(2026, 2, 20), "-5.00")],
         )
         _seed_import(
-            db, seed_user["account"], stated=None, file_name="march.csv",
+            seed_user["account"], stated=None, file_name="march.csv",
             lines=[(date(2026, 3, 1), "50.00"), (date(2026, 3, 5), "-20.00")],
         )
         db.session.commit()
@@ -725,7 +713,7 @@ class TestItRefusesAnotherUsersAccount:
     """Firing controls against an IDOR on a record of real bank activity."""
 
     @pytest.fixture()
-    def other_users_account(self, db, seed_user):
+    def other_users_account(self, seed_user):
         """Return an account id belonging to a DIFFERENT user."""
         stranger = User(
             email="stranger@shekel.local",
@@ -773,7 +761,7 @@ class TestItRefusesAnAccountWithNoBankStatement:
     """The kind gate, on both endpoints."""
 
     @pytest.fixture()
-    def a_loan_account(self, db, seed_user):
+    def a_loan_account(self, seed_user):
         """Return the id of an AMORTIZING account of this same user."""
         loan_type = (
             db.session.query(AccountType)
@@ -832,7 +820,7 @@ class TestRecordsPastTheLastStatementAreListed:
     """Finding **BAL-651**, ruling#2399, through a real render."""
 
     def test_the_days_are_listed_and_the_level_reads_the_banks_last_day(
-        self, auth_client, db, seed_user, seed_periods,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Records after every statement are listed, and the summary stays as it was.
 
@@ -842,7 +830,7 @@ class TestRecordsPastTheLastStatementAreListed:
         drawn day, rather than with Feb 15, which the bank cannot price.
         """
         _seed_import(
-            db, seed_user["account"], stated="1000.00",
+            seed_user["account"], stated="1000.00",
             effective_on=date(2026, 2, 2), proved=True,
             lines=[(date(2026, 2, 2), "-20.00")],
         )

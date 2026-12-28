@@ -56,7 +56,7 @@ def _fold(account, ctx, dates, *, params=None, feed=None):
     )
 
 
-def _view(account, ctx, periods, *, params=None, feed=None):
+def _view(account, ctx, *, params=None, feed=None):
     """Return *account*'s modelled per-period columns."""
     return _asset_fold.asset_period_view(
         account, ctx, _inputs(params, feed),

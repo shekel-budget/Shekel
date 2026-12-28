@@ -12,6 +12,7 @@ from app.enums import (
     LedgerAccountKindEnum,
     TxnTypeEnum,
 )
+from app.extensions import db
 
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
@@ -38,9 +39,7 @@ from tests._definition_price import newest_price
 class TestTheRowItWrites:
     """What a recorded deposit IS, clause by clause."""
 
-    def test_it_is_an_INCOME_row_at_the_banks_own_figure(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_an_INCOME_row_at_the_banks_own_figure(self, seed_user):
         """The direction comes from the sign and the figure from the line."""
         line = _a_deposit(seed_user, amount="0.15")
 
@@ -57,7 +56,7 @@ class TestTheRowItWrites:
         assert resolved_amount(row) == Decimal("0.15")
         assert newest_price(row.template) == Decimal("0.15")
 
-    def test_it_carries_NO_category(self, app, db, seed_user):
+    def test_it_carries_NO_category(self, seed_user):
         """R-FN's clause: the app does not know what this money was."""
         line = _a_deposit(seed_user)
 
@@ -67,9 +66,7 @@ class TestTheRowItWrites:
             Transaction, recorded.transaction_id,
         ).category_id is None
 
-    def test_it_settles_on_the_BANKS_day_as_an_OBSERVED_one(
-        self, app, db, seed_user,
-    ):
+    def test_it_settles_on_the_BANKS_day_as_an_OBSERVED_one(self, seed_user):
         """A statement SHOWED the money, so the basis is not a bound."""
         day = seed_user["bootstrap_period"].start_date + timedelta(days=3)
         line = _a_deposit(seed_user, posted_on=day)
@@ -80,9 +77,7 @@ class TestTheRowItWrites:
         assert payment_of(row).side.bank_day == BankDay(day, HowKnown.BANK)
         assert row.status.is_settled
 
-    def test_it_is_a_ONE_OFF_priced_by_its_rule_less_definition(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_a_ONE_OFF_priced_by_its_rule_less_definition(self, seed_user):
         """It names a definition with no rule and reads its price from it.
 
         **It asserted "OWNS its amount, names no template" until plan step
@@ -118,7 +113,7 @@ class TestTheRowItWrites:
         assert (row.stated_due_date, row.occurs_on) == (None, None)
         assert row.due_date == row.pay_period.start_date
 
-    def test_it_is_placed_by_the_POSTING_day(self, app, db, seed_user):
+    def test_it_is_placed_by_the_POSTING_day(self, seed_user):
         """The residual's rule, not the purchase's: this row IS the movement.
 
         Staged so the two clocks DISAGREE across a period boundary, which is
@@ -141,9 +136,7 @@ class TestTheRowItWrites:
             Transaction, recorded.transaction_id,
         ).pay_period_id == later.id
 
-    def test_it_is_NAMED_for_the_merchant_not_the_whole_line(
-        self, app, db, seed_user,
-    ):
+    def test_it_is_NAMED_for_the_merchant_not_the_whole_line(self, seed_user):
         """A row nobody can read is the one thing this name must not be."""
         line = _a_deposit(seed_user, merchant="Dividend Earned")
 
@@ -153,9 +146,7 @@ class TestTheRowItWrites:
             Transaction, recorded.transaction_id,
         ).name == "Dividend Earned"
 
-    def test_it_falls_back_to_the_DESCRIPTION_where_no_merchant_is_named(
-        self, app, db, seed_user,
-    ):
+    def test_it_falls_back_to_the_DESCRIPTION_where_no_merchant_is_named(self, seed_user):
         """``transactions.name`` is NOT NULL and this door writes it directly.
 
         The majority case on a real statement: 179 of the developer's 361
@@ -173,7 +164,7 @@ class TestTheRowItWrites:
 class TestItMovesTheMoney:
     """The whole point: the books stop being under the bank."""
 
-    def test_the_entry_it_posts_BALANCES(self, app, db, seed_user):
+    def test_the_entry_it_posts_BALANCES(self, seed_user):
         """Both legs, so it moves CASH as well as filling a bucket.
 
         The counter leg alone would satisfy the bucket case below while
@@ -199,9 +190,7 @@ class TestItMovesTheMoney:
             ): Decimal("-0.15"),
         }
 
-    def test_it_books_to_the_per_owner_UNCATEGORIZED_INCOME_account(
-        self, app, db, seed_user,
-    ):
+    def test_it_books_to_the_per_owner_UNCATEGORIZED_INCOME_account(self, seed_user):
         """The routing a NULL category produces, which is why it is NULL.
 
         Asserted over the LEDGER rather than the row, because the row carrying
@@ -224,7 +213,7 @@ class TestItMovesTheMoney:
 class TestTheLineStopsBeingUnexplained:
     """A recorded deposit is MATCHED to its own row, like every other act."""
 
-    def test_it_records_a_match_naming_both(self, app, db, seed_user):
+    def test_it_records_a_match_naming_both(self, seed_user):
         """Without this the line would be re-offered on the next render.
 
         The app-side member names the recorded row's PAYMENT -- its covering
@@ -252,7 +241,7 @@ class TestTheLineStopsBeingUnexplained:
         (accepted,) = accepted_acts(seed_user)
         assert accepted.match_id == recorded.match_id
 
-    def test_the_awaiting_count_FALLS(self, app, db, seed_user):
+    def test_the_awaiting_count_FALLS(self, seed_user):
         """The figure the grid badge renders, measured on both sides.
 
         This is the whole reason the step exists: before it, no act on the
@@ -271,7 +260,7 @@ class TestTheLineStopsBeingUnexplained:
         )
         assert (before, after) == (1, 0)
 
-    def test_it_leaves_the_recordable_list(self, app, db, seed_user):
+    def test_it_leaves_the_recordable_list(self, seed_user):
         """The screen's own re-derivation agrees with the count."""
         line = _a_deposit(seed_user)
         assert [
@@ -283,9 +272,7 @@ class TestTheLineStopsBeingUnexplained:
 
         assert review_set(a_scope(seed_user)).recordable_inflows == ()
 
-    def test_the_row_is_recorded_as_this_ACTS_creation(
-        self, app, db, seed_user,
-    ):
+    def test_the_row_is_recorded_as_this_ACTS_creation(self, seed_user):
         """R-GG: an undo takes back what the act MADE, not what it names."""
         line = _a_deposit(seed_user)
 
@@ -295,9 +282,7 @@ class TestTheLineStopsBeingUnexplained:
             Plan(recorded.transaction_id),
         ]
 
-    def test_UNDOING_the_match_removes_the_row_again(
-        self, app, db, seed_user,
-    ):
+    def test_UNDOING_the_match_removes_the_row_again(self, seed_user):
         """The inverse, end to end: the books go back to where they were.
 
         **The DEFINITION goes with the row** (plan step balance:X-bi-7b,

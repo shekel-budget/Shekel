@@ -28,9 +28,9 @@ _CHECK = "ck_recurrence_rules_rhythm_starts_at_place_range"
 
 
 @pytest.fixture(name="rule_id")
-def _rule_id(seed_user, seed_periods):
+def _rule_id(request, seed_user):
     """A monthly bill's rule whose dates start at its 6th place, its terms on the rule."""
-    del seed_periods
+    request.getfixturevalue("seed_periods")
     bill = bare_expense_template(db.session, seed_user)
     rule = make_cadence_rule(bill, MONTHLY, starts_on=date(2026, 2, 25))
     db.session.flush()

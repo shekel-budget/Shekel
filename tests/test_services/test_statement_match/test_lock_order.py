@@ -70,10 +70,7 @@ from app.services.statement_match import (
     TransferCreation,
 )
 
-# Pylint: protected-access -- the query the pass locks through is a private
-# collaboration inside the package with no importer outside it; a test for
-# the mechanism reaches into it, the allowance every sibling here takes.
-from app.services.statement_match import _resolve  # pylint: disable=protected-access
+from app.services.statement_match import _resolve
 
 from tests._test_helpers import capture_sql_statements, create_account_of_type
 
@@ -228,7 +225,7 @@ def _pass(seed_user, batch):
 class TestTheFirstLockNamesEveryLineInOneOrder:
     """Property 1: one ordered read, before every arm, covering every line."""
 
-    def test_one_ordered_read_precedes_every_arm(self, app, db, seed_user):
+    def test_one_ordered_read_precedes_every_arm(self, app, seed_user):
         """The first lock is the pass's own, names all six, and is ordered.
 
         FIRING CONTROL: delete the ``lock_lines`` call from ``apply_reviewed``
@@ -276,9 +273,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
             for _, statement, later in locking[1:]:
                 assert _line_ids_bound(later) <= batch.line_ids, statement
 
-    def test_the_mode_is_FOR_NO_KEY_UPDATE_at_every_site(
-        self, app, db, seed_user,
-    ):
+    def test_the_mode_is_FOR_NO_KEY_UPDATE_at_every_site(self, app, seed_user):
         """Ruling **bank_import:R-BI5**, graded off the emitted text.
 
         Six locking reads -- the pass's own, four doors through
@@ -301,7 +296,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
                 for statement in locking
             )
 
-    def test_an_empty_pass_locks_nothing(self, app, db, seed_user):
+    def test_an_empty_pass_locks_nothing(self, app, seed_user):
         """An untouched form posts an empty batch, and that emits no lock."""
         with app.app_context():
             empty = ReviewedBatch(
@@ -322,9 +317,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
 class TestTheReadReallyBlocksBeforeTheFirstItem:
     """Property 2: PostgreSQL's behaviour, against a second connection."""
 
-    def test_a_held_first_line_stops_the_pass_before_it_writes(
-        self, app, db, seed_user,
-    ):
+    def test_a_held_first_line_stops_the_pass_before_it_writes(self, app, seed_user):
         """The pass waits at its first read, having written nothing.
 
         The holder takes the FIRST line in lock order, which the pass names
@@ -382,9 +375,7 @@ class TestTheReadReallyBlocksBeforeTheFirstItem:
                 holder.close()
                 db.session.rollback()
 
-    def test_the_same_pass_completes_when_nothing_holds_the_line(
-        self, app, db, seed_user,
-    ):
+    def test_the_same_pass_completes_when_nothing_holds_the_line(self, app, seed_user):
         """The non-vacuity control: same pass, same timeout, no holder."""
         with app.app_context():
             batch, _ = _every_arm(seed_user)
@@ -413,9 +404,7 @@ class TestTheLockOutlivesARefusedItemsSavepoint:
     lock survives the child's abort.
     """
 
-    def test_a_refused_items_line_is_still_held_by_the_pass(
-        self, app, db, seed_user,
-    ):
+    def test_a_refused_items_line_is_still_held_by_the_pass(self, app, seed_user):
         """A second connection cannot take the refused item's line.
 
         The pass carries ONE item, a skip of a line a committed match already
@@ -464,7 +453,7 @@ class TestALineThePassMayNotTouchLocksNothing:
     """Property 4: the account filter, graded on the lock and the receipt."""
 
     def test_a_foreign_line_costs_one_item_and_holds_no_lock(
-        self, app, db, seed_user, seed_second_user,
+        self, app, seed_user, seed_second_user,
     ):
         """Another owner's line: its item refused, the rest landing, no lock.
 
@@ -518,7 +507,7 @@ class TestALineThePassMayNotTouchLocksNothing:
 class TestPostgreSQLOrdersTheLocksByTheOrderBy:
     """Property 6: the one claim the statement text cannot carry."""
 
-    def test_the_plan_locks_above_the_ordering_node(self, app, db, seed_user):
+    def test_the_plan_locks_above_the_ordering_node(self, app, seed_user):
         """``LockRows`` sits above the node that yields ascending ``id``.
 
         PostgreSQL applies ``ORDER BY`` first and takes each row's lock as

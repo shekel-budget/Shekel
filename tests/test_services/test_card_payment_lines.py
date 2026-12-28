@@ -58,11 +58,12 @@ _DUE_1 = _terms((_ALWAYS, 1, 11))
 
 
 @pytest.fixture(name="calendar")
-def _calendar(app, seed_user, seed_periods):  # pylint: disable=unused-argument
+def _calendar(request, app, seed_user):
     """The seeded owner's pay calendar, which a due-date line reads no date off.
 
-    Pylint: ``unused-argument`` -- *seed_periods* is asked for only so the paychecks exist.
+    *seed_periods* is asked for only so the paychecks exist.
     """
+    request.getfixturevalue("seed_periods")
     with app.app_context():
         yield calendar_for(seed_user["user"].id)
 

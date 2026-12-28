@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from app.extensions import db as _db
+from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType
@@ -68,7 +68,7 @@ def _latest_assertion(account_id: int) -> tuple[date, Decimal]:
     wrong together while the sweep reports clean.
     """
     row = (
-        _db.session.query(AccountAnchorHistory)
+        db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account_id)
         .order_by(
             AccountAnchorHistory.observed_on.desc(),
@@ -92,7 +92,7 @@ def _is_only_checked(account_id: int) -> bool:
     interest is not estimated, carry none of the four (step#1226, ruling#5020).
     """
     return (
-        _db.session.query(Account.id)
+        db.session.query(Account.id)
         .join(AccountType, Account.account_type_id == AccountType.id)
         .filter(
             Account.id == account_id,
@@ -108,7 +108,7 @@ def _is_only_checked(account_id: int) -> bool:
 def _opening_equity(account_id: int) -> Decimal:
     """Return what the account's books opened with: its latest recorded opening's figure."""
     return (
-        _db.session.query(AccountOpening.opening_equity)
+        db.session.query(AccountOpening.opening_equity)
         .filter_by(account_id=account_id)
         .order_by(AccountOpening.id.desc())
         .limit(1)
@@ -172,7 +172,7 @@ def _independent_post_assertion_source_effect(
     producers wrote against the transaction source of truth.
     """
     txns = (
-        _db.session.query(Transaction)
+        db.session.query(Transaction)
         .filter(
             Transaction.account_id == account_id,
             Transaction.scenario_id == scenario_id,
@@ -218,13 +218,13 @@ def _assert_account_anchors_reconcile(scenario_id: int) -> None:
     on the read.
     """
     scenario_owner_id = (
-        _db.session.query(Scenario.user_id)
+        db.session.query(Scenario.user_id)
         .filter(Scenario.id == scenario_id)
         .scalar()
     )
     account_ids = [
         account_id for (account_id,) in (
-            _db.session.query(Account.id)
+            db.session.query(Account.id)
             .join(AccountType, Account.account_type_id == AccountType.id)
             .filter(
                 AccountType.has_amortization.is_(False),
@@ -245,14 +245,14 @@ def _assert_account_anchors_reconcile(scenario_id: int) -> None:
             moved = _independent_post_assertion_source_effect(
                 account_id, scenario_id, date.min,
             )
-            held = account_net(_db.session, account_id, scenario_id)
+            held = account_net(db.session, account_id, scenario_id)
             assert held == opening + moved, (
                 f"account {account_id}: linked ledger {held} != opening equity "
                 f"{opening} + every source's effect {moved} in scenario {scenario_id}"
             )
             continue
         latest_asserted_day, latest_anchor = _latest_assertion(account_id)
-        ledger = account_net(_db.session, account_id, scenario_id)
+        ledger = account_net(db.session, account_id, scenario_id)
         effect = _independent_post_assertion_source_effect(
             account_id, scenario_id, latest_asserted_day,
         )
@@ -261,7 +261,7 @@ def _assert_account_anchors_reconcile(scenario_id: int) -> None:
             f"{latest_anchor} + post-assertion source effect {effect} in "
             f"scenario {scenario_id}"
         )
-    assert trial_balance(_db.session) == Decimal("0")
+    assert trial_balance(db.session) == Decimal("0")
 
 
 # ---------------------------------------------------------------------------
@@ -278,7 +278,7 @@ def _origin_instant(account) -> datetime:
     deterministic regardless of clock or timezone.
     """
     row = (
-        _db.session.query(AccountAnchorHistory)
+        db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account.id)
         .order_by(AccountAnchorHistory.created_at, AccountAnchorHistory.id)
         .first()
@@ -310,8 +310,8 @@ def _assert_balance_at(account, balance, created_at) -> AccountAnchorHistory:
         # the PAST must not inherit: it would claim to have been typed today.
         recorded_on=observed_day_of(created_at),
     )
-    _db.session.add(row)
-    _db.session.flush()
+    db.session.add(row)
+    db.session.flush()
     return row
 
 

@@ -71,12 +71,13 @@ def _purchase(row: Transaction, entry_id: int, made_on: date) -> None:
 
 
 @pytest.fixture(name="row_id")
-def _row_id(app, seed_user, seed_periods_today) -> int:  # pylint: disable=unused-argument
+def _row_id(request, app, seed_user) -> int:
     """Return an envelope's id in the current paycheck, its purchases written out of order.
 
-    Pylint: ``unused-argument`` -- *seed_periods_today* is asked for the
-    paychecks it saves, which the row is filed in.
+    *seed_periods_today* is asked for the paychecks it saves, which the row is
+    filed in.
     """
+    request.getfixturevalue("seed_periods_today")
     with app.app_context():
         period = current_pay_period(seed_user["user"].id)
         row = generate_row_of(

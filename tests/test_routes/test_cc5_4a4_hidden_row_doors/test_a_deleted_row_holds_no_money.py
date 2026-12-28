@@ -14,6 +14,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
+from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service, match_press, transaction_service
 from app.utils.dates import display_today
@@ -52,7 +53,7 @@ class TestADeletedRowTakesNoPurchase:
     """H1: the add-purchase door refuses a deleted row, as the settle doors do."""
 
     def test_a_stale_page_cannot_put_a_purchase_under_a_deleted_occurrence(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Delete the occurrence, then post a purchase to it as a stale grid would.
 
@@ -76,7 +77,7 @@ class TestADeletedRowTakesNoPurchase:
             _is_gone_and_locks_nothing(row_id, period, seed_user["user"].id)
 
     def test_the_door_itself_refuses_with_its_sentence(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """R-CC89 layer 3: ``create_entry`` refuses a row its item's archive hides, in words.
 
@@ -129,7 +130,7 @@ class TestADeletedRowIsNotFound:
     """
 
     def test_a_stale_popovers_actual_correction_is_not_found(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Review 3's P1: the Paid Hotel is deleted, then a second tab saves Actual $125.00.
 
@@ -167,7 +168,7 @@ class TestADeletedRowIsNotFound:
             assert [one.amount for one in events_of(row)] == [Decimal("125.00")]
 
     def test_a_stale_mark_credit_is_not_found(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """Review 3's P4: a stale Mark Credit on a deleted $80.00 occurrence.
 
@@ -215,7 +216,7 @@ class TestTheSeamRefusesAHiddenRow:
     """R-CC89 layer 3: the status seam refuses a payment record on a hidden row, in words."""
 
     def test_the_status_seam_refuses_before_writing(
-        self, app, db, auth_client, seed_user, seed_periods_today,
+        self, app, auth_client, seed_user, seed_periods_today,
     ):
         """A route never reaches it with a row its item's archive hides; a service caller does.
 
@@ -241,9 +242,7 @@ class TestTheSeamRefusesAHiddenRow:
             assert db.session.get(Transaction, row_id).status_id == projected
             _holds_nothing_and_locks_nothing(row_id, period, user_id)
 
-    def test_the_live_rows_correction_is_recorded(
-        self, app, db, seed_user, seed_periods_today,
-    ):
+    def test_the_live_rows_correction_is_recorded(self, app, seed_user, seed_periods_today):
         """The control: the same call on the live Paid row records $125.00."""
         with app.app_context():
             period = seed_periods_today[3]
@@ -263,7 +262,7 @@ class TestTheDialogPromisesWhatTheDeleteDoes:
 
     @pytest.mark.parametrize("paid", (False, True), ids=("unpaid", "paid"))
     def test_it_stays_deleted_and_an_unarchive_leaves_it_so(
-        self, app, db, auth_client, seed_user, seed_periods_today, paid,
+        self, app, auth_client, seed_user, seed_periods_today, paid,
     ):
         """The $120.00 Hotel, deleted, its item archived and brought back: still no row for it."""
         with app.app_context():
@@ -292,9 +291,7 @@ class TestTheDialogPromisesWhatTheDeleteDoes:
 class TestTheDialogCountsPurchasesOnly:
     """A Paid bill's own payment record is not 'a purchase under it'."""
 
-    def test_a_paid_bill_names_no_purchase(
-        self, app, db, auth_client, seed_user, seed_periods_today,
-    ):
+    def test_a_paid_bill_names_no_purchase(self, app, auth_client, seed_user, seed_periods_today):
         """Its one entry is its payment: the dialog names the money, not a purchase."""
         with app.app_context():
             period = seed_periods_today[3]
@@ -312,7 +309,7 @@ class TestTheDialogCountsPurchasesOnly:
 class TestAnEnvelopeAStatementMadeCountsAsLeaving:
     """R-CC84's reachable case: a statement-minted envelope given a cadence, then deleted."""
 
-    def test_no_created_row_is_reported_kept(self, app, db, seed_user):
+    def test_no_created_row_is_reported_kept(self, app, seed_user):
         """The act minted the envelope; the owner made it recur; its month is deleted.
 
         The dialog and the receipt agree that no created row stays, and the act and both
@@ -323,7 +320,7 @@ class TestAnEnvelopeAStatementMadeCountsAsLeaving:
             db.session.commit()
             envelope = db.session.get(Transaction, created.transaction_id)
             assert [made.what for made in made_by(line.id)].count(Plan(envelope.id)) == 1
-            make_every_period_rule(db.session, envelope.template)
+            make_every_period_rule(envelope.template)
             db.session.commit()
             db.session.expire_all()
             envelope = db.session.get(Transaction, created.transaction_id)

@@ -162,7 +162,7 @@ class TestTheGrid:
     def test_a_bank_file_is_the_last_check(self, auth_client, checking):
         """$735.00 typed for Jan 19, then a file for Jan 2 to 20: the file's day, no warning."""
         _typed_on(checking, "735.00", _JAN_19)
-        _seed_import(db, checking, lines=[(_JAN_2, "-5.00"), (_JAN_20, "-9.00")])
+        _seed_import(checking, lines=[(_JAN_2, "-5.00"), (_JAN_20, "-9.00")])
         db.session.commit()
 
         cell = _get(auth_client, f"/accounts/{checking.id}/anchor-display")
@@ -308,7 +308,7 @@ class TestTheMessageAfterASave:
     def test_the_lists_save_says_nothing_once_a_file_has_answered(self, auth_client, checking):
         """Ticked later, from the page, after a file covered the day: no comparison is left."""
         _typed_on(checking, "735.00", _JAN_19)
-        _seed_import(db, checking, lines=[(_JAN_2, "-5.00"), (_JAN_20, "-9.00")])
+        _seed_import(checking, lines=[(_JAN_2, "-5.00"), (_JAN_20, "-9.00")])
         db.session.commit()
 
         ticked = auth_client.post(f"/accounts/{checking.id}/reconcile", data={}, headers=_HX)
@@ -405,7 +405,7 @@ class TestTheBankComparison:
 
     def _page(self, client, account):
         """The comparison of *account*, once a file for Jan 19 and 20 is in."""
-        _seed_import(db, account, lines=[(_JAN_19, "-5.00"), (_JAN_20, "-9.00")])
+        _seed_import(account, lines=[(_JAN_19, "-5.00"), (_JAN_20, "-9.00")])
         db.session.commit()
         return _get(client, f"/accounts/{account.id}/statements/agreement")
 

@@ -163,11 +163,11 @@ class TestTheSameDay:
         assert again.reads(holiday, 9) == [_WITH_IT]
 
     def test_each_transfer_is_asked_about_the_earliest_first(self, again):
-        """$200.00 planned for day 2 and $50.00 for day 1: 800 + 50 = $850.00, one of each."""
+        """$200.00 planned for day -1 and $50.00 for day -2: 800 + 50 = $850.00, one of each."""
         savings = again.open()
-        again.paid(savings, True, planned=2)
+        again.paid(savings, True, planned=-1)
         later = again.transfer
-        again.plan(savings, 1, amount=Decimal("50.00"))
+        again.plan(savings, -2, amount=Decimal("50.00"))
         again.pay(0, (savings, True))
 
         asked = again.again(savings, "800.00")
@@ -241,17 +241,47 @@ class TestAnotherDay:
         (True, ["500.00"] * 4),
     ])
     def test_an_earlier_one(self, again, said, reads):
-        """$500.00 on day -5, the $200.00 paid on day 0 and in that day's $1,000.00.
+        """$500.00 on day -5, the $200.00 of that day paid on day 0 and in its $1,000.00.
 
         That says nothing of day -5, so it asks: 500 + 200 = $700.00 from day 0, or $500.00.
         """
         savings = again.open()
-        again.paid(savings, True)
+        again.paid(savings, True, planned=-5)
 
         [asked] = again.again(savings, "500.00", -5, said=said)
 
         assert (asked.said_before, asked.question.already_counted) == (True, None)
         assert again.reads(savings, -5, -1, 0, 9) == [Decimal(one) for one in reads]
+
+    def test_an_earlier_one_it_was_planned_after(self, again):
+        """Planned for day -4, so day -5's $500.00 is not asked about: 500 + 200 from day 0."""
+        savings = again.open()
+        again.paid(savings, True, planned=-4)
+
+        assert again.again(savings, "500.00", -5) == ()
+
+        assert again.reads(savings, -1, 0, 9) == [
+            Decimal("500.00"), Decimal("700.00"), Decimal("700.00"),
+        ]
+
+    @pytest.mark.parametrize("paid_on, refused", [(3, True), (5, True), (6, False)])
+    def test_a_later_one_before_the_day_it_was_planned_for(self, again, paid_on, refused):
+        """Planned for day 9 and paid early.  Day 5's $1,200.00 may have it, if paid by then.
+
+        Nobody is asked of one planned after day 5, so its date is what to put right.  Paid on
+        day 6 it was not in it: 1,200 + 200 = $1,400.00 from then.
+        """
+        savings = again.open()
+        again.paid(savings, None, planned=9, on=paid_on)
+
+        if refused:
+            with pytest.raises(ValidationError, match=r"\. Undo it, change its date to .* or"):
+                again.again(savings, "1200.00", 5)
+            db.session.rollback()
+            assert account_opening_fact(savings.id).opening_equity == _THOUSAND
+        else:
+            assert again.again(savings, "1200.00", 5) == ()
+            assert again.reads(savings, 5, 6) == [_WITH_IT, Decimal("1400.00")]
 
     def test_an_earlier_one_he_answered_by_saying_no(self, again):
         """Not in day 0's $1,000.00, so not in day -5's $500.00: 500 + 200 from day 0."""
@@ -268,13 +298,13 @@ class TestAnotherDay:
 class TestWhatItDoesNotAskAbout:
     """Where the app knows, or where nobody could have been counted twice."""
 
-    def test_a_transfer_far_from_the_day(self, again):
-        """Planned for day 28 and paid that day, past the paycheck after the opening's."""
+    def test_a_transfer_planned_after_the_day(self, again):
+        """Planned for the day after it opened, and paid that day: 800 + 200 from then."""
         savings = again.open()
-        again.paid(savings, None, planned=28, on=28)
+        again.paid(savings, None, planned=1, on=1)
 
         assert again.again(savings, "800.00") == ()
-        assert again.reads(savings, 9, 28) == [Decimal("800.00"), _THOUSAND]
+        assert again.reads(savings, 0, 1) == [Decimal("800.00"), _THOUSAND]
 
     def test_one_not_paid_waits_for_paid(self, again):
         """It is in no balance yet, and Paid asks about the figure that stands then."""
@@ -303,26 +333,6 @@ class TestWhatItDoesNotAskAbout:
         assert again.again(savings, "900.00") == ()
 
         assert again.reads(savings, 0, 2) == [Decimal("900.00"), Decimal("1100.00")]
-
-
-def test_what_the_other_bank_says_can_bring_it_near(again):
-    """Planned and paid on day 28, though checking's bank had the money on day 0.
-
-    So it had left savings by the day savings opened, and its $800.00 may be without it.
-    """
-    savings = again.open()
-    again.opened_on = again.day(-3)
-    holiday = again.open("Checking")
-    again.opened_on = again.day(3)
-    again.plan(holiday, 28, from_account=savings)
-    again.pay(28, (savings, False), side_days=(
-        SideDay(holiday.id, an_observed_day(again.day(0))),
-    ))
-
-    [asked] = again.again(savings, "800.00", said=True)
-
-    assert asked.said_before is False
-    assert again.reads(savings, 0, 28) == [Decimal("800.00")] * 2
 
 
 def test_a_no_about_money_that_left_goes_with_its_balance(again):

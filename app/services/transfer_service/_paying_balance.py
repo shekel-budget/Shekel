@@ -25,9 +25,9 @@ the $200.00 already out of it, and checking's line of Jan 18 matched, is still c
 the $1,800.00.
 
 **The balance asked about is the last typed for the account**, and only where the payment was
-sent on or before its day: one sent after it was plainly not out of it.  **But for an account
-opened with a balance that could hold the payment**, which is asked about whatever he says of
-the card (:mod:`._opening_question`, step#7251), and then alone: it is the one that moves the
+sent on or before its day: one sent after it was plainly not out of it.  **But for a payment
+planned by the day the account was opened**: what it was opened with is asked about, whatever he
+says of the card (:mod:`._opening_question`, step#7251), and then alone, being what moves the
 account.  A window with one place to ask asks about it there (:func:`balance_of_the_payer`).
 
 Flask-isolated; it never commits, and flushes only as
@@ -45,7 +45,6 @@ from app.models.transfer import Transfer
 from app.services import liability_sign, money_writer
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
 from app.services.money_moved import payment_of
-from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._balance_answer import side_id_of
 from app.services.transfer_service._balance_question import (
@@ -54,9 +53,8 @@ from app.services.transfer_service._balance_question import (
     a_balance_has,
     said_as,
 )
-from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._could_hold import records_reach
-from app.services.transfer_service._opening_question import opening_questions
+from app.services.transfer_service._opening_question import an_opening_is_asked_of
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 
@@ -134,7 +132,7 @@ def paying_question(transfer: Transfer) -> PayingQuestion | None:
         had taken it, or dated after it, unless he said it was already out of it.
     """
     question = last_balance_of(transfer.from_account)
-    if question is None or _its_opening_is_asked(transfer, calendar_for(transfer.user_id)):
+    if question is None or an_opening_is_asked_of(transfer):
         return None
     if transfer.status_id not in settled_status_ids():
         return question
@@ -158,28 +156,18 @@ def paying_question(transfer: Transfer) -> PayingQuestion | None:
     )
 
 
-def _its_opening_is_asked(transfer: Transfer, calendar: PayCalendar) -> bool:
-    """Return whether *transfer* raises the question about what its paying account opened with."""
-    return bool(
-        opening_questions(transfer, calendar, planned_for=dated_from(transfer))
-    )
-
-
-def balance_of_the_payer(
-    transfer: Transfer, calendar: PayCalendar,
-) -> PayingQuestion | None:
+def balance_of_the_payer(transfer: Transfer) -> PayingQuestion | None:
     """Return the one question a card's own window has about the account paying it.
 
     Args:
         transfer: An unpaid payment into the card.
-        calendar: Its owner's pay calendar.
 
     Returns:
-        About the balance the account was opened with where that could hold the payment, else
-        as :func:`last_balance_of`.
+        About the balance the account was opened with where that is asked about, else as
+        :func:`last_balance_of`.
     """
     account = transfer.from_account
-    if _its_opening_is_asked(transfer, calendar):
+    if an_opening_is_asked_of(transfer):
         return _asked_of(account, cash_anchor_facts(account.id)[0])
     return last_balance_of(account)
 

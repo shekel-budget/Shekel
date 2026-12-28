@@ -282,7 +282,7 @@ def _left_to_say(
         transfer = asking.transfers.get(row.transfer_id)
         if transfer is None:
             continue
-        opening = opening_left_to_ask(transfer, line, scope.calendar)
+        opening = opening_left_to_ask(transfer, scope.account_id)
         asks = (
             line_asks(transfer, asking.ctx, line) if _could_be_the_cards(row) else None
         )

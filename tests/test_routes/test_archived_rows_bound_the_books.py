@@ -38,7 +38,6 @@ from app.services.opening_service import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceResolutionError
-from app.services.transfer_service import TransfersUnanswered
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
 from tests._test_helpers import (
@@ -901,19 +900,10 @@ def _monthly_save_into(seed_user, seed_periods, savings):
 
 
 def _restate_directly(account, day):
-    """Open *account*'s books on *day* through the service door, committed.
-
-    A paid transfer the save asks about is not in the new balance (step#7251), as every
-    figure in these cases was worked.
-    """
-    opening = BooksOpening(day, Decimal("0.00"), rewards=None)
-    try:
-        outcome = apply_opening_restatement(account=_fresh(account), opening=opening)
-    except TransfersUnanswered as asks:
-        outcome = apply_opening_restatement(
-            account=_fresh(account), opening=opening,
-            answers={one.transfer_id: one.answer(False) for one in asks.transfers},
-        )
+    """Open *account*'s books on *day* through the service door, committed."""
+    outcome = apply_opening_restatement(
+        account=_fresh(account), opening=BooksOpening(day, Decimal("0.00"), rewards=None),
+    )
     assert outcome is OpeningRestatementOutcome.RESTATED
     db.session.commit()
 

@@ -285,6 +285,10 @@ transfer already in it starts at $800.00, and reads $1,000.00 that day and on Oc
 checking's bank takes the money (`CashLedgerWalk.opening_level`). A day the owner types for the
 other account does not end what he said of an opening, as it does for any other balance.
 
+**He is asked about a transfer planned by the day the account opened** (ruling#7410,
+`transfer_service/_opening_reach.py`). One planned later counts on top of that balance, and is
+refused where its money had moved by then all the same, until its date is put right.
+
 **An opening typed again is asked about again.** The new figure may be right for the very reason
 that the old one did not have the money, so what the owner said of the old one is shown to him and
 never carried over (`transfer_service/_opening_retyped.py`). A purchase or a bill he had ticked in

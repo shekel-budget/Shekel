@@ -79,6 +79,7 @@ from app.services.transfer_service._card_dates import (
     say_it_is_not_in,
     taken_on_its_due_date,
 )
+from app.services.transfer_service._opening_reach import reject_one_planned_later
 from app.services.transfer_service._side_days import (
     NO_DAYS,
     PairDays,
@@ -206,8 +207,9 @@ def _reject_a_day_inside_an_opening(
 
     **Unless its owner has said whether a balance of that account had the money**
     (step#7251, :mod:`._opening_question`, :mod:`._balance_answer`): the account then counts
-    it once either way.  With nobody asked it could be counted twice, so this is what stops a
-    door that forgot to ask.
+    it once either way.  With nobody asked it could be counted twice, so this is what stops one
+    planned after that day, which nobody is asked about (:mod:`._opening_reach`), and a door
+    that forgot to ask.
 
     The writer refuses a day somebody gave (``money_writer``), and the database behind it;
     one worked out is on no record, so it is refused here, before anything is written.
@@ -219,7 +221,8 @@ def _reject_a_day_inside_an_opening(
         stated: What the act states, with what it was told of either account's balances.
 
     Raises:
-        ValidationError: As above, naming the account and the payment.
+        ValidationError: As above, naming the account and the payment, and the date to change
+            where that has him asked.
     """
     transfer, (paying, arriving) = legs[0].transfer, (leg.record for leg in legs)
     for account, record, came_after, given, other in (
@@ -245,9 +248,10 @@ def _reject_a_day_inside_an_opening(
             continue
         if account_opening_fact(account.id).balance_id in stated.told_of:
             continue
+        moved_on = days.paid_on if other is None else other.day
+        reject_one_planned_later(transfer, account, moved_on)
         reject_movement_before_books_open(
-            account.id, days.paid_on if other is None else other.day,
-            about=money_writer.which_payment(transfer),
+            account.id, moved_on, about=money_writer.which_payment(transfer),
         )
 
 

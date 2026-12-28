@@ -35,7 +35,6 @@ from app.models.transfer import Transfer
 from app.services import money_writer
 from app.services.cash_ledger import account_opening_fact
 from app.services.money_moved import every_transfer_on
-from app.services.pay_calendar import calendar_for
 from app.services.transfer_legs import preload_side_records
 from app.services.transfer_service._balance_question import AnswerRefused
 from app.services.transfer_service._card_dates import dated_from
@@ -145,6 +144,7 @@ def ask_again_of_the_opening(
 
     Raises:
         TransfersUnanswered: Nobody has answered about one of them.
+        ValidationError: As :func:`~._opening_question.asked_of_a_paid_one`.
     """
     opened_with = account_opening_fact(account.id).balance_id
     said = money_writer.forget_unread(account.id, opened_with)
@@ -171,7 +171,6 @@ def _transfers_asked(
         opened_with_before: As :func:`ask_again_of_the_opening`.
         said: What was forgotten (:func:`app.services.money_writer.forget_unread`).
     """
-    calendar = calendar_for(account.user_id)
     shares = every_transfer_on(account.id)
     preload_side_records([share.plan.transfer for share in shares])
     asked = []
@@ -182,7 +181,7 @@ def _transfers_asked(
             # The opening moved to an earlier day, and that balance is still one of his.
             said_before = True
         question = asked_of_a_paid_one(
-            transfer, account, calendar, was_in=said.get(transfer.id, False),
+            transfer, account, was_in=said.get(transfer.id, False),
         )
         if question is None:
             continue

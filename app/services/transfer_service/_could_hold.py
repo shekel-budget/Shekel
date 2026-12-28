@@ -5,14 +5,15 @@ An unpaid payment is asked about where the figure the card's website showed coul
 count it (:mod:`._balance_question`).  **The day it is planned for does not say it was not
 sent**: he may pay early and type the card's new balance before he marks the payment Paid
 (**ruling#7037**).  So the reach is the paycheck after the balance's, not the balance's day
-(**ruling#7165**).
+(**ruling#7165**).  **But for the balance the card was opened with**, which could hold only one
+planned by its day (:mod:`._opening_reach`, **ruling#7410**).
 
 **What stopping at the balance's day cost** (measured at 3e25cb7fa).  Checking $1,000.00,
 $800.00 on the card, $300.00 typed over the Jan 30 payoff and sent Jan 27, and $500.00 typed
 for Jan 28.  Nothing asked, so the $300.00 came off the $500.00 a second time: Feb 13 asked
 $200.00 and checking read $500.00, where $500.00 and $200.00 are right.
 
-:func:`could_be_in` is the one test, read by the balance's save, by the payment's popup, and
+:class:`CardReach` is the one test, read by the balance's save, by the payment's popup, and
 by every way of marking it paid: Paid, a bank line's match, and a tick on the paying account's
 list.
 
@@ -23,6 +24,7 @@ Flask-isolated, and it writes nothing.
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy.orm import joinedload
@@ -41,6 +43,7 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg, planned_transfer_legs
 from app.services.transfer_service._card_dates import dated_from, named_balance
+from app.services.transfer_service._opening_reach import asked_of_the_opening
 from app.services.transfer_service._paid_since import paid_since
 from app.utils.balance_predicates import is_projected
 
@@ -63,25 +66,54 @@ def could_be_in(planned_for: date, read_on: date, calendar: PayCalendar) -> bool
     return planned_for <= paycheck.end_date
 
 
-def may_be_in(transfer: Transfer, read_on: date, calendar: PayCalendar) -> bool:
-    """Return whether *transfer* is unpaid and a balance read on *read_on* could hold it.
+@dataclass(frozen=True)
+class CardReach:
+    """How far ahead a payment can be planned and still be in a balance typed for one card.
 
-    Args:
-        transfer: The transfer.
-        read_on: The day the balance was typed for.
+    Attributes:
+        opened_with: The balance the card was opened with, a ``budget.account_anchor_history``
+            row, or ``None`` where its opening names none.
         calendar: Its owner's pay calendar.
-
-    Returns:
-        ``True`` where the website's figure for that day could already count it.
     """
-    return is_projected(transfer) and could_be_in(
-        dated_from(transfer), read_on, calendar,
-    )
+
+    opened_with: int | None
+    calendar: PayCalendar
+
+    @classmethod
+    def of(cls, card_id: int, calendar: PayCalendar) -> "CardReach":
+        """Return *card_id*'s.
+
+        Args:
+            card_id: The card.
+            calendar: Its owner's pay calendar.
+        """
+        return cls(account_opening_fact(card_id).balance_id, calendar)
+
+    def holds(self, balance: CashAnchorFact, planned_for: date) -> bool:
+        """Return whether *balance* could hold an unpaid payment planned for a day.
+
+        Args:
+            balance: A balance typed for the card.
+            planned_for: The day.
+        """
+        read_on = balance.observed_on.civil
+        if balance.anchor_id == self.opened_with:
+            return asked_of_the_opening(planned_for, read_on)
+        return could_be_in(planned_for, read_on, self.calendar)
+
+    def holds_unpaid(self, balance: CashAnchorFact, transfer: Transfer) -> bool:
+        """Return whether *transfer* is not paid and *balance* could hold it.
+
+        Args:
+            balance: A balance typed for the card.
+            transfer: A payment into it, as stored.
+        """
+        return is_projected(transfer) and self.holds(balance, dated_from(transfer))
 
 
 def first_that_could_hold(
     transfer: Transfer, planned_for: date, balances: Sequence[CashAnchorFact],
-    calendar: PayCalendar, *, asking_again: int | None = None,
+    reach: CardReach, *, asking_again: int | None = None,
 ) -> int | None:
     """Return the first of a card's balances a payment no balance holds could be in, by id.
 
@@ -92,20 +124,20 @@ def first_that_could_hold(
         transfer: The payment.
         planned_for: The day it is planned for, which a save may be changing.
         balances: Every balance typed for the card, in their one order.
-        calendar: The owner's pay calendar.
+        reach: The card's.
         asking_again: A balance whose No is left out, as for the page that shows it;
             ``None`` for no balance.
 
     Returns:
-        The first after the last one he said it is not in that :func:`could_be_in` lets hold
-        it; ``None`` where none could.
+        The first after the last one he said it is not in that *reach* lets hold it; ``None``
+        where none could.
     """
     said_after = transfer.after_balance_id
     if said_after == asking_again:
         said_after = None
     later = said_after is None
     for balance in balances:
-        if later and could_be_in(planned_for, balance.observed_on.civil, calendar):
+        if later and reach.holds(balance, planned_for):
             return balance.anchor_id
         later = later or balance.anchor_id == said_after
     return None
@@ -197,13 +229,14 @@ def unanswered_payments(
     if not can_be_told_of(card, balance):
         return []
     answered = {fact.anchor_id for fact in since}
+    reach = CardReach.of(card.id, ctx.calendar())
     legs = [
         leg
         for leg in planned_transfer_legs(
             card.id, ctx.scenario_id, options=(joinedload(Transfer.pay_period),),
         )
         if leg.is_income
-        and may_be_in(leg.transfer, balance.observed_on.civil, ctx.calendar())
+        and reach.holds_unpaid(balance, leg.transfer)
         and leg.transfer.after_balance_id not in answered
     ]
     legs += paid_since(card, since, ctx.scenario_id)

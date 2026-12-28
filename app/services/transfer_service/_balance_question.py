@@ -82,10 +82,10 @@ from app.services.cash_ledger import (
 from app.services.money_moved import Side, payment_of
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._could_hold import (
+    CardReach,
     can_be_told_of,
     filled_in_day,
     has_an_amount_of_its_own,
-    may_be_in,
     records_reach,
 )
 from app.services.transfer_service._open_drop import DropAsked, drop_asked_of
@@ -309,8 +309,8 @@ def balance_question(
     """Return the question *transfer* raises, or ``None`` where the app need not ask.
 
     It is raised by any payment into a card that the card's last typed balance could
-    hold: an unpaid one planned by the end of the paycheck after that balance's
-    (:func:`~._could_hold.may_be_in`), and a paid one its days put there.  Not by one the
+    hold: an unpaid one planned as near to it as :class:`~._could_hold.CardReach` says, and a
+    paid one its days put there.  Not by one the
     app knows to be after every balance, nor by one closed at ``$0.00``, which moved
     nothing, nor by one cancelled.  The balance the card was opened with is asked about like
     any other (step#7251), but for an old one its opening does not name
@@ -333,7 +333,8 @@ def balance_question(
             balance=last, already_in=a_balance_has(on_the_card(transfer)),
             decides=True, sent_on=None,
         )
-    if not may_be_in(transfer, last.observed_on.civil, ctx.calendar()):
+    reach = CardReach.of(transfer.to_account_id, ctx.calendar())
+    if not reach.holds_unpaid(last, transfer):
         return None
     drop = drop_asked_of(transfer, last, ctx)
     return BalanceQuestion(

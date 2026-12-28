@@ -574,7 +574,7 @@ def _as_asked(
             paid_from=leg.transfer.from_account.name,
             yes=YesAsks(
                 sent_on=filled_in_day(leg.transfer, balance, calendar),
-                paying=balance_of_the_payer(leg.transfer, calendar),
+                paying=balance_of_the_payer(leg.transfer),
                 sent=sent,
             ) if is_projected(leg.transfer) else None,
         )

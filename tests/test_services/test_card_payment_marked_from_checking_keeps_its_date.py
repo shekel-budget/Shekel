@@ -69,7 +69,6 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
     _sides,
     _statement,
     _tick,
-    _tick_a_transfer,
 )
 
 _BANK = HowKnown.BANK
@@ -514,11 +513,7 @@ class TestAnotherAccount:
     def test_savings_takes_the_day_on_checking(
         self, seed_user, seed_periods,
     ):
-        """$200 to Savings dated Jan 5, ticked on checking's Jan 20: Savings on Jan 20.
-
-        Savings was opened three days before that date, so he says too that its $0.00 did not
-        have the money (step#7251).
-        """
+        """$200 to Savings dated Jan 5, ticked on checking's Jan 20: Savings on Jan 20."""
         savings = create_account_via_service(
             seed_user, db.session, "Savings", "Rainy Day", Decimal("0.00"), _JAN_2,
         )
@@ -526,9 +521,7 @@ class TestAnotherAccount:
         checking = seed_user["account"]
         transfer = _one_off(seed_user, savings, seed_periods[0], "200.00", _JAN_5)
         _checking_true_up(seed_user, "800.00", _JAN_20)
-        assert _tick_a_transfer(
-            _statement(seed_user, checking), transfer, savings, already_counted=False,
-        ) == 1
+        assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
         assert _days_of(transfer) == {
             checking.id: (_JAN_20, _BALANCE), savings.id: (_JAN_20, _WORKED_OUT),
         }

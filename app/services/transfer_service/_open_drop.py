@@ -58,6 +58,7 @@ from app.services.transfer_service._already_counted import (
 )
 from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._could_hold import (
+    CardReach,
     first_that_could_hold,
     has_an_amount_of_its_own,
     unanswered_payments,
@@ -159,9 +160,10 @@ def open_drops(
         The :class:`OpenDrops`.
     """
     balances = cash_anchor_facts(card.id)
+    reach = CardReach.of(card.id, ctx.calendar())
     first = {
         transfer.id: first_that_could_hold(
-            transfer, dated_from(transfer), balances, ctx.calendar(),
+            transfer, dated_from(transfer), balances, reach,
         )
         for transfer in transfers
     }
@@ -247,8 +249,8 @@ def drop_asked_of(
     )
     balances = cash_anchor_facts(card.id)
     since = first_that_could_hold(
-        transfer, planned_for or dated_from(transfer), balances, ctx.calendar(),
-        asking_again=asking_again,
+        transfer, planned_for or dated_from(transfer), balances,
+        CardReach.of(card.id, ctx.calendar()), asking_again=asking_again,
     )
     if since is None:
         return None

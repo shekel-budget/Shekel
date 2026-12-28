@@ -100,14 +100,20 @@ class _Asked:
         )
         db.session.commit()
 
-    def asks(self, on):
-        """Each account asked about that day, and what he has said of it."""
+    def on_its_page(self, on, *, is_asked):
+        """Each account its page speaks of that day, and what he has said of it."""
         with self.held(on):
             questions = opening_questions(
                 self.transfer, calendar_for(self.transfer.user_id),
-                planned_for=self.transfer.due_date,
             )
-        return {question.account_name: question.already_counted for question in questions}
+        return {
+            question.account_name: question.already_counted for question in questions
+            if question.is_asked is is_asked
+        }
+
+    def asks(self, on):
+        """Each account asked about that day, and what he has said of it."""
+        return self.on_its_page(on, is_asked=True)
 
     def save(self, on, *answers, **changes):
         """Save it that day, each answer an account and whether its opening had the money."""
@@ -146,21 +152,28 @@ def _asked(seed_user, seed_periods):
 class TestWhenItIsAsked:
     """Savings opened on day 0; the paycheck after its own ends on day 27."""
 
-    @pytest.mark.parametrize("planned, pressed, asks", [
-        (0, 3, True),
-        (27, 20, True),
-        # Planned further on: only where Paid is pressed by the day it opened.
-        (28, 20, False),
-        (28, 1, False),
-        (28, 0, True),
-    ])
-    def test_the_day_it_is_planned_for_and_the_day_paid_is_pressed(
-        self, asked, planned, pressed, asks,
-    ):
-        """By the end of the next paycheck, or pressed on the day savings opened."""
+    @pytest.mark.parametrize("pressed", [0, 3])
+    @pytest.mark.parametrize("planned, asks", [(-1, True), (0, True), (1, False)])
+    def test_the_day_it_is_planned_for_decides(self, asked, planned, asks, pressed):
+        """By the day savings opened, whichever day Paid is pressed (ruling#7410)."""
         asked.plan(asked.open(), planned)
 
         assert asked.asks(pressed) == ({"The Savings": None} if asks else {})
+        assert asked.on_its_page(pressed, is_asked=False) == {}
+
+    @pytest.mark.parametrize("planned, speaks", [(1, True), (27, True), (28, False)])
+    def test_one_paid_and_never_asked_says_what_counts(self, asked, planned, speaks):
+        """Planned by the end of the next paycheck, its page says so (ruling#7411)."""
+        savings = asked.open()
+        asked.plan(savings, planned)
+
+        asked.pay(3)
+
+        assert asked.asks(3) == {}
+        assert asked.on_its_page(3, is_asked=False) == (
+            {"The Savings": None} if speaks else {}
+        )
+        assert asked.reads(savings, 0, 3) == [_THOUSAND, _WITH_IT]
 
     def test_a_day_given_for_the_account_itself_is_the_answer(self, asked):
         """Savings' bank had it on day 1: nothing left to ask, and 1,000 + 200 from then."""
@@ -308,6 +321,57 @@ class TestWhatPaidDoesWithIt:
         asked.refuses(OpeningUnanswered, asked.pay, 3)
 
 
+class TestOnePlannedLater:
+    """$200.00 planned for day 4, which nobody is asked about."""
+
+    @pytest.mark.parametrize("arrives", [True, False])
+    def test_paid_by_the_day_it_opened_it_says_what_to_change(self, asked, arrives):
+        """On top it may count twice.  Dated day 0 it asks: $1,000.00 where it was counted."""
+        savings = asked.open()
+        accounts = (savings, asked.checking) if arrives else (asked.checking, savings)
+        asked.plan(accounts[0], 4, from_account=accounts[1])
+        opened, planned = (
+            f"{asked.day(after):%b} {asked.day(after).day}" for after in (0, 4)
+        )
+
+        with pytest.raises(ValidationError) as refused:
+            asked.pay(0)
+        db.session.rollback()
+
+        assert str(refused.value) == (
+            f"Not saved: The Savings was opened with $1,000.00 on {opened}, and this "
+            f"money had moved by then, but it is planned for {planned}. Change its date to "
+            f"{opened} or earlier, and you will be asked whether the $1,000.00 already counts "
+            f"it. The payment is {asked.transfer.name}."
+        )
+        assert is_projected(asked.transfer)
+        asked.save(0, due_date=asked.day(0))
+        assert asked.asks(0) == {"The Savings": None}
+        asked.pay(0, (savings, True))
+        assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+
+    def test_he_may_say_it_was_in_it_all_the_same(self, asked):
+        """Counted on top on day 3, until its page's Change says the $1,000.00 had it."""
+        savings = asked.open()
+        asked.plan(savings, 4)
+        asked.pay(3)
+
+        asked.save(5, (savings, True))
+
+        assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+        assert asked.asks(5) == {"The Savings": True}
+
+    def test_a_save_beside_it_waits_for_no_answer(self, asked):
+        """A day given for checking leaves savings counting it on top, from that day."""
+        savings = asked.open()
+        asked.plan(savings, 4)
+        asked.pay(6)
+
+        asked.save(6, side_days=(SideDay(asked.checking.id, an_entered_day(asked.day(5))),))
+
+        assert asked.reads(savings, 4, 5) == [_THOUSAND, _WITH_IT]
+
+
 class TestWhatItRefuses:
     """What cannot be so, and a door that did not ask."""
 
@@ -338,16 +402,27 @@ class TestWhatItRefuses:
             )
         assert "What the account was opened with has changed" in refused.value.facts
 
-    def test_an_opening_that_names_no_balance_still_refuses(self, asked):
-        """Nothing can be said of it, so Paid the day it opened is refused as it always was."""
+    @pytest.mark.parametrize("planned", [0, 4])
+    def test_an_opening_that_names_no_balance_still_refuses(self, asked, planned):
+        """Nothing can be said of it, so Paid the day it opened is refused as it always was.
+
+        Whatever day it is planned for: changing that would have him asked nothing.
+        """
         savings = asked.open()
         restate_opening_equity(db.session, savings, Decimal("900.00"))
         db.session.commit()
-        asked.plan(savings)
+        asked.plan(savings, planned)
 
         with pytest.raises(ValidationError, match="The Savings's books open") as refused:
             asked.pay(0)
         assert not isinstance(refused.value, OpeningUnanswered)
+
+    def test_a_loan_planned_later_says_nothing_of_its_date(self, asked):
+        """It is asked nothing, so another date would not have him asked either."""
+        asked.plan(asked.open("Auto Loan", "-5000.00"), 4)
+
+        with pytest.raises(ValidationError, match="^Money cannot have moved on "):
+            asked.pay(0)
 
     def test_the_one_click_paid(self, asked):
         """It has no page to answer on, so it says what to answer and marks nothing."""
@@ -360,7 +435,7 @@ class TestWhatItRefuses:
         """The day worked out for savings is inside its opening, so it could count twice."""
         asked.plan(asked.open())
 
-        with asked.held(0), pytest.raises(ValidationError, match="The Savings"):
+        with asked.held(0), pytest.raises(ValidationError, match="The Savings's books open"):
             transfer_service.settle_transfer(asked.transfer.id, asked.transfer.user_id)
 
     @pytest.mark.parametrize("had, reads", [(True, _THOUSAND), (False, _WITH_IT)])

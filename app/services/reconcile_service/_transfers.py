@@ -210,7 +210,7 @@ def _settle_one(
     ctx = BalanceContext.build(statement.owner_id)
     question = transfer_service.balance_question(leg.transfer, ctx)
     opening_answers = transfer_service.hear_what_was_left(
-        _opening_left(leg, statement), (openings or {}).get(leg.transfer.id),
+        _opening_left(leg), (openings or {}).get(leg.transfer.id),
         ends=f"{_NOTHING_SAVED} {money_writer.which_payment(leg.transfer)}",
     )
     answer = (answers or {}).get(leg.transfer.id)
@@ -246,9 +246,7 @@ def _settle_one(
     return corrected
 
 
-def _opening_left(
-    leg: TransferLeg, statement: _rows.Statement,
-) -> OpeningQuestion | None:
+def _opening_left(leg: TransferLeg) -> OpeningQuestion | None:
     """Return what a tick on *leg* leaves to ask of its other account's opening balance.
 
     The day this list gives is this account's own (step#7251,
@@ -256,12 +254,8 @@ def _opening_left(
 
     Args:
         leg: The leg.
-        statement: The statement being reconciled.
     """
-    return transfer_service.opening_left_to_ask(
-        leg.transfer, SideDay(leg.account_id, statement.settle_day_of(leg)),
-        statement.calendar,
-    )
+    return transfer_service.opening_left_to_ask(leg.transfer, leg.account_id)
 
 
 def _what_it_books(
@@ -561,7 +555,7 @@ def outstanding_transfers(
             kind=OfferKind.TRANSFER,
             # Not on the card's own list, where the tick is itself the answer.
             balance_question=None if leg.is_income else question,
-            opening_question=_opening_left(leg, statement),
+            opening_question=_opening_left(leg),
         )
         groups.append(OutstandingGroup(
             key=leg.cell_key,

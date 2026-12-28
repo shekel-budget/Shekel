@@ -17,6 +17,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import money_writer, transfer_service
 from app.services.anchor_service import AnchorTrueUpOutcome
@@ -155,6 +156,15 @@ class TestTheCardOpened:
         assert paying.question(3).already_in is True
         assert paying.reads(card, 0, 3, 9) == [_OWES_800] * 3
 
+    def test_nothing_is_asked_of_one_cancelled(self, paying):
+        """Nothing was sent, whatever the $800.00 had."""
+        card = paying.card()
+        paying.plan(card, -1, amount=_THREE_HUNDRED)
+
+        paying.save(0, status_id=ref_cache.status_id(StatusEnum.CANCELLED))
+
+        assert paying.question(0) is None
+
     def test_of_a_balance_typed_since_the_dates_answer(self, paying):
         """Typed for day 5, and he said No and paid on day 8: after it by its days, as ever."""
         card = paying.card()
@@ -223,9 +233,9 @@ class TestTheCardOpened:
         assert paying.reads(card, 0, 3, 9) == [_OWES_800] * 3
 
     def test_a_line_of_checking_beside_a_yes(self, paying):
-        """Planned for day 5 and in the $800.00: the line is checking's, and the card has none."""
+        """Planned for day 0 and in the $800.00: the line is checking's, and the card has none."""
         card = paying.card()
-        paying.plan(card, 5, amount=_THREE_HUNDRED)
+        paying.plan(card, amount=_THREE_HUNDRED)
         line = SideDay(paying.checking.id, an_observed_day(paying.day(1)))
 
         shown, on_the_card = days_a_statement_shows(
@@ -233,6 +243,31 @@ class TestTheCardOpened:
         )
 
         assert (shown, on_the_card) == (line, SideDay(card.id, None, in_a_balance=True))
+
+
+class TestOnePlannedAfterTheCardOpened:
+    """$300.00 planned for day 1, and the card opened owing $800.00 on day 0."""
+
+    def test_nobody_is_asked(self, paying):
+        """It comes off the $800.00 by its own date: 800 - 300 = $500.00 (ruling#7410)."""
+        card = paying.card()
+        paying.plan(card, 1, amount=_THREE_HUNDRED)
+        assert paying.question(3) is None
+
+        paying.pay(3)
+
+        assert paying.reads(card, 0, 9) == [_OWES_800, _OWES_500]
+
+    def test_a_balance_typed_since_reaches_further(self, paying):
+        """One typed for day 2 is asked about by its own rule (ruling#7165)."""
+        card = paying.card()
+        paying.type_balance(card, _OWES_800, 2)
+        paying.plan(card, 5, amount=_THREE_HUNDRED)
+
+        asked = paying.question(3)
+
+        assert asked.balance.anchor_id == cash_anchor_facts(card.id)[-1].anchor_id
+        assert asked.holds_paid
 
 
 class TestTheAccountThatPays:
@@ -274,13 +309,20 @@ class TestTheAccountThatPays:
         assert paying.reads(checking, 0, 3, 9) == [Decimal("700.00")] * 3
         assert paying.reads(card, 0, 3, 9) == [_OWES_800] * 3
 
-    def test_a_yes_sent_by_its_opening_asks_however_far_on_it_was_planned(self, paying):
-        """Planned for day 40, in the card's balance of day 20, and sent the day before."""
-        card, checking = paying.card(20), paying.open("Checking", "700.00")
+    def test_a_yes_sent_by_its_opening_says_to_change_the_date(self, paying):
+        """Planned for day 40, in the card's balance of day 20, and sent the day before.
+
+        Nobody is asked about checking of a payment planned after it opened, so its date is
+        what to put right.  Sent on day 1, it left the $700.00 checking opened with.
+        """
+        card, checking = paying.card(-20), paying.open("Checking", "700.00")
+        paying.type_balance(card, _OWES_800, 20)
         paying.plan(card, 40, from_account=checking, amount=_THREE_HUNDRED)
         assert paying.asks(20) == {}
 
-        paying.refuses(OpeningUnanswered, paying.pay, 20, balance_answer=paying.says(20, True))
+        with pytest.raises(ValidationError, match="Change its date to .* or earlier, and you"):
+            paying.pay(20, balance_answer=paying.says(20, True))
+        db.session.rollback()
         paying.pay(20, balance_answer=paying.says(20, True, 1))
 
         assert paying.reads(checking, 0, 1) == [Decimal("700.00"), Decimal("400.00")]

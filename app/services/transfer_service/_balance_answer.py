@@ -57,7 +57,7 @@ from app.services.transfer_service._balance_question import (
 )
 from app.services.transfer_service._card_dates import named_balance
 from app.services.transfer_service._could_hold import (
-    could_be_in,
+    CardReach,
     has_an_amount_of_its_own,
     records_reach,
 )
@@ -572,7 +572,9 @@ def _paid_must_ask_about(
     if (
         balance is None
         or not is_projected(transfer)
-        or not could_be_in(dated, balance.observed_on.civil, asks.ctx.calendar())
+        or not CardReach.of(
+            transfer.to_account_id, asks.ctx.calendar(),
+        ).holds(balance, dated)
         or transfer.after_balance_id == balance.anchor_id
     ):
         return None

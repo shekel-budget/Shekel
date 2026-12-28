@@ -211,15 +211,15 @@ class TestALineMatchedToTheTransfer:
 
         assert bank.is_unpaid
 
-    @pytest.mark.parametrize("posted, waits", [(0, True), (1, False)])
-    def test_one_planned_far_ahead(self, bank, posted, waits):
-        """Day 28 is past the next paycheck, so only a line by the day it opened could be in."""
+    @pytest.mark.parametrize("posted, refused", [(0, True), (1, False)])
+    def test_one_planned_after_it_opened(self, bank, posted, refused):
+        """Nobody is asked (ruling#7410): on top from day 1, and by day 0 its date is wrong."""
         savings = bank.open()
-        bank.plan(savings, 28)
+        bank.plan(savings, 1)
         line = bank.line(posted)
 
-        if waits:
-            with pytest.raises(ValidationError, match="Say whether this money was already in"):
+        if refused:
+            with pytest.raises(ValidationError, match="Change its date to .* or earlier, and"):
                 bank.match(line)
             db.session.rollback()
             assert bank.is_unpaid
@@ -292,20 +292,20 @@ class TestALineMatchedToTheTransfer:
         assert not bank.offers_ok(line)
 
     def test_one_nothing_is_asked_of_keeps_its_one_press_ok(self, bank):
-        """Planned past the reach, and matched to a line after the day savings opened."""
-        bank.plan(bank.open(), 28)
+        """Planned for the day after savings opened, and matched to a line of that day."""
+        bank.plan(bank.open(), 1)
 
-        assert bank.offers_ok(bank.line(28))
+        assert bank.offers_ok(bank.line(1))
 
 
 class TestTheCardsOwnLine:
     """$200.00 to a card from savings, opened with $1,000.00, as the card's bank shows it."""
 
-    def test_the_day_it_was_sent_reaches_the_opening(self, bank):
-        """Posted two days after savings opened, sent the day it did, and planned far ahead."""
+    def test_it_asks_about_the_account_that_paid(self, bank):
+        """Posted two days after savings opened, and sent the day it did."""
         savings = bank.open()
         card = bank.card(-5)
-        bank.plan(card, 28, from_account=savings)
+        bank.plan(card, from_account=savings)
         line = bank.line(2, account=card, amount="200.00", sent=0)
 
         with pytest.raises(ValidationError, match="already out of the .1,000.00 you opened The"):
@@ -314,6 +314,16 @@ class TestTheCardsOwnLine:
         bank.match(line, account=card, said=bank.said(savings, True))
 
         assert bank.reads(savings, 9) == [_THOUSAND]
+
+    def test_planned_later_it_counts_from_the_day_it_posted(self, bank):
+        """Nobody is asked, whatever day it was sent (ruling#7410): 1,000 - 200 from day 2."""
+        savings = bank.open()
+        card = bank.card(-5)
+        bank.plan(card, 1, from_account=savings)
+
+        bank.match(bank.line(2, account=card, amount="200.00", sent=0), account=card)
+
+        assert bank.reads(savings, 1, 2) == [_THOUSAND, Decimal("800.00")]
 
     @pytest.mark.parametrize("already_out, left", [
         (True, _THOUSAND), (False, Decimal("800.00")),
@@ -331,7 +341,7 @@ class TestTheCardsOwnLine:
             apply_anchor_true_up(
                 account=card, new_balance=Decimal("-800.00"), observed_on=bank.day(1),
             )
-        bank.plan(card, 1, from_account=savings)
+        bank.plan(card, from_account=savings)
         line = bank.line(3, account=card, amount="200.00", sent=1)
 
         bank.match(
@@ -344,7 +354,7 @@ class TestTheCardsOwnLine:
 
 
 class TestATransferAlreadyPaid:
-    """Marked Paid by an act that asked nobody, or out of the question's reach."""
+    """Marked Paid by an act that asked nobody, or planned after savings opened."""
 
     @_ANSWERS
     def test_a_line_matched_to_it_asks(self, bank, had_it, reads):
@@ -367,10 +377,11 @@ class TestATransferAlreadyPaid:
         assert bank.reads(savings, 9) == [reads]
 
     def test_a_day_typed_for_checking_asks(self, bank):
-        """Planned past the reach and paid with nothing asked, then dated the day it opened."""
+        """Paid with nobody asked, then dated the day savings opened."""
         savings = bank.open()
-        bank.plan(savings, 28)
-        bank.pay(20)
+        bank.plan(savings)
+        transfer_service.settle_transfer(bank.transfer.id, bank.transfer.user_id)
+        db.session.commit()
         left = (SideDay(bank.checking.id, an_observed_day(bank.day(0))),)
 
         with pytest.raises(OpeningUnanswered) as refused:
@@ -381,6 +392,20 @@ class TestATransferAlreadyPaid:
         assert [one.account_name for one in refused.value.questions] == ["The Savings"]
         bank.save(21, (savings, True), side_days=left)
         assert bank.reads(savings, 20) == [_THOUSAND]
+
+    def test_planned_later_it_is_undone_first(self, bank):
+        """A paid transfer's date is text on its page, so Undo comes before the change."""
+        savings = bank.open()
+        bank.plan(savings, 1)
+        bank.pay(20)
+
+        with pytest.raises(ValidationError, match=r"\. Undo it, change its date to .* or ear"):
+            bank.save(21, side_days=(
+                SideDay(bank.checking.id, an_observed_day(bank.day(0))),
+            ))
+        db.session.rollback()
+
+        assert bank.reads(savings, 19, 20) == [_THOUSAND, _WITH_IT]
 
     def test_a_save_that_gives_no_day_asks_nothing(self, bank):
         """A note is saved on one nobody has answered for."""
@@ -397,16 +422,16 @@ class TestTheTransferButton:
     """Checking's line made the transfer the books lack."""
 
     @_ANSWERS
-    @pytest.mark.parametrize("posted", [0, 1])
+    @pytest.mark.parametrize("posted", [-1, 0])
     def test_what_he_says_is_what_savings_reads(self, bank, posted, had_it, reads):
-        """The line of the day savings opened was refused, and the next day's asked nothing."""
+        """A line of the day savings opened, or before it, was refused."""
         savings = bank.open()
 
         bank.pressed(bank.line(posted), savings, said=bank.said(savings, had_it))
 
         assert bank.reads(savings, 9) == [reads]
 
-    @pytest.mark.parametrize("posted", [0, 1])
+    @pytest.mark.parametrize("posted", [-1, 0])
     def test_unanswered_it_makes_nothing(self, bank, posted):
         """And the pane asks what the press waits for."""
         savings = bank.open()
@@ -430,7 +455,7 @@ class TestTheTransferButton:
         said = bank.said(savings, True)
         if retyped:
             bank.retype(savings, "900.00")
-        line, scope = bank.line(1), bank.scope()
+        line, scope = bank.line(0), bank.scope()
         review = review_set(scope)
 
         drawn = transfer_question(
@@ -440,13 +465,13 @@ class TestTheTransferButton:
 
         assert drawn.opening_chosen is chosen
 
-    def test_past_the_reach_it_asks_nothing(self, bank):
-        """A line of day 28 is after the paycheck that follows the opening's."""
+    def test_a_line_of_the_next_day_asks_nothing(self, bank):
+        """Its transfer is planned for that day, after savings opened, and counts on top."""
         savings = bank.open()
 
-        bank.pressed(bank.line(28), savings)
+        bank.pressed(bank.line(1), savings)
 
-        assert bank.reads(savings, 27, 28) == [_THOUSAND, _WITH_IT]
+        assert bank.reads(savings, 0, 1) == [_THOUSAND, _WITH_IT]
 
     @pytest.mark.parametrize("kind, figure", [
         ("Credit Card", "-800.00"), ("Auto Loan", "-5000.00"),

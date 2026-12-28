@@ -41,13 +41,12 @@ takes its own bank day through the ordinary MATCH door, and no second
 transfer is made (item 3 of the card).
 
 **What the other account was opened with may have had the money already**
-(step#7251), since that side is dated by this line: $200.00 made a transfer
-to savings, opened the day before with $1,000.00 that held it, read $1,200.00.
-So the pane asks and the press waits
-(:func:`~app.services.transfer_service.opening_asked_of_a_line`).  A line dated
-by the day that account was opened is asked about too; it is refused only where
-nobody typed a balance to ask about, for a loan, and for a card the money went
-into.
+(step#7251), so of a line dated by the day that account was opened the pane asks
+and the press waits (:func:`~app.services.transfer_service.opening_asked_of_a_line`).
+Such a line is refused only where nobody typed a balance to ask about, for a loan,
+and for a card the money went into.  One dated later makes a transfer planned for
+that later day, which is not asked about (**ruling#7410**): it counts on top, and its
+own page says so, for the owner to change.
 
 **The record names the transfer at the revision the act LEFT it**
 (``money_writer.attach``, task#5267), so the settle's own write is never
@@ -238,20 +237,19 @@ def _other_books_refusal(
 
 
 def _opening_asked(
-    scope: ReviewScope, other: Account, posted_on: date, arriving: bool,
+    other: Account, posted_on: date, arriving: bool,
 ) -> OpeningQuestion | None:
     """Return what a line made a transfer asks of what *other* was opened with, or ``None``.
 
     One producer for the pane and the door (step#7251).
 
     Args:
-        scope: The pass.
         other: The account at the other end, already proved the owner's.
         posted_on: The day the bank posted the line.
         arriving: Whether the money arrived in the line's account, so left *other*.
     """
     return transfer_service.opening_asked_of_a_line(
-        other, _observed(posted_on), arriving=not arriving, calendar=scope.calendar,
+        other, posted_on, arriving=not arriving,
     )
 
 
@@ -371,7 +369,7 @@ def transfer_question(
     other = _other_account(other_account_id, scope)
     arriving = is_inflow(line.amount)
     _, destination = _source_and_destination(scope, other, arriving)
-    opening = _opening_asked(scope, other, line.posted_on, arriving)
+    opening = _opening_asked(other, line.posted_on, arriving)
     refusal = _other_books_refusal(other, line.posted_on, arriving)
     if opening is None and refusal is not None:
         raise ValidationError(refusal)
@@ -616,7 +614,7 @@ def _graded(
             f"{future_line_refusal(line.posted_on)}  Nothing was changed."
         )
     scope.reject_line_before_books_open(line.posted_on, TRANSFER_SUBJECT)
-    opening = _opening_asked(scope, other, line.posted_on, arriving)
+    opening = _opening_asked(other, line.posted_on, arriving)
     refusal = _other_books_refusal(other, line.posted_on, arriving)
     if opening is None and refusal is not None:
         raise ValidationError(f"{refusal}  Nothing was changed.")

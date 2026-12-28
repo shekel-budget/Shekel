@@ -115,7 +115,7 @@ from ._submission import MatchSubmission, as_reviewed, as_reviewed_line
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._dating import RowDays
     from ._offers import BankLine, MatchProposal
-    from ._payment_asks import PaymentAsk
+    from ._payment_asks import OpeningAsk, PaymentAsk
     from ._preview import DifferenceOption, HandTotals
     from ._reads import CardSubject, ReviewSet
     from ._scope import ReviewScope
@@ -298,15 +298,23 @@ class OpenedMatch:
         By the door's own rule (:meth:`~app.services.transfer_service.LineAsks
         .refusal`), of the questions open as the form stands.
         """
-        return any(
+        return any(ask.chosen is None for ask in self.openings_asked) or any(
             ask.is_open(self.consent) and ask.asks.refusal(ask.said) is not None
             for ask in self._asks
         )
 
     @property
+    def openings_asked(self) -> "tuple[OpeningAsk, ...]":
+        """Return what is asked of the balances the other accounts were opened with.
+
+        Drawn under the rows, whatever is done with a difference (step#7251).
+        """
+        return () if self.totals is None else self.totals.asks.openings
+
+    @property
     def _asks(self) -> "tuple[PaymentAsk, ...]":
-        """Return every question of the rows ticked, none on a refused body."""
-        return () if self.totals is None else self.totals.asks
+        """Return every payment's question of the rows ticked, none on a refused body."""
+        return () if self.totals is None else self.totals.asks.payments
 
 
 def proposed_submission(subject: "CardSubject") -> MatchSubmission:

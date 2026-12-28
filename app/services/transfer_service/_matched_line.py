@@ -138,7 +138,7 @@ def _typed_since(account_name: str) -> ValidationError:
 def line_asks(
     transfer: Transfer, ctx: BalanceContext, line: SideDay,
 ) -> LineAsks | None:
-    """Return what matching *line* to *transfer* leaves him to say, or ``None``.
+    """Return what matching *line* to *transfer* leaves him to say of the card, or ``None``.
 
     Args:
         transfer: The payment, as stored.
@@ -170,6 +170,7 @@ def line_asks(
 def settle_as_said(
     asks: LineAsks, said: BalanceAnswer, line: SideDay,
     *, submitted: StatedFigure | None,
+    opening_answers: tuple[BalanceAnswer, ...] = (),
 ) -> None:
     """Mark a payment Paid by the bank line matched to it, as he answered.
 
@@ -181,6 +182,7 @@ def settle_as_said(
         said: His answer, which :meth:`LineAsks.refusal` has nothing against.
         line: The account whose statement shows the money, and the line's day.
         submitted: The bank's amount where the match writes it, else ``None``.
+        opening_answers: What he said of the balance the other account was opened with.
 
     Raises:
         ValidationError: As :func:`~._update.settle_transfer`.
@@ -193,6 +195,7 @@ def settle_as_said(
     settle_transfer(
         transfer.id, transfer.user_id, submitted=submitted,
         side_days=days_a_statement_shows(transfer, line, asks.about, said),
+        opening_answers=opening_answers,
     )
     record_answer(transfer, said)
     record_paying_answer(transfer, said.paying)

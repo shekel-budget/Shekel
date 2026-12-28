@@ -88,7 +88,12 @@ from dataclasses import replace
 from functools import partial
 
 from app.exceptions import PageOutOfDate
-from app.services import transaction_service, transfer_legs, transfer_service
+from app.services import (
+    money_writer,
+    transaction_service,
+    transfer_legs,
+    transfer_service,
+)
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import AmountBasis
 from app.services.nothing_to_pay import has_nothing_to_pay
@@ -105,6 +110,7 @@ from app.services.transfer_service import (
     AnswerRefused,
     BalanceAnswer,
     BalanceQuestion,
+    OpeningQuestion,
     SideDay,
 )
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
@@ -114,6 +120,9 @@ _SAID_NOT_IN_IT = (
     "Nothing was saved: this page was out of date. You have since said that a payment "
     "you ticked is not in this balance."
 )
+
+#: How the refusal of a tick that lacks an answer ends: a save records every tick or none.
+_NOTHING_SAVED = "Nothing was saved."
 
 #: What a save ticking a payment the card's page asks about is told (step#7183).
 _ASKED_ABOUT = (
@@ -128,6 +137,7 @@ def _settle_one(
     submitted: StatedFigure | None,
     statement: _rows.Statement,
     answers: Mapping[int, transfer_service.BalanceAnswer] | None = None,
+    openings: Mapping[int, transfer_service.BalanceAnswer] | None = None,
 ) -> bool:
     """Settle one leg's transfer through the service; say if a human's figure won.
 
@@ -175,6 +185,7 @@ def _settle_one(
             which dates the card's side by it.  Whether one was OWED is asked after:
             only the verb says whether the figure it booked was a person's.  **A tick
             on the card's own list is itself a Yes**: its balance showed the payment.
+        openings: As :func:`arm_hearing`.
 
     Raises:
         AnswerRefused: Nobody said whether the card's last typed balance includes a
@@ -182,6 +193,8 @@ def _settle_one(
             (:attr:`~app.services.transfer_service.BalanceQuestion.decides`) or a person
             typed an amount here (**ruling#5127**, **ruling#6698**), or a Yes says no
             amount where it must (``transfer_service.amount_sent``).
+        ValidationError: Nobody said whether the balance the OTHER account was opened with
+            had the money, which this list's day cannot say (step#7251).
         PageOutOfDate: The answer is about another balance, or a payment ticked on the
             card's own list is one its page asks about: a tick says no amount.
 
@@ -196,6 +209,10 @@ def _settle_one(
     # A pass of its own: the ticks before this one can have changed what is asked.
     ctx = BalanceContext.build(statement.owner_id)
     question = transfer_service.balance_question(leg.transfer, ctx)
+    opening_answers = transfer_service.hear_what_was_left(
+        _opening_left(leg, statement), (openings or {}).get(leg.transfer.id),
+        ends=f"{_NOTHING_SAVED} {money_writer.which_payment(leg.transfer)}",
+    )
     answer = (answers or {}).get(leg.transfer.id)
     if leg.is_income and question is not None:
         if question.drop is not None:
@@ -212,6 +229,7 @@ def _settle_one(
         leg.transfer.id, statement.owner_id,
         submitted=submitted,
         side_days=_days_of(leg, statement, question, answer),
+        opening_answers=opening_answers,
     )
     if unanswered and (corrected or question.decides):
         raise AnswerRefused(question.unanswered)
@@ -226,6 +244,24 @@ def _settle_one(
     # account's list: his own word about the other side, not this statement's.
     transfer_service.record_answer(leg.transfer, answer)
     return corrected
+
+
+def _opening_left(
+    leg: TransferLeg, statement: _rows.Statement,
+) -> OpeningQuestion | None:
+    """Return what a tick on *leg* leaves to ask of its other account's opening balance.
+
+    The day this list gives is this account's own (step#7251,
+    ``transfer_service.opening_left_to_ask``).
+
+    Args:
+        leg: The leg.
+        statement: The statement being reconciled.
+    """
+    return transfer_service.opening_left_to_ask(
+        leg.transfer, SideDay(leg.account_id, statement.settle_day_of(leg)),
+        statement.calendar,
+    )
 
 
 def _what_it_books(
@@ -394,17 +430,23 @@ ARM = _rows.Arm(
 
 def arm_hearing(
     answers: Mapping[int, transfer_service.BalanceAnswer] | None,
+    openings: Mapping[int, transfer_service.BalanceAnswer] | None = None,
 ) -> _rows.Arm:
     """Return :data:`ARM` for one save, its settles hearing what the owner answered.
 
     Args:
         answers: ``{transfer id: answer}``, or ``None`` for a door that asks nobody
             (:func:`~._assemble.record_reconciliation`).
+        openings: ``{transfer id: answer}``, whether the balance each transfer's other
+            account was opened with had the money.  A tick that needs one and has none is
+            refused whichever door it came by.
 
     Returns:
         The arm.
     """
-    return replace(ARM, settle=partial(_settle_one, answers=answers))
+    return replace(
+        ARM, settle=partial(_settle_one, answers=answers, openings=openings),
+    )
 
 
 def outstanding_transfers(
@@ -519,6 +561,7 @@ def outstanding_transfers(
             kind=OfferKind.TRANSFER,
             # Not on the card's own list, where the tick is itself the answer.
             balance_question=None if leg.is_income else question,
+            opening_question=_opening_left(leg, statement),
         )
         groups.append(OutstandingGroup(
             key=leg.cell_key,

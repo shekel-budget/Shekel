@@ -20,6 +20,10 @@ gives the account's own side after its opening does answer it: that money was no
 **Each account answers for itself.**  Of $200.00 between two accounts opened the same day,
 savings may have had it while checking had not let it go.
 
+**A bank's day for one account leaves the other's to ask about** (:func:`opening_left_to_ask`):
+a matched line, a tick on an account's list and a day typed for it each say when that account's
+own money moved, which is its answer.  So such a door has one question at most.
+
 **Not asked:** of a loan, which starts at the amount borrowed and not at a balance he read;
 of an opening that names no balance, since nobody typed one; nor of a card a payment goes into,
 whose own question (:mod:`._balance_question`) may be about what it was opened with.  **The
@@ -35,7 +39,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.exceptions import PageOutOfDate
+from app.exceptions import PageOutOfDate, ValidationError
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import liability_sign, money_writer
@@ -52,8 +56,9 @@ from app.services.transfer_service._balance_question import (
     BalanceAnswer,
     said_as,
 )
+from app.services.transfer_service._card_dates import dated_from
 from app.services.transfer_service._could_hold import could_be_in
-from app.services.transfer_service._side_days import PairDays
+from app.services.transfer_service._side_days import PairDays, SideDay
 from app.utils.balance_predicates import enters_settled_band, settled_status_ids
 from app.utils.dates import display_today
 
@@ -104,16 +109,29 @@ class OpeningQuestion:
 
 
 class OpeningUnanswered(AskedBeforePaid):
-    """Paid was pressed on a transfer an opening balance could hold, and nobody has said."""
+    """A save needs to know whether an opening balance had its money, and nobody has said.
 
-    def __init__(self, questions: "Iterable[OpeningQuestion]") -> None:
+    Attributes:
+        questions: What is unanswered.  The page draws these, since a day given in the save can
+            raise one that the transfer as it is stored does not.
+    """
+
+    def __init__(
+        self, questions: "Iterable[OpeningQuestion]", *, marks_paid: bool = True,
+    ) -> None:
         """Say which balance, or both.
 
         Args:
             questions: The unanswered questions, one or two.
+            marks_paid: Whether the save would have marked the transfer Paid; ``False`` for one
+                paid already, whose day it gives.
         """
-        asked = ", and whether it was ".join(question.asked_as for question in questions)
-        super().__init__(f"Not marked Paid yet. Say whether this money was {asked}.")
+        self.questions = tuple(questions)
+        asked = ", and whether it was ".join(
+            question.asked_as for question in self.questions
+        )
+        lead = "Not marked Paid yet." if marks_paid else "Nothing was saved."
+        super().__init__(f"{lead} Say whether this money was {asked}.")
 
 
 @dataclass(frozen=True)
@@ -172,60 +190,201 @@ class _SideAsked:
 
 def opening_questions(
     transfer: Transfer, calendar: PayCalendar, *, planned_for: date,
-    sent_on: date | None = None,
+    moved_by: date | None = None,
 ) -> tuple[OpeningQuestion, ...]:
     """Return the question each account of *transfer* raises about its opening balance.
 
     It is raised where the balance could hold the money: by a transfer planned by the end of
     the paycheck after the one the account was opened in, the one reach the app has for that
-    (:func:`~._could_hold.could_be_in`, **ruling#7165**), and by one paid, or sent, on or before
-    the day it was opened, however far on it was planned.  And by one he has answered this very
-    question of, so that the page can say what he said.
+    (:func:`~._could_hold.could_be_in`, **ruling#7165**), and by one paid, sent, or moved by a
+    bank on or before the day it was opened, however far on it was planned.  And by one he has
+    answered this very question of, so that the page can say what he said.
 
     Args:
         transfer: The transfer.
         calendar: Its owner's pay calendar.
         planned_for: The day it is planned for, which a save may be changing.
-        sent_on: The day a save says a payment into a card was sent, or ``None``.
+        moved_by: The earliest day a save or a bank says the money had moved by
+            (:func:`had_moved_by`), or ``None`` where neither says one.
 
     Returns:
         None, one or two, the account the money leaves first.  The card's is not among them for
         a payment into one.  None of a transfer closed at
         ``$0.00``, which moved no money for a balance to hold.
     """
-    sides = _sides_of(transfer)
-    if sides is None:
-        return ()
-    if is_revolving(transfer.to_account):
-        sides = sides[:1]
-    paid_on = _paid_on(transfer)
-    if sent_on is not None:
-        paid_on = min(paid_on, sent_on)
-    raised = [(one, one.question()) for one in sides if not one.dated_itself]
+    reach = _Reach.of(transfer, calendar, planned_for, moved_by)
     return tuple(
-        question for side, question in raised
-        if question is not None and (
-            question.balance_id in (side.found_in, side.came_after)
-            or could_be_in(planned_for, question.opened_on, calendar)
-            or paid_on <= question.opened_on
-        )
+        question for side in _sides_asked(transfer)
+        if (question := reach.raised_by(side)) is not None
     )
 
 
-def _sides_of(transfer: Transfer) -> tuple[_SideAsked, _SideAsked] | None:
-    """Return *transfer*'s two sides, the account the money leaves first.
+def had_moved_by(*days: SettleDay | None, sent_on: date | None = None) -> date | None:
+    """Return the earliest day the money is said to have moved by, or ``None``.
 
-    ``None`` for one closed at ``$0.00``, which records neither.
+    Args:
+        days: The days given for either account, ``None`` for one given none.  A bank's line may
+            say the day the money was sent as well as the day it posted.
+        sent_on: The day he says he sent a payment into a card, or ``None``.
+    """
+    said = [] if sent_on is None else [sent_on]
+    for day in days:
+        if day is not None:
+            said += [day.day] if day.made_on is None else [day.day, day.made_on]
+    return min(said, default=None)
+
+
+def opening_left_to_ask(
+    transfer: Transfer, shown: SideDay, calendar: PayCalendar,
+) -> OpeningQuestion | None:
+    """Return what a day a bank gives for one account leaves to ask of the other's opening.
+
+    Args:
+        transfer: The transfer, as stored.
+        shown: The account whose statement shows the money, and when it does.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        The one question, answered by nobody yet, or ``None``.  Never one about the account
+        *shown* names, whose own day is its answer, nor about a card a payment goes into.
+    """
+    other = next((
+        side for side in _sides_asked(transfer) if side.account.id != shown.account_id
+    ), None)
+    if other is None:
+        return None
+    question = _Reach.of(
+        transfer, calendar, dated_from(transfer), had_moved_by(shown.day),
+    ).raised_by(other)
+    if question is None or question.already_counted is not None:
+        return None
+    return question
+
+
+def hear_what_was_left(
+    question: OpeningQuestion | None, said: BalanceAnswer | None, *, ends: str,
+) -> tuple[BalanceAnswer, ...]:
+    """Return the answer a bank's line needs, as the settle takes it, or refuse the line.
+
+    A press may record several lines, and each that lacks nothing is, so the refusal speaks for
+    its own line and asks for no reload: the line comes back open on the question.
+
+    Args:
+        question: What :func:`opening_left_to_ask` or :func:`opening_asked_of_a_line` left, or
+            ``None`` for nothing.
+        said: What the page posted, or ``None``.
+        ends: The sentence the refusal ends with.
+
+    Returns:
+        The answer alone, or nothing where nothing is asked.
+
+    Raises:
+        ValidationError: Nobody answered, or the answer is about a balance the account no
+            longer starts from.
+    """
+    if question is None:
+        return ()
+    if said is None:
+        raise ValidationError(
+            f"Say whether this money was {question.asked_as}. {ends}"
+        )
+    if said.balance_id != question.balance_id:
+        raise ValidationError(
+            f"This page was out of date: what {question.account_name} was opened with has "
+            f"changed since it was drawn. {ends}"
+        )
+    return (said,)
+
+
+def opening_asked_of_a_line(
+    account: Account, day: SettleDay, *, arriving: bool, calendar: PayCalendar,
+) -> OpeningQuestion | None:
+    """Return what a line of another account's statement asks of *account*'s opening.
+
+    For money no transfer holds yet, which the line is about to be made (step#5047).
+
+    Args:
+        account: The account at the other end of the line's money.
+        day: The line's day, which the transfer will be planned for.
+        arriving: Whether the money comes into *account*.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        The question, or ``None``: the balance could not hold the money, nobody typed one, or
+        it is a loan's, or a card's the money goes into.
+    """
+    if arriving and is_revolving(account):
+        return None
+    return _Reach(calendar, day.day, had_moved_by(day)).raised_by(
+        _SideAsked(account, arriving, None, None),
+    )
+
+
+@dataclass(frozen=True)
+class _Reach:
+    """How near one transfer's money is to the day an account was opened.
+
+    Attributes:
+        calendar: The owner's pay calendar.
+        planned_for: The day it is planned for.
+        moved_by: The earliest day it is known to have moved by, or would be if saved now.
+    """
+
+    calendar: PayCalendar
+    planned_for: date
+    moved_by: date
+
+    @classmethod
+    def of(
+        cls, transfer: Transfer, calendar: PayCalendar, planned_for: date,
+        moved_by: date | None,
+    ) -> "_Reach":
+        """Return *transfer*'s.
+
+        Args:
+            transfer: The transfer.
+            calendar: Its owner's pay calendar.
+            planned_for: The day it is planned for.
+            moved_by: As :func:`opening_questions`.
+        """
+        paid_on = _paid_on(transfer)
+        return cls(
+            calendar, planned_for, paid_on if moved_by is None else min(paid_on, moved_by),
+        )
+
+    def raised_by(self, side: _SideAsked) -> OpeningQuestion | None:
+        """Return the question *side* raises about its account's opening, or ``None``.
+
+        Args:
+            side: The side.  One somebody has given a day has its answer.
+        """
+        question = None if side.dated_itself else side.question()
+        if question is None or not (
+            question.balance_id in (side.found_in, side.came_after)
+            or could_be_in(self.planned_for, question.opened_on, self.calendar)
+            or self.moved_by <= question.opened_on
+        ):
+            return None
+        return question
+
+
+def _sides_asked(transfer: Transfer) -> tuple[_SideAsked, ...]:
+    """Return the sides of *transfer* asked about, the account the money leaves first.
+
+    Not a card's a payment goes into, which has its own question, and none of one closed at
+    ``$0.00``, which records neither side.
     """
     leaving = arriving = None
     if transfer.status_id in settled_status_ids():
         payments = [payment_of(leg) for leg in transfer_sides(transfer)]
         if None in payments:
-            return None
+            return ()
         leaving, arriving = (payment.side for payment in payments)
+    payer = _SideAsked(transfer.from_account, False, leaving, None)
+    if is_revolving(transfer.to_account):
+        return (payer,)
     return (
-        _SideAsked(transfer.from_account, False, leaving, None),
-        _SideAsked(transfer.to_account, True, arriving, transfer.after_balance_id),
+        payer, _SideAsked(transfer.to_account, True, arriving, transfer.after_balance_id),
     )
 
 
@@ -259,7 +418,8 @@ def heard_of_openings(
         leaves paid; none otherwise, since an unpaid one is in no balance.
 
     Raises:
-        OpeningUnanswered: The save marks it Paid with a question nobody has answered.
+        OpeningUnanswered: The save marks it Paid, or gives a paid one a day for one of its
+            accounts, with a question nobody has answered.
         AnswerRefused: A Yes beside a day he gives the same account.
         PageOutOfDate: An answer about a balance the account no longer starts from.
     """
@@ -273,7 +433,10 @@ def heard_of_openings(
     of_the_card = updates.get("balance_answer")
     questions = opening_questions(
         transfer, calendar_for(transfer.user_id), planned_for=dated,
-        sent_on=None if of_the_card is None else of_the_card.sent_on,
+        moved_by=had_moved_by(
+            stated.expense, stated.income,
+            sent_on=None if of_the_card is None else of_the_card.sent_on,
+        ),
     )
     for question in questions:
         answer = said.pop(question.balance_id, None)
@@ -286,8 +449,9 @@ def heard_of_openings(
             unanswered.append(question)
     if said:
         raise PageOutOfDate(ANOTHER_OPENING)
-    if unanswered and enters_settled_band(transfer, status_id):
-        raise OpeningUnanswered(unanswered)
+    marks_paid = enters_settled_band(transfer, status_id)
+    if unanswered and (marks_paid or stated.states_a_day):
+        raise OpeningUnanswered(unanswered, marks_paid=marks_paid)
     return tuple(heard)
 
 

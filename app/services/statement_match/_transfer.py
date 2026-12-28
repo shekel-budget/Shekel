@@ -40,6 +40,15 @@ the other's.  When the other account's line is matched later, that side
 takes its own bank day through the ordinary MATCH door, and no second
 transfer is made (item 3 of the card).
 
+**What the other account was opened with may have had the money already**
+(step#7251), since that side is dated by this line: $200.00 made a transfer
+to savings, opened the day before with $1,000.00 that held it, read $1,200.00.
+So the pane asks and the press waits
+(:func:`~app.services.transfer_service.opening_asked_of_a_line`).  A line dated
+by the day that account was opened is asked about too; it is refused only where
+nobody typed a balance to ask about, for a loan, and for a card the money went
+into.
+
 **The record names the transfer at the revision the act LEFT it**
 (``money_writer.attach``, task#5267), so the settle's own write is never
 taken for an owner's edit.  What
@@ -55,6 +64,7 @@ already answered, and not cash back the card gave or took back, task#6256);
 the other account (the owner's, live, not this one);
 the source (``transfer_service.reject_unmodeled_source``: never out of a
 card or a loan); the day (not in the future, inside both accounts' books);
+whether what the other account was opened with had the money (step#7251);
 the paycheck holding it; then ADD's question: whether the app
 suggests a row for the line, or the books hold a row it could be that the
 owner has not answered for, a transfer with the other account among them
@@ -103,6 +113,7 @@ from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
 from app.services.status_seam import day_is_in_the_future
 from app.services.transfer_legs import leg_of
+from app.services.transfer_service import BalanceAnswer, OpeningQuestion
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_TRANSFER_MADE,
@@ -115,6 +126,7 @@ from ._creations import MadeTransfer, TransferCreation
 from ._held_transfers import held_for_transfer, reject_unanswered
 from ._loan_month import loan_due_date, loan_month_question
 from ._offers import BankLine
+from ._payment_asks import NOTHING_CHANGED
 from ._reads import ReviewSet
 from ._resolve import load_lines
 from ._rules import is_inflow
@@ -225,6 +237,37 @@ def _other_books_refusal(
     )
 
 
+def _opening_asked(
+    scope: ReviewScope, other: Account, posted_on: date, arriving: bool,
+) -> OpeningQuestion | None:
+    """Return what a line made a transfer asks of what *other* was opened with, or ``None``.
+
+    One producer for the pane and the door (step#7251).
+
+    Args:
+        scope: The pass.
+        other: The account at the other end, already proved the owner's.
+        posted_on: The day the bank posted the line.
+        arriving: Whether the money arrived in the line's account, so left *other*.
+    """
+    return transfer_service.opening_asked_of_a_line(
+        other, _observed(posted_on), arriving=not arriving, calendar=scope.calendar,
+    )
+
+
+def _observed(posted_on: date) -> SettleDay:
+    """Return the day a line gives this account's side: OBSERVED, since the bank showed it.
+
+    It leaves the day the line was made unsaid: that is weighed against the date a payment was
+    planned for, to say which balance it came after, and this transfer's date is the line's own
+    (step#6768).
+
+    Args:
+        posted_on: The line's posting day.
+    """
+    return SettleDay(day=posted_on, basis=SettledDayBasisEnum.OBSERVED)
+
+
 def _source_and_destination(
     scope: ReviewScope, other: Account, arriving: bool,
 ) -> "tuple[Account, Account]":
@@ -278,12 +321,17 @@ class TransferQuestion:
             (:meth:`~._loan_month.LoanMonthQuestion.chosen`), or ``None``:
             the money did not go into a loan, or the month the owner named
             is offered no longer.
+        opening: Whether what the other account was opened with already had the
+            money (step#7251), or ``None`` where that is not asked.
+        opening_chosen: The answer to :attr:`opening` drawn chosen, or ``None``.
     """
 
     held: "AlreadyHeld | None"
     loan_month: "LoanMonthQuestion | None"
     separate_from: "frozenset[ReviewedRow]"
     month_chosen: "LoanMonthAnswer | None"
+    opening: OpeningQuestion | None = None
+    opening_chosen: "bool | None" = None
 
 
 def transfer_question(
@@ -323,9 +371,11 @@ def transfer_question(
     other = _other_account(other_account_id, scope)
     arriving = is_inflow(line.amount)
     _, destination = _source_and_destination(scope, other, arriving)
+    opening = _opening_asked(scope, other, line.posted_on, arriving)
     refusal = _other_books_refusal(other, line.posted_on, arriving)
-    if refusal is not None:
+    if opening is None and refusal is not None:
         raise ValidationError(refusal)
+    said = None if answered is None else answered.opening_answer
     loan_month = loan_month_question(
         destination, line.posted_on,
         require_baseline_scenario(scope.owner_id).id,
@@ -338,6 +388,12 @@ def transfer_question(
         ),
         month_chosen=None if loan_month is None else loan_month.chosen(
             None if answered is None else answered.loan_month,
+        ),
+        opening=opening,
+        opening_chosen=(
+            said.already_in
+            if opening is not None and said is not None
+            and said.balance_id == opening.balance_id else None
         ),
     )
 
@@ -438,22 +494,28 @@ class _Movement:
         line: The locked bank line.
         source: The account the money left.
         destination: The account it arrived in.
-        day: The line's posting day, OBSERVED: the bank showed it.
         period: The paycheck holding that day.
         due_on: The transfer's due date: the line's posting day, or into a
             loan the installment the owner said it pays.
         scenario_id: The BASELINE scenario, resolved once for the question
             and the write, for the envelope door's reason (``_container``):
             a bank line records money that moved, never a what-if.
+        opening_answers: What he said of the balance the other account was opened
+            with, as the settle takes it; empty where that is not asked.
     """
 
     line: BankStatementLine
     source: Account
     destination: Account
-    day: SettleDay
     period: DerivedPeriod
     due_on: date
     scenario_id: int
+    opening_answers: "tuple[BalanceAnswer, ...]"
+
+    @property
+    def day(self) -> SettleDay:
+        """Return this side's day, the one every refusal was asked of."""
+        return _observed(self.line.posted_on)
 
 
 def _made(
@@ -506,6 +568,7 @@ def _made(
     transfer_service.settle_transfer(
         transfer.id, scope.owner_id,
         side_days=(transfer_service.SideDay(scope.account_id, movement.day),),
+        opening_answers=movement.opening_answers,
     )
     # FLUSHED before the payment is read: the match names it by its id.
     db.session.flush()
@@ -553,9 +616,13 @@ def _graded(
             f"{future_line_refusal(line.posted_on)}  Nothing was changed."
         )
     scope.reject_line_before_books_open(line.posted_on, TRANSFER_SUBJECT)
+    opening = _opening_asked(scope, other, line.posted_on, arriving)
     refusal = _other_books_refusal(other, line.posted_on, arriving)
-    if refusal is not None:
+    if opening is None and refusal is not None:
         raise ValidationError(f"{refusal}  Nothing was changed.")
+    opening_answers = transfer_service.hear_what_was_left(
+        opening, creation.opening_answer, ends=NOTHING_CHANGED,
+    )
     # A line past the last SAVED paycheck reaches a door, so this can refuse.
     period = scope.period_holding(line.posted_on, TRANSFER_SUBJECT)
     reject_unanswered(review, creation, line, other)
@@ -566,12 +633,8 @@ def _graded(
     )
     return _Movement(
         line=line, source=source, destination=destination,
-        # The day every refusal above was asked of, OBSERVED: the bank
-        # showed it.  It leaves the day the line was made unsaid: that is weighed
-        # against the date a payment was planned for, to say which balance it came
-        # after, and this transfer's date is the line's own (step#6768).
-        day=SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED),
         period=period, due_on=due_on, scenario_id=scenario_id,
+        opening_answers=opening_answers,
     )
 
 

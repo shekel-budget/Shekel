@@ -513,16 +513,20 @@ class TestAPaymentOnTheCardsBooks:
         }
         assert _stored_kind(transfer, card) is SettledDayBasisEnum.ASSERTED
 
-    def test_one_the_paying_accounts_books_hold_is_refused(
-        self, seed_user, seed_periods,
+    @pytest.mark.parametrize("already_out, left", [
+        (True, Decimal("1000.00")), (False, Decimal("800.00")),
+    ])
+    def test_one_the_paying_accounts_books_hold_is_asked_about(
+        self, seed_user, seed_periods, already_out, left,
     ):
-        """From an account whose books open Jan 10, dated Jan 5: the save is refused.
+        """From an account opened Jan 10 with $1,000.00, dated Jan 5: he is asked.
 
-        Checking's side would borrow Jan 5, inside that account's opening, so the
-        settle refuses it, naming the day, as it refuses Jan 5 stated from any door;
-        nothing is written.  The control: ticked, dated Jan 20 on both.  An unpaid
-        payment may keep that date, as an overdue one (finding#3050): the refusal names
-        the account and the payment.
+        Checking's side would borrow Jan 5, by the day that account opened, so whether the
+        $200.00 had left the $1,000.00 is his to say (step#7251); the save was refused with no
+        way to say it.  Nothing is written until he does.  Already out: $1,000.00.  Not yet:
+        1,000 - 200 = $800.00.  The control: ticked, dated Jan 20 on both.  An unpaid payment
+        may keep that date, as an overdue one (finding#3050): what it is told names the account
+        and the payment.
         """
         card = _card(seed_user)
         late = create_account_via_service(
@@ -547,8 +551,8 @@ class TestAPaymentOnTheCardsBooks:
 
         with pytest.raises(
             ValidationError,
-            match="Money cannot have moved on 2026-01-05: Second Checking's books open on "
-                  ".*The payment is Extra to the Visa",
+            match="already out of the .1,000.00 you opened Second Checking with on Jan 10. "
+                  "Nothing was saved. The payment is Extra to the Visa",
         ):
             _tick(_statement(seed_user, card), transfers={transfer.id})
         db.session.rollback()
@@ -556,6 +560,20 @@ class TestAPaymentOnTheCardsBooks:
         assert db.session.get(Transfer, transfer.id).status_id == (
             ref_cache.status_id(StatusEnum.PROJECTED)
         )
+
+        opened_with = cash_ledger.account_opening_fact(late.id).balance_id
+        reconcile_service.record_reconciliation(
+            _statement(seed_user, card),
+            reconcile_service.Ticks(
+                entry_ids=set(), transaction_ids=set(), corrections={},
+                transfer_ids={transfer.id}, transfer_corrections={},
+            ),
+            opening_answers={
+                transfer.id: transfer_service.BalanceAnswer(opened_with, already_out),
+            },
+        )
+        db.session.commit()
+        assert _card_at(seed_user, late, _JAN_20) == left
 
 
 def _swipe_ticked(seed_user, seed_periods, card):

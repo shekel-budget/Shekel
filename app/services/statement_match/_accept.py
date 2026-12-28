@@ -489,6 +489,10 @@ class MatchContent:
             :attr:`rows`, by transfer id
             (:attr:`~._submission.MatchSubmission.answers`).  Empty from the
             building doors, whose rows were just made and hold no unpaid payment.
+        openings: What the owner said of the balance each transfer's OTHER account was
+            opened with, by transfer id
+            (:attr:`~._submission.MatchSubmission.openings`).  Empty from the building
+            doors too: the Transfer button asks before it makes one.
     """
 
     lines: "list[BankStatementLine]"
@@ -497,6 +501,7 @@ class MatchContent:
     residual: "Decimal | None" = None
     attributed: "tuple[RowKind, int] | None" = None
     answers: "dict[int, BalanceAnswer]" = field(default_factory=dict)
+    openings: "dict[int, BalanceAnswer]" = field(default_factory=dict)
 
 
 def record_match(
@@ -682,9 +687,7 @@ def record_match(
         scope, rows, landing, days,
         TransferActs(
             moves=paying_days(scope, made, days),
-            heard=heard_answers(
-                scope, rows, days, landing, content.answers,
-            ),
+            heard=heard_answers(scope, content, days, landing),
         ),
     )
     # **AFTER the member rows have moved, and that ordering is deliberate.**
@@ -817,6 +820,7 @@ def accept_match(
             ),
             attributed=submission.attributed_subject,
             answers=submission.answers,
+            openings=submission.openings,
         ),
         # A TICK, always: this door exists because a person reviewed a proposal
         # and pressed Apply (ruling **R-FP**, amended by **R-GH** for the

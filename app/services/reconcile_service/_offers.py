@@ -25,7 +25,7 @@ from decimal import Decimal
 
 from app.services.pay_calendar import DerivedPeriod
 from app.services.transfer_legs import is_leg_key
-from app.services.transfer_service import BalanceQuestion
+from app.services.transfer_service import BalanceQuestion, OpeningQuestion
 
 
 class OfferKind(enum.Enum):
@@ -296,8 +296,9 @@ SENT_AMOUNT_PREFIX = "transfer_sent_amount-"
 class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     """A settle tick offered -- an envelope's close, a bill, or a transfer's leg.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- the eighth is
-    :attr:`balance_question` (**ruling#5127**), and these ARE one tick: what
+    Pylint: ``too-many-instance-attributes`` (9/7) -- the eighth is
+    :attr:`balance_question` (**ruling#5127**), the ninth :attr:`opening_question`
+    (step#7251), and these ARE one tick: what
     it names, when it lands, what it books and what the statement shows,
     whether a figure may be typed and what typing one asks, which tally it
     counts in, and which section.  Grouping any of them into a sub-value would
@@ -371,6 +372,10 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             (**ruling#5127**, ``transfer_service.balance_question``), and as the row is
             ticked where the payment must be asked about.  ``None`` for
             every offer but a payoff's on the account that pays it.
+        opening_question: Whether the balance a transfer's OTHER account was opened with
+            already had this money (step#7251,
+            ``transfer_service.opening_left_to_ask``), asked as the row is ticked, or
+            ``None``.
     """
 
     key: "int | tuple[int, int]"
@@ -381,6 +386,7 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     is_income: bool
     kind: OfferKind
     balance_question: BalanceQuestion | None = None
+    opening_question: OpeningQuestion | None = None
 
     @property
     def tick_form(self) -> TickForm:

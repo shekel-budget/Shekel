@@ -129,6 +129,9 @@ from app.services.transfer_service._open_drop import WentDown, went_down
 from app.services.transfer_service._opening_question import (
     OpeningQuestion,
     OpeningUnanswered,
+    hear_what_was_left,
+    opening_asked_of_a_line,
+    opening_left_to_ask,
     opening_questions,
 )
 from app.services.transfer_service._paying_balance import (
@@ -207,9 +210,12 @@ __all__ = [
     "file_every_transfer",
     "follow_its_paycheck",
     "hide_transfer",
+    "hear_what_was_left",
     "line_asks",
     "may_be_sent_from",
     "meets_an_undated_sibling",
+    "opening_asked_of_a_line",
+    "opening_left_to_ask",
     "opening_questions",
     "paying_question",
     "payments_asked",

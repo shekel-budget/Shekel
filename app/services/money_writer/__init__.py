@@ -9,7 +9,7 @@ decide it again.
 **What each act is:**
 
 * :func:`attach`: these records ARE these bank lines (a match), and what the match made;
-* :func:`release`: these records leave whatever bank lines they were joined to;
+* :func:`release`: the bank lines these records are matched to come free, each match whole;
 * :func:`remove`: these records leave the books, their bank lines freed first;
 * :func:`record`: money moved, for a purchase, a payment or a transfer;
 * :func:`edit`: how much, what it is called, or the day it happened;
@@ -17,6 +17,9 @@ decide it again.
 * :func:`move_account`: the money was on another account, its bank lines freed likewise;
 * :func:`state_bank_day`: the day the bank took it;
 * :func:`in_balance` and :func:`not_in_balance`: which typed balance had it, or had not.
+
+:func:`which_payment` is no act: it is the sentence a refused day ends on, which
+``transfer_service`` refuses a worked-out day with too.
 
 **Who decides, and who writes.**  A door reads what is there, refuses what it refuses, and
 asks for an act by name; this package writes it.  An act told what is already true writes
@@ -39,6 +42,7 @@ from ._bank_day import owner_denies, state_bank_day
 from ._bank_line import Joined, Made, attach, release
 from ._event import Figure, NewEvent, NewSide, close_at_nothing, edit, record
 from ._freeing import LEFT_THE_BOOKS, RE_RECORDED, UNDONE
+from ._records import which_payment
 from ._removal import remove
 
 __all__ = [
@@ -61,4 +65,5 @@ __all__ = [
     "release",
     "remove",
     "state_bank_day",
+    "which_payment",
 ]

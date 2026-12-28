@@ -707,8 +707,8 @@ class SettledDayBasis(db.Model):
     invariant.
 
     ``budget.transfers`` carries no such column and needs none: a transfer's
-    money moves on its two shadow ``Transaction`` rows, which each record
-    their own day.
+    money moves on its two sides, whose records each say their own day where somebody gave
+    one.
     """
 
     __tablename__ = "settled_day_bases"

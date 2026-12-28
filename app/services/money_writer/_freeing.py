@@ -84,7 +84,8 @@ def free_lines(
     Raises:
         PageOutOfDate: When this frees a line the page did not name.
         ValidationError: A companion's press's own refusal, when it would free a line
-            (ruling **R-CC130**).
+            (ruling **R-CC130**); or when one of the records shares its line with another
+            that stays (:func:`~._bank_line.release`).
     """
     if press is None:
         with Press(NOTHING_SHOWN) as one_call:

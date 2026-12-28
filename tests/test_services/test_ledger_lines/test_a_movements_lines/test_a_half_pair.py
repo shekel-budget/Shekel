@@ -10,10 +10,14 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app.extensions import db as _db
+from app.services import transfer_service
 from app.services.ledger_lines import transit_key
+from app.utils.dates import display_today
 from tests._ledger_reads import account_net, ledger_net
 from tests._test_helpers import (
+    an_entered_day,
     create_settled_transfer,
+    on_both_sides,
     refused_by_database_rule,
 )
 
@@ -47,13 +51,19 @@ class TestAHalfPair:
         record hangs off the TRANSFER since that step, and a settled transfer
         holding ONE side's record is refused at COMMIT (the band rule).  The
         record comes off by its side link, the read is asked inside the save,
-        and the commit is then refused.
+        and the commit is then refused.  Each side is given its day first: one nobody gave
+        is worked out from the other's record, and here that is gone.
         """
         with app.app_context():
             checking = seed_user["account"]
             transfer = create_settled_transfer(
                 seed_user, _db.session, checking, savings,
                 seed_user["bootstrap_period"], amount=Decimal("100.00"),
+            )
+            transfer_service.update_transfer(
+                transfer.id, seed_user["user"].id, side_days=on_both_sides(
+                    checking.id, savings.id, an_entered_day(display_today()),
+                ),
             )
             _db.session.commit()
             assert ledger_net(
@@ -85,7 +95,7 @@ class TestAHalfPair:
             # The band rule refuses the half pair at the commit (ruling
             # R-BAL167 class 2).
             with refused_by_database_rule(
-                "is settled but its sides hold 1 dated and 0 un-dated",
+                "is settled but holds 1 payment record",
             ) as caught:
                 _db.session.commit()
             _db.session.rollback()

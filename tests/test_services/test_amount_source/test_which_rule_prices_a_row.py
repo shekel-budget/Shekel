@@ -559,7 +559,7 @@ class TestPricingReadsNoSTATUS:
 #:
 #: **A CONVERTER is not a clock**, and an early draft of this set said otherwise:
 #: ``utc_instant(row.created_at)`` normalises a STORED instant the caller
-#: already has, so listing it made ``cash_ledger._events`` read as a clock
+#: already has, so listing it made ``typed_balances._facts`` read as a clock
 #: reader twice over.  The distinction is whether the call takes the moment as
 #: an argument or invents it.
 #:

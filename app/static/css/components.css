@@ -614,3 +614,19 @@
   color: var(--shekel-warning);
   font-weight: 600;
 }
+
+/* =============================================
+   A BOX THE BANK FILLS (a matched item's amount and day)
+   Drawn where the open box would be and turned off (ruling#7314), on the
+   paid panels and a purchase's edit form.  A box turned off looks like an
+   open one in both themes here, so it loses its fill and its solid edge,
+   and its words are muted: still readable, since the figure is what the
+   page is for.
+   ============================================= */
+.bank-locked:disabled {
+  background-color: transparent;
+  border-style: dashed;
+  color: var(--shekel-text-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}

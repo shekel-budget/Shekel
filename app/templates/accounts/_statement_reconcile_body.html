@@ -438,12 +438,8 @@
        card) }}
   {% endfor %}
   {% if section.withheld %}
-  {# The settled tabs' own tail: every act that NO LONGER HOLDS is above this
-     whatever its age, which is `accepted_register`'s rule and not a promise
-     made here. #}
   {% call show_the_other(account, page, section.withheld, "act(s)") %}
-    -- the newest are listed above, and any that no longer hold are always
-    listed whatever their age.
+    -- the newest are listed above.
   {% endcall %}
   {% endif %}
   {% else %}

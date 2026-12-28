@@ -53,8 +53,10 @@ class Side:
         account_id: The account.  Never the plan's: a Groceries envelope on
             checking holds a purchase made on the card (ruling **R-BAL75**).
         bank_day: The day the bank took the money here and how that day is
-            known, or ``None`` while it has not been seen to.  A type of its own,
-            which no operator puts against a typed balance's day (finding#1338).
+            known, or ``None`` while it has not been seen to.  A transfer's side nobody
+            gave a day has one worked out as it is read (:mod:`._worked_out`), known no
+            way.  A type of its own, which no operator puts against a typed balance's day
+            (finding#1338).
         balance_id: The balance typed for the account that it was marked as in
             (ruling **R-FL**), or ``None``.  Beside :attr:`bank_day` and not
             instead of it: one says when it moved and the other which balance

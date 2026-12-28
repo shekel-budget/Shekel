@@ -5,8 +5,8 @@ moved**, which :mod:`app.services.money_moved` reads for every reader alike.
 The other is here: an **ASSERTION**, the owner declaring "my real balance is now
 $X", one :class:`~app.models.account.AccountAnchorHistory` row.  Whether one sets the
 account's balance or only checks it is the walk's to say
-(:attr:`~._walk.CashLedgerWalk.typed_balance_sets_it`), and the facts here are the
-same either way.
+(:attr:`~app.services.cash_ledger.CashLedgerWalk.typed_balance_sets_it`), and the facts
+here are the same either way.
 
 **Still-projected plans are not facts of either kind** (ruling **R-G**): a plan
 cannot have already happened, so the day it lands depends on the READER's day,
@@ -47,8 +47,7 @@ from app.utils.dates import utc_instant
 from app.utils.kinds_of_day import ObservedOn
 from app.utils.money import ZERO
 
-from ._amounts import ReconciledThrough
-from ._clearing import StatementCoverage, statement_coverage
+from ._holding import StatementCoverage, statement_coverage
 
 #: The id of a balance nobody has saved.  Every stored one is a serial from 1.
 _NOT_SAVED = 0
@@ -65,7 +64,7 @@ class CashAnchorFact:
     takes descending, and the FIRST is the account's OPENING.
 
     **That order is a CONTRACT the one replay depends on, not a convenience.**
-    :class:`~._clearing.StatementCoverage` bisects it for a side no statement
+    :class:`~._holding.StatementCoverage` bisects it for a side no statement
     was recorded as showing, and
     :func:`app.services.balance_at.assertion_corrections` measures each
     assertion against the one before -- the read fold's replay, and the
@@ -94,7 +93,7 @@ class CashAnchorFact:
     Attributes:
         anchor_id: The ``budget.account_anchor_history`` row's own id -- the
             value a cleared line NAMES (``reconciled_by_id``, ruling **R-FL**),
-            so :class:`~._clearing.StatementCoverage` can say WHICH assertion
+            so :class:`~._holding.StatementCoverage` can say WHICH assertion
             cleared a movement rather than only that one did.  It is the row's
             identity and nothing more: no rule reads it as an ordering, which is
             :attr:`observed_on`'s job with :attr:`asserted_at` breaking a tie.
@@ -104,7 +103,7 @@ class CashAnchorFact:
             vs liability belongs to the net-worth consumers; the one thing the
             walk asks of its account's kind is whether this figure SETS the
             balance or checks it
-            (:attr:`~._walk.CashLedgerWalk.typed_balance_sets_it`, step#1226).
+            (:attr:`~app.services.cash_ledger.CashLedgerWalk.typed_balance_sets_it`, step#1226).
         observed_on: The civil day this balance was TRUE (ruling R-DH) -- the
             business date the whole partition turns on.  Money the bank took on
             or before it (:attr:`app.services.money_moved.Side.bank_day`) is
@@ -170,7 +169,8 @@ class CashAnchorFact:
 
         For the question the balance form asks before its save: what the account's
         records come to that day.  The figure is not read
-        (:attr:`~._walk.CashLedgerWalk.unread`), and the id is one no stored row has.
+        (:attr:`~app.services.cash_ledger.CashLedgerWalk.unread`), and the id is one no
+        stored row has.
 
         Args:
             account_id: The account.
@@ -182,25 +182,6 @@ class CashAnchorFact:
             asserted_at=datetime.combine(day, time.min, tzinfo=timezone.utc),
             recorded_on=day, is_opening=False,
         )
-
-    @property
-    def reconciled_through(self) -> ReconciledThrough:
-        """Return the coverage boundary this assertion establishes.
-
-        An assertion is the closing balance for its civil day, so it reconciles
-        every movement dated on or before :attr:`observed_on` (ruling R-DH (a)).
-        Read off the LAST assertion by the walk's own boundary
-        (:attr:`~._walk.CashLedgerWalk.reconciled_through`, the modelled
-        side's, ruling R-FL).  Both cash replays asked their sources through
-        this until plan step X-f3a-1 moved them onto
-        :class:`~._clearing.StatementCoverage`, and the posting walk's replay
-        is gone since task#2525: it reads the read fold's.
-
-        Returns:
-            The :class:`~app.services.cash_ledger.ReconciledThrough` for this
-            assertion's own civil day.
-        """
-        return ReconciledThrough(self.observed_on.civil)
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -250,17 +231,17 @@ def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
         factory guarantee one), and the state
         :func:`app.services.cash_ledger.resolve_anchor` raises on.
     """
-    return _anchor_facts_by_account((account_id,)).get(account_id, [])
+    return anchor_facts_by_account((account_id,)).get(account_id, [])
 
 
-def _anchor_facts_by_account(
+def anchor_facts_by_account(
     account_ids: Collection[int],
 ) -> dict[int, list[CashAnchorFact]]:
     """Return each of *account_ids*' balance assertions, in assertion order.
 
     The ONE load of the assertion table, over one account's ids or every
     account one owner holds (**ruling#2623**, as
-    :func:`~._openings._governing_openings` is for the openings): one statement whatever
+    :func:`~._openings.governing_openings` is for the openings): one statement whatever
     the number of accounts, its order :func:`cash_anchor_facts`' and its
     reasons.  The rows are grouped by account in the order they arrive, so
     each account's list keeps that order and its first row is its OPENING
@@ -319,11 +300,11 @@ def _anchor_facts_by_account(
 def coverage_for(account_id: int) -> StatementCoverage:
     """Return *account_id*'s clearing rule, loading its assertions.
 
-    The DATABASE twin of :func:`~._clearing.statement_coverage`, for a caller that
+    The DATABASE twin of :func:`~._holding.statement_coverage`, for a caller that
     holds no walk: the card's list of payments already marked paid
     (``reconcile_service._marked``).  A caller holding the walk reads
-    :attr:`~._walk.CashLedgerWalk.coverage` and pays no query.  Both build from one
-    loader's order, so the two cannot come to disagree.
+    :attr:`~app.services.cash_ledger.CashLedgerWalk.coverage` and pays no query.  Both
+    build from one loader's order, so the two cannot come to disagree.
 
     It loads ROWS and not one ``MAX``: which statement cleared a line is a question
     about a PARTICULAR assertion.  One indexed read per account
@@ -333,9 +314,31 @@ def coverage_for(account_id: int) -> StatementCoverage:
         account_id: The account whose clearing rule to build.
 
     Returns:
-        Its :class:`~._clearing.StatementCoverage`.  An account with no
+        Its :class:`~._holding.StatementCoverage`.  An account with no
         assertion history yields one that clears nothing -- the same honest
-        emptiness :func:`~._facts.reconciled_through` answers with a ``None``
+        emptiness :func:`~app.services.cash_ledger.reconciled_through` answers with a ``None``
         day.
     """
     return statement_coverage(cash_anchor_facts(account_id))
+
+
+def coverage_by_account(
+    account_ids: Collection[int],
+) -> dict[int, StatementCoverage]:
+    """Return each of *account_ids*' clearing rule: :func:`coverage_for` over many.
+
+    One statement whatever the number of accounts, for the reader that works out the day
+    of many cards' payments at once (``money_moved._worked_out``).
+
+    Args:
+        account_ids: The accounts whose clearing rules to build.
+
+    Returns:
+        ``{account id: its StatementCoverage}``, one per account; one with no assertion
+        history clears nothing.
+    """
+    facts = anchor_facts_by_account(account_ids)
+    return {
+        account_id: statement_coverage(facts.get(account_id, []))
+        for account_id in account_ids
+    }

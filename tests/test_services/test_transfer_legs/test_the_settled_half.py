@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.transfer import Transfer
-from app.services.money_moved import moved_on
+from app.services.money_moved import moved_on, payment_of
 from app.services.transfer_legs import (
     TransferLeg,
     movement_parent,
@@ -54,7 +54,7 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
             assert [
                 (leg.transfer.id, leg.account_id, leg.is_income,
                  leg.record.account_id, leg.transfer.settled_figure,
-                 leg.record.settled_on)
+                 payment_of(leg).side.bank_day.civil)
                 for leg in legs
             ] == [
                 (settled.id, checking.id, False, checking.id,

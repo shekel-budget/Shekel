@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
 from ._fence_rulings_money_moved import MONEY_MOVED_NON_PRODUCERS
+from ._fence_rulings_typed_balances import TYPED_BALANCES_NON_PRODUCERS
 
 # ── Fail-closed completeness (W9909) ────────────────────────────────
 #
@@ -224,6 +225,10 @@ _ROW_VALUATION_MODULES = frozenset({
 _MONEY_MOVED_MODULES = frozenset({
     "app.services.money_moved",
 })
+# The balances typed for an account, taken out of ``cash_ledger`` below that reader.
+_TYPED_BALANCES_MODULES = frozenset({
+    "app.services.typed_balances",
+})
 # One plan's figure against what was spent on it (step#6232), taken out of
 # ``cash_ledger`` (``unspent_budget``) and ``entry_service`` so every reader asks one
 # value.  Scoped the day it moved, for the reason ``row_valuation`` was.
@@ -340,6 +345,7 @@ _FENCED_MODULE_RULINGS = {
     # The reader of money that moved: its ruling lives whole in
     # :mod:`._fence_rulings_money_moved`.
     "app.services.money_moved": (frozenset(), MONEY_MOVED_NON_PRODUCERS),
+    "app.services.typed_balances": (frozenset(), TYPED_BALANCES_NON_PRODUCERS),
     # One plan's planned against spent: two figures of ONE plan and their
     # difference.  It reads no anchor, date or account, so it is never what an
     # account holds.

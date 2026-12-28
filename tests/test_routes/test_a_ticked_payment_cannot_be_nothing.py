@@ -26,14 +26,23 @@ from app.services.balance_at import (
 )
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._events import all_events, events_of, in_balance, payment_of, shown
+from tests._events import (
+    all_events,
+    events_of,
+    in_balance,
+    matches,
+    payment_of,
+    shown,
+    unmatched,
+)
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     make_its_typed_balance_set_it,
     settle_instant_on,
 )
-from tests.test_routes._undo_button import said, undo_button
+from tests.test_routes._statement_forms import with_the_banks_boxes_open
+from tests.test_routes._undo_button import undo_button
 from tests.test_routes.test_a_revert_below_the_books import _first_rent_row
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _TODAY_PERIOD,
@@ -42,6 +51,7 @@ from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _the_save,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import _restate_directly
+from tests.test_routes.test_cc5_4a3_captions import _bank_lines_said
 
 _AGREES = (Decimal("960.00"), Decimal("0.00"))
 
@@ -66,6 +76,13 @@ def _ticked(seed_user, periods, *, name="Electric", amount="40.00", typed="960.0
     return row.id
 
 
+def _undo_its_match():
+    """Undo the match :func:`_ticked` made: the payment keeps the line's day, and its tick."""
+    (match,) = matches()
+    unmatched(match)
+    db.session.commit()
+
+
 def _on_the_page(seed_user):
     """``(what the records say for the typed day, what is unexplained)`` on Checking's page."""
     db.session.expire_all()
@@ -76,8 +93,12 @@ def _on_the_page(seed_user):
 
 
 def _saved_at(auth_client, row_id, figure, **also):
-    """The page's own Save, with *figure* typed as what was paid, and *also* in other boxes."""
-    save = _the_save(_popover(auth_client, row_id))
+    """The page's own Save, with *figure* typed as what was paid, and *also* in other boxes.
+
+    Where it is matched its amount and day are the bank line's, and the page has those boxes
+    turned off (ruling#7314): turned on here, for what the save says to one that is sent.
+    """
+    save = _the_save(with_the_banks_boxes_open(_popover(auth_client, row_id)))
     assert {"settled_amount", *also} <= set(save), "precondition: the page draws each box"
     for box, typed in {"settled_amount": figure, **also}.items():
         save[box] = typed
@@ -138,8 +159,9 @@ def test_an_account_its_typed_balance_sets_keeps_its_balance(
 def test_any_other_figure_is_saved_and_stays_ticked(
     auth_client, seed_user, seed_periods_today, figure,
 ):
-    """What it cost is corrected in place, and the balance still has it."""
+    """What it cost is corrected in place once its match is undone, and the balance has it."""
     row_id = _ticked(seed_user, seed_periods_today)
+    _undo_its_match()
     ticked_in = payment_of(_fresh(row_id)).side.in_balance_id
 
     assert _saved_at(auth_client, row_id, figure).status_code == 200
@@ -165,16 +187,14 @@ def test_the_way_out_it_names_works(auth_client, seed_user, seed_periods_today):
 
 
 def test_the_line_under_the_boxes_does_not_offer_it(auth_client, seed_user, seed_periods_today):
-    """The bank's line is named, and $0.00 is not said to unmatch it."""
+    """The bank's line is named, and nothing of $0.00 is said: its amount box is turned off."""
     row_id = _ticked(seed_user, seed_periods_today)
     yesterday = display_today() - timedelta(days=1)
 
-    html = _popover(auth_client, row_id)
-
-    under = html[html.index(f'id="matched-to-{row_id}"'):]
-    assert said(under[under.index(">") + 1:under.index("</div>")]) == (
-        f"Matched to the bank's {yesterday.month}/{yesterday.day} $40.00 line."
-    )
+    assert _bank_lines_said(_popover(auth_client, row_id)) == [
+        f"From the bank's {yesterday.month}/{yesterday.day} $40.00 line. To change these, "
+        "undo the match first."
+    ]
 
 
 def test_a_later_day_he_gives_ends_the_tick_and_the_refusal(
@@ -183,8 +203,10 @@ def test_a_later_day_he_gives_ends_the_tick_and_the_refusal(
     """Paid today, he says, so the balance of three days ago had not had it: $0.00 is saved then.
 
     Both typed in one Save are refused, since the payment is still ticked when it is asked.
+    Its match is undone first: until then its day is the bank's (ruling#563).
     """
     row_id = _ticked(seed_user, seed_periods_today)
+    _undo_its_match()
     before, today = events_of(_fresh(row_id)), display_today().isoformat()
 
     together = _saved_at(auth_client, row_id, "0.00", settled_on=today)

@@ -16,6 +16,9 @@ $200.00 and checking read $500.00, where $500.00 and $200.00 are right.
 by every way of marking it paid: Paid, a bank line's match, and a tick on the paying account's
 list.
 
+**One already marked Paid** is asked about too, where a balance is typed for a day before he
+pressed it (:mod:`._paid_since`, **ruling#7331**).
+
 Flask-isolated, and it writes nothing.
 """
 
@@ -37,6 +40,7 @@ from app.services.cash_ledger import (
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg, planned_transfer_legs
 from app.services.transfer_service._card_dates import dated_from, named_balance
+from app.services.transfer_service._paid_since import paid_since
 from app.utils.balance_predicates import is_projected
 
 
@@ -78,7 +82,7 @@ def first_that_could_hold(
     transfer: Transfer, planned_for: date, balances: Sequence[CashAnchorFact],
     calendar: PayCalendar, *, asking_again: int | None = None,
 ) -> int | None:
-    """Return the first of a card's balances an unpaid payment could be in, by id.
+    """Return the first of a card's balances a payment no balance holds could be in, by id.
 
     The payoff of Feb 13 could be in no balance typed before Jan 30, when the paycheck before
     its own opens, so what an earlier one is lower by was never this payment.
@@ -113,10 +117,13 @@ def has_an_amount_of_its_own(transfer: Transfer) -> bool:
         transfer: The transfer.
 
     Returns:
-        ``True`` for an extra payment, a repeating one of a set price, and an automatic
-        one with an amount typed over it.
+        ``True`` for an extra payment, a repeating one of a set price, an automatic one with
+        an amount typed over it, and any marked Paid, whose record says what was sent.
     """
-    return transfer_amount_rule(transfer) is not AmountRule.CARD_PAYMENT
+    return (
+        not is_projected(transfer)
+        or transfer_amount_rule(transfer) is not AmountRule.CARD_PAYMENT
+    )
 
 
 def filled_in_day(
@@ -182,4 +189,5 @@ def unanswered_payments(
         and may_be_in(leg.transfer, balance.observed_on.civil, ctx.calendar())
         and leg.transfer.after_balance_id not in answered
     ]
+    legs += paid_since(card, since, ctx.scenario_id)
     return sorted(legs, key=lambda leg: (dated_from(leg.transfer), leg.transfer.id))

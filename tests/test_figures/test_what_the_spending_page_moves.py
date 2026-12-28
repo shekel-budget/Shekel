@@ -16,7 +16,12 @@ from app.models.category import Category
 from tests._cards import add_card
 from tests._events import bought, paid, transferred
 from tests._repo_root import REPO_ROOT
-from tests._test_helpers import create_savings_account, create_transfer, one_off_row_of
+from tests._test_helpers import (
+    create_savings_account,
+    create_transfer,
+    one_off_row_of,
+    store_a_day_on_each_side,
+)
 from tests.test_figures._expecting import expect
 
 _COUNTS = REPO_ROOT / "tests" / "figures" / "moves" / "spending_counts_recorded_money.py"
@@ -31,6 +36,8 @@ _ENVELOPES = ("Returned", "Food", "More food", "Clothes")
 @pytest.fixture(name="plans")
 def _plans(db, seed_user, seed_periods):
     """What January and February 2026 hold, and each plan's row by its name.
+
+    Held as the version before step#6232 held it, which stored a day on each side of a transfer.
 
     January, in the paycheck of the 2nd: Rent of 1,000.00, due and paid that day, and an open
     envelope in no category holding a 200.00 refund alone.
@@ -92,6 +99,7 @@ def _plans(db, seed_user, seed_periods):
             due_date=date(2026, 2, 15),
         ), on=date(2026, 2, 13))
     db.session.commit()
+    store_a_day_on_each_side(db.session)
     return held
 
 

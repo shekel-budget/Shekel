@@ -119,29 +119,6 @@ class SettleDay:
         return ref_cache.settled_day_basis_id(self.basis)
 
 
-def is_evidence(day: SettleDay) -> bool:
-    """Return whether *day* is its row's OWN, rather than borrowed.
-
-    ``observed``, ``asserted`` and ``entered`` are evidence -- the bank, a
-    balance assertion, or the owner said so -- and ``borrowed`` is the one
-    member that is not (:class:`~app.enums.SettledDayBasisEnum`; only a
-    transfer side is ever borrowed).  The ONE statement of that partition in
-    ``app/`` (the REC-552 study's seam S1): a transfer side's day function
-    (``transfer_service._side_days``), the popover's day boxes and the status
-    seam's mirror all ask it.  It lives beside :class:`SettleDay` rather than
-    in ``transfer_service`` because the seam, which ``transfer_service``
-    calls, asks it too.  The relabel migration's frozen SQL states it for
-    itself, because a migration may not import the application.
-
-    Args:
-        day: A stored or stated day.
-
-    Returns:
-        ``True`` unless *day* is borrowed.
-    """
-    return day.basis is not SettledDayBasisEnum.BORROWED
-
-
 def submitted_settle_day(
     submitted_day: date, recorded: "SettleDay | None",
 ) -> "SettleDay":
@@ -259,37 +236,40 @@ def settle_day_of(bank_day: MovedOn | None) -> "SettleDay | None":
     typed balance's day compares with, and a door states a :class:`SettleDay`.
 
     Args:
-        bank_day: The side's own day (``money_moved.Side.bank_day``), or ``None``.
+        bank_day: The side's day (``money_moved.Side.bank_day``), or ``None``.
 
     Returns:
-        The same day, known the same way.
+        The same day, known the same way; ``None`` for one worked out, which nobody stated.
     """
-    return None if bank_day is None else SettleDay(bank_day.civil, bank_day.basis)
+    if bank_day is None or bank_day.basis is None:
+        return None
+    return SettleDay(bank_day.civil, bank_day.basis)
 
 
 def recorded_settle_day(row: TransactionEntry) -> Optional[SettleDay]:
     """Return the settle day *row* records, or ``None`` when it carries none.
 
-    The read half of the pair, for a row that CARRIES the two columns. Its
-    callers are the ones that must carry a row's day forward without inventing
-    either term: the transfer writer, which reads each side's current day and
-    borrows a sibling's for a side with no evidence
-    (``transfer_service._status``, ruling **R-BAL142**); the statement matcher's
-    candidate construction, which needs to know whether the day it is about to
-    bound a bank line against is a point or an upper bound; and the three form
-    doors, which need it to tell a prefill from a retype
-    (:func:`submitted_settle_day`) -- the transfer popover's per side, off each
-    leg's movement.
+    **The day its bank line posted, while one is matched to it** (step#7250:
+    ``TransactionEntry.line_day``), which is the bank's own word and so ``observed``;
+    else the day somebody put down, off the two columns.  The one place the two are
+    chosen between.
+
+    A page or a balance asks ``money_moved`` instead, which works out the day of a
+    transfer's side that has none here.  What asks this is that reader, and the writers,
+    which carry a day forward without inventing one (``money_writer``,
+    ``transfer_service._status``).
 
     Args:
         row: The payment, purchase or transfer side to read.
 
     Returns:
-        The recorded :class:`SettleDay`, or ``None`` for a row with no settle
-        day.
+        The recorded :class:`SettleDay`.  ``None`` for a purchase the bank has not been
+        seen to take, and for a transfer's side nobody gave a day.
 
     Raises:
         KeyError: Propagated from :func:`settle_day_from_columns`.
         ValueError: Propagated from :func:`settle_day_from_columns`.
     """
+    if row.line_day is not None:
+        return SettleDay(day=row.line_day, basis=SettledDayBasisEnum.OBSERVED)
     return settle_day_from_columns(row.settled_on, row.settled_day_basis_id)

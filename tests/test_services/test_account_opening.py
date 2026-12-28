@@ -244,7 +244,7 @@ class TestTheRecordIsAppendOnly:
 class TestABackDatedAssertionNoLongerRedefinesTheOpening:
     """The defect plan step X-f3c-2a exists to close, shown not firing.
 
-    ``cash_ledger._events.cash_anchor_facts`` marked the opening POSITIONALLY
+    ``typed_balances.cash_anchor_facts`` marked the opening POSITIONALLY
     (``is_opening = index == 0`` over ``(observed_on, created_at, id)``) and
     ``anchor_service.resolve_observation_day`` permits a back-dated assertion.
     So recording a balance for a day earlier than any on file re-elected the

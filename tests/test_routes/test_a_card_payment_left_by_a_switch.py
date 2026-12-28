@@ -23,9 +23,8 @@ import pytest
 
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services.settle_day import recorded_settle_day
-from app.services.transfer_legs import transfer_sides
 from app.utils.balance_predicates import is_projected
+from tests._events import event_of
 from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import _figure
@@ -89,9 +88,7 @@ class TestAStatementsPayment:
         _pay(auth_client, overdue)
 
         db.session.expire_all()
-        assert [
-            recorded_settle_day(leg.record).day for leg in transfer_sides(overdue)
-        ] == [_JAN_27, _JAN_27]
+        assert [side.bank_day.day for side in event_of(overdue).sides] == [_JAN_27, _JAN_27]
 
     def test_carried_forward_it_moves(self, auth_client, overdue, seed_periods):
         """It pays its own statement, so it goes to Jan 30's paycheck, dated today."""

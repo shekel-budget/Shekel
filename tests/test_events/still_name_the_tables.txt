@@ -10,9 +10,10 @@ tests/_events/_read.py: the package itself, whose one reader this is
 tests/_legacy_credit.py: plants the old Credit shapes, which nothing in the app writes any more
 tests/_settle_days.py: builds the settle-day columns for tests of those columns, where the settle-day helpers' old file moved
 tests/_test_helpers/__init__.py: hands on the names of the column builders and row readers its modules define
-tests/_test_helpers/_amount_bases_and_stubs.py: matches two bank lines no act could, for the books rule's own tests
-tests/_test_helpers/_migrations.py: steps the schema down through a migration of the payments' rule
-tests/_test_helpers/_settlements.py: plants the payment an old undo left, text split out of the settle-day helpers' old file
+tests/_test_helpers/_matches.py: writes matches no act could, for the tests of the tables that hold them
+tests/_test_helpers/_settlements.py: plants the payment an old undo left, and a matched record that differs from its line, text split out of the settle-day helpers' old file
+tests/_test_helpers/_sides_with_no_day.py: plants a payment in every state its days can be worked out from, for the reader and its migration
+tests/_test_helpers/_step_downs.py: steps the schema down through a migration of the payments' rule
 tests/figures/cards.py: reads the purchases a card's statement charges, which the app works out
 tests/figures/controls/card_charge.py: adds a dollar straight to the tables, to show which figures move
 tests/figures/controls/loan_payment.py: adds a cent straight to the tables, to show which figures move
@@ -23,6 +24,7 @@ tests/figures/counts/bank_evidence.sql: counts how today's tables hold the recor
 tests/figures/counts/day_pressed.sql: counts how today's tables hold the records of a copy
 tests/figures/counts/days_typed.sql: counts how today's tables hold the records of a copy
 tests/figures/counts/shapes.sql: counts how today's tables hold the records of a copy
+tests/figures/moves/a_matched_items_boxes_are_locked.py: reads the tables of the version before step#7250, which a run compares, and none after it
 tests/figures/moves/a_paid_card_payment_asks_about_the_balance.py: reads the tables of the version before step#6528, which a run compares, and none after it
 tests/figures/moves/a_paid_page_opens_on_its_payment.py: reads the tables of the version before step#6229, which a run compares, and none after it
 tests/figures/moves/a_ticked_bill_is_not_offered_nothing.py: finds the bills it is about by SQL, in the tables of the version a run compares, and none after it
@@ -44,11 +46,13 @@ tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_downgrade.p
 tests/test_models/test_a_cards_cash_back_one_offs_migration/test_the_upgrade.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_cards_spending_is_budgeted_on_checking_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_deleted_month_is_a_record_migration.py: tests a migration, and plants the rows it finds
+tests/test_models/test_a_match_names_what_takes_the_rest_migration.py: grades a migration of the match table by its own column
 tests/test_models/test_a_payment_not_yet_out_migration.py: tests the constraints and the migration that name the balance a payment was not yet out of
 tests/test_models/test_a_payment_stands_only_under_a_paid_item.py: tests the constraints and the migration that hold a payment to a paid item
 tests/test_models/test_a_record_an_act_was_handed_says_so_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_record_of_a_made_transfer_keeps_its_definitions_revision_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_rows_purchases_list_in_one_order.py: stores purchases out of id order, and the app lets nobody choose an id
+tests/test_models/test_a_side_nobody_gave_a_day_stores_none_migration.py: tests a migration, and reads the days it stores and clears
 tests/test_models/test_a_side_record_holds_no_figure.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_ticked_purchases_day_basis_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_a_transfer_holds_its_settled_figure.py: tests a migration, and plants the rows it finds
@@ -104,6 +108,7 @@ tests/test_scripts/test_integrity_check/test_the_consistency_checks.py: breaks s
 tests/test_scripts/test_schema_parity.py: renames a constraint of this table, to see that no drift is reported
 tests/test_services/test_a_card_purchase_waits_for_its_tick.py: links a dated purchase to a balance, which checking's list never does
 tests/test_services/test_a_transfer_side_s_record_is_written_by_the_transfer_arm.py: tests which side link, label and row each side's record is stored with
+tests/test_services/test_a_transfers_day_nobody_gave.py: split out of test_transfer_side_days.py: gives the rule for a side nobody gave a day the other side's, known each way
 tests/test_services/test_amount_source/test_the_door_loads_what_it_prices.py: tests which tables the app's loads read, given lists the case loaded first
 tests/test_services/test_amount_source/test_the_doors_load_what_was_carried_in.py: tests which tables the app's loads read, given lists the case loaded first
 tests/test_services/test_books_boundary/test_a_loan_opens_on_its_origination.py: re-dates a stored payment, to see the database refuse it
@@ -133,7 +138,6 @@ tests/test_services/test_ledger_lines/test_a_movements_lines/test_a_settled_tran
 tests/test_services/test_ledger_lines/test_an_accounts_corrections/test_the_walk.py: links dated money to a balance, which no list off a card does
 tests/test_services/test_ledger_lines/test_the_target_rules.py: hands a stored payment to the rule that books it
 tests/test_services/test_loan_settled_legs/test_the_two_halves.py: plants one side's payment under an open transfer, which the database refuses
-tests/test_services/test_loan_settled_legs/test_the_typed_days_date_each_side.py: reads one side of a transfer as the app works it out, which carries a settled_on
 tests/test_services/test_owner_cash_records.py: compares what a load hands back with the stored rows by id, a transfer's two sides among them
 tests/test_services/test_pay_period_admin.py: takes a payment off through the app's own remover, which is handed the stored rows
 tests/test_services/test_pay_period_reset/test_the_reset.py: takes a payment off through the app's own remover, which is handed the stored rows
@@ -169,7 +173,7 @@ tests/test_services/test_statement_match/test_withdrawal.py: names the database'
 tests/test_services/test_status_seam.py: tests the status code itself
 tests/test_services/test_the_entry_doors_ask_the_movement.py: changes a payment's stored owner, which no door does
 tests/test_services/test_the_pair_record_is_read_by_side.py: settles with the transfer's two record lists already loaded, which is the state it tests
-tests/test_services/test_the_transfer_arm_refuses_before_it_writes.py: hands the settle writer a worked-out day, and deletes and re-links stored records to see it refused
+tests/test_services/test_the_transfer_arm_refuses_before_it_writes.py: asks the settle writer itself, past the doors, and deletes and re-links stored records to see it refused
 tests/test_services/test_transaction_service/test_what_an_undo_takes_away.py: tests the status code itself, and a settle pressed twice
 tests/test_services/test_transfer_legs/test_a_sides_record_is_read_off_its_transfer.py: tests that a side's record is read off its transfer's loaded list
 tests/test_services/test_transfer_legs/test_no_path_reads_a_sides_record_alone.py: reads one side's record by itself, to see its own check notice

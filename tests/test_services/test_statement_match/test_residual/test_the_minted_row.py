@@ -374,11 +374,10 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             payment_of(one).ref for one in (salary, allowance, row)
         }
 
-    def test_the_accepted_group_AGREES(self, app, db, seed_user):
-        """The panel's own re-derivation of the balance this door checked.
+    def test_what_the_match_names_comes_to_the_line(self, app, db, seed_user):
+        """Without the minted row the other two come to $0.05 less than the bank paid.
 
-        Without the minted row as a member the group would read out of
-        agreement forever, on the very act that made it add up.
+        What each stores is added up, not what the line says of it.
         """
         line, salary, allowance = _payroll(seed_user)
 
@@ -387,10 +386,10 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             residual="0.05",
         )
 
-        groups = accepted_acts(seed_user)
-        assert len(groups) == 1
-        assert groups[0].agrees is True
-        assert sum(row.cash_amount for row in groups[0].rows) == line.amount
+        assert sum(
+            payment_of(one).shares[0].amount
+            for one in (salary, allowance, _minted(seed_user)[0])
+        ) == line.amount
 
     def test_the_next_pass_does_NOT_re_offer_it(self, app, db, seed_user):
         """A member is claimed, so nothing may match it to something else."""

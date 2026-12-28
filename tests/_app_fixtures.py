@@ -19,7 +19,9 @@ import os
 # that would have flagged the reimport).
 from datetime import date, datetime, time as dt_time
 
+import bcrypt
 import pytest
+import time_machine
 from flask import Flask
 
 from app import create_app, tax_law as app_tax_law
@@ -61,16 +63,15 @@ def fast_bcrypt():
     Rounds=4 reduces this to ~2ms, saving 10+ seconds across the
     full suite without affecting test correctness.
     """
-    import bcrypt as _bcrypt  # pylint: disable=import-outside-toplevel
-    _original_gensalt = _bcrypt.gensalt
+    _original_gensalt = bcrypt.gensalt
 
     def _fast_gensalt(rounds=4, prefix=b"2b"):
         """Generate a bcrypt salt with minimum work factor."""
         return _original_gensalt(rounds=rounds, prefix=prefix)
 
-    _bcrypt.gensalt = _fast_gensalt
+    bcrypt.gensalt = _fast_gensalt
     yield
-    _bcrypt.gensalt = _original_gensalt
+    bcrypt.gensalt = _original_gensalt
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -115,11 +116,6 @@ def _calendar_sweep():
     if not fake:
         yield
         return
-
-    # Pylint: ``import-outside-toplevel`` -- a test-only dependency imported
-    # only when the sweep is switched on, so an ordinary run never loads it.
-    # pylint: disable=import-outside-toplevel
-    import time_machine
 
     target = datetime.combine(
         date.fromisoformat(fake), dt_time(12, 0), tzinfo=DISPLAY_TIMEZONE,

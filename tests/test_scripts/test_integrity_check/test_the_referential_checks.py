@@ -9,6 +9,7 @@ import pytest
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transaction_template import TransactionTemplate
+from app.services import transfer_service
 from tests._test_helpers import (
     bare_expense_template,
     create_account_of_type,
@@ -178,10 +179,6 @@ class TestReferentialIntegrity:
         for the other.  The transfer carries a REAL category first, so a clean
         FK-16 is graded on a key it resolves rather than on a NULL it skips.
         """
-        # Pylint: ``import-outside-toplevel`` -- the module convention.
-        # pylint: disable=import-outside-toplevel
-        from app.services import transfer_service
-
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "FK Twin Savings",
         )

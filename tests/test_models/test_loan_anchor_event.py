@@ -26,6 +26,7 @@ This module exercises three layers of the model contract:
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -351,7 +352,6 @@ class TestSourceIsIdBased:
         cache.  Catching a future regression where a fast hack adds
         a string compare in a non-display path.
         """
-        import re
         offending = []
         scan_root = REPO_ROOT / "app"
         # Match patterns like ``source.name == "origination"`` or

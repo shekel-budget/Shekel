@@ -3,6 +3,7 @@
 Split from ``tests/test_routes/test_salary.py`` by ``tools/split`` (ruling R-BAL301).
 """
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -173,9 +174,6 @@ class TestCockpitContext:
         paycheck.  With no raises the raises list is empty; today is frozen
         at 2026-03-20.
         """
-        # Pylint: import-outside-toplevel -- file-wide test convention.
-        import json  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             _create_profile(seed_user)
 

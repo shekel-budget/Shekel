@@ -76,7 +76,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from app.services.savings_dashboard_service._display import LIABILITY_KEY
+import pytest
+
+from app.enums import AcctCategoryEnum
+from app.services.savings_dashboard_service._display import (
+    _CATEGORY_KEYS,
+    _CATEGORY_ORDER,
+    LIABILITY_KEY,
+)
 from app.services.savings_dashboard_service._net_worth import (
     _ASSET_BANDS,
     _COMPOSITION_BANDS,
@@ -202,12 +209,6 @@ class TestBandVocabulary:
         with it.  The literal below is now asserted against the mapping that
         assigns it, so a renamed key moves both together or fails here.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import AcctCategoryEnum
-        from app.services.savings_dashboard_service._display import (
-            _CATEGORY_KEYS,
-            _CATEGORY_ORDER,
-        )
         assert set(_COMPOSITION_BANDS) == set(_CATEGORY_ORDER)
         assert _ASSET_BANDS == ("asset", "retirement", "investment", "other")
         assert LIABILITY_KEY == "liability"
@@ -474,6 +475,5 @@ class TestTheGateItself:
 
     def test_a_moved_file_fails_loudly(self):
         """A missing source is an assertion, never a silently empty scan."""
-        import pytest  # pylint: disable=import-outside-toplevel
         with pytest.raises(AssertionError, match="did the file move"):
             _read(Path("app/static/js/no_such_file.js"))

@@ -11,6 +11,7 @@ month of paychecks comes to, at any rhythm, is its producer's
 (``test_retirement_dashboard_service/test_the_last_working_year.py``).
 """
 
+import dataclasses
 from decimal import Decimal
 
 from app.services.retirement_gap_calculator import (
@@ -526,7 +527,6 @@ class TestCalculateGap:
         assert isinstance(result.after_tax_projected_savings, Decimal)
         assert isinstance(result.after_tax_surplus_or_shortfall, Decimal)
         # Verify all 10 dataclass fields are present.
-        import dataclasses
         field_names = {f.name for f in dataclasses.fields(RetirementGapAnalysis)}
         assert field_names == {
             "pre_retirement_net_monthly", "monthly_pension_income",

@@ -35,6 +35,7 @@ from app.services.statement_match import (
     RowKind,
     RuleVerdict,
     TransferEnds,
+    MatchProposal,
 )
 from app.services.statement_match._already_held import (
     AlreadyHeld,
@@ -113,8 +114,6 @@ def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
 
 def _proposal(row):
     """Return a proposal naming *row* for this line."""
-    from app.services.statement_match import MatchProposal  # noqa: PLC0415
-
     return MatchProposal(lines=(_line(),), rows=(row,), day_gap=0)
 
 

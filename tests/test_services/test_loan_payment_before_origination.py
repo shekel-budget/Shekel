@@ -26,6 +26,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import loan_loaders, transfer_service
 from app.models.amount_ownership import AmountOwnership
+from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -112,9 +113,6 @@ class TestTheBoundaryIsInclusive:
           interest  = round(200,000 * 0.05 / 12) = 833.33
           principal = 1,200.00 - 833.33 - 0.00 escrow = 366.67
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at import BalanceContext
-
         acct, checking = loan_and_checking
         with app.app_context():
             create_settled_transfer(
@@ -448,9 +446,6 @@ class TestTheMoneyItProtects:
         principal and routes the entire $1,200.00 to ``excess`` (a Refund
         Receivable) -- while the cash has left checking.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at import BalanceContext
-
         acct, checking = loan_and_checking
         with app.app_context():
             xfer = create_settled_transfer(

@@ -39,6 +39,7 @@ wired together wrong.  What every such act does to copies and trusts is
 from datetime import datetime, timedelta, timezone
 
 from app.extensions import db
+from app.models.user import User
 from app.services import mfa_service
 from app.services.mfa_service import TotpVerificationResult
 from tests._test_helpers import store_backup_codes
@@ -536,7 +537,6 @@ class TestBackupCodeInvalidatesOtherSessions:
             # because the autouse own_database fixture caches the seed_user
             # instance from before the request.
             db.session.expire_all()
-            from app.models.user import User  # pylint: disable=import-outside-toplevel
             reloaded = db.session.get(User, user_id)
             assert reloaded.trusts_ended_at is not None, (
                 "Backup-code consume must stamp trusts_ended_at."
@@ -571,7 +571,6 @@ class TestBackupCodeInvalidatesOtherSessions:
             _login_with_totp(app, "test@shekel.local", "testpass")
 
             db.session.expire_all()
-            from app.models.user import User  # pylint: disable=import-outside-toplevel
             reloaded = db.session.get(User, user_id)
             assert reloaded.trusts_ended_at is None, (
                 "TOTP login must NOT bump trusts_ended_at; "
@@ -633,8 +632,6 @@ class TestExistingInvariantsPreserved:
         forgetting its call).
         """
         with app.app_context():
-            from app.models.user import User  # pylint: disable=import-outside-toplevel
-
             before = datetime.now(timezone.utc)
             resp = auth_client.post("/change-password", data={
                 "current_password": "testpass",
@@ -658,8 +655,6 @@ class TestExistingInvariantsPreserved:
         explicit user-initiated "log out all other sessions" route.
         """
         with app.app_context():
-            from app.models.user import User  # pylint: disable=import-outside-toplevel
-
             before = datetime.now(timezone.utc)
             resp = auth_client.post("/invalidate-sessions")
             after = datetime.now(timezone.utc)

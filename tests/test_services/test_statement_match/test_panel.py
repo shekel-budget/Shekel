@@ -18,6 +18,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._cards import parked_card
+from app.services.statement_match._creations import NewEnvelope
 from app.services.statement_match._panel import (
     AddAct,
     AddTab,
@@ -539,8 +540,6 @@ class TestARuleNamesTheDestinationTheCardChose:
 
     def test_the_new_envelope_arm_states_what_the_owner_typed(self):
         """The other half, for the arm where no row exists yet."""
-        from app.services.statement_match._creations import NewEnvelope
-
         rule = rule_creating(7, NewEnvelope(name="Lowe's", category_id=3))
 
         assert rule.answer is RuleAnswer.NEW_ENVELOPE

@@ -43,6 +43,8 @@ file is named for the commit and the IDs are preserved as
 ``test_c24_<n>_*`` so a future audit cross-walk is trivial.
 """
 
+import importlib
+import inspect
 from decimal import Decimal
 
 import pytest
@@ -293,9 +295,6 @@ class TestC24MigrationRoundTrip:
     def test_migration_module_has_upgrade_and_downgrade(self):
         """The migration declares both directions, and the
         downgrade is not a bare ``pass``."""
-        import importlib  # pylint: disable=import-outside-toplevel
-        import inspect  # pylint: disable=import-outside-toplevel
-
         module = importlib.import_module(
             "migrations.versions."
             "c24a1f6e0b8d_reconcile_check_domains_interest_apy_",

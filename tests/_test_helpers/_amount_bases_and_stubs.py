@@ -4,6 +4,16 @@ amount seam, and paycheck lines and pay stubs.
 
 from decimal import Decimal
 
+from sqlalchemy import text
+
+from app import ref_cache
+from app.enums import CalcMethodEnum, PaycheckLineKindEnum
+from app.extensions import db
+from app.models.pay_stub import PayStub, PayStubLineAmount, PayStubWithholding
+from app.models.paycheck_line import PaycheckLine
+from app.services import salary_row_pricing
+from app.services.cash_ledger import derived_amount_basis
+
 from ._salary_and_entries import make_salary_profile
 from ._prices_and_rules import make_line_cadence_rule
 from ._read_passes import transfer_amount
@@ -91,11 +101,6 @@ def amount_basis_for(row):
         The :class:`~app.services.cash_ledger.AmountBasis` for that row's owner
         and scenario.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import derived_amount_basis
-
     return derived_amount_basis(row.account.user_id, row.scenario_id)
 
 
@@ -124,11 +129,6 @@ def count_amount_bases(monkeypatch):
     Returns:
         The list the counter appends ``(user_id, scenario_id)`` to.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services import salary_row_pricing
-
     built = []
     real = salary_row_pricing.salary_pricing
 
@@ -214,14 +214,6 @@ def make_flat_paycheck_line(profile, name, amount, kind):
     Returns:
         The flushed :class:`~app.models.paycheck_line.PaycheckLine`.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import CalcMethodEnum
-    from app.extensions import db
-    from app.models.paycheck_line import PaycheckLine
-
     line = PaycheckLine(
         salary_profile=profile,
         paycheck_line_kind_id=ref_cache.paycheck_line_kind_id(kind),
@@ -251,12 +243,6 @@ def build_pay_stub_world(owner):
     Returns:
         ``(profile, {"health", "vision", "dental", "roth", "phone": line})``.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.enums import PaycheckLineKindEnum
-    from app.extensions import db
-
     profile = make_salary_profile(owner, db.session, name="Day Job")
     db.session.flush()
     pre_tax = PaycheckLineKindEnum.PRE_TAX_DEDUCTION
@@ -299,14 +285,6 @@ def add_test_pay_stub(profile, payday, base_pay, taxes, lines=()):
         The flushed :class:`~app.models.pay_stub.PayStub`, switched on.  The
         profile's ``pay_stubs`` is expired, so the next read sees it.
     """
-    # Pylint: ``import-outside-toplevel`` -- the circular-dependency avoidance
-    # the loan helpers in ``_loans.py`` state: this module loads before the
-    # app's models.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.extensions import db
-    from app.models.pay_stub import PayStub, PayStubWithholding
-
     stub = PayStub(
         salary_profile_id=profile.id, payday=payday, base_pay=Decimal(base_pay),
         withholdings=[
@@ -340,11 +318,6 @@ def record_test_pay_stub_year_to_date(stub, ytd_gross, taxes):
         taxes: ``{WithholdingKindEnum member: year-to-date string}``, each a
             tax the stub records.
     """
-    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.extensions import db
-
     rows = {row.withholding_kind_id: row for row in stub.withholdings}
     stub.ytd_gross = Decimal(ytd_gross)
     for member, amount in taxes.items():
@@ -363,12 +336,6 @@ def empty_pay_stub_year_to_date(stub_id):
     Args:
         stub_id: The saved :class:`~app.models.pay_stub.PayStub`'s id.
     """
-    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
-
-    from app.extensions import db
-
     db.session.execute(text(
         "UPDATE salary.pay_stubs SET ytd_gross = NULL WHERE id = :id"
     ), {"id": stub_id})
@@ -380,11 +347,6 @@ def empty_pay_stub_year_to_date(stub_id):
 
 def _stub_line_amount(entry):
     """One :func:`add_test_pay_stub` line entry as its ``PayStubLineAmount`` row."""
-    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.models.pay_stub import PayStubLineAmount
-
     line, amount = entry[0], entry[1]
     return PayStubLineAmount(
         paycheck_line_id=line.id,

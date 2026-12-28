@@ -8,10 +8,11 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import statement_match
+from app.services import account_service, statement_match
 from app.services.ledger_lines import category_key
 from app.services.statement_match import RowKind
 from tests._ledger_reads import ledger_net
+from tests._test_helpers import create_transfer
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -194,12 +195,6 @@ def _a_transfer(seed_user, *, amount="100.00"):
     Returns:
         The :class:`~app.models.transfer.Transfer`.
     """
-    # Pylint: ``import-outside-toplevel`` -- one caller, and the transfer
-    # service is not otherwise part of this module's subject.
-    # pylint: disable=import-outside-toplevel
-    from app.services import account_service
-    from tests._test_helpers import create_transfer
-
     destination = account_service.create_account(
         account_service.AccountSpec(
             user_id=seed_user["user"].id,

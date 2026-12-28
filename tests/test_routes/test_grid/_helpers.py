@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.ref import TransactionType
-from app.services import balance_at
+from app.services import balance_at, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
 from app.services.generation_schedule import GenerationSchedule
@@ -65,8 +65,6 @@ def _generate_first_row(template, seed_user, periods):
     plan step balance:X-au-e's refusal is keyed on, so a hand-built row would
     grade the gate against a shape the app never writes.
     """
-    from app.services import recurrence_engine  # pylint: disable=import-outside-toplevel
-
     created = recurrence_engine.generate_for_template(
         template,
         GenerationSchedule.for_period_ids(

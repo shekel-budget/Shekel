@@ -5,10 +5,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
+from app.audit_infrastructure import AUDITED_TABLES
 from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
+from app.routes.accounts import accounts_bp as package_bp
+from app.routes.accounts._bp import accounts_bp as leaf_bp
 from tests._csrf_tokens import without_csrf_tokens
 
 from ._helpers import _login_as
@@ -693,7 +696,6 @@ class TestAccountTypeMultiTenantOwnership:
         registry must reflect that so the deploy's trigger-count
         check refuses a database that lacks this table's trigger.
         """
-        from app.audit_infrastructure import AUDITED_TABLES  # pylint: disable=import-outside-toplevel
         assert ("ref", "account_types") in AUDITED_TABLES
 
 
@@ -719,6 +721,4 @@ class TestAccountsBlueprintReExport:
         register a parallel set of routes against the app and the
         URL surface would silently diverge.
         """
-        from app.routes.accounts import accounts_bp as package_bp  # pylint: disable=import-outside-toplevel
-        from app.routes.accounts._bp import accounts_bp as leaf_bp  # pylint: disable=import-outside-toplevel
         assert package_bp is leaf_bp

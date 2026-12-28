@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service
@@ -182,9 +183,6 @@ def _add_mortgage_account(
     Returns:
         The new mortgage Account.
     """
-    # pylint: disable=import-outside-toplevel
-    from app.enums import AcctTypeEnum
-
     return create_loan_account(
         seed_user, db.session,
         LoanSpec(

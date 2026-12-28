@@ -4,6 +4,18 @@ settled.
 
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import RaiseTypeEnum
+from app.extensions import db
+from app.models.ref import FilingStatus
+from app.models.salary_profile import SalaryProfile
+from app.models.salary_raise import SalaryRaise
+from app.services import pay_list_service
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import reconciled_through
+from app.services.entry_service import update_entry
+from app.utils.dates import display_today
+from tests._events import event
 from tests._settle_days import an_entered_day
 
 
@@ -27,14 +39,6 @@ def start_test_pay_list(profile, pay, payday=None):
     Returns:
         The flushed :class:`~app.models.salary_pay_entry.SalaryPayEntry`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.services import pay_list_service
-    from app.services.balance_at import BalanceContext
-    from app.utils.dates import display_today
-
     db.session.flush()
     ctx = BalanceContext.build(profile.user_id)
     if payday is None:
@@ -75,12 +79,6 @@ def make_salary_profile(
     Returns:
         The added :class:`~app.models.salary_profile.SalaryProfile`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.ref import FilingStatus
-    from app.models.salary_profile import SalaryProfile
-
     filing = db_session.query(FilingStatus).first()
     profile = SalaryProfile(
         period_end_days_before_payday=6,
@@ -121,13 +119,6 @@ def make_recurring_raise(
     Returns:
         The added :class:`~app.models.salary_raise.SalaryRaise`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import RaiseTypeEnum
-    from app.models.salary_raise import SalaryRaise
-
     row = SalaryRaise(
         salary_profile_id=profile_id,
         raise_type_id=ref_cache.raise_type_id(RaiseTypeEnum.MERIT),
@@ -195,14 +186,6 @@ def mark_purchase_settled(db_session, account, purchase, settled_on=None):
             Either way a fixture expecting the settled bucket is asking for
             something production cannot produce.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import reconciled_through
-    from app.services.entry_service import update_entry
-    from app.utils.dates import display_today
-    from tests._events import event
-
     settled_on = settled_on or purchase.happened_on
     # The guard asks the PRODUCTION rule, not a lookalike: if this helper
     # spelled the comparison itself it could come to disagree with the

@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.models.loan_params import LoanParams
 from app.services import balance_at, home_equity_service, property_equity_chart
 from app.services.balance_at._loan_stream import loan_timeline
 from app.services.balance_at._plan import memoized_plan
@@ -139,9 +140,6 @@ class TestPropertyEquityChartProducer:
         ``figures.is_paid_off`` in ``balance_at._secured_debt`` and this test fails
         with a non-empty debt line.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.loan_params import LoanParams
-
         with app.app_context():
             today = date.today()
             prop = _make_property(

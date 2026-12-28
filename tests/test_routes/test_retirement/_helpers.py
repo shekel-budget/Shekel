@@ -19,7 +19,7 @@ from app.models.user import UserSettings
 from app.models.investment_params import InvestmentParams
 from app.services import account_service
 from app.models.ref import AccountType, FilingStatus, TransactionType
-from app.utils.dates import display_today
+from app.utils.dates import add_months, display_today
 from tests._test_helpers import (
     make_every_period_rule,
     make_recurring_raise,
@@ -142,8 +142,6 @@ def _seed_overfunded(seed_user, db_session):
     ~ $2,200 * 26 / 0.04), so both levers report already_funded at their
     baselines.  Shared by the acceptance-fix-3 override-rendering tests.
     """
-    from app.utils.dates import add_months
-
     _create_salary_profile(seed_user, db_session)
     settings = (
         db_session.query(UserSettings)
@@ -185,8 +183,6 @@ def _seed_underfunded(seed_user, db_session):
     ($10k * 1.07^35 < $110k).  Shared by the lever-fragment (P2c) and
     readiness-fragment (P3a) route tests.
     """
-    from app.utils.dates import add_months
-
     _create_salary_profile(seed_user, db_session)
     settings = (
         db_session.query(UserSettings)

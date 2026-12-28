@@ -7,10 +7,17 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import transaction_service
+from app.models.account import Account
+from app.models.transfer import Transfer
+from app.services import account_service, transaction_service, transfer_service
 
 from tests._events import BankDay, HowKnown, event_of, match_on, payment_of, side_on
-from tests._test_helpers import an_entered_day, on_both_sides
+from tests._test_helpers import (
+    an_entered_day,
+    create_transfer,
+    on_both_sides,
+    open_books_before_the_first_assertion,
+)
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -54,13 +61,6 @@ class TestATransferIsMatchedThroughItsService:
         Returns:
             The :class:`~app.models.transfer.Transfer`.
         """
-        from app.models.account import Account  # local: this class only
-        from app.services import account_service, transfer_service
-        from tests._test_helpers import (
-            create_transfer,
-            open_books_before_the_first_assertion,
-        )
-
         destination = account_service.create_account(
             account_service.AccountSpec(
                 user_id=seed_user["user"].id,
@@ -177,8 +177,6 @@ class TestATransferIsMatchedThroughItsService:
         borrowing the press day, so a Checking statement showing another day
         moves Checking (its own now) and Savings (still borrowing) together.
         """
-        from app.services import transfer_service  # local: this class only
-
         transfer = self._a_transfer(seed_user)
         transfer_service.settle_transfer(transfer.id, seed_user["user"].id)
         db.session.flush()
@@ -237,8 +235,6 @@ class TestATransferIsMatchedThroughItsService:
         hidden transfer, a state no door wrote, until plan step
         ``balance:X-bi-6-4d-2`` made a transfer one row (ruling **R-BAL258**).
         """
-        from app.models.transfer import Transfer  # local: this test only
-
         transfer = self._a_transfer(seed_user)
         parent = db.session.get(Transfer, transfer.id)
         parent.is_deleted = True

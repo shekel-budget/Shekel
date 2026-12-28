@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.exc import DataError as SADataError, IntegrityError as SAIntegrityError
 
 from app.extensions import db
 from app.models.transfer import Transfer
@@ -80,8 +81,6 @@ class TestNegativePaths:
         Why: A zero-amount transfer is financially meaningless. The DB constraint
         catches this before the recurrence engine ever runs.
         """
-        from sqlalchemy.exc import IntegrityError as SAIntegrityError
-
         with app.app_context():
             with pytest.raises(SAIntegrityError) as exc:
                 self._make_template_with_rule(
@@ -103,8 +102,6 @@ class TestNegativePaths:
         Why: A self-transfer is logically meaningless and could corrupt balance
         calculations. The DB constraint prevents it before the service runs.
         """
-        from sqlalchemy.exc import IntegrityError as SAIntegrityError
-
         with app.app_context():
             same_account_id = seed_user["account"].id
             with pytest.raises(SAIntegrityError):
@@ -198,8 +195,6 @@ class TestNegativePaths:
         flow, causing incorrect account balances. The DB constraint prevents
         it before the service ever runs.
         """
-        from sqlalchemy.exc import IntegrityError as SAIntegrityError
-
         with app.app_context():
             with pytest.raises(SAIntegrityError) as exc:
                 self._make_template_with_rule(
@@ -228,8 +223,6 @@ class TestNegativePaths:
         self-transfer, and negative-amount boundaries already have pinned
         rejection tests; max-amount overflow did not.
         """
-        from sqlalchemy.exc import DataError as SADataError
-
         with app.app_context():
             with pytest.raises(SADataError):
                 self._make_template_with_rule(

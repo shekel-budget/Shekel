@@ -47,6 +47,7 @@ from decimal import Decimal
 import pytest
 
 from app.enums import BusinessDayShiftEnum
+from app.services import pay_era_write, pay_schedule_service
 from app.services.pay_calendar import (
     PayCadence,
     PayCalendar,
@@ -54,7 +55,7 @@ from app.services.pay_calendar import (
     cadence_steps_to,
     nominal_payday,
 )
-from app.services.pay_calendar import _eras, _grid
+from app.services.pay_calendar import _cadence, _eras, _grid
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
 from app.utils.dates import SHORTEST_MONTH_DAYS
 
@@ -175,10 +176,7 @@ class TestTheMonthGridsHoldTheContractAgainstAListing:
         absent from another is a ``KeyError`` 500 on the path that reaches
         the gap, so the sets are held equal here rather than discovered.
         """
-        # pylint: disable=protected-access,import-outside-toplevel
-        from app.services import pay_era_write, pay_schedule_service
-        from app.services.pay_calendar import _cadence
-
+        # pylint: disable=protected-access
         kinds = frozenset({FixedDays, Monthly, SemiMonthly})
         assert _grid.KINDS == kinds
         for table in (

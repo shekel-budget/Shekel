@@ -15,6 +15,7 @@ from app.enums import (
     RaiseTypeEnum,
 )
 from app.extensions import db
+from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
@@ -60,7 +61,6 @@ class TestLoadPayrollFeeds:
     @staticmethod
     def _params_for(account_id, salary_profile_id=None):
         """Attach an :class:`InvestmentParams` row and return the map entry."""
-        from app.models.investment_params import InvestmentParams
         params = InvestmentParams(
             account_id=account_id,
             assumed_annual_return=Decimal("0.07"),

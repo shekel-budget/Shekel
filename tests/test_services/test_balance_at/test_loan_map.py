@@ -25,6 +25,7 @@ from app.services.balance_at._resolution import configured_loan, resolved_loan
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     all_periods,
+    create_account_of_type,
     create_hysa_account,
     insert_trueup_event,
     last_covered_day,
@@ -469,11 +470,6 @@ class TestTheLoanGateIsOneQuestion:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_mortgage_with_no_loan_params_is_not_a_loan_under_either(self, app, seed_user):
         """The other side: Mortgage-typed, terms never entered -> NOT a loan."""
-        # Pylint: ``import-outside-toplevel`` -- the shared factory is imported
-        # lazily here exactly as the sibling fall-through test does it.
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_account_of_type
-
         with app.app_context():
             acct = create_account_of_type(
                 seed_user, db.session, "Mortgage", "Terms Never Entered",

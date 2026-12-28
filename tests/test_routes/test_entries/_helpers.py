@@ -9,11 +9,10 @@ from app.extensions import db
 from app.models.category import Category
 from app.models.scenario import Scenario
 from app.models.ref import AccountType, TransactionType
-from app.models.user import User, UserSettings
-from app.services.auth_service import hash_password
 from app.services import account_service
 
 from tests._events import bought
+from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
@@ -91,22 +90,7 @@ def _create_other_user_txn():
     Returns:
         dict with keys: user, transaction.
     """
-    other_user = User(
-        email="other_owner@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other Owner",
-    )
-    db.session.add(other_user)
-    db.session.flush()
-
-
-    # The account_service factory requires the user to have at least one pay
-    # period to anchor against.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    from tests._test_helpers import open_owner_calendar as _open_calendar
-    _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
-    settings = UserSettings(user_id=other_user.id)
-    db.session.add(settings)
+    other_user = add_other_owner("other_owner@shekel.local", "Other Owner")
 
     checking_type = db.session.query(AccountType).filter_by(
         name="Checking",

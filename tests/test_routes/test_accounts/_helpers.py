@@ -5,23 +5,23 @@
 from datetime import date
 from decimal import Decimal
 
+from flask import template_rendered
 from sqlalchemy import text
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.models.user import User, UserSettings
 from app.models.ref import AccountType
-from app.services.auth_service import hash_password
-from app.services import transfer_service
+from app.services import account_service, transfer_service
 from app.utils.dates import display_today
+from tests._cards import add_card
 from tests._events import Plan, bought, events_of
+from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
     make_expense_template,
-    open_owner_calendar,
 )
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
@@ -46,24 +46,7 @@ def _create_other_user_account():
     Returns:
         dict with keys: user, account.
     """
-    from app.services import account_service  # pylint: disable=import-outside-toplevel
-
-    other_user = User(
-        email="other@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other User",
-    )
-    db.session.add(other_user)
-    db.session.flush()
-
-    settings = UserSettings(user_id=other_user.id)
-    db.session.add(settings)
-
-    # The factory needs at least one period to anchor against.  Dated far
-    # before any test's typical 2026 range so it does not collide with periods
-    # generated later by the test body.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    open_owner_calendar(other_user.id, date(2024, 1, 5))
+    other_user = add_other_owner()
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     account = account_service.create_account(
@@ -137,8 +120,6 @@ class _TestTheReconcileRouteMembers:
             definition on *account* (:func:`generate_row_of`, plan step
             balance:X-cf-4).
         """
-        from tests._cards import add_card
-
         template = make_expense_template(
             db.session, seed_user, amount="500.00", name=name,
             category_key="Groceries", is_envelope=True, account=account,
@@ -248,10 +229,6 @@ def _capture_cash_detail_context(app, auth_client, account_id, *, setup=False):
     Asserts the cash-detail template rendered (a 200 page), so the helper
     fails loud on a redirect / 404 rather than reading a wrong context.
     """
-    # Pylint: import-outside-toplevel -- deferred import is the file-wide
-    # test convention.
-    from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
     recorded = []
 
     def _record(_sender, template, context, **_extra):

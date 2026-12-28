@@ -7,13 +7,16 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import EmployerContributionTypeEnum
+from app.enums import AcctCategoryEnum, EmployerContributionTypeEnum
 from app.extensions import db
 from app.models.user import UserSettings
 from app.models.investment_params import InvestmentParams
+from app.models.pension_profile import PensionProfile
 from app.services import account_service
 from app.services.balance_at import BalanceContext
-from app.models.ref import AccountType
+from app.models.ref import AccountType, RaiseType
+from app.models.salary_raise import SalaryRaise
+from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
 
@@ -150,12 +153,6 @@ class TestReturnRateClarity:
     def test_gap_analysis_user_created_pretax_type(self, app, seed_user):
         """A user-created Retirement type with is_pretax=True is flagged
         as traditional (pre-tax) in the gap analysis projections."""
-        from app.enums import AcctCategoryEnum
-        from app.services.retirement_plan import (
-            load_retirement_inputs,
-            picture_at,
-        )
-
         with app.app_context():
             _create_salary_profile(seed_user, db.session)
             settings = db.session.query(UserSettings).filter_by(
@@ -204,12 +201,6 @@ class TestReturnRateClarity:
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_gap_analysis_posttax_type(self, app, seed_user):
         """A Retirement type with is_pretax=False is NOT flagged as traditional."""
-        from app.enums import AcctCategoryEnum
-        from app.services.retirement_plan import (
-            load_retirement_inputs,
-            picture_at,
-        )
-
         with app.app_context():
             _create_salary_profile(seed_user, db.session)
             settings = db.session.query(UserSettings).filter_by(
@@ -258,11 +249,6 @@ class TestReturnRateClarity:
     @pytest.mark.usefixtures("auth_client")
     def test_gap_analysis_no_retirement_accounts(self, app, seed_user):
         """Gap analysis returns empty projections when no retirement accounts exist."""
-        from app.services.retirement_plan import (
-            load_retirement_inputs,
-            picture_at,
-        )
-
         with app.app_context():
             inputs = load_retirement_inputs(
                 BalanceContext.build(seed_user["user"].id),
@@ -305,12 +291,6 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         ``ck_salary_raises_terminal_year_not_before_effective``, which is a
         test that expires rather than one that measures.
         """
-        # Pylint: ``import-outside-toplevel`` (2) -- both models are imported
-        # locally, exactly as the neighbouring raise-seeding case in this
-        # module does, so the module's import block is left unchanged.
-        from app.models.ref import RaiseType  # pylint: disable=import-outside-toplevel
-        from app.models.salary_raise import SalaryRaise  # pylint: disable=import-outside-toplevel
-
         profile = _create_salary_profile(seed_user, db.session)
         merit = db.session.query(RaiseType).filter_by(name="merit").one()
         starts = effective_year or (display_today().year + 1)
@@ -407,12 +387,6 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         one-time raise an end year, so a row for one would state a question
         that cannot be answered.
         """
-        # Pylint: ``import-outside-toplevel`` (2) -- both models are imported
-        # locally, exactly as the neighbouring raise-seeding case in this
-        # module does, so the module's import block is left unchanged.
-        from app.models.ref import RaiseType  # pylint: disable=import-outside-toplevel
-        from app.models.salary_raise import SalaryRaise  # pylint: disable=import-outside-toplevel
-
         profile = _create_salary_profile(seed_user, db.session)
         merit = db.session.query(RaiseType).filter_by(name="merit").one()
         db.session.add(SalaryRaise(
@@ -609,8 +583,6 @@ class TestAssumptionSaves:
         settings column untouched, and the reloaded page projects from
         the new resolved date (recomputed countdown header).
         """
-        from app.models.pension_profile import PensionProfile
-
         profile = _create_salary_profile(seed_user, db.session)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         settings = db.session.query(UserSettings).filter_by(
@@ -657,8 +629,6 @@ class TestAssumptionSaves:
         hire date, so the shared pension validator rejects it at 422
         and nothing persists.
         """
-        from app.models.pension_profile import PensionProfile
-
         profile = _create_salary_profile(seed_user, db.session)
         pension = PensionProfile(
             user_id=seed_user["user"].id,
@@ -693,8 +663,6 @@ class TestAssumptionSaves:
         the 2018 hire, but precedes the earliest date -- the shared
         pension validator rejects it at 422 and nothing persists.
         """
-        from app.models.pension_profile import PensionProfile
-
         profile = _create_salary_profile(seed_user, db.session)
         pension = PensionProfile(
             user_id=seed_user["user"].id,

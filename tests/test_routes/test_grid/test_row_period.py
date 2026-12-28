@@ -1,11 +1,16 @@
 """Grid route tests: a row matched by its own period, and a one-off's rows grouped by name."""
 
+import re
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
+from app import ref_cache
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services.one_off import OneOffToPlace, place_one_off
 
 from tests._test_helpers import (
     current_pay_period,
@@ -53,8 +58,6 @@ class TestGridMatchedByRowPeriod:
         ``no_periods`` branch) so the test fails loud rather than
         silently inspecting the wrong context.
         """
-        from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
         recorded: list[tuple] = []
 
         def _record(_sender, template, context, **_extra):
@@ -102,9 +105,6 @@ class TestGridMatchedByRowPeriod:
         int)``, and every value is a non-empty list of ``Transaction``
         ORM objects.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -174,9 +174,6 @@ class TestGridMatchedByRowPeriod:
         (a), (b) and (c); the matched lists include only the correct txn;
         (d) does not appear in any matched list.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum, TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -311,8 +308,6 @@ class TestGridMatchedByRowPeriod:
         Scoped to the whole ``app/routes/grid/`` package since plan step
         C2-f2b; see :func:`_grid_route_source`.
         """
-        import re  # pylint: disable=import-outside-toplevel
-
         grid_source = _grid_route_source()
         current_anchor_balance_reads = len(
             re.findall(r"\.current_anchor_balance\b", grid_source),
@@ -368,10 +363,6 @@ class TestTheGridGroupsAOneOffsRowsByName:
     @staticmethod
     def _place(seed_user, period, name, **spec):
         """Place a one-off called *name* in *period* through the producer."""
-        from app.services.one_off import OneOffToPlace, place_one_off  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-
         fields = {
             "user_id": seed_user["user"].id,
             "account_id": seed_user["account"].id,

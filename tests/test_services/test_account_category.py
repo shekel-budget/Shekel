@@ -29,6 +29,7 @@ import pytest
 from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.services import account_category
+from app.services.savings_dashboard_service import _display
 from app.services.savings_dashboard_service._display import (
     LIABILITY_KEY,
     _CATEGORY_KEYS,
@@ -232,8 +233,6 @@ class TestTheTwoSpellingsAreOneAnswer:
         at runtime and shows the grouping raising -- so the failure this arm
         names is demonstrated rather than asserted.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service import _display
         assert set(_CATEGORY_KEYS.values()) | {_OTHER_KEY} <= set(
             _display._CATEGORY_ORDER,  # pylint: disable=protected-access
         )
@@ -249,8 +248,7 @@ class TestTheTwoSpellingsAreOneAnswer:
         silently create a group the template has no label, icon, chart band or
         CSS token for, which is finding N-108's defect one language back.
         """
-        # pylint: disable=import-outside-toplevel,protected-access
-        from app.services.savings_dashboard_service import _display
+        # pylint: disable=protected-access
         with app.app_context():
             projection = SimpleNamespace(
                 account=SimpleNamespace(id=1, account_type=None),

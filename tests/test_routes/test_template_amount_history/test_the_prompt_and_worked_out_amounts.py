@@ -16,7 +16,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import template_amount_service as tas
+from app.services import template_amount_service as tas, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.obligations_aggregator import todays_price
@@ -35,6 +35,7 @@ from tests._seed_owner_fixtures import log_in_seed_user
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests._form_controls import enabled_form_controls
+from tests.test_routes.test_templates._helpers import _create_template, _future_override_txn
 
 from ._helpers import (
     _template_with_history,
@@ -88,9 +89,6 @@ class TestTheConflictChooserRoundTrip:
         stays future, after every existing version, so the delta below is an
         append in sorted order.*
         """
-        from tests.test_routes.test_templates._helpers import (
-            _create_template, _future_override_txn,
-        )
         template = _create_template(
             seed_user, cadence=EVERY_PERIOD, amount="1200.00",
         )
@@ -247,9 +245,6 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         moved.
         """
         with app.app_context():
-            from tests.test_routes.test_templates._helpers import (
-                _create_template, _future_override_txn,
-            )
             template = _create_template(
                 seed_user, cadence=EVERY_PERIOD, amount="1200.00",
             )
@@ -292,9 +287,6 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         shows none.
         """
         with app.app_context():
-            from tests.test_routes.test_templates._helpers import (
-                _create_template, _future_override_txn,
-            )
             template = _create_template(
                 seed_user, name="Day Job", txn_type="Income",
                 cadence=EVERY_PERIOD, amount="2000.00",
@@ -334,7 +326,6 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         a dormant series as the salary case does.
         """
         with app.app_context():
-            from app.services import transfer_recurrence
             loan = create_loan_account(seed_user, db.session)
             template = make_loan_payment_template(
                 db.session, seed_user, loan, amount="500.00",
@@ -400,7 +391,6 @@ class TestAWorkedOutAmountIsShownNotTyped:
     @staticmethod
     def _salary_definition(seed_user):
         """A paycheck definition priced at $2,000.00 before its profile named it."""
-        from tests.test_routes.test_templates._helpers import _create_template
         template = _create_template(
             seed_user, name="Day Job", txn_type="Income",
             cadence=EVERY_PERIOD, amount="2000.00",

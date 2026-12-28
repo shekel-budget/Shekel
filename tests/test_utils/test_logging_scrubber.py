@@ -25,6 +25,7 @@ from app.utils.logging_config import (
     SensitiveFieldScrubber,
     _redact_value,
     _scrub_text,
+    _SENSITIVE_PATTERNS,
 )
 
 
@@ -450,8 +451,6 @@ class TestRedactValueHelper:
 
     def test_redact_value_preserves_key_and_separator(self):
         """The helper keeps the key+separator and replaces only the value."""
-        from app.utils.logging_config import _SENSITIVE_PATTERNS
-
         match = _SENSITIVE_PATTERNS[1].search("token password=hunter2 end")
         assert match is not None
 

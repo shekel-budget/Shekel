@@ -11,6 +11,8 @@ import pytest
 
 from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
+from app.models.transfer_template import TransferTemplate
+from app.routes.loan.payment_transfer import ANOTHER_PAYMENT_TRACKS_THE_LOAN
 from app.services.balance_at import BalanceContext
 from app.services import balance_at, escrow_calculator, loan_loaders
 from app.services.obligations_aggregator import todays_price
@@ -79,8 +81,6 @@ class TestPaymentDrift:
         the loan page's plan sums this definition's occurrences since plan
         step R16-b-2 and refuses a series nobody stated.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         tpl = TransferTemplate(
             user_id=seed_user["user"].id,
             newest_from_account_id=seed_user["account"].id,
@@ -402,7 +402,6 @@ class TestPaymentDrift:
                 "amount": str(contract - Decimal("50.00")),
             },
         )
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
         payment = (
             db.session.query(TransferTemplate)
             .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
@@ -473,7 +472,6 @@ class TestPaymentDrift:
                 "extra_principal": "125.00",
             },
         )
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
         payment = (
             db.session.query(TransferTemplate)
             .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
@@ -575,9 +573,6 @@ class TestPaymentDrift:
         tracker and writes nothing -- no settings row, the $50 untouched.  The
         tracker's own door still answers (a re-track writes the same mode).
         """
-        from app.routes.loan.payment_transfer import (  # pylint: disable=import-outside-toplevel
-            ANOTHER_PAYMENT_TRACKS_THE_LOAN,
-        )
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
         auth_client.post(

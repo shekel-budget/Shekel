@@ -9,6 +9,7 @@ non-loan debt with no start it could record; the downgrade REFUSES while a
 ``$0.00`` goal exists; both name the rows rather than rewrite them.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -157,8 +158,6 @@ class TestTheUpgrade:
         An income-relative mode or a per-period contribution (R-CC69's premise,
         R-CC90) is refused; a Fixed goal with no contribution is admitted.
         """
-        # pylint: disable=import-outside-toplevel
-        from datetime import date
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session,

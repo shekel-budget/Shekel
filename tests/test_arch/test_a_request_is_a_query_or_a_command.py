@@ -58,9 +58,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import InternalError
 from sqlalchemy.orm import Session
 
+import app.services.balance_at._context as seam
 from app import db_transaction
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from app.models.pay_schedule import PaySchedule
 from app.models.user import UserSettings
 from tests._test_helpers import table_read
 
@@ -231,8 +233,6 @@ class TestAQueryIsOneSnapshot:
         # Patched where the read pass BINDS it, not where it is defined: the
         # seam imported the name at module load, so patching the package would
         # leave the pass calling the original.
-        import app.services.balance_at._context as seam  # pylint: disable=import-outside-toplevel
-
         real_calendar_for = seam.calendar_for
 
         def _recording_calendar_for(user_id):
@@ -371,8 +371,6 @@ class TestWriteTransaction:
         that finds it, from INSIDE a read-only request, and the periods are
         still there once that request has gone.
         """
-        from app.models.pay_schedule import PaySchedule  # pylint: disable=import-outside-toplevel
-
         target = len(seed_periods) + 4
         schedule = db.session.query(PaySchedule).filter_by(
             user_id=seed_user["user"].id,
@@ -385,7 +383,6 @@ class TestWriteTransaction:
         db.session.commit()
 
         seen = []
-        import app.services.balance_at._context as seam  # pylint: disable=import-outside-toplevel
 
         real_calendar_for = seam.calendar_for
         monkeypatch.setattr(seam, "calendar_for", lambda uid: _record_len(
@@ -424,8 +421,6 @@ class TestWriteTransaction:
         and not of this rule; what this pins is that the writable one is
         surrounded by read-only ones.
         """
-        from app.models.pay_schedule import PaySchedule  # pylint: disable=import-outside-toplevel
-
         schedule = db.session.query(PaySchedule).filter_by(
             user_id=seed_user["user"].id,
         ).one_or_none()
@@ -475,8 +470,6 @@ class TestWriteTransaction:
 
         Found by adversarial review, twice, independently.
         """
-        from app.models.pay_schedule import PaySchedule  # pylint: disable=import-outside-toplevel
-
         target = len(seed_periods) + 4
         schedule = db.session.query(PaySchedule).filter_by(
             user_id=seed_user["user"].id,

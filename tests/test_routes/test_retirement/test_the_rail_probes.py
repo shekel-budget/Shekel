@@ -9,6 +9,7 @@ import pytest
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
+from app.routes.retirement import _RAIL_REGION
 from app.utils.dates import display_today
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import make_recurring_raise
@@ -283,9 +284,6 @@ class TestTheRailRegionIsSpelledOnce:
 
     def test_the_rail_region_selector_matches_every_spelling(self):
         """The route's selector is the dashboard's id, the forms' target, the JS's guard."""
-        # pylint: disable=import-outside-toplevel
-        from app.routes.retirement import _RAIL_REGION
-
         assert _RAIL_REGION == "#assumptions-region"
         dashboard = self._source("app/templates/retirement/dashboard.html")
         assert 'id="assumptions-region"' in dashboard

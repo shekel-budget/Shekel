@@ -28,6 +28,7 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.user import User, UserSettings
 from app.services import auth_service, cash_ledger
+from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._dated_books import a_row_settled_on
 from tests._test_helpers import (
@@ -332,8 +333,6 @@ class TestThePageReportsForItsOwner:
         The page must not tell the owner their account holds no statement while
         it holds a file full of one.
         """
-        from app.services.balance_at import BalanceContext
-
         beyond = BalanceContext.build(seed_user["user"].id).as_of + timedelta(
             days=5,
         )
@@ -465,8 +464,6 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
     @pytest.mark.usefixtures("auth_client", "seed_periods")
     def test_a_truncated_span_says_so(self, auth_client, seed_user):
         """A report of part of the record must not read as the whole record."""
-        from app.services.balance_at import BalanceContext
-
         beyond = BalanceContext.build(seed_user["user"].id).as_of + timedelta(
             days=9,
         )

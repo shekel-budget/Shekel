@@ -5,7 +5,19 @@ a definition's schedule cleared, and a definition firing twice in one paycheck.
 from datetime import date as _real_date
 from decimal import Decimal
 
+from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
+from app.models.transaction import Transaction
+from app.models.transfer_template import TransferTemplate
+from app.routes._recurrence_form_helpers import _clear_recurrence_rule
+from app.services import transfer_service
+from app.services.amount_ownership import state_own_amount
+from app.services.balance_at import BalanceContext
+from app.services.deleted_month_return import bring_back, months_to_bring_back
+from app.services.deleted_occurrences import leave_the_line
+from app.services.line_places import dates_of_the_deleted
+from app.services.transfer_service import undate_transfers_of_a_stopped_repeat
+from app.utils.dates import display_today
 
 from tests._cadences import MONTHLY
 
@@ -37,13 +49,6 @@ def repriced_by_the_owner(row, figure):
     Returns:
         *row*, flushed, owning *figure*.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbol at top level but ``AmountOwnership`` (its collection-time-safety
-    # convention).
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.services.amount_ownership import state_own_amount
-
     state_own_amount(row, Decimal(str(figure)))
     row.is_override = True
     db.session.flush()
@@ -72,12 +77,6 @@ def transfer_repriced_by_the_owner(xfer, figure):
     Returns:
         *xfer*, flushed, owning *figure*.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbol at top level but ``AmountOwnership`` (its collection-time-safety
-    # convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services import transfer_service
-
     transfer_service.update_transfer(
         xfer.id, xfer.user_id,
         amount_ownership=AmountOwnership.own(Decimal(str(figure))),
@@ -108,12 +107,6 @@ def moved_by_the_owner(row, *, into):
     Returns:
         *row*, flushed, in *into*.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbol at top level but ``AmountOwnership`` (its collection-time-safety
-    # convention).
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-
     row.pay_period_id = into.id
     row.is_override = True
     db.session.flush()
@@ -138,11 +131,6 @@ def an_archived_occurrence(db_session, owner, period, **definition):
     Returns:
         The hidden :class:`~app.models.transaction.Transaction`, committed.
     """
-    # Pylint: ``import-outside-toplevel`` -- the lazy-app-import convention, as
-    # :func:`settlement_if_settling` imports the transaction service.
-    # pylint: disable=import-outside-toplevel
-    from app.utils.dates import display_today
-
     template = make_expense_template(db_session, owner, **definition)
     row = generate_row_of(template, period)
     template.archive(display_today())
@@ -169,13 +157,6 @@ def months_deleted(definition):
 
 def months_offered(definition):
     """``{date: the record's id}`` of the months of *definition* that can be brought back."""
-    # Pylint: ``import-outside-toplevel`` -- the lazy-app-import convention, as
-    # :func:`an_archived_occurrence`.
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.services.balance_at import BalanceContext
-    from app.services.deleted_month_return import months_to_bring_back
-
     db.session.expire_all()
     return {
         month.placement.occurrence: month.id
@@ -187,12 +168,6 @@ def months_offered(definition):
 
 def month_brought_back(definition, day):
     """Bring back the month on *day* its owner deleted from *definition*, which must be offered."""
-    # Pylint: ``import-outside-toplevel`` -- as above.
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.services.balance_at import BalanceContext
-    from app.services.deleted_month_return import bring_back
-
     bring_back(
         definition, months_offered(definition)[day], BalanceContext.build(definition.user_id),
     )
@@ -254,19 +229,6 @@ def clear_the_schedule(template):
             a fixture mistake, and the app's act would pass it over in
             silence.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbol at top level but ``AmountOwnership`` (its collection-time-safety
-    # convention).
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.models.transaction import Transaction
-    from app.models.transfer_template import TransferTemplate
-    from app.routes._recurrence_form_helpers import _clear_recurrence_rule
-    from app.services.balance_at import BalanceContext
-    from app.services.deleted_occurrences import leave_the_line
-    from app.services.line_places import dates_of_the_deleted
-    from app.services.transfer_service import undate_transfers_of_a_stopped_repeat
-
     if template.recurrence_rule is None:
         raise ValueError(
             f"template {template.id} ({template.name!r}) has no schedule to "

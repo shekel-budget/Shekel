@@ -5,7 +5,32 @@ cadence a definition owns.
 
 from datetime import date as _real_date
 from decimal import Decimal
+from itertools import islice
 
+from app import ref_cache
+from app.enums import LeftoverAnswerEnum, PeriodPlacementEnum, RecurrenceUnitEnum, TxnTypeEnum
+from app.extensions import db
+from app.models.recurrence_rule import RecurrenceRule
+from app.models.recurrence_stretch import RecurrenceStretch
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
+from app.services import template_amount_service
+from app.services.cash_ledger import amounts_by_key, derived_amount_basis
+from app.services.pay_calendar import calendar_for
+from app.services.recurrence import (
+    author_rule,
+    build_transient_rule,
+    EndsOnDate,
+    fires_on_day_of_month,
+    FIRST_PLACE_IN_LINE,
+    NEVER_ENDS,
+    occurrences,
+    RecurrenceSpec,
+)
+from app.services.recurrence._months import clamped_day, month_ordinal
+from app.services.transfer_legs import cell_key, transfer_side_leg
+from app.utils.dates import CALENDAR_DATE_MAX, display_today, MONTHS_PER_YEAR
 from tests._cadences import ShapeCadence
 
 
@@ -40,12 +65,6 @@ def priced_alone(door, parent, basis):
         ValidationError: From the settle door, for a parent no settle may
             touch.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.models.transfer import Transfer
-    from app.services.transfer_legs import cell_key, transfer_side_leg
-
     item = (
         transfer_side_leg(parent, is_income=False)
         if isinstance(parent, Transfer) else parent
@@ -82,11 +101,6 @@ def resolved_amount(txn):
             finding, not a fixture inconvenience.  See
             :func:`state_template_price` for the fixture shape that causes it.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import amounts_by_key, derived_amount_basis
-
     return priced_alone(
         amounts_by_key, txn,
         derived_amount_basis(txn.account.user_id, txn.scenario_id),
@@ -133,12 +147,6 @@ def state_template_price(template, amount, *, effective_on=None):
 
     The caller flushes or commits as it already does.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services import template_amount_service
-    from app.utils.dates import display_today
-
     template_amount_service.set_amount(
         template,
         amount,
@@ -162,12 +170,6 @@ def leftover_answer_for(*, is_envelope=False):
     Returns:
         The ``ref.leftover_answers`` id.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import LeftoverAnswerEnum
-
     return ref_cache.leftover_answer_id(
         LeftoverAnswerEnum.CARRIES_OVER if is_envelope
         else LeftoverAnswerEnum.UNPAID_UNTIL_PAID
@@ -187,11 +189,6 @@ def is_an_envelope(definition):
     Returns:
         ``True`` for one whose money left over goes back to checking or carries over.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.utils.dates import display_today
-
     return definition.leftover_setting.is_envelope_on(display_today())
 
 
@@ -245,13 +242,6 @@ def bare_expense_template(
         The flushed :class:`~app.models.transaction_template.TransactionTemplate`,
         with ``recurrence_rule`` still ``None``.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import TxnTypeEnum
-    from app.models.transaction_template import TransactionTemplate
-
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
         newest_account_id=(seed_user["account"] if account is None else account).id,
@@ -290,14 +280,6 @@ def sole_rule_owned_by(user_id):
         AssertionError: The owner has no rule, or more than one -- the same
             two failures ``Query.one()`` reports, named.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.models.recurrence_rule import RecurrenceRule
-    from app.models.transaction_template import TransactionTemplate
-    from app.models.transfer_template import TransferTemplate
-
     rules = []
     for template, arm in (
         (TransactionTemplate, RecurrenceRule.transaction_template_id),
@@ -348,13 +330,6 @@ def make_every_period_rule(owner):
     Returns:
         The flushed :class:`~app.models.recurrence_rule.RecurrenceRule`.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.enums import RecurrenceUnitEnum
-    from app.services.pay_calendar import calendar_for
-    from app.services.recurrence import RecurrenceSpec, author_rule
-
     calendar = calendar_for(owner.user_id)
     return author_rule(
         RecurrenceSpec(
@@ -391,11 +366,6 @@ def make_line_cadence_rule(deduction, per_year):
     Raises:
         ValueError: *per_year* is neither 24 nor 12.
     """
-    # pylint: disable=import-outside-toplevel
-    from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-    from app.services.pay_calendar import calendar_for
-    from app.services.recurrence import RecurrenceSpec, author_rule
-
     calendar = calendar_for(deduction.user_id)
     opening = calendar.opening_bound()
     if per_year == 24:
@@ -447,13 +417,6 @@ def first_occurrence_on_day(user_id, fires_on_day, fires_in_month=None):
     Returns:
         The :class:`datetime.date` to author as ``starts_on``.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.pay_calendar import calendar_for
-    from app.services.recurrence._months import clamped_day, month_ordinal
-    from app.utils.dates import MONTHS_PER_YEAR
-
     opening = calendar_for(user_id).opening_bound()
     ordinal = month_ordinal(opening)
     if fires_in_month is not None:
@@ -506,12 +469,6 @@ def _default_first_occurrence(user_id, calendar, unit, placement):
     Returns:
         The :class:`datetime.date` to author as ``starts_on``.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.enums import RecurrenceUnitEnum
-    from app.services.recurrence import fires_on_day_of_month
-
     if unit is RecurrenceUnitEnum.PERIOD:
         return calendar.opening_bound()
     if not fires_on_day_of_month(unit, placement):
@@ -551,12 +508,6 @@ def transient_cadence_rule(user_id, cadence, **kwargs):
     Returns:
         The unsaved :class:`~app.models.recurrence_rule.RecurrenceRule`.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.pay_calendar import calendar_for
-    from app.services.recurrence import build_transient_rule
-
     calendar = calendar_for(user_id)
     # The door builds the unsaved owner itself from the spec's ``user_id``
     # (plan step R-F6), so ``rule.user_id`` has an answer and nothing reaches
@@ -578,11 +529,6 @@ def state_end(rule, *, end_date=None, max_occurrences=None):
         end_date: The last day it may name, or ``None``.
         max_occurrences: The last place it may name, or ``None``.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.recurrence import FIRST_PLACE_IN_LINE
-
     rule.end_date = end_date
     rule.max_occurrences = max_occurrences
     rule.end_from_place = (
@@ -628,15 +574,6 @@ def _cadence_spec(
     Returns:
         The :class:`~app.services.recurrence.RecurrenceSpec`.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.recurrence import (
-        NEVER_ENDS,
-        EndsOnDate,
-        RecurrenceSpec,
-    )
-
     if starts_on is not None and fires_on_day is not None:
         raise ValueError(
             "make_cadence_rule takes starts_on OR fires_on_day, not both: "
@@ -707,10 +644,6 @@ def bare_rule(**columns):
         The unsaved :class:`~app.models.recurrence_rule.RecurrenceRule`, whose ``newest`` is
         its one :class:`~app.models.recurrence_stretch.RecurrenceStretch`.
     """
-    # Pylint: ``import-outside-toplevel`` -- see the module's first import of an app model.
-    # pylint: disable=import-outside-toplevel
-    from app.models.recurrence_rule import RecurrenceRule
-    from app.models.recurrence_stretch import RecurrenceStretch
     terms = {
         "from_place": 1, "series_number": 1,
         **{name: said for name, said in columns.items() if name not in _LINE_COLUMNS},
@@ -784,12 +717,6 @@ def make_cadence_rule(owner, cadence, **kwargs):
     Returns:
         The flushed :class:`~app.models.recurrence_rule.RecurrenceRule`.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.pay_calendar import calendar_for
-    from app.services.recurrence import author_rule
-
     calendar = calendar_for(owner.user_id)
     return author_rule(
         _cadence_spec(owner.user_id, cadence, calendar, **kwargs),
@@ -815,14 +742,6 @@ def walked_phase(resolved, calendar):
     Returns:
         int: The phase, in ``0 .. interval_n - 1``.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from itertools import islice
-
-    from app.services.recurrence import occurrences
-    from app.utils.dates import CALENDAR_DATE_MAX
-
     fired = [
         calendar.span_containing(occurrence.day).period_index
         for occurrence in islice(

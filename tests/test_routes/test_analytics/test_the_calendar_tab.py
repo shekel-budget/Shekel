@@ -1,13 +1,15 @@
 """The Calendar tab's partial, its year overview and its inline day totals."""
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from app import ref_cache
-from app.enums import AcctTypeEnum
+from app.enums import AcctTypeEnum, TxnTypeEnum
 from app.extensions import db
-from app.services import account_service
+from app.services import account_service, calendar_service as cs
+from app.services.balance_at import _context as resolution_context
 
 from tests._test_helpers import (
     create_account_of_type,
@@ -62,7 +64,6 @@ class TestCalendarTab:
         is the deterministic way to simulate the upstream defect
         without coupling the test to user/account fixture deletion.
         """
-        from app.services import calendar_service as cs
         monkeypatch.setattr(
             cs, "resolve_analytics_cash_flow_set",
             lambda _user_id, _user_settings, _account_id: None,
@@ -88,9 +89,6 @@ class TestCalendarTab:
         neighbouring test asserts that 404 is untouched.
         """
         # The baseline scenario is resolved inside the balance context now.
-        from app.services.balance_at import (  # pylint: disable=import-outside-toplevel
-            _context as resolution_context,
-        )
         monkeypatch.setattr(
             resolution_context, "get_baseline_scenario",
             lambda _user_id: None,
@@ -158,7 +156,6 @@ class TestCalendarTab:
         self, app, auth_client, monkeypatch,
     ):
         """C11-1 (route, year view): year-view path also 404s."""
-        from app.services import calendar_service as cs
         monkeypatch.setattr(
             cs, "resolve_analytics_cash_flow_set",
             lambda _user_id, _user_settings, _account_id: None,
@@ -286,7 +283,6 @@ class TestCalendarYearView:
     def test_calendar_third_paycheck_badge(self, app, auth_client, seed_user):
         """Year with 26 periods shows '3rd check' badge."""
         with app.app_context():
-            from datetime import date
             # The BINDING went with the ``current_anchor_period_id`` line it
             # fed (ruling R-EH); the CALL is fixture setup and stays -- these
             # 26 periods ARE the third-paycheck year under test.
@@ -350,9 +346,6 @@ class TestCalendarInlineTotals:
     def test_calendar_day_totals_rendered(self, app, auth_client, seed_user, seed_periods):
         """Day with transactions shows inline income/expense totals."""
         with app.app_context():
-            from app.enums import TxnTypeEnum
-            from datetime import date
-
             txn_inc = one_off_row_of(
                 seed_periods[0],
                 name="Test Paycheck",
@@ -388,9 +381,6 @@ class TestCalendarInlineTotals:
     def test_calendar_day_detail_template(self, app, auth_client, seed_user, seed_periods):
         """Day with entries has a template element containing the transaction name."""
         with app.app_context():
-            from app.enums import TxnTypeEnum
-            from datetime import date
-
             one_off_row_of(
                 seed_periods[0],
                 name="Electric Bill Detail",
@@ -415,9 +405,6 @@ class TestCalendarInlineTotals:
     def test_calendar_no_popover_attributes(self, app, auth_client, seed_user, seed_periods):
         """Calendar month view does not contain Bootstrap popover attributes."""
         with app.app_context():
-            from app.enums import TxnTypeEnum
-            from datetime import date
-
             one_off_row_of(
                 seed_periods[0],
                 name="Popover Check",
@@ -441,9 +428,6 @@ class TestCalendarInlineTotals:
     def test_calendar_day_click_attributes(self, app, auth_client, seed_user, seed_periods):
         """Day with entries has data-day and role=button attributes."""
         with app.app_context():
-            from app.enums import TxnTypeEnum
-            from datetime import date
-
             # Period 1 (Jan 16-29) is the period whose span contains the
             # Jan 20 due date, so the clamped attribution lands on the 20th.
             one_off_row_of(

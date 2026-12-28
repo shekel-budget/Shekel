@@ -2,6 +2,7 @@
 ``tests/test_routes/test_analytics.py``, moved verbatim by ``tools/split``.
 """
 
+import html as html_mod
 import json
 import re
 from decimal import Decimal
@@ -10,6 +11,8 @@ from html import unescape
 from app.enums import StatusEnum
 
 from app.extensions import db
+from app.models.ref import FilingStatus
+from app.models.salary_profile import SalaryProfile
 from tests._test_helpers import add_txn, start_test_pay_list
 
 
@@ -56,8 +59,6 @@ def _extract_flow_strip_payload(page_html):
     ``&#34;``), so it is unescaped before ``json.loads`` -- the same
     decode path the browser's ``getAttribute`` performs.
     """
-    import html as html_mod
-
     match = re.search(r"data-chart='([^']*)'", page_html)
     assert match is not None, "flow strip data-chart attribute missing"
     return json.loads(html_mod.unescape(match.group(1)))
@@ -73,9 +74,6 @@ def _seed_taxes_profile(seed_user):
     exactly (no rounding residue), no deductions, no pay stub -- so every
     figure ``test_the_taxes_tab.py`` asserts on it is hand-computable from the 2026 law.
     """
-    from app.models.ref import FilingStatus
-    from app.models.salary_profile import SalaryProfile
-
     filing_status = (
         db.session.query(FilingStatus).filter_by(name="single").one()
     )

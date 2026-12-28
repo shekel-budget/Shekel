@@ -17,9 +17,13 @@ each stock answer, so the day Werkzeug changes either one a test here says
 so.
 """
 
+import sys
+
 import pytest
+from flask import url_for
 from werkzeug.exceptions import MethodNotAllowed, NotFound
 from werkzeug.routing import IntegerConverter, Map, Rule
+from werkzeug.routing.converters import IntegerConverter as SubmoduleConverter
 
 from app.url_converters import RowIdConverter
 
@@ -30,8 +34,6 @@ from app.url_converters import RowIdConverter
 # stop testing the boundary it names.
 def _oversized_digits():
     """Return a digit run one longer than CPython will convert."""
-    import sys  # pylint: disable=import-outside-toplevel
-
     return "1" * (sys.get_int_max_str_digits() + 1)
 
 
@@ -125,10 +127,6 @@ class TestTheOversizedPathSegment:
         asserts they really are the same object, so the choice is a free
         reduction in exposure rather than a guess.
         """
-        from werkzeug.routing.converters import (  # pylint: disable=import-outside-toplevel
-            IntegerConverter as SubmoduleConverter,
-        )
-
         assert IntegerConverter is SubmoduleConverter
         assert issubclass(RowIdConverter, IntegerConverter)
 
@@ -275,8 +273,6 @@ class TestTheSpellingOfAPathId:
         exactly the kind of change that can pass every match test and break
         every rendered link, so the build direction is asserted explicitly.
         """
-        from flask import url_for  # pylint: disable=import-outside-toplevel
-
         with app.test_request_context():
             account_id = seed_user["account"].id
             assert url_for(

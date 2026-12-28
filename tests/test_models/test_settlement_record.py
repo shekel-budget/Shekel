@@ -64,6 +64,7 @@ from app.enums import (
     MovementFigureSourceEnum,
     StatusEnum,
 )
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.amount_ownership import AmountOwnership
@@ -385,8 +386,6 @@ class TestTheSeamRefusesAnUnrecordedSettle:
         the twin of the settle-day refusal and reaches the route as a 400.
         """
         with app.app_context():
-            from app.exceptions import ValidationError  # noqa: PLC0415
-
             txn = _make_transaction(seed_user, seed_periods)
             db.session.add(txn)
             db.session.flush()

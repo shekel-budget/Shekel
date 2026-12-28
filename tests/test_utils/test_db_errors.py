@@ -11,6 +11,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
+import app as app_package
+from app import ref_loader, ref_seeds
 from app.extensions import db
 from app.utils.db_errors import (
     UNDEFINED_COLUMN,
@@ -105,10 +107,6 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
 
     def test_the_seed_skips_a_missing_table(self, app, monkeypatch):
         """42P01 is the boot-time race the seed tolerance exists for."""
-        # pylint: disable=import-outside-toplevel
-        import app as app_package
-        from app import ref_seeds
-
         monkeypatch.setattr(
             ref_seeds, "seed_reference_data",
             self._seed_that_runs("SELECT 1 FROM ref.no_such_table_x_dj"),
@@ -118,10 +116,6 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
 
     def test_the_seed_lets_a_malformed_statement_through(self, app, monkeypatch):
         """Anything but a schema behind its code is a real failure, and now surfaces."""
-        # pylint: disable=import-outside-toplevel
-        import app as app_package
-        from app import ref_seeds
-
         monkeypatch.setattr(
             ref_seeds, "seed_reference_data", self._seed_that_runs("SELEC 1"),
         )
@@ -139,9 +133,6 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
         unavailable.  The cache is rebuilt whole afterwards so later tests are
         unaffected.
         """
-        # pylint: disable=import-outside-toplevel
-        from app import ref_loader
-
         with app.app_context():
             real_query = type(db.session).query
 
@@ -173,9 +164,6 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
         adversarial review of this step measured it on
         ``has_revolving_credit``).  The seed's own rollback undoes the DROP.
         """
-        # pylint: disable=import-outside-toplevel
-        import app as app_package
-
         with app.app_context():
             db.session.execute(text(
                 "ALTER TABLE ref.account_types DROP COLUMN has_revolving_credit"
@@ -184,9 +172,6 @@ class TestTheTwoBootstrapTolerancesReadTheCode:
 
     def test_the_ref_cache_records_a_table_behind_its_model_unavailable(self, app):
         """The same column gone: the cache reports the table, and does not raise."""
-        # pylint: disable=import-outside-toplevel
-        from app import ref_loader
-
         with app.app_context():
             try:
                 db.session.execute(text(

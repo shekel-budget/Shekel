@@ -77,13 +77,14 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 
 
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType
-from app.services import cash_ledger
+from app.services import account_service, anchor_service, cash_ledger
 from app.services import registration_service
 from app.utils.dates import display_today
 from tests._repo_root import REPO_ROOT
@@ -611,8 +612,6 @@ class TestAnAssertionCarriesNoProvenanceColumn:
         silently pointed at the wrong table (and therefore found no ``notes``
         for the wrong reason) fails here instead of passing.
         """
-        from sqlalchemy import text  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             columns = {
                 row[0] for row in db.session.execute(text(
@@ -655,9 +654,6 @@ class TestTheFactoryRefusesToLeaveAnAccountAnchorless:
         row survives the caller's rollback, because a raise that left a
         committed anchorless account would be the defect wearing an exception.
         """
-        from app.services import account_service  # pylint: disable=import-outside-toplevel
-        from app.services import anchor_service  # pylint: disable=import-outside-toplevel
-
         assert seed_periods_today
         with app.app_context():
             monkeypatch.setattr(

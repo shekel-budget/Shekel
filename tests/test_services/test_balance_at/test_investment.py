@@ -28,6 +28,11 @@ from tests._test_helpers import (
     make_salary_profile,
     pricing_over,
 )
+from tests.test_services.test_income_service._helpers import (
+    _create_profile,
+    _make_salary_template,
+    _make_txn,
+)
 
 from ._helpers import _make_hysa, _add_flat_deduction
 
@@ -341,13 +346,7 @@ class TestTheSeamOwnsTheIncomeBasis:
         figure, so the substitution this arc removes is unrepresentable here
         instead of merely absent.
         """
-        # pylint: disable=import-outside-toplevel
         tax_law(NO_TAX_LAW)
-        from tests.test_services.test_income_service._helpers import (
-            _create_profile,
-            _make_salary_template,
-            _make_txn,
-        )
 
         with app.app_context():
             user_id = seed_user["user"].id
@@ -380,13 +379,7 @@ class TestTheSeamOwnsTheIncomeBasis:
         the same $4,000.00 net, so the grid's premium over the cash basis is
         pure interest rather than an income mismatch.
         """
-        # pylint: disable=import-outside-toplevel
         tax_law(NO_TAX_LAW)
-        from tests.test_services.test_income_service._helpers import (
-            _create_profile,
-            _make_salary_template,
-            _make_txn,
-        )
 
         with app.app_context():
             user_id = seed_user["user"].id

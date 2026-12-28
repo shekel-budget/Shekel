@@ -6,6 +6,8 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.exc import DataError
+from sqlalchemy.orm.exc import StaleDataError
 
 from app import ref_cache
 from app.enums import RaiseTypeEnum
@@ -14,6 +16,7 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, RETARGET_HEADER
 from app.models.user import UserSettings
+from app.routes import retirement as retirement_mod
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._csrf_tokens import without_csrf_tokens
@@ -458,12 +461,6 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         409 so htmx swaps it and the post-save reload does not fire -- and
         the write is rolled back.
         """
-        # Pylint: import-outside-toplevel -- the route module and the
-        # exception are needed only to simulate the race, as the salary
-        # package's own stale-race case does.
-        from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
-        from sqlalchemy.orm.exc import StaleDataError  # pylint: disable=import-outside-toplevel
-
         raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         def _raise_stale(_ctx, _profile):
@@ -498,11 +495,6 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         answers the fragment at 500 with the message on the row, the
         designed-fragment header set so htmx swaps it.
         """
-        # Pylint: import-outside-toplevel -- the route module and the error
-        # class are needed only to simulate the failure.
-        from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
-        from sqlalchemy.exc import DataError  # pylint: disable=import-outside-toplevel
-
         raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
 
         def _fail(_ctx, _profile):
@@ -537,10 +529,6 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         **R-SAL24**); the route flashes them, and the reload the rail's
         success swap triggers is where the owner reads it.
         """
-        # Pylint: import-outside-toplevel -- the route module is needed only
-        # to stub the regeneration's answer.
-        from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
-
         raise_id, effective, _ = self._seed_saveable_raise(seed_user, seed_periods_today)
         monkeypatch.setattr(
             retirement_mod.salary_regeneration,
@@ -572,10 +560,6 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         re-statement, so the call is counted, as
         :meth:`test_two_rows_posted_together_both_write` counts it.
         """
-        # Pylint: import-outside-toplevel -- the route module is needed only
-        # to count the regeneration's calls.
-        from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
-
         # The first profile, with no raise, is what _seed_underfunded builds.
         _, effective, first_id = self._seed_saveable_raise(seed_user, seed_periods_today)
         first_raise = db.session.query(SalaryRaise).filter_by(
@@ -629,10 +613,6 @@ class TestTheRailSavesARaisesEndYear(_TestTheRailSavesARaisesEndYearMembers):
         shape is what is graded: both rows written, and ONE regeneration for
         the one profile both raises sit on.
         """
-        # Pylint: import-outside-toplevel -- the route module is needed only
-        # to count the regeneration's calls.
-        from app.routes import retirement as retirement_mod  # pylint: disable=import-outside-toplevel
-
         raise_id, effective, profile_id = self._seed_saveable_raise(
             seed_user, seed_periods_today,
         )

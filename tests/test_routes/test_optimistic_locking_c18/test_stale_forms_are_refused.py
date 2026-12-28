@@ -5,6 +5,8 @@ with a flash and a redirect.
 
 from decimal import Decimal
 
+from sqlalchemy import event
+
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import TransactionType
@@ -124,8 +126,6 @@ class TestTransactionStaleFormPrevention:
         clause converts it into the same 409 + conflict cell the
         form-side check produces.
         """
-        from sqlalchemy import event  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             txn = _make_transaction(seed_user, seed_periods[0])
             txn_id = txn.id

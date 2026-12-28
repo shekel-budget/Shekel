@@ -50,11 +50,12 @@ from app.extensions import db
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services import obligations_aggregator, recurring_view
+from app.services import obligations_aggregator, recurring_view, savings_goal_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence, calendar_for
 from app.services.pay_rhythm import FixedDays
 from app.services.recurrence import RecurrenceResolutionError
+from app.utils import money
 from app.utils.money import MONTHS_PER_YEAR
 from tests._test_helpers import (
     bare_rule,
@@ -545,9 +546,6 @@ class TestObligationsAggregator:
         ``MONTHS_PER_YEAR`` stays a constant and stays here, because 12 is a
         property of the calendar rather than of an owner.
         """
-        from app.services import savings_goal_service
-        from app.utils import money
-
         # 1. The month denominator is still one named constant in one module.
         assert MONTHS_PER_YEAR == Decimal("12")
         assert money.MONTHS_PER_YEAR is MONTHS_PER_YEAR

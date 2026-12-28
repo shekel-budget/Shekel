@@ -3,6 +3,7 @@
 Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL301).
 """
 
+import pathlib
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -12,6 +13,8 @@ import sqlalchemy as sa
 
 from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
+from app.models.recurrence_rule import RecurrenceRule
+from app.models.transfer_template import TransferTemplate
 
 from tests._test_helpers import (
     create_loan_account,
@@ -491,8 +494,6 @@ class TestDashboardChartComposer:
             data={"source_account_id": str(seed_user["account"].id)},
         )
 
-        from app.models.recurrence_rule import RecurrenceRule  # pylint: disable=import-outside-toplevel
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
         template = db.session.query(TransferTemplate).filter_by(
             newest_to_account_id=acct.id,
         ).one()
@@ -543,7 +544,6 @@ class TestDashboardChartComposer:
         docstring, but never as a direct ``amortization_engine.``
         engine call from the dashboard surface.
         """
-        import pathlib  # pylint: disable=import-outside-toplevel
         source = pathlib.Path("app/routes/loan/dashboard.py").read_text(encoding="utf-8")
         assert "amortization_engine.generate_schedule" not in source, (
             "Dashboard surface still calls "

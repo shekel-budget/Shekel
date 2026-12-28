@@ -13,7 +13,9 @@ from decimal import Decimal
 
 from psycopg import sql
 
+from app import ref_loader
 from app.extensions import db
+from app.jinja_globals import register_ref_id_globals
 from tests._worker_database import (
     _ADMIN_CONNECTION,
     _SNAPSHOT_INFIX,
@@ -477,10 +479,6 @@ def _refresh_ref_cache_and_jinja_globals(app):
     income-unit IDs) and any template referencing one would raise
     ``UndefinedError`` at test time.
     """
-    # pylint: disable=import-outside-toplevel
-    from app import ref_loader
-    from app.jinja_globals import register_ref_id_globals
-
     ref_loader.load(db.session)
     # ``load`` SELECTs every ``ref`` table and writes nothing, and the session
     # it ran on is the fixture's OUTER one, which a test body's nested

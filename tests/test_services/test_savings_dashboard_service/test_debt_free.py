@@ -14,6 +14,11 @@ from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import balance_at, savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.services.savings_dashboard_service._debt_line import loan_payoff_outlook
+from app.services.savings_dashboard_service._horizon import (
+    _DEBT_FREE_MILESTONE_LABEL,
+    _resolve_horizon_domain,
+)
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -130,14 +135,6 @@ class TestUnclearingDebtHasNoDebtFreeDate:
         cockpit footer on the same page renders the difference.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the private producers
-            # under test, imported where used.
-            from app.services.savings_dashboard_service._debt_line import (  # pylint: disable=import-outside-toplevel
-                loan_payoff_outlook,
-            )
-            from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
-                _resolve_horizon_domain,
-            )
             self._never_clearing_loan(seed_user, db.session)
 
             data = savings_dashboard_service.compute_dashboard_data(
@@ -253,12 +250,6 @@ class TestARetiredLoanHasNoDebtLine:
         which re-runs the same data through the predicate this step replaced.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the private producer under
-            # test, imported where used.
-            from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
-                _DEBT_FREE_MILESTONE_LABEL,
-                _resolve_horizon_domain,
-            )
             retired, clearing = self._two_loans(
                 seed_user, db.session,
             )
@@ -311,11 +302,6 @@ class TestARetiredLoanHasNoDebtLine:
         (Section 7.3 of the balance plan of record).
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the private producer under
-            # test, imported where used.
-            from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
-                _resolve_horizon_domain,
-            )
             self._two_loans(seed_user, db.session)
 
             data = savings_dashboard_service.compute_dashboard_data(
@@ -364,14 +350,6 @@ class TestARetiredLoanHasNoDebtLine:
         screen has asked yet.  The cockpit footer is the screen that asks.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the private producers
-            # under test, imported where used.
-            from app.services.savings_dashboard_service._debt_line import (  # pylint: disable=import-outside-toplevel
-                loan_payoff_outlook,
-            )
-            from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
-                _resolve_horizon_domain,
-            )
             retired = create_loan_account(
                 seed_user, db.session,
                 LoanSpec(
@@ -467,15 +445,6 @@ class TestTheDebtFreeDateIsOneDerivation:
     def test_an_unclosed_mortgage_sets_the_date_on_both_surfaces(self, app, seed_user):
         """Both surfaces report the mortgage's payoff, not the car loan's."""
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the private producers
-            # under test, imported where used.
-            from app.services.savings_dashboard_service._debt_line import (  # pylint: disable=import-outside-toplevel
-                loan_payoff_outlook,
-            )
-            from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
-                _DEBT_FREE_MILESTONE_LABEL,
-                _resolve_horizon_domain,
-            )
             self._car_now_and_mortgage_later(
                 seed_user, db.session,
             )
@@ -545,11 +514,6 @@ class TestTheDebtFreeDateIsOneDerivation:
         mortgage they are about to close is paid off.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the private producer under
-            # test, imported where used.
-            from app.services.savings_dashboard_service._debt_line import (  # pylint: disable=import-outside-toplevel
-                loan_payoff_outlook,
-            )
             self._car_now_and_mortgage_later(
                 seed_user, db.session,
             )
@@ -603,14 +567,6 @@ class TestTheDebtFreeDateIsOneDerivation:
         different producers on purpose.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the private producers
-            # under test, imported where used.
-            from app.services.savings_dashboard_service._debt_line import (  # pylint: disable=import-outside-toplevel
-                loan_payoff_outlook,
-            )
-            from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
-                _resolve_horizon_domain,
-            )
             self._car_now_and_mortgage_later(
                 seed_user, db.session,
             )

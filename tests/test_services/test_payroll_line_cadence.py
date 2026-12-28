@@ -10,12 +10,13 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import CalcMethod, PaycheckLineKind
 from app.services import payroll_line_cadence
 from app.services.pay_calendar import calendar_for
-from app.services.recurrence import RecurrenceResolutionError
+from app.services.recurrence import describe, RecurrenceResolutionError, RecurrenceSpec, resolve
 from tests._test_helpers import (
     derived_calendar,
     make_line_cadence_rule,
@@ -81,10 +82,6 @@ class TestThePhrase:
         rather than leaving the cell reading differently for a line with no
         rule and a line with the rule that means the same.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-        from app.services.recurrence import RecurrenceSpec, describe, resolve
-
         with app.app_context():
             calendar = calendar_for(seed_user["user"].id)
             bare = resolve(
@@ -128,9 +125,6 @@ class TestTheFirstOccurrence:
 
     def test_each_authorable_unit_starts_on_its_own_zero(self, app, seed_user):
         """PERIOD: the opening payday; MONTH: its 1st; YEAR: its January 1st."""
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-
         with app.app_context():
             calendar = calendar_for(seed_user["user"].id)
             assert calendar.opening_bound() == date(2026, 1, 2), (
@@ -154,9 +148,6 @@ class TestTheFirstOccurrence:
         that same shape or the downgrade refuses it.  Compared against the
         shared builder the migration's SQL mirrors rather than a literal.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-
         with app.app_context():
             line = _line(seed_user, "Transit")
             migrated = make_line_cadence_rule(line, 12)
@@ -174,9 +165,6 @@ class TestTheFirstOccurrence:
         never 2026-01-15: the 15th would make the rule 'the first paycheck
         on or after the 15th', the month's second paycheck most months.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-
         with app.app_context():
             calendar = derived_calendar(
                 [date(2026, 1, 15), date(2026, 1, 29), date(2026, 2, 12)],
@@ -203,9 +191,6 @@ class TestTheFirstOccurrence:
         unit the door STORES, so the create and every re-save agree; a
         6-month interval is not a whole year and keeps the month's zero.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-
         with app.app_context():
             march = derived_calendar(
                 [date(2026, 3, 13), date(2026, 3, 27), date(2026, 4, 10)],
@@ -226,9 +211,6 @@ class TestTheFirstOccurrence:
 
     def test_an_empty_schedule_is_refused_by_name(self, app, seed_user):
         """No opening payday, no rule to derive -- the same refusal ``resolve`` makes."""
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-
         with app.app_context():
             empty = derived_calendar([], user_id=seed_user["user"].id)
             with pytest.raises(RecurrenceResolutionError, match="has no pay periods"):
@@ -236,9 +218,6 @@ class TestTheFirstOccurrence:
 
     def test_a_unit_the_table_states_no_zero_for_raises_at_the_lookup(self, app, seed_user):
         """WEEK is not offered (R8-b); reaching here with it is a new unit owing an entry."""
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-
         with app.app_context():
             calendar = calendar_for(seed_user["user"].id)
             with pytest.raises(KeyError):
@@ -250,9 +229,6 @@ class TestTheEveryPaycheckSpelling:
 
     def test_only_every_one_paycheck_with_no_ceiling_is_no_rule(self):
         """The truth table: unit, interval and ceiling each break the identity."""
-        # pylint: disable=import-outside-toplevel
-        from app.enums import RecurrenceUnitEnum
-
         assert payroll_line_cadence.is_every_paycheck(RecurrenceUnitEnum.PERIOD, 1, None)
         # A ceiling is a statement, even one that does not bind today.
         assert not payroll_line_cadence.is_every_paycheck(RecurrenceUnitEnum.PERIOD, 1, 2)

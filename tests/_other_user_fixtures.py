@@ -14,6 +14,8 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import RoleEnum
 from app.extensions import db
 from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
@@ -48,6 +50,33 @@ SECOND_USER_PASSWORD = "otherpass"
 #: and :func:`second_auth_client` signs in with them.
 SEED_SECOND_USER_EMAIL = "second@shekel.local"
 SEED_SECOND_USER_PASSWORD = "secondpass12"
+
+
+def add_other_owner(email=SECOND_USER_EMAIL, display_name="Other User"):
+    """Add an owner beside the seeded one with settings and an opened calendar, and no more.
+
+    For a test whose other owner holds only what it adds itself; ``second_user`` is
+    the owner who has an account and a baseline as well.  The one paycheck, on
+    2024-01-05, is far before the days a test plans.
+
+    Args:
+        email: What they sign in with; the password is :data:`SECOND_USER_PASSWORD`.
+        display_name: The name the app shows.
+
+    Returns:
+        The flushed :class:`~app.models.user.User`.
+    """
+    user = User(
+        email=email,
+        password_hash=hash_password(SECOND_USER_PASSWORD),
+        display_name=display_name,
+    )
+    db.session.add(user)
+    db.session.flush()
+    db.session.add(UserSettings(user_id=user.id))
+    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
+    open_owner_calendar(user.id, SEED_USER_BOOTSTRAP_START)
+    return user
 
 
 @pytest.fixture()
@@ -268,9 +297,6 @@ def seed_companion(seed_user):
     Returns:
         dict with keys: user, settings.
     """
-    from app import ref_cache  # pylint: disable=import-outside-toplevel
-    from app.enums import RoleEnum  # pylint: disable=import-outside-toplevel
-
     companion = User(
         email=SEED_COMPANION_EMAIL,
         password_hash=hash_password(SEED_COMPANION_PASSWORD),

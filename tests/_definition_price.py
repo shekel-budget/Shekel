@@ -12,6 +12,9 @@ Its own module rather than ``tests/_test_helpers.py``: that module was over the
 """
 from decimal import Decimal
 
+from app.services import template_amount_service
+from app.utils.dates import display_today
+
 
 def newest_price(template):
     """Return the NEWEST price *template*'s series states, or ``None`` for none.
@@ -28,12 +31,6 @@ def newest_price(template):
     Returns:
         The newest version's amount as a ``Decimal``, or ``None``.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (the test helpers' collection-time-safety
-    # convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services import template_amount_service
-
     versions = template_amount_service.amount_versions(template)
     return Decimal(str(versions[-1].amount)) if versions else None
 
@@ -56,12 +53,6 @@ def amount_box_payload(template):
     Returns:
         ``{"amount": "<today's price>"}``, or ``{}`` for a worked-out definition.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services import template_amount_service
-    from app.utils.dates import display_today
-
     if not template_amount_service.owns_its_amount(template):
         return {}
     return {

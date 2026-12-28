@@ -15,6 +15,20 @@ from decimal import Decimal
 
 from sqlalchemy import exc as sa_exc
 
+from app import ref_cache
+from app.append_only_infrastructure import APPEND_ONLY_TABLES, APPEND_ONLY_TRIGGERS
+from app.enums import AccountOpeningSourceEnum
+from app.extensions import db
+from app.models.account import Account, AccountAnchorHistory
+from app.models.account_opening import AccountOpening
+from app.models.pay_period import PayPeriod
+from app.models.ref import AccountType
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext, cash_outstanding_difference
+from app.services.cash_ledger import earliest_recorded_movement_day
+from app.utils.dates import DISPLAY_TIMEZONE, display_today, to_display_date
+
 
 def require_assertion_instant(at):
     """Return *at*, refusing a plain ``date`` where an INSTANT is required.
@@ -83,11 +97,6 @@ def observed_day_of(instant):
     Returns:
         The :class:`datetime.date` the assertion is the closing balance for.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.utils.dates import to_display_date
-
     return to_display_date(instant)
 
 
@@ -112,11 +121,6 @@ def add_anchor_history(db_session, account, balance, days_ago=0):
     Returns:
         The created :class:`AccountAnchorHistory` row (flushed).
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import AccountAnchorHistory
-
     # Read off the module at the call: ``freeze_today`` replaces the class there.
     created = datetime.datetime.now(_real_timezone.utc) - _real_timedelta(days=days_ago)
     entry = AccountAnchorHistory(
@@ -185,12 +189,6 @@ def override_anchor(db_session, account, period, balance, *, at=None):
         The created :class:`AccountAnchorHistory` row (flushed, not committed
         -- the caller owns the transaction boundary).
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import AccountAnchorHistory
-    from app.utils.dates import DISPLAY_TIMEZONE
-
     # Day one of the period IN THE USER'S ZONE, converted to UTC for storage.
     # Midnight UTC is the previous EVENING in Eastern, so since ruling R-DH (b)
     # -- which reads an instant's display civil day -- it would file this
@@ -265,11 +263,6 @@ def reassert_balance_on(db_session, account, at):
     another day", which is the whole act.  A test that wants a different figure
     has :func:`append_balance_assertion`, which takes one and always did.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import AccountAnchorHistory
-
     require_assertion_instant(at)
     # FLUSHES first rather than relying on autoflush: a caller that has just
     # staged an assertion in the session would otherwise read the one before
@@ -356,15 +349,6 @@ def append_only_guard_lifted(db_session, table):
     Yields:
         ``None``.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.append_only_infrastructure import (
-        APPEND_ONLY_TABLES,
-        APPEND_ONLY_TRIGGERS,
-    )
-    from app.extensions import db
-
     assert table in APPEND_ONLY_TABLES, (
         f"{table!r} carries no append-only trigger to lift; "
         f"expected one of {APPEND_ONLY_TABLES}"
@@ -443,16 +427,6 @@ def account_never_asserted(
     Returns:
         The created :class:`~app.models.account.Account`, flushed.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import AccountOpeningSourceEnum
-    from app.models.account import Account
-    from app.models.account_opening import AccountOpening
-    from app.models.ref import AccountType
-    from app.utils.dates import display_today
-
     account_type = (
         db_session.query(AccountType).filter_by(name=type_name).one()
     )
@@ -548,14 +522,6 @@ def open_books_before_the_first_assertion(
         The civil day the books now open on, or ``None`` when the account
         carries no assertion to place them before.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
-    # as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.models.account import Account, AccountAnchorHistory
-    from app.models.pay_period import PayPeriod
-    from app.services.cash_ledger import earliest_recorded_movement_day
-
     db_session.flush()
     earliest_assertion = (
         db_session.query(db.func.min(AccountAnchorHistory.observed_on))
@@ -625,11 +591,6 @@ def governing_opening_row(db_session, account):
         The governing :class:`~app.models.account_opening.AccountOpening`, or
         ``None`` when the account carries none.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
-    # as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account_opening import AccountOpening
-
     return (
         db_session.query(AccountOpening)
         .filter_by(account_id=account.id)
@@ -678,11 +639,6 @@ def restate_account_opening(db_session, account, opened_on):
             re-date.
         opened_on: The civil day the books now open on.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
-    # as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account_opening import AccountOpening
-
     governing = governing_opening_row(db_session, account)
     if governing is None or governing.opened_on == opened_on:
         return
@@ -708,11 +664,6 @@ def restate_opening_equity(db_session, account, equity):
         account: The :class:`~app.models.account.Account`, its books already open.
         equity: What they opened with (Decimal, constructed from a string).
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
-    # as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account_opening import AccountOpening
-
     governing = governing_opening_row(db_session, account)
     db_session.add(AccountOpening(
         account_id=account.id,
@@ -737,11 +688,6 @@ def left_unexplained(account, as_of=None):
     Returns:
         The difference, a ``Decimal``, positive where more was typed than the records hold.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance
-    # as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.services.balance_at import BalanceContext, cash_outstanding_difference
-
     ctx = (
         BalanceContext.build(account.user_id) if as_of is None
         else BalanceContext.build(account.user_id, as_of=as_of)
@@ -798,11 +744,6 @@ def append_balance_assertion(
     Returns:
         The inserted :class:`AccountAnchorHistory` row (flushed).
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import AccountAnchorHistory
-
     require_assertion_instant(at)
     require_assertion_instant(at if recorded_at is None else recorded_at)
     typed_at = at if recorded_at is None else recorded_at
@@ -862,15 +803,6 @@ def assert_pay_period_invariants(db_session, user_id):
         db_session: The test ``db.session``.
         user_id: The user whose pay-period structure to validate.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention); load
-    # the models lazily, the same way every helper above does.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import Account, AccountAnchorHistory
-    from app.models.pay_period import PayPeriod
-    from app.models.transaction import Transaction
-    from app.models.transfer import Transfer
-
     period_ids = {
         row.id for row in
         db_session.query(PayPeriod.id).filter_by(user_id=user_id)

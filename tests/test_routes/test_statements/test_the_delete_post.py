@@ -6,11 +6,13 @@ import logging
 import re
 
 from app.extensions import db
+from app.models.account import Account
 from app.models.merchant import Merchant
-from app.models.statement_import import BankStatementLine, StatementImport
+from app.models.ref import AccountType
+from app.models.statement_import import AccountExternalIdentity, BankStatementLine, StatementImport
 from app.models.transaction import Transaction
 from app.models.user import User, UserSettings
-from app.services import auth_service, entry_service, statement_match
+from app.services import account_service, auth_service, entry_service, statement_match
 from app.services.balance_at import BalanceContext
 from app.utils.log_events import EVT_STATEMENT_IMPORT_DELETED
 from tests._events import all_events
@@ -660,7 +662,6 @@ class TestTheDeletePost:
         db.session.flush()
         db.session.add(UserSettings(user_id=stranger.id))
         db.session.flush()
-        from app.models.account import Account
 
         theirs = Account(
             user_id=stranger.id,
@@ -688,9 +689,6 @@ class TestTheDeletePost:
         single owner could delete one account's statements through another
         account's door.
         """
-        from app.models.ref import AccountType
-        from app.services import account_service
-
         checking_type = (
             db.session.query(AccountType).filter_by(name="Checking").one()
         )
@@ -747,8 +745,6 @@ class TestTheDeletePost:
 
     def test_a_refused_delete_leaves_the_pairing_alone(self, auth_client, seed_user):
         """The unit of work is the request, asserted through a real one."""
-        from app.models.statement_import import AccountExternalIdentity
-
         _upload(auth_client, seed_user["account"].id, _payload())
 
         self._delete(auth_client, seed_user["account"].id, 999999)

@@ -28,6 +28,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+import sqlalchemy
 from sqlalchemy import text
 
 from app import ref_cache
@@ -665,7 +666,6 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
 
     def test_the_move_raised_on_the_row_member_and_passes_on_the_payment(self, seed_user):
         """THE CONTROL first (the defect, reproduced), then the same move re-keyed."""
-        import sqlalchemy  # pylint: disable=import-outside-toplevel
         _diverge_ids(seed_user)
         other = create_account_of_type(
             seed_user, db.session, "Checking", "Second Checking",
@@ -706,7 +706,6 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         itself raises on the row-member key; re-keyed, the same door commits
         and touches no member.
         """
-        import sqlalchemy  # pylint: disable=import-outside-toplevel
         _diverge_ids(seed_user)
         checking = seed_user["account"]
         other = create_account_of_type(

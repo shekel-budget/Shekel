@@ -8,12 +8,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
+from app.models.transfer_template import TransferTemplate
 from app.services.loan_loaders import load_loan_params
 from app.utils.money import round_money
 from app.services import account_service, escrow_calculator, loan_loaders
@@ -65,8 +67,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         transfer; the closing bound is the door's derived payoff, years out
         for a mortgage, and the column stays NULL.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
             f"/accounts/{acct.id}/loan/create-transfer",
@@ -301,8 +301,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Nothing about the rule is reached because the dashboard returns
         early when params are missing.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
         account = account_service.create_account(
             account_service.AccountSpec(
@@ -347,8 +345,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Confirms the ownership check prevents cross-user mutation of a
         recurrence rule.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         other_loan = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
 
         # Create a transfer template for the other user's loan.
@@ -401,9 +397,6 @@ class TestScheduleRowsResolveTheirOwnTerms:
     @staticmethod
     def _capture_schedule_context(app, auth_client, account_id):
         """Return the context GET ``/loan/schedule`` handed its template."""
-        # Pylint: import-outside-toplevel -- the file-wide test convention.
-        from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
         recorded = []
 
         def _record(_sender, template, context, **_extra):

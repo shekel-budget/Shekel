@@ -14,6 +14,7 @@ from app.models.savings_goal import SavingsGoal
 from app.services import dashboard_service
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.services.savings_dashboard_service import _orchestrator
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_loan_account, create_savings_account, LoanSpec, make_salary_profile,
@@ -242,9 +243,6 @@ class TestTracksDebt:
 
         Shown FIRING: restoring the second producer's call makes this read 2.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service import _orchestrator
-
         calls = []
         original = _orchestrator._compute_account_projections
 

@@ -8,11 +8,11 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import EmployerContributionTypeEnum
+from app.enums import EmployerContributionTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
-from app.services import balance_at, growth_engine
+from app.services import balance_at, growth_engine, transfer_service
 from app.services.balance_at import BalanceContext
 from app.models.amount_ownership import AmountOwnership
 from tests._test_helpers import current_pay_period, last_covered_day, start_test_pay_list
@@ -255,9 +255,6 @@ class TestEmployerMatchCapped:
         ``test_routes/test_transfers/_helpers._received_transfer_of`` uses,
         which lays Received over a Projected transfer holding none.
         """
-        from app.enums import StatusEnum  # pylint: disable=import-outside-toplevel
-        from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
         received_id = ref_cache.status_id(StatusEnum.RECEIVED)
         cat = seed_user["categories"]["Groceries"]
         xfer = transfer_service.create_transfer(

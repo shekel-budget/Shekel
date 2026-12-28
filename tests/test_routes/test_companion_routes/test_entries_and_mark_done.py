@@ -11,6 +11,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.routes import companion as companion_routes
 from app.services.row_valuation import settled_figure
 from tests._events import bought, event, event_of
 from tests._test_helpers import generate_row_of
@@ -387,9 +388,6 @@ class TestTheCompanionAddPurchaseFormReadsTheUsersClock:
         ``_build_partial_context`` fails this on
         ``assert 'max="2019-07-04"' in html``.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.routes import companion as companion_routes
-
         template = _make_template(
             seed_user, companion_visible=True, track=True, name="Groceries",
         )

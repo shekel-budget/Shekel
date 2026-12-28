@@ -5,8 +5,10 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
+from dataclasses import fields, FrozenInstanceError
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +16,13 @@ from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.services import savings_dashboard_service
+from app.services.account_category import is_liability_account
 from app.services.balance_at import BalanceContext
+from app.services.savings_dashboard_service._net_worth import (
+    compute_net_worth_series,
+    compute_sparklines,
+)
+from app.services.savings_dashboard_service._tile import tile_balance_on
 from app.services.savings_dashboard_service._types import AccountProjection
 
 from tests._test_helpers import all_periods, current_pay_period
@@ -67,8 +75,6 @@ class TestTheProjectionShape:
         credit card, and its consumer is the cockpit cell: the credit-used
         meter and the caption's two lines (``savings/_cockpit.html``).
         """
-        # pylint: disable=import-outside-toplevel
-        from dataclasses import fields
         assert {f.name for f in fields(AccountProjection)} == {
             "account", "current_balance", "balances", "projected",
             "needs_setup", "category", "interest_params", "investment_params",
@@ -91,9 +97,6 @@ class TestTheProjectionShape:
         ``Undefined`` -- three spellings, one of them silent.  There is now one
         answer and it is loud.
         """
-        # pylint: disable=import-outside-toplevel
-        from dataclasses import FrozenInstanceError
-        from types import SimpleNamespace
         with app.app_context():
             projection = _projection(
                 SimpleNamespace(account_type=None), Decimal("1.00"),
@@ -111,8 +114,6 @@ class TestTheProjectionShape:
         ``compute_net_worth_today`` -- summing the very balances those cells
         show -- re-derived it from the account.  Derived, they cannot differ.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.account_category import is_liability_account
         with app.app_context():
             loan = _create_small_loan(seed_user, db.session, name="Van")
             db.session.commit()
@@ -206,7 +207,6 @@ class TestTheDenseMapIsTotalAndSaysSo:
         assertion below would read ``$0.00`` while passing for the wrong
         reason.  Must be called inside an app context (``ref_cache``).
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
         return SimpleNamespace(
             id=account_id,
             account_type=SimpleNamespace(
@@ -225,10 +225,6 @@ class TestTheDenseMapIsTotalAndSaysSo:
         Re-pointed with the developer's rule-5 confirmation (2026-11-14), the
         assertions unchanged.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_net_worth_series,
-        )
         with app.app_context():
             ad = _projection(
                 self._account(7), Decimal("100.00"), {1: Decimal("100.00")},
@@ -247,10 +243,6 @@ class TestTheDenseMapIsTotalAndSaysSo:
         sparkline into a fixed viewBox by its own LENGTH, so silently dropping
         one point re-positions every other point on that card.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_sparklines,
-        )
         with app.app_context():
             balances = {i: Decimal(str(1000 * i)) for i in range(1, 6)}
             ad = _projection(self._account(8), Decimal("1000.00"), balances)
@@ -271,11 +263,6 @@ class TestTheDenseMapIsTotalAndSaysSo:
         (ruling R-CC88); re-pointed with the developer's rule-5 confirmation
         (2026-09-23), the assertion unchanged.
         """
-        # pylint: disable=import-outside-toplevel
-        from types import SimpleNamespace
-        from app.services.savings_dashboard_service._tile import (
-            tile_balance_on,
-        )
         with app.app_context():
             # The stand-in carried a ``current_anchor_balance`` for the
             # no-current-period arm; ruling R-EM sends that arm to the seam and

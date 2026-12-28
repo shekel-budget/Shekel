@@ -20,8 +20,8 @@ every leaf from scratch (**R-CC16**..**R-CC22**); no leaf waits on `balance:X-f4
 builds rows through the suite's builders (`one_off_row_of`, `generate_row_of`), never
 `Transaction(`.
 
-**Each step, finding and ruling of this arc is a card in the tracker,
-`saltyreformed-labs/shekel-plan` (`CLAUDE.md`, Multi-session operation), and what "done" means is
+**Each step, finding and ruling of this arc is a card in the plan server, Shekel's tracker, read
+through `quill` (`CLAUDE.md`, Multi-session operation), and what "done" means is
 `verification.md`.** What stays HERE is the argument: the context, the design and what verifying
 this arc adds to that standard. The eight LOCKED rulings of 2026-07-19 are `R-CC1`-`R-CC8`, in the
 order that list numbered them, and the four `Grid / companion hard requirements` taken the same day

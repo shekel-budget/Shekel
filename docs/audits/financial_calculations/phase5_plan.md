@@ -1,5 +1,5 @@
 > **ARCHIVED. Historical record only -- this document governs nothing and
-> may be out of date.** The live plan is the tracker, `saltyreformed-labs/shekel-plan`; the code as
+> may be out of date.** The live plan is the plan server's, read through `quill`; the code as
 > committed is the source of truth for what the app does.
 
 # Phase 5 Execution Plan -- Symptom-Driven Investigation

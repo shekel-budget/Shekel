@@ -7,19 +7,27 @@ It is the package's own query and never the app's reader: the tests grade that r
 producer is never its own oracle (``docs/plans/verification.md``, rule 2).  It selects
 columns, not model objects, because an object already loaded in the session would answer with
 what it held and not with what is stored.
+
+**While a bank line is matched, the bank's word is read off the line** (:func:`_as_shown`,
+step#7252's Decision): what a record stores is what was put down, which a match leaves as it
+is and an undo shows again.  Worked out here in Python, where the app does it in SQL.
 """
 
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
 
 from sqlalchemy import Row, func, inspect, or_, select, text
 
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app import ref_cache
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.account_opening import AccountOpening
 from app.models.ref import AccountType, MovementFigureSource, SettledDayBasis
+from app.models.statement_import import BankStatementLine, StatementLineSighting
 from app.models.statement_match import (
     StatementMatch,
     StatementMatchCreation,
@@ -75,6 +83,9 @@ _COLUMNS = (
     "after_balance_id",
 )
 
+#: What :func:`_stored` looks up beside them.
+_LOOKED_UP = ("basis", "source", "on_a_card", "on_a_loan")
+
 
 def _stored(*where) -> list[Row]:
     """The stored rows *where* admits, oldest id first.
@@ -100,8 +111,8 @@ def _stored(*where) -> list[Row]:
     ).all()
 
 
-def _bank_day(row: Row) -> BankDay | None:
-    """The day *row* stores and how it is known, or ``None`` where it stores none.
+def _reject_days_that_disagree(row: Row) -> None:
+    """Fail where the days *row* stores contradict each other.
 
     A bill's payment's one day is stored twice (ruling R-BAL39), and no reading says so, so a
     defect that moved one copy alone is caught here.  A transfer's side may keep an earlier day
@@ -109,7 +120,7 @@ def _bank_day(row: Row) -> BankDay | None:
     """
     if row.settled_on is None:
         assert row.basis is None, f"{row.id} says how a day it does not store is known"
-        return None
+        return
     assert (
         not row.covers_settlement or row.purchased_on == row.settled_on
         or (row.transaction_id is None and row.purchased_on < row.settled_on)
@@ -117,6 +128,145 @@ def _bank_day(row: Row) -> BankDay | None:
         f"payment {row.id} stores two days, {row.purchased_on} and {row.settled_on}, "
         "where the app writes one"
     )
+
+
+def _lines_by_match() -> dict[int, list[SimpleNamespace]]:
+    """The bank lines of every match: each one's amount, its posting day and the day it was made.
+
+    The day it was made is the earliest any import of it states, else the day it posted.
+    """
+    stated = dict(db.session.execute(
+        select(StatementLineSighting.line_id, func.min(StatementLineSighting.transaction_on))
+        .group_by(StatementLineSighting.line_id)
+    ).all())
+    lines: dict[int, list[SimpleNamespace]] = defaultdict(list)
+    for match_id, line_id, posted_on, amount in db.session.execute(
+        select(
+            StatementMatchMember.match_id, BankStatementLine.id, BankStatementLine.posted_on,
+            BankStatementLine.amount,
+        ).join(
+            BankStatementLine,
+            BankStatementLine.id == StatementMatchMember.bank_statement_line_id,
+        )
+    ):
+        lines[match_id].append(SimpleNamespace(
+            posted_on=posted_on, amount=amount, made_on=stated.get(line_id) or posted_on,
+        ))
+    return lines
+
+
+def _matched_records() -> dict[int, list[Row]]:
+    """The records every match names, each with what it was put down at and which way it went."""
+    named: dict[int, list[Row]] = defaultdict(list)
+    for row in db.session.execute(
+        select(
+            StatementMatchMember.match_id, TransactionEntry.id, TransactionEntry.amount,
+            TransactionEntry.expense_transfer_id, TransactionEntry.income_transfer_id,
+            Transaction.transaction_type_id, _TRANSFERS.settled_figure,
+            (StatementMatch.rest_entry_id == TransactionEntry.id).label("takes_the_rest"),
+        )
+        .join(TransactionEntry, TransactionEntry.id == StatementMatchMember.transaction_entry_id)
+        .join(StatementMatch, StatementMatch.id == StatementMatchMember.match_id)
+        .outerjoin(Transaction, Transaction.id == TransactionEntry.transaction_id)
+        .outerjoin(Transfer, or_(
+            _TRANSFERS.id == TransactionEntry.expense_transfer_id,
+            _TRANSFERS.id == TransactionEntry.income_transfer_id,
+        ))
+    ):
+        named[row.match_id].append(row)
+    return named
+
+
+def _way(row: Row) -> int:
+    """``1`` where the money *row* records came into its account, and ``-1`` where it left."""
+    came_in = row.income_transfer_id is not None or (
+        row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+    )
+    return 1 if came_in else -1
+
+
+def _amounts_by_the_bank(
+    lines: dict[int, list], named: dict[int, list[Row]],
+) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
+    """What the lines leave for the record of each match that takes the rest of them.
+
+    That is the lines less what the match's others moved, each as it was put down.  A
+    transfer among those others moved what the line on its other account says, where it is
+    alone on that one.  A match a test wrote with no line in it says nothing.
+
+    Returns:
+        The amount by record, for a purchase's or a payment's, and by transfer.
+    """
+    total = {match_id: sum(line.amount for line in held) for match_id, held in lines.items()}
+    alone = {
+        row.expense_transfer_id or row.income_transfer_id: abs(total[match_id])
+        for match_id, rows in named.items() if len(rows) == 1 and match_id in total
+        for row in rows if row.transaction_type_id is None
+    }
+    of_records, of_transfers = {}, {}
+    for match_id, rows in named.items():
+        if match_id not in total:
+            continue
+        [rest] = [row for row in rows if row.takes_the_rest]
+        left = total[match_id] - sum(
+            _way(row) * (
+                row.amount if row.transaction_type_id is not None
+                else alone.get(
+                    row.expense_transfer_id or row.income_transfer_id, row.settled_figure,
+                )
+            )
+            for row in rows if row is not rest
+        )
+        if rest.transaction_type_id is None:
+            of_transfers[rest.expense_transfer_id or rest.income_transfer_id] = abs(left)
+        else:
+            of_records[rest.id] = _way(rest) * left
+    return of_records, of_transfers
+
+
+def _as_shown(rows: Iterable[Row]) -> list[SimpleNamespace]:
+    """*rows* as they are to be read: each stored one, with its bank line's word over it.
+
+    A matched record's bank day is the last its lines posted.  A purchase was bought on the
+    day the owner put down, unless the first of them posted before it: then on the day they
+    say it was made, never after the last of them posted.
+    """
+    lines, named = _lines_by_match(), _matched_records()
+    of_records, of_transfers = _amounts_by_the_bank(lines, named)
+    match_of = {row.id: match_id for match_id, held in named.items() for row in held}
+    shown = []
+    for row in rows:
+        _reject_days_that_disagree(row)
+        said = {}
+        its_lines = lines.get(match_of.get(row.id))
+        if its_lines:
+            last = max(line.posted_on for line in its_lines)
+            said = {"settled_on": last, "basis": SettledDayBasisEnum.OBSERVED.value}
+            if row.covers_settlement and row.transaction_id is not None:
+                said["purchased_on"] = last
+            elif row.transaction_id is not None and row.purchased_on > min(
+                line.posted_on for line in its_lines
+            ):
+                said["purchased_on"] = min(last, *(line.made_on for line in its_lines))
+        said["by_the_bank"] = of_records.get(
+            row.id, of_transfers.get(row.expense_transfer_id or row.income_transfer_id),
+        )
+        stored = {name: getattr(row, name) for name in (*_COLUMNS, *_LOOKED_UP)}
+        shown.append(SimpleNamespace(**{**stored, **said}))
+    return shown
+
+
+def _share_of(plan: Plan, put_down: Decimal, source: str, by_the_bank: Decimal | None) -> Share:
+    """The one share of an event, at the bank's amount and by its word where that is another."""
+    if by_the_bank is None or by_the_bank == put_down:
+        return Share(plan, put_down, _SAID[source])
+    return Share(plan, by_the_bank, WhoSaid.BANK)
+
+
+def _bank_day(row: SimpleNamespace) -> BankDay | None:
+    """The day *row* has and how it is known, or ``None`` where it has none."""
+    if row.settled_on is None:
+        return None
     known = _KNOWN[row.basis]
     if (
         row.covers_settlement and row.on_a_card
@@ -132,7 +282,7 @@ def _bank_day(row: Row) -> BankDay | None:
     return BankDay(row.settled_on, known)
 
 
-def _of_one_plan(row: Row) -> Event:
+def _of_one_plan(row: SimpleNamespace) -> Event:
     """The purchase or the payment *row* stores."""
     held, happened_on = _bank_day(row), row.purchased_on
     if row.covers_settlement:
@@ -145,7 +295,7 @@ def _of_one_plan(row: Row) -> Event:
         kind=Kind.PAYMENT if row.covers_settlement else Kind.PURCHASE,
         description=row.description,
         sides=(Side(row.account_id, row.reconciled_by_id, held),),
-        shares=(Share(Plan(row.transaction_id), row.amount, _SAID[row.source]),),
+        shares=(_share_of(Plan(row.transaction_id), row.amount, row.source, row.by_the_bank),),
         held_happened_on=happened_on,
     )
 
@@ -210,7 +360,7 @@ def _kept_on_a_card(
     return max(left_on, after)
 
 
-def _opened_holding(row: Row) -> date | None:
+def _opened_holding(row: SimpleNamespace) -> date | None:
     """The day the account of *row* opened, where what it opened with had the money already."""
     if row.reconciled_by_id is None or db.session.execute(
         select(AccountOpening.balance_id)
@@ -221,7 +371,10 @@ def _opened_holding(row: Row) -> date | None:
     return _opened_on(row.account_id)
 
 
-def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, not_in: int | None):
+def _day_nobody_said(
+    silent: SimpleNamespace, other: SimpleNamespace, paid_on: date, due: date | None,
+    not_in: int | None,
+) -> BankDay:
     """The day of a transfer's side that stores none, worked out from what does.
 
     Written from the rule and never from the app's reader of it, which it grades.  On every
@@ -251,7 +404,7 @@ def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, n
     return BankDay(left_on, HowKnown.WORKED_OUT)
 
 
-def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
+def _of_a_transfer(transfer_id: int, rows: list[SimpleNamespace]) -> Event:
     """The transfer *rows* store, one row a side.
 
     The amount is the transfer's own column (rulings R-BAL365, R-BAL366): its sides' rows
@@ -304,8 +457,9 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
         kind=Kind.TRANSFER,
         description=rows[0].description,
         sides=sides,
-        shares=(Share(
-            Plan(transfer_id, is_transfer=True), stored.settled_figure, _SAID[stored.source],
+        shares=(_share_of(
+            Plan(transfer_id, is_transfer=True), stored.settled_figure, stored.source,
+            rows[0].by_the_bank,
         ),),
         held_happened_on=happened_on,
     )
@@ -313,8 +467,8 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
 
 def _events(rows: Iterable[Row]) -> tuple[Event, ...]:
     """The events *rows* store, in the order of each one's first row."""
-    found: dict[tuple[bool, int], list[Row]] = defaultdict(list)
-    for row in rows:
+    found: dict[tuple[bool, int], list[SimpleNamespace]] = defaultdict(list)
+    for row in _as_shown(rows):
         transfer_id = row.expense_transfer_id or row.income_transfer_id
         found[(True, transfer_id) if transfer_id else (False, row.id)].append(row)
     return tuple(
@@ -456,7 +610,7 @@ def event(ref: int) -> Event | None:
     assert all(row.transaction_id is not None for row in rows), (
         f"{ref} names one side of a transfer: read the transfer with event_of"
     )
-    return _of_one_plan(rows[0]) if rows else None
+    return _of_one_plan(_as_shown(rows)[0]) if rows else None
 
 
 def all_events() -> tuple[Event, ...]:

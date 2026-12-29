@@ -26,7 +26,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
-from app.models.account import Account
+from app.extensions import db
+from app.models.account import Account, AccountAnchorHistory
 from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.models.ref import Status
@@ -343,12 +344,18 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         and on the transfer while there is none
         (:attr:`~app.models.transfer.Transfer.paying_after_balance_id`, step#7251).  One
         still to be paid has none, so a list of them is asked this without a read of each.
+
+        **A bank line that dates the money before the balance it leaves answers it**: it was out
+        of that balance (:func:`was_out_by_then`).  Read each time and erasing nothing
+        (step#7252), as a card's own line is (``typed_balances``), so undoing the match gives
+        back what he said.
         """
         if self.is_income:
             return self.transfer.after_balance_id
         if is_projected(self.transfer) or self.record is None:
             return self.transfer.paying_after_balance_id
-        return self.record.after_balance_id
+        said = self.record.after_balance_id
+        return None if was_out_by_then(said, self.record.line_day) else said
 
     @property
     def tracks_purchases(self) -> bool:
@@ -671,3 +678,22 @@ def held_records(legs: Iterable[TransferLeg]) -> list[TransactionEntry]:
         Each side's record, in the order of *legs*; ``[]`` when none holds one.
     """
     return [leg.record for leg in legs if leg.record is not None]
+
+
+def was_out_by_then(balance_id: int | None, day: date | None) -> bool:
+    """Return whether *day* shows money left before the balance it was said to be still in.
+
+    $200.00 not yet out of the $2,000.00 typed for Jan 14, and the bank's own line then
+    dates it Jan 13: the $2,000.00 had already lost it.  A line of Jan 14 itself does not
+    say the hour, so what the owner said stands (ruling#6700's rule for a card).
+
+    Args:
+        balance_id: The balance the money is said not to be out of yet, or ``None``.
+        day: The day its account gives the money, or ``None``.
+    """
+    if balance_id is None or day is None:
+        return False
+    # Asked of a record half made, which a flush would show the database as it stands.
+    with db.session.no_autoflush:
+        named = db.session.get_one(AccountAnchorHistory, balance_id)
+    return day < named.observed_on

@@ -1,10 +1,15 @@
-"""What a bank line says of the money matched to it: the day it posted, and how much.
+"""What a bank line says of the money matched to it: its days, and how much.
 
 A match says that these bank lines are these records of money that moved
 (:class:`~app.models.statement_match.StatementMatch`).  While it stands, the bank's word is
 read here, and what the record itself stores is what somebody put down (step#7250).
 
-**The day** is the day the line posted, the latest where a match names several lines.
+**The day the bank took it** is the day the line posted, the latest where a match names
+several lines.
+
+**The day a purchase was bought** is his own unless the bank contradicts it, so two more days
+are read beside it (step#7252): the first the lines posted, and the day they say the money was
+spent.  ``app.utils.bank_line_days.bought_day`` says which of the three answers.
 
 **The amount** is given to one record of each match, the one that takes what the others leave
 (``StatementMatch.rest_entry_id``): what the lines come to, less what the others moved.  A
@@ -18,8 +23,12 @@ with: the two acts that join and free a line have it read again
 (``money_writer._bank_line``).
 
 **A transfer among the others** moved what its other account's line says, where it is alone on
-that line, else what it stores.  Where that line is shared too, what it stores is what a match
-left there, which is the same figure for as long as a match writes it.
+that line, else what it stores.  Where that line is shared too, and a difference landed on the
+transfer there, what it stores is not what it reads, and the record taking the rest here would
+be out by that difference: a match is refused where any of its records would not read as it was
+reviewed (``statement_match._accept``).  And a match on that other account is not undone
+while this one stands, where its line says another amount than the transfer stores
+(``statement_match._release``).  So none stands that way.
 
 **The direction of money is said here in SQL and in Python by**
 :func:`app.services.money_moved.signed_by_type`: what the others moved has to be added up where
@@ -45,7 +54,7 @@ from sqlalchemy import (
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
-from app.models.statement_import import BankStatementLine
+from app.models.statement_import import BankStatementLine, StatementLineSighting
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -56,6 +65,7 @@ _MATCHES = StatementMatch.__table__
 _MEMBERS = StatementMatchMember.__table__
 _PLANS = Transaction.__table__
 _RECORDS = TransactionEntry.__table__
+_SIGHTINGS = StatementLineSighting.__table__
 _TRANSFERS = Transfer.__table__
 
 
@@ -155,11 +165,29 @@ def _takes_the_rest(member: Alias, match: Alias) -> ColumnElement[bool]:
     )
 
 
-def _line_day() -> ScalarSelect:
-    """Return the day the bank line matched to a record posted, or ``NULL``."""
+def _day_spent() -> ColumnElement:
+    """Return the day one bank line says its money was spent: ``BankDays.made_on``.
+
+    The earliest any import of it states, else the day it posted.
+    """
+    stated = (
+        select(func.min(_SIGHTINGS.c.transaction_on))
+        .where(_SIGHTINGS.c.line_id == _LINES.c.id)
+        .correlate(_LINES)
+        .scalar_subquery()
+    )
+    return func.coalesce(stated, _LINES.c.posted_on)
+
+
+def _of_its_lines(day: ColumnElement) -> ScalarSelect:
+    """Return *day* over the bank lines matched to a record, ``NULL`` while there is none.
+
+    Args:
+        day: An aggregate over the lines.
+    """
     naming, shown = _MEMBERS.alias(), _MEMBERS.alias()
     return (
-        select(func.max(_LINES.c.posted_on))
+        select(day)
         .select_from(
             naming.join(shown, shown.c.match_id == naming.c.match_id)
             .join(_LINES, _LINES.c.id == shown.c.bank_statement_line_id)
@@ -212,5 +240,13 @@ def _line_amount_of_a_transfer() -> ScalarSelect:
 
 
 # Here and not in the two classes' bodies, because each reads tables declared after it.
-TransactionEntry.map_its_line(_line_day(), _line_amount())
+TransactionEntry.map_its_line(
+    day=_of_its_lines(func.max(_LINES.c.posted_on)),
+    posted_first=_of_its_lines(func.min(_LINES.c.posted_on)),
+    # Never after the last of them posted: ``bank_line_days.first_day_sent``.
+    spent_on=_of_its_lines(
+        func.least(func.min(_day_spent()), func.max(_LINES.c.posted_on)),
+    ),
+    amount=_line_amount(),
+)
 Transfer.map_its_line(_line_amount_of_a_transfer())

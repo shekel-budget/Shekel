@@ -249,13 +249,13 @@ class MovementFigureSourceEnum(enum.Enum):
     purchase would have to claim falsely.
 
     **It records who last WROTE the figure, and a withdrawal does not
-    launder it**: releasing a match leaves a purchase's ``observed`` day in
-    place (finding **N-333**, *the days an accepted match wrote are the APP's
-    own record*), and the figure's source stays with it.  A day-only edit
-    leaves the source alone; the source changes only when someone WRITES the
-    figure -- the human PATCH makes it ``typed``, a bank line ``observed``, a
-    settle ``resolved``, ``typed`` or (through the matcher's transaction arm)
-    ``observed``.  Every writer STATES it with the figure, as one value
+    launder it**: releasing the match that recorded a purchase or paid a bill
+    leaves its ``observed`` day in place, and the figure's source stays with it.
+    A match of money recorded already writes neither (step#7252).  A day-only
+    edit leaves the source alone; the source changes only when someone WRITES
+    the figure -- the human PATCH makes it ``typed``, a purchase recorded from a
+    bank line ``observed``, a settle ``resolved``, ``typed`` or (through the
+    matcher's transaction arm) ``observed``.  Every writer STATES it with the figure, as one value
     (:class:`app.services.stated_figure.StatedFigure`; plan step
     **X-bi-3e-1**, ruling **R-BAL69**); nothing infers it from the day.
 

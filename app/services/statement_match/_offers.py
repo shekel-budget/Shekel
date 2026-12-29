@@ -41,7 +41,12 @@ from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
 from app.services.settle_day import SettleDay
-from app.utils.bank_line_days import BankDays, first_day_made, first_day_sent
+from app.utils.bank_line_days import (
+    BankDays,
+    first_day_made,
+    first_day_sent,
+    is_refuted,
+)
 
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
@@ -106,11 +111,12 @@ class BankLine:  # pylint: disable=too-many-instance-attributes
         amount: Signed, positive INTO the account.
         description: What the bank called it, verbatim.
         transaction_on: The day the bank STATED the transaction happened, or
-            ``None`` where the source states none.  It is what a match writes
-            onto a matched purchase's ``purchased_on`` (ruling **R-FW**), so it
-            is carried here rather than re-read at the write door: the
-            proposer has to know it too, because whether that write can
-            succeed is what decides whether the pairing may be OFFERED.
+            ``None`` where the source states none.  It is the day a matched
+            purchase reads where the bank refutes the owner's own (ruling
+            **R-FW**, ``bank_line_days.bought_day``), so it is carried here
+            rather than re-read at the accept door: the proposer has to know it
+            too, because whether a match could read that day is what decides
+            whether the pairing may be OFFERED.
         merchant_id: The :class:`~app.models.merchant.Merchant` this line was
             with, or ``None`` where the source names none.  **This is the KEY**
             (plan step ``bank_import:X-gd-1``): a stated destination is about
@@ -236,18 +242,19 @@ def as_bank_line(row: "BankStatementLine") -> BankLine:
 
 @dataclass(frozen=True)
 class MatchDays:
-    """The two days a match writes, derived once from its lines.
+    """The two days a match shows, derived once from its lines.
 
-    Ruling **R-FV** gave a match one day to write and **R-FW** gives it a
+    Ruling **R-FV** gave a match one day to show and **R-FW** gives it a
     second, because a purchase carries two clocks and the bank states both.
     They are ONE value because they are derived from one set of lines and must
     not be re-derived per member: a match taking ``max(posted_on)`` for one row
     and recomputing it for the next would be two answers to one question.
 
     **It lives here, beside the values, because two modules ask it** -- the
-    accept door, which writes the days, and :class:`MatchProposal`, which has
-    to tell the reviewer what accepting would do.  A second spelling of "which
-    day does this match write" is this arc's own root cause 1 on a money rule.
+    accept door, which marks a plan Paid on them, and :class:`MatchProposal`,
+    which has to tell the reviewer what accepting would do.  A second spelling
+    of "which day does this match show" is this arc's own root cause 1 on a
+    money rule.
 
     Attributes:
         posts_on: The day every member row records the money as having moved --
@@ -305,7 +312,11 @@ class MatchDays:
 def corrected_purchase_day(
     row: CandidateRow, days: MatchDays,
 ) -> "date | None":
-    """Return the day this purchase should be re-dated to, or ``None``.
+    """Return the day this purchase reads once matched, or ``None`` for its own.
+
+    **Nothing is written** (step#7252): the owner's day stays as it was put
+    down, and while the match stands the purchase reads the day answered here,
+    by the same two rules (``bank_line_days.bought_day``).
 
     **Ruling R-FW: the bank owns both of a purchase's days, but it corrects
     only the day it CONTRADICTS.**  A purchase carries the day it was made
@@ -338,8 +349,8 @@ def corrected_purchase_day(
         days: The days the match's lines state.
 
     Returns:
-        The day to write into ``purchased_on``, or ``None`` when the bank
-        contradicts nothing and the column must be left alone.
+        The day the bank gives in its place, or ``None`` when the bank
+        contradicts nothing and the purchase reads its own.
     """
     # ``expected_on is None`` is UNREACHABLE for a purchase and is stated
     # anyway: ``transaction_entries.purchased_on`` is NOT NULL and
@@ -351,14 +362,14 @@ def corrected_purchase_day(
     # no test.
     if row.kind is not RowKind.PURCHASE or row.expected_on is None:
         return None
-    if row.expected_on <= days.posted_first:
+    if not is_refuted(row.expected_on, days.posted_first):
         return None
     # Refuted.  The bank's own stated day where it has one, else the day it
     # posted -- the tightest day the owner's own assertion supports.  It is NOT
     # clamped to ``posts_on``: a source whose stated transaction day is LATER
     # than its posting day exists (2 of 361 OFX lines), and clamping would
-    # invent a day to keep a write door quiet.  ``update_entry`` refuses that
-    # pair by name, and the proposer already declines to offer it.
+    # invent a day to keep a door quiet.  The accept door refuses that pair by
+    # name, and the proposer already declines to offer it.
     return days.happened_on
 
 
@@ -417,8 +428,8 @@ class MatchProposal:
 
         ``0.00`` for a proposal that balances.  Non-zero is what a NEAR MISS
         is, and ruling **R-GD(a)** made it the PRODUCT rather than a refusal:
-        the bank's figure becomes the record and this is the correction
-        accepting would write.  The screen states it before anything is
+        the bank's figure is what the row reads and this is the correction
+        accepting would show.  The screen states it before anything is
         pressed -- *bank `$178.29`, your row `$178.32`* -- which is plan step
         ``bank_import:X-f6d-1``'s own sentence.
 
@@ -511,10 +522,10 @@ class MatchProposal:
 
     @property
     def days(self) -> MatchDays:
-        """Return the two days accepting this proposal would write.
+        """Return the two days accepting this proposal would show.
 
         The SAME derivation the accept door runs, so the screen cannot promise
-        one thing and the write do another.
+        one thing and the match do another.
         """
         return MatchDays.of([line.days for line in self.lines])
 
@@ -525,8 +536,8 @@ class MatchProposal:
         Asked by the card's sentence (:func:`~._sentence.for_proposal`), which
         says the move before the press, and by :attr:`review_class`, which
         keeps it out of a sweep that does not (finding#4861).  Answered by
-        :func:`corrected_purchase_day`, the rule the accept door writes by,
-        so the page and the write cannot part.
+        :func:`corrected_purchase_day`, the rule a matched purchase is read
+        by, so the page before the press and the pages after it cannot part.
 
         Empty for every proposal that only moves a posting day, which is most
         of them: measured on the developer's own statement, 3 of the 44
@@ -560,9 +571,9 @@ class MatchProposal:
         this app offers automatically, the two rules agree.
 
         **It DELEGATES rather than restating the rule.**  The template renders
-        this property and the accept door writes :attr:`MatchDays.posts_on`, so
+        this property and the accept door dates by :attr:`MatchDays.posts_on`, so
         a second spelling here would let the screen print one day while the
-        door wrote another -- the duplication :class:`MatchDays` exists to
+        door took another -- the duplication :class:`MatchDays` exists to
         prevent.  Found by two adversarial reviews 2026-08-18.
         """
         return self.days.posts_on

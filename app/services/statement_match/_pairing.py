@@ -94,10 +94,10 @@ def within_window(row: CandidateRow, line: BankLine) -> bool:
     by adversarial security review 2026-08-17.
 
     **What plan step X-f6a-3a changed is that the floor is now SATISFIABLE
-    rather than merely refusing**, because a match may move the purchase day
-    (ruling **R-FW**).  The pairing is legal when the app's own purchase day
-    already sits on or before the bank's, OR when the day the match would write
-    does -- so a purchase the owner recorded days late is a CORRECTION to offer
+    rather than merely refusing**, because a matched purchase may read another
+    day than its own (ruling **R-FW**).  The pairing is legal when the app's own
+    purchase day already sits on or before the bank's, OR when the day the match
+    would show does -- so a purchase the owner recorded days late is a CORRECTION to offer
     instead of a line the review screen leaves looking unexplained.  It is the
     same measurement that forced the ruling: on the developer's own statement
     14 unexplained lines worth `$1,028.66` are an exact amount at the same

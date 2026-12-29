@@ -105,10 +105,10 @@ def pair_the_posting_day(
 
     **A day that MOVED is ``entered``, and this is the only door that can say
     so.**  It is the owner's own record -- no bank statement showed it and no
-    balance assertion bounds it.  The other two kinds are written elsewhere and
-    neither can reach this handler: the statement matcher passes ``observed``
-    through the same service door, and the reconcile panel states its ``asserted``
-    days to ``money_writer`` itself.
+    balance assertion bounds it.  The other two kinds are said elsewhere and
+    neither can reach this handler: a matched line's day is read off the line,
+    and the reconcile panel states its ``asserted`` days to ``money_writer``
+    itself.
 
     An explicit ``None`` is a real user act -- *"I ticked this as posted and the
     statement does not actually show it"* -- and stays a ``None``, which clears

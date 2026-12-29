@@ -185,7 +185,7 @@ def _block_order(
     **The one-arm case is unchanged, which is what keeps this out of R-EY's
     way.**  With purchases alone the key reduces to (oldest purchase day, 0,
     that purchase's entry id) -- the first appearance of each parent in a list
-    the purchase arm already sorted by ``TransactionEntry.listed_order``, i.e.
+    the purchase arm already sorted by day and then as entered, i.e.
     exactly the insertion order this module consumed before there was a second
     arm.
 

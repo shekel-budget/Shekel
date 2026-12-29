@@ -56,8 +56,9 @@ The public surface, and what each piece is for:
   and reports what each one did (:class:`BatchOutcome`).  It is not "accept
   everything" (**R-FP**): nothing is applied that was not ticked.
 * :func:`accept_match` -- one correspondence between things that already exist.
-  Every member row takes the bank's posted day, which settles a still-Projected
-  row and corrects a wrongly-dated settled one.
+  Every member row reads the bank's posted day while they are matched.  A
+  still-Projected row is settled on it; one recorded already keeps what the
+  owner put down underneath (step#7252).
 * :func:`create_purchase_from_line` -- ruling **R-FS**'s THIRD shape (plan step
   ``bank_import:X-f6a-3b``): a bank line the app has no row for BECOMES a
   purchase against a budget line the owner picks, or against one this door

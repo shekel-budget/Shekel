@@ -72,20 +72,20 @@ def not_in_balance(side_id: int, balance_id: int | None) -> bool:
     return says or forgets
 
 
-def forget_unread(account_id: int, opened_with: int) -> dict[int, bool]:
+def forget_unread(account_id: int) -> dict[int, bool]:
     """End what is said of balances an account's books no longer hold, and return it.
 
     What the account was opened with was typed again, and its balances start there
     (``typed_balances.from_the_opening_on_clause``), so one before it has nothing to say.
 
-    **What he ticked of a purchase or a bill moves to the new one**: the bank had taken it by
-    the day of the balance it was in, and the new one is for that day or later.  **Of a
-    transfer it is asked again**, since the new figure may be right for the very reason that
-    the old one had not got the money.
+    **Only a transfer has any of it to forget.**  It is asked again, since the new figure may
+    be right for the very reason that the old one had not got the money.  A purchase or a bill
+    he ticked in a balance stores a day by that balance's, a bank line or none, so an opening
+    that would leave the balance unread is refused for that day first
+    (``cash_ledger.reject_books_open_on_or_after_movements``).
 
     Args:
         account_id: The account.
-        opened_with: The balance its opening names now.
 
     Returns:
         ``{transfer id: whether he had said such a balance had its money}``, of the
@@ -112,9 +112,6 @@ def forget_unread(account_id: int, opened_with: int) -> dict[int, bool]:
         ),
     ):
         transfer = transfer_of(record)
-        if transfer is None:
-            record.reconciled_by_id = opened_with
-            continue
         was_in = record.reconciled_by_id not in (None, *read)
         said[transfer.id] = was_in
         if was_in:

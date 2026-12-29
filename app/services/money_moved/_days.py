@@ -10,7 +10,7 @@ payment a day of its own, changes what is here and no caller.
 from __future__ import annotations
 
 from app.models.transaction_entry import TransactionEntry
-from app.services.settle_day import recorded_settle_day
+from app.services.settle_day import recorded_bought_day, recorded_settle_day
 from app.utils.kinds_of_day import MovedOn
 
 from ._share import DayKnown, HappenedDay
@@ -39,10 +39,12 @@ def _happened(
 ) -> HappenedDay:
     """Return the day *entry*'s money was spent or paid, and how that is known.
 
-    A purchase records the day it was made.  A payment is taken to have happened
-    on the day the bank took it **on the same side**: a bill's records no other,
-    and a transfer's two sides can carry different bank days, each answering for
-    its own account.
+    A purchase records the day it was bought, and that day answers unless a bank line matched
+    to it had taken the money before then
+    (:func:`~app.services.settle_day.recorded_bought_day`, step#7252).  A payment is taken to
+    have happened on the day the bank took it **on the same side**: a bill's records no
+    other, and a transfer's two sides can carry different bank days, each answering for its
+    own account.
 
     Args:
         entry: The movement.
@@ -55,5 +57,5 @@ def _happened(
         one or has it worked out.
     """
     if not entry.covers_settlement:
-        return HappenedDay(entry.purchased_on, DayKnown.OWN)
+        return HappenedDay(recorded_bought_day(entry), DayKnown.OWN)
     return HappenedDay(bank_day.civil, DayKnown.BY_THE_BANK)

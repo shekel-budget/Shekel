@@ -86,8 +86,8 @@ class LineAsks:
         """Return whether the match waits for the answer.
 
         Args:
-            writes_another_amount: Whether the match writes the bank's amount over the
-                payment's own.
+            writes_another_amount: Whether the match gives the payment the bank's amount
+                in place of its own.
 
         Returns:
             ``False`` for a payment at the amount the card works out, which came after the

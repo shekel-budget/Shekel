@@ -512,10 +512,10 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
 
     **Found by adversarial code review 2026-09-01, and it was not silent
     money**: the settle door writes a magnitude, the row lands on the wrong
-    side, and :func:`~._accept._reject_drifted_under_the_act` catches the
-    arithmetic and reports *"Applying this match moved one of its own rows"*.
-    Nothing drifted.  A guard that catches the right state under the wrong name
-    sends the owner to do something that cannot help.
+    side, and the check of the arithmetic after the act reported *"Applying
+    this match moved one of its own rows"*.  Nothing had moved.  A guard
+    that catches the right state under the wrong name sends the owner to do
+    something that cannot help.
     """
 
     @staticmethod

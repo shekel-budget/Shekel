@@ -32,32 +32,24 @@ records is never moved by a match: 3 of the 26 matched transfer sides on
 production (2026-12-21) have a line dated in another paycheck than their
 transfer's, and a match goes on leaving every such transfer where it is.
 
-**"Unless the owner moved it" is read BY POSITION**: the transfer is unmoved
-while it sits where the code last placed it, due on that day and in the
-paycheck the owner's calendar says holds it.  Two acts place it, the press
-(on the pressed line's day) and a match of the paying account's line (on
-that line's day), and the second leaves its day on the paying side as
-OBSERVED, the basis only the bank's evidence writes.  So the last day the
-code placed it is the paying side's day when that is observed, and the
-pressed line's day otherwise (:func:`_last_placed_on`).  Any other
-placement or due day is the owner's, and stays.  Why each other reading was
-refused:
+**"Unless the owner moved it" is read from two facts, either of which says he has not**
+(the Decision on step#7252):
 
-* **the transfer's revision** is moved by a rename, a new category or the
-  settle a match makes, none of which moves the transfer;
-* **the press's day alone** reads a transfer a match already moved as moved
-  by the owner, so a Checking match undone (the days stay, ``_release``) and
-  redone on the right line would leave it in the wrong line's paycheck;
-* **the paying side's day whatever its basis** reads a day the owner or the
-  reconcile panel stated for that side as a move of the transfer, which
-  neither is.
+* **nobody has edited it since the app placed it**: the act's record still holds its
+  revision (:attr:`~._made_transfers.MadeTransfers.current`), which a match that moves it
+  stamps again.  So one a match moved, whose match was then undone, moves again to the day
+  of the next line matched;
+* **it is due on the day of the line the button was pressed on**, in the paycheck the
+  owner's calendar says holds that day.  A rename or a new category raises the revision and
+  moves nothing.
+
+Any other placement or due day is the owner's, and stays.  **One is read wrong**: moved by a
+match, undone, and put back by hand on exactly the pressed line's day, it moves again, since
+nothing stored tells it from one never moved.
 
 **A transfer set back to Projected stays where it is.**  The undo takes its
 payment away, and the act that made it with the payment (step#6229), so it is
-no longer one the button made.  And by construction a resolved move is never
-one :func:`~._moving._apply_day` skips: it skips a side already observed on
-the match's own day, and such a transfer is due on that day or is the
-owner's.
+no longer one the button made.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no Flask import, no clock read, no write.
@@ -68,12 +60,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from app.enums import SettledDayBasisEnum
 from app.models.statement_match import StatementMatchCreation
-from app.models.transfer import Transfer
-from app.services.money_moved import payment_of
 from app.services.pay_calendar import DerivedPeriod
-from app.services.transfer_legs import transfer_side_leg
 
 from ._made_transfers import MadeTransfers
 from ._offers import MatchDays
@@ -109,59 +97,32 @@ class PayingDay:
         return {"pay_period_id": self.period.period_id, "due_date": self.day}
 
 
-def _last_placed_on(
-    transfer: Transfer, creation: StatementMatchCreation,
-) -> date:
-    """Return the day the code last placed *transfer* by.
-
-    The paying side's day when it is OBSERVED, which only a match of the
-    paying account's line (or a press on it) writes; otherwise the day of the
-    line the press was on, which the press made the transfer due on.  The
-    paying side holds a record by construction while the act that made the
-    transfer stands: the settle wrote one on each side, and the acts that take
-    one off (a revert, a ``$0.00`` close, a delete) withdraw the act naming the
-    other side's, and its record with it.
-
-    Args:
-        transfer: The transfer the act made.
-        creation: The record of the act that made it, whose line is the
-            pressed one.
-
-    Returns:
-        The day.
-    """
-    paying = payment_of(transfer_side_leg(transfer, is_income=False)).side.bank_day
-    if paying.basis is SettledDayBasisEnum.OBSERVED:
-        return paying.civil
-    return MatchDays.of(
-        [member.line.days for member in creation.match.members
-         if member.line is not None],
-    ).posts_on
-
-
 def _unmoved(
-    transfer: Transfer, creation: StatementMatchCreation, scope: ReviewScope,
+    creation: StatementMatchCreation, made: MadeTransfers, scope: ReviewScope,
 ) -> bool:
-    """Whether *transfer* still sits where the code last placed it.
+    """Whether the transfer *creation* records still sits where the app placed it.
 
-    The module docstring's by-position reading: due on
-    :func:`_last_placed_on`'s day, in the paycheck the owner's calendar says
-    holds that day.  A day no saved paycheck holds any more (the owner's
-    paydays changed since) is read as moved, which leaves the transfer where
-    it is, as a match leaves every other.
+    The module docstring's two facts.  A day no saved paycheck holds any more (the
+    owner's paydays changed since) is read as moved, which leaves the transfer where it is,
+    as a match leaves every other.
 
     Args:
-        transfer: The transfer the act made.
-        creation: The record of the act that made it.
+        creation: The record of the act that made it, whose lines are the pressed one.
+        made: The records read once for the match, before it wrote anything.
         scope: The pass, whose calendar says which paycheck holds a day.
 
     Returns:
         ``True`` when the owner has neither moved nor re-dated it.
     """
-    placed_on = _last_placed_on(transfer, creation)
-    if transfer.due_date != placed_on:
+    if creation.id in made.current:
+        return True
+    transfer = creation.transfer
+    pressed_on = MatchDays.of([
+        member.line.days for member in creation.match.members if member.line is not None
+    ]).posts_on
+    if transfer.due_date != pressed_on:
         return False
-    period = scope.calendar.period_containing(placed_on)
+    period = scope.calendar.period_containing(pressed_on)
     return period is not None and period.period_id == transfer.pay_period_id
 
 
@@ -196,7 +157,7 @@ def days_moved_to(
         creation.transfer.id: days.posts_on for creation in made.records
         if creation.transfer.from_account_id == scope.account_id
         and creation.transfer.due_date != days.posts_on
-        and _unmoved(creation.transfer, creation, scope)
+        and _unmoved(creation, made, scope)
     }
 
 

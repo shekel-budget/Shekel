@@ -2,13 +2,15 @@
 Shekel Budget App -- The two days a bank line states, and the day its money was MADE
 
 A bank line states the day the bank posted it and, where the bank gives one, the day the
-money was spent or sent.  :class:`BankDays` holds the two and answers the second, and two
-functions answer it for several lines that are one movement.
+money was spent or sent.  :class:`BankDays` holds the two and answers the second, two
+functions answer it for several lines that are one movement, and :func:`bought_day` says what
+the two make of the day he gave a purchase.
 
 **Two packages ask it, on either side of the balance** (step#6768): the statement
 matcher, which shows the day and dates what it records by it
 (:mod:`app.services.statement_match`), and the reader of money that moved, which works
-out the first balance a payment into a card is in (:mod:`app.services.money_moved`).  The
+out the first balance a payment into a card is in and the day a matched purchase was
+bought (:mod:`app.services.money_moved`).  The
 stored line answers its own (:attr:`~app.models.statement_import.BankStatementLine.days`),
 so the rule stands below the models.
 
@@ -74,3 +76,37 @@ def first_day_sent(lines: Collection[BankDays]) -> date:
         The day.
     """
     return min(first_day_made(lines), max(days.posted_on for days in lines))
+
+
+def is_refuted(own: date, posted_first: date) -> bool:
+    """Return whether the bank took a purchase's money before the day he says he bought it.
+
+    Money cannot leave before it is spent, so only then does the bank contradict him
+    (ruling **R-FW**).
+
+    Args:
+        own: The day he gave it.
+        posted_first: The day the first of its bank lines posted.  Not the last: money the
+            bank took in two parts was spent by the first of them.
+    """
+    return own > posted_first
+
+
+def bought_day(own: date, *, posted_first: date, made_on: date) -> date:
+    """Return the day a purchase was bought, while bank lines are matched to it.
+
+    **His own day, unless the bank refutes it** (:func:`is_refuted`, step#7252).  Bought
+    Jan 12 by his word, on a line posted Jan 10 that says Jan 8: it was bought Jan 8.  Posted
+    Jan 14, it was bought Jan 12, whatever day the line states.
+
+    Read each time and written nowhere, so undoing the match gives his day back.
+
+    Args:
+        own: The day he gave it.
+        posted_first: The day the first of its lines posted.
+        made_on: The day its lines say it was made (:func:`first_day_sent`).
+
+    Returns:
+        The day.
+    """
+    return made_on if is_refuted(own, posted_first) else own

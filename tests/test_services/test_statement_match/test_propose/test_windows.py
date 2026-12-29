@@ -6,8 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
-from app.services.statement_match import DAY_WINDOW
-from app.services.statement_match._subjects import CandidateRow, RowKind
+from app.services.statement_match import CandidateRow, DAY_WINDOW, RowKind
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 
 from .._builders import the_bank_day

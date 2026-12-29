@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.extensions import db
+from app.models.account import Account
 from app.services import balance_at, statement_match
 from app.services.statement_match import Consent, ReviewedBatch
 
@@ -159,8 +160,6 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
     def test_the_two_agree_to_the_cent(self, app, seed_user):
         """One shared derivation books what four fresh ones book."""
         with app.app_context():
-            from app.models.account import Account  # pylint: disable=import-outside-toplevel
-
             matches, creations = self._acts(seed_user)
             account = db.session.get(Account, seed_user["account"].id)
 

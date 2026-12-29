@@ -5,11 +5,14 @@ import.
 from datetime import date
 import logging
 import re
+from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
+from app.models.ref import AccountType
 from app.models.statement_import import BankStatementLine, StatementImport
+from app.services import account_service
 from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
 from tests.test_services.test_statement_import import _csv_builder as build
@@ -36,10 +39,6 @@ class TestTheAccountPageLinksHere:
         record bank lines against an account with no cash ledger.  The project
         has already paid twice for a sibling route skipping this helper.
         """
-        from app.models.ref import AccountType
-        from app.services import account_service
-        from decimal import Decimal
-
         mortgage_type = (
             db.session.query(AccountType).filter_by(name="Mortgage").one()
         )

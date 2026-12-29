@@ -53,6 +53,7 @@ period_id downstream -- the boundary check must not depend on whether
 the value happens to be consumed.
 """
 
+import logging
 from datetime import date
 
 import pytest
@@ -284,8 +285,6 @@ class TestCrossUserAuditEvent:
         covered by the ``get_or_404`` unit tests, not duplicated
         here.
         """
-        import logging  # pylint: disable=import-outside-toplevel
-
         caplog.set_level(logging.WARNING, logger="app.utils.auth_helpers")
         with app.app_context():
             attacker_target = seed_second_user["account"].id
@@ -329,8 +328,6 @@ class TestCrossUserAuditEvent:
         Its route-boundary guard emits the same event name as the account_id
         case so SOC dashboards correlate IDOR attempts under a single rule.
         """
-        import logging  # pylint: disable=import-outside-toplevel
-
         caplog.set_level(logging.WARNING, logger="app.utils.auth_helpers")
         with app.app_context():
             attacker_target = seed_second_periods[0].id

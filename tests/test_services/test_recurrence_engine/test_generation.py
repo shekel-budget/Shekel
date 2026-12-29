@@ -8,9 +8,11 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.models.ref import TransactionType
+from app.models.ref import FilingStatus, TransactionType
 from app import ref_cache
 from app.enums import AmountSourceEnum, TxnTypeEnum
+from app.exceptions import RecurrenceConflict
+from app.models.salary_profile import SalaryProfile
 from app.services import pay_period_write, recurrence_engine, status_seam
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import placed_periods, rule_occurrences
@@ -211,8 +213,6 @@ class TestRecurrenceGeneration:
             db.session.flush()
 
             # Regenerate -- the overridden entry should be preserved.
-            from app.exceptions import RecurrenceConflict
-
             try:
                 recurrence_engine.regenerate_for_template(
                     template, GenerationSchedule.for_period_ids(
@@ -801,13 +801,6 @@ class TestWhatAGeneratedRowsAmountOWNERSHIPIs:
         Shipped at X-au-d and unchanged by X-au-e.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the salary models are not
-            # this module's subject and importing them at the top would put the
-            # paycheck stack on every recurrence test's load path.
-            from app.models.ref import FilingStatus  # pylint: disable=import-outside-toplevel
-            # Pylint: ``import-outside-toplevel`` -- see above.
-            from app.models.salary_profile import SalaryProfile  # pylint: disable=import-outside-toplevel
-
             template = TransactionTemplate(
                 user_id=seed_user["user"].id,
                 newest_account_id=seed_user["account"].id,

@@ -5,9 +5,11 @@
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import CalcMethodEnum, PaycheckLineKindEnum
+from app.enums import AcctTypeEnum, CalcMethodEnum, PaycheckLineKindEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.paycheck_line import PaycheckLine
+from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from tests._test_helpers import start_test_pay_list
 
@@ -25,10 +27,6 @@ def _seed_deductions_fixture(seed_user, seed_second_user):
     inside an active ``app.app_context()`` so the inserts share the
     test's session.
     """
-    from app.enums import AcctTypeEnum
-    from app.models.account import Account
-    from app.models.ref import FilingStatus
-
     user_id = seed_user["user"].id
     other_user_id = seed_second_user["user"].id
     scenario_id = seed_user["scenario"].id

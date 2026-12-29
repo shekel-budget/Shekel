@@ -9,7 +9,10 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import LoanAnchorSourceEnum
 from app.extensions import db
+from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
@@ -17,7 +20,7 @@ from app.services import account_service
 
 from tests._empty import EMPTY_LIST
 from tests._ledger_reads import posted_loan_balance_at
-from tests._test_helpers import create_settled_transfer
+from tests._test_helpers import create_settled_transfer, create_transfer
 
 from ._helpers import _TRACKED_FROM, _create_auto_loan, _create_mortgage, _create_other_loan
 
@@ -54,11 +57,10 @@ class TestLoanParamsUpdate:
           :func:`app.schemas.validation._normalize_percent_fields`
           (Commit 24 / HIGH-06 convention).
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         acct = _create_auto_loan(seed_user, db.session)
         scenario_id = seed_user["scenario"].id
         events_before = (
-            db.session.query(_LAE).filter_by(account_id=acct.id).count()
+            db.session.query(LoanAnchorEvent).filter_by(account_id=acct.id).count()
         )
         assert events_before == 1
         assert posted_loan_balance_at(
@@ -96,7 +98,7 @@ class TestLoanParamsUpdate:
         # asserts nothing.  Users edit the displayed balance via the dated
         # true-up form, not this endpoint.
         assert (
-            db.session.query(_LAE).filter_by(account_id=acct.id).count()
+            db.session.query(LoanAnchorEvent).filter_by(account_id=acct.id).count()
         ) == events_before
         assert posted_loan_balance_at(
             acct.id, scenario_id, date.today(),
@@ -239,11 +241,6 @@ class TestRecordTrackingStartRoute:
 
     def _tracking_start_events(self, db_session, account):
         """Return the account's tracking_start LoanAnchorEvents."""
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
-        from app.models.loan_anchor_event import (  # pylint: disable=import-outside-toplevel
-            LoanAnchorEvent,
-        )
         src = ref_cache.loan_anchor_source_id(
             LoanAnchorSourceEnum.TRACKING_START,
         )
@@ -515,8 +512,6 @@ class TestRecordTrackingStartRoute:
 
     def test_a_projected_payment_does_not_refuse(self, auth_client, seed_user, seed_periods):
         """A payment due Feb 15 that has not settled is not recorded: Mar 1 is a start."""
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_transfer
         acct = _create_auto_loan(seed_user, db.session)
         create_transfer(
             seed_user, seed_user["account"], acct,

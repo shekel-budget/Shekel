@@ -5,9 +5,11 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
+from collections import OrderedDict
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +22,12 @@ from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
+from app.services.savings_dashboard_service._debt_line import debt_without_payoff_model
+from app.services.savings_dashboard_service._display import _compute_group_subtotals
+from app.services.savings_dashboard_service._net_worth import (
+    _SPARKLINE_PERIODS,
+    compute_sparklines,
+)
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
@@ -128,12 +136,6 @@ class TestGroupSubtotals:
         fabrication.  The developer confirmed the behaviour change per
         CLAUDE.md rule 5.
         """
-        # pylint: disable=import-outside-toplevel
-        from collections import OrderedDict
-        from types import SimpleNamespace
-        from app.services.savings_dashboard_service._display import (
-            _compute_group_subtotals,
-        )
         grouped = OrderedDict([(
             "asset",
             [
@@ -181,7 +183,6 @@ class TestComputeSparklines:
         itself now, so this fixture builds the REAL frozen type -- the
         stand-in account carries only the ``id`` the producer keys on.
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
         return _projection(
             SimpleNamespace(id=account_id, account_type=None),
             Decimal("0.00"),
@@ -200,10 +201,6 @@ class TestComputeSparklines:
         ``test_a_loans_sparkline_falls_as_what_it_owes_falls`` in
         ``tests/test_services/test_one_liability_sign.py`` pins.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_sparklines,
-        )
         periods = [self._period(i) for i in range(1, 6)]
         account_maps = [self._map(7, {
             1: Decimal("10000"), 2: Decimal("9500"), 3: Decimal("9000"),
@@ -219,10 +216,6 @@ class TestComputeSparklines:
 
     def test_flat_account_is_excluded(self):
         """A flat account (zero spread) is omitted -> figure fallback."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_sparklines,
-        )
         periods = [self._period(i) for i in range(1, 6)]
         account_maps = [self._map(3, {i: Decimal("5000") for i in range(1, 6)})]
 
@@ -230,10 +223,6 @@ class TestComputeSparklines:
 
     def test_too_few_points_excluded(self):
         """Fewer than the 4-point minimum cannot read as a trend."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_sparklines,
-        )
         periods = [self._period(i) for i in range(1, 4)]  # 3 points
         account_maps = [self._map(9, {
             1: Decimal("100"), 2: Decimal("200"), 3: Decimal("300"),
@@ -248,10 +237,6 @@ class TestComputeSparklines:
         100-wide wobble is below it, so a big account barely moving is
         treated as flat (the relative threshold keeps the test scale-free).
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_sparklines,
-        )
         periods = [self._period(i) for i in range(1, 6)]
         account_maps = [self._map(5, {
             1: Decimal("400000"), 2: Decimal("400050"), 3: Decimal("400100"),
@@ -266,11 +251,6 @@ class TestComputeSparklines:
         With 20 forward periods of a clearly-trending account, the returned
         series is capped at the 13-period window rather than the full run.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            _SPARKLINE_PERIODS,
-            compute_sparklines,
-        )
         periods = [self._period(i) for i in range(1, 21)]  # 20 periods
         balances = {i: Decimal(str(1000 * i)) for i in range(1, 21)}
         account_maps = [self._map(8, balances)]
@@ -606,12 +586,6 @@ class TestTheRevolvingFooterCountsWhatEachAccountOwes:
         and floor to ``0.00`` whether or not the clause stood.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- test-local helpers,
-            # matching this module's convention of importing where used.
-            # pylint: disable=import-outside-toplevel
-            from app.services.savings_dashboard_service._debt_line import (
-                debt_without_payoff_model,
-            )
             car_loan = create_loan_account(
                 seed_user, db.session,
                 LoanSpec(

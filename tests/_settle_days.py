@@ -25,6 +25,11 @@ from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_service import SideDay
+# Pylint: ``shekel-private-module-import`` -- the day is read in the settle's own module, and
+# only there can :func:`press_paid_on_transfer` pin the read.
+from app.services.transfer_service import (  # pylint: disable=shekel-private-module-import
+    _status as transfer_status,
+)
 from app.utils.dates import DISPLAY_TIMEZONE, display_today
 
 
@@ -454,12 +459,6 @@ def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
         settled_on: The civil day Paid is pressed on; ``None`` presses it on the
             owner's today.
     """
-    # Pylint: ``shekel-private-module-import`` -- the day is read in the settle's own module,
-    # and only there can the read be pinned; ``import-outside-toplevel`` -- kept inside the one
-    # press that pins it.
-    # pylint: disable=import-outside-toplevel,shekel-private-module-import
-    from app.services.transfer_service import _status as transfer_status
-
     asked = [
         question for question in transfer_service.opening_questions(
             transfer, calendar_for(transfer.user_id),

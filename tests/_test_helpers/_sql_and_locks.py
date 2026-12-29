@@ -5,6 +5,9 @@ import re
 
 from sqlalchemy import event
 
+from app.extensions import db
+from app.services.user_write_lock import _USER_WRITE_LOCK_NAMESPACE
+
 _IN_PARENTHESES = re.compile(r"\([^()]*\)")
 _TABLE_READ = re.compile(r"\bFROM ([a-z_]+\.[a-z_]+)")
 
@@ -58,10 +61,6 @@ def capture_sql_statements(fn):
         ``(result, statements)`` -- *fn*'s return value and a list of
         ``(statement, parameters)`` pairs in emission order.
     """
-    # Pylint: ``import-outside-toplevel`` -- this helper module is imported
-    # before the app's extensions are configured in some collection orders.
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
-
     statements: list[tuple] = []
 
     def _cap(_conn, _cursor, statement, parameters, *_args, **_kwargs):
@@ -168,10 +167,6 @@ def owner_lock_key(owner_id):
     Returns:
         The pair :func:`advisory_lock_keys` reports for that owner.
     """
-    # Deferred like the imports above: this module can be imported before the
-    # app's extensions are configured.
-    # pylint: disable-next=import-outside-toplevel
-    from app.services.user_write_lock import _USER_WRITE_LOCK_NAMESPACE
     return (_USER_WRITE_LOCK_NAMESPACE, owner_id)
 
 
@@ -197,14 +192,10 @@ class HeldOwnerKey:
 
     def __enter__(self):
         """Open the connection and take the key inside its transaction."""
-        # pylint: disable-next=import-outside-toplevel
-        from sqlalchemy import text
-        # pylint: disable-next=import-outside-toplevel
-        from app.extensions import db
         namespace, key = owner_lock_key(self.owner_id)
         self.connection = db.engine.connect()
         self.connection.execute(
-            text("SELECT pg_advisory_xact_lock(:ns, :owner)"),
+            db.text("SELECT pg_advisory_xact_lock(:ns, :owner)"),
             {"ns": namespace, "owner": key},
         )
         return self
@@ -225,12 +216,8 @@ def bound_lock_waits():
     only SHORTENS a wait: pair it with :func:`assert_timed_out_on_owner_key`,
     because a timeout on any other lock reads the same.
     """
-    # pylint: disable-next=import-outside-toplevel
-    from sqlalchemy import text
-    # pylint: disable-next=import-outside-toplevel
-    from app.extensions import db
     db.session.execute(
-        text(f"SET LOCAL lock_timeout = '{OWNER_LOCK_BLOCK_TIMEOUT_MS}ms'"),
+        db.text(f"SET LOCAL lock_timeout = '{OWNER_LOCK_BLOCK_TIMEOUT_MS}ms'"),
     )
 
 

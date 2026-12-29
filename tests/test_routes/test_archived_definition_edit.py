@@ -45,6 +45,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.routes.transfers.templates import _TEMPLATE_UPDATE_FIELDS
 from app.services import (
     account_service,
     recurrence_engine,
@@ -557,8 +558,6 @@ class TestTheUpdateDoorCannotArchive:
         passed with the dead entry present.  What REC-525 deleted is the
         entry itself, and the constant is read directly for that.
         """
-        from app.routes.transfers.templates import _TEMPLATE_UPDATE_FIELDS  # pylint: disable=import-outside-toplevel
-
         assert "is_active" not in _TEMPLATE_UPDATE_FIELDS
         with app.app_context():
             template = _transfer_template_with_rows(

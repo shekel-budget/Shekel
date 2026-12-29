@@ -22,15 +22,20 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import statement_match
 from app.services.pay_calendar import DerivedPeriod
-from app.services.statement_match import MatchSubmission, Tab
+from app.services.statement_match import (
+    BankLine,
+    CandidateRow,
+    MatchProposal,
+    MatchSubmission,
+    RowKind,
+    Tab,
+)
 # Pylint: ``shekel-private-module-import`` -- the page and the cards the reconcile
 # tests beside this file are made on, borrowed until step#7458 gives them a home.
 # pylint: disable=shekel-private-module-import
 from app.services.statement_match._dating import row_days
-from app.services.statement_match._offers import BankLine, MatchProposal
 from app.services.statement_match._reconcile import SWEEP_LABELS
 from app.services.statement_match._sentence import Ink, for_proposal
-from app.services.statement_match._subjects import CandidateRow, RowKind
 
 from tests._events import event
 from tests.test_services.test_statement_match._builders import (

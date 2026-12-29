@@ -3,18 +3,29 @@ one occurrence, a user with no settings or no baseline scenario, a deduction aim
 user's account, and a settled row whose money the cash fold cannot see.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
+import sqlalchemy
 
 from app.extensions import db
-from app.models.ref import Status, TransactionType
+from app.models.paycheck_line import PaycheckLine
+from app.models.ref import (
+    AccountType,
+    CalcMethod,
+    FilingStatus,
+    PaycheckLineKind,
+    Status,
+    TransactionType,
+)
+from app.models.salary_profile import SalaryProfile
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.models.user import User
+from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
-from app.services import account_service
+from app.services import account_service, transaction_service
 from tests._events import paid
 from tests._test_helpers import (
     create_savings_account,
@@ -611,18 +622,6 @@ class TestDataConsistency:
 
     def test_dc09_detects_cross_user_deduction_target(self, seed_user):
         """DC-09 flags a deduction targeting another user's account."""
-        from app.models.ref import (  # pylint: disable=import-outside-toplevel
-            CalcMethod,
-            PaycheckLineKind,
-            FilingStatus,
-        )
-        from app.models.salary_profile import SalaryProfile  # pylint: disable=import-outside-toplevel
-        from app.models.paycheck_line import PaycheckLine  # pylint: disable=import-outside-toplevel
-        from app.models.user import UserSettings  # pylint: disable=import-outside-toplevel
-        from app.models.ref import AccountType  # pylint: disable=import-outside-toplevel
-
-        from datetime import date as _date  # pylint: disable=import-outside-toplevel
-
         # Create a second user with their own account.
         user2 = User(
             email="user2@shekel.local",
@@ -637,7 +636,7 @@ class TestDataConsistency:
         db.session.add(scenario2)
         # user2's calendar, so the account factory has an anchor to assign.
         # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-        _bootstrap2 = open_owner_calendar(user2.id, _date(2024, 1, 5))[0]
+        _bootstrap2 = open_owner_calendar(user2.id, date(2024, 1, 5))[0]
 
         checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
         account2 = account_service.create_account(
@@ -695,11 +694,6 @@ class TestDataConsistency:
         is an ordinary close at ``$0.00`` (ruling **R-BAL82**) and passes; the
         closed day gone too, it fires, hidden or not.
         """
-        # Pylint: ``import-outside-toplevel`` -- the module convention.
-        # pylint: disable=import-outside-toplevel
-        import sqlalchemy
-        from app.services import transaction_service
-
         def dc11():
             return next(
                 r for r in check_data_consistency(db.session)

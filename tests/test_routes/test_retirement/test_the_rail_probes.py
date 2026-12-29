@@ -9,11 +9,17 @@ import pytest
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
+from app.routes.retirement import _RAIL_REGION
 from app.utils.dates import display_today
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import make_recurring_raise
 
-from ._helpers import _create_salary_profile, _TestTheRailProbesARaisesEndYearMembers
+from ._helpers import (
+    _create_salary_profile,
+    _TestTheRailProbesARaisesEndYearMembers,
+    rail_controls,
+    seed_forever_raise,
+)
 
 
 class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
@@ -29,9 +35,9 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         rendered page rather than hand-written, so this grades the pair the
         browser actually sends.
         """
-        raise_id, _ = self._seed_forever_raise(seed_user)
+        raise_id, _ = seed_forever_raise(seed_user)
         html = auth_client.get("/retirement").data.decode()
-        controls = self._rail_controls(html)
+        controls = rail_controls(html)
         assert controls == {
             f"raise_end_mode_{raise_id}": "none",
             f"raise_end_year_{raise_id}": "",
@@ -54,7 +60,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         against the displayed what-if since plan step C2-f2d-4 -- comes back
         different from the stored plan's.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user)
+        raise_id, effective = seed_forever_raise(seed_user)
         _, stored = self._fragment(auth_client, {})
         status, probed = self._fragment(auth_client, {
             f"raise_end_mode_{raise_id}": "year",
@@ -86,7 +92,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         A rail-level notice for a refusal that names no row is a known
         opening, not built here.
         """
-        raise_id, _ = self._seed_forever_raise(seed_user)
+        raise_id, _ = seed_forever_raise(seed_user)
         stale = raise_id + 999
         html = self._refused(auth_client, {
             f"raise_end_mode_{stale}": "none",
@@ -117,7 +123,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         renders, and every assertion on the rail passed with the IDOR in
         place; the JSON body this case read until S3-f-4 was what caught it.
         """
-        self._seed_forever_raise(seed_user)
+        seed_forever_raise(seed_user)
         foreign_profile = _create_salary_profile(seed_second_user, db.session)
         foreign_effective = display_today().year + 7
         foreign = make_recurring_raise(
@@ -146,7 +152,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         rail refuses it through ``plan_with`` with the same sentence, because
         both call ``salary_raises.end_year_of``.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user)
+        raise_id, effective = seed_forever_raise(seed_user)
         html = self._refused(auth_client, {
             f"raise_end_mode_{raise_id}": "year",
             f"raise_end_year_{raise_id}": str(effective - 1),
@@ -171,7 +177,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         exactly as the Save re-keys it -- the readiness GET no longer emits
         that nested shape (ledger row SAL-548's second 422 shape).
         """
-        raise_id, _ = self._seed_forever_raise(seed_user)
+        raise_id, _ = seed_forever_raise(seed_user)
         html = self._refused(auth_client, {
             f"raise_end_mode_{raise_id}": "forever",
         })
@@ -194,7 +200,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         box stating 3.5.  The date row, which no refresh carries, states its
         stored value.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user)
+        raise_id, effective = seed_forever_raise(seed_user)
         profile = (
             db.session.query(SalaryProfile)
             .filter_by(user_id=seed_user["user"].id).one()
@@ -244,7 +250,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         string is the ordinary case; a rail that echoed it would blank the
         SWR box on every refused probe.
         """
-        raise_id, effective = self._seed_forever_raise(seed_user)
+        raise_id, effective = seed_forever_raise(seed_user)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
         ).one()
@@ -283,9 +289,6 @@ class TestTheRailRegionIsSpelledOnce:
 
     def test_the_rail_region_selector_matches_every_spelling(self):
         """The route's selector is the dashboard's id, the forms' target, the JS's guard."""
-        # pylint: disable=import-outside-toplevel
-        from app.routes.retirement import _RAIL_REGION
-
         assert _RAIL_REGION == "#assumptions-region"
         dashboard = self._source("app/templates/retirement/dashboard.html")
         assert 'id="assumptions-region"' in dashboard

@@ -4,6 +4,15 @@ an entry-tracked expense, and a read pass populated over them.
 
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
+from app.services.balance_at import BalanceContext
+from app.services.period_population import populate_periods_from_active_templates
+from app.utils.dates import display_today
+from tests._events import bought, paid
+
 from ._rows import generate_row_of
 from ._prices_and_rules import (
     leftover_answer_for,
@@ -57,11 +66,6 @@ def create_spent_envelope(seed_user, db_session, period, name, amounts):
     Returns:
         The paid :class:`~app.models.transaction.Transaction`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from tests._events import bought, paid
-
     txn = create_envelope_txn(seed_user, db_session, period, name, Decimal("0.00"))
     for amount in amounts:
         bought(txn, Decimal(amount), period.start_date)
@@ -119,11 +123,6 @@ def make_expense_template(
         The flushed :class:`~app.models.transaction_template.TransactionTemplate`,
         priced and carrying an every-paycheck rule.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.enums import TxnTypeEnum
-
     return _priced_repeating_template(
         db_session, seed_user, TxnTypeEnum.EXPENSE, amount, is_active,
         name=name, category_key=category_key, is_envelope=is_envelope,
@@ -164,11 +163,6 @@ def make_income_template(
         The flushed :class:`~app.models.transaction_template.TransactionTemplate`,
         priced and carrying an every-paycheck rule.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.enums import TxnTypeEnum
-
     return _priced_repeating_template(
         db_session, seed_user, TxnTypeEnum.INCOME, amount, is_active,
         name=name, category_key=category_key, is_envelope=False,
@@ -243,13 +237,6 @@ def _priced_repeating_template(
         The flushed :class:`~app.models.transaction_template.TransactionTemplate`,
         priced and carrying an every-paycheck rule.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.models.transaction_template import TransactionTemplate
-    from app.utils.dates import display_today
-
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
         newest_account_id=(seed_user["account"] if account is None else account).id,
@@ -290,14 +277,6 @@ def populate_in_a_fresh_pass(user_id, period_ids):
     Returns:
         The number of template-linked records created.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.balance_at import BalanceContext
-    from app.services.period_population import (
-        populate_periods_from_active_templates,
-    )
-
     return populate_periods_from_active_templates(
         BalanceContext.build(user_id), period_ids,
     )
@@ -310,11 +289,6 @@ def make_transfer_template(db_session, seed_user, to_account, amount="200.00"):
     ``RecurrenceRule`` + ``TransferTemplate`` construction block is
     defined once.  The caller commits.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.models.transfer_template import TransferTemplate
-
     template = TransferTemplate(
         user_id=seed_user["user"].id,
         newest_from_account_id=seed_user["account"].id,

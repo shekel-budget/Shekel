@@ -10,11 +10,10 @@ from app.models.ref import AccountType, TransactionType
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.models.user import User, UserSettings
-from app.services.auth_service import hash_password
-from app.services import account_service
+from app.services import account_service, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     all_periods,
     make_cadence_rule,
@@ -85,7 +84,6 @@ def _future_override_txn(seed_user, template, amount="1500.00"):
     edit collides with it.  Returns the committed override Transaction
     (is_override=True, carrying its own ``amount``).
     """
-    from app.services import recurrence_engine
     scenario = seed_user["scenario"]
     periods = all_periods(seed_user["user"].id)
     recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(
@@ -109,23 +107,7 @@ def _create_other_user_with_template():
     Returns:
         dict with keys: user, account, category, template.
     """
-    other_user = User(
-        email="other@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other User",
-    )
-    db.session.add(other_user)
-    db.session.flush()
-
-
-    # The account_service factory requires the user to have at least one pay
-    # period to anchor against.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    from datetime import date as _date
-    from tests._test_helpers import open_owner_calendar as _open_calendar
-    _bootstrap = _open_calendar(other_user.id, _date(2024, 1, 5))[0]
-    settings = UserSettings(user_id=other_user.id)
-    db.session.add(settings)
+    other_user = add_other_owner()
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     account = account_service.create_account(

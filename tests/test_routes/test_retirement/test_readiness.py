@@ -4,6 +4,7 @@ import re
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
 from app.extensions import db
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, RETARGET_HEADER
@@ -337,8 +338,6 @@ class TestDashboardReadinessContext:
         in P3a), so the assertion captures the render context via the
         template_rendered signal instead of scraping HTML.
         """
-        from flask import template_rendered
-
         captured = []
 
         def record(_sender, template, context, **_extra):

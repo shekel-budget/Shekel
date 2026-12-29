@@ -2,11 +2,15 @@
 the bounds of an id column, and the field as a real schema declares it.
 """
 
+import sys
+from decimal import Decimal
+
 import pytest
-from marshmallow import ValidationError, fields
+from marshmallow import ValidationError, fields, Schema
 
 from app.schemas.validation._helpers import RowId
 from app.schemas.validation.transactions import TransactionCreateSchema
+from app.utils.digit_strings import MAX_INTEGER_COLUMN
 from tests._empty import EMPTY_DICT
 from tests._test_helpers import leftover_answer_for
 
@@ -50,8 +54,6 @@ class TestTheFieldRefusesWhatIntegerAccepted:
         closing a crash here -- it is giving the same answer through the
         same path as every other malformed id.
         """
-        import sys  # pylint: disable=import-outside-toplevel
-
         oversized = "1" * (sys.get_int_max_str_digits() + 1)
         with pytest.raises(ValidationError):
             RowId().deserialize(oversized)
@@ -82,10 +84,6 @@ class TestTheFieldRefusesWhatIntegerAccepted:
         query would be refused by the cast as a 500 rather than matching no
         row.  The ceiling itself still loads.
         """
-        from app.utils.digit_strings import (  # pylint: disable=import-outside-toplevel
-            MAX_INTEGER_COLUMN,
-        )
-
         assert RowId().deserialize(MAX_INTEGER_COLUMN) == MAX_INTEGER_COLUMN
         assert RowId().deserialize(str(MAX_INTEGER_COLUMN)) == MAX_INTEGER_COLUMN
         for beyond in (MAX_INTEGER_COLUMN + 1, str(MAX_INTEGER_COLUMN + 1)):
@@ -101,8 +99,6 @@ class TestTheFieldRefusesWhatIntegerAccepted:
         whose deliverable is one spelling per id.  ``1.0`` is accepted
         because it names row 1 exactly.
         """
-        from decimal import Decimal  # pylint: disable=import-outside-toplevel
-
         for truncating in (1.9, 0.5, Decimal("3.7")):
             with pytest.raises(ValidationError):
                 RowId().deserialize(truncating)
@@ -119,8 +115,6 @@ class TestTheFieldRefusesWhatIntegerAccepted:
         ``dump(0)``.  Dumping renders the application's OWN rows; there is
         no submitted spelling to police.
         """
-        from marshmallow import Schema  # pylint: disable=import-outside-toplevel
-
         class _Dumper(Schema):
             """A schema carrying one row-id field, for the dump path."""
 

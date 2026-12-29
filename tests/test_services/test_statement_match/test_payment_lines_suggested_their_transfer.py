@@ -23,13 +23,11 @@ from decimal import Decimal
 from app.extensions import db
 from app.services import statement_match, transfer_service
 from app.services.pay_calendar import calendar_for
-from app.services.statement_match import awaiting_review_count
-from app.services.statement_match._subjects import RowKind
+from app.services.statement_match import awaiting_review_count, CreationBars, RowKind
 from app.services.statement_match._undisposed import (
     HoldingTest,
     inbox_partition,
 )
-from app.services.statement_match._bars import CreationBars
 from app.services.statement_match._rules import rules_for
 from app.services.cash_ledger import required_books_start
 from tests._cards import add_card

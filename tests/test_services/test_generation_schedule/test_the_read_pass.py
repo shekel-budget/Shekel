@@ -4,12 +4,14 @@ period enters the seam.
 
 from __future__ import annotations
 
+import ast
+
 import pytest
 
 from app.exceptions import RecurrenceWindowError
 from app.extensions import db
 from app.routes._period_population import populate_new_periods
-from app.services import recurrence_engine
+from app.services import carry_forward_service, pay_calendar, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._repo_root import REPO_ROOT
@@ -253,10 +255,6 @@ class TestOneScheduleReadServesTheWholeRequest:
     def test_a_twelve_row_carry_forward_derives_no_calendar(self, app, seed_user, seed_periods):
         """Twelve envelope rows, zero calendar derivations inside the service."""
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the carry-forward service
-            # is this class's collaborator only.
-            from app.services import carry_forward_service  # pylint: disable=import-outside-toplevel
-
             scenario_id = seed_user["scenario"].id
             for index in range(12):
                 template = _make_template(
@@ -347,8 +345,6 @@ class TestOneScheduleReadServesTheWholeRequest:
             # green through the N+1 this class exists to prevent.  That hole is
             # the instrument's, not this step's; what this control pins is that
             # the counter is live for the ordinary spelling.
-            from app.services import pay_calendar  # pylint: disable=import-outside-toplevel
-
             with counting_calls(_CALENDAR_DOOR) as control:
                 pay_calendar.calendar_for(seed_user["user"].id)
             assert control["calendar_for"] == 1, (
@@ -408,9 +404,6 @@ class TestNoOrmPayPeriodEntersTheSeam:
         Returns:
             The set of ``(module, name)`` pairs naming the model.
         """
-        # Pylint: ``import-outside-toplevel`` -- this census is the only user.
-        import ast  # pylint: disable=import-outside-toplevel
-
         tree = ast.parse((REPO_ROOT / relative_path).read_text())
         found = set()
         for node in ast.walk(tree):
@@ -464,9 +457,6 @@ class TestNoOrmPayPeriodEntersTheSeam:
         with no firing control at all -- nothing in ``app/`` writes ``import
         app.models.pay_period``, so it could have been deleted silently.
         """
-        # Pylint: ``import-outside-toplevel`` -- this control is the only user.
-        import ast  # pylint: disable=import-outside-toplevel
-
         spellings = {
             "from app.models.pay_period import PayPeriod\n":
                 ("app.models.pay_period", "PayPeriod"),

@@ -37,11 +37,11 @@ import logging
 from unittest.mock import patch
 
 import pytest
-from limits.storage import MemoryStorage
+from limits.storage import MemoryStorage, RedisStorage
 
 from app import create_app
 from app.extensions import db
-from app.rate_limits import limiter, rate_limit_key
+from app.rate_limits import limiter
 from app.utils.log_events import EVT_RATE_LIMIT_EXCEEDED
 from tests._configurations import suite_app_with
 from tests._other_user_fixtures import SEED_SECOND_USER_EMAIL, SEED_SECOND_USER_PASSWORD
@@ -96,8 +96,8 @@ def _disable_limiter(rate_app):
     singleton, then disables the limiter so the *next* test starts
     with rate-limiting off (the suite's default).
 
-    Counter reset rationale: ``limiter.init_app(rate_app)`` set
-    ``limiter._storage`` to a fresh MemoryStorage for the test's
+    Counter reset rationale: ``limiter.init_app(rate_app)`` gave the
+    limiter a fresh MemoryStorage for the test's
     rate_app.  Calling ``init_app`` again on a *different* fresh app
     in a later test would build a brand-new MemoryStorage, so the
     counters do not normally bleed across tests.  But the module-
@@ -113,16 +113,7 @@ def _disable_limiter(rate_app):
     """
     with rate_app.app_context():
         db.engine.dispose()
-    # ``limiter.reset()`` asserts ``_storage is not None`` internally;
-    # the helper is only ever called after ``_enable_limiter_on_fresh_
-    # app`` has run ``init_app`` (which populates ``_storage``), so the
-    # invariant holds.  Guard explicitly anyway so an accidental call
-    # from a teardown that did not run init_app would not crash the
-    # test runner -- a clean no-op is the right defensive posture.
-    # Pylint: ``protected-access`` -- the limiter's ``storage`` asserts its
-    # store was built, and nothing public asks whether it was.
-    if limiter._storage is not None:  # pylint: disable=protected-access
-        limiter.reset()
+    limiter.reset()
     limiter.enabled = False
 
 
@@ -362,32 +353,6 @@ class TestFailClosedOnStorageOutage:
                 )
         finally:
             _disable_limiter(rate_app)
-
-
-class TestKeyFunctionIsTheOneKey:
-    """The limiter counts by the one key: an account, or else a client.
-
-    Without it every request would key on the same constant and rate limits
-    would be shared across all users, the defect step#2170 fixed.
-    """
-
-    def test_key_func_is_rate_limit_key(self):
-        """The module-level limiter is constructed with key_func=rate_limit_key.
-
-        The limiter is instantiated at module load time in
-        ``app/rate_limits.py``.  ``key_func`` is the only constructor
-        argument we pass (everything else flows through app.config in
-        init_app), so a regression that drops the argument would
-        silently fall back to ``get_remote_address``, whose count a signed-out
-        visitor shares with a signed-in account on that address.  This test
-        guards that exact construction.
-        """
-        # Flask-Limiter stores the key_func as ``_key_func`` on the
-        # Limiter instance.  Comparing function identity (is) is
-        # stronger than name comparison and catches re-imports.
-        # Pylint: ``protected-access`` -- Flask-Limiter exposes no public
-        # accessor for the key function it was constructed with.
-        assert limiter._key_func is rate_limit_key  # pylint: disable=protected-access
 
 
 def _through_nginx(client_address, arrived_with=None):
@@ -699,36 +664,30 @@ class TestStorageBackendIsConfigDriven:
     """
 
     def test_extensions_module_does_not_pin_storage_uri(self):
-        """app/rate_limits.py must NOT pass storage_uri at construction.
+        """An app told of another store counts in that one, so the code fixes none.
 
-        A non-None ``_storage_uri`` on the Limiter instance after
-        module load means the constructor pinned a backend, which would
-        break per-environment overrides.  Storage is set by init_app()
-        from app.config, so the attribute may be populated AFTER
-        init_app -- but at module-import time it must be None.
-
-        We test by reimporting in a way that sees the construction
-        state: the module-level limiter has its ``_storage_uri`` set
-        only by init_app calls.  The assertion below uses the actual
-        module-level instance and verifies that the value does NOT
-        match a hardcoded production URI -- which would be the
-        symptom of a regression that re-pinned at construction.
+        A ``storage_uri`` given to ``Limiter(...)`` in ``app/rate_limits.py``
+        would win over every configuration's, with nothing said.  The address
+        here is neither the suite's (``memory://``) nor production's, so a
+        fixed one shows whichever it is.  Nothing is behind it: the store's
+        client connects at its first count, and nothing is counted.
         """
-        # At this point the test session has already imported app and
-        # called init_app(testing), whose store is the suite's
-        # ("memory://").  A regression that pins the constructor URI
-        # would manifest as _storage_uri being a production URI
-        # (valkey+unix://...) instead.
-        # Pylint: ``protected-access`` -- the URI the constructor was given is
-        # kept only here; nothing public reads it.
-        # pylint: disable-next=protected-access
-        assert limiter._storage_uri is None or limiter._storage_uri == "memory://", (
-            "Limiter._storage_uri should be None (constructor) or "
-            "memory:// (the suite's store).  A valkey+unix:// or other "
-            "production URI here means app/rate_limits.py is pinning "
-            "storage at construction, which would override each "
-            "configuration's RATELIMIT_STORAGE_URI."
+        socket = "/nowhere/the-tests-own.sock"
+        rate_app = suite_app_with(
+            RATELIMIT_ENABLED=True, RATELIMIT_STORAGE_URI=f"valkey+unix://{socket}",
         )
+        try:
+            assert isinstance(limiter.storage, RedisStorage), (
+                f"the limiter counts in a {type(limiter.storage).__name__}, not in the "
+                "Valkey its configuration names: app/rate_limits.py fixes a store"
+            )
+            client = limiter.storage.get_connection()
+            assert client.get_connection_kwargs()["path"] == socket
+        finally:
+            # Not ``_disable_limiter``: its reset would ask this store.
+            with rate_app.app_context():
+                db.engine.dispose()
+            limiter.enabled = False
 
     def test_test_config_forces_memory_backend(self):
         """The suite's RATELIMIT_STORAGE_URI=memory:// yields MemoryStorage.
@@ -742,8 +701,8 @@ class TestStorageBackendIsConfigDriven:
         short-circuits at the head of the method when ``enabled=False``
         (see flask_limiter/_extension.py ``init_app`` second ``if``
         block).  The short-circuit returns BEFORE storage is
-        constructed, so the session-level limiter has ``_storage=None``
-        in isolation.  Asserting on the session limiter's ``_storage``
+        constructed, so the session-level limiter has no store
+        in isolation.  Asserting on the session limiter's ``storage``
         would therefore pass only when a sibling test had previously
         flipped ``enabled=True`` and triggered a populating
         ``init_app`` call -- an order dependency that

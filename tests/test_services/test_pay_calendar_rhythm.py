@@ -38,6 +38,7 @@ from app.services.pay_calendar import (
     paydays_in_year_before,
     projection_paydays_in_month_through,
 )
+from app.services.paycheck_calculator._calendar_questions import _month_ordinal
 
 
 from tests._empty import EMPTY_TUPLE
@@ -686,25 +687,12 @@ class TestTheEngineRefusesAPaydayItsCalendarCannotPlace:
         drops a 12-per-year deduction and takes a 24-per-year one on a third
         paycheck.
         """
-        # Pylint: ``import-outside-toplevel`` -- the engine's private ordinal
-        # is imported here rather than at module scope so this file reads as a
-        # test of the pay-calendar producers, with one case reaching across to
-        # the refusal built on them.
-        from app.services.paycheck_calculator._calendar_questions import (  # pylint: disable=import-outside-toplevel
-            _month_ordinal,
-        )
-
         calendar = _calendar(26)
         with pytest.raises(PayCalendarError, match="is not paid on"):
             _month_ordinal(calendar, date(2026, 1, 9))
 
     def test_a_payday_of_this_calendar_is_placed(self):
         """The refusal above fires on the mismatch and not on every call."""
-        # Pylint: ``import-outside-toplevel`` -- see above.
-        from app.services.paycheck_calculator._calendar_questions import (  # pylint: disable=import-outside-toplevel
-            _month_ordinal,
-        )
-
         assert _month_ordinal(_calendar(26), date(2026, 1, 30)) == 3
 
 

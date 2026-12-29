@@ -3,8 +3,10 @@
 the driver arguments every configuration connects with.
 """
 
+import psycopg
 import pytest
 from flask import request
+from sqlalchemy import text
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.config import configuration
@@ -215,12 +217,6 @@ class TestEveryConfigConnectsTheSameWay:
         Paired with the control below, so the zero is a measurement and not a
         probe that cannot see a prepared statement at all.
         """
-        # Pylint: ``import-outside-toplevel`` -- used by these two
-        # database cases alone, so the module's other tests import nothing
-        # of the driver layer.
-        # pylint: disable=import-outside-toplevel
-        from sqlalchemy import text
-
         with app.app_context(), db.engine.connect() as connection:
             for _ in range(6):
                 connection.execute(text("SELECT 1 WHERE 1 = :one"), {"one": 1})
@@ -231,11 +227,6 @@ class TestEveryConfigConnectsTheSameWay:
 
     def test_the_control_sees_the_default_threshold_prepare(self):
         """Under psycopg's default threshold the same six runs DO prepare one."""
-        # Pylint: ``import-outside-toplevel`` -- the driver itself, for this
-        # control alone, as the case above imports its one name.
-        # pylint: disable=import-outside-toplevel
-        import psycopg
-
         url = db.engine.url.render_as_string(hide_password=False)
         with psycopg.connect(url) as connection:
             for _ in range(6):

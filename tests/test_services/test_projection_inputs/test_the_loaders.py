@@ -3,8 +3,10 @@
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import EmployerContributionTypeEnum
+from app.enums import AcctTypeEnum, EmployerContributionTypeEnum
 from app.extensions import db
+from app.models.account import Account
+from app.models.investment_params import InvestmentParams
 from app.services.projection_inputs import (
     load_active_deductions_for_account,
     load_active_deductions_for_accounts,
@@ -90,8 +92,6 @@ class TestLoadActiveDeductionsHelpers:
         self, app, seed_user, seed_second_user,
     ):
         """Accounts without active deductions are absent from the dict."""
-        from app.enums import AcctTypeEnum
-        from app.models.account import Account
         with app.app_context():
             ctx = _seed_deductions_fixture(
                 seed_user, seed_second_user,
@@ -141,9 +141,6 @@ class TestLoadInvestmentParamsForAccounts:
         - a second 401(k) (INVESTMENT) with NO params row -> absent,
           because the query finds no matching row for it.
         """
-        from app.enums import AcctTypeEnum
-        from app.models.account import Account
-        from app.models.investment_params import InvestmentParams
         with app.app_context():
             user_id = seed_user["user"].id
             k401_type_id = ref_cache.acct_type_id(AcctTypeEnum.K401)

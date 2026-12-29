@@ -9,6 +9,8 @@ from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.ref import FilingStatus
+from app.models.salary_profile import SalaryProfile
 from app.services import status_seam, transaction_service
 from app.services.transaction_service import _settle
 from app.services.row_valuation import settled_contribution, settled_figure
@@ -292,13 +294,6 @@ class TestASettleBooksTheFreshestFigure:
         rule 2 whatever that series says (production's salary template holds
         no series at all; the difference is unread either way).
         """
-        # Pylint: ``import-outside-toplevel`` -- the salary models are not
-        # part of this module's subject and importing them at the top would put
-        # the paycheck stack on every transaction-service test's load path.
-        # pylint: disable=import-outside-toplevel
-        from app.models.ref import FilingStatus
-        from app.models.salary_profile import SalaryProfile
-
         filing = db.session.query(FilingStatus).first()
         profile = SalaryProfile(
             period_end_days_before_payday=6,

@@ -4,9 +4,17 @@ schedule's rhythm, shift and eras.
 
 from datetime import date as _real_date, datetime as _real_datetime, timezone as _real_timezone
 
+from app import ref_cache
+from app.config import DEFAULT_PAY_CADENCE_DAYS, DEFAULT_PAY_PERIOD_HORIZON
 from app.enums import BusinessDayShiftEnum
+from app.models.pay_era import PayEra
+from app.models.pay_period import PayPeriod
+from app.models.pay_schedule import PaySchedule
 from app.models.user import MfaConfig
 from app.services import mfa_service, pay_era_write, pay_rhythm, pay_schedule_service
+from app.services.pay_rhythm import FixedDays, Monthly, SemiMonthly
+from app.services.registration_service import RegistrationSpec
+from app.utils.dates import display_today
 
 
 def enable_mfa(db_session, user_id, backup_codes=()):
@@ -101,10 +109,6 @@ def register_form_data(**overrides):
     Returns:
         A ``dict`` suitable for ``client.post("/register", data=...)``.
     """
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.config import DEFAULT_PAY_PERIOD_HORIZON
-    from app.utils.dates import display_today
     body = {
         "email": "newuser@example.com",
         "display_name": "New User",
@@ -166,9 +170,6 @@ def cadence_form_values(cadence=None):
     Returns:
         dict -- the five wire keys, every value a string as a form posts it.
     """
-    # pylint: disable=import-outside-toplevel
-    from app.config import DEFAULT_PAY_CADENCE_DAYS
-    from app.services.pay_rhythm import FixedDays, Monthly, SemiMonthly
     if cadence is None:
         cadence = FixedDays(DEFAULT_PAY_CADENCE_DAYS)
     body = {
@@ -233,9 +234,6 @@ def shift_id_of(shift=BusinessDayShiftEnum.NONE):
     Returns:
         int -- the ``ref`` id.
     """
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-
     return ref_cache.business_day_shift_id(shift)
 
 
@@ -427,11 +425,6 @@ def strip_owner_schedule(db_session, user_id):
         db_session: The test ``db.session``.
         user_id: The owner to strip.
     """
-    # pylint: disable=import-outside-toplevel
-    from app.models.pay_era import PayEra
-    from app.models.pay_period import PayPeriod
-    from app.models.pay_schedule import PaySchedule
-
     for model in (PayPeriod, PayEra, PaySchedule):
         db_session.query(model).filter_by(user_id=user_id).delete(
             synchronize_session=False,
@@ -468,10 +461,6 @@ def registration_spec(**overrides):
             would leave which one wins to the order this function happens to
             apply them in.
     """
-    # pylint: disable=import-outside-toplevel
-    from app.config import DEFAULT_PAY_CADENCE_DAYS, DEFAULT_PAY_PERIOD_HORIZON
-    from app.services.registration_service import RegistrationSpec
-    from app.utils.dates import display_today
     halves = {
         key: overrides.pop(key)
         for key in ("cadence_days", "shift") if key in overrides

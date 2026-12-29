@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 from flask_login import current_user, login_user
 from sqlalchemy import text
+from werkzeug.exceptions import NotFound
 
 from app import ref_cache
 from app.enums import RoleEnum
@@ -16,6 +17,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
+from app.models.user import User
 from app.utils.auth_helpers import (
     get_accessible_transaction,
     get_accessible_transaction_or_deleted,
@@ -232,7 +234,6 @@ class TestAccessDeniedLogging:
         a true 404.
         """
         # Build a companion user attached to the seed user.
-        from app.models.user import User  # noqa: WPS433
         companion_role_id = ref_cache.role_id(RoleEnum.COMPANION)
         companion = User(
             email="companion-access-test@example.com",
@@ -255,7 +256,6 @@ class TestAccessDeniedLogging:
             login_user(companion)
             with LogCapture("app.utils.auth_helpers") as cap:
                 # require_owner aborts via abort(404) -- exercise that.
-                from werkzeug.exceptions import NotFound  # noqa: WPS433
                 with pytest.raises(NotFound):
                     owner_only_view()
 

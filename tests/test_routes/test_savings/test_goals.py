@@ -11,10 +11,9 @@ from app.extensions import db
 from app.models.ref import AccountType
 from app.models.savings_goal import SavingsGoal
 from app.models.scenario import Scenario
-from app.models.user import User, UserSettings
 from app.services import account_service
-from app.services.auth_service import hash_password
 from tests._csrf_tokens import without_csrf_tokens
+from tests._other_user_fixtures import add_other_owner
 
 from ._helpers import _create_savings_account, _create_goal
 
@@ -25,22 +24,7 @@ def _create_other_user_with_goal():
     Returns:
         dict with keys: user, account, goal.
     """
-    other_user = User(
-        email="other@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other User",
-    )
-    db.session.add(other_user)
-    db.session.flush()
-
-
-    # The account_service factory requires the user to have at least one pay
-    # period to anchor against.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    from tests._test_helpers import open_owner_calendar as _open_calendar
-    _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
-    settings = UserSettings(user_id=other_user.id)
-    db.session.add(settings)
+    other_user = add_other_owner()
 
     savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
     account = account_service.create_account(

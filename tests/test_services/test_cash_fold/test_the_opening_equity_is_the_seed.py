@@ -9,7 +9,7 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services.balance_at._assertions import assertion_corrections
+from app.services.balance_at import assertion_corrections
 from app.services.balance_at._fold import sample_cumulative
 from app.services.cash_ledger import account_opening_fact, dated_deltas, walk_cash_ledger
 from tests._settle_days import display_instant

@@ -27,6 +27,7 @@ that step dropped.*
 """
 from __future__ import annotations
 
+import ast
 from datetime import date
 from decimal import Decimal
 
@@ -820,9 +821,6 @@ class TestTheDestructiveDoorsHoldNoDerivedColumn:
             triples.  The scope is ``"<module>"`` for a read outside any
             function, which is one of the two shapes the first cut missed.
         """
-        # pylint: disable=import-outside-toplevel
-        import ast
-
         tree = ast.parse(_repo_path(relative_path).read_text())
         scopes = {}
         for node in ast.walk(tree):
@@ -853,9 +851,6 @@ class TestTheDestructiveDoorsHoldNoDerivedColumn:
             local binding, so ``import x as y`` cannot hide from the census --
             which a substring grep for the call site could not say.
         """
-        # pylint: disable=import-outside-toplevel
-        import ast
-
         tree = ast.parse(_repo_path(relative_path).read_text())
         names = set()
         for node in ast.walk(tree):

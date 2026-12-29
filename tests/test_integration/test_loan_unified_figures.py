@@ -44,12 +44,14 @@ from app.extensions import db
 from app.models.loan_payment_settings import LoanPaymentSettings
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import balance_at
+from app.routes.loan.calculators import _build_payoff_summary, _plan_trajectory
+from app.services import balance_at, transfer_recurrence
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import transfer_side_leg
 from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
+from app.services.generation_schedule import GenerationSchedule
 from app.services.liability_sign import owed
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
@@ -288,10 +290,6 @@ def test_months_saved_single_quantity(
     explains), so every one of the 360 installments is in the fold's
     future and the closed form applies to the whole plan.
     """
-    from app.routes.loan.calculators import (  # pylint: disable=import-outside-toplevel
-        _build_payoff_summary, _plan_trajectory,
-    )
-
     with app.app_context():
         current_period = next(
             period for period in seed_periods_today
@@ -570,9 +568,6 @@ def test_a_generated_rows_extra_is_paid_once_in_the_plan(
     clean-past shape the sibling below explains, so the first installment is a
     generated FUTURE row.
     """
-    from app.services import transfer_recurrence  # pylint: disable=import-outside-toplevel
-    from app.services.generation_schedule import GenerationSchedule  # pylint: disable=import-outside-toplevel
-
     with app.app_context():
         current_period = next(
             period for period in seed_periods_today

@@ -4,7 +4,9 @@ import os
 
 import pyotp
 import pytest
+from cryptography.fernet import Fernet, InvalidToken
 
+from app.models.user import MfaConfig
 from app.services import mfa_service
 
 
@@ -48,7 +50,6 @@ class TestVerifyTotpCodeReplayPrevention:
         and writes to ``last_totp_timestep``, all of which work on a
         detached SQLAlchemy instance.
         """
-        from app.models.user import MfaConfig  # pylint: disable=import-outside-toplevel
         return MfaConfig(
             totp_secret_encrypted=mfa_service.encrypt_secret(secret),
             last_totp_timestep=last_step,
@@ -231,8 +232,6 @@ class TestVerifyTotpCodeReplayPrevention:
         for verify (but not for setup) would silently lock out every
         pre-rotation user.
         """
-        from cryptography.fernet import Fernet  # pylint: disable=import-outside-toplevel
-
         # Generate the secret + ciphertext under the CURRENT primary
         # key (whatever the conftest seeded).
         secret = mfa_service.generate_totp_secret()
@@ -246,7 +245,6 @@ class TestVerifyTotpCodeReplayPrevention:
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY", new_primary)
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY_OLD", old_primary)
 
-        from app.models.user import MfaConfig  # pylint: disable=import-outside-toplevel
         config = MfaConfig(
             totp_secret_encrypted=original_ciphertext,
             last_totp_timestep=None,
@@ -291,9 +289,6 @@ class TestVerifyTotpCodeReplayPrevention:
         unavailable" -- the latter requires an operator-side fix and
         a different user-facing message.
         """
-        from cryptography.fernet import InvalidToken  # pylint: disable=import-outside-toplevel
-        from app.models.user import MfaConfig  # pylint: disable=import-outside-toplevel
-
         config = MfaConfig(
             totp_secret_encrypted=b"not-valid-fernet-token",
             last_totp_timestep=None,

@@ -11,6 +11,7 @@ import pytest
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum
 from app.extensions import db
+from app.models.account import AccountAnchorHistory
 from app.models.investment_params import InvestmentParams
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
@@ -748,8 +749,6 @@ class TestInvestmentBalanceHeroTrueUp:
         response fires ``balanceChanged`` so the detail page re-renders its
         hero -- identical to the cockpit editor's success contract.
         """
-        from app.models.account import AccountAnchorHistory  # pylint: disable=import-outside-toplevel
-
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(db.session, acct.id)
         db.session.commit()

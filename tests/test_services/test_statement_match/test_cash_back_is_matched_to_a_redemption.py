@@ -38,13 +38,13 @@ from app.services.statement_match import (
     RowKind,
     file_new_swipes,
     review_set,
+    Verb,
 )
 from app.services.statement_match._card_offers import card_offers
 from app.services.statement_match._verbs import (
     MATCH_SHUT_NO_REDEMPTION,
     MATCH_SHUT_NO_ROWS,
     TRANSFER_SHUT_CASH_BACK,
-    Verb,
 )
 from tests._empty import EMPTY_TUPLE
 from tests._events import event, matches

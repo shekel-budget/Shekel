@@ -48,7 +48,8 @@ from app.models.statement_import import (
 )
 from app.models.account import Account
 from app.models.ref import AccountType, StatementSource
-from app.services import account_service
+from app.models.user import User
+from app.services import account_service, auth_service
 from tests._test_helpers import a_match_of_one_purchase, load_migration_module
 
 _MIGRATION = load_migration_module("3f408018a71c_the_bank_says_what_happened.py")
@@ -503,9 +504,6 @@ class TestTheAccountMappingIsUniqueBothWays:
         never import their own statements, and the refusal would disclose that
         some other account in the system held their number.
         """
-        from app.models.user import User
-        from app.services import auth_service
-
         stranger = User(
             email="stranger@shekel.local",
             password_hash=auth_service.hash_password("otherpass"),
@@ -536,9 +534,6 @@ class TestTheAccountMappingIsUniqueBothWays:
         Without it, ``user_id`` would be a column a writer could set wrong, and
         the owner-scoped uniqueness above would be scoped by a lie.
         """
-        from app.models.user import User
-        from app.services import auth_service
-
         stranger = User(
             email="other-owner@shekel.local",
             password_hash=auth_service.hash_password("otherpass"),

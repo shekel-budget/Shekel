@@ -21,6 +21,7 @@ import pytest
 
 from app.enums import SettledDayBasisEnum
 from app.services.pay_calendar import DerivedPeriod
+from app.services.statement_match import BankLine, CandidateRow, RowKind
 from app.services.statement_match._dating import (
     BUDGETED,
     PURCHASED,
@@ -28,8 +29,6 @@ from app.services.statement_match._dating import (
     DayFact,
     row_days,
 )
-from app.services.statement_match._offers import BankLine
-from app.services.statement_match._subjects import CandidateRow, RowKind
 from app.services.statement_match._pairing import (
     days_outside,
     signed_days_outside,

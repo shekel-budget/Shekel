@@ -35,68 +35,63 @@ from ._helpers import (
     _post,
     _line_token,
     _row_tokens,
-    _TestThePaneOffersWHEREADifferenceGoesMembers,
     _open,
+    a_payroll_deposit,
+    priced_pane,
 )
 
 
-class _TestTheMatchPaneIsReachableWithNoScriptMembers:
-    """The staging ``TestTheScriptlessPathRECORDSTheMatch`` and
-    ``TestARefusedApplyKeepsTheOwnersTicks`` read as well."""
+def _a_card_payment_and_a_payback_another_period_holds(seed_user):
+    """Stage the class ruling **R-KA** exists for.
 
-    def _a_card_payment_and_a_payback_another_period_holds(self, seed_user):
-        """Stage the class ruling **R-KA** exists for.
+    A parked card payment, one unexplained row in the line's own pay
+    period and one in an EARLIER period -- which is the shape
+    :mod:`~app.services.statement_match._panel` measured on the
+    developer's own Checking: all 9 of his 9 card payments had CC Payback
+    rows their own period did not hold.  step#1034 deleted those rows; the
+    two staged here are plain ones named for them, and they come to the
+    payment exactly, which is the group a scriptless owner has to be able
+    to build.
 
-        A parked card payment, one unexplained row in the line's own pay
-        period and one in an EARLIER period -- which is the shape
-        :mod:`~app.services.statement_match._panel` measured on the
-        developer's own Checking: all 9 of his 9 card payments had CC Payback
-        rows their own period did not hold.  step#1034 deleted those rows; the
-        two staged here are plain ones named for them, and they come to the
-        payment exactly, which is the group a scriptless owner has to be able
-        to build.
+    **A SECOND recorded line is staged and it is load-bearing.**  The
+    pass's ``held_rows`` is already bounded to the span the recorded
+    lines cover (``_covered.covered_paychecks``), so without a line in
+    the earlier period the row there is not offered by ANY surface and
+    a test of it would be grading the bound rather than the reach.
 
-        **A SECOND recorded line is staged and it is load-bearing.**  The
-        pass's ``held_rows`` is already bounded to the span the recorded
-        lines cover (``_covered.covered_paychecks``), so without a line in
-        the earlier period the row there is not offered by ANY surface and
-        this class would be grading the bound rather than the reach.
-
-        Returns:
-            ``(line, the_earlier_row_name)``.
-        """
-        later = open_owner_calendar(
-            seed_user["user"].id,
-            seed_user["bootstrap_period"].start_date + timedelta(days=14),
-            num_periods=2,
-        )[1]
-        statement = an_import(seed_user)
-        line = a_bank_line(
-            seed_user, statement, amount="-793.23",
-            posted_on=later.start_date,
-            description="POINT OF SALE DEBIT L340 THING (Capital One)",
-            merchant="Capital One Credit Card",
-            source_category=_CARD_PAYMENT,
-        )
-        a_bank_line(
-            seed_user, statement, amount="-57.96",
-            posted_on=seed_user["bootstrap_period"].start_date,
-            description="POINT OF SALE DEBIT L340 THING (Amazon)",
-            merchant="Amazon", sequence_in_group=1,
-        )
-        a_transaction(
-            seed_user, name="Payback in this period", amount="93.23",
-            period=later,
-        )
-        a_transaction(seed_user, name="Payback an earlier period",
-                      amount="700.00")
-        db.session.commit()
-        return line, "Payback an earlier period"
+    Returns:
+        ``(line, the_earlier_row_name)``.
+    """
+    later = open_owner_calendar(
+        seed_user["user"].id,
+        seed_user["bootstrap_period"].start_date + timedelta(days=14),
+        num_periods=2,
+    )[1]
+    statement = an_import(seed_user)
+    line = a_bank_line(
+        seed_user, statement, amount="-793.23",
+        posted_on=later.start_date,
+        description="POINT OF SALE DEBIT L340 THING (Capital One)",
+        merchant="Capital One Credit Card",
+        source_category=_CARD_PAYMENT,
+    )
+    a_bank_line(
+        seed_user, statement, amount="-57.96",
+        posted_on=seed_user["bootstrap_period"].start_date,
+        description="POINT OF SALE DEBIT L340 THING (Amazon)",
+        merchant="Amazon", sequence_in_group=1,
+    )
+    a_transaction(
+        seed_user, name="Payback in this period", amount="93.23",
+        period=later,
+    )
+    a_transaction(seed_user, name="Payback an earlier period",
+                  amount="700.00")
+    db.session.commit()
+    return line, "Payback an earlier period"
 
 
-class TestTheMatchPaneIsReachableWithNoScript(
-    _TestTheMatchPaneIsReachableWithNoScriptMembers,
-):
+class TestTheMatchPaneIsReachableWithNoScript:
     """Plan step ``bank_import:X-gi-1``, ruling **bank_import:R-KA**.
 
     The MATCH pane is a fragment fetched on ``intersect once``, which never
@@ -118,7 +113,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         payment is on Transfers, so a link carrying only the line would open
         the inbox -- a page its own card is not on.
         """
-        line, _ = self._a_card_payment_and_a_payback_another_period_holds(
+        line, _ = _a_card_payment_and_a_payback_another_period_holds(
             seed_user,
         )
 
@@ -136,7 +131,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
 
     def test_open_puts_the_rows_in_the_document_and_no_spinner(self, auth_client, seed_user):
         """What ``?open=`` renders instead of the placeholder."""
-        line, _ = self._a_card_payment_and_a_payback_another_period_holds(
+        line, _ = _a_card_payment_and_a_payback_another_period_holds(
             seed_user,
         )
 
@@ -168,7 +163,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         this case cannot tell "the page reaches further" from "the fixture put
         both rows in one period" -- and the second reads as a pass.
         """
-        line, later_row = self._a_card_payment_and_a_payback_another_period_holds(
+        line, later_row = _a_card_payment_and_a_payback_another_period_holds(
             seed_user,
         )
 
@@ -352,7 +347,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         open card travels in the ACTION's query string, which is the shape the
         settled tabs' bound already uses on their Undo forms.
         """
-        line, _ = self._a_card_payment_and_a_payback_another_period_holds(
+        line, _ = _a_card_payment_and_a_payback_another_period_holds(
             seed_user,
         )
 
@@ -390,8 +385,7 @@ class TestTheScriptlessPathRECORDSTheMatch:
 
     def test_open_tick_ok_apply_records_the_group(self, auth_client, seed_user):
         """`-$793.23` explained by `-$93.23` + `-$700.00`, from the page alone."""
-        line, _ = _TestTheMatchPaneIsReachableWithNoScriptMembers(
-        )._a_card_payment_and_a_payback_another_period_holds(seed_user)
+        line, _ = _a_card_payment_and_a_payback_another_period_holds(seed_user)
 
         page = _open(auth_client, seed_user, line.id, tab="transfers")
         tokens = _row_tokens(page, line.id)
@@ -431,8 +425,7 @@ class TestTheScriptlessPathRECORDSTheMatch:
         control**: without it this passes against a page that opens EVERY card
         on MATCH, which would change what an untouched card submits.
         """
-        line, _ = _TestTheMatchPaneIsReachableWithNoScriptMembers(
-        )._a_card_payment_and_a_payback_another_period_holds(seed_user)
+        line, _ = _a_card_payment_and_a_payback_another_period_holds(seed_user)
 
         opened = _open(auth_client, seed_user, line.id, tab="transfers")
         shut = _page(auth_client, seed_user, "transfers")
@@ -475,8 +468,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         Returns:
             The staged bank line.
         """
-        line, _ = _TestTheMatchPaneIsReachableWithNoScriptMembers(
-        )._a_card_payment_and_a_payback_another_period_holds(seed_user)
+        line, _ = _a_card_payment_and_a_payback_another_period_holds(seed_user)
         return line
 
     def _opened_tokens(self, auth_client, seed_user, line):
@@ -689,13 +681,12 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         the render graded is the search-narrowed one and not a plain re-price
         (adversarial review 2026-09-11).
         """
-        pane_of = _TestThePaneOffersWHEREADifferenceGoesMembers()
-        line, _, _ = pane_of._a_payroll_deposit(seed_user)
-        first = pane_of._pane(auth_client, seed_user, line)
+        line, _, _ = a_payroll_deposit(seed_user)
+        first = priced_pane(auth_client, seed_user, line)
         tokens = _row_tokens(first, line.id)
         chosen = f"0.05@{tokens[0]}"
         assert chosen in _consent_options(
-            pane_of._pane(auth_client, seed_user, line, rows=tokens), line.id,
+            priced_pane(auth_client, seed_user, line, rows=tokens), line.id,
         ), "the act this case picks is not one the pane offers"
 
         pane = auth_client.post(

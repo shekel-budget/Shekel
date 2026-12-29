@@ -7,14 +7,17 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
 from app.extensions import db
 from app.models.user import UserSettings
 from app.models.ref import AccountType
+from app.routes.grid.page import _range_options
 from app.services import template_amount_service
 from app.services import account_service, balance_at
 from app.services.pay_rhythm import FixedDays
 from app.services.balance_at import BalanceContext
+from app.services.pay_calendar import calendar_for, PayCadence, PayCalendarError
 
 from tests._grid_reads import table_read
 from tests._test_helpers import (
@@ -23,6 +26,7 @@ from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
     make_income_template,
+    strip_owner_schedule,
 )
 from tests._definition_price import newest_price
 
@@ -287,9 +291,6 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         developer's own cadence: the derived table and the deleted literal are
         the same list, so the cutover changed nothing they see.
         """
-        from app.routes.grid.page import _range_options
-        from app.services.pay_calendar import PayCadence
-
         assert _range_options(PayCadence(FixedDays(14))) == [
             ("3P", 3, "3 pay periods"),
             ("6P", 6, "6 pay periods"),
@@ -305,9 +306,6 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         unchanged, which is the contrast that shows the derivation applies to
         the SPAN buttons alone.
         """
-        from app.routes.grid.page import _range_options
-        from app.services.pay_calendar import PayCadence
-
         assert _range_options(PayCadence(FixedDays(7))) == [
             ("3P", 3, "3 pay periods"),
             ("6P", 6, "6 pay periods"),
@@ -331,9 +329,6 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         label yields: the WINDOW is still offered, under the label that was
         already true.
         """
-        from app.routes.grid.page import _range_options
-        from app.services.pay_calendar import PayCadence
-
         assert _range_options(PayCadence(FixedDays(30))) == [
             ("3P", 3, "3 pay periods"),
             ("6P", 6, "6 pay periods"),
@@ -348,9 +343,6 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         actually lived on, and no case varied it until the review said so
         (``feedback_oracle_coverage_holes``).
         """
-        from app.routes.grid.page import _range_options
-        from app.services.pay_calendar import PayCadence
-
         for cadence_days in range(1, 366):
             counts = [
                 count for _, count, _
@@ -369,9 +361,6 @@ class TestTheRangeSelectorIsDerivedFromTheOwnersCadence:
         button linking to ``?periods=0`` renders the empty-schedule page for a
         user whose schedule is not empty.
         """
-        from app.routes.grid.page import _range_options
-        from app.services.pay_calendar import PayCadence
-
         labels = [
             label for label, _, _
             in _range_options(PayCadence(FixedDays(365)))
@@ -507,11 +496,6 @@ class TestTheGridRefusesBeforeItReadsACadence:
         so this case still cannot pass vacuously: it fails if the loader ever
         stops refusing, rather than reporting a repair page it did not earn.
         """
-        from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-            PayCalendarError,
-            calendar_for,
-        )
-        from tests._test_helpers import strip_owner_schedule  # pylint: disable=import-outside-toplevel
         with app.app_context():
             user_id = seed_user["user"].id
             # **The owner must hold no stored cadence, and since plan step
@@ -553,8 +537,6 @@ class TestThePlanWindowIsDerivedFromTheOwnersCadence:
     @staticmethod
     def _plan_periods(app, auth_client):
         """Return the ``plan_periods`` the grid route handed the template."""
-        from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
         recorded: list[tuple] = []
 
         def _record(_sender, template, context, **_extra):

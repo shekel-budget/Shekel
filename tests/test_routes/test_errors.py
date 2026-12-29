@@ -7,6 +7,7 @@ from flask import abort
 
 from app import create_app
 from app.config import configuration
+from app.extensions import db
 from app.utils.log_events import ACCESS, EVT_RATE_LIMIT_EXCEEDED
 from tests._configurations import production_environment
 from tests._limited_app import limited_app
@@ -183,7 +184,6 @@ class TestErrorPages:
 
         # Dispose the secondary app's engine to release connections.
         with error_app.app_context():
-            from app.extensions import db  # pylint: disable=import-outside-toplevel
             db.engine.dispose()
 
     def test_400_contains_navigation(self):
@@ -205,7 +205,6 @@ class TestErrorPages:
             assert "Back to Dashboard" in html
 
         with error_app.app_context():
-            from app.extensions import db  # pylint: disable=import-outside-toplevel
             db.engine.dispose()
 
     def test_400_does_not_leak_werkzeug_details(self):
@@ -235,7 +234,6 @@ class TestErrorPages:
             assert "debugger" not in html
 
         with error_app.app_context():
-            from app.extensions import db  # pylint: disable=import-outside-toplevel
             db.engine.dispose()
 
     def test_403_renders_custom_page(self):
@@ -264,7 +262,6 @@ class TestErrorPages:
             assert "werkzeug" not in html.lower()
 
         with error_app.app_context():
-            from app.extensions import db  # pylint: disable=import-outside-toplevel
             db.engine.dispose()
 
     def test_403_contains_navigation(self):
@@ -286,7 +283,6 @@ class TestErrorPages:
             assert "Back to Dashboard" in html
 
         with error_app.app_context():
-            from app.extensions import db  # pylint: disable=import-outside-toplevel
             db.engine.dispose()
 
     def test_403_does_not_leak_werkzeug_details(self):
@@ -310,7 +306,6 @@ class TestErrorPages:
             assert "debugger" not in html
 
         with error_app.app_context():
-            from app.extensions import db  # pylint: disable=import-outside-toplevel
             db.engine.dispose()
 
     def test_500_renders_custom_page(self):
@@ -336,7 +331,6 @@ class TestErrorPages:
 
         # Dispose the secondary app's engine to release connections.
         with error_app.app_context():
-            from app.extensions import db  # pylint: disable=import-outside-toplevel
             db.engine.dispose()
 
     def test_production_debug_false(self, monkeypatch):

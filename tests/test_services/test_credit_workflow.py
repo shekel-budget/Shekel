@@ -20,6 +20,9 @@ from app.services import (
     transaction_service,
 )
 from app.exceptions import NotFoundError, ValidationError
+from app.models.scenario import Scenario
+from app.models.user import User, UserSettings
+from app.services.auth_service import hash_password
 from tests._events import events_of, paid
 from tests._test_helpers import (
     generate_row_of,
@@ -388,10 +391,6 @@ class TestCarryForward:
     def test_carry_forward_wrong_user_target_raises_not_found(self, app, seed_user, seed_periods):
         """Defense-in-depth: source passes but target belongs to another user."""
         with app.app_context():
-            from app.models.user import User, UserSettings
-            from app.models.scenario import Scenario
-            from app.services.auth_service import hash_password
-
             # Create a second user with their own pay period.
             user2 = User(
                 email="second@shekel.local",

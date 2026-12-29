@@ -1,11 +1,16 @@
 """Grid route tests: a row matched by its own period, and a one-off's rows grouped by name."""
 
+import re
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
+from app import ref_cache
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services.one_off import OneOffToPlace, place_one_off
 
 from tests._test_helpers import (
     current_pay_period,
@@ -18,6 +23,41 @@ from tests._test_helpers import (
 )
 
 from ._helpers import _grid_route_source
+
+
+def _capture_grid_context(app, auth_client):
+    """Return the (template, context) tuple captured from /grid.
+
+    Uses Flask's ``template_rendered`` signal to record what the
+    grid route handed to ``render_template`` so the test can
+    inspect ``matched_by_row_period`` (and any other context key)
+    without parsing rendered HTML.  Returns the first
+    ``grid/grid.html`` record; raises ``AssertionError`` if the
+    route rendered a different template (the ``no_setup`` or
+    ``no_periods`` branch) so the test fails loud rather than
+    silently inspecting the wrong context.
+    """
+    recorded: list[tuple] = []
+
+    def _record(_sender, template, context, **_extra):
+        recorded.append((template, context))
+
+    template_rendered.connect(_record, app)
+    try:
+        response = auth_client.get("/grid")
+    finally:
+        template_rendered.disconnect(_record, app)
+    assert response.status_code == 200, (
+        f"GET /grid returned {response.status_code}; expected 200"
+    )
+    grid_records = [
+        (t, c) for t, c in recorded if t.name == "grid/grid.html"
+    ]
+    assert grid_records, (
+        "GET /grid did not render grid/grid.html; templates "
+        f"rendered: {[t.name for t, _ in recorded]!r}"
+    )
+    return grid_records[0]
 
 
 class TestGridMatchedByRowPeriod:
@@ -39,43 +79,6 @@ class TestGridMatchedByRowPeriod:
     matched by the definition and every other row by name -- ruling
     R-BAL34's fork on ``recurs``).
     """
-
-    @staticmethod
-    def _capture_grid_context(app, auth_client):
-        """Return the (template, context) tuple captured from /grid.
-
-        Uses Flask's ``template_rendered`` signal to record what the
-        grid route handed to ``render_template`` so the test can
-        inspect ``matched_by_row_period`` (and any other context key)
-        without parsing rendered HTML.  Returns the first
-        ``grid/grid.html`` record; raises ``AssertionError`` if the
-        route rendered a different template (the ``no_setup`` or
-        ``no_periods`` branch) so the test fails loud rather than
-        silently inspecting the wrong context.
-        """
-        from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
-        recorded: list[tuple] = []
-
-        def _record(_sender, template, context, **_extra):
-            recorded.append((template, context))
-
-        template_rendered.connect(_record, app)
-        try:
-            response = auth_client.get("/grid")
-        finally:
-            template_rendered.disconnect(_record, app)
-        assert response.status_code == 200, (
-            f"GET /grid returned {response.status_code}; expected 200"
-        )
-        grid_records = [
-            (t, c) for t, c in recorded if t.name == "grid/grid.html"
-        ]
-        assert grid_records, (
-            "GET /grid did not render grid/grid.html; templates "
-            f"rendered: {[t.name for t, _ in recorded]!r}"
-        )
-        return grid_records[0]
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_index_renders_with_new_context(self, app, auth_client):
@@ -102,9 +105,6 @@ class TestGridMatchedByRowPeriod:
         int)``, and every value is a non-empty list of ``Transaction``
         ORM objects.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -122,7 +122,7 @@ class TestGridMatchedByRowPeriod:
             )
             db.session.commit()
 
-            _, context = self._capture_grid_context(app, auth_client)
+            _, context = _capture_grid_context(app, auth_client)
 
             assert "matched_by_row_period" in context, (
                 "render_template kwargs missing matched_by_row_period; "
@@ -174,9 +174,6 @@ class TestGridMatchedByRowPeriod:
         (a), (b) and (c); the matched lists include only the correct txn;
         (d) does not appear in any matched list.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum, TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -236,7 +233,7 @@ class TestGridMatchedByRowPeriod:
             txn_d_id = txn_d.id
             template_id = salary_template.id
 
-            _, context = self._capture_grid_context(app, auth_client)
+            _, context = _capture_grid_context(app, auth_client)
             matched = context["matched_by_row_period"]
 
             # (a) Template-linked: key uses template_id, txn_name from row
@@ -311,8 +308,6 @@ class TestGridMatchedByRowPeriod:
         Scoped to the whole ``app/routes/grid/`` package since plan step
         C2-f2b; see :func:`_grid_route_source`.
         """
-        import re  # pylint: disable=import-outside-toplevel
-
         grid_source = _grid_route_source()
         current_anchor_balance_reads = len(
             re.findall(r"\.current_anchor_balance\b", grid_source),
@@ -368,10 +363,6 @@ class TestTheGridGroupsAOneOffsRowsByName:
     @staticmethod
     def _place(seed_user, period, name, **spec):
         """Place a one-off called *name* in *period* through the producer."""
-        from app.services.one_off import OneOffToPlace, place_one_off  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-
         fields = {
             "user_id": seed_user["user"].id,
             "account_id": seed_user["account"].id,
@@ -390,9 +381,7 @@ class TestTheGridGroupsAOneOffsRowsByName:
     @staticmethod
     def _expense_rows(app, auth_client):
         """Return ``(expense_row_keys, matched_by_row_period)`` off ``/grid``."""
-        _, context = TestGridMatchedByRowPeriod._capture_grid_context(  # pylint: disable=protected-access
-            app, auth_client,
-        )
+        _, context = _capture_grid_context(app, auth_client)
         return context["expense_row_keys"], context["matched_by_row_period"]
 
     def test_two_same_named_one_offs_are_one_row_with_two_cells(

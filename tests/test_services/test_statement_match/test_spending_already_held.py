@@ -50,10 +50,7 @@ import pytest
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
-from app.services.statement_match import MatchCandidates, RowKind, review_set
-from app.services.statement_match._pairing import (
-    DAY_WINDOW,
-)
+from app.services.statement_match import MatchCandidates, RowKind, review_set, DAY_WINDOW
 
 from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import undo_payment

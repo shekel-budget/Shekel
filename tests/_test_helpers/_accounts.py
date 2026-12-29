@@ -1,9 +1,16 @@
 """Accounts: savings and HYSA accounts, and an account of any built-in type through the service."""
 
-from datetime import date as _real_date
+from datetime import date as _real_date, timedelta
 from decimal import Decimal
 
 from sqlalchemy.orm import object_session
+
+from app import ref_cache
+from app.enums import AcctCategoryEnum, CompoundingFrequencyEnum
+from app.models.interest_params import InterestParams
+from app.models.ref import AccountType
+from app.services import account_service
+from app.utils.dates import display_today
 
 from ._anchors import open_books_before_the_first_assertion
 
@@ -38,12 +45,6 @@ def create_savings_account(
     Returns:
         The created Savings :class:`~app.models.account.Account`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.ref import AccountType
-    from app.services import account_service
-
     savings_type = (
         db_session.query(AccountType).filter_by(name="Savings").one()
     )
@@ -145,16 +146,6 @@ def create_hysa_account(  # pylint: disable=too-many-arguments,too-many-position
     name, compounding frequency); bundling them would put a
     parameter object between every suite and its fixture.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention); load
-    # the models lazily, the same way the loan / investment helpers do.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import CompoundingFrequencyEnum
-    from app.models.interest_params import InterestParams
-    from app.models.ref import AccountType
-    from app.services import account_service
-
     hysa_type = db_session.query(AccountType).filter_by(name="HYSA").one()
     account = account_service.create_account(
         account_service.AccountSpec(
@@ -227,15 +218,6 @@ def create_account_via_service(
         The created :class:`~app.models.account.Account` (flushed,
         uncommitted).
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention); load
-    # the models / service lazily, the same way the factory helpers above do.
-    # pylint: disable=import-outside-toplevel
-    from datetime import timedelta
-    from app.models.ref import AccountType
-    from app.services import account_service
-    from app.utils.dates import display_today
-
     acct_type = (
         db_session.query(AccountType).filter_by(name=type_name).one()
     )
@@ -339,11 +321,6 @@ def make_its_typed_balance_set_it(account):
     Returns:
         *account*.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app symbol at
-    # top level, its collection-time-safety convention.
-    # pylint: disable=import-outside-toplevel
-    from app.models.ref import AccountType
-
     session = object_session(account)
     account.account_type_id = (
         session.query(AccountType).filter_by(name="HYSA").one().id
@@ -370,14 +347,6 @@ def create_custom_debt(seed_user, db_session, name="Corner Store Tab"):
         The created :class:`~app.models.account.Account`, owing nothing
         (flushed, uncommitted).
     """
-    # Pylint: ``import-outside-toplevel`` -- this module's own pattern: a helper
-    # imports the app where it runs, so importing the helpers builds nothing.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import AcctCategoryEnum
-    from app.models.ref import AccountType
-    from app.services import account_service
-
     debt_type = AccountType(
         name="Store tab", user_id=seed_user["user"].id,
         category_id=ref_cache.acct_category_id(AcctCategoryEnum.LIABILITY),

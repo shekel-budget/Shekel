@@ -5,8 +5,7 @@ applies per pair, the order a reviewer scans, and which of three things each pro
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app.services.statement_match import DAY_WINDOW
-from app.services.statement_match._subjects import CandidateRow, RowKind
+from app.services.statement_match import CandidateRow, DAY_WINDOW, RowKind
 from app.services.statement_match._propose import _day_buckets
 from tests._empty import EMPTY_LIST
 

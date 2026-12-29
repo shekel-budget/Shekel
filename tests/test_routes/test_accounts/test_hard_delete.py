@@ -7,9 +7,11 @@ import pytest
 
 from app.extensions import db
 from app.models.account import Account
+from app.models.template_amount_version import TemplateAmountVersion
 from app.utils import archive_helpers
 from app.utils.dates import display_today
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from tests._events import bought, event
 from tests._test_helpers import (
     create_account_of_type,
@@ -74,9 +76,6 @@ class TestHardDeleteAndTheAccountsDefinitions:
     ):
         """An account whose only history is a one-off archives, as an ad-hoc row does."""
         with app.app_context():
-            from app.models.transaction_template import (  # pylint: disable=import-outside-toplevel
-                TransactionTemplate,
-            )
             account = self._fresh_account(seed_user, "One-Off Only")
             template = make_expense_template(
                 db.session, seed_user, name="Kindle", account=account,
@@ -147,9 +146,6 @@ class TestHardDeleteAndTheAccountsDefinitions:
         paid one made the account archive instead (R-JE, N-440).
         """
         with app.app_context():
-            from app.models.transaction_template import (  # pylint: disable=import-outside-toplevel
-                TransactionTemplate,
-            )
             account = self._fresh_account(seed_user, "Definition Lands Here")
             template = make_expense_template(
                 db.session, seed_user, name="Moved Away", amount="55.00",
@@ -192,9 +188,6 @@ class TestHardDeleteAndTheAccountsDefinitions:
         row with a NULL link.
         """
         with app.app_context():
-            from app.models.transaction_template import (  # pylint: disable=import-outside-toplevel
-                TransactionTemplate,
-            )
             account = self._fresh_account(seed_user, "Definition Lands Here")
             template = make_expense_template(
                 db.session, seed_user, name="Moved Away",
@@ -232,12 +225,6 @@ class TestHardDeleteAndTheAccountsDefinitions:
         ``transaction_templates.account_id``'s RESTRICT key.
         """
         with app.app_context():
-            from app.models.template_amount_version import (  # pylint: disable=import-outside-toplevel
-                TemplateAmountVersion,
-            )
-            from app.models.transaction_template import (  # pylint: disable=import-outside-toplevel
-                TransactionTemplate,
-            )
             account = self._fresh_account(seed_user, "Row-less One-Off")
             template = make_expense_template(
                 db.session, seed_user, name="Kindle", account=account,

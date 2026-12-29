@@ -31,8 +31,12 @@ from app.models.card_item import CardItem
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import balance_at, statement_match
-from app.services.balance_at import BalanceContext, card_rewards, statement_closed_on
-from app.services.balance_at._card_interest import InterestRecorded
+from app.services.balance_at import (
+    BalanceContext,
+    card_rewards,
+    InterestRecorded,
+    statement_closed_on,
+)
 from app.services.card_item import card_item_for, held_item
 from app.services.card_terms import set_terms
 from app.services.statement_match import (
@@ -46,14 +50,10 @@ from app.services.statement_match import (
     file_new_swipes,
     review_set,
     state_rules,
-)
-from app.services.statement_match._item_lines import (
-    ItemChoice,
-    item_choices_on,
-    item_token,
     parse_item_token,
+    RuleView,
 )
-from app.services.statement_match._rules import RuleView
+from app.services.statement_match._item_lines import ItemChoice, item_choices_on, item_token
 from tests._card_items import charged_under
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import HowKnown, matches, purchases_of

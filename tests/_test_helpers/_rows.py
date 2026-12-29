@@ -4,6 +4,17 @@ generates in a period, a one-off's row, and the statuses a row stores.
 
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import StatusEnum, TxnTypeEnum
+from app.models.ref import Status
+from app.models.transaction import Transaction
+from app.services import recurrence_engine, transfer_recurrence
+from app.services.balance_at import BalanceContext
+from app.services.generation_schedule import GenerationSchedule
+from app.services.one_off import OneOffToPlace, place_one_off
+from app.services.pay_calendar import calendar_for
+from app.utils.balance_predicates import settled_status_ids
+from tests._events import paid
 from tests._settle_days import default_settle_day
 
 from ._prices_and_rules import leftover_answer_for
@@ -39,8 +50,7 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         name: The transaction name.
         amount: The estimated amount (str or Decimal-coercible).
         status_enum: The :class:`~app.enums.StatusEnum` member; defaults to
-            ``StatusEnum.PROJECTED`` (resolved lazily to avoid importing
-            the enum at module-load time).  A bill is Paid and income is Received.
+            ``StatusEnum.PROJECTED``.  A bill is Paid and income is Received.
         is_income: When True, an income row; otherwise an expense row.
         due_date: The transaction's due date, or ``None`` for its paycheck's
             start.
@@ -64,14 +74,6 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     Returns:
         The created :class:`~app.models.transaction.Transaction` (flushed).
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep
-    # avoidance as the loan helpers in ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import StatusEnum, TxnTypeEnum
-    from app.utils.balance_predicates import settled_status_ids
-    from tests._events import paid
-
     account = seed_user["account"] if account is None else account
     scenario = seed_user["scenario"] if scenario is None else scenario
     status_id = ref_cache.status_id(
@@ -194,10 +196,6 @@ def generate_row_of(template, period):
         BaselineMissingError: The owner has no baseline scenario
             (``BalanceContext.scenario_id``).
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services import recurrence_engine
     return _the_one_row_the_engine_writes(recurrence_engine, template, period)
 
 
@@ -296,11 +294,6 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
             key ``fk_transactions_owner_period`` that would refuse the row's
             INSERT after the definition had already been minted.
     """
-    # Pylint: ``import-outside-toplevel`` -- the module convention.
-    # pylint: disable=import-outside-toplevel
-    from app.services.one_off import OneOffToPlace, place_one_off
-    from app.services.pay_calendar import calendar_for
-
     placed_in = calendar_for(user_id).period_by_id(period.id)
     assert placed_in is not None, (
         f"pay period {period.id} is not in user {user_id}'s calendar -- it "
@@ -400,9 +393,6 @@ def generate_transfer_of(template, period):
         NotFoundError: From the same door -- an endpoint or the template
             itself is not the owner's.
     """
-    # Pylint: ``import-outside-toplevel`` -- see generate_row_of
-    # pylint: disable=import-outside-toplevel
-    from app.services import transfer_recurrence
     return _the_one_row_the_engine_writes(transfer_recurrence, template, period)
 
 
@@ -431,10 +421,6 @@ def _the_one_row_the_engine_writes(engine, template, period):
         RecurrenceWindowError: *period* is not one of the owner's saved periods.
         BaselineMissingError: The owner has no baseline scenario.
     """
-    # Pylint: ``import-outside-toplevel`` -- see generate_row_of
-    # pylint: disable=import-outside-toplevel
-    from app.services.balance_at import BalanceContext
-    from app.services.generation_schedule import GenerationSchedule
     if template.recurrence_rule is None:
         raise ValueError(
             f"template {template.id} ({template.name!r}) has no cadence, so "
@@ -470,9 +456,6 @@ def unheld_status_id(db_session):
     Returns:
         The id.
     """
-    # Pylint: ``import-outside-toplevel`` -- the module convention.
-    # pylint: disable=import-outside-toplevel
-    from app.models.ref import Status
     return max(status_id for (status_id,) in db_session.query(Status.id)) + 1
 
 
@@ -490,11 +473,6 @@ def cancelled_by_hand(db_session, txn):
     Returns:
         The row, read back.
     """
-    # Pylint: ``import-outside-toplevel`` -- the module convention.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import StatusEnum
-    from app.models.transaction import Transaction
     row_id = txn.id
     db_session.execute(
         Transaction.__table__.update()

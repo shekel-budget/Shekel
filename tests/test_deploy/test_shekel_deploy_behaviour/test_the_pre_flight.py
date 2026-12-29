@@ -14,8 +14,10 @@ from unittest import mock
 import pytest
 from sqlalchemy import text
 
+from app import migration_runner
 from app.extensions import db
 from tests._empty import EMPTY_LIST
+from tests._test_helpers import load_init_database_module
 from tests.test_deploy._repository import DEPLOY_LIB
 
 from ._helpers import (
@@ -348,12 +350,6 @@ class TestInitDatabaseStillRaises:
         abort the deploy loudly rather than let the app boot against a schema
         it cannot describe.
         """
-        # Pylint: ``import-outside-toplevel`` -- the module is loaded by path
-        # (scripts/ is not a package), and only this test needs it.
-        # pylint: disable=import-outside-toplevel
-        from app import migration_runner
-        from tests._test_helpers import load_init_database_module
-
         module = load_init_database_module()
 
         def _boom(*_args, **_kwargs):

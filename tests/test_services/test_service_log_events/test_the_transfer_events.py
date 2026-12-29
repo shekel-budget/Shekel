@@ -9,6 +9,7 @@ from app.extensions import db
 from app.services import transfer_recurrence, transfer_service
 from app.services.balance_at import BalanceContext
 from app.models.amount_ownership import AmountOwnership
+from app.models.transfer_template import TransferTemplate
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.log_events import (
     BUSINESS,
@@ -156,8 +157,6 @@ class TestTransferRecurrenceLogging:
         td = _transfer_setup
 
         # Build a transfer template and rule.
-        from app.models.transfer_template import TransferTemplate  # noqa: WPS433
-
         template = TransferTemplate(
             user_id=td["user"].id,
             newest_from_account_id=td["account"].id,

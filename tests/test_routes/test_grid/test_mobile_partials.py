@@ -3,9 +3,12 @@ affordances.
 """
 
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.routes._render_helpers import fragment_amounts
 from app.services.pay_calendar import DerivedPeriod, calendar_for
@@ -284,9 +287,6 @@ class TestMobileCardActionBar:
         rendered partial must contain a ``hx-post`` form to
         ``transactions.mark_done`` plus the visible button label.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -324,9 +324,6 @@ class TestMobileCardActionBar:
         **balance:X-am** deleted that status; Paid is the same specimen because
         it is equally not-Projected.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -358,9 +355,6 @@ class TestMobileCardActionBar:
         mark-done path (Done -> Settled is a separate transition,
         and the action bar does not currently expose a Settle action).
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -402,9 +396,6 @@ class TestMobileCardActionBar:
         whose guard is the boolean.  Plan step **balance:X-am** deleted
         ``STATUS_SETTLED`` and neither partial needed an edit.)
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -443,9 +434,6 @@ class TestMobileCardActionBar:
         rebuild (audit item C2, dead target in the hidden desktop
         table), so its absence is now unconditional.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -491,9 +479,6 @@ class TestMobileCardActionBar:
         companion page), so the swap was effectively dead before this
         change.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -533,9 +518,6 @@ class TestMobileCardActionBar:
         above would pass while the expansion still never appears on
         the rendered page.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -594,11 +576,6 @@ class TestMobileCardActionBar:
         unified collapse covers progress + entries + actions and is
         owned by the macro).
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -764,9 +741,6 @@ class TestMobileNoSwipeAffordances:
         the absence of the class is the cheapest way to catch a
         revert that re-enables the affordance.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,

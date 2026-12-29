@@ -51,8 +51,13 @@ from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
+from app.services import recurrence_engine
+from app.services.balance_at import BalanceContext
+from app.services.generation_schedule import GenerationSchedule
+from app.services.recurrence_engine import _amounts
 from app.utils.db_errors import sqlstate_of
-from tests._test_helpers import bare_expense_template, leftover_answer_for
+from tests._test_helpers import bare_expense_template, leftover_answer_for, make_every_period_rule
 
 #: The three keys this step installs, spelled once.  Every assertion reads the
 #: DATABASE for them rather than the model, because the model and the migration
@@ -508,16 +513,6 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
         covers.  Here a constructor that read the owner off anything but the
         template writes the wrong one, and the composite keys refuse it.
         """
-        from app.models.transaction_template import (  # noqa: PLC0415
-            TransactionTemplate,
-        )
-        from app.services import recurrence_engine  # noqa: PLC0415
-        from app.services.balance_at import BalanceContext  # noqa: PLC0415
-        from app.services.generation_schedule import (  # noqa: PLC0415
-            GenerationSchedule,
-        )
-        from tests._test_helpers import make_every_period_rule  # noqa: PLC0415
-
         with app.app_context():
             owner = seed_second_user["user"]
             template = TransactionTemplate(
@@ -609,8 +604,6 @@ class TestTheOwnerTravelsWithTheRowThroughItsWriters:
         **It is a structural assertion and needs no database**, which is the
         whole of what it costs: no fixture, no clone, no seed.
         """
-        from app.services.recurrence_engine import _amounts  # noqa: PLC0415
-
         assert "user_id" not in _amounts.DerivedRowFields._fields, (
             "user_id is in DerivedRowFields, so a maintain pass now "
             "rewrites an existing row's owner from its template."

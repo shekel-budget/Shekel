@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
@@ -195,8 +196,7 @@ class TestLoanSetup:
         ).count() == 0, "a refused setup left the origination rate behind"
         # The stated balance's tracking-start is staged in the same
         # transaction (plan step R20) and rolls back with the rest.
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
-        assert db.session.query(_LAE).filter_by(
+        assert db.session.query(LoanAnchorEvent).filter_by(
             account_id=account.id,
         ).count() == 0, "a refused setup left the stated balance behind"
         db.session.refresh(rule)
@@ -252,9 +252,6 @@ class TestLoanSetup:
         assert resp.status_code == 302
 
         # No anchor event row of ANY kind was written.
-        from app.models.loan_anchor_event import (  # pylint: disable=import-outside-toplevel
-            LoanAnchorEvent,
-        )
         assert (
             db.session.query(LoanAnchorEvent)
             .filter_by(account_id=account.id)
@@ -323,9 +320,6 @@ class TestLoanSetup:
         )
         assert resp.status_code == 302
 
-        from app.models.loan_anchor_event import (  # pylint: disable=import-outside-toplevel
-            LoanAnchorEvent,
-        )
         events = (
             db.session.query(LoanAnchorEvent)
             .filter_by(account_id=account.id)

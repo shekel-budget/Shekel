@@ -385,14 +385,19 @@ class TestTheUndoPress:
     def test_a_page_drawn_before_the_match_is_refused_and_moves_nothing(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Matched in another tab since, which dated the payment: a conflict, nothing moved."""
+        """Matched in another tab since: refused for the line it did not name, nothing moved.
+
+        A match writes nothing on the payment (step#7252), so the page is out of date only in
+        what it says of the bank.
+        """
         card, row = _on_the_card(seed_user, seed_periods_today)
         stale = undo_button(_popover(auth_client, row.id))
         line = _matched_on_the_card(seed_user, card, row)
 
         response = stale.press(auth_client)
 
-        assert response.status_code == 409
+        assert response.status_code == 400
+        assert "this page did not mention" in response.get_data(as_text=True)
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
         assert [one.side.account_id for one in events_of(after)] == [card.id]

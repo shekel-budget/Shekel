@@ -74,15 +74,16 @@ which the second one has to say twice because a line count is what FORCED it:
 every function in ``_variance`` reads the two SUMS and nothing here does, and
 every function in ``_moving`` calls a settle verb and nothing here does.
 
-**THREE refusals live in this module.**  One is about the submission's SHAPE
+**FOUR refusals live in this module.**  One is about the submission's SHAPE
 -- a side with nothing in it -- and reads no figure.  One is about the days the
-lines state (:func:`_reject_a_day_no_record_can_show`, step#7252).  The last is
-:func:`_reject_read_otherwise`, which is about what each member reads once the
-act is done.  *(The count is stated because this arc has shipped a
-taxonomy that did not add up before; a third added here is what has to change
-this sentence.  It was FOUR until plan step ``bank_import:X-f6f``, when the
-UNDO's left -- :mod:`._release` states its own now, beside the rest of that
-subject -- and THREE until plan step ``credit_card:CC-5-4a-5``'s leaf
+lines state (:func:`_reject_a_day_no_record_can_show`, step#7252).  The last two are
+about what the act did: :func:`_reject_paid_otherwise`, of what it paid each plan at,
+and :func:`_reject_read_otherwise`, of what each member reads once it is done.  *(The
+count is stated because this arc has shipped a taxonomy that did not add up
+before; one added here is what has to change this sentence.  It was FOUR until
+plan step ``bank_import:X-f6f``, when the UNDO's left -- :mod:`._release` states
+its own now, beside the rest of that subject -- TWO until step#7252, and THREE
+between them, until plan step ``credit_card:CC-5-4a-5``'s leaf
 5c-2c-1 deleted the refusal of an envelope named beside a purchase inside it
 (finding **CC-386**, ruling **R-CC144**, developer 2026-10-05, amending
 **bank_import:R-FY**): no door could reach it.  A row holding a purchase is
@@ -92,13 +93,13 @@ two building doors name only the money they recorded, and a batch runs every
 match before any creation.
 :mod:`._resolve` and :mod:`._variance` each state theirs.)*
 
-**Every refusal but the last fires before anything is written.**  The ids are
+**Every refusal but the last two fires before anything is written.**  The ids are
 re-derived under the owner's own scope (:mod:`._resolve`) and reconciled with the
 state the screen showed, the two sides are checked against each other
 (:mod:`._variance`), and only then does a settle verb run, the same discipline
-``statement_import.record_statement`` states for itself.  What each member reads
-with its line joined cannot be asked before the join, so that refusal rests on the
-batch's savepoint.
+``statement_import.record_statement`` states for itself.  What a plan was paid at and
+what each member reads with its line joined cannot be asked before, so those two rest
+on the batch's savepoint.
 
 **What is ALREADY EXPLAINED is read by the ACT, never by the scope**, so a batch
 applying 215 items cannot hand its fourth item a line or a record its third has
@@ -312,6 +313,60 @@ def _reject_a_day_no_record_can_show(
             )
 
 
+def _would_read(
+    member: CandidateRow, reviewed: Decimal, reads: Decimal | None, because: str,
+) -> ValidationError:
+    """Return the refusal of a match that leaves *member* at another amount than was reviewed.
+
+    Args:
+        member: The member, as the match records it.
+        reviewed: The amount the owner agreed to for it, signed into the account.
+        reads: What it would come to, or ``None`` for nothing.
+        because: What moved it, to follow the word "because".
+    """
+    amount = "nothing" if reads is None else f"{reads:+,.2f}"
+    return ValidationError(
+        f"{member.name} would not read as you reviewed it: {reviewed:+,.2f} on this page, and "
+        f"{amount} once matched, because {because}.  This match was not made.  Reload the page "
+        "and check each amount before you match it again."
+    )
+
+
+def _reject_paid_otherwise(
+    rows: "list[CandidateRow]", members: "list[CandidateRow]", landing: DifferenceLanding,
+) -> None:
+    """Refuse a match that paid a plan at another amount than was reviewed for it.
+
+    **Paying one item can move another's price.**  One Apply matches a bill on the card at the
+    bank's figure and, after it, the card's worked-out payment, which the bill's new figure
+    raised (task#2859; ``_scope`` says why the pass cannot see it).  The settle booked the new
+    price, and the record keeps what it booked, so an undo would show an amount neither the
+    bank nor the owner gave it.
+
+    **Asked before the line is joined**, since from then on a record alone on its line reads
+    the line's amount whatever it was booked at.  A record that was there before the match is
+    not asked: nothing was written on it.
+
+    Args:
+        rows: The rows the match was reviewed with.
+        members: Those rows as their records, in the same order.
+        landing: Where the difference landed.
+
+    Raises:
+        ValidationError: Naming the first such plan and both amounts.  The act's other
+            writes go with it: its caller rolls the item back.
+    """
+    for row, member in zip(rows, members, strict=True):
+        reviewed = landing.agreed_for(row)
+        if not row.kind.names_an_entry and (
+            round_money(member.cash_amount) != round_money(reviewed)
+        ):
+            raise _would_read(
+                member, reviewed, member.cash_amount,
+                "something matched just before it changed what it comes to",
+            )
+
+
 def _reject_read_otherwise(
     scope: ReviewScope, members: "list[CandidateRow]", agreed: "list[Decimal]",
 ) -> None:
@@ -322,19 +377,14 @@ def _reject_read_otherwise(
     (:func:`_takes_the_rest`), so they always add up, and what is wrong is wrong in one of
     them and made up for in another.
 
-    Two things part a member from what was reviewed:
+    **What parts one from what was reviewed is a transfer sharing a line on each of its
+    accounts.**  Neither line says how much it moved, so what it stores is taken for it
+    (``app.models._line_word``).  Where a difference on the first line fell on it, that is
+    another amount than its page shows, and the item taking the rest here would be out by as
+    much.
 
-    * **paying one moves another.**  One Apply matching a bill on the card at the bank's
-      figure and, after it, the card's worked-out payment beside another item, whose price
-      the bill's new figure moved (task#2859; ``_scope`` says why the pass cannot see it).
-      Alone on its line the payment is the line's amount, whatever it was priced at;
-    * **a transfer sharing a line on each of its accounts.**  Neither line says how much it
-      moved, so what it stores is taken for it (``app.models._line_word``).  Where a
-      difference on the first line fell on it, that is another amount than its page shows,
-      and the item taking the rest here would be out by as much.
-
-    **Every member is read again rather than those known to move**, since a list of which act
-    moves which row is a guard the next unlisted one reopens.  An act names one to four.
+    **Every member is read again rather than such transfers looked for**, since a list of what
+    moves a row is a guard the next unlisted one reopens.  An act names one to four.
 
     Args:
         scope: The pass, for the calendar and basis a row is read with.
@@ -347,13 +397,10 @@ def _reject_read_otherwise(
     """
     for member, reviewed in zip(members, agreed, strict=True):
         now = repriced(member, scope.calendar, scope.basis, scope.account_id)
-        if now is None or round_money(now.cash_amount) != round_money(reviewed):
-            reads = "nothing" if now is None else f"{now.cash_amount:+,.2f}"
-            raise ValidationError(
-                f"{member.name} would not read as you reviewed it: {reviewed:+,.2f} on this "
-                f"page, and {reads} once matched, because of what else shares its bank "
-                "lines.  Nothing was changed.  Reload the page and check each amount before "
-                "you match them again."
+        reads = None if now is None else now.cash_amount
+        if reads is None or round_money(reads) != round_money(reviewed):
+            raise _would_read(
+                member, reviewed, reads, "of what else shares its bank lines",
             )
 
 
@@ -711,7 +758,7 @@ def record_match(
     # settling a matched purchase re-derived a SIBLING CC Payback's amount
     # then, a row no reading of a parent and its own purchase saw, and
     # settling a bill on a card moves the card's worked-out payment now.  So
-    # each member is read again below rather than argued about.  Found by two
+    # each member is asked again below rather than argued about.  Found by two
     # independent adversarial reviews 2026-08-23.
     minted = (
         mint(sides.difference, residual_period, scope, lines, days)
@@ -722,6 +769,7 @@ def record_match(
     # ticked row has settled by now and holds the covering movement its
     # settle wrote, and that movement -- not the row -- is the member.
     members = [_as_recorded(row, scope) for row in rows]
+    _reject_paid_otherwise(rows, members, landing)
     if minted is not None:
         members.append(minted.payment)
     # **What it names and what it made are not the same set** (ruling **R-GG**).

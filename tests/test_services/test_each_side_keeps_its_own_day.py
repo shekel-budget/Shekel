@@ -218,7 +218,7 @@ class TestAFigureCorrection:
         """Two sides on two days, Checking cleared by a statement; the Actual box re-typed.
 
         The bank's line gives the amount while it is matched (ruling#563), so its match is
-        undone first, which leaves the day and the tick.
+        undone first, which gives back the day of the balance it was ticked in (step#7252).
 
         Until plan step ``balance:X-bi-6-4c-3`` a figure correction ran the
         pair-day repair, re-dating a leg whose day differed from its sibling's
@@ -251,7 +251,7 @@ class TestAFigureCorrection:
             )
             db.session.commit()
 
-            assert _days(xfer) == (_posted(left), _typed(arrived))
+            assert _days(xfer) == (BankDay(left, HowKnown.BALANCE), _typed(arrived))
             assert event_of(xfer).sides[0].in_balance_id == anchor.id
 
 

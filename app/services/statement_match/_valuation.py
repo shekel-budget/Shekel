@@ -288,7 +288,7 @@ def repriced(
             worked-out payment is the one exception** (task#2859): its price is
             read off the pass's memoized fold, so it stays what it was when the
             pass first folded the card, and what refuses a stale one is
-            :func:`~._accept._reject_read_otherwise`.
+            :func:`~._accept._reject_paid_otherwise`.
         account_id: The pass's account (:class:`~._scope.ReviewScope`).  A record
             moved to another account since the page offered it answers ``None``,
             so the act naming it is refused rather than booked against money this

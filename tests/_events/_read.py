@@ -192,7 +192,7 @@ def _amounts_by_the_bank(
 
     That is the lines less what the match's others moved, each as it was put down.  A
     transfer among those others moved what the line on its other account says, where it is
-    alone on that one.
+    alone on that one.  A match a test wrote with no line in it says nothing.
 
     Returns:
         The amount by record, for a purchase's or a payment's, and by transfer.
@@ -200,11 +200,13 @@ def _amounts_by_the_bank(
     total = {match_id: sum(line.amount for line in held) for match_id, held in lines.items()}
     alone = {
         row.expense_transfer_id or row.income_transfer_id: abs(total[match_id])
-        for match_id, rows in named.items() if len(rows) == 1 for row in rows
-        if row.transaction_type_id is None
+        for match_id, rows in named.items() if len(rows) == 1 and match_id in total
+        for row in rows if row.transaction_type_id is None
     }
     of_records, of_transfers = {}, {}
     for match_id, rows in named.items():
+        if match_id not in total:
+            continue
         [rest] = [row for row in rows if row.takes_the_rest]
         left = total[match_id] - sum(
             _way(row) * (
@@ -236,8 +238,8 @@ def _as_shown(rows: Iterable[Row]) -> list[SimpleNamespace]:
     for row in rows:
         _reject_days_that_disagree(row)
         said = {}
-        if row.id in match_of:
-            its_lines = lines[match_of[row.id]]
+        its_lines = lines.get(match_of.get(row.id))
+        if its_lines:
             last = max(line.posted_on for line in its_lines)
             said = {"settled_on": last, "basis": SettledDayBasisEnum.OBSERVED.value}
             if row.covers_settlement and row.transaction_id is not None:

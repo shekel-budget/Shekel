@@ -29,6 +29,7 @@ from tests._events import bought, paid
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
+    an_observed_day,
     create_account_of_type,
     create_transfer,
     generate_row_of,
@@ -547,6 +548,13 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
             _matched_line(
                 seed_user, checking, sent, "-120.00", f"VISA PMT {xfer.id}", transfers=[xfer],
             )
+            # The records the module was written for: a match stored the bank's day until
+            # step#7252.
+            db.session.execute(text(
+                "UPDATE budget.transaction_entries SET settled_day_basis_id = :shown "
+                "WHERE expense_transfer_id = :id"
+            ), {"shown": an_observed_day(sent).basis_id, "id": xfer.id})
+            db.session.commit()
         return f"page/transfers/transfer-{xfer.id}/full-edit"
 
     moves = {

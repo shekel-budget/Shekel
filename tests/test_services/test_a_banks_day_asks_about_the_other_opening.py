@@ -53,7 +53,7 @@ from tests._events import BankDay, HowKnown, event_of, matches, side_on
 from tests._match_submission import a_submission
 from tests._settle_days import as_paid_before_it_asked
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import an_entered_day, an_observed_day
+from tests._test_helpers import an_entered_day
 from tests.test_services.test_an_opening_asks import _Asked
 
 _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
@@ -446,7 +446,7 @@ class TestATransferAlreadyPaid:
         bank.pay(20, (savings, False))
         as_paid_before_it_asked(bank.transfer, savings)
         db.session.commit()
-        left = (SideDay(bank.checking.id, an_observed_day(bank.day(0))),)
+        left = (SideDay(bank.checking.id, an_entered_day(bank.day(0))),)
 
         with pytest.raises(OpeningUnanswered) as refused:
             bank.save(21, side_days=left)
@@ -465,7 +465,7 @@ class TestATransferAlreadyPaid:
 
         with pytest.raises(ValidationError, match=r"\. Undo it, change its date to .* or ear"):
             bank.save(21, side_days=(
-                SideDay(bank.checking.id, an_observed_day(bank.day(0))),
+                SideDay(bank.checking.id, an_entered_day(bank.day(0))),
             ))
         db.session.rollback()
 

@@ -256,7 +256,7 @@ class TestTheWalkIsTheOwnersAndThePriceIsTheReaders:
             _PROJECTED_PAYDAYS, Decimal("20.00"),
         )
         assert [
-            unwritten.occurrence for unwritten in owed_past_the_schedule(
+            unwritten.days.occurrence for unwritten in owed_past_the_schedule(
                 unpriced, ctx, through=_LAST_DAY,
             )
         ] == _PROJECTED_PAYDAYS
@@ -278,7 +278,7 @@ class TestTheWalkIsTheOwnersAndThePriceIsTheReaders:
             """Return Rent's occurrence dates through *through*, and the day walked to."""
             return (
                 [
-                    unwritten.occurrence for unwritten in
+                    unwritten.days.occurrence for unwritten in
                     owed_past_the_schedule(rent, ctx, through=through)
                 ],
                 owner_definitions(ctx).through,

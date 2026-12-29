@@ -71,7 +71,7 @@ def _occurrences(template, paychecks):
     """Return the occurrence dates *template*'s walk names through _THROUGH."""
     ctx = BalanceContext.build(template.user_id, _AS_OF)
     return [
-        unwritten.occurrence
+        unwritten.days.occurrence
         for unwritten in unwritten_occurrences_each(
             [template], ctx, through=_THROUGH, paychecks=paychecks,
         )[0]
@@ -124,11 +124,11 @@ class TestWhichPaychecksTheWalkPlacesOn:
             [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
         )[0]
 
-        assert [unwritten.due_date for unwritten in every] == [
+        assert [unwritten.days.due_date for unwritten in every] == [
             date(2026, month, 15) for month in range(1, 7)
         ]
         assert [
-            (unwritten.due_date, unwritten.period.start_date,
+            (unwritten.days.due_date, unwritten.period.start_date,
              unwritten.period.is_projected)
             for unwritten in projected
         ] == [(date(2026, 6, 15), date(2026, 6, 5), True)]
@@ -257,11 +257,11 @@ class TestABatchOfDefinitions:
         )
 
         assert [
-            [unwritten.occurrence for unwritten in occurrences]
+            [unwritten.days.occurrence for unwritten in occurrences]
             for occurrences in walked
         ] == expected
         assert [
-            {unwritten.template_id for unwritten in occurrences}
+            {unwritten.key.definition_id for unwritten in occurrences}
             for occurrences in walked
         ] == [{definition.id} for definition in definitions]
         # The same records, paycheck and due date included, as each
@@ -314,7 +314,7 @@ class TestABatchOfDefinitions:
         )
 
         assert [
-            [unwritten.occurrence for unwritten in occurrences]
+            [unwritten.days.occurrence for unwritten in occurrences]
             for occurrences in walked
         ] == [_PROJECTED_PAYDAYS] * len(definitions)
         return [statement for statement, _parameters in statements]

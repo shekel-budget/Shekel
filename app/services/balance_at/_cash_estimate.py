@@ -90,7 +90,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, NamedTuple
@@ -109,9 +109,10 @@ from app.services.cash_ledger import (
 from app.services.definition_accounts import accounts_of
 from app.services.recurrence import OccurrencePlacement, stop_on_closing_date
 from app.services.recurring_transfer_query import account_paid_into
+from app.services.unpaid_item import UnpaidItem
 from app.utils.plan_landing import landing_day
 
-from ._definition_walk import UnwrittenOccurrence, as_its_row
+from ._definition_walk import as_its_item
 from ._loan_figures import loan_closing_date
 from ._owner_definitions import (
     DefinitionKey,
@@ -141,7 +142,7 @@ class PricedOccurrence(NamedTuple):
             adds it.
     """
 
-    unwritten: UnwrittenOccurrence
+    unwritten: UnpaidItem
     cash: Decimal
 
 
@@ -192,7 +193,7 @@ class EstimatedFlow(NamedTuple):
         payday.
         """
         unwritten = self.priced.unwritten
-        return unwritten.period.attribution_day(unwritten.due_date)
+        return unwritten.period.attribution_day(unwritten.days.due_date)
 
     def lands_on(self, as_of: date) -> date:
         """Return the day its cash lands on a pass held at *as_of*.
@@ -293,7 +294,7 @@ def priced_occurrences(
         definition_key(template): [
             priced
             for priced in ctx.estimates[definition_key(template)].occurrences
-            if priced.unwritten.occurrence <= through
+            if priced.unwritten.days.occurrence <= through
         ]
         for template in templates
     }
@@ -327,13 +328,18 @@ def cash_if_planned(
         return [None for _ in planned]
     recurrence = ctx.resolved_recurrence_of(template.recurrence_rule)
     ((_template, priced),) = _priced_walks([(template, [
-        as_its_row(template, recurrence, placement)._replace(due_date=due)
+        _due_on(as_its_item(template, recurrence, placement), due)
         for placement, due in planned
     ])], ctx)
     return [one.cash for one in priced]
 
 
-def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow:
+def _due_on(item: UnpaidItem, due: date) -> UnpaidItem:
+    """Return *item* due on *due*, and priced on it."""
+    return replace(item, days=item.days._replace(due_date=due, priced_on=due))
+
+
+def _door_row(template: _Definition, unwritten: UnpaidItem) -> _DoorRow:
     """Return the row *unwritten* would become, as its kind's set door takes it.
 
     Args:
@@ -348,13 +354,13 @@ def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow
     if isinstance(template, TransactionTemplate):
         return TransactionDefinitionRow(
             template=template,
-            due_date=unwritten.due_date,
+            due_date=unwritten.days.due_date,
             period=unwritten.period,
             series_number=unwritten.series_number,
         )
     return DefinitionRow(
         template=template,
-        due_date=unwritten.due_date,
+        due_date=unwritten.days.due_date,
         period_start=unwritten.period.start_date,
         to_account_id=unwritten.accounts.to_account_id,
         series_number=unwritten.series_number,
@@ -362,7 +368,7 @@ def _door_row(template: _Definition, unwritten: UnwrittenOccurrence) -> _DoorRow
 
 
 def _priced_walks(
-    walks: Iterable[tuple[_Definition, list[UnwrittenOccurrence]]],
+    walks: Iterable[tuple[_Definition, list[UnpaidItem]]],
     ctx: BalanceContext,
 ) -> list[tuple[_Definition, tuple[PricedOccurrence, ...]]]:
     """Price every occurrence of *walks*, each as the row it would become.
@@ -400,7 +406,7 @@ def _priced_walks(
     subjects = {
         row: (
             f"Template {template.id}'s occurrence "
-            f"{unwritten.occurrence.isoformat()}"
+            f"{unwritten.days.occurrence.isoformat()}"
         )
         for template, pairs in dated
         for unwritten, row in pairs
@@ -472,10 +478,10 @@ def _loan_payments(
         PricedOccurrence(payment.unwritten, payment.cash)
         for payment in memoized_plan(loan, ctx).payments
         if payment.unwritten is not None
-        and payment.unwritten.template_id == template.id
+        and payment.unwritten.key.definition_id == template.id
         and payment.unwritten.period.is_projected
-        and payment.unwritten.occurrence <= through
-        and stop.admits(payment.unwritten.occurrence)
+        and payment.unwritten.days.occurrence <= through
+        and stop.admits(payment.unwritten.days.occurrence)
     ]
 
 
@@ -701,7 +707,7 @@ class EstimatedCashTier:
 
         **Off the balance that prices them, and only those on the account**: a
         definition moved from a day on has the ones before it on the account it left
-        (:attr:`~._definition_walk.UnwrittenOccurrence.accounts`, step#5218).
+        (:attr:`~app.services.unpaid_item.UnpaidItem.accounts`, step#5218).
 
         A card's worked-out payment is priced off the card's own balance
         (ruling#4547), so its occurrences are read off the card's fold
@@ -747,7 +753,7 @@ class EstimatedCashTier:
                     priced for priced in occurrences
                     if self.account.id in priced.unwritten.accounts.ids
                 ),
-                key=lambda priced: priced.unwritten.occurrence,
+                key=lambda priced: priced.unwritten.days.occurrence,
             )
             for key, occurrences in found.items()
         }

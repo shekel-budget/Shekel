@@ -75,10 +75,10 @@ def _priced_projected_occurrences(template):
     rows = {
         TransactionDefinitionRow(
             template=template,
-            due_date=unwritten.due_date,
+            due_date=unwritten.days.due_date,
             period=unwritten.period,
             series_number=unwritten.series_number,
-        ): f"occurrence {unwritten.occurrence.isoformat()}"
+        ): f"occurrence {unwritten.days.occurrence.isoformat()}"
         for unwritten in unwritten_occurrences_each(
             [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
         )[0]

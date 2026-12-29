@@ -20,8 +20,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.loan_ledger import ClosingCash, LoanCalendar
+from app.services.unpaid_item import UnpaidItem
 
-from ._definition_walk import UnwrittenOccurrence
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ class PlannedPayment:
             (:attr:`~app.services.balance_at.LoanFigures.has_own_plan`); the
             fold treats both alike.
         unwritten: The definition's occurrence an ESTIMATED payment prices
-            (:class:`~._definition_walk.UnwrittenOccurrence`: whose it is,
+            (:class:`~app.services.unpaid_item.UnpaidItem`: whose it is,
             the occurrence, and the paycheck its row would live in), and
             ``None`` for a planned row or a contractual installment, which
             answer no definition's occurrence.  Carried so the account PAYING
@@ -90,7 +90,7 @@ class PlannedPayment:
     effective_date: date
     cash: Decimal | ClosingCash
     is_estimated: bool
-    unwritten: UnwrittenOccurrence | None = None
+    unwritten: UnpaidItem | None = None
 
 
 @dataclass(frozen=True)

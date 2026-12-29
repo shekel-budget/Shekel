@@ -267,8 +267,10 @@ halves share), and ``_definition_walk``, the seam's ONE definition walk
 placed and dated, for the loan and the cash tier alike), which imports no
 sibling, and ``_cash_estimate -> _owner_definitions -> _definition_walk``, the
 owner's recurring definitions loaded and walked once per read pass (card
-step#4524) -- a DAG with ``_fold`` at the producer floor, so no module imports
-a sibling that imports it back.  ``_cash_plan``, ``_cash_estimate``,
+step#4524), and ``_unpaid -> {_owner_definitions, _definition_walk}``, what is
+still unpaid, loaded once per read pass (step#5219) -- a DAG with ``_fold`` at
+the producer floor, so no module imports a sibling that imports it back.
+``_cash_plan``, ``_cash_estimate``,
 ``_card_payment``, ``_card_payment_rule``, ``_card_estimate``, ``_plan`` and
 ``_plan_definitions`` read the one landing day of a plan (rulings R-G and D1)
 from below the seam, :func:`app.utils.plan_landing.landing_day`, since
@@ -291,8 +293,8 @@ AST census of 2026-12-25, on step#1226's branch, which added ``_checked``).
 ``_context`` sits at the TOP since task#4520
 (its class docstring says why): it imports ``_card_payment_doors`` (the card
 rule's door its amount basis binds), ``_asset_contributions``, ``_asset_fold``,
-``_cash_estimate``, ``_cash_fold``, ``_owner_definitions``, ``_plan`` and
-``_resolution`` (the records its caches hold), ``_memoize``,
+``_cash_estimate``, ``_cash_fold``, ``_owner_definitions``, ``_plan``,
+``_resolution`` and ``_unpaid`` (the records its caches hold), ``_memoize``,
 ``_definition_books``, ``_recurrence_memos`` (its mixin, ruling R-BAL146,
 which imports ``_definition_books``, ``_definition_card_days`` and
 ``_definition_due_dates``) and ``_loan_memos`` (its second mixin, in that
@@ -454,6 +456,7 @@ from ._positions import (
 )
 from ._records import RecordsBalance, records_balance_at
 from ._unexplained import UnexplainedDrop, unexplained_drop
+from ._unpaid import Unpaid, unpaid
 from ._schedule_rows import (
     LoanPaymentPeriod,
     loan_confirmed_rows,
@@ -509,6 +512,7 @@ __all__ = [
     "StatementShortfall",
     "StatementToFallDue",
     "TrueUpDrop",
+    "Unpaid",
     "ZERO",
     "BalanceContext",
     "BooksLine",
@@ -624,4 +628,5 @@ __all__ = [
     "statements_to_fall_due",
     "tick_day_on_a_card",
     "unexplained_drop",
+    "unpaid",
 ]

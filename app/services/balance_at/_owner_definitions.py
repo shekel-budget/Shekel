@@ -57,9 +57,9 @@ from app.services.recurrence import definition_recurs
 from app.services.recurring_transfer_query import (
     owners_active_recurring_transfer_templates,
 )
+from app.services.unpaid_item import UnpaidItem
 
 from ._definition_walk import (
-    UnwrittenOccurrence,
     WalkedPaychecks,
     unwritten_occurrences_each,
 )
@@ -110,7 +110,7 @@ class OwnerDefinitions:
     transactions: "tuple[TransactionTemplate, ...]"
     transfers: "tuple[TransferTemplate, ...]"
     through: date | None = None
-    unwritten: "Mapping[DefinitionKey, list[UnwrittenOccurrence]]" = field(
+    unwritten: "Mapping[DefinitionKey, list[UnpaidItem]]" = field(
         default_factory=dict,
     )
 
@@ -120,7 +120,7 @@ class OwnerDefinitions:
         """Return the definitions that move money in *account_id*, now or up to a day.
 
         **Which of their occurrences do is each one's own answer**
-        (:attr:`~._definition_walk.UnwrittenOccurrence.accounts`, step#5218).
+        (:attr:`~app.services.unpaid_item.UnpaidItem.accounts`, step#5218).
 
         Args:
             account_id: The account.
@@ -176,7 +176,7 @@ def owed_past_the_schedule(
     ctx: BalanceContext,
     *,
     through: date,
-) -> list[UnwrittenOccurrence]:
+) -> list[UnpaidItem]:
     """Return what *template* owes on projected paychecks through *through*.
 
     Read off the pass's one walk of EVERY definition the owner has
@@ -221,7 +221,7 @@ def owed_past_the_schedule(
         ctx.definitions[ctx.user_id] = held
     return [
         unwritten for unwritten in held.unwritten[definition_key(template)]
-        if unwritten.occurrence <= through
+        if unwritten.days.occurrence <= through
     ]
 
 

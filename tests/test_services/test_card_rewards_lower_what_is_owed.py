@@ -283,7 +283,7 @@ class TestPastTheLastSavedPaycheck:
 
         folded = assembled_fold(card, _pass(card))
         assert [
-            (priced.unwritten.occurrence, priced.cash)
+            (priced.unwritten.days.occurrence, priced.cash)
             for priced in folded.card_estimate.occurrences_of(template.id, _day(7, 3))
         ] == [
             (_MAY_22, _ZERO), (jun_5, Decimal("1075.00")),

@@ -719,7 +719,7 @@ def _estimated(
             continue
         yield _Step(
             landing_day(flow.attributed_on, as_of),
-            _earned(versions, flow.priced.unwritten.due_date, flow.priced.cash),
+            _earned(versions, flow.priced.unwritten.days.due_date, flow.priced.cash),
             redeems=False,
         )
 

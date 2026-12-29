@@ -21,13 +21,13 @@ from tests._ledger_rows import an_assertion
 from tests._made_transfers import (
     MOVED,
     a_card,
-    a_day,
     a_savings,
     a_transfer_line,
     make_transfer,
     transfers_of,
 )
 from tests._match_submission import a_submission
+from tests._plans import day_of
 from tests._review_pass import a_scope, accepted_acts
 from tests._test_helpers import make_its_typed_balance_set_it, transfer_amount
 
@@ -110,7 +110,7 @@ class TestTheTransferItMakes:
     def test_it_is_due_on_the_banks_day_in_the_paycheck_holding_it(self, seed_user):
         """The due day and the occurrence are the line's posting day."""
         savings = a_savings(seed_user)
-        day = a_day(seed_user, 6)
+        day = day_of(seed_user, 6)
         line = a_transfer_line(seed_user, posted_on=day)
 
         made = make_transfer(seed_user, line, savings)
@@ -193,7 +193,7 @@ class TestItsTwoSides:
         """
         savings = a_savings(seed_user)
         line = a_transfer_line(seed_user)
-        after = a_day(seed_user, 6)
+        after = day_of(seed_user, 6)
         db.session.commit()
         checking_before = balance_of(seed_user, seed_user["account"], after)
         savings_before = balance_of(seed_user, savings, after)
@@ -286,7 +286,7 @@ class TestTheOtherAccountsLine:
         make_transfer(seed_user, a_transfer_line(seed_user), savings)
         db.session.commit()
         (transfer,) = transfers_of(seed_user)
-        arrived = a_day(seed_user, 7)
+        arrived = day_of(seed_user, 7)
         theirs = a_transfer_line(
             seed_user, account=savings, amount="500.00", posted_on=arrived,
         )
@@ -301,7 +301,7 @@ class TestTheOtherAccountsLine:
         assert len(definitions_of(seed_user)) == 1
         assert bank_day_on(transfer, savings) == BankDay(arrived, HowKnown.BANK)
         # Checking's side keeps its own bank day.
-        assert bank_day_on(transfer, seed_user["account"]).day == a_day(seed_user)
+        assert bank_day_on(transfer, seed_user["account"]).day == day_of(seed_user, 5)
 
 
 class TestTheBorrowedDayAgainstAStatedBalance:
@@ -336,21 +336,21 @@ class TestTheBorrowedDayAgainstAStatedBalance:
         if sets_it:
             make_its_typed_balance_set_it(savings)
         an_assertion(
-            seed_user, observed_on=a_day(seed_user, 6), balance="1000.00",
+            seed_user, observed_on=day_of(seed_user, 6), balance="1000.00",
             account=savings,
         )
         make_transfer(
-            seed_user, a_transfer_line(seed_user, posted_on=a_day(seed_user, 5)), savings,
+            seed_user, a_transfer_line(seed_user, posted_on=day_of(seed_user, 5)), savings,
         )
         db.session.commit()
-        read_on = a_day(seed_user, 8)
+        read_on = day_of(seed_user, 8)
 
         assert balance_of(seed_user, savings, read_on) == Decimal(while_borrowed)
 
         (transfer,) = transfers_of(seed_user)
         theirs = a_transfer_line(
             seed_user, account=savings, amount="500.00",
-            posted_on=a_day(seed_user, 7),
+            posted_on=day_of(seed_user, 7),
         )
         scope = a_scope(seed_user, savings)
         statement_match.accept_match(

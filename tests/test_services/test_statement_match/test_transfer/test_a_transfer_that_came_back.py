@@ -31,13 +31,13 @@ from app.services.statement_match import (
 from tests._empty import EMPTY_LIST
 from tests._made_transfers import (
     a_card,
-    a_day,
     a_savings,
     a_savings_opening_after,
     a_transfer_line,
     other_books_refusal,
     transfers_of,
 )
+from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
@@ -107,7 +107,7 @@ def _planned(seed_user, destination, amount=PLANNED, period=None, due=None):
     transfer = create_transfer(
         seed_user, seed_user["account"], destination,
         period or seed_user["bootstrap_period"], amount=amount,
-        due_date=due or a_day(seed_user),
+        due_date=due or day_of(seed_user, 5),
     )
     db.session.commit()
     return transfer
@@ -167,7 +167,7 @@ class TestTheCardComesBackAsItWasLeft:
         planned = _planned(seed_user, card_account)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-500.00",
-            posted_on=a_day(seed_user), description="CAPITAL ONE ONLINE PMT",
+            posted_on=day_of(seed_user, 5), description="CAPITAL ONE ONLINE PMT",
             merchant="Capital One Credit Card", source_category=CARD_PAYMENT,
         )
         db.session.commit()
@@ -325,7 +325,7 @@ class TestTheDoorsRefusalOfTheAccountComesBack:
         Apply, and the page drawn after it asks the same question of the
         same account, so it draws the same refusal rather than raising.
         """
-        day = a_day(seed_user)
+        day = day_of(seed_user, 5)
         line = a_transfer_line(seed_user, posted_on=day)
         savings, opened = a_savings_opening_after(seed_user, day)
         db.session.commit()

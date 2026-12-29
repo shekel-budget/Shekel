@@ -15,7 +15,7 @@ from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests.test_services.test_statement_match._reconcile_page import (
     CARD_PAYMENT,
-    _counts,
+    tab_counts,
     a_tab,
     cards_on,
 )
@@ -38,7 +38,7 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
         )
         db.session.commit()
 
-        counts = _counts(a_tab(seed_user, Tab.TO_EXPLAIN))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert counts[Tab.TO_EXPLAIN] == 0
         assert counts[Tab.TRANSFERS] == 1
@@ -91,7 +91,7 @@ class TestEverySentenceALineIsOwedIsRENDERED:
 
     **It graded the retired queue's rows until plan step
     ``bank_import:X-gi-3``**, and both adversarial reviews of that step
-    measured what deleting it cost: `cards_on.parked_card` builds
+    measured what deleting it cost: `_cards.parked_card` builds
     ``notes=(barred.reason, gap)`` and NOTHING asserted the second term -- the
     string "held too many rows for the app to search them" appeared nowhere in
     the suite, so dropping ``gap`` from that tuple left it green.  The rule is
@@ -244,7 +244,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
 
         page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
-        assert _counts(page)[Tab.TO_EXPLAIN] == 1
+        assert tab_counts(page)[Tab.TO_EXPLAIN] == 1
         assert page.hero.to_explain == 1
         assert len(cards_on(page)) == 1
 
@@ -284,7 +284,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         self._an_impossible_line(seed_user)
         db.session.commit()
 
-        counts = _counts(a_tab(seed_user, Tab.TO_EXPLAIN))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert counts[Tab.TO_EXPLAIN] == 1
         assert counts[Tab.TRANSFERS] == 0
@@ -357,7 +357,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         """
         self._a_never_answered_swipe(seed_user)
 
-        counts = _counts(a_tab(seed_user, Tab.TO_EXPLAIN))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert counts[Tab.TO_EXPLAIN] == 1
         assert counts[Tab.SKIPPED] == 0
@@ -387,7 +387,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
 
         assert chip.count == 1
         assert chip.amount == Decimal("793.23")
-        assert _counts(page)[Tab.TO_EXPLAIN] == 1
+        assert tab_counts(page)[Tab.TO_EXPLAIN] == 1
 
     def test_it_reads_nothing_suggested_and_proposes_no_verb(self, seed_user):
         """The app has not worked out what this is, and says so.

@@ -27,13 +27,13 @@ from app.services.statement_match import (
 )
 from app.utils.dates import display_today
 from tests._made_transfers import (
-    a_day,
     a_savings,
     a_savings_opening_after,
     a_transfer_line,
     make_transfer,
     other_books_refusal,
 )
+from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._test_helpers import last_covered_day
 
@@ -124,7 +124,7 @@ class TestTheOtherAccountsBooksAreAskedOnceItIsPicked:
         picking Rainy Day says why it cannot be that one, before Apply, in
         the door's words without *Nothing was changed.*: nothing was pressed.
         """
-        day = a_day(seed_user)
+        day = day_of(seed_user, 5)
         line = a_transfer_line(seed_user, posted_on=day)
         savings, opened = a_savings_opening_after(seed_user, day)
         db.session.flush()

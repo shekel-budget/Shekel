@@ -85,9 +85,9 @@ def an_answers(seed_user, account=None):
 
     The :class:`~app.services.statement_match.MerchantAnswers` the pass derives
     once and every act reads -- the stated rules AND ruling **R-GJ**'s bars,
-    from one read.  :func:`a_bars` is still here for the cases that assert on
-    the bars alone; this is what the write doors take (plan step
-    ``bank_import:X-gj-2b-2``).
+    from one read.  This is what the write doors take (plan step
+    ``bank_import:X-gj-2b-2``); a case that asserts on the bars alone asks
+    ``a_bars``, which only the statement-match tests' ``_builders.py`` offers.
 
     Args:
         seed_user: The seeded user bundle.

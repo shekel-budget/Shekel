@@ -31,7 +31,7 @@ def reconcile_url(account_id, tab=None):
     return f"/accounts/{account_id}/statements/reconcile{suffix}"
 
 
-def _release_url(account_id, tab=None, show_all=False):
+def release_url(account_id, tab=None, show_all=False):
     """Return the UNDO door's URL for *account_id*.
 
     Args:
@@ -218,7 +218,7 @@ def apply_action(page):
     return found.group(1).replace("&amp;", "&")
 
 
-def _unskip_url(account_id, tab=None, show_all=False):
+def unskip_url(account_id, tab=None, show_all=False):
     """Return the SKIP undo door's URL for *account_id*.
 
     Args:
@@ -229,7 +229,7 @@ def _unskip_url(account_id, tab=None, show_all=False):
 
     Returns:
         The URL, spelled as the template spells it.  **It takes ``all`` exactly
-        as :func:`_release_url` does** (**R-JW**): the tab
+        as :func:`release_url` does** (**R-JW**): the tab
         bounds at ``REGISTER_LIMIT`` and offers a link past it, so an undo
         pressed while showing everything has a view to come back to.
     """
@@ -245,7 +245,7 @@ def _unskip_url(account_id, tab=None, show_all=False):
     )
 
 
-def _a_skipped_line(seed_user, merchant="Target", amount="-9.99"):
+def a_skipped_line(seed_user, merchant="Target", amount="-9.99"):
     """Stage one outflow and record a skip of it through the door.
 
     Args:
@@ -267,7 +267,7 @@ def _a_skipped_line(seed_user, merchant="Target", amount="-9.99"):
     return line, recorded
 
 
-def _a_swipe_a_rule_files(seed_user, merchant="Lowe's"):
+def a_swipe_a_rule_files(seed_user, merchant="Lowe's"):
     """Stage one outflow whose merchant the owner has answered for.
 
     Returns:
@@ -286,7 +286,7 @@ def _a_swipe_a_rule_files(seed_user, merchant="Lowe's"):
     return envelope, line
 
 
-def _line_token(document, line_id):
+def line_token(document, line_id):
     """Return the ONE ``line-<line_id>`` token *document* rendered.
 
     Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**: a
@@ -382,9 +382,9 @@ def priced_pane(auth_client, seed_user, line, rows=(), chosen=None):
     """
     # The line AS THE SCREEN SHOWED IT travels with every re-price
     # (ruling R-BI14); it is read off the page rather than spelled here,
-    # as :func:`_line_token` says.
+    # as :func:`line_token` says.
     page = reconcile_page(auth_client, seed_user)
-    body = [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
+    body = [("csrf_token", "x"), (f"line-{line.id}", line_token(page, line.id))]
     body += [(f"rows-{line.id}", token) for token in rows]
     if chosen is not None:
         body.append((f"consent-{line.id}", chosen))

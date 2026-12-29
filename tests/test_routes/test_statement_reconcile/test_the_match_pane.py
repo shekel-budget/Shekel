@@ -21,7 +21,7 @@ from tests._statement_forms import card_markup, controls_inside_the_trigger, rec
 from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import a_later_period
 from tests.test_routes._reconcile_page import (
-    _line_token,
+    line_token,
     match_url,
     opened_page,
     press_apply,
@@ -93,7 +93,7 @@ class TestTheMatchPanePricesWhatIsTicked:
         priced = auth_client.post(
             match_url(seed_user["account"].id, line.id),
             data=MultiDict(
-                [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
+                [("csrf_token", "x"), (f"line-{line.id}", line_token(page, line.id))]
                 + [(f"rows-{line.id}", token) for token in tokens]
             ),
         ).get_data(as_text=True)
@@ -218,7 +218,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         page = opened_page(auth_client, seed_user, line.id)
 
         assert f'id="rec-match-{line.id}"' in page, "the pane did not open"
-        assert _line_token(page, line.id) == f"{line.id}:{line.posted_on}"
+        assert line_token(page, line.id) == f"{line.id}:{line.posted_on}"
 
     def test_ok_after_the_bank_restated_the_day_is_refused_on_the_page(
         self, auth_client, seed_user,

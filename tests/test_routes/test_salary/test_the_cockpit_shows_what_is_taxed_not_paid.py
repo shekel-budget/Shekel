@@ -12,7 +12,7 @@ same words (task#5495).
 
 Every case prices under :data:`~tests._test_helpers.NO_TAX_LAW`, so no tax is
 withheld and the deposit is the gross, 2,884.62 ($75,000.00 a year / 26, the
-profile :func:`._helpers._create_profile` builds), with or without the line;
+profile :func:`~tests._salary_profiles.day_job_profile` builds), with or without the line;
 the tax charged on the amount is the engine's, graded by
 ``tests/test_services/test_the_taxed_not_paid_kind.py``.  Each case focuses a
 saved period, so none depends on the day it runs.

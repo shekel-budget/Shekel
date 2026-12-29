@@ -186,14 +186,12 @@ def one_time_raise(
 def archive_profile(auth_client, profile):
     """Archive *profile* through the DOOR, and return its response.
 
-    **It drives the route rather than reproducing its body**, which an
-    adversarial review of this step required: a fixture that re-spelled
-    ``delete_profile``'s sequence would grade the fixture's ordering, and two
-    spellings of one sequence with no reconciler is the shape (``CLAUDE.md``
-    rule 14) this whole file is about.  The service's order-sensitivity is
-    demonstrated separately, on the service, by
-    :class:`TestArchivingFreezesWhatItWasPricing`'s
-    ``test_freezing_after_the_flag_would_record_the_vestigial_scalar``.
+    **It drives the route rather than reproducing its body**: a fixture that
+    re-spelled ``delete_profile``'s sequence would be a second copy of it, and a
+    case would grade the copy's order (``CLAUDE.md`` rule 14).  That the order
+    matters is shown on the service itself, by
+    ``test_freezing_after_the_flag_would_record_the_vestigial_scalar`` of
+    ``tests/test_services/test_archiving_a_salary_profile.py``.
 
     Args:
         auth_client: The authenticated test client.

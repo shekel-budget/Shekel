@@ -74,7 +74,9 @@ def one_time_transfer(auth_client, seed_user, savings, period, **typed):
     (``one_time_transfer.place_one_time_transfer``, behind the form):
     a rule-less definition stating its amount, and its single transfer in
     *period*, given no day and so due on the paycheck's start.  It is the
-    ``$500.00`` "Once Payment" unless *typed* says otherwise.
+    ``$500.00`` "Once Payment" unless *typed* says otherwise, field by field;
+    a field the form below does not name is refused, since the door would pass
+    over it and the case would test the default.
     """
     form = {
         "name": "Once Payment",
@@ -84,8 +86,10 @@ def one_time_transfer(auth_client, seed_user, savings, period, **typed):
         "recurrence_unit": "",
         "start_period_id": str(period.id),
         "category_id": str(seed_user["categories"]["Rent"].id),
-        **typed,
     }
+    misnamed = sorted(typed.keys() - form.keys())
+    assert not misnamed, f"the create form has no field named {misnamed}"
+    form.update(typed)
     resp = auth_client.post("/transfers", data=form, follow_redirects=True)
     assert resp.status_code == 200, resp.data
     template = (

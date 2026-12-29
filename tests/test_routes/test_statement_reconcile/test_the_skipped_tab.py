@@ -13,9 +13,9 @@ from tests._filed_lines import an_envelope, an_unexplained_outflow
 from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._reconcile_page import (
-    _a_skipped_line,
-    _a_swipe_a_rule_files,
-    _unskip_url,
+    a_skipped_line,
+    a_swipe_a_rule_files,
+    unskip_url,
     choosing,
     press_apply,
     reconcile_page,
@@ -101,7 +101,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         sentence whose first word is the verb -- the same grid the other four
         tabs draw, which is what makes the five one list.
         """
-        line, _recorded = _a_skipped_line(seed_user)
+        line, _recorded = a_skipped_line(seed_user)
 
         page = reconcile_page(auth_client, seed_user, "skipped")
 
@@ -126,7 +126,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         **Ruling R-JG's own shape**: undoing DELETES the row rather than
         answering it, so the assertion is on the table and not on a flag.
         """
-        _line, recorded = _a_skipped_line(seed_user)
+        _line, recorded = a_skipped_line(seed_user)
         assert db.session.query(StatementLineSkip).count() == 1
 
         page = reconcile_page(auth_client, seed_user, "skipped")
@@ -149,7 +149,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         twice.  The counts are read off the rendered tab bar, which is what the
         owner actually sees.
         """
-        line, _recorded = _a_skipped_line(seed_user)
+        line, _recorded = a_skipped_line(seed_user)
         an_envelope(seed_user)
         db.session.commit()
         before = reconcile_page(auth_client, seed_user, "skipped")
@@ -173,7 +173,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         Redirecting to the bare URL would drop them onto the inbox, which is
         the defect that made the settled tabs' own door take a target at all.
         """
-        _a_skipped_line(seed_user)
+        a_skipped_line(seed_user)
 
         page = reconcile_page(auth_client, seed_user, "skipped")
         action, skip_id = _unskip_control(page)
@@ -181,7 +181,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
             action, data={"csrf_token": "x", "skip_id": skip_id},
         )
 
-        assert action == _unskip_url(seed_user["account"].id, tab="skipped")
+        assert action == unskip_url(seed_user["account"].id, tab="skipped")
         assert response.headers["Location"] == reconcile_url(
             seed_user["account"].id, "skipped",
         )
@@ -199,7 +199,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         failure this ruling is made of -- and because the sentence carries the
         one fact about a skip that is easy to misread.
         """
-        _a_skipped_line(seed_user)
+        a_skipped_line(seed_user)
 
         page = reconcile_page(auth_client, seed_user, "skipped")
         dialog = re.search(r'data-confirm="([^"]*)"', page)
@@ -225,7 +225,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         rather than that one particular id is absent, because the id that
         would appear is exactly the one this test knows.
         """
-        line, _recorded = _a_skipped_line(seed_user)
+        line, _recorded = a_skipped_line(seed_user)
 
         page = reconcile_page(auth_client, seed_user, "skipped")
         action, skip_id = _unskip_control(page)
@@ -252,7 +252,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         rule one surface over -- a control whose submission can never succeed
         is a defect.
         """
-        _a_skipped_line(seed_user)
+        a_skipped_line(seed_user)
 
         page = reconcile_page(auth_client, seed_user, "skipped")
 
@@ -337,7 +337,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         db.session.commit()
 
         response = auth_client.post(
-            _unskip_url(seed_user["account"].id, tab="skipped"),
+            unskip_url(seed_user["account"].id, tab="skipped"),
             data={"csrf_token": "x", "skip_id": recorded.skip_id},
         )
         db.session.expire_all()
@@ -421,7 +421,7 @@ class TestTheSkippedBoundIsWiredToThePage:
             action, data={"csrf_token": "x", "skip_id": skip_id},
         )
 
-        assert action == _unskip_url(
+        assert action == unskip_url(
             seed_user["account"].id, tab="skipped", show_all=True,
         )
         assert response.headers["Location"] == (
@@ -473,7 +473,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         first draft asserted the pair was in the scraped fields and failed
         against a page that renders the tab perfectly well.
         """
-        _, line = _a_swipe_a_rule_files(seed_user)
+        _, line = a_swipe_a_rule_files(seed_user)
 
         page = reconcile_page(auth_client, seed_user)
 
@@ -488,7 +488,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
 
     def test_ok_ing_a_card_on_skip_records_the_decision(self, auth_client, seed_user):
         """The press, end to end, and it writes exactly one table."""
-        _, line = _a_swipe_a_rule_files(seed_user)
+        _, line = a_swipe_a_rule_files(seed_user)
         transactions_before = db.session.query(Transaction).count()
         page = reconcile_page(auth_client, seed_user)
         fields = choosing(
@@ -515,7 +515,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         A skip nothing reads is a line that comes back on the next visit,
         which is what the store was built to stop.
         """
-        _, line = _a_swipe_a_rule_files(seed_user)
+        _, line = a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
         fields = choosing(
             reconcile_form_fields(page), f"verb-{line.id}", "skip",

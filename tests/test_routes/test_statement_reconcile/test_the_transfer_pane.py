@@ -28,13 +28,13 @@ from tests._events import matches
 from tests._made_transfers import (
     MOVED,
     a_card,
-    a_day,
     a_savings,
     a_savings_opening_after,
     a_transfer_line,
     other_books_refusal,
     transfers_of,
 )
+from tests._plans import day_of
 from tests._statement_forms import reconcile_form_fields
 from tests._test_helpers import (
     create_loan_account,
@@ -134,7 +134,7 @@ class TestThePickerOffersTheAccountsATransferMayName:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=MOVED,
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
         line = a_transfer_line(seed_user)
         db.session.commit()
@@ -177,7 +177,7 @@ class TestWhatPickingAnAccountAsks:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("450.00"),
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
         line = a_transfer_line(seed_user)
         db.session.commit()
@@ -315,7 +315,7 @@ class TestThePressFromThePagesOwnBytes:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("450.00"),
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
         line = a_transfer_line(seed_user)
         db.session.commit()
@@ -468,7 +468,7 @@ class TestAnAccountWhoseBooksStartAfterTheLine:
     @staticmethod
     def _rainy_day_opening_after(seed_user):
         """Return Savings opening the day after the line, the line, and the sentence."""
-        day = a_day(seed_user)
+        day = day_of(seed_user, 5)
         line = a_transfer_line(seed_user, posted_on=day)
         savings, opened = a_savings_opening_after(seed_user, day)
         db.session.commit()

@@ -12,8 +12,8 @@ from app.services.statement_match import REGISTER_LIMIT
 from tests._events import all_events, event, matches
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
 from tests.test_routes._reconcile_page import (
-    _a_swipe_a_rule_files,
-    _release_url,
+    a_swipe_a_rule_files,
+    release_url,
     reconcile_page,
     reconcile_url,
 )
@@ -146,7 +146,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             action, data={"csrf_token": "x", "match_id": match_id},
         )
 
-        assert action == _release_url(
+        assert action == release_url(
             seed_user["account"].id, tab="filed_at_import",
         )
         assert response.headers["Location"] == reconcile_url(
@@ -220,7 +220,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         """
         envelope = an_envelope(seed_user)
         self._an_act(seed_user, "Walmart", envelope, by_rule=False)
-        _a_swipe_a_rule_files(seed_user, merchant="Lowe's")
+        a_swipe_a_rule_files(seed_user, merchant="Lowe's")
         db.session.commit()
 
         settled = reconcile_page(auth_client, seed_user, "explained")
@@ -316,7 +316,7 @@ class TestTheSettledBoundIsWiredToThePage:
         # The view rides the Undo, so a press while showing everything does
         # not collapse the record under the owner mid-read.
         action, match_id = _undo_control(everything)
-        assert action == _release_url(
+        assert action == release_url(
             seed_user["account"].id, tab=tab, show_all=True,
         )
         assert auth_client.post(

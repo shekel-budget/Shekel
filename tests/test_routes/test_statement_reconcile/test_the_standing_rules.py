@@ -21,7 +21,7 @@ from tests._statement_forms import form_fields, reconcile_form_fields
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import a_later_period
 from tests.test_routes._reconcile_page import (
-    _a_swipe_a_rule_files,
+    a_swipe_a_rule_files,
     choosing,
     press_apply,
     reconcile_page,
@@ -108,7 +108,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
 
     def test_the_receipt_offers_the_rule_the_pass_actually_filed(self, auth_client, seed_user):
         """The offer names the merchant, the count and where it went."""
-        envelope, line = _a_swipe_a_rule_files(seed_user)
+        envelope, line = a_swipe_a_rule_files(seed_user)
 
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
 
@@ -118,7 +118,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
 
     def test_pressing_it_records_the_rule(self, auth_client, seed_user):
         """The offer's own bytes go back to the shipped rule door."""
-        envelope, line = _a_swipe_a_rule_files(seed_user)
+        envelope, line = a_swipe_a_rule_files(seed_user)
         merchant_id = the_merchant_id(seed_user, "Lowe's")
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
         db.session.query(MerchantRule).delete()
@@ -151,7 +151,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         group arriving on the answer would make Save record something nobody
         chose.
         """
-        envelope, line = _a_swipe_a_rule_files(seed_user)
+        envelope, line = a_swipe_a_rule_files(seed_user)
         merchant_id = the_merchant_id(seed_user, "Lowe's")
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
         db.session.query(MerchantRule).delete()
@@ -183,7 +183,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         envelope is the same rule. On the developer's own data this is why the
         contradiction rate is zero across 10 repeated merchants.
         """
-        envelope, first = _a_swipe_a_rule_files(seed_user)
+        envelope, first = a_swipe_a_rule_files(seed_user)
         second = an_unexplained_outflow(
             seed_user, merchant="Lowe's", amount="-12.10",
         )
@@ -241,7 +241,7 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
 
     def test_a_line_the_door_refused_is_not_in_the_receipts_offer(self, auth_client, seed_user):
         """One merchant lands, one is refused; only the lander is offered."""
-        envelope, lands = _a_swipe_a_rule_files(seed_user)
+        envelope, lands = a_swipe_a_rule_files(seed_user)
         db.session.query(MerchantRule).delete()
         far = a_bank_line(
             seed_user, an_import(seed_user), amount="-40.00",

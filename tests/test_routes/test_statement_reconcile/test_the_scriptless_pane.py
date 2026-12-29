@@ -20,7 +20,7 @@ from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import open_owner_calendar
 from tests.test_routes._reconcile_page import (
     CARD_PAYMENT,
-    _line_token,
+    line_token,
     a_payroll_deposit,
     choosing,
     match_url,
@@ -686,7 +686,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             data=MultiDict(
                 [("csrf_token", "x"), (f"q-{line.id}", "Data"),
                  (f"line-{line.id}",
-                  _line_token(reconcile_page(auth_client, seed_user), line.id))]
+                  line_token(reconcile_page(auth_client, seed_user), line.id))]
                 + [(f"rows-{line.id}", token) for token in tokens]
                 + [(f"consent-{line.id}", chosen)]
             ),

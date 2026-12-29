@@ -17,7 +17,7 @@ from app.services.pay_rhythm import Era, FixedDays, Rhythm
 from app.services.payroll_basis import PayrollBasis
 from tests._test_helpers import payroll_basis
 from tests.test_services._paycheck_stand_ins import (
-    _STAND_IN_OWNER,
+    STAND_IN_OWNER,
     FakePayEntry,
     FakeProfile,
     FakeRule,
@@ -132,7 +132,7 @@ def job_calendar(paydays=(JOB_OPENS,), eras=(fixed_days_era(JOB_OPENS, 14),)):
     """
     return PayCalendar.from_paydays(
         [(index + 1, payday) for index, payday in enumerate(paydays)],
-        eras, user_id=_STAND_IN_OWNER, history_opens_on=None,
+        eras, user_id=STAND_IN_OWNER, history_opens_on=None,
     )
 
 

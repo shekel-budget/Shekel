@@ -15,7 +15,7 @@ from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, 
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests.test_services.test_statement_match._reconcile_page import (
     CARD_PAYMENT,
-    _counts,
+    tab_counts,
     a_tab,
     cards_on,
 )
@@ -161,7 +161,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         for tab in Tab:
             if tab is not Tab.SKIPPED:
                 assert not holders[tab], tab
-        assert _counts(a_tab(seed_user, Tab.TO_EXPLAIN))[Tab.SKIPPED] == 1
+        assert tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))[Tab.SKIPPED] == 1
         assert cards_on(a_tab(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
     def test_a_line_a_standing_never_answer_bars_is_not_on_this_tab(self, seed_user):
@@ -193,7 +193,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
             skipped.id
         ]
         assert [card.line.line_id for card in inbox] == [barred.id]
-        assert _counts(page)[Tab.SKIPPED] == 1
+        assert tab_counts(page)[Tab.SKIPPED] == 1
 
     def test_the_tab_is_empty_with_no_section_when_nothing_is_skipped(self, seed_user):
         """An empty section is ABSENT rather than rendered empty.
@@ -207,7 +207,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         page = a_tab(seed_user, Tab.SKIPPED)
 
         assert page.sections == EMPTY_TUPLE
-        assert _counts(page)[Tab.SKIPPED] == 0
+        assert tab_counts(page)[Tab.SKIPPED] == 0
 
     def test_the_caption_equals_rendered_plus_withheld_at_every_size(self, seed_user):
         """The count and the cards, over an account with several skips.
@@ -243,7 +243,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
 
             assert rendered == how_many
             assert withheld == 0
-            assert rendered + withheld == _counts(page)[Tab.SKIPPED]
+            assert rendered + withheld == tab_counts(page)[Tab.SKIPPED]
 
     def test_the_card_carries_the_banks_facts_and_the_past_tense_sentence(self, seed_user):
         """What the card renders, from the line and from nothing else.
@@ -332,7 +332,7 @@ class TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY:
 
         explained = cards_on(a_tab(seed_user, Tab.EXPLAINED))
         skipped = cards_on(a_tab(seed_user, Tab.SKIPPED))
-        counts = _counts(a_tab(seed_user, Tab.TO_EXPLAIN))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert [card.skip.line.line_id for card in skipped] == [line.id]
         assert len(explained) == 1
@@ -390,7 +390,7 @@ class TestTheSettledBoundIsLIFTABLE:
             rendered = sum(one.count for one in page.sections)
             withheld = sum(one.withheld for one in page.sections)
 
-            assert _counts(page)[Tab.EXPLAINED] == REGISTER_LIMIT + 1
+            assert tab_counts(page)[Tab.EXPLAINED] == REGISTER_LIMIT + 1
             assert rendered + withheld == REGISTER_LIMIT + 1
 
 
@@ -420,7 +420,7 @@ class TestTheChipsNameOnlyATabThatCanRenderThem:
 
         page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
-        assert _counts(page)[Tab.EXPLAINED] == 1, (
+        assert tab_counts(page)[Tab.EXPLAINED] == 1, (
             "there must BE a settled act, or the deleted chip is absent for "
             "the wrong reason"
         )
@@ -443,7 +443,7 @@ class TestTheChipsNameOnlyATabThatCanRenderThem:
         db.session.commit()
 
         page = a_tab(seed_user, Tab.TO_EXPLAIN)
-        counts = _counts(page)
+        counts = tab_counts(page)
 
         assert [chip.tab for chip in page.chips] == [Tab.TRANSFERS]
         for chip in page.chips:

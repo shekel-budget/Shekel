@@ -26,7 +26,7 @@ from tests._statement_forms import consent_options, reconcile_form_fields
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._reconcile_page import (
-    _line_token,
+    line_token,
     choosing,
     match_url,
     opened_url,
@@ -425,7 +425,7 @@ class TestACashBackLinesOtherPanes:
             match_url(card.id, line.id),
             data=MultiDict([
                 ("csrf_token", "x"),
-                (f"line-{line.id}", _line_token(page, line.id)),
+                (f"line-{line.id}", line_token(page, line.id)),
                 *((f"q-{line.id}", said) for said in more.get("query", ())),
                 *((f"rows-{line.id}", row) for row in more.get("rows", ())),
             ]),

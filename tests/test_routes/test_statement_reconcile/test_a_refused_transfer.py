@@ -16,7 +16,8 @@ import pytest
 
 from app.extensions import db
 from app.services.statement_match import Verb
-from tests._made_transfers import MOVED, a_day, a_savings, a_transfer_line, transfers_of
+from tests._made_transfers import MOVED, a_savings, a_transfer_line, transfers_of
+from tests._plans import day_of
 from tests._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests._test_helpers import (
     create_loan_account,
@@ -85,7 +86,7 @@ class TestARowTheLineCouldBe:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("450.00"),
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
         line = a_transfer_line(seed_user)
         db.session.commit()

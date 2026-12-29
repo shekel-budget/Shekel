@@ -15,11 +15,12 @@ not import ``P._x``, nor any name from it, in any spelling:
 (:func:`_names_owner`). In ``app`` an underscore in a public file means "this
 file" (step#7456): ``from app.a.b import _helper`` is refused outside ``app.a.b``,
 whether ``b`` is a module or a package, so a sibling is outside it as much as a
-stranger is. In ``tests`` it means "this folder" (step#7458): the tests of one
-subject are often several files side by side, and one may use another's helper,
-but a test filed anywhere else may not. What more than one folder uses has a
-public name in a file they share. In a private module every name belongs to the
-module's package, which may pass it round as it likes.
+stranger is. In ``tests`` it means "this folder", and a folder inside it is in it
+(step#7458): the tests of one subject are often several files side by side, some
+of them grown into a folder of their own, and one may use another's helper, but a
+test filed anywhere else may not. What two folders side by side use has a public
+name in a file they share. In a private module every name belongs to the module's
+package, which may pass it round as it likes.
 
 Relative imports are resolved against the importing module's own dotted name
 first, so ``from . import _sibling`` is inherently intra-package and a

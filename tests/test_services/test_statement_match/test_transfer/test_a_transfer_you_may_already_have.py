@@ -36,13 +36,13 @@ from tests._ledger_rows import a_transaction
 from tests._made_transfers import (
     MOVED,
     a_card,
-    a_day,
     a_savings,
     a_transfer_line,
     make_transfer,
     transfers_of,
 )
 from tests._match_submission import a_submission
+from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._test_helpers import (
     an_entered_day,
@@ -61,7 +61,7 @@ def _planned(seed_user, source, destination, amount=PLANNED, offset=5):
     """Return a Projected transfer *source* to *destination*, due *offset* days in."""
     transfer = create_transfer(
         seed_user, source, destination, seed_user["bootstrap_period"],
-        amount=amount, due_date=a_day(seed_user, offset),
+        amount=amount, due_date=day_of(seed_user, offset),
     )
     db.session.commit()
     return transfer
@@ -74,7 +74,7 @@ def _settle(seed_user, transfer, offset=5):
         side_days=(
             transfer_service.SideDay(
                 transfer.from_account_id,
-                an_entered_day(a_day(seed_user, offset)),
+                an_entered_day(day_of(seed_user, offset)),
             ),
         ),
     )

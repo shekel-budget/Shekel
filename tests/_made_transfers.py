@@ -13,6 +13,7 @@ from app.models.transfer import Transfer
 from app.services import statement_match
 from app.services.statement_match import TransferCreation, make_transfer_from_line, review_set
 from tests._match_submission import a_submission
+from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type, restate_account_opening
@@ -96,11 +97,6 @@ def a_card(seed_user):
     )
 
 
-def a_day(seed_user, offset=5):
-    """Return the day *offset* days into the seeded paycheck."""
-    return seed_user["bootstrap_period"].start_date + timedelta(days=offset)
-
-
 def a_transfer_line(
     seed_user, *, account=None, amount=None, posted_on=None, ordinal=0, **more,
 ):
@@ -123,7 +119,7 @@ def a_transfer_line(
     return a_bank_line(
         seed_user, an_import(seed_user, account),
         amount=amount or str(-MOVED),
-        posted_on=posted_on or a_day(seed_user),
+        posted_on=posted_on or day_of(seed_user, 5),
         description="ONLINE TRANSFER", sequence_in_group=ordinal, **more,
     )
 

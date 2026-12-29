@@ -23,10 +23,10 @@ from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._reconcile_page import (
     CARD_PAYMENT,
-    _a_skipped_line,
-    _a_swipe_a_rule_files,
-    _release_url,
-    _unskip_url,
+    a_skipped_line,
+    a_swipe_a_rule_files,
+    release_url,
+    unskip_url,
     match_url,
     press_apply,
     reconcile_page,
@@ -111,7 +111,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
 
     def test_the_match_pane_url_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing, on a line this account really holds."""
-        _, line = _a_swipe_a_rule_files(seed_user)
+        _, line = a_swipe_a_rule_files(seed_user)
 
         assert auth_client.post(
             match_url(seed_user["account"].id, line.id),
@@ -149,7 +149,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         passing and guarding nothing -- so it stands beside its pair below.
         """
         assert auth_client.post(
-            _release_url(_someone_elses_account), data={"csrf_token": "x"},
+            release_url(_someone_elses_account), data={"csrf_token": "x"},
         ).status_code == 404
 
     def test_the_release_url_still_routes_for_the_owner(self, auth_client, seed_user):
@@ -160,7 +160,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         which is the only thing the refusal above could otherwise be.
         """
         assert auth_client.post(
-            _release_url(seed_user["account"].id), data={"csrf_token": "x"},
+            release_url(seed_user["account"].id), data={"csrf_token": "x"},
         ).status_code == 302
 
     def test_the_unskip_door_is_404_for_an_account_that_is_not_yours(
@@ -174,7 +174,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         its pair below.
         """
         assert auth_client.post(
-            _unskip_url(_someone_elses_account), data={"csrf_token": "x"},
+            unskip_url(_someone_elses_account), data={"csrf_token": "x"},
         ).status_code == 404
 
     def test_the_unskip_url_still_routes_for_the_owner(self, auth_client, seed_user):
@@ -185,7 +185,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         which is the only thing the refusal above could otherwise be.
         """
         assert auth_client.post(
-            _unskip_url(seed_user["account"].id), data={"csrf_token": "x"},
+            unskip_url(seed_user["account"].id), data={"csrf_token": "x"},
         ).status_code == 302
 
     def test_the_match_pane_refuses_a_line_this_pass_never_offered(self, auth_client, seed_user):
@@ -196,7 +196,7 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
         against the pass's own unexplained set -- rather than by a second
         ownership check written here that could drift from it.
         """
-        _a_swipe_a_rule_files(seed_user)
+        a_swipe_a_rule_files(seed_user)
 
         assert auth_client.post(
             match_url(seed_user["account"].id, 999999),
@@ -234,7 +234,7 @@ class TestEveryTabTheServiceBuildsIsServed:
         and this holds the door to it.
         """
         assert auth_client.post(
-            f"{_release_url(seed_user['account'].id)}?tab=nonsense",
+            f"{release_url(seed_user['account'].id)}?tab=nonsense",
             data={"csrf_token": "x"},
         ).status_code == 404
 
@@ -276,7 +276,7 @@ class TestEveryTabTheServiceBuildsIsServed:
         db.session.commit()
         filed_by(seed_user, matched, envelope, by_rule=False)
         filed_acts(seed_user, 1, by_rule=True)
-        _a_skipped_line(seed_user)
+        a_skipped_line(seed_user)
 
         #: What only ONE card kind puts in the document -- the Apply form a
         #: bank line's OK submits, the release door an act's Undo posts to,
@@ -330,14 +330,14 @@ class TestAnUntouchedPageWritesNothing:
 
     def test_the_page_pre_fills_the_rule_s_destination(self, auth_client, seed_user):
         """The premise: without the pre-fill this case grades nothing."""
-        envelope, _ = _a_swipe_a_rule_files(seed_user)
+        envelope, _ = a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
 
         assert f'value="{envelope.id}" selected' in page
 
     def test_posting_it_back_untouched_records_nothing(self, auth_client, seed_user):
         """Every control the page renders, at the value it renders."""
-        _a_swipe_a_rule_files(seed_user)
+        a_swipe_a_rule_files(seed_user)
         before = db.session.query(Transaction).count()
         page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
@@ -362,7 +362,7 @@ class TestOKThenApplyIsWhatMovesMoney:
 
     def test_an_ok_d_card_becomes_a_purchase_in_the_rule_s_envelope(self, auth_client, seed_user):
         """The one-click case ruling **R-HS** exists for."""
-        envelope, line = _a_swipe_a_rule_files(seed_user)
+        envelope, line = a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
 
@@ -470,7 +470,7 @@ class TestAVerbWithNoDoorRendersNoControl:
 
     def test_all_four_tabs_render_on_a_card(self, auth_client, seed_user):
         """The vocabulary is taught by the panel itself."""
-        _a_swipe_a_rule_files(seed_user)
+        a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
 
         for word in ("MATCH", "ADD", "TRANSFER", "SKIP"):
@@ -494,7 +494,7 @@ class TestAVerbWithNoDoorRendersNoControl:
         developer's word 2026-12-21).  It has one now, and is shut on this card
         because the owner holds no other account to be the money's other end.
         """
-        _a_swipe_a_rule_files(seed_user)
+        a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
 
         assert (
@@ -526,7 +526,7 @@ class TestAVerbWithNoDoorRendersNoControl:
         to teach the same word by saying what the act does -- and what it does
         NOT do, which is the half this act is misread without.
         """
-        _a_swipe_a_rule_files(seed_user)
+        a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
 
         assert "explained by nothing" in page, (
@@ -593,7 +593,7 @@ class TestThePanelHasONEFooterAndItCloses:
         page of one-verb cards satisfies every count here while proving
         nothing: the defect only existed where a card had two.
         """
-        _a_swipe_a_rule_files(seed_user)
+        a_swipe_a_rule_files(seed_user)
 
         page = reconcile_page(auth_client, seed_user)
 
@@ -658,7 +658,7 @@ class TestThePanelHasONEFooterAndItCloses:
         set is checked non-empty first: an assertion quantified over nothing
         is satisfied by a page that renders no control at all.
         """
-        _a_swipe_a_rule_files(seed_user)
+        a_swipe_a_rule_files(seed_user)
 
         page = reconcile_page(auth_client, seed_user)
 
@@ -694,7 +694,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         Returns:
             ``(fields, line)``.
         """
-        _envelope, line = _a_swipe_a_rule_files(seed_user)
+        _envelope, line = a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page) + [("ok", str(line.id))]
         assert any(

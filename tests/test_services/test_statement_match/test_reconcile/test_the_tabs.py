@@ -17,7 +17,7 @@ from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests.test_services.test_statement_match._reconcile_page import (
     CARD_PAYMENT,
-    _counts,
+    tab_counts,
     a_tab,
     cards_on,
 )
@@ -160,7 +160,7 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
 
             assert len(cards) == 1, tab
             assert cards[0].act.filed_at_import is expected, tab
-            assert rendered + withheld == _counts(page)[tab], tab
+            assert rendered + withheld == tab_counts(page)[tab], tab
             assert rendered <= REGISTER_LIMIT
 
 

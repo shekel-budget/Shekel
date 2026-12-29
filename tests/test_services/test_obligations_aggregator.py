@@ -94,7 +94,7 @@ _SCHEDULE_PAYDAYS = 78
 #: user the test database holds is numbered above a million, ruling
 #: ``balance:R-BAL356``), which is fine: nothing here reads the owner from the
 #: database, only compares the rule's owner with the pass's.
-_STAND_IN_OWNER = 1
+STAND_IN_OWNER = 1
 
 #: The id every duck-typed template and its one price version carry.  Read
 #: only by a refusal message and by the series' tie-break sort, so any value
@@ -120,7 +120,7 @@ def _pass(
         cadence_days: Days between paydays.  14 unless a case is about the
             cadence itself.
         user_id: The owner, with no default so every case states it: the
-            seed user's id for a real template, :data:`_STAND_IN_OWNER` for a
+            seed user's id for a real template, :data:`STAND_IN_OWNER` for a
             duck-typed one.  The rule's ``user_id`` must match it, or
             ``resolve`` refuses the pairing.
 
@@ -159,7 +159,7 @@ def _fake_template(
     ``None`` for every definition that is not a transaction one), and with no
     settings row it is no loan payment, so it is rule 3 -- the series as of
     the pass's day.  Its first price, which has no date, states *amount* on
-    every day.  ``user_id`` is :data:`_STAND_IN_OWNER`,
+    every day.  ``user_id`` is :data:`STAND_IN_OWNER`,
     which the case's pass must name too (the rule's owner is read through
     its definition); ``starts_on`` is the schedule's first payday and the
     placement is the containing one, so the value resolves for every
@@ -179,7 +179,7 @@ def _fake_template(
         The unsaved :class:`~app.models.transfer_template.TransferTemplate`.
     """
     template = TransferTemplate(
-        id=_STAND_IN_TEMPLATE, user_id=_STAND_IN_OWNER, name="Stand-in",
+        id=_STAND_IN_TEMPLATE, user_id=STAND_IN_OWNER, name="Stand-in",
     )
     template.amount_versions = [
         TemplateAmountVersion(
@@ -453,7 +453,7 @@ class TestObligationsAggregator:
             template = _fake_template(surplus, 1, Decimal("100.00"))
             with pytest.raises(RecurrenceResolutionError):
                 obligations_aggregator.committed_monthly(
-                    [template], _pass(date(2026, 5, 20), user_id=_STAND_IN_OWNER),
+                    [template], _pass(date(2026, 5, 20), user_id=STAND_IN_OWNER),
                 )
 
     def test_the_three_surviving_filters_still_answer_none(self, app):
@@ -477,7 +477,7 @@ class TestObligationsAggregator:
             # aggregator keys its answers by the template since then, and a
             # namespace is not hashable.
             no_rule = TransferTemplate(
-                id=_STAND_IN_TEMPLATE, user_id=_STAND_IN_OWNER, name="No rule",
+                id=_STAND_IN_TEMPLATE, user_id=STAND_IN_OWNER, name="No rule",
             )
             expired = _fake_template(
                 every_period, 1, Decimal("100.00"),
@@ -486,7 +486,7 @@ class TestObligationsAggregator:
             zero = _fake_template(every_period, 1, Decimal("0.00"))
             for template in (no_rule, expired, zero):
                 assert obligations_aggregator.template_monthly_or_none(
-                    [template], _pass(as_of, user_id=_STAND_IN_OWNER),
+                    [template], _pass(as_of, user_id=STAND_IN_OWNER),
                 )[template] is None
 
     def test_the_conversion_reproduces_every_retired_branch(self, app):
@@ -518,7 +518,7 @@ class TestObligationsAggregator:
                     Decimal("100.00"),
                 )
                 assert obligations_aggregator.committed_monthly(
-                    [template], _pass(date(2026, 5, 20), user_id=_STAND_IN_OWNER),
+                    [template], _pass(date(2026, 5, 20), user_id=STAND_IN_OWNER),
                 ) == Decimal(expected), (unit, interval_n)
 
     def test_the_conversion_side_paycheck_count_has_one_producer(self):
@@ -578,14 +578,14 @@ class TestObligationsAggregator:
             Decimal("100.00"),
         )
         weekly = _pass(
-            date(2026, 5, 20), cadence_days=7, user_id=_STAND_IN_OWNER,
+            date(2026, 5, 20), cadence_days=7, user_id=STAND_IN_OWNER,
         )
         assert weekly.calendar().cadence == PayCadence(FixedDays(7))
         assert obligations_aggregator.committed_monthly(
             [weekly_template], weekly,
         ) == Decimal("433.33")
         assert obligations_aggregator.committed_monthly(
-            [weekly_template], _pass(date(2026, 5, 20), user_id=_STAND_IN_OWNER),
+            [weekly_template], _pass(date(2026, 5, 20), user_id=STAND_IN_OWNER),
         ) == Decimal("216.67")
 
     @pytest.mark.usefixtures("seed_periods")

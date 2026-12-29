@@ -14,14 +14,8 @@ import pytest
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.utils.dates import display_today
-from tests._made_transfers import (
-    a_card,
-    a_day,
-    a_savings,
-    a_transfer_line,
-    make_transfer,
-    transfers_of,
-)
+from tests._made_transfers import a_card, a_savings, a_transfer_line, make_transfer, transfers_of
+from tests._plans import day_of
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     create_account_of_type,
@@ -138,7 +132,7 @@ class TestTheDay:
     def test_a_day_this_accounts_books_hold_is_refused(self, seed_user):
         """Checking's books opening after the line already hold its money."""
         savings = a_savings(seed_user)
-        day = a_day(seed_user)
+        day = day_of(seed_user, 5)
         line = a_transfer_line(seed_user, posted_on=day)
         restate_account_opening(db.session, seed_user["account"], day)
 
@@ -154,7 +148,7 @@ class TestTheDay:
         and in words about "this account"; the door names the account.
         """
         savings = a_savings(seed_user)
-        day = a_day(seed_user)
+        day = day_of(seed_user, 5)
         line = a_transfer_line(seed_user, posted_on=day)
         opened = day + timedelta(days=1)
         restate_account_opening(db.session, savings, opened)

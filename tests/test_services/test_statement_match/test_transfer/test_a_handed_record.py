@@ -22,8 +22,9 @@ from app.services.statement_match._removals import InheritedTransfers
 from app.services.statement_match._sentence import for_accepted
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_made
-from tests._made_transfers import MOVED, a_day, a_savings, make_transfer, transfers_of
+from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
 from tests._match_submission import a_submission
+from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 
@@ -40,7 +41,7 @@ def _pressed(seed_user):
     savings = a_savings(seed_user)
     line = a_bank_line(
         seed_user, an_import(seed_user), amount=str(-MOVED),
-        posted_on=a_day(seed_user), description="ONLINE TRANSFER",
+        posted_on=day_of(seed_user, 5), description="ONLINE TRANSFER",
     )
     made = make_transfer(seed_user, line, savings)
     db.session.commit()
@@ -62,7 +63,7 @@ def _savings_line(seed_user, savings):
     """Stage Savings' +$500.00 line, seven days in."""
     return a_bank_line(
         seed_user, an_import(seed_user, savings), amount=str(MOVED),
-        posted_on=a_day(seed_user, 7), description="ONLINE TRANSFER",
+        posted_on=day_of(seed_user, 7), description="ONLINE TRANSFER",
     )
 
 

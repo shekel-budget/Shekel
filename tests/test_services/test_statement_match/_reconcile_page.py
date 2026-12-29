@@ -40,7 +40,7 @@ def cards_on(page):
     return [card for section in page.sections for card in section.cards]
 
 
-def _counts(page):
+def tab_counts(page):
     """Return the tab bar as a plain dict.
 
     Args:

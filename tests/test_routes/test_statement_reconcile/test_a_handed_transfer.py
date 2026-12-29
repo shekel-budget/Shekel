@@ -16,8 +16,9 @@ from app.extensions import db
 from app.services import statement_match
 from tests._empty import EMPTY_LIST
 from tests._events import matches
-from tests._made_transfers import MOVED, a_day, a_savings, make_transfer, transfers_of
+from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
 from tests._match_submission import a_submission
+from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._reconcile_page import reconcile_url
@@ -66,7 +67,7 @@ def _pressed(seed_user):
     savings = a_savings(seed_user)
     line = a_bank_line(
         seed_user, an_import(seed_user), amount=str(-MOVED),
-        posted_on=a_day(seed_user), description="ONLINE TRANSFER",
+        posted_on=day_of(seed_user, 5), description="ONLINE TRANSFER",
     )
     made = make_transfer(seed_user, line, savings)
     db.session.commit()
@@ -83,7 +84,7 @@ def _handed_to_savings(seed_user):
     (transfer,) = transfers_of(seed_user)
     theirs = a_bank_line(
         seed_user, an_import(seed_user, savings), amount=str(MOVED),
-        posted_on=a_day(seed_user, 7), description="ONLINE TRANSFER",
+        posted_on=day_of(seed_user, 7), description="ONLINE TRANSFER",
     )
     scope = a_scope(seed_user, savings)
     statement_match.accept_match(

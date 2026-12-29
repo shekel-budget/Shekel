@@ -18,7 +18,7 @@ from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
 from tests._review_pass import a_scope
 from tests._statement_rows import seed_import
-from tests.test_services.test_statement_match._reconcile_page import _counts, a_tab
+from tests.test_services.test_statement_match._reconcile_page import tab_counts, a_tab
 
 from tests.test_services.test_statement_match.test_reads_lineless import _planted_lineless
 
@@ -445,7 +445,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         withheld = sum(section.withheld for section in page.sections)
 
         assert rendered == 1, "the REAL act must be drawn, or nothing is graded"
-        assert _counts(page)[Tab.EXPLAINED] == rendered + withheld
+        assert tab_counts(page)[Tab.EXPLAINED] == rendered + withheld
 
     def test_the_counts_exclude_it_and_the_loader_never_yields_it(self, seed_user):
         """One clause, asked of both readers, over a set holding both kinds."""

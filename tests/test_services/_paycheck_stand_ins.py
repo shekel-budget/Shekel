@@ -18,7 +18,7 @@ from tests._tax_configs import hand_built_law, payroll_on
 #: engine refuses a rule resolved against another owner's schedule.  No user
 #: row has this id, which is fine: nothing here reads the owner from the
 #: database, only compares the rule's owner with the calendar's.
-_STAND_IN_OWNER = 1
+STAND_IN_OWNER = 1
 
 
 class FakeRaise:
@@ -69,11 +69,11 @@ class FakeRule:
     resolves it against the basis's calendar as it would a stored rule.
     ``user_id`` is what the row's owning arc would answer; the calendar the
     :func:`payroll_basis` helper derives belongs to the profile's owner, and
-    both default to :data:`_STAND_IN_OWNER`.
+    both default to :data:`STAND_IN_OWNER`.
     """
 
     def __init__(self, *, unit, placement, starts_on, interval_n=1,
-                 max_per_month=None, user_id=_STAND_IN_OWNER):
+                 max_per_month=None, user_id=STAND_IN_OWNER):
         """Repeat every *interval_n* of *unit* from *starts_on*, with no end."""
         self.user_id = user_id
         self.unit_id = ref_cache.recurrence_unit_id(unit)
@@ -256,7 +256,7 @@ class FakeProfile:
     formulas alone; pricing from a stub (plan step salary:S11-c-2c) is
     the ``test_paycheck_stub_pricing`` package's, on real rows.
 
-    **It names an owner** (``user_id``, :data:`_STAND_IN_OWNER` by default),
+    **It names an owner** (``user_id``, :data:`STAND_IN_OWNER` by default),
     because ``payroll_basis`` derives the calendar for the profile's owner.
 
     **Its state certificate is a new profile's** (step#2682): no NC-4 on file
@@ -267,7 +267,7 @@ class FakeProfile:
                  created_at=None, pay_from=date(2026, 1, 2),
                  additional_income=0, additional_deductions=0,
                  extra_withholding=0, qualifying_children=0,
-                 other_dependents=0, *, user_id=_STAND_IN_OWNER):
+                 other_dependents=0, *, user_id=STAND_IN_OWNER):
         """Pay *pay* each paycheck from *pay_from*, with *raises* and *lines* where given."""
         self.user_id = user_id
         self.pay_entries = [FakePayEntry(pay_from, Decimal(str(pay)))]

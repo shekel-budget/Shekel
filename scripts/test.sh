@@ -87,6 +87,9 @@
 #                        pytest invocation at the bottom of this file).
 #                        An explicit ``-m`` in the caller's arguments wins,
 #                        because pytest keeps the last one.
+#     SHEKEL_FAKE_TODAY  The day it is to this run, as YYYY-MM-DD: the calendar
+#                        sweep's (``docs/test-suite-clocks.md``).  Default: the
+#                        real day.  It needs ``cc``.
 #
 # What it does NOT read, and where those went:
 #     TEST_DATABASE_URL / TEST_ADMIN_DATABASE_URL are EXPORTED by this
@@ -109,7 +112,8 @@
 #     Whatever pytest returns, in the ordinary case.  A bootstrap failure
 #     exits 2 without running pytest: no python interpreter, no docker, a
 #     daemon that is not rootless or cannot be reached, a Dockerfile's uv that
-#     cannot be exported, a sync that fails, a socket path over
+#     cannot be exported, a sync that fails, a ``SHEKEL_FAKE_TODAY`` that is
+#     not a day or whose clock cannot be built or loaded, a socket path over
 #     the kernel's 107-byte limit or not UTF-8, an image that cannot be
 #     prepared, a container name docker refuses, a cluster that does not
 #     accept connections within READINESS_TIMEOUT_SECONDS, and one that
@@ -395,9 +399,13 @@ _run_container="shekel-testrun-$$-${_token:0:8}"
 # container with its anonymous volume, and the socket directory -- and NAMES
 # on stderr anything that survived.  The wrapper still exits with pytest's
 # status, as it always has; ``|| true`` because a survivor is reported
-# there, not by aborting the teardown under ``set -e``.
+# there, not by aborting the teardown under ``set -e``.  The run's clock goes
+# with it, in the directory made for it alone; ``_clock`` is empty where the
+# run named no day.
+_clock=""
 _teardown_run_container() {
     "$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" stop "$_token" || true
+    [ -z "$_clock" ] || rm -rf -- "${_clock%/*}"
 }
 
 # THE RUN'S TWO LONG CHILDREN -- the start, then pytest -- RUN IN THE
@@ -473,6 +481,37 @@ trap '_end_by INT' INT
 trap '_end_by TERM' TERM
 trap '_end_by HUP' HUP
 
+# THE RUN'S ONE CLOCK.  ``SHEKEL_FAKE_TODAY`` names the day it is to this run,
+# and the clock moves under every program of it at once: ``scripts/moved_clock.c``
+# is built with the seconds from now to noon UTC of that day, and PostgreSQL (the
+# start's ``--preload``), pytest and each program a test starts load it first.
+# Noon UTC is the same day in New York, with seven hours or more on either side.
+# A run that names no day builds nothing and loads nothing.
+#
+# WHAT IT SAYS IS READ BEFORE ANYTHING RUNS ON IT.  The loader only warns of a
+# library it cannot load, and the program goes on under the real clock, exit 0
+# (measured 2026-12-28), so a whole sweep could pass having swept nothing.  The
+# same reading refuses a day ``date`` takes and nobody meant, like ``tomorrow``.
+if [ -n "${SHEKEL_FAKE_TODAY:-}" ]; then
+    _clock="$(mktemp -d)/clock.so"
+    if ! {
+        _noon="$(date -u -d "${SHEKEL_FAKE_TODAY} 12:00" +%s)" \
+            && _now="$(date +%s)" \
+            && cc -shared -fPIC -nostdlib -fno-stack-protector -O2 \
+                "-DMOVED=$((_noon - _now))" -o "$_clock" \
+                "${_REPO_ROOT}/scripts/moved_clock.c" \
+            && _says="$(LD_PRELOAD="$_clock" date -u +%F)" \
+            && [ "$_says" = "$SHEKEL_FAKE_TODAY" ]
+    }; then
+        echo "[test.sh] no test ran: this run's clock could not be moved to" \
+            "SHEKEL_FAKE_TODAY, '${SHEKEL_FAKE_TODAY}', which takes a day as YYYY-MM-DD and" \
+            "needs cc. ${_says:+A program under that clock says ${_says}. }What failed is" \
+            "named above, where a program said." >&2
+        exit 2
+    fi
+    unset _noon _now _says
+fi
+
 # The start prints the socket directory, then the container's id, once the
 # cluster accepts connections on a socket it has checked is there; a start
 # that cannot finish names why, and what its own stop left behind, and this
@@ -487,7 +526,7 @@ trap '_end_by HUP' HUP
 exec {_start_out}< <(
     trap - INT
     exec "$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" \
-        start -- "$_run_container" "$_token" "$_image"
+        start ${_clock:+--preload "$_clock"} -- "$_run_container" "$_token" "$_image"
 )
 _child=$!
 _start_status=0
@@ -537,6 +576,7 @@ PYTEST_MARKER_EXPR="${PYTEST_MARKER_EXPR:-not docker}"
 # pytest onto PID 1.
 (
     trap - INT
+    [ -z "$_clock" ] || export LD_PRELOAD="$_clock"
     exec pytest -m "$PYTEST_MARKER_EXPR" "$@"
 ) &
 _child=$!

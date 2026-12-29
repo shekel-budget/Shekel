@@ -30,7 +30,8 @@ _DOCKERFILE = "FROM stub AS uv\n"
 # :func:`_code_lines` gives it.  The ``--`` before the arguments is optional
 # HERE because the dash-image case grades it, so each property has one case.
 _STARTS_THE_CLUSTER = re.compile(
-    r'scripts/private_cluster\.py"\s+start (?:-- )?"\$_run_container" "\$_token" "\$_image"')
+    r'scripts/private_cluster\.py"\s+start \$\{_clock:\+--preload "\$_clock"\} (?:-- )?'
+    r'"\$_run_container" "\$_token" "\$_image"')
 
 
 def _stub_tree(
@@ -41,7 +42,8 @@ def _stub_tree(
 
     The docker stub answers only what the per-run branch asks and records
     each subcommand.  The pytest stub records the ENVIRONMENT it was handed,
-    which is what the flag-scrub assertion reads.
+    which is what the flag-scrub assertion reads, and the UTC day it reads
+    (``pytest-day``), which a run that names a day has moved.
 
     A case changes the stubs' behaviour by writing a file into ``tmp_path``
     (the ``survives`` paragraph names three more): ``run-seconds`` makes
@@ -197,6 +199,8 @@ def _pytest_stub(tmp_path: Path, pytest_status: int) -> str:
         "#!/usr/bin/env python3\n"
         "import json, os, signal, sys, time\n"
         f"json.dump(dict(os.environ), open({str(env_dump)!r}, 'w'))\n"
+        f"open({str(tmp_path / 'pytest-day')!r}, 'w').write(\n"
+        "    time.strftime('%Y-%m-%d', time.gmtime()))\n"
         f"if os.path.exists({str(waits)!r}):\n"
         # Read before anything here changes it: what the wrapper handed over.
         "    status = open('/proc/self/status').read().splitlines()\n"
@@ -247,8 +251,8 @@ def _cache(binaries: Path) -> Path:
 
 
 def _wrapper_copy(binaries: Path) -> Path:
-    """The wrapper, with the two scripts it runs beside it and a ``Dockerfile``, in a tree of
-    the case's own.
+    """The wrapper, with the two scripts it runs and the clock it builds beside it and a
+    ``Dockerfile``, in a tree of the case's own.
 
     The wrapper finds its tree from its own path, and where that tree holds ``uv.lock`` it
     replaces a ``.venv`` link and syncs the venv.  So a case runs a copy, which only touches
@@ -266,7 +270,8 @@ def _wrapper_copy(binaries: Path) -> Path:
     scripts = _wrapper_tree(binaries) / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     for script in (_TEST_RUNNER, _TEST_RUNNER.with_name("private_cluster.py"),
-                   _TEST_RUNNER.with_name("dockerfile_uv.sh")):
+                   _TEST_RUNNER.with_name("dockerfile_uv.sh"),
+                   _TEST_RUNNER.with_name("moved_clock.c")):
         shutil.copy2(script, scripts)
     dockerfile = scripts.parent / "Dockerfile"
     if not dockerfile.exists():
@@ -311,6 +316,11 @@ def _wrapper_env(
         # followed docs/testing-standards.md and exported it.
         "CI": "",
         "SHEKEL_ALLOW_HOST_DOCKER": "",
+        # The day THIS run was given, and the clock that moved it there: under
+        # the calendar sweep every case would inherit both, and a case's own
+        # clock would be set from one already moved.
+        "SHEKEL_FAKE_TODAY": "",
+        "LD_PRELOAD": "",
         # DOCKER_HOST is scrubbed unless a case sets it deliberately.
         # The wrapper EXPORTS it in per-run mode -- correctly, since
         # that is what un-skips tests/test_deploy -- so when the suite

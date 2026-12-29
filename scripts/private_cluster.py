@@ -16,18 +16,16 @@ start handed over (the K1a-3 review's B-2).
 A cluster is OWNED BY A TOKEN its caller makes before starting it (the coordinator's ruling on
 K1a commit B, 2026-10-19).  The start labels the container with the token as ``docker run``
 creates it, and names the socket directory after it, so whatever a start made carries its
-token from the instant it exists, and the daemon itself can say which containers are this
-caller's.  ``stop`` removes exactly what carries the token and nothing else, so a caller can
-stop by its token in EVERY path -- a normal end, a failed or refused start, a signal, a start
-killed outright -- and never remove a container another caller made, whatever that container
-is named.  The caller still names the container, for the humans reading ``docker ps``;
-correctness never reads the name.
+token from the instant it exists.  ``stop`` removes exactly what carries the token, so a
+caller can stop by it in EVERY path -- a normal end, a failed or refused start, a signal, a
+start killed outright -- and never remove a container another caller made.  The caller still
+names the container, for the humans reading ``docker ps``; correctness never reads the name.
 
 Usage::
 
     python scripts/private_cluster.py token
     python scripts/private_cluster.py daemon
-    python scripts/private_cluster.py start <name> <token> <image>
+    python scripts/private_cluster.py start [--preload <library>] <name> <token> <image>
     python scripts/private_cluster.py stop <token>
     python scripts/private_cluster.py url <socket-dir> <database>
     python scripts/private_cluster.py client <container> <tool> [<argument> ...]
@@ -45,30 +43,29 @@ image's, so a caller needs no PostgreSQL tools of its own, and theirs are always
 cluster's major (``balance:R-BAL327``).
 
 ``start`` prints the socket directory, then the container's id, one per line, once the
-cluster accepts connections there.  A start that fails stops what it made, naming anything
-that stop left behind, and writing those two lines is the last thing it can fail at: a start
-that cannot write them -- to a pipe nobody reads any more, its caller killed while it
-waited, or anywhere else a write fails -- stops the cluster too, since no caller can have
-it (K1a commit B3).  One killed outright (KILL) cannot stop anything, which is why the
-caller makes the token before starting and stops by it.  That stop leaves nothing, but for
-one window: a start KILLed while its ``docker run`` is in flight leaves its socket
-directory, empty.  The create finishes after the caller's stop has removed the directory,
-and docker makes it again as the mount's source (16 of 16 on the rootless daemon, K1a's
-review, 2026-10-19; the container ends by itself under ``--rm``).  ``stop`` removes the
-token's container with its anonymous volume, and its socket directory, and names on stderr
-anything that survived or could not be asked about; it is safe to run on a cluster that
-never started, or twice, which is what lets a caller's signal traps call it whenever they
-fire.
+cluster accepts connections there.  Every program of a cluster given ``--preload`` loads that
+library first: ``scripts/moved_clock.c``, for a suite run whose today is another day.
 
-From just before it makes anything until it has handed over a cluster that accepts
-connections (on the command line: until those two lines are written), or has stopped what
-it made, the start HOLDS its caller's signals (INT, TERM,
-HUP): it acts on one between docker commands, never inside one, and finishes its own stop
-before ending BY that signal, naming what the stop left, so a calling shell sees the signal
-and stops too.  Every docker command runs in a session of its own, so a terminal's Ctrl-C
-reaches this process and never a docker command it is waiting on: aborting the CLI of
-``docker run`` does not abort the create, which the daemon finished after the stop had
-looked (the delta review of 668b53c99 + bb2f1492a, MEDIUM-A).
+A start that fails stops what it made, naming anything that stop left behind, and writing
+those two lines is the last thing it can fail at: a start that cannot write them, to a pipe
+nobody reads any more or anywhere else a write fails, stops the cluster too, since no caller
+can have it (K1a commit B3).  One killed outright (KILL) cannot stop anything, so its caller
+stops by the token.  That leaves nothing, but for one window: a start KILLed while its
+``docker run`` is in flight leaves its socket directory, empty, which docker makes again as
+the mount's source once the stop has removed it (16 of 16, 2026-10-19; the container ends by
+itself under ``--rm``).  ``stop`` removes the token's container with its anonymous volume, and
+its socket directory, and names on stderr anything that survived or could not be asked about;
+it is safe to run on a cluster that never started, or twice, so a caller's signal traps call
+it whenever they fire.
+
+From just before it makes anything until it has handed the cluster over (on the command
+line: until those two lines are written), or has stopped what it made, the start HOLDS its
+caller's signals (INT, TERM, HUP): it acts on one between docker commands, never inside one,
+and finishes its own stop before ending BY that signal, naming what the stop left, so a
+calling shell sees the signal and stops too.  Every docker command runs in a session of its
+own, so a terminal's Ctrl-C never reaches one: aborting the CLI of ``docker run`` does not
+abort the create, which the daemon finished after the stop had looked (MEDIUM-A of the delta
+review of 668b53c99 + bb2f1492a).
 
 Exit status: 0 done; 1 ``stop`` left something behind, each named; 2 ``start`` could not give
 a cluster that accepts connections, or could not hand one over, or refused before making
@@ -167,6 +164,9 @@ _SEED_THEN_START = (f'cp -a {BAKED_PGDATA}/. {PGDATA}/ '
 # sticky-bits it, after which this user cannot unlink the socket that user made --
 # measured 5 of 5.  At ``/sockets`` a plain ``rm`` removes it.
 _SOCKETS = "/sockets"
+
+# Where ``--preload``'s library is mounted.
+_PRELOAD = "/preload.so"
 
 # PostgreSQL's socket file, which it makes in the socket directory.
 _SOCKET_FILE = ".s.PGSQL.5432"
@@ -657,7 +657,8 @@ def _make_socket_dir(directory: Path) -> None:
         raise ClusterError(f"socket directory {directory} cannot be made: {exc}") from exc
 
 
-def _run_container(name: str, token: str, image: str, directory: Path) -> str:
+def _run_container(name: str, token: str, image: str, directory: Path,
+                   preload: str | None) -> str:
     """Start the container ``name`` from ``image``, labelled with ``token`` as it is
     created; its id.
 
@@ -670,10 +671,8 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
     ``--network=none`` follows from having no port, which also takes the cluster off the
     experimental gvisor-tap-vsock driver the rootless daemon falls back to when slirp4netns
     is absent.  ``--rm`` removes a container whose postgres exits; :func:`stop` removes the
-    rest.  The label is given here, to the create itself, so no instant exists in which the
-    container is this caller's and does not say so.  A name another container already holds
-    makes docker refuse the run ("Conflict"), and the start's stop then removes nothing of
-    that container, which does not carry this token.
+    rest.  A name another container already holds makes docker refuse the run ("Conflict"), and
+    the start's stop then leaves that container, which does not carry this token.
 
     The data directory is a tmpfs of the container's own, which ``sh`` fills from the baked
     cluster before it becomes the image's entrypoint (:data:`PGDATA` says why).
@@ -687,6 +686,7 @@ def _run_container(name: str, token: str, image: str, directory: Path) -> str:
         "-e", f"POSTGRES_USER={USER}", "-e", f"POSTGRES_PASSWORD={PASSWORD}",
         "-e", "POSTGRES_DB=postgres", *DATA_IN_MEMORY, "--entrypoint", "sh",
         "-v", f"{directory}:{_SOCKETS}",
+        *(("-v", f"{preload}:{_PRELOAD}:ro", "-e", f"LD_PRELOAD={_PRELOAD}") if preload else ()),
         image,
         "-c", _SEED_THEN_START, "sh",
         *(arg for setting in _SETTINGS for arg in ("-c", setting)),
@@ -705,9 +705,8 @@ def _wait_ready(name: str, token: str, container: str, seconds: float,
     messages.
 
     Asking over the socket is safe for an image that ships a populated PGDATA, as the
-    baked test image does: the start copies it into memory before the entrypoint runs, which
-    finds it populated and skips initdb, so the window in which its temporary server answers
-    on a socket before the real server exists never opens.
+    baked test image does: the entrypoint finds the start's copy of it and skips initdb, whose
+    temporary server answers on a socket before the real one exists.
     ``scripts/build_test_db_image.py``, whose bake container DOES run initdb, is the one
     that cannot trust a socket.  Readiness and a usable socket are two facts: a container
     can answer ``pg_isready`` and still have left no socket here, and a URL naming a socket
@@ -738,7 +737,7 @@ def _wait_ready(name: str, token: str, container: str, seconds: float,
         raise ClusterError(f"{name} reported ready but left no socket at {socket_file}")
 
 
-def start(name: str, token: str, image: str, *,
+def start(name: str, token: str, image: str, *, preload: str | None = None,
           hand_over: Callable[[Cluster], None] | None = None) -> Cluster:
     """Start a cluster owned by ``token``, its container named ``name``, from ``image``, and
     wait until it accepts connections.
@@ -759,16 +758,16 @@ def start(name: str, token: str, image: str, *,
     ``hand_over``, when given, is the start's LAST held step: it is called with the cluster
     once it accepts connections, and a :class:`ClusterError` it raises fails the start like
     any other failure, so the start stops what it made with the caller's signals still held.
-    :func:`main` hands the cluster over by writing it out (:func:`_hand_over`), the one step
-    that can fail with nobody left to stop the cluster; a caller in process is handed it by
-    this returning, and passes none.
+    :func:`main` hands it over by writing it out (:func:`_hand_over`), the one step that can
+    fail with nobody left to stop the cluster; a caller in process passes none.
+
+    ``preload`` is a library every program of the cluster loads first.
 
     Once it is handed over, the cluster is its caller's: a signal recorded after the start's
-    last look is raised again under the caller's own handlers, so it reaches the caller,
-    which holds the token.  A signal that lands inside the stop of a start that FAILED
-    ends it BY that signal once the stop has finished, as one that landed before the
-    failure would: a TERM there turns exit 2 into death by TERM.  One that lands inside
-    the stop of a start a signal already ended changes nothing; the first signal ends it.
+    last look is raised again under the caller's own handlers.  One that lands inside the stop
+    of a start that FAILED ends it BY that signal once the stop has finished, as one that
+    landed before the failure would; inside the stop of a start a signal already ended it
+    changes nothing.
 
     Raises:
         ClusterError: when the start is refused or fails, naming why and what its stop left.
@@ -782,7 +781,7 @@ def start(name: str, token: str, image: str, *,
         try:
             _make_socket_dir(directory)
             held.act()
-            container = _run_container(name, token, image, directory)
+            container = _run_container(name, token, image, directory, preload)
             held.act()
             _wait_ready(name, token, container, seconds, held)
             cluster = Cluster(container, directory)
@@ -892,11 +891,9 @@ def _end_by(signum: int) -> int:
     child dealt with the Ctrl-C itself, and the shell carries on with its next command.
 
     The default disposition skips the interpreter's own flush, and nothing needs it here: no
-    arm that ends this way has printed to ``sys.stdout`` (the handover writes and flushes its
-    own bytes, :func:`_hand_over`), and stderr is line-buffered, so each warning is written as
-    it is printed.  The status is returned only
-    should the signal not end the process, which is CPython's own fallback in
-    ``exit_sigint`` (128 + the signal).
+    arm that ends this way has printed to ``sys.stdout`` (:func:`_hand_over` flushes its own
+    bytes), and stderr is line-buffered.  The status is returned only should the signal not end
+    the process, which is CPython's own fallback in ``exit_sigint`` (128 + the signal).
     """
     signal.signal(signum, signal.SIG_DFL)
     os.kill(os.getpid(), signum)
@@ -906,7 +903,7 @@ def _end_by(signum: int) -> int:
 def _start(args: argparse.Namespace) -> int:
     """``start``, as the module says; its exit status."""
     try:
-        start(args.name, args.token, args.image, hand_over=_hand_over)
+        start(args.name, args.token, args.image, preload=args.preload, hand_over=_hand_over)
     except ClusterError as exc:
         print(f"[private_cluster] {exc}", file=sys.stderr)
         return 2
@@ -964,6 +961,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("on-ci", help="exit 0 on CI, 1 anywhere else")
     starting = commands.add_parser("start", help="start a cluster owned by a token; print "
                                    "its socket directory, then its container id")
+    starting.add_argument("--preload", help="a library its every program loads first")
     starting.add_argument("name")
     starting.add_argument("token")
     starting.add_argument("image")

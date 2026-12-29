@@ -46,6 +46,7 @@ from scripts.seed_user import (
     _check_seed_password,
 )
 from scripts.seed_user import seed_user as run_seed_user
+from tests._child_env import child_env
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
     derived_span,
@@ -58,18 +59,11 @@ SEED_USER_SCRIPT = REPO_ROOT / "scripts" / "seed_user.py"
 def _safe_env(**overrides):
     """Build a minimal subprocess environment for seed_user.py.
 
-    Inherits only what Python needs to run (PATH, PYTHONPATH, etc.)
-    but explicitly excludes DATABASE_URL and TEST_DATABASE_URL to
+    Inherits only what :func:`tests._child_env.child_env` names, so
+    neither DATABASE_URL nor TEST_DATABASE_URL, to
     prevent the subprocess from connecting to any real database.
     """
-    env = {}
-    # Inherit only the vars Python needs to find modules and run.
-    for key in ("PATH", "PYTHONPATH", "PYTHONHOME", "HOME",
-                "VIRTUAL_ENV", "LANG", "LC_ALL"):
-        if key in os.environ:
-            env[key] = os.environ[key]
-    env.update(overrides)
-    return env
+    return {**child_env(), **overrides}
 
 
 class TestSeedUserProductionGuard:
@@ -486,12 +480,7 @@ class TestSeedUserSubprocessScrub:
     @staticmethod
     def _safe_env_with_db(**overrides):
         """Subprocess env with TEST_DATABASE_URL mapped to DATABASE_URL."""
-        env = {}
-        for key in ("PATH", "PYTHONPATH", "PYTHONHOME", "HOME",
-                    "VIRTUAL_ENV", "LANG", "LC_ALL", "TEST_DATABASE_URL",
-                    "SECRET_KEY"):
-            if key in os.environ:
-                env[key] = os.environ[key]
+        env = child_env("TEST_DATABASE_URL", "SECRET_KEY")
         if "TEST_DATABASE_URL" in env:
             env["DATABASE_URL"] = env["TEST_DATABASE_URL"]
         env["FLASK_ENV"] = "development"

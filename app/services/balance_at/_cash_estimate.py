@@ -86,7 +86,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, NamedTuple
@@ -292,19 +292,18 @@ def priced_occurrences(
 
 
 def cash_if_planned(
-    template: _Definition, planned: Sequence[tuple[OccurrencePlacement, date]],
-    ctx: BalanceContext,
+    template: _Definition, planned: Sequence[OccurrencePlacement], ctx: BalanceContext,
 ) -> list[Decimal | None]:
     """Return what each of *planned* would cost as a row of *template*, were it planned now.
 
     For a month its owner deleted, which the item's edit page offers back with what it comes back
-    at (step#5217).  Priced as every occurrence no row answers is (:func:`_priced_walks`), on the
-    day its row would be due, which its caller works out: on a card that can be later than the
-    schedule's day.
+    at (step#5217).  Priced as every occurrence no row answers is (:func:`_priced_walks`), on its
+    own day.  A card it comes back onto can date its row later, and never changes what the row
+    costs (:attr:`~app.models._due_date.DueDatedMixin.priced_on`).
 
     Args:
         template: The definition, of the pass's owner.
-        planned: Each occurrence, and the day its row would be due.
+        planned: Each occurrence.
         ctx: The read pass.
 
     Returns:
@@ -319,15 +318,9 @@ def cash_if_planned(
         return [None for _ in planned]
     recurrence = ctx.resolved_recurrence_of(template.recurrence_rule)
     ((_template, priced),) = _priced_walks([(template, [
-        _due_on(as_its_item(template, recurrence, placement), due)
-        for placement, due in planned
+        as_its_item(template, recurrence, placement) for placement in planned
     ])], ctx)
     return [one.cash for one in priced]
-
-
-def _due_on(item: UnpaidItem, due: date) -> UnpaidItem:
-    """Return *item* due on *due*, and priced on it."""
-    return replace(item, days=item.days._replace(due_date=due, priced_on=due))
 
 
 def _priced_walks(

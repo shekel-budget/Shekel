@@ -128,17 +128,7 @@ def forget_merchants(account_id: int, merchant_ids: "list[int]") -> int:
     :func:`~._reads.orphan_merchants_by_import`'s list for its import, and
     :func:`~._line_removal.remove_line` with
     :func:`~._reads.orphan_merchants_by_line`'s for its line -- each read
-    before the rows go, from the ONE read its confirmation previews with
-    (plan step ``bank_import:X-gr``, finding **BI-490**).  It swept the table
-    for *whatever is orphaned now* until that step, which a confirmation
-    could preview only by a second derivation agreeing with it under an
-    invariant.  What separates the two evaluations is the window between the
-    page's GET and the door's POST, and it fails CLOSED: a sighting recorded
-    or a rule stated for a listed merchant in that window makes this DELETE
-    raise under the two ``NO ACTION`` foreign keys, and the whole removal
-    rolls back -- where the sweep would have succeeded with a count the
-    confirmation never showed.  The door's database-error arm is meant to say
-    "nothing was changed" then, and answers 500 until step#5329.
+    before the rows go.
     It runs AFTER the sightings are gone, because a sighting names its
     merchant under ``fk_statement_line_sightings_merchant_account`` (ruling
     **R-BI16**) and would refuse the delete while it stood.  It lived in

@@ -32,7 +32,6 @@ app/services/statement_import/_line_removal.py
 app/services/statement_import/_reads.py
 app/services/statement_import/_undo.py
 app/services/statement_match/_accept.py
-app/services/statement_match/_accepted_view.py
 app/services/statement_match/_creations.py
 app/services/statement_match/_hero.py
 app/services/statement_match/_leftovers.py

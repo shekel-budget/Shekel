@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import text
 
 from app.enums import CardPaymentModeEnum
-from app.exceptions import ValidationError
+from app.exceptions import MatchedToABankLine, ValidationError
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.utils.dates import display_today
@@ -44,6 +44,7 @@ from tests._events import (
     shown,
     side_on,
     transferred,
+    unmatched,
 )
 from tests._ledger_rows import an_assertion
 from tests._plans import a_plan, day_of, savings_of
@@ -305,16 +306,19 @@ class TestReopened:
         assert not events_of(bill)
         assert event(made.ref) is None
 
-    def test_a_bank_line_it_was_matched_to_is_free_again(self, seed_user):
-        """The bank's -$120.00 waits to be matched once the payment it was is gone."""
+    def test_one_a_bank_line_is_matched_to_is_refused(self, seed_user):
+        """The bank's -$120.00 is that payment until their match is undone (ruling#563)."""
         bill = a_plan(seed_user, "Electric", "120.00")
         line = _line(seed_user, "-120.00", day_of(seed_user, 4))
-        matched(line, paid(bill, on=day_of(seed_user, 2)))
+        match = matched(line, paid(bill, on=day_of(seed_user, 2)))
 
+        with pytest.raises(MatchedToABankLine), db.session.begin_nested():
+            reopened(bill)
+        assert match_on(line.id) == match
+
+        unmatched(match)
         reopened(bill)
-
         assert not events_of(bill)
-        assert match_on(line.id) is None
 
     def test_a_transfer_keeps_nothing_on_either_side(self, seed_user):
         """One act, so both its sides go."""

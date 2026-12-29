@@ -20,9 +20,8 @@ can reach the state, through the status seam itself) and read back as STORED:
   any other (ruling **R-BAL235**, retiring R-BAL148 / R-BAL158); its case went
   with the twins (ruling **R-BAL380**), since no twin can be stored (ruling
   **R-BAL258**);
-* a page that NAMES a matched record's bank line frees it for the
-  occurrence delete, and logs it (ruling **R-BAL229**'s positive path,
-  review L5);
+* a transfer a bank line is matched to is not deleted until the match is
+  undone (**ruling#563**);
 * the band rule refuses a writer around the doors that deletes one side's
   record of a Paid transfer, or re-links it to another transfer (design D8,
   review L5).
@@ -30,7 +29,6 @@ can reach the state, through the status seam itself) and read back as STORED:
 
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -39,18 +37,16 @@ from sqlalchemy import or_
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
-from app.exceptions import ValidationError
+from app.exceptions import MatchedToABankLine, ValidationError
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
-    match_press,
     status_seam,
     transfer_legs,
     transfer_service,
 )
 from app.utils.dates import display_today
-from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import (
     BankDay,
     HowKnown,
@@ -59,6 +55,7 @@ from tests._events import (
     events_of,
     matched,
     matches,
+    unmatched,
 )
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
@@ -167,19 +164,6 @@ def _matched(seed_user, xfer):
     match = matched(line, xfer)
     db.session.commit()
     return match
-
-
-def _naming_the_line_of(match):
-    """A page's press that NAMES the line *match* holds."""
-    return match_press.Press(match_press.Shown(match.line_ids))
-
-
-def _withdrawals(caplog):
-    """The withdrawal events the save logged."""
-    return [
-        record for record in caplog.records
-        if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN
-    ]
 
 
 class TestADayTypedOnAZeroCloseIsRefused:
@@ -381,7 +365,7 @@ class TestASettleStatesWhatMoved:
                 status_seam.sync_side_records(
                     legs, ref_cache.status_id(StatusEnum.DONE),
                     days=status_seam.SideDays(paid_on=display_today()),
-                    settlement=None, press=None,
+                    settlement=None,
                 )
             staged = [
                 row for row in db.session.new if isinstance(row, TransactionEntry)
@@ -416,7 +400,6 @@ class TestAHiddenTransferIsToldByItsName:
                 settlement=status_seam.Settlement(
                     amount=_AMOUNT, source=MovementFigureSourceEnum.TYPED,
                 ),
-                press=None,
             )
         db.session.rollback()
         return str(refused.value)
@@ -469,27 +452,29 @@ class TestAHiddenTransferIsToldByItsName:
             )
 
 
-class TestAPageThatNamesTheLineFreesIt:
-    """Ruling R-BAL229's positive path: the line the page named is freed and logged."""
+class TestAMatchedTransferIsNotDeleted:
+    """**ruling#563**: undo the match first."""
 
-    def test_the_occurrence_delete_frees_the_named_line(
-        self, app, seed_user, caplog,
-    ):
-        """The delete takes both records off and the named match with them."""
+    def test_the_delete_waits_for_the_match_to_be_undone(self, app, seed_user):
+        """Refused with both records and the match as they were; undone, it is deleted."""
         with app.app_context():
             xfer = _transfer(seed_user)
             match = _matched(seed_user, xfer)
 
-            caplog.set_level(logging.INFO)
-            with _naming_the_line_of(match) as press:
-                xfer_id = xfer.id
-                transfer_service.delete_transfer(xfer_id, _owner(seed_user), press=press)
-            db.session.commit()
+            xfer_id = xfer.id
+            before = event_of(xfer)
 
+            with pytest.raises(MatchedToABankLine, match="undo the match first"):
+                transfer_service.delete_transfer(xfer_id, _owner(seed_user))
+            db.session.rollback()
+            assert event_of(xfer) == before
+            assert matches() == (match,)
+
+            unmatched(match)
+            transfer_service.delete_transfer(xfer_id, _owner(seed_user))
+            db.session.commit()
             assert not events_of(Plan(xfer_id, is_transfer=True))
-            assert not matches()
             assert db.session.get(Transfer, xfer_id) is None
-            assert len(_withdrawals(caplog)) == 1
 
 
 class TestTheBandRuleRefusesAWriterAroundTheDoors:

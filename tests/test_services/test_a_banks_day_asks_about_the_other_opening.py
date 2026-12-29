@@ -25,6 +25,7 @@ from app.services import cash_ledger, reconcile_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.cash_ledger import account_opening_fact
+from app.services.money_writer import HandEdit
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import (
     Consent,
@@ -49,7 +50,9 @@ from app.services.transfer_service import (
 )
 from app.utils.balance_predicates import is_projected
 from tests._empty import EMPTY_DICT
-from tests._events import BankDay, HowKnown, event_of, matches, side_on
+from tests._events import (
+    BankDay, HowKnown, event_of, match_on, matches, side_on, unmatched,
+)
 from tests._match_submission import a_submission
 from tests._settle_days import as_paid_before_it_asked
 from tests._statement_rows import a_bank_line, an_import
@@ -522,6 +525,47 @@ class TestTheTransferButton:
         bank.pressed(bank.line(posted), savings, said=bank.said(savings, had_it))
 
         assert bank.reads(savings, 9) == [reads]
+
+    @pytest.mark.parametrize("had_it", [True, False])
+    def test_undone_it_goes_whatever_he_said(self, bank, had_it):
+        """The press made the transfer and asked, so its undo takes both back (step#7253).
+
+        Savings is the $1,000.00 it opened with, and checking what it was before the press.
+        """
+        savings, line = bank.open(), bank.line(0)
+        before = bank.reads(bank.checking, 9)
+
+        bank.pressed(line, savings, said=bank.said(savings, had_it))
+        assert bank.reads(bank.checking, 9) == [before[0] - Decimal("200.00")]
+        undone = unmatched(match_on(line.id))
+        db.session.commit()
+
+        assert [item.name for item in undone.removed] == ["Transfer to The Savings"]
+        assert db.session.query(Transfer).count() == 0
+        assert (bank.reads(savings, 9), bank.reads(bank.checking, 9)) == ([_THOUSAND], before)
+
+    def test_kept_as_his_it_left_checking_on_the_day_shown(self, bank):
+        """Checking's line of day 5; savings had it, he then says on its page; it is undone.
+
+        The opening had the money by day 0, and that says nothing of when it left checking
+        (step#7251): it left on day 5, on his word now that the line is gone.
+        """
+        savings, line = bank.open(), bank.line(5)
+        bank.pressed(line, savings)
+        (bank.transfer,) = db.session.query(Transfer).all()
+        with HandEdit.before(bank.transfer):
+            bank.save(5, (savings, True))
+        before = bank.reads(bank.checking, 1, 4, 5, 9)
+        assert before[1] - before[2] == Decimal("200.00")
+
+        unmatched(match_on(line.id))
+        db.session.commit()
+
+        assert bank.reads(bank.checking, 1, 4, 5, 9) == before
+        assert bank.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
+        assert side_on(event_of(bank.transfer), bank.checking).bank_day == BankDay(
+            bank.day(5), HowKnown.OWNER,
+        )
 
     @pytest.mark.parametrize("posted", [-1, 0])
     def test_unanswered_it_makes_nothing(self, bank, posted):

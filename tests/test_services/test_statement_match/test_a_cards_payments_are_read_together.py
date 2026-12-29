@@ -2,8 +2,8 @@
 Shekel Budget App -- the day a card payment was sent is asked once for a page of them
 
 A payment into a card is in the card's balance from the day the card's own line says it was
-sent (step#6768), which one query reads off the lines.  The accepted list and the page that
-offers an import's delete read many matches, so they ask it for all of them at once
+sent (step#6768), which one query reads off the lines.  The accepted list and the delete of an
+import read many matches, so they ask it for all of them at once
 (step#6233): a card with a year of payments costs what a card with one does.
 
 Every door to a payment also answers the same day, whichever way a caller reached it.
@@ -17,12 +17,13 @@ import pytest
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.money_moved import moved_on, payment_of, share_of, shares_of
-from app.services.statement_match import accepted_register, removals_by_match
+from app.services.statement_match import accepted_register
+from app.services.statement_match._acts import newest_acts, shares_named
+from app.services.statement_match._undo_plan import undo_plan
 from tests._card_payments import one_off_payment, settle_payment
 from tests._card_terms import a_visa
 from tests._events import matched
 from tests._made_transfers import make_transfer
-from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import capture_sql_statements
 
@@ -108,7 +109,7 @@ def test_the_accepted_list_asks_once_for_all_of_a_cards_payments(
 
 
 @pytest.mark.usefixtures("seed_periods")
-def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(seed_user, card):
+def test_what_an_imports_delete_undoes_asks_once_for_all_of_them(seed_user, card):
     """Three transfers made from the card's own lines cost what one does, each worth $200.00."""
     owner_id, card_id, checking = seed_user["user"].id, card.id, seed_user["account"]
 
@@ -119,15 +120,14 @@ def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(seed_user, 
         db.session.commit()
 
     def undone():
-        return removals_by_match(owner_id, card_id, acts)
+        acts, _ = newest_acts(owner_id, card_id, None)
+        return undo_plan(acts, shares_named(acts))
 
     made(17)
-    acts = {act.match_id for act in accepted_acts(seed_user, card)}
     with_one, _ = _lines_read(undone)
     made(18)
     made(19)
-    acts = {act.match_id for act in accepted_acts(seed_user, card)}
     with_three, planned = _lines_read(undone)
 
-    assert [plan.cash_amount for plan in planned.values()] == [Decimal("200.00")] * 3
+    assert [item.amount for item in planned.removed] == [Decimal("200.00")] * 3
     assert with_three == with_one

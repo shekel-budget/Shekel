@@ -490,10 +490,6 @@ def settle_transaction(
             each carries its own account; the popover renders no picker on
             such a row and the PATCH door refuses one.
 
-    **It takes no** :class:`~app.services.match_press.Press` (step#6229): a
-    row it can move holds no payment, so no settle takes one off the books and
-    none frees a bank line.  The seam's default still refuses to free one.
-
     Returns:
         Whether this settle booked a HUMAN's figure -- what the reconcile
         writer counts (finding **N-231**).  **Answered by the act itself since

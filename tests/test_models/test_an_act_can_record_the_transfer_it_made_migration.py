@@ -16,12 +16,13 @@ import pytest
 from sqlalchemy import text
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchCreation
 from tests._test_helpers import (
+    a_record_of_what_a_match_made,
     a_match_of_one_purchase,
     create_account_of_type,
     create_transfer,
     generate_row_of,
+    keep_the_version_of_what_a_match_made,
     load_migration_module,
     make_expense_template,
     run_migration_callable as _run,
@@ -115,23 +116,10 @@ def _an_act(bundle):
 
 
 def _a_record(match, **subject):
-    """One record that *match* made *subject*, at revision 1.
-
-    A transfer's carries its definition's revision too, 1 as well
-    (task#5699, ``ck_statement_match_creations_transfer_definition_version``).
-    Developer confirmation 2026-12-22 (rule 5), asked whether to commit this
-    setup change with every assertion unchanged: "Yes, setup only
-    (Recommended)".
-    """
-    if subject.get("transfer_id") is not None:
+    """The id of one record that *match* made *subject*, at revision 1, its item's too."""
+    if "transfer_id" in subject:
         subject["created_definition_version_id"] = 1
-    creation = StatementMatchCreation(
-        match_id=match.id, account_id=match.account_id,
-        user_id=match.user_id, created_version_id=1, **subject,
-    )
-    db.session.add(creation)
-    db.session.flush()
-    return creation
+    return a_record_of_what_a_match_made(db.session, match, **subject)
 
 
 def _a_row(bundle):
@@ -219,8 +207,9 @@ class TestBothDirections:
 
     def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(self, seed_user):
         """A record of a ROW, which both shapes hold, survives both ways."""
-        kept = _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
-        record = (kept.id, kept.transaction_id, kept.transaction_entry_id)
+        row, act = _a_row(seed_user), _an_act(seed_user)
+        keep_the_version_of_what_a_match_made(db.session)
+        record = (_a_record(act, transaction_id=row.id), row.id, None)
         _run(_THE_LAST.downgrade, db.session)
         _run(_THE_NEXT.downgrade, db.session)
         after = (_constraints(), _indexes())
@@ -271,6 +260,7 @@ class TestTheDowngradeRefuses:
 
     def test_while_a_record_names_a_transfer(self, seed_user):
         """One such record, beside one of a row: the count is the transfer's alone."""
+        keep_the_version_of_what_a_match_made(db.session)
         _a_record(_an_act(seed_user), transaction_id=_a_row(seed_user).id)
         _a_record(_an_act(seed_user), transfer_id=_a_transfer(seed_user).id)
         held = (_constraints(), _indexes())

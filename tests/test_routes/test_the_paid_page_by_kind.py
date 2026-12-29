@@ -125,9 +125,7 @@ class TestEachKindsPage:
         save = press(page, "Save")
         assert button.action == save.door
         assert MultiDict(button.values) == MultiDict(save.posted | {"act": "undo"})
-        assert (button.values["version_id"], button.values["shown_lines"]) == (
-            str(item.version_id), "",
-        )
+        assert button.values["version_id"] == str(item.version_id)
 
     @pytest.mark.parametrize("kind", KINDS)
     def test_the_boxes_open_at_once(
@@ -488,7 +486,7 @@ class TestAnUndoThatWouldBeRefused:
         assert "Undo or reopen that one first" in said(page)
         assert "reopen the envelope first" not in said(page), "it would be refused"
         refused = auth_client.patch(doors_of(source)[1], data={
-            "act": "undo", "version_id": str(source.version_id), "shown_lines": "",
+            "act": "undo", "version_id": str(source.version_id),
         })
         assert refused.status_code == 400
         assert "Undo or reopen that one first" in html.unescape(
@@ -586,7 +584,7 @@ class TestTheDoorsGrade:
             ).status_code == 200
 
         response = auth_client.patch(doors_of(xfer)[1], data={
-            "act": "undo", "version_id": str(fresh(xfer).version_id), "shown_lines": "",
+            "act": "undo", "version_id": str(fresh(xfer).version_id),
         })
 
         assert response.status_code == 400

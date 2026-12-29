@@ -158,11 +158,7 @@ class TestBreakdown:
                  actual="999.00", is_income=True, status_enum=StatusEnum.RECEIVED)
             deleted = _txn(seed_user, seed_periods[0], "Del", "Rent",
                            "999.00", actual="999.00")
-            money_writer.remove(
-                [entry.id for entry in deleted.entries], seed_user["user"].id,
-                because=money_writer.LEFT_THE_BOOKS,
-                press=None,
-            )
+            money_writer.remove([entry.id for entry in deleted.entries])
             deleted.is_deleted = True
             _txn(seed_user, seed_periods[1], "Other", "Rent", "999.00")
             db.session.commit()

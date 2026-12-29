@@ -28,18 +28,13 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     ReviewedRow,
     RowKind,
-    accept_match,
     as_reviewed,
     candidates_for,
-    release_match,
     DAY_WINDOW,
 )
 from tests._another_paycheck import unpaid_items_wait_one_paycheck
 from tests._events import in_balance, payment_of
 from tests._ledger_rows import a_purchase, a_transaction, an_assertion
-from tests._match_submission import a_submission
-from tests._review_pass import a_scope
-from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     a_later_period,
     create_account_of_type,
@@ -485,39 +480,22 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
     ):
         """The other half of the partition, so the span is not the default.
 
-        A statement match stamps the bank's own posting day and releases the
-        link (ruling **R-FL**), which is precisely the row whose day IS an
-        observation -- widening that one would re-admit the loose matching
-        ``expected_window`` exists to refuse.
-
-        **The row SAYS ``observed`` rather than being read as one because it
-        carries no link** (plan step **X-az**).  That inference is finding
-        **N-332**, and it could not see the third case at all: a day the owner
-        typed carries no link either and is not an observation.
-
-        The match that stamped it has since been undone, which leaves the
-        bank's day and offers the payment again.
+        A bill he marked paid on a day he typed is looked for around that day alone:
+        widening it would re-admit the loose matching ``expected_window`` exists to refuse.
+        Nothing reads the day as another kind because it carries no tick (plan step
+        **X-az**, finding **N-332**): it says that it was typed.
         """
         with app.app_context():
             settled_on = seed_user["bootstrap_period"].start_date
-            txn = a_transaction(seed_user, name="Electricity")
-            line = a_bank_line(
-                seed_user, an_import(seed_user), amount="-180.00",
-                posted_on=settled_on,
-            )
-            scope = a_scope(seed_user)
-            stamped = accept_match(
-                a_submission(scope, lines=[line], transactions=[txn]), scope,
-            )
-            release_match(
-                stamped.match_id, seed_user["user"].id, seed_user["account"].id,
+            txn = a_transaction(
+                seed_user, name="Electricity", status=StatusEnum.DONE, settled_on=settled_on,
             )
             db.session.commit()
 
             row = _settled_candidate(seed_user, txn)
 
             assert row is not None
-            assert row.bank_day.basis is SettledDayBasisEnum.OBSERVED
+            assert row.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert row.expected_window == (settled_on, settled_on)
 
     def test_a_tick_earlier_than_the_row_s_own_period_keeps_the_point(

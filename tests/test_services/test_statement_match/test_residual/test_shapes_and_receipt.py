@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from app.enums import (
     LedgerAccountClassEnum,
+    StatusEnum,
 )
 from app.extensions import db
 from app.services import statement_match
@@ -13,7 +14,7 @@ from app.services.statement_match import RowKind
 from app.services.statement_match._landing import corrected_figure
 
 from tests._empty import EMPTY_TUPLE
-from tests._events import BankDay, HowKnown, event, payment_of
+from tests._events import event
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
@@ -177,40 +178,24 @@ class TestTheReceiptNamesIt:
     def test_a_pass_that_only_records_a_difference_did_not_move_nothing(self, seed_user):
         """``moved_nothing`` decides the panel's headline sentence.
 
-        **Both members are ALREADY settled on the bank's own day, with the
-        bank's own basis**, by a first match of the same three since undone
-        (which leaves their days and takes the difference it recorded away),
-        so ``_apply_day`` returns early for each and every day count is zero.
-        That is the whole point of the case: the
-        recorded difference is then the ONLY thing the pass did, so a
-        ``moved_nothing`` blind to it would render *"Nothing moved."* over a
-        row this pass created -- the same false sentence ``repriced_count`` was
-        added to stop in 2026-08-22.  A mutation sweep is what showed a first
-        version of this case grading nothing: it mutated the two rows after
-        staging them, and ``Transaction.status`` is a RELATIONSHIP that a flush
-        does not refresh, so the door still saw them Projected and settled them.
+        **Both members are already paid, on the day the bank then says**, so no day moves and
+        nothing is settled.  The recorded difference is the ONLY thing the pass did, and a
+        ``moved_nothing`` blind to it would render *"Nothing moved."* over a row this pass
+        created: the false sentence ``repriced_count`` was added to stop on 2026-08-22.
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
         line = a_bank_line(
             seed_user, statement, amount="2573.43", posted_on=bank_day,
         )
-        salary = a_transaction(
-            seed_user, name="Salary", amount="2473.38", income=True,
-        )
-        allowance = a_transaction(
-            seed_user, name="Allowance", amount="100.00", income=True,
-        )
-        first = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
-            residual="0.05",
-        )
-        statement_match.release_match(
-            first.match_id, seed_user["user"].id, seed_user["account"].id,
+        salary, allowance = (
+            a_transaction(
+                seed_user, name=name, amount=amount, income=True,
+                status=StatusEnum.RECEIVED, settled_on=bank_day,
+            )
+            for name, amount in (("Salary", "2473.38"), ("Allowance", "100.00"))
         )
         db.session.flush()
-        for row in (salary, allowance):
-            assert payment_of(row).side.bank_day == BankDay(bank_day, HowKnown.BANK)
         scope = a_scope(seed_user)
 
         outcome = statement_match.apply_reviewed(
@@ -229,8 +214,7 @@ class TestTheReceiptNamesIt:
         )
 
         assert outcome.refused == EMPTY_TUPLE
-        # Nothing about the two members moved: they already recorded the
-        # bank's day, on the bank's own basis.
+        # Nothing about the two members moved: they were paid on that day already.
         assert (
             outcome.settled_count, outcome.corrected_count,
             outcome.redated_count, outcome.repriced_count,

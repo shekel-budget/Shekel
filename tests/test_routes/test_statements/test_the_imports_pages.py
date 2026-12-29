@@ -16,6 +16,7 @@ from app.models.statement_import import StatementImport
 from app.services.statement_import._reads import IMPORTS_PER_PAGE
 
 from tests._statement_rows import an_import
+from tests._undo_question import ask, press, undo
 
 from ._helpers import _flash_toasts
 
@@ -51,12 +52,23 @@ def _page_url(account_id, page=None):
     return path if page is None else f"{path}?page={page}"
 
 
+def _delete_url(account_id, page):
+    """Where *page*'s Delete forms post."""
+    return f"/accounts/{account_id}/statements/delete?page={page}"
+
+
 def _delete(client, account_id, import_id, page):
-    """POST the delete the way the form on *page* does, without following it."""
-    return client.post(
-        f"/accounts/{account_id}/statements/delete?page={page}",
-        data={"import_id": str(import_id)},
-    )
+    """Press Delete on *page*, then the question's own button, without following it."""
+    return undo(client, _delete_url(account_id, page), follow=False, import_id=import_id)
+
+
+def _deleted_in_another_tab(client, account_id, import_id, page):
+    """Press Delete on *page*, let another tab delete that import, press the question's button."""
+    asked = ask(client, _delete_url(account_id, page), import_id=import_id)
+    _delete(client, account_id, import_id, 1)
+    # Read here, so its receipt is not on the page the refusal lands on.
+    client.get(_page_url(account_id))
+    return press(client, asked, follow=False)
 
 
 class TestThePages:
@@ -165,18 +177,15 @@ class TestTheDeleteComesBackToItsPage:
         assert db.session.query(StatementImport).count() == 21
 
     def test_a_refused_delete_stays_on_the_page_it_was_pressed_on(self, auth_client, seed_user):
-        """21 imports and a delete of one already gone, from page 2.
+        """22 imports and a delete, from page 2, of one another tab took first.
 
-        Nothing is deleted, so page 2 still holds the oldest import and the
-        refusal lands there with its sentence.  It cannot tell a landing
-        worked out before the act from one worked out after the rollback: the
-        refusal changed nothing, so both are page 2.
+        21 are left, so page 2 still stands and the refusal lands there with
+        its sentence.
         """
         account_id = seed_user["account"].id
-        newest_first = _imports(seed_user, IMPORTS_PER_PAGE + 1)
-        gone = max(newest_first) + 1000
+        newest_first = _imports(seed_user, IMPORTS_PER_PAGE + 2)
 
-        response = _delete(auth_client, account_id, gone, 2)
+        response = _deleted_in_another_tab(auth_client, account_id, newest_first[-1], 2)
 
         assert response.headers["Location"] == _page_url(account_id, 2)
         landed = auth_client.get(response.headers["Location"])
@@ -203,7 +212,7 @@ class TestTheDeleteComesBackToItsPage:
     def test_a_refusal_posted_from_a_page_already_gone_lands_on_the_last(
         self, auth_client, seed_user,
     ):
-        """A refused delete from page 5 of 2 lands on page 2, not on a 404.
+        """A refused delete from page 2, which the other tab's delete emptied, lands on page 1.
 
         The rule that places a refusal gives the page asked for only while it
         stands, and the last page otherwise.
@@ -211,10 +220,10 @@ class TestTheDeleteComesBackToItsPage:
         account_id = seed_user["account"].id
         newest_first = _imports(seed_user, IMPORTS_PER_PAGE + 1)
 
-        response = _delete(auth_client, account_id, max(newest_first) + 1000, 5)
+        response = _deleted_in_another_tab(auth_client, account_id, newest_first[-1], 2)
 
-        assert response.headers["Location"] == _page_url(account_id, 2)
-        assert db.session.query(StatementImport).count() == 21
+        assert response.headers["Location"] == _page_url(account_id, 1)
+        assert db.session.query(StatementImport).count() == 20
 
     def test_a_delete_naming_no_page_number_is_a_404_and_deletes_nothing(
         self, auth_client, seed_user,
@@ -223,7 +232,9 @@ class TestTheDeleteComesBackToItsPage:
         account_id = seed_user["account"].id
         newest_first = _imports(seed_user, 3)
 
-        response = _delete(auth_client, account_id, newest_first[0], "two")
+        response = auth_client.post(
+            _delete_url(account_id, "two"), data={"import_id": str(newest_first[0])},
+        )
 
         assert response.status_code == 404
         assert db.session.query(StatementImport).count() == 3

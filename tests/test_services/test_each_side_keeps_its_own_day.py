@@ -101,12 +101,16 @@ class TestAPaidPress:
     def test_a_revert_clears_both_and_a_second_press_borrows_again(
         self, app, seed_user, seed_periods_today,
     ):
-        """A revert releases each side's day, evidence included; Paid again is a fresh guess."""
+        """A revert releases each side's day; Paid again is a fresh guess.
+
+        Checking's bank had shown its day, and its match is undone first (ruling#563).
+        """
         with app.app_context():
             xfer = _transfer(seed_user, seed_periods_today[3])
             owner = seed_user["user"].id
+            transfer_service.settle_transfer(xfer.id, owner)
             day = display_today() - timedelta(days=5)
-            shown(xfer, Decimal("-300.00"), day, account=seed_user["account"])
+            unmatched(shown(xfer, Decimal("-300.00"), day, account=seed_user["account"]))
             db.session.commit()
 
             reopened(xfer)

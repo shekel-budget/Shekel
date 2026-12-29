@@ -62,9 +62,9 @@ def raise_plans_version(record: TransactionEntry) -> None:
     """Raise the version of the bill or transfer whose popup shows *record*.
 
     The popup posts its plan's version, so a save drawn before this change must find it
-    raised, whatever the plan's own columns did.  Never an envelope's for a purchase: what a
-    match made is taken back only while its version stands, so an envelope a purchase had
-    raised would outlive the undo that should remove it.
+    raised, whatever the plan's own columns did.  Never an envelope's for a purchase: the popup
+    saves its purchases one at a time, and its own Save after them would be refused as out of
+    date.
 
     ``status_id`` is written again at its own value.
 

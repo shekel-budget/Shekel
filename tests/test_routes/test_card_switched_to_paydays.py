@@ -38,9 +38,10 @@ from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card, due_date_payment
 from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests._events import events_of
+from tests._events import events_of, shown
 from tests._held_clock import held_at
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
+from tests.test_routes._undo_a_match import ask_to_undo, told_by
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
@@ -453,6 +454,33 @@ class TestAnOldOneFinishedBeforeTheSwitch:
         assert events_of(row) == EMPTY_TUPLE
         assert _figure(_row_on(payment, _JAN_16).id, seed_user) == _EIGHT_HUNDRED
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
+        _asks_once(payment)
+
+    def test_one_only_its_bank_line_paid_is_left_cancelled(self, owed, auth_client, seed_user):
+        """Checking's $800.00 line of Jan 20 paid it, and Undo of the match says so first.
+
+        ruling#7558's list, where every other payment is "planned $800.00" (step#7253).
+        """
+        card, payment = owed
+        row = _row_on(payment, _JAN_27)
+        match = shown(
+            row, -_EIGHT_HUNDRED, date(2026, 1, 20), account=seed_user["account"],
+            already_in=False,
+        )
+        db.session.commit()
+        assert _switched(auth_client, card) == [_SAVED]
+        assert _status(row) is StatusEnum.DONE and is_an_old_payment(row)
+
+        asked = ask_to_undo(auth_client, match)
+        assert asked.groups == {"Unpaid again": [(
+            "Transfer to Visa", "",
+            f"{_FROM_EARLIER}, so it will be cancelled. The Jan 16 payment takes its place.",
+        )]}
+        _, receipt = told_by(auth_client, asked)
+
+        assert receipt.startswith("Match undone.  Transfer to Visa is cancelled.  ")
+        assert _status(row) is StatusEnum.CANCELLED
+        assert events_of(row) == EMPTY_TUPLE
         _asks_once(payment)
 
     @pytest.mark.parametrize("moved", [False, True])

@@ -25,6 +25,7 @@ from tests._events import (
     reopened,
     shown,
     side_on,
+    unmatched,
 )
 from tests._ledger_reads import (
     net_booked_by_day,
@@ -783,7 +784,7 @@ class TestTheTransferSideBoxes:
             xfer = self._transfer(seed_user, seed_periods_today)
             early = display_today() - timedelta(days=6)
             late = display_today() - timedelta(days=4)
-            shown(xfer, -xfer.amount, early, account=seed_user["account"])
+            match = shown(xfer, -xfer.amount, early, account=seed_user["account"])
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
                 side_days=(transfer_service.SideDay(
@@ -800,7 +801,9 @@ class TestTheTransferSideBoxes:
                 an_entered_day(late), "you typed it",
             )
 
-            # Undone first, which frees the line: a side the bank showed is on its line's day.
+            # Its match is undone and then its payment: until then the day the bank showed is
+            # its line's, and the one he typed keeps it paid.
+            unmatched(match)
             reopened(xfer)
             transfer_service.settle_transfer(
                 xfer.id, seed_user["user"].id,

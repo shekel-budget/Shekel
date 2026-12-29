@@ -1,14 +1,13 @@
-"""Plan step ``credit_card:CC-5-4a-5``: a row's delete dialog posts what it named.
+"""Plan step ``credit_card:CC-5-4a-5``: a row's delete dialog posts the purchases it named.
 
-Split out of ``test_cc5_4a5_popover_presses`` (which grades every other popover
-press) when that module met ``too-many-lines``.  Ruling **R-CC127** (developer
-2026-09-30): the dialog sends back the bank lines its clause named, and the
-removal act compares them with what it would free.  Ruling **R-CC131**
-(developer 2026-10-04, "Refuse and redraw", fulfilling ruling **R-CC96**'s
-clause), verbatim: *"The dialog also sends back the purchases it named. At
+Ruling **R-CC131** (developer 2026-10-04, "Refuse and redraw", fulfilling
+ruling **R-CC96**'s clause), verbatim: *"The dialog also sends back the purchases it named. At
 10:02 they differ, so nothing is deleted and the popover redraws under your
 'Redraw all' ruling, its dialog now asking 'Delete Groceries and the 1
 purchase under it?' with the $12.34 shown. You decide with it in view."*
+
+A purchase a bank line is matched to is not deleted with its row until that match is undone
+(**ruling#563**, **ruling#7558**).
 
 Every request is read off the rendered card (the Delete button's
 ``hx-vals``), never a hand-picked payload; a refusal is graded by a commit and
@@ -24,148 +23,59 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
-from tests._events import Plan, events_of, purchases_of
-from tests._ledger_rows import a_transaction
+from tests._events import Plan, event, events_of, match_on, matched, purchases_of, unmatched
+from tests._popup_presses import committed, delete_values, refused
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import generate_row_of, make_expense_template, typed
-from tests.test_routes.test_cc5_4a3_captions import (
-    _claimed,
-    _day,
-    _matched,
-    _popover,
-    _settle,
-)
-from tests.test_routes.test_cc5_4a5_popover_presses import (
-    _committed,
-    _delete_vals,
-    _redrawn,
-)
-from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
-    _undone_in_another_tab,
-)
+from tests.test_routes.test_cc5_4a3_captions import _claimed, _day, _popover
 
 
-class TestTheDeleteDialogPostsWhatItNamed:
-    """The card's Delete: the button's ``hx-vals``, a DELETE's query string."""
+class TestAMatchedPurchaseHoldsTheDelete:
+    """Groceries, its popup open in one tab while another matches a purchase under it.
 
-    def test_the_delete_posts_its_dialogs_line_and_withdraws(
-        self, app, auth_client, seed_user,
-    ):
-        """The dialog names the HOTEL line; the button sends its id; the delete withdraws it."""
+    The item's own payment matched is ``test_an_undo_waits_for_its_match``'s.
+    """
+
+    def test_a_delete_drawn_before_the_match_is_refused(self, app, auth_client, seed_user):
+        """Kroger is named by the question, and its bank line keeps it and the row."""
         with app.app_context():
-            txn = a_transaction(
-                seed_user, name="Hotel", amount="120.00", template=False,
-            )
-            db.session.commit()
-            _settle(seed_user, txn)
-            line = _matched(seed_user, txn)
+            txn = _groceries(seed_user)
             txn_id = txn.id
-            vals = _delete_vals(_popover(auth_client, txn_id), txn_id)
-            assert vals == {"shown_lines": str(line.id), "shown_purchases": ""}
+            kroger = _kroger(seed_user, txn_id)
+            stale = delete_values(_popover(auth_client, txn_id), txn_id)
+            assert stale == {"shown_purchases": str(kroger)}
+            line = _its_line(seed_user, kroger)
+
+            refused(
+                auth_client.delete(f"/transactions/{txn_id}", query_string=stale),
+                "this is matched to a line on the bank statement, so it cannot be removed or "
+                "moved to another account. To do that, undo the match first.",
+            )
+
+            row = db.session.get(Transaction, txn_id)
+            assert not row.is_deleted
+            assert [one.ref for one in purchases_of(row)] == [kroger]
+            assert _claimed(seed_user, line)
+
+    def test_it_is_deleted_once_the_match_is_undone(self, app, auth_client, seed_user):
+        """The popup drawn then has its Delete back, and it takes the purchase too."""
+        with app.app_context():
+            txn = _groceries(seed_user)
+            txn_id = txn.id
+            line = _its_line(seed_user, _kroger(seed_user, txn_id))
+            assert "Delete this row" not in _popover(auth_client, txn_id)
+            unmatched(match_on(line.id))
+            db.session.commit()
 
             response = auth_client.delete(
-                f"/transactions/{txn_id}", query_string=vals,
+                f"/transactions/{txn_id}",
+                query_string=delete_values(_popover(auth_client, txn_id), txn_id),
             )
 
             assert response.status_code == 200
-            _committed()
-            assert not _claimed(seed_user, line)
-
-    def test_a_delete_drawn_before_the_match_is_redrawn(
-        self, app, auth_client, seed_user,
-    ):
-        """The other direction: the page named nothing, and the press would free a line."""
-        with app.app_context():
-            txn = a_transaction(
-                seed_user, name="Hotel", amount="120.00", template=False,
-            )
-            db.session.commit()
-            _settle(seed_user, txn)
-            txn_id = txn.id
-            stale = _delete_vals(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_lines": "", "shown_purchases": ""}
-            line = _matched(seed_user, txn)
-
-            response = auth_client.delete(
-                f"/transactions/{txn_id}", query_string=stale,
-            )
-
-            html = _redrawn(response, f"txn-full-edit-{txn_id}")
-            _committed()
-            assert db.session.get(Transaction, txn_id) is not None
-            assert _claimed(seed_user, line)
-
-            again = auth_client.delete(
-                f"/transactions/{txn_id}",
-                query_string=_delete_vals(html, txn_id),
-            )
-
-            assert again.status_code == 200
-            _committed()
-            assert not _claimed(seed_user, line)
-
-    def test_a_delete_naming_a_line_another_tab_freed_is_redrawn(
-        self, app, auth_client, seed_user,
-    ):
-        """R-CC135: the dialog named the HOTEL line and another tab undid that match.
-
-        Refused and redrawn; the redrawn dialog names no line and goes ahead.
-        """
-        with app.app_context():
-            txn = a_transaction(
-                seed_user, name="Hotel", amount="120.00", template=False,
-            )
-            db.session.commit()
-            _settle(seed_user, txn)
-            line = _matched(seed_user, txn)
-            txn_id = txn.id
-            named = _delete_vals(_popover(auth_client, txn_id), txn_id)
-            assert named == {"shown_lines": str(line.id), "shown_purchases": ""}
-            _undone_in_another_tab(seed_user, line)
-
-            response = auth_client.delete(
-                f"/transactions/{txn_id}", query_string=named,
-            )
-
-            html = _redrawn(response, f"txn-full-edit-{txn_id}")
-            _committed()
-            assert db.session.get(Transaction, txn_id) is not None
-
-            fresh = _delete_vals(html, txn_id)
-            assert fresh == {"shown_lines": "", "shown_purchases": ""}
-            again = auth_client.delete(
-                f"/transactions/{txn_id}", query_string=fresh,
-            )
-
-            assert again.status_code == 200
-            _committed()
+            committed()
             assert db.session.get(Transaction, txn_id) is None
-
-
-    def test_a_delete_without_the_field_is_refused(
-        self, app, auth_client, seed_user,
-    ):
-        """Review finding M2 (MG): the DELETE's own default is a press that named nothing.
-
-        No card posts this; a request without the field that would free a
-        line is refused on the cell, and the row and its match stand.
-        """
-        with app.app_context():
-            txn = a_transaction(
-                seed_user, name="Hotel", amount="120.00", template=False,
-            )
-            db.session.commit()
-            _settle(seed_user, txn)
-            line = _matched(seed_user, txn)
-            txn_id = txn.id
-
-            response = auth_client.delete(f"/transactions/{txn_id}")
-
-            assert response.status_code == 400
-            assert "HX-Retarget" not in response.headers
-            assert "this page was out of date" in response.get_data(as_text=True)
-            _committed()
-            assert db.session.get(Transaction, txn_id) is not None
-            assert _claimed(seed_user, line)
+            assert not events_of(Plan(txn_id))
 
 
 class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
@@ -182,8 +92,8 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
         with app.app_context():
             txn = _groceries(seed_user)
             txn_id = txn.id
-            stale = _delete_vals(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_lines": "", "shown_purchases": ""}
+            stale = delete_values(_popover(auth_client, txn_id), txn_id)
+            assert stale == {"shown_purchases": ""}
             kroger = _kroger(seed_user, txn_id)
 
             response = auth_client.delete(
@@ -206,19 +116,19 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             )
             # "... with the $12.34 shown".
             assert "$12.34" in _the_cards_purchase_list(auth_client, html, txn_id)
-            _committed()
+            committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
             assert [one.ref for one in purchases_of(row)] == [kroger]
 
-            fresh = _delete_vals(html, txn_id)
-            assert fresh == {"shown_lines": "", "shown_purchases": str(kroger)}
+            fresh = delete_values(html, txn_id)
+            assert fresh == {"shown_purchases": str(kroger)}
             again = auth_client.delete(
                 f"/transactions/{txn_id}", query_string=fresh,
             )
 
             assert again.status_code == 200
-            _committed()
+            committed()
             assert db.session.get(Transaction, txn_id) is None
             assert not events_of(Plan(txn_id)), "and its purchase went with it, named"
 
@@ -230,8 +140,8 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             txn = _groceries(seed_user)
             txn_id = txn.id
             kroger = _kroger(seed_user, txn_id)
-            stale = _delete_vals(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_lines": "", "shown_purchases": str(kroger)}
+            stale = delete_values(_popover(auth_client, txn_id), txn_id)
+            assert stale == {"shown_purchases": str(kroger)}
             entry_service.delete_entry(kroger, seed_user["user"].id)
             db.session.commit()
 
@@ -246,7 +156,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
                 in body
             )
             assert "the page did not name" not in body
-            _committed()
+            committed()
             assert not db.session.get(Transaction, txn_id).is_deleted
 
     def test_a_purchase_swapped_for_another_is_refused(
@@ -261,8 +171,8 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
             txn = _groceries(seed_user)
             txn_id = txn.id
             kroger = _kroger(seed_user, txn_id)
-            stale = _delete_vals(_popover(auth_client, txn_id), txn_id)
-            assert stale == {"shown_lines": "", "shown_purchases": str(kroger)}
+            stale = delete_values(_popover(auth_client, txn_id), txn_id)
+            assert stale == {"shown_purchases": str(kroger)}
             entry_service.delete_entry(kroger, seed_user["user"].id)
             costco = _bought(seed_user, txn_id, "Costco", "300.00")
 
@@ -278,7 +188,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
                 f"(Costco, {day.month}/{day.day}). 1 purchase the page named "
                 "is no longer under Groceries." in body
             )
-            _committed()
+            committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
             assert [one.ref for one in purchases_of(row)] == [costco]
@@ -296,7 +206,7 @@ class TestTheDeleteDialogIsCheckedAgainstThePurchasesItNamed:
 
             assert response.status_code == 400
             assert "HX-Retarget" not in response.headers
-            _committed()
+            committed()
             row = db.session.get(Transaction, txn_id)
             assert not row.is_deleted
             assert [one.ref for one in purchases_of(row)] == [kroger]
@@ -313,7 +223,7 @@ class TestTheRefusalSaysWhatChanged:
             txn = _groceries(seed_user)
             txn_id = txn.id
             _kroger(seed_user, txn_id)
-            stale = _delete_vals(_popover(auth_client, txn_id), txn_id)
+            stale = delete_values(_popover(auth_client, txn_id), txn_id)
             _bought(seed_user, txn_id, "Aldi", "8.00")
 
             response = auth_client.delete(
@@ -339,7 +249,7 @@ class TestTheRefusalSaysWhatChanged:
             txn_id = txn.id
             first = _kroger(seed_user, txn_id)
             second = _bought(seed_user, txn_id, "Aldi", "8.00")
-            stale = _delete_vals(_popover(auth_client, txn_id), txn_id)
+            stale = delete_values(_popover(auth_client, txn_id), txn_id)
             assert stale["shown_purchases"] == ",".join(
                 str(i) for i in sorted((first, second))
             )
@@ -364,7 +274,7 @@ class TestTheRefusalSaysWhatChanged:
                 f"{later.day}). 2 purchases the page named are no longer under "
                 "Groceries." in response.get_data(as_text=True)
             )
-            _committed()
+            committed()
             assert len(purchases_of(db.session.get(Transaction, txn_id))) == 2
 
 
@@ -405,6 +315,18 @@ def _groceries(seed_user):
     txn = generate_row_of(template, seed_user["bootstrap_period"])
     db.session.commit()
     return txn
+
+
+def _its_line(seed_user, purchase_ref):
+    """Match checking's -$12.34 line to the purchase, as another tab would; return the line."""
+    line = a_bank_line(
+        seed_user, an_import(seed_user), amount="-12.34", posted_on=_day(seed_user),
+        description="KROGER #4471",
+    )
+    db.session.commit()
+    matched(line, event(purchase_ref))
+    db.session.commit()
+    return line
 
 
 def _kroger(seed_user, txn_id):

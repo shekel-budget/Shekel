@@ -25,9 +25,10 @@ module opens no door of its own**, which is what lets a whole screen ship
 without a migration and without a new money path.
 
 **Six routes, and only ONE of them re-renders without writing.**  The page and
-Apply are the pair; the two UNDOs are plain POST-redirect-GETs back to the tab
-they were pressed on -- a match's, which destroys rows the act created, and a
-skip's, which destroys only the decision (plan step ``bank_import:X-gj-4c-2``);
+Apply are the pair; the two UNDOs are POST-redirect-GETs back to the tab they
+were pressed on -- a match's, which first answers with a question listing what
+it will change (ruling#7558), and a skip's, which destroys only the decision
+(plan step ``bank_import:X-gj-4c-2``);
 the standing-rule offer's own door writes ``budget.merchant_rules`` and commits
 (ruling **bank_import:R-IB**); and the MATCH pane re-renders one card's
 candidate rows and what the ticked ones come to, writing nothing.  *It said
@@ -803,25 +804,21 @@ def statement_reconcile_match(account_id, line_id):
 )
 @require_owner
 def release_from_reconcile(account_id):
-    """Undo one applied act and come back to the tab it was pressed on.
+    """Ask before one applied act is undone, or undo it and come back to its tab.
 
     Plan step ``bank_import:X-gj-1c``, rulings **bank_import:R-HU** and
-    **R-GY**.  **IT MOVES MONEY** -- releasing an act removes the rows that act
-    CREATED (**R-GG**) -- and it opens no door of its own: the act, its three
-    refusals and its receipt are
+    **ruling#7558**.  **IT MOVES MONEY**, and it opens no door of its own: the
+    question, the act, its refusals and its receipt are
     :func:`~._statement_release.release_and_return`'s, which the import
-    receipt also posts to.  Two surfaces, one door, one
-    derivation of what the press destroys, so the confirmation a card shows
-    cannot promise what the button will not do.  *It said THREE until plan
-    step ``bank_import:X-gi-2`` deleted the register.*
+    receipt also posts to.
 
-    **A plain POST-redirect-GET where everything else on this page swaps.**
-    That is the subject rather than an inconsistency, and it is the shape the
-    import receipt already uses: this names ONE act and either does it or
-    refuses it, so a flash carries the whole answer -- where Apply reports
-    per-item outcomes no flash can hold.  It also keeps the Undo a `form`,
-    which is why an act card is not rendered inside the Apply form: a form
-    cannot nest in a form, and a `summary` may not hold one at all.
+    **The press itself is a plain POST-redirect-GET where everything else on
+    this page swaps**, the shape the import receipt already uses: it names ONE
+    act and either does it or refuses it, so a flash carries the whole answer
+    -- where Apply reports per-item outcomes no flash can hold.  It also keeps
+    the Undo a `form`, which is why an act card is not rendered inside the
+    Apply form: a form cannot nest in a form, and a `summary` may not hold one
+    at all.
 
     **It comes back to the VIEW, not merely to the page.**  Which tab is open
     and whether the settled bound is lifted are both read here through the
@@ -834,8 +831,8 @@ def release_from_reconcile(account_id):
         account_id: The account being reconciled.
 
     Returns:
-        A redirect back to the tab and view the control was pressed on,
-        carrying the receipt or the refusal.
+        The question, or a redirect back to the tab and view the control was
+        pressed on, carrying the receipt or the refusal.
     """
     account = load_cash_account_or_404(account_id)
     return release_and_return(
@@ -906,7 +903,7 @@ def unskip_from_reconcile(account_id):
     :func:`~app.services.statement_match.unskip_line` touches is
     ``budget.statement_line_skips``, which holds no figure -- which is what
     separates it from :func:`release_from_reconcile` beside it, whose act
-    destroys rows and owes a confirmation naming their money.  What this
+    changes and removes items and asks first, naming each.  What this
     restores is the QUESTION: the line is unexplained again and the inbox asks
     about it.
 

@@ -30,15 +30,9 @@ import logging
 
 from app.extensions import db
 from app.services import statement_match
-from app.services.statement_match._accepted_view import (
-    accepted_counts,
-    accepted_groups,
-)
-
-from app.services.statement_match._release import (
-    acts_of,
-)
-from tests._empty import EMPTY_LIST
+from app.services.statement_match._accepted_view import accepted_counts
+from app.services.statement_match._acts import newest_acts
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
@@ -94,16 +88,16 @@ class TestALinelessActDoesNotBreakTheScreen:
     def test_the_reader_answers_rather_than_raising(self, seed_user):
         """FIRING CONTROL: a bare ``max()`` on the empty side used to raise.
 
-        ``accepted_groups`` feeds ``review_set``, which renders the review GET
+        The register's fold fed ``review_set``, which rendered the review GET
         and the response to every apply-POST -- so one such act took the whole
         reconcile surface down for the account, with the release button that
         would repair it rendered by the function that raised.
         """
         _planted_lineless(seed_user)
 
-        assert accepted_groups(
+        assert statement_match.accepted_register(
             seed_user["user"].id, seed_user["account"].id,
-        ) == EMPTY_LIST
+        ).shown == EMPTY_TUPLE
 
     def test_it_is_logged_at_error_by_the_read_that_counts_them(self, seed_user, caplog):
         """Skipping silently was the original defect; this is what replaces it.
@@ -111,7 +105,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         The operator is told, because the act still holds its transactions out
         of every later match and nothing on screen can show it.
 
-        **This case asked it of ``accepted_groups`` until plan step
+        **This case asked it of the register's fold until plan step
         ``bank_import:X-gj-1c``**, and the alarm moved with the predicate: the
         fold no longer RECEIVES such an act, so a fold that logged would be a
         fold checking for something its own loader excluded.  The counts read
@@ -148,6 +142,7 @@ class TestALinelessActDoesNotBreakTheScreen:
         """
         _planted_lineless(seed_user)
 
-        assert acts_of(
-            seed_user["user"].id, seed_user["account"].id,
-        ) == EMPTY_LIST
+        acts, total = newest_acts(seed_user["user"].id, seed_user["account"].id, None)
+
+        assert acts == EMPTY_LIST
+        assert total == 0

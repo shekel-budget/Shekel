@@ -66,7 +66,6 @@ from app.services.cash_ledger import (
     account_opening_fact,
     reject_movement_before_books_open,
 )
-from app.services.match_press import Press
 from app.services.money_moved import PairMoved, SaidOfATransfer, WorkingOut
 from app.services.old_card_payment import is_an_old_payment
 from app.services.planned_rows_books import reject_revert_below_the_books
@@ -424,7 +423,6 @@ def apply_status_to_all_three(
     *,
     stated: PairDays = NO_DAYS,
     settlement: "status_seam.Settlement | None" = None,
-    press: Press | None = None,
 ) -> None:
     """Move a transfer to a status and both its sides' records with it, each on its own day.
 
@@ -482,13 +480,6 @@ def apply_status_to_all_three(
             settled band must carry one**, which the arm refuses otherwise.
             ``None`` on a correction of a settled pair keeps the transfer's
             figure, and a move out of the band releases it with the records.
-        press: The save's :class:`~app.services.match_press.Press` (ruling
-            **R-CC135**), or ``None`` when its door named nothing.  A move
-            out of the band and a ``$0.00`` record take both sides' payments
-            off the books in
-            ONE call of the removal act, which refuses a line the page did not
-            name, and the door's close compares what the pair freed with what
-            the page named, whole.
 
     Raises:
         ValidationError: If the transfer's transition is illegal (propagated
@@ -499,6 +490,8 @@ def apply_status_to_all_three(
             Projected lands inside the transfer's books
             (:func:`~app.services.planned_rows_books.reject_revert_below_the_books`,
             ruling **R-PC97**).
+        MatchedToABankLine: If a bank line is matched to either side and the act would
+            change what it says of it (propagated from the arm, **ruling#563**).
         ValueError: If the move enters the settled band with no *settlement*
             (propagated from the arm).
     """
@@ -537,7 +530,7 @@ def apply_status_to_all_three(
     # The sides BEFORE the transfer's status, so the arm reads the status the
     # act is leaving.
     status_seam.sync_side_records(
-        legs, new_status_id, days=says, settlement=settlement, press=press,
+        legs, new_status_id, days=says, settlement=settlement,
     )
     undoes = transfer.status_id in settled_status_ids() and not settles
     status_seam.apply_status_change(transfer, new_status_id)

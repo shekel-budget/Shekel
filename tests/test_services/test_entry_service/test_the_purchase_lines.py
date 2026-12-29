@@ -21,7 +21,7 @@ from app.services.money_moved import recorded_load
 from app.services.movement_account import owner_accounts
 from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
-from tests._events import bought
+from tests._events import bought, shown, undone_by
 from tests._plans import a_plan, day_of, savings_of
 from tests._test_helpers import capture_sql_statements, parts_of
 
@@ -91,7 +91,20 @@ class TestALine:
         assert (line.bought_on, line.posted_on) == (day_of(seed_user), day_of(seed_user, 2))
         assert line.account_id == groceries.account_id
         assert not line.out_of_period
-        assert not line.removal.frees_a_line
+        assert line.match is None
+
+    def test_one_a_bank_line_is_matched_to(self, groceries, seed_user):
+        """$42.17, whose line posted two days after it was bought: the list names that match."""
+        match = shown(
+            bought(groceries, Decimal("42.17"), day_of(seed_user)), Decimal("-42.17"),
+            day_of(seed_user, 2),
+        )
+
+        (line,) = _list_of(groceries).lines
+
+        assert line.posted_on == day_of(seed_user, 2)
+        assert line.match.match_id == undone_by(match)
+        assert [one.line_id for one in line.match.lines] == list(match.line_ids)
 
     def test_a_refund_not_yet_posted(self, groceries, seed_user):
         """$12.00 back is -$12.00 in the plan's direction, and no day has been seen for it."""

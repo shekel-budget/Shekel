@@ -397,12 +397,15 @@ The database is the last line. The writer refuses each of these first, in words.
 
 ### 6.3 By the one writer
 
-- Every write to a side or a share raises its event's `version_id`. Undoing a match uses it to tell
-  an event the owner has edited from one nobody has touched.
+- Every write to a side or a share raises its event's `version_id`. It does not say whose the write
+  was, so what tells an event the owner has changed from one nobody has is a date of its own on the
+  record of what the match created (`changed_by_hand_at`, step#7253).
 - When the owner edits a transfer's account and that side holds only a day they stated, the day is
   cleared. A day at one bank says nothing about another, and no key catches this.
-- When a line is released from an event that has no day of its own, the line's stated transaction
-  day moves onto the event. If the line states none, the owner is asked.
+- When a line is released from a payment that only the line said was made, the payment goes and its
+  plan is open again (step#7253). One that stays because the owner said a typed balance had it is
+  dated by that balance's day, and one a match created that he has since changed keeps the amount
+  and the days its page showed, as his own.
 - When the bank's figure differs from the owner's, the share takes the bank's, or the difference
   becomes another share, in the same act as the match.
 
@@ -432,9 +435,9 @@ stays on the plan, as its due date.
 | Paid on a bill | an event for what remains, and the plan closed | the bank's day: the side waits (R-BAL375) |
 | part payment | an event | the plan stays open |
 | match to a bank line | the side points at the line | the event's day, unless it is later than the line's (6.2, rule 4) |
-| undo a match | the side's line is cleared, and what the match created and nobody edited is removed | |
+| undo a match | the side's line is cleared; a payment only the line said was made goes; what a match created and nobody changed goes with the last line that shows it (step#7253) | what was recorded before the match |
 | state the bank's day, or take it back | the side's stated day | the amount and the event's day |
-| edit a payment | the event, side or share that holds the fact, in place | the plan |
+| edit a payment | the event, side or share that holds the fact, in place; the amount and the day a matched line gives are refused (step#7250) | the plan |
 | Undo payment | the event goes, with its sides and shares, and the plan reopens | |
 | refund | a new event with a negative share | the event it refunds |
 | close or reopen an envelope | the plan's state | every event |
@@ -496,8 +499,8 @@ refused above the writer, but for that one move, and step#6240 settles each.
 - `transfer_service/`: what is said of an unpaid transfer's two accounts, `after_balance_id` and
   `paying_after_balance_id`, which stay the transfer's. A few reads in the middle of a save, where a
   query would save the transfer half-made, go at step#6237.
-- `statement_match/`, `statement_import/` and `match_withdrawal.py`: the match's own record of which
-  lines and which records it joined, which step#6237 moves onto the side.
+- `statement_match/` and `statement_import/`: the match's own record of which lines and which
+  records it joined, which step#6237 moves onto the side.
 - `card_cash_back.py`: `form_key`, by which a form sent twice records one redemption.
 
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the
@@ -532,11 +535,6 @@ answered as section 6.1 says. Among them:
 
 **Not settled here. Each is step#6237's to settle, and to write into this file:**
 
-- whether undoing a match leaves the bank's day on a payment only the match recorded, as it does
-  today. One the owner had put down shows their own day again (step#7252);
-- what editing the amount of a matched payment does. Today the match stands and its page says it no
-  longer agrees. Rule 1 of section 6.2 refuses that state, so the writer must free the line or
-  refuse the edit;
 - what an envelope's own payment record becomes. An envelope closed with no purchases holds one, and
   production has one that counts. It never holds one beside purchases: a row with purchases is paid
   from them, a figure typed over them is refused, and so is a purchase added to a row that holds a

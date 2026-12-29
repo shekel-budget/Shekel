@@ -12,7 +12,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import statement_match, status_seam
 from app.services.row_valuation import settled_figure
-from app.services.statement_match import RowKind
+from app.services.statement_match import Afterwards, RowKind
 from app.services.statement_match._landing import DifferenceLanding
 from app.services.statement_match._sides import MatchSides
 
@@ -22,6 +22,7 @@ from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import resolved_amount
+from tests._undo_outcomes import outcomes
 
 from ._helpers import _submit, _minted, _ALine, a_named_row
 
@@ -461,21 +462,12 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         assert not _minted(seed_user)
 
     def test_the_undo_of_an_attributed_group_removes_nothing(self, seed_user):
-        """Ruling **R-GG**'s direction, reached by a shape it predates.
+        """Nothing was made, so nothing goes, and each waits at what was planned (step#7253).
 
-        *Deleting the record does not put the days back* (:mod:`._release`),
-        and a FIGURE the bank stated is the same kind of fact as a day: the
-        undo restores the QUESTION -- the line becomes unexplained and the
-        rows matchable -- and leaves the correction standing.  A one-row match
-        has always behaved that way; this pins that an attributed GROUP is not
-        a new exception, which it would be if the widening had made the
-        re-price look like a creation.
-
-        **The contrast is the point.** An UNATTRIBUTED group's difference is a
-        row this act CREATED, so the undo takes it back
-        (:class:`TestTheMintedRowIsAMemberOfTheMatch`); an attributed one
-        creates nothing, so there is nothing to take back and the figure the
-        bank stated stays.
+        A group's difference given to no member is a row the match made, which its undo
+        removes (:class:`TestTheMintedRowIsAMemberOfTheMatch`).  Given to the salary it is part
+        of what the bank paid of it: the match alone said that both came in, and that the
+        salary was $2,473.43, so both are planned again and the salary is $2,473.38.
         """
         line, salary, allowance = self._a_payroll_deposit(seed_user)
         accepted = _submit(
@@ -490,11 +482,13 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         )
         db.session.flush()
 
-        assert released.removed_rows == 0
-        assert settled_figure(salary) == Decimal("2473.43"), (
-            "the bank's figure is evidence, and unlinking the record is not a "
-            "reason to throw it away"
-        )
+        assert outcomes(released) == {
+            Afterwards.UNPAID: [
+                (salary.name, Decimal("2473.43")), (allowance.name, Decimal("100.00")),
+            ],
+        }
+        assert status_seam.recorded_settlement(salary) is None
+        assert resolved_amount(salary) == Decimal("2473.38")
         assert not matches()
 
 

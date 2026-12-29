@@ -37,6 +37,7 @@ and write to :mod:`app.services.statement_import`.
 """
 
 import logging
+from functools import partial
 
 from flask import render_template, url_for
 from flask_login import current_user
@@ -45,15 +46,13 @@ from app.exceptions import ValidationError
 from app.routes.accounts._asked_day import requested_day
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
-from app.routes.accounts._statement_doors import (
-    StatementDoorContext,
-    run_one_id_door,
-)
+from app.routes.accounts._statement_doors import StatementDoorContext
 from app.routes.accounts._statement_receipt import (
     NO_CHECKED_BALANCE_LEFT,
-    ROWS_GONE_BACK,
     forgotten_merchants_sentence,
 )
+from app.routes.accounts._undo_doors import UndoPress, became, run_undo_door
+from app.routes.accounts._undo_words import Question, came_to, line_question
 from app.schemas.validation.statements import StatementLineRemoveSchema
 from app.services.statement_import import (
     LineRemoval,
@@ -96,12 +95,14 @@ def statement_lines(account_id):
     )
 
 
-def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
+def _removal_flash(
+    account_id: int, removal: LineRemoval, question: Question,
+) -> "tuple[str, str]":
     """Log the business event and return the flash, AFTER the commit.
 
     **It reports what was actually removed rather than "done"**, the import
     delete's rule (``statements._removal_flash``): this act can reach past
-    the line, releasing a match and the rows the review created from it, and
+    the line, undoing its match and what that match said and made, and
     withdrawing the balances worked out over its day.  It always says that
     the imports which showed the line stop covering its day (ruling#5438),
     because every removal does that.  Every figure was
@@ -115,6 +116,7 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
     Args:
         account_id: The account the line was on.
         removal: What :func:`~app.services.statement_import.remove_line` did.
+        question: The question it answered.
 
     Returns:
         ``(message, category)``.
@@ -128,8 +130,8 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
         imports=removal.imports,
         match_released=removal.match_released,
         freed_lines=removal.freed_lines,
-        rows_removed=removal.rows_removed,
-        cash_removed=str(removal.cash_removed),
+        rows_removed=len(removal.undone.removed),
+        cash_removed=str(removal.undone.removed_cash),
         skip_forgotten=removal.skip_forgotten,
         anchors_released=removal.anchors_released,
         merchants_forgotten=removal.merchants_forgotten,
@@ -140,15 +142,9 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
         if removal.freed_lines else ""
     )
     released = (
-        f"  The accepted match naming it was undone{freed}.  {ROWS_GONE_BACK}"
+        f"  The accepted match naming it was undone{freed}."
+        f"{came_to(question, removal.undone.removed_cash)}"
         if removal.match_released else ""
-    )
-    # The one clause that reports MONEY (ruling R-GG): a row the review
-    # created from the match goes with it.
-    removed_rows = (
-        f"  {removal.rows_removed} row(s) the review created from that match "
-        f"were removed with it, worth {removal.cash_removed:+,.2f}."
-        if removal.rows_removed else ""
     )
     unskipped = (
         "  You had skipped it, and that answer went with it."
@@ -173,8 +169,8 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
         f"{removal.imports} import(s) that showed it stay, each one line "
         f"fewer.  Each of them no longer covers {removal.posted_on} until you "
         f"import a file that covers it, so none of them carries the bank's "
-        f"balance across that day.{released}{removed_rows}{unskipped}"
-        f"{unplaced}{forgotten_merchants}",
+        f"balance across that day.{released}{unskipped}{unplaced}"
+        f"{forgotten_merchants}",
         "info",
     )
 
@@ -184,16 +180,14 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
 )
 @require_owner
 def remove_statement_line(account_id):
-    """Remove one recorded bank line, and come back to its day's page.
+    """Ask before one recorded bank line is removed, or remove it.
 
-    **It MOVES MONEY where the review CREATED a row from the match naming
-    the line** (ruling **R-GG**), exactly as the import delete does, and the
-    flash says how many and how much.  A release that refuses -- a created
-    row the owner has edited since -- refuses the whole act, which changes
-    nothing (:func:`~app.services.statement_import.remove_line`).
+    **It undoes the match naming the line**, which can move money: the
+    question lists what becomes of each item, and the flash says the same
+    (:mod:`._undo_doors`).  An undo that is refused refuses the whole act,
+    which changes nothing
+    (:func:`~app.services.statement_import.remove_line`).
 
-    **A plain POST-redirect-GET**, like the import delete: it names ONE act
-    and either does it or refuses it, so a flash carries the whole answer.
     The day it comes back to is the form ACTION's ``day`` argument, read by
     the page's own reader, so the removal and its refusals land on the page
     the Remove was pressed on, and the owner reads what happened beside the
@@ -204,15 +198,21 @@ def remove_statement_line(account_id):
         account_id: The account the line is on.
 
     Returns:
-        A redirect to that day's page, with a flash saying exactly what was
-        removed or why nothing was; or a 404 for an account that is not the
-        caller's, a kind with no statement, or a ``day`` that is not a day.
+        The question, or a redirect to that day's page with a flash saying
+        exactly what was removed or why nothing was; or a 404 for an account
+        that is not the caller's, a kind with no statement, or a ``day`` that
+        is not a day.
     """
     account = load_cash_account_or_404(account_id)
     day = requested_day()
-    return run_one_id_door(
-        _remove_schema, "line_id",
-        StatementDoorContext(
+    return run_undo_door(UndoPress(
+        word="Remove",
+        schema=_remove_schema,
+        field="line_id",
+        act=lambda line_id: remove_line(line_id, current_user.id, account.id),
+        question=lambda removal: line_question(removal, became(removal.undone)),
+        report=partial(_removal_flash, account.id),
+        door=StatementDoorContext(
             logger=_logger,
             refusal=ValidationError,
             log_message=(
@@ -228,6 +228,4 @@ def remove_statement_line(account_id):
                 day=day.isoformat(),
             ),
         ),
-        lambda line_id: remove_line(line_id, current_user.id, account.id),
-        lambda removal: _removal_flash(account.id, removal),
-    )
+    ))

@@ -16,7 +16,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import (
     cash_ledger,
     entry_service,
-    match_press,
+    money_writer,
     row_valuation,
     status_seam,
     transaction_service,
@@ -37,7 +37,6 @@ from tests._events import (
     matches,
     paid,
     purchases_of,
-    reopened,
     shown,
     unmatched,
 )
@@ -82,15 +81,22 @@ def _born_from_a_line(seed_user, envelope, day):
 def _left_with_the_banks_figure(seed_user, envelope, day):
     """A purchase in *envelope* holding the bank's $12.79, which no match names.
 
-    The match page made it from checking's line of *day*, and he then said it was put on his
-    card: checking's line is free again, and the posting day goes with it.
+    The match page made it from checking's line of *day*.  He named it, which keeps it when
+    the match is undone, and then said it was put on his card, which clears the posting day.
+    The undo makes the figure his own since step#7253, so what an undo left before that, and
+    his books still hold, is written here.
     """
     add_card(seed_user)
     entry = _born_from_a_line(seed_user, envelope, day)
     [match] = matches()
-    with match_press.Press(match_press.Shown(match.line_ids)) as press:
-        entry_service.update_entry(entry.id, seed_user["user"].id, on_card=True, press=press)
+    entry_service.update_entry(entry.id, seed_user["user"].id, description="Kroger fuel")
+    unmatched(match)
     assert matches() == EMPTY_TUPLE
+    entry_service.update_entry(entry.id, seed_user["user"].id, on_card=True)
+    money_writer.edit(entry.id, figure=money_writer.Figure(
+        entry.amount, MovementFigureSourceEnum.OBSERVED,
+    ))
+    db.session.flush()
     assert (entry.amount, entry.figure_source_id, recorded_settle_day(entry)) == (
         Decimal("12.79"), _source(MovementFigureSourceEnum.OBSERVED), None,
     )
@@ -136,18 +142,23 @@ class TestTheSourceFollowsWhoStatedTheFigure:
 
         The reconcile-then-correct shape ruling R-BAL61 measured (5 settled
         rows on the 2026-09-18 restore): the matcher confirmed the DAY, and
-        a person later typed the figure through the popover, once the match is
-        undone (ruling#563), which leaves the bank's day.  The old
+        a person later typed the figure through the popover, with no match on it.
+        An undo left the bank's day until step#7253, and his books still hold
+        payments it left so: that day is written here.  The old
         inference (``_source_of`` over the day's basis) labelled that figure
         the bank's; delete this leaf's change and this fails.
         """
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            shown(txn, Decimal("-148.32"), seed_periods[0].start_date)
-            assert _only_movement(txn).figure_source_id == _source(
+            _settle(txn)
+            db.session.flush()
+            paid_by_hand = _only_movement(txn)
+            assert paid_by_hand.figure_source_id == _source(
                 MovementFigureSourceEnum.RESOLVED,
             )
-            unmatched(matches()[0])
+            money_writer.state_bank_day(
+                {paid_by_hand.id: an_observed_day(paid_by_hand.settled_on)},
+            )
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
                 stated=transaction_service.StatedRecord(figure=typed(Decimal("148.40"))),
@@ -766,7 +777,7 @@ class TestABanksFigureGoesWithTheUndo:
             assert first.figure_source_id == _source(
                 MovementFigureSourceEnum.OBSERVED,
             )
-            reopened(txn)
+            unmatched(matches()[0])
             assert status_seam.recorded_settlement(txn) is None
             _settle(txn)
             db.session.flush()

@@ -738,10 +738,7 @@ def record_settled(
     (:func:`~._zero_payment.refuse_a_zero_payment`, ruling **R-CC125**).
 
     **No settle here frees a bank line** (step#6229): an item it settles is
-    unpaid, so it holds no payment for a match to name.  The panel captioned
-    the lines a KEPT payment's match would free, and compared them with what
-    the save did, until then (plan step ``credit_card:CC-5-4a-5``, rulings
-    **R-CC76** and **R-CC135**).
+    unpaid, so it holds no payment for a match to name.
 
     **Recording WHICH statement showed the item is the ARM's** (ruling
     **R-FL**), and that is not a preference: for the transfer arm the item is

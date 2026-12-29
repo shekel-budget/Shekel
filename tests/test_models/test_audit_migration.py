@@ -26,6 +26,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.exc import ProgrammingError, SQLAlchemyError
 
 from app.audit_infrastructure import (
     EXPECTED_TRIGGER_COUNT,
@@ -33,7 +34,7 @@ from app.audit_infrastructure import (
     remove_audit_infrastructure,
 )
 from app.extensions import db
-from app.models.ref import AccountType
+from app.models.ref import AccountType, TransactionType
 from app.services import account_service
 from tests._test_helpers import one_off_row_of
 
@@ -245,9 +246,6 @@ class TestUserIdCapture:
         ... = :uid`` itself cannot carry a bound parameter under psycopg 3's
         server-side binding (plan step balance:X-dj, ruling R-BAL210).
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.ref import TransactionType
-
         expense = (
             db.session.query(TransactionType).filter_by(name="Expense").one()
         )
@@ -449,9 +447,6 @@ class TestLeastPrivilegeRole:
         attempt was rejected.  A successful ``DROP TABLE`` would mean
         the GRANT block leaked ownership.
         """
-        # pylint: disable=import-outside-toplevel
-        from sqlalchemy.exc import ProgrammingError, SQLAlchemyError
-
         try:
             db.session.execute(db.text("RESET ROLE"))
             db.session.execute(db.text(f"SET ROLE {shekel_app_role}"))
@@ -481,9 +476,6 @@ class TestLeastPrivilegeRole:
         actions.  A failure here means the audit posture is no
         better than it was before C-13.
         """
-        # pylint: disable=import-outside-toplevel
-        from sqlalchemy.exc import ProgrammingError, SQLAlchemyError
-
         try:
             db.session.execute(db.text("RESET ROLE"))
             db.session.execute(db.text(f"SET ROLE {shekel_app_role}"))

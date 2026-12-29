@@ -5,20 +5,30 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
+from dataclasses import fields
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from app import ref_cache
+from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
+from app.services.savings_dashboard_service._display import category_key
+from app.services.savings_dashboard_service._net_worth import (
+    _ASSET_BANDS,
+    _COMPOSITION_BANDS,
+    compute_net_worth_series,
+    compute_net_worth_today,
+)
 
 from tests._empty import EMPTY_LIST
-from tests._test_helpers import last_covered_day
+from tests._test_helpers import last_covered_day, make_investment_account
 
 from ._helpers import _projection, _add_savings_account, _add_mortgage_account
 
@@ -216,10 +226,6 @@ class TestNetWorthSeries:
         liability band down period by period: the asset-plus /
         liability-minus split shares one sum with the net reduction.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            _ASSET_BANDS,
-        )
         with app.app_context():
             _add_savings_account(
                 seed_user, Decimal("4000.00"),
@@ -394,10 +400,6 @@ class TestNetWorthProducerEdgeCases:
 
     def test_no_accounts_today_is_all_zero(self):
         """With no accounts the today figures are all zero."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_net_worth_today,
-        )
         today = compute_net_worth_today([])
         assert today.net_worth == Decimal("0.00")
         assert today.total_assets == Decimal("0.00")
@@ -413,12 +415,6 @@ class TestNetWorthProducerEdgeCases:
         ``current_index`` is a FIELD rather than a key the caller mutates on
         afterwards since plan step X-w3 (ruling R-CI), so it is in the literal.
         """
-        # pylint: disable=import-outside-toplevel
-        from dataclasses import fields
-        from app.services.savings_dashboard_service._net_worth import (
-            _COMPOSITION_BANDS,
-            compute_net_worth_series,
-        )
         series = compute_net_worth_series([], [], 0)
         assert series.periods == EMPTY_LIST
         assert series.net == EMPTY_LIST
@@ -441,12 +437,6 @@ class TestNetWorthProducerEdgeCases:
         builds a stand-in account whose type's category is the LIABILITY
         ref id (IDs for logic, never a name string).
         """
-        # pylint: disable=import-outside-toplevel
-        from types import SimpleNamespace
-        from app.enums import AcctCategoryEnum
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_net_worth_today,
-        )
         liability_cat_id = ref_cache.acct_category_id(
             AcctCategoryEnum.LIABILITY,
         )
@@ -469,11 +459,6 @@ class TestNetWorthProducerEdgeCases:
         One asset account with a 750.00 current balance:
           net_worth = total_assets = liquid = 750.00, liabilities 0.00.
         """
-        # pylint: disable=import-outside-toplevel
-        from types import SimpleNamespace
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_net_worth_today,
-        )
         acct_type = SimpleNamespace(category_id=-999, is_liquid=True)
         account = SimpleNamespace(account_type=acct_type)
         today = compute_net_worth_today([
@@ -493,11 +478,6 @@ class TestNetWorthProducerEdgeCases:
         Asserting 600.00 (not, say, an absent-account artifact) pins that
         a zero balance is summed rather than dropped.
         """
-        # pylint: disable=import-outside-toplevel
-        from types import SimpleNamespace
-        from app.services.savings_dashboard_service._net_worth import (
-            compute_net_worth_today,
-        )
         acct_type = SimpleNamespace(category_id=-999, is_liquid=True)
         funded = SimpleNamespace(account_type=acct_type)
         empty = SimpleNamespace(account_type=acct_type)
@@ -529,11 +509,6 @@ class TestCategoryClassifier:
     def test_key_by_category_member(self, app):
         """Each real category names its display key; no category is 'other'."""
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from app.enums import AcctCategoryEnum
-            from app.services.savings_dashboard_service._display import (
-                category_key,
-            )
             cases = [
                 (AcctCategoryEnum.ASSET, "asset"),
                 (AcctCategoryEnum.LIABILITY, "liability"),
@@ -567,8 +542,6 @@ class TestNetWorthComposition:
         from the totals it is derived from.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
             periods = seed_periods_today
             _add_savings_account(seed_user, Decimal("4000.00"))
             make_investment_account(
@@ -604,8 +577,6 @@ class TestNetWorthComposition:
         balance, and the empty investment / other bands stay zero.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
             periods = seed_periods_today
             k401 = make_investment_account(
                 seed_user, db.session, periods[0], Decimal("10000.00"),

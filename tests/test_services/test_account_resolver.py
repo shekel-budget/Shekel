@@ -9,17 +9,19 @@ Tests the resolve_grid_account() fallback chain:
 5. None
 """
 
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from werkzeug.security import generate_password_hash
 
 from app import ref_cache
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
-from app.models.user import UserSettings
+from app.models.user import User, UserSettings
 from app.services.account_resolver import (
     holds_anchored_cash,
     is_cash_flow_account,
@@ -30,7 +32,11 @@ from app.services.account_resolver import (
     serves_cash_detail,
 )
 from app.services import account_service
-from tests._test_helpers import create_account_of_type, set_default_grid_account
+from tests._test_helpers import (
+    create_account_of_type,
+    open_owner_calendar,
+    set_default_grid_account,
+)
 
 
 def _create_mortgage_account(seed_user, name="Mortgage", sort_order=0):
@@ -149,11 +155,6 @@ class TestResolveGridAccount:
     def test_override_validates_ownership(self, app, seed_user):
         """Override with wrong user's account falls back."""
         with app.app_context():
-            from app.models.user import User
-            from werkzeug.security import generate_password_hash
-
-            from datetime import date as _date  # pylint: disable=import-outside-toplevel
-
             other_user = User(
                 email="other@test.local",
                 password_hash=generate_password_hash("pass"),
@@ -164,10 +165,7 @@ class TestResolveGridAccount:
             # The second user's calendar, so the factory has somewhere to
             # anchor against.
             # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                open_owner_calendar as _open_calendar,
-            )
-            _open_calendar(other_user.id, _date(2024, 1, 5))
+            open_owner_calendar(other_user.id, date(2024, 1, 5))
 
             checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
             other_acct = account_service.create_account(

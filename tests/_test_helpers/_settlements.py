@@ -4,7 +4,14 @@ step#6229, and a matched record whose stored day and amount are not its bank lin
 
 from sqlalchemy import text
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.extensions import db
+from app.models.transfer import Transfer
+from app.services.cash_ledger import derived_amount_basis
+from app.services.status_seam import Settlement
+from app.services.transaction_service import settle_amounts_by_key, settles_from_entries
+from app.utils.balance_predicates import enters_settled_band
 from tests._settle_days import typed
 
 from ._prices_and_rules import priced_alone
@@ -61,17 +68,6 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     Returns:
         The ``Settlement`` to hand the seam, or ``None``.
     """
-    # Pylint: ``import-outside-toplevel`` -- the lazy-app-import
-    # convention every helper in this module follows.
-    # pylint: disable=import-outside-toplevel
-    from app.services.status_seam import Settlement
-    from app.services.cash_ledger import derived_amount_basis
-    from app.services.transaction_service import (
-        settle_amounts_by_key,
-        settles_from_entries,
-    )
-    from app.utils.balance_predicates import enters_settled_band
-
     if not enters_settled_band(txn, new_status_id):
         return None
     if settles_from_entries(txn):
@@ -109,13 +105,6 @@ def leave_a_kept_payment(item):
         item: A settled :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer` whose payment is dated.
     """
-    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
-    # convention every helper in this module follows.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import StatusEnum
-    from app.models.transfer import Transfer
-
     step_down_through_the_payment_rule(db.session)
     db.session.flush()
     is_transfer = isinstance(item, Transfer)

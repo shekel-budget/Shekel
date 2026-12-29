@@ -33,6 +33,7 @@ import pytest
 from app.extensions import db
 from app.models.user import MfaConfig, User
 from app.services import mfa_service
+from app.services.auth_service import verify_password
 from app.services.mfa_service import TotpVerificationResult
 from tests._test_helpers import register_form_data, store_backup_codes
 from tests._trusted_devices import trust_browser
@@ -237,7 +238,6 @@ class TestChangePasswordSchemaWiring:
                 .filter_by(email="test@shekel.local")
                 .first()
             )
-            from app.services.auth_service import verify_password
             assert verify_password("testpass", user.password_hash)
 
 

@@ -27,6 +27,11 @@ from tests._test_helpers import (
     restate_account_opening,
 )
 from tests._settle_days import display_instant
+from tests.test_services.test_income_service._helpers import (
+    _create_profile,
+    _make_salary_template,
+    _make_txn,
+)
 
 from ._helpers import _BOOKS_OPEN_ON, _EARLY_AS_OF, _view, _identity_holds
 
@@ -545,13 +550,7 @@ class TestTheViewCarriesTheBasisItWasValuedOn:
         ``test_income_service`` pins for this setup).  A fold reading the row's
         own column would contribute ``None``; this one asks the amount model.
         """
-        # pylint: disable=import-outside-toplevel
         tax_law(NO_TAX_LAW)
-        from tests.test_services.test_income_service._helpers import (
-            _create_profile,
-            _make_salary_template,
-            _make_txn,
-        )
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         profile = _create_profile(seed_user["user"].id, scenario.id)

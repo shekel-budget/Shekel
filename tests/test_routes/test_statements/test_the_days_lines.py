@@ -13,8 +13,9 @@ import logging
 
 from app.extensions import db
 from app.models.merchant import Merchant
+from app.models.ref import AccountType
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.services import entry_service, statement_match
+from app.services import account_service, entry_service, statement_match
 from app.utils.log_events import EVT_STATEMENT_LINE_REMOVED
 
 from tests._empty import EMPTY_LIST
@@ -370,9 +371,6 @@ class TestTheRemoveDoor:
         The route proves the account in the URL; only the service can say
         the line is on THAT account.
         """
-        from app.models.ref import AccountType  # pylint: disable=import-outside-toplevel
-        from app.services import account_service  # pylint: disable=import-outside-toplevel
-
         checking_type = (
             db.session.query(AccountType).filter_by(name="Checking").one()
         )

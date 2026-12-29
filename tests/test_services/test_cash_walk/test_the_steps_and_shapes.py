@@ -6,8 +6,8 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services.balance_at import assertion_corrections
 from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
-from app.services.balance_at._assertions import assertion_corrections
 from tests._empty import EMPTY_LIST
 from tests._settle_days import display_instant
 from tests._test_helpers import (

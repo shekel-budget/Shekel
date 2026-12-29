@@ -26,11 +26,26 @@ from tests._test_helpers import (
     settle_instant_on,
 )
 
-from ._helpers import _TestTheReconcileRouteMembers
+from ._helpers import entries_of, make_grocery_txn_with_entries, true_up
 
 
-class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
-    """The panel's offers and the stamped day; members on _TestTheReconcileRouteMembers."""
+class TestTheReconcileRoute:
+    """The reconcile step at its route: what the panel offers, and the day a tick stamps.
+
+    After a true-up the app lists the purchases it still thinks are outstanding
+    and the owner ticks the ones their statement shows (``GET`` and ``POST
+    /accounts/<id>/reconcile``, ruling R-DH (d)).  A tick stamps ``settled_on``
+    with the assertion's own ``observed_on``, an upper bound on the true posting
+    day and the only one the reconciliation predicate reads.
+
+    Which purchases are offered (another owner's, a card's, a settled parent's,
+    one already recorded) is graded in full at the service, in
+    ``test_services/test_reconcile_service/test_the_outstanding_set.py``.  What
+    is graded here is the ROUTE: that it finds the assertion's day itself,
+    leaves another account's purchases alone, and commits.  That it refuses
+    anyone but the owner is ``test_reconcile_writes.py``'s, with the rest of the
+    write door, and the prompt after a true-up ``test_reconcile_prompt.py``'s.
+    """
 
     def test_a_true_up_alone_records_no_posting_day(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -47,7 +62,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
                     ("106.86", past, False, None),
                     ("249.71", past, False, None),
@@ -55,11 +70,11 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 ],
             )
 
-            response = self._true_up(
+            response = true_up(
                 auth_client, seed_user["account"].id, "4537.66",
             )
 
-            entries = self._entries_of(txn.id)
+            entries = entries_of(txn.id)
             assert len(entries) == 3
             assert all(e.side.bank_day is None for e in entries)
             # The prompt rides along on the true-up's own response.  The copy
@@ -80,14 +95,14 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
                     ("106.86", past, False, None),
                     ("249.71", past, False, None),
                 ],
             )
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
-            ticked, untouched = self._entries_of(txn.id)
+            true_up(auth_client, seed_user["account"].id, "4537.66")
+            ticked, untouched = entries_of(txn.id)
             ticked_id, untouched_id = ticked.ref, untouched.ref
 
             response = auth_client.post(
@@ -98,7 +113,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             # The totals and the items: the grid draws both again (step#7156).
             assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
 
-            by_id = {e.ref: e for e in self._entries_of(txn.id)}
+            by_id = {e.ref: e for e in entries_of(txn.id)}
             assert by_id[ticked_id].side.bank_day.day == display_today()
             assert by_id[untouched_id].side.bank_day is None
             # The re-rendered panel still offers the one left outstanding.
@@ -116,13 +131,13 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
-            self._make_grocery_txn_with_entries(
+            make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
                     ("106.86", past, False, past),
                     ("249.71", past, False, None),
                 ],
             )
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.get(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -150,16 +165,16 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         """
         with app.app_context():
             today = display_today()
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
                     ("50.00", today, False, None),
                 ],
             )
-            self._true_up(
+            true_up(
                 auth_client, seed_user["account"].id, "5000.00",
                 observed_on=today - timedelta(days=7),
             )
-            entry_id = self._entries_of(txn.id)[0].ref
+            entry_id = entries_of(txn.id)[0].ref
 
             listed = auth_client.get(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -180,7 +195,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
 
             assert response.status_code == 200
-            assert self._entries_of(txn.id)[0].side.bank_day is None
+            assert entries_of(txn.id)[0].side.bank_day is None
 
     def test_a_purchase_on_a_settled_parent_is_offered(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -210,15 +225,15 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
                     ("100.00", past, False, None),
                 ],
             )
             paid(txn)
             db.session.commit()
-            self._true_up(auth_client, seed_user["account"].id, "5000.00")
-            entry_id = self._entries_of(txn.id)[0].ref
+            true_up(auth_client, seed_user["account"].id, "5000.00")
+            entry_id = entries_of(txn.id)[0].ref
 
             listed = auth_client.get(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -230,7 +245,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 data={"entry_ids": [str(entry_id)]},
             )
 
-            assert self._entries_of(txn.id)[0].side.bank_day is not None
+            assert entries_of(txn.id)[0].side.bank_day is not None
 
     def test_an_already_recorded_purchase_is_not_re_stamped(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -244,20 +259,20 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         """
         with app.app_context():
             past = display_today() - timedelta(days=2)
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
                     ("100.00", past, False, past),
                 ],
             )
-            self._true_up(auth_client, seed_user["account"].id, "5000.00")
-            entry_id = self._entries_of(txn.id)[0].ref
+            true_up(auth_client, seed_user["account"].id, "5000.00")
+            entry_id = entries_of(txn.id)[0].ref
 
             auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
                 data={"entry_ids": [str(entry_id)]},
             )
 
-            assert self._entries_of(txn.id)[0].side.bank_day.day == past
+            assert entries_of(txn.id)[0].side.bank_day.day == past
 
     def test_reconciling_one_account_does_not_touch_another(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -299,11 +314,11 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             db.session.commit()
             account_b_id = account_b.id
 
-            txn_a = self._make_grocery_txn_with_entries(
+            txn_a = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("60.00", past, False, None)],
             )
-            txn_b = self._make_grocery_txn_with_entries(
+            txn_b = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("75.00", past, False, None)],
                 account=account_b,
@@ -311,11 +326,11 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
 
             # BOTH accounts have an asserted day, so B's purchase failing to
             # be recorded cannot be blamed on B having no assertion.
-            self._true_up(auth_client, seed_user["account"].id, "5000.00")
-            self._true_up(auth_client, account_b_id, "3000.00")
+            true_up(auth_client, seed_user["account"].id, "5000.00")
+            true_up(auth_client, account_b_id, "3000.00")
 
-            entry_a_id = self._entries_of(txn_a.id)[0].ref
-            entry_b_id = self._entries_of(txn_b.id)[0].ref
+            entry_a_id = entries_of(txn_a.id)[0].ref
+            entry_b_id = entries_of(txn_b.id)[0].ref
 
             # Reconcile account A, submitting BOTH ids -- the cross-account id
             # is exactly the forged submission the scope has to reject.
@@ -326,9 +341,9 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             assert response.status_code == 200
 
             assert (
-                self._entries_of(txn_a.id)[0].side.bank_day.day == display_today()
+                entries_of(txn_a.id)[0].side.bank_day.day == display_today()
             )
-            assert self._entries_of(txn_b.id)[0].side.bank_day is None
+            assert entries_of(txn_b.id)[0].side.bank_day is None
 
     def test_the_stamped_day_is_the_asserted_day_not_today(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -369,7 +384,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             # answers rather than the same one twice.
             assert asserted_on < display_today()
 
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("64.20", purchased_on, False, None)],
             )
@@ -378,7 +393,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
                 Decimal("1000.00"), settle_instant_on(asserted_on),
             )
             db.session.commit()
-            entry_id = self._entries_of(txn.id)[0].ref
+            entry_id = entries_of(txn.id)[0].ref
 
             # The panel offers it against the BACK-DATED day.
             listed = auth_client.get(f"/accounts/{account.id}/reconcile")
@@ -390,7 +405,7 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             )
             assert response.status_code == 200
 
-            stamped = self._entries_of(txn.id)[0].side.bank_day.day
+            stamped = entries_of(txn.id)[0].side.bank_day.day
             assert stamped == asserted_on
             assert stamped != display_today()
 
@@ -420,12 +435,6 @@ class TestTheReconcileRoutesUngradedBranches:
       posts five figures on every submit.
     """
 
-    _make_grocery_txn_with_entries = (
-        TestTheReconcileRoute._make_grocery_txn_with_entries
-    )
-    _true_up = staticmethod(TestTheReconcileRoute._true_up)
-    _entries_of = staticmethod(TestTheReconcileRoute._entries_of)
-
     @staticmethod
     def _bill(seed_user, period, *, name="Electricity", amount="180.00"):
         """Create a projected NON-envelope row -- correctable, so it draws a box.
@@ -453,14 +462,14 @@ class TestTheReconcileRoutesUngradedBranches:
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [
                     ("106.86", past, False, None),
                     ("249.71", past, False, None),
                 ],
             )
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
-            lands, already = self._entries_of(txn.id)
+            true_up(auth_client, seed_user["account"].id, "4537.66")
+            lands, already = entries_of(txn.id)
             lands_id, already_id = lands.ref, already.ref
             # The second entry is settled behind the panel's back -- the second
             # device.  The form still posts both ids.
@@ -479,7 +488,7 @@ class TestTheReconcileRoutesUngradedBranches:
             assert b"had already been settled elsewhere" in response.data
             assert b"nothing was recorded" not in response.data
             assert response.headers["HX-Trigger"] == "balanceChanged, itemsChanged"
-            by_id = {e.ref: e for e in self._entries_of(txn.id)}
+            by_id = {e.ref: e for e in entries_of(txn.id)}
             assert by_id[lands_id].side.bank_day.day == display_today()
 
     def test_a_submission_that_lands_on_nothing_says_something_else(
@@ -492,12 +501,12 @@ class TestTheReconcileRoutesUngradedBranches:
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
-            txn = self._make_grocery_txn_with_entries(
+            txn = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("106.86", past, False, None)],
             )
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
-            entry_id = self._entries_of(txn.id)[0].ref
+            true_up(auth_client, seed_user["account"].id, "4537.66")
+            entry_id = entries_of(txn.id)[0].ref
             entry_service.update_entry(
                 entry_id, txn.user_id, settle_day=an_entered_day(past),
             )
@@ -537,7 +546,7 @@ class TestTheReconcileRoutesUngradedBranches:
         with app.app_context():
             bill = self._bill(seed_user, seed_periods_today[0])
             bill_id = bill.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             fired = {"flag": False}
             real_settle = transaction_service.settle_transaction
@@ -594,7 +603,7 @@ class TestTheReconcileRoutesUngradedBranches:
             unticked = self._bill(seed_user, seed_periods_today[0],
                                   name="Water", amount="60.00")
             ticked_id, unticked_id = ticked.id, unticked.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -641,12 +650,12 @@ class TestTheReconcileRoutesUngradedBranches:
             # the paycheck the grocery row is generated into, and since ruling
             # R-PC85 a definition's occurrences start above its account's books.
             open_books_before_the_first_assertion(db.session, other)
-            elsewhere = self._make_grocery_txn_with_entries(
+            elsewhere = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today, [], account=other,
                 name="Elsewhere",
             )
             elsewhere_id = elsewhere.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -676,12 +685,12 @@ class TestTheReconcileRoutesUngradedBranches:
         """
         with app.app_context():
             past = display_today() - timedelta(days=1)
-            envelope = self._make_grocery_txn_with_entries(
+            envelope = make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("106.86", past, False, None)],
             )
             bill = self._bill(seed_user, seed_periods_today[0])
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.get(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -717,7 +726,7 @@ class TestTheReconcileRoutesUngradedBranches:
             alongside = self._bill(seed_user, seed_periods_today[0],
                                    name="Water", amount="60.00")
             ticked_id, alongside_id = ticked.id, alongside.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -761,7 +770,7 @@ class TestTheReconcileRoutesUngradedBranches:
             account_id = seed_user["account"].id
             bill = self._bill(seed_user, seed_periods_today[0])
             db.session.commit()
-            self._true_up(auth_client, account_id, "4537.66")
+            true_up(auth_client, account_id, "4537.66")
             amount = "10000000000.00" if refused else "180.00"
 
             answer = auth_client.post(

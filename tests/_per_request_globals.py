@@ -102,14 +102,11 @@ class PerRequestGlobalsClient(FlaskClient):
         """
         if not has_app_context() or app_ctx.app is not self.application:
             return super().run_wsgi_app(environ, buffered=buffered)
-        # The context OBJECT, taken once, so the ``finally`` restores the very
-        # context it swapped rather than whichever one the proxy resolves to
-        # by then.  Pylint: ``protected-access`` -- ``_get_current_object`` is
-        # Werkzeug's documented way to unwrap a ``LocalProxy``.
-        context = app_ctx._get_current_object()  # pylint: disable=protected-access
-        tests_own_g = context.g
-        context.g = self.application.app_ctx_globals_class()
+        # The request pushes no app context of its own over this one, which is
+        # its app's, so ``app_ctx`` is the same context in the ``finally``.
+        tests_own_g = app_ctx.g
+        app_ctx.g = self.application.app_ctx_globals_class()
         try:
             return super().run_wsgi_app(environ, buffered=buffered)
         finally:
-            context.g = tests_own_g
+            app_ctx.g = tests_own_g

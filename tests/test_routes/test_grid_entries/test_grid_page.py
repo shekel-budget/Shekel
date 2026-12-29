@@ -4,14 +4,16 @@ from entry_list_view everywhere, and no cell template reads the amount column.
 
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
+import jinja2
 import pytest
 
 from app.extensions import db
 from app.routes._render_helpers import fragment_basis
 from app.services.cash_ledger import own_amounts_by_key
 
-from tests._test_helpers import current_pay_period
+from tests._test_helpers import append_balance_assertion, current_pay_period, settle_instant_on
 
 from ._helpers import _lists, _create_tracked_txn, _add_entry
 
@@ -94,10 +96,6 @@ class TestTheEntryListContextHasOneProducer:
         later one to be absent; that answer would now contradict the
         reservation, which releases both.
         """
-        from tests._test_helpers import (
-            append_balance_assertion, settle_instant_on,
-        )
-
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             asserted_on = seed_periods_today[0].start_date
@@ -217,10 +215,6 @@ class TestTheAmountFenceIsGone:
         map now cannot ship a wrong figure -- so it is asserted rather than left
         as a property of Jinja nobody wrote down.
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-
-        import jinja2  # pylint: disable=import-outside-toplevel
-
         txn = SimpleNamespace(
             id=1, name="Rent", settled_amount=None,
             estimated_amount=Decimal("1200.00"),
@@ -256,8 +250,6 @@ class TestTheAmountFenceIsGone:
         specific rather than accepting any ``UndefinedError`` the template
         happens to raise first.
         """
-        import jinja2  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             db.session.commit()

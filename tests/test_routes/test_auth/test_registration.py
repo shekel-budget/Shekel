@@ -17,6 +17,7 @@ from app.models.pay_era import CADENCE_DAYS_MAX, CADENCE_DAYS_MIN
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.schemas.validation.pay_periods import PERIOD_BATCH_MAX
 from app.utils.dates import display_today
+from app.utils.log_events import AUTH, EVT_USER_REGISTERED
 from tests._limited_app import limited_app
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._test_helpers import enable_mfa, register_form_data
@@ -243,8 +244,6 @@ class TestRegistration:
         with a structured event including user_id and email so the
         Python tier of the audit story is queryable by event-name.
         """
-        from app.utils.log_events import AUTH, EVT_USER_REGISTERED
-
         with app.app_context():
             with caplog.at_level(logging.INFO, logger="app.routes.auth"):
                 response = client.post("/register", data=register_form_data(

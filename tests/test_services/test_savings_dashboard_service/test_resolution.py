@@ -14,11 +14,12 @@ from app.exceptions import BaselineMissingError
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
+from app.models.interest_params import InterestParams
 from app.models.ref import AccountType
 from app.models.scenario import Scenario
-from app.services import balance_at, savings_dashboard_service
+from app.services import balance_at, dashboard_service, savings_dashboard_service
 from app.services import account_service
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import _resolution as resolution_module, BalanceContext
 
 from tests._test_helpers import (
     current_pay_period,
@@ -154,8 +155,6 @@ class TestCanonicalProducerRouting:
           base_balance = 614.29 - max(500 - 45.71 - 0, 0) = 160.00
           + small positive interest accrual (HYSA is not zero-rate).
         """
-        from app.models.interest_params import InterestParams  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             hysa_type = (
                 db.session.query(AccountType).filter_by(name="HYSA").one()
@@ -300,12 +299,6 @@ class TestOneResolutionPerLoanPerReadPass:
 
     def _count_resolutions(self, monkeypatch):
         """Spy on the db-facing loan resolver; return the per-account call list."""
-        # Pylint: import-outside-toplevel -- the file-wide deferred-import
-        # convention for test-local symbols.
-        from app.services.balance_at import (  # pylint: disable=import-outside-toplevel
-            _resolution as resolution_module,
-        )
-
         calls = []
         real = resolution_module.resolve_loan_bundle
 
@@ -359,11 +352,6 @@ class TestOneResolutionPerLoanPerReadPass:
             loan_id = loan.id
 
             calls = self._count_resolutions(monkeypatch)
-            # Pylint: import-outside-toplevel -- deferred, matching the producer's
-            # own lazy import of the savings package.
-            from app.services import (  # pylint: disable=import-outside-toplevel
-                dashboard_service,
-            )
             dashboard_service.compute_tracks_section(
                 BalanceContext.build(seed_user["user"].id),
             )

@@ -10,9 +10,30 @@ import pytest
 from marshmallow import ValidationError, fields
 
 from app.enums import BusinessDayShiftEnum
-from app.schemas.validation import _helpers, _leftover, _recurrence
+from app.schemas.validation import (
+    _helpers,
+    _leftover,
+    _pay_rhythm,
+    _recurrence,
+    accounts,
+    auth,
+    pay_periods,
+)
 from app.schemas.validation._helpers import RowId
-from app.schemas.validation.merchant_rules import SubmittedAnswer
+from app.schemas.validation.merchant_rules import (
+    ALWAYS_ASK,
+    NEVER,
+    NOT_SAID,
+    RuleAnswerField,
+    SubmittedAnswer,
+)
+from app.schemas.validation.statements import (
+    NEW_ENVELOPE,
+    PurchaseDestination,
+    ReviewedDifferenceField,
+    ReviewedLineField,
+    ReviewedRowField,
+)
 from app.schemas.validation.transfers import BalanceAnswerField
 from app.services.statement_match import (
     ReviewedDifference,
@@ -106,12 +127,6 @@ class TestNoIdFieldWasMissed:
         the strict side, and one that returned something else entirely would
         mean the scan is grading a token that names nothing.
         """
-        # Pylint: ``import-outside-toplevel`` -- resolved here so the
-        # registry in ``_helpers.py`` stays a plain frozenset of names.  The rhythm's
-        # factories moved to ``_pay_rhythm`` at plan step pay_calendar:C17-d-3.
-        # pylint: disable=import-outside-toplevel
-        from app.schemas.validation import _pay_rhythm, pay_periods
-
         modules = {
             "cadence_days_field": _pay_rhythm,
             "day_of_month_field": _pay_rhythm,
@@ -233,11 +248,6 @@ class TestNoIdFieldWasMissed:
         A laxer reading would let ``'007'`` name envelope 7 -- a real budget
         line, in a real pay period, that the owner never picked.
         """
-        from app.schemas.validation.statements import (  # pylint: disable=import-outside-toplevel
-            NEW_ENVELOPE,
-            PurchaseDestination,
-        )
-
         field = PurchaseDestination()
         for lax in ("\u0661\u0662", " 12 ", "+12", "1_0", "007", "-5", "0"):
             with pytest.raises(ValidationError):
@@ -333,10 +343,6 @@ class TestNoIdFieldWasMissed:
         every row -- so a token carrying one would refuse everything, and a
         first draft reading it with a bare ``Decimal()`` would have accepted it.
         """
-        from app.schemas.validation.statements import (  # pylint: disable=import-outside-toplevel
-            ReviewedRowField,
-        )
-
         field = ReviewedRowField()
         for lax in ("\u0661\u0662", " 12 ", "+12", "1_0", "007", "-5", "0"):
             with pytest.raises(ValidationError):
@@ -372,10 +378,6 @@ class TestNoIdFieldWasMissed:
         and a lax reading of it -- ``date.fromisoformat`` alone reads
         ``20260610`` and a datetime -- would accept a body no page rendered.
         """
-        from app.schemas.validation.statements import (  # pylint: disable=import-outside-toplevel
-            ReviewedLineField,
-        )
-
         field = ReviewedLineField()
         for lax in ("\u0661\u0662", " 12 ", "+12", "1_0", "007", "-5", "0"):
             with pytest.raises(ValidationError):
@@ -409,10 +411,6 @@ class TestNoIdFieldWasMissed:
         The FIGURE half is graded here too, for the same ``NaN`` reason: the
         consent gate compares with ``!=``.
         """
-        from app.schemas.validation.statements import (  # pylint: disable=import-outside-toplevel
-            ReviewedDifferenceField,
-        )
-
         field = ReviewedDifferenceField()
         for lax in ("\u0661\u0662", " 12 ", "+12", "1_0", "007", "-5", "0"):
             with pytest.raises(ValidationError):
@@ -475,16 +473,6 @@ class TestNoIdFieldWasMissed:
         envelope the owner never picked, whose rows are then offered for every
         line that merchant ever posts.
         """
-        from app.schemas.validation.merchant_rules import (  # pylint: disable=import-outside-toplevel
-            ALWAYS_ASK,
-            NEVER,
-            NOT_SAID,
-            RuleAnswerField,
-        )
-        from app.schemas.validation.statements import (  # pylint: disable=import-outside-toplevel
-            NEW_ENVELOPE,
-        )
-
         field = RuleAnswerField()
         for lax in ("\u0661\u0662", " 12 ", "+12", "1_0", "007", "-5", "0"):
             with pytest.raises(ValidationError):
@@ -567,11 +555,6 @@ class TestNoIdFieldWasMissed:
         integer.  Otherwise the cheapest way past the sweep would be to
         register a lax integer builder as "not an integer".
         """
-        # Pylint: ``import-outside-toplevel`` -- resolved here so the
-        # registry in ``_helpers.py`` stays a plain frozenset of names.
-        # pylint: disable=import-outside-toplevel
-        from app.schemas.validation import _pay_rhythm, accounts, auth, pay_periods
-
         modules = {
             "_auth_email_field": auth,
             "_cash_back_field": accounts,
@@ -614,10 +597,6 @@ class TestNoIdFieldWasMissed:
         """
         # ``shift_field`` moved with the rest of the rhythm's form to
         # ``_pay_rhythm`` at plan step pay_calendar:C17-d-3.
-        from app.schemas.validation import (  # pylint: disable=import-outside-toplevel
-            _pay_rhythm,
-        )
-
         for factory_name in _STRICT_ROW_ID_FACTORIES:
             factory = getattr(_pay_rhythm, factory_name, None)
             assert factory is not None, (

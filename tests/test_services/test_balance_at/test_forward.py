@@ -19,7 +19,7 @@ from app.exceptions import BaselineMissingError
 from app.extensions import db
 from app.services import balance_at
 from app.services.scenario_resolver import get_baseline_scenario
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import _asset_fold, _inputs, _kind_correct, BalanceContext
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
@@ -355,11 +355,6 @@ class TestForwardBalances:
             ]
             samples = [today, *future]
 
-            # Pylint: ``import-outside-toplevel`` -- the private seam modules
-            # are reached only here, to count the producers' calls.
-            # pylint: disable=import-outside-toplevel
-            from app.services.balance_at import _asset_fold, _kind_correct
-
             positions_calls: list[list[date]] = []
             fold_calls: list[list[date]] = []
             real_positions = _kind_correct.positions
@@ -436,11 +431,6 @@ class TestForwardBalances:
                 account: balance_at.balance_at(account, bctx, today)
                 for account in accounts
             }
-
-            # Pylint: ``import-outside-toplevel`` -- the private seam module is
-            # reached only here, to count the loader's calls.
-            # pylint: disable=import-outside-toplevel
-            from app.services.balance_at import _inputs
 
             loader_calls: list[list[int]] = []
             real_loader = _inputs.load_investment_params_for_accounts

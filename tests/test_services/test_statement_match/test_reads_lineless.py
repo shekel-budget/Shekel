@@ -26,7 +26,10 @@ bought is graded in
 ``test_reconcile.test_the_hero.TestACaptionCountsOnlyWhatItsTabCanDraw``.
 """
 
+import logging
+
 from app.extensions import db
+from app.services import statement_match
 from app.services.statement_match._accepted_view import (
     accepted_counts,
     accepted_groups,
@@ -37,7 +40,7 @@ from app.services.statement_match._release import (
 )
 from tests._empty import EMPTY_LIST
 
-from ._builders import a_bank_line, a_transaction, an_import
+from ._builders import a_bank_line, a_scope, a_submission, a_transaction, an_import
 
 
 def _planted_lineless(seed_user):
@@ -61,9 +64,6 @@ def _planted_lineless(seed_user):
     Returns:
         The id the app names the act by.
     """
-    from app.services import statement_match
-    from ._builders import a_scope, a_submission
-
     statement = an_import(seed_user)
     line = a_bank_line(seed_user, statement, amount="-180.00")
     txn = a_transaction(seed_user, amount="180.00")
@@ -117,8 +117,6 @@ class TestALinelessActDoesNotBreakTheScreen:
         narrows the caption, and it runs on every render of the page that shows
         both numbers.
         """
-        import logging
-
         match_id = _planted_lineless(seed_user)
 
         with caplog.at_level(logging.ERROR):

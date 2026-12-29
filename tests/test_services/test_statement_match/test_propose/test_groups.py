@@ -5,8 +5,8 @@ the group search reports the days it skipped.
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app.services.statement_match._subjects import CandidateRow, RowKind
-from app.services.statement_match._propose import MAX_GROUP_DAY_ROWS, _day_buckets, propose
+from app.services.statement_match import CandidateRow, propose, RowKind
+from app.services.statement_match._propose import MAX_GROUP_DAY_ROWS, _day_buckets
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 
 from ._helpers import _offers, _DAY, _line, _row, _bill

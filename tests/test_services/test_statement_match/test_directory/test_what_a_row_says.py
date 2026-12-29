@@ -10,15 +10,13 @@ import pytest
 from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.models.category import Category
-from app.services.statement_match import RuleAnswer, review_set
+from app.services.statement_match import RuleAnswer, review_set, CreationBars, RuleView
 from app.services.statement_match._directory import (
     NOT_SAID,
     MerchantActivity,
     merchant_activity,
     says_of,
 )
-from app.services.statement_match._bars import CreationBars
-from app.services.statement_match._rules import RuleView
 from app.services.statement_match._section import merchant_summary
 from app.utils.dates import display_today
 

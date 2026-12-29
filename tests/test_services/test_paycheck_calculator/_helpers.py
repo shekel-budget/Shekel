@@ -7,7 +7,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum, CalcMethodEnum, PaycheckLineKindEnum, TaxTypeEnum
+from app.enums import (
+    BusinessDayShiftEnum,
+    CalcMethodEnum,
+    PaycheckLineKindEnum,
+    PeriodPlacementEnum,
+    RecurrenceUnitEnum,
+    TaxTypeEnum,
+)
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.pay_rhythm import Era, FixedDays, Rhythm
 from app.services.payroll_basis import PayrollBasis
@@ -149,8 +156,6 @@ class FakeRule:
 
 def twenty_four_rule(starts_on, **kwargs):
     """The rule migration 542c61e48ee8 writes for a 24-per-year line."""
-    # pylint: disable=import-outside-toplevel
-    from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
     return FakeRule(
         unit=RecurrenceUnitEnum.PERIOD,
         placement=PeriodPlacementEnum.CONTAINING_DATE,
@@ -160,8 +165,6 @@ def twenty_four_rule(starts_on, **kwargs):
 
 def twelve_rule(starts_on, **kwargs):
     """The rule migration 542c61e48ee8 writes for a 12-per-year line."""
-    # pylint: disable=import-outside-toplevel
-    from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
     return FakeRule(
         unit=RecurrenceUnitEnum.MONTH,
         placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,

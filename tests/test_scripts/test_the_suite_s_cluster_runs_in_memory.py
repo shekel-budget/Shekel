@@ -5,7 +5,7 @@ of the container's own, so the hundreds of gigabytes of pages a run dirties neve
 disk.  The stub-driven cases (``test_private_cluster.py``) grade the ``docker run`` that asks
 for it; this asks the cluster itself, which only a real run can answer.
 """
-from tests._worker_database import _ADMIN_CONNECTION
+from tests._worker_database import ADMIN_CONNECTION
 
 
 def test_the_suite_s_cluster_keeps_its_data_directory_in_memory():
@@ -13,7 +13,7 @@ def test_the_suite_s_cluster_keeps_its_data_directory_in_memory():
     ``data_directory`` is a mount point in its ``/proc/self/mounts``, of type ``tmpfs``.
     Read on the worker's admin connection, as the image's superuser, so ``pg_read_file``
     may read it."""
-    with _ADMIN_CONNECTION.cursor() as cur:
+    with ADMIN_CONNECTION.cursor() as cur:
         cur.execute(
             "SELECT current_setting('data_directory'), pg_read_file('/proc/self/mounts')"
         )

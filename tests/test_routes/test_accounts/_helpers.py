@@ -5,23 +5,23 @@
 from datetime import date
 from decimal import Decimal
 
+from flask import template_rendered
 from sqlalchemy import text
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.models.user import User, UserSettings
 from app.models.ref import AccountType
-from app.services.auth_service import hash_password
-from app.services import transfer_service
+from app.services import account_service, transfer_service
 from app.utils.dates import display_today
+from tests._cards import add_card
 from tests._events import Plan, bought, events_of
+from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
     make_expense_template,
-    open_owner_calendar,
 )
 from tests._seed_owner_fixtures import OWNERS_PAGE
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
@@ -46,24 +46,7 @@ def _create_other_user_account():
     Returns:
         dict with keys: user, account.
     """
-    from app.services import account_service  # pylint: disable=import-outside-toplevel
-
-    other_user = User(
-        email="other@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other User",
-    )
-    db.session.add(other_user)
-    db.session.flush()
-
-    settings = UserSettings(user_id=other_user.id)
-    db.session.add(settings)
-
-    # The factory needs at least one period to anchor against.  Dated far
-    # before any test's typical 2026 range so it does not collide with periods
-    # generated later by the test body.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    open_owner_calendar(other_user.id, date(2024, 1, 5))
+    other_user = add_other_owner()
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     account = account_service.create_account(
@@ -79,121 +62,90 @@ def _create_other_user_account():
     return {"user": other_user, "account": account}
 
 
-class _TestTheReconcileRouteMembers:
-    """The reconcile step's two doors -- plan step S1-c, ruling R-DH (d) / 12.5.
+def make_grocery_txn_with_entries(
+    seed_user, seed_periods_today, entries, account=None,
+    name="Groceries",
+):
+    """Create a tracked grocery transaction with the given entries.
 
-    **This class covered a DELETED function.**  It graded
-    ``entry_service.clear_entries_for_anchor_true_up``: a bulk ``UPDATE`` that
-    flipped ``is_cleared = TRUE`` on every past-dated entry of a projected
-    parent, fired as a side effect of every checking anchor true-up.  Whether a
-    purchase counted as reconciled was therefore decided by the order two
-    buttons were pressed -- record then true up and it cleared, true up then
-    record and it never did -- which is 14 of the developer's 53 same-day
-    entries.  The flag, the bulk update and its two log events are gone.
+    Args:
+        seed_user: seed_user fixture dict.
+        seed_periods_today: list of PayPeriods.
+        entries: list of ``(amount, purchased_on, on_card, settled_on)``
+            tuples.  ``on_card`` puts the purchase ON a card added for
+            the row (the old CC flag stood for it until step#1034's
+            task#5586).  ``settled_on`` is the day the bank was seen to
+            take the purchase, or ``None`` for one not yet seen -- the
+            fourth element was a ``is_cleared`` bool until plan step S1-c.
+        account: the Account the template and transaction belong
+            to.  Defaults to the seed_user's primary checking
+            account; pass a second account to exercise the
+            per-account scope of the reconcile.
+        name: the envelope's name, on both the template and the row.
+            Defaults to "Groceries"; pass a second name to exercise the
+            per-envelope GROUPING (plan step X-f2-c1), which needs two
+            distinguishable blocks in one panel.
 
-    What replaced it is an ASKED question rather than a guessed one: after a
-    successful true-up the app lists the purchases it still thinks are
-    outstanding and the user ticks the ones their statement shows
-    (``GET`` / ``POST /accounts/<id>/reconcile``).  A tick stamps
-    ``settled_on`` with the assertion's own ``observed_on`` -- an upper bound on
-    the true posting day, and the only bound the reconciliation predicate
-    consumes, so no answer changes by sharpening it.
-
-    The per-account scoping case SURVIVES the re-ruling because the invariant
-    it names is unchanged and still real: reconciling account A must not touch
-    account B's purchases.  The exhaustive scoping matrix (another user, a
-    credit purchase, a settled parent, an already-recorded entry) is graded at
-    the service in ``test_services/test_reconcile_service/test_the_outstanding_set.py``; what is
-    graded here is the ROUTE -- that it resolves the assertion day itself, refuses a
-    non-owner, and commits.
+    Returns:
+        The Transaction object -- the engine's row of a priced envelope
+        definition on *account* (:func:`generate_row_of`, plan step
+        balance:X-cf-4).
     """
+    template = make_expense_template(
+        db.session, seed_user, amount="500.00", name=name,
+        category_key="Groceries", is_envelope=True, account=account,
+    )
+    txn = generate_row_of(template, seed_periods_today[0])
+    card = (
+        add_card(seed_user) if any(entry[2] for entry in entries) else None
+    )
 
-    def _make_grocery_txn_with_entries(
-        self, seed_user, seed_periods_today, entries, account=None,
-        name="Groceries",
-    ):
-        """Create a tracked grocery transaction with the given entries.
-
-        Args:
-            seed_user: seed_user fixture dict.
-            seed_periods_today: list of PayPeriods.
-            entries: list of ``(amount, purchased_on, on_card, settled_on)``
-                tuples.  ``on_card`` puts the purchase ON a card added for
-                the row (the old CC flag stood for it until step#1034's
-                task#5586).  ``settled_on`` is the day the bank was seen to
-                take the purchase, or ``None`` for one not yet seen -- the
-                fourth element was a ``is_cleared`` bool until plan step S1-c.
-            account: the Account the template and transaction belong
-                to.  Defaults to the seed_user's primary checking
-                account; pass a second account to exercise the
-                per-account scope of the reconcile.
-            name: the envelope's name, on both the template and the row.
-                Defaults to "Groceries"; pass a second name to exercise the
-                per-envelope GROUPING (plan step X-f2-c1), which needs two
-                distinguishable blocks in one panel.
-
-        Returns:
-            The Transaction object -- the engine's row of a priced envelope
-            definition on *account* (:func:`generate_row_of`, plan step
-            balance:X-cf-4).
-        """
-        from tests._cards import add_card
-
-        template = make_expense_template(
-            db.session, seed_user, amount="500.00", name=name,
-            category_key="Groceries", is_envelope=True, account=account,
+    for amount, purchased_on, on_card, settled_on in entries:
+        bought(
+            txn, Decimal(amount), purchased_on,
+            account=card if on_card else None, bank_day=settled_on,
+            description="Test purchase",
         )
-        txn = generate_row_of(template, seed_periods_today[0])
-        card = (
-            add_card(seed_user) if any(entry[2] for entry in entries) else None
-        )
+    db.session.commit()
+    return txn
 
-        for amount, purchased_on, on_card, settled_on in entries:
-            bought(
-                txn, Decimal(amount), purchased_on,
-                account=card if on_card else None, bank_day=settled_on,
-                description="Test purchase",
-            )
-        db.session.commit()
-        return txn
 
-    @staticmethod
-    def _true_up(auth_client, account_id, balance, observed_on=None, revert=None):
-        """Assert *balance* through the real PATCH route.
+def true_up(auth_client, account_id, balance, observed_on=None, revert=None):
+    """Assert *balance* through the real PATCH route.
 
-        The reconcile route reads the account's LATEST asserted day and stamps
-        it, so the fixtures true up first rather than hand-writing a history
-        row: that is the production sequence (read your bank balance, enter it,
-        then tick off what it contained) and it is the sequence whose ORDER the
-        retired flag got wrong.
+    The reconcile route reads the account's LATEST asserted day and stamps
+    it, so the fixtures true up first rather than hand-writing a history
+    row: that is the production sequence (read your bank balance, enter it,
+    then tick off what it contained) and it is the sequence whose ORDER the
+    retired flag got wrong.
 
-        Args:
-            auth_client: the authenticated client.
-            account_id: the account to assert about.
-            balance: the balance string to submit.
-            observed_on: an optional civil day to submit as the statement date
-                (plan step X-f1c4c).  ``None`` submits the field not at all,
-                which the write door reads as the user's today.
-            revert: an optional surface token naming which of the five openers
-                the editor was opened from.  ``None`` is the grid default.  It
-                exists because the success response BRANCHES on it, and a
-                caller that never passes one grades only the fall-through.
-        """
-        data = {"anchor_balance": balance}
-        if observed_on is not None:
-            data["observed_on"] = observed_on.isoformat()
-        url = f"/accounts/{account_id}/true-up"
-        if revert is not None:
-            url = f"{url}?revert={revert}"
-        response = auth_client.patch(url, data=data)
-        assert response.status_code == 200
-        return response
+    Args:
+        auth_client: the authenticated client.
+        account_id: the account to assert about.
+        balance: the balance string to submit.
+        observed_on: an optional civil day to submit as the statement date
+            (plan step X-f1c4c).  ``None`` submits the field not at all,
+            which the write door reads as the user's today.
+        revert: an optional surface token naming which of the five openers
+            the editor was opened from.  ``None`` is the grid default.  It
+            exists because the success response BRANCHES on it, and a
+            caller that never passes one grades only the fall-through.
+    """
+    data = {"anchor_balance": balance}
+    if observed_on is not None:
+        data["observed_on"] = observed_on.isoformat()
+    url = f"/accounts/{account_id}/true-up"
+    if revert is not None:
+        url = f"{url}?revert={revert}"
+    response = auth_client.patch(url, data=data)
+    assert response.status_code == 200
+    return response
 
-    @staticmethod
-    def _entries_of(txn_id):
-        """Return what moved under a transaction, freshest read, in the order recorded."""
-        db.session.expire_all()
-        return events_of(Plan(txn_id))
+
+def entries_of(txn_id):
+    """Return what moved under a transaction, freshest read, in the order recorded."""
+    db.session.expire_all()
+    return events_of(Plan(txn_id))
 
 
 # ── Commit 7: canonical entries-aware producer routing ─────────────
@@ -248,10 +200,6 @@ def _capture_cash_detail_context(app, auth_client, account_id, *, setup=False):
     Asserts the cash-detail template rendered (a 200 page), so the helper
     fails loud on a redirect / 404 rather than reading a wrong context.
     """
-    # Pylint: import-outside-toplevel -- deferred import is the file-wide
-    # test convention.
-    from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
     recorded = []
 
     def _record(_sender, template, context, **_extra):

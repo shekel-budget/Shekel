@@ -14,7 +14,7 @@ and ownership isolation holds.  The producer's arithmetic is locked
 separately in the ``tests/test_services/test_recurring_view/`` package.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -506,8 +506,6 @@ class TestTheRenderedRecurrenceCell:
         self, auth_client, seed_user, seed_periods_today,
     ):
         """The closing bound is a separate line, not folded into the phrase."""
-        from datetime import timedelta  # pylint: disable=import-outside-toplevel
-
         user = seed_user["user"]
         end = seed_periods_today[0].start_date + timedelta(days=800)
         # Authored WITH the cadence rather than assigned to the rule

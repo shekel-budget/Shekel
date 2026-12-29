@@ -16,11 +16,14 @@ from html import unescape
 import pytest
 from markupsafe import escape
 
+from app import ref_cache
+from app.enums import AcctCategoryEnum
 from app.exceptions import RequiredRecordMissing
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.user import UserSettings
+from app.services import account_service
 from app.tax_law import LAW, TaxLaw
 from tests._made_up_federal import made_up_credits, made_up_federal
 from tests._test_helpers import (
@@ -313,9 +316,6 @@ class TestSettingsDashboard:
 
     def test_settings_create_full_type_via_form(self, app, auth_client):
         """POST with all metadata fields creates a complete account type."""
-        from app import ref_cache
-        from app.enums import AcctCategoryEnum
-
         with app.app_context():
             liability_id = ref_cache.acct_category_id(AcctCategoryEnum.LIABILITY)
             resp = auth_client.post(
@@ -351,9 +351,6 @@ class TestSettingsDashboard:
         treated as a seeded built-in and the route would reject the
         mutation with a 404-equivalent flash.
         """
-        from app import ref_cache
-        from app.enums import AcctCategoryEnum
-
         with app.app_context():
             custom_type = AccountType(
                 name="EditMetaTest",
@@ -708,8 +705,6 @@ class TestDefaultGridAccountPicker:
         ignores would be a lie in the UI.
         """
         with app.app_context():
-            from app.services import account_service  # pylint: disable=import-outside-toplevel
-
             mortgage_type = db.session.query(AccountType).filter_by(
                 name="Mortgage",
             ).one()

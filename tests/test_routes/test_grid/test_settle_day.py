@@ -5,6 +5,8 @@ in the grid.
 from datetime import timedelta
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import balance_at
@@ -40,9 +42,6 @@ class TestSettleDayLifecycle:
 
     def _create_test_txn(self, seed_user, seed_periods_today):
         """Create a projected expense transaction for testing."""
-        from app import ref_cache
-        from app.enums import TxnTypeEnum
-
         expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
 
         txn = one_off_row_of(
@@ -61,9 +60,6 @@ class TestSettleDayLifecycle:
 
     def _create_income_txn(self, seed_user, seed_periods_today):
         """Create a projected income transaction for testing."""
-        from app import ref_cache
-        from app.enums import TxnTypeEnum
-
         income_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
 
         txn = one_off_row_of(
@@ -111,9 +107,6 @@ class TestSettleDayLifecycle:
     ):
         """PATCH /transactions/<id> reverting to Projected clears the settle day."""
         with app.app_context():
-            from app import ref_cache
-            from app.enums import StatusEnum
-
             txn = self._create_test_txn(seed_user, seed_periods_today)
 
             # Mark done to record the settle day.
@@ -145,9 +138,6 @@ class TestSettleDayLifecycle:
         if the seam had never cleared it.
         """
         with app.app_context():
-            from app import ref_cache
-            from app.enums import StatusEnum
-
             txn = self._create_test_txn(seed_user, seed_periods_today)
 
             # First mark done.
@@ -416,9 +406,6 @@ class TestSettleDayLifecycle:
         balance keeping money the user just said was never spent.
         """
         with app.app_context():
-            from app import ref_cache
-            from app.enums import StatusEnum
-
             settled_day = display_today() - timedelta(days=3)
             txn = self._settled_txn_dated(
                 seed_user, seed_periods_today, settled_day,
@@ -708,9 +695,6 @@ class TestSettleDayLifecycle:
         Projected row records the timestamp the same way mark_done does.
         """
         with app.app_context():
-            from app import ref_cache
-            from app.enums import StatusEnum
-
             txn = self._create_test_txn(seed_user, seed_periods_today)
             assert _has_no_day(txn)
 

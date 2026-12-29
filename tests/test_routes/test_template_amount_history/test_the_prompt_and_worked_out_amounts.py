@@ -16,7 +16,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import template_amount_service as tas
+from app.services import template_amount_service as tas, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.obligations_aggregator import todays_price
@@ -35,11 +35,19 @@ from tests._seed_owner_fixtures import log_in_seed_user
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests._form_controls import enabled_form_controls
+from tests.test_routes.test_templates._helpers import _create_template, _future_override_txn
 
 from ._helpers import (
     _template_with_history,
     _transfer_template,
 )
+
+
+def _price_series(template):
+    """The template's price series as ``[(date, amount), ...]``."""
+    return [
+        (v.effective_date, v.amount) for v in tas.amount_versions(template)
+    ]
 
 
 class TestTheConflictChooserRoundTrip:
@@ -52,13 +60,6 @@ class TestTheConflictChooserRoundTrip:
     Apply pass has to record it exactly once -- otherwise a user who thinks
     better of a change leaves a version behind, or one who confirms it gets two.
     """
-
-    @staticmethod
-    def _series(template):
-        """The template's price series as ``[(date, amount), ...]``."""
-        return [
-            (v.effective_date, v.amount) for v in tas.amount_versions(template)
-        ]
 
     def _template_with_conflict(self, seed_user):
         """A recurring template whose latest upcoming instance is hand-edited.
@@ -88,9 +89,6 @@ class TestTheConflictChooserRoundTrip:
         stays future, after every existing version, so the delta below is an
         append in sorted order.*
         """
-        from tests.test_routes.test_templates._helpers import (
-            _create_template, _future_override_txn,
-        )
         template = _create_template(
             seed_user, cadence=EVERY_PERIOD, amount="1200.00",
         )
@@ -99,7 +97,7 @@ class TestTheConflictChooserRoundTrip:
         )
         db.session.commit()
         txn = _future_override_txn(seed_user, template, amount="1500.00")
-        return template, txn, self._series(template)
+        return template, txn, _price_series(template)
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_the_chooser_leaves_no_price_behind(self, app, auth_client, seed_user):
@@ -121,7 +119,7 @@ class TestTheConflictChooserRoundTrip:
             assert newest_price(template) == Decimal("1200.00")
             # Nothing recorded and nothing withdrawn: the rollback took the
             # whole pending edit, price included.
-            assert self._series(template) == before
+            assert _price_series(template) == before
             assert (rise, Decimal("1400.00")) not in before
 
     @pytest.mark.usefixtures("seed_periods_today")
@@ -147,7 +145,7 @@ class TestTheConflictChooserRoundTrip:
             # pass recording it at the wrong date shows up in the pair.
             # The rise is dated after every existing version, so appending is
             # the sorted order rather than an accident of it.
-            assert self._series(template) == before + [
+            assert _price_series(template) == before + [
                 (rise, Decimal("1400.00")),
             ]
 
@@ -247,9 +245,6 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         moved.
         """
         with app.app_context():
-            from tests.test_routes.test_templates._helpers import (
-                _create_template, _future_override_txn,
-            )
             template = _create_template(
                 seed_user, cadence=EVERY_PERIOD, amount="1200.00",
             )
@@ -260,7 +255,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             )
             db.session.commit()
             tid = template.id
-            before = TestTheConflictChooserRoundTrip._series(template)
+            before = _price_series(template)
 
             resp = auth_client.post(f"/templates/{tid}", data={
                 "amount": "1300.00",
@@ -276,7 +271,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             assert "$1,800.00" not in body
             # The page rolled the pending edit back, price included.
             db.session.expire_all()
-            assert TestTheConflictChooserRoundTrip._series(
+            assert _price_series(
                 db.session.get(TransactionTemplate, tid),
             ) == before
 
@@ -292,9 +287,6 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         shows none.
         """
         with app.app_context():
-            from tests.test_routes.test_templates._helpers import (
-                _create_template, _future_override_txn,
-            )
             template = _create_template(
                 seed_user, name="Day Job", txn_type="Income",
                 cadence=EVERY_PERIOD, amount="2000.00",
@@ -304,7 +296,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             db.session.commit()
             txn = _future_override_txn(seed_user, template, amount="2500.00")
             tid, txn_id = template.id, txn.id
-            before = TestTheConflictChooserRoundTrip._series(template)
+            before = _price_series(template)
             assert before, "precondition: the definition holds a dormant series"
 
             resp = auth_client.post(f"/templates/{tid}", data={
@@ -316,7 +308,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             db.session.expire_all()
             saved = db.session.get(TransactionTemplate, tid)
             assert saved.name == "Day Job, renamed"
-            assert TestTheConflictChooserRoundTrip._series(saved) == before
+            assert _price_series(saved) == before
             kept = db.session.get(Transaction, txn_id)
             assert kept.is_override is True
             assert resolved_amount(kept) == Decimal("2500.00")
@@ -334,7 +326,6 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         a dormant series as the salary case does.
         """
         with app.app_context():
-            from app.services import transfer_recurrence
             loan = create_loan_account(seed_user, db.session)
             template = make_loan_payment_template(
                 db.session, seed_user, loan, amount="500.00",
@@ -359,7 +350,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             transfer_repriced_by_the_owner(latest, "650.00")
             db.session.commit()
             tid, latest_id = template.id, latest.id
-            before = TestTheConflictChooserRoundTrip._series(template)
+            before = _price_series(template)
             assert before, "precondition: the payment holds a dormant series"
 
             resp = auth_client.post(f"/transfers/{tid}", data={
@@ -376,7 +367,7 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
             db.session.expire_all()
             saved = db.session.get(TransferTemplate, tid)
             assert saved.name == "Loan payment, renamed"
-            assert TestTheConflictChooserRoundTrip._series(saved) == before
+            assert _price_series(saved) == before
             kept = db.session.get(Transfer, latest_id)
             assert kept.is_override is True
             assert transfer_amount(kept) == Decimal("650.00")
@@ -400,7 +391,6 @@ class TestAWorkedOutAmountIsShownNotTyped:
     @staticmethod
     def _salary_definition(seed_user):
         """A paycheck definition priced at $2,000.00 before its profile named it."""
-        from tests.test_routes.test_templates._helpers import _create_template
         template = _create_template(
             seed_user, name="Day Job", txn_type="Income",
             cadence=EVERY_PERIOD, amount="2000.00",
@@ -480,7 +470,7 @@ class TestAWorkedOutAmountIsShownNotTyped:
         with app.app_context():
             template = self._salary_definition(seed_user)
             tid = template.id
-            before = TestTheConflictChooserRoundTrip._series(template)
+            before = _price_series(template)
 
             resp = auth_client.post(f"/templates/{tid}", data={
                 "name": "Day Job, renamed", "amount": "2600.00",
@@ -495,7 +485,7 @@ class TestAWorkedOutAmountIsShownNotTyped:
             db.session.expire_all()
             saved = db.session.get(TransactionTemplate, tid)
             assert saved.name == "Day Job"
-            assert TestTheConflictChooserRoundTrip._series(saved) == before
+            assert _price_series(saved) == before
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_typed_amount_on_a_tracking_payment_is_refused_whole(
@@ -505,7 +495,7 @@ class TestAWorkedOutAmountIsShownNotTyped:
         with app.app_context():
             template = self._tracking_payment(seed_user)
             tid, name = template.id, template.name
-            before = TestTheConflictChooserRoundTrip._series(template)
+            before = _price_series(template)
 
             resp = auth_client.post(f"/transfers/{tid}", data={
                 "name": "Loan payment, renamed",
@@ -526,7 +516,16 @@ class TestAWorkedOutAmountIsShownNotTyped:
             db.session.expire_all()
             saved = db.session.get(TransferTemplate, tid)
             assert saved.name == name
-            assert TestTheConflictChooserRoundTrip._series(saved) == before
+            assert _price_series(saved) == before
+
+
+def _box_value(body):
+    """The value the edit form's Amount box is prefilled with."""
+    box = re.search(r'<input[^>]*\bname="amount"[^>]*>', body)
+    assert box is not None, "the edit form renders an Amount box"
+    value = re.search(r'\bvalue="([^"]*)"', box.group(0))
+    assert value is not None, box.group(0)
+    return value.group(1)
 
 
 class TestTheBoxIsReadOnTheOwnersDay:
@@ -577,18 +576,9 @@ class TestTheBoxIsReadOnTheOwnersDay:
         )
         return owners_day
 
-    @staticmethod
-    def _box_value(body):
-        """The value the edit form's Amount box is prefilled with."""
-        box = re.search(r'<input[^>]*\bname="amount"[^>]*>', body)
-        assert box is not None, "the edit form renders an Amount box"
-        value = re.search(r'\bvalue="([^"]*)"', box.group(0))
-        assert value is not None, box.group(0)
-        return value.group(1)
-
     def _assert_the_form_offers_todays_price(self, body):
         """The box offers today's price, and the panel calls the rise Scheduled."""
-        assert self._box_value(body) == self._PRICE
+        assert _box_value(body) == self._PRICE
         # The rise is the one version that can be Scheduled (the other is
         # dated 2020), and only on a day before the rise's.
         assert "amount-ver--scheduled" in body, (
@@ -607,14 +597,14 @@ class TestTheBoxIsReadOnTheOwnersDay:
                 (owners_day + timedelta(days=1), self._RISE),
             ])
             tid = template.id
-            before = TestTheConflictChooserRoundTrip._series(template)
+            before = _price_series(template)
 
             body = auth_client.get(f"/templates/{tid}/edit").get_data(as_text=True)
             self._assert_the_form_offers_todays_price(body)
 
             resp = auth_client.post(f"/templates/{tid}", data={
                 "name": "Geico Auto",
-                "amount": self._box_value(body),
+                "amount": _box_value(body),
                 "effective_from": "",
                 "version_id": str(template.version_id),
             }, follow_redirects=True)
@@ -623,7 +613,7 @@ class TestTheBoxIsReadOnTheOwnersDay:
             db.session.expire_all()
             saved = db.session.get(TransactionTemplate, tid)
             assert saved.name == "Geico Auto"
-            assert TestTheConflictChooserRoundTrip._series(saved) == before
+            assert _price_series(saved) == before
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_transfer_definitions_rename_restates_nothing(
@@ -639,14 +629,14 @@ class TestTheBoxIsReadOnTheOwnersDay:
             )
             db.session.commit()
             tid = template.id
-            before = TestTheConflictChooserRoundTrip._series(template)
+            before = _price_series(template)
 
             body = auth_client.get(f"/transfers/{tid}/edit").get_data(as_text=True)
             self._assert_the_form_offers_todays_price(body)
 
             resp = auth_client.post(f"/transfers/{tid}", data={
                 "name": "Money Market Contribution, renamed",
-                "amount": self._box_value(body),
+                "amount": _box_value(body),
                 "effective_from": "",
                 "from_account_id": str(template.newest_from_account_id),
                 "to_account_id": str(template.newest_to_account_id),
@@ -658,7 +648,7 @@ class TestTheBoxIsReadOnTheOwnersDay:
             db.session.expire_all()
             saved = db.session.get(TransferTemplate, tid)
             assert saved.name == "Money Market Contribution, renamed"
-            assert TestTheConflictChooserRoundTrip._series(saved) == before
+            assert _price_series(saved) == before
 
 
 class TestTheBoxLeavesOutAStandingExtra:
@@ -688,7 +678,7 @@ class TestTheBoxLeavesOutAStandingExtra:
             derive_from_loan=False, extra_principal="100.00",
         )
         db.session.commit()
-        series = TestTheConflictChooserRoundTrip._series(template)
+        series = _price_series(template)
         assert series == [(None, Decimal("500.00"))], (
             "precondition: one stated price, $500.00"
         )
@@ -704,7 +694,7 @@ class TestTheBoxLeavesOutAStandingExtra:
                 f"/transfers/{template.id}/edit",
             ).get_data(as_text=True)
 
-            assert TestTheBoxIsReadOnTheOwnersDay._box_value(body) == "500.00"
+            assert _box_value(body) == "500.00"
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_saving_the_form_unchanged_restates_nothing(self, app, auth_client, seed_user):
@@ -730,7 +720,7 @@ class TestTheBoxLeavesOutAStandingExtra:
             )
             db.session.expire_all()
             saved = db.session.get(TransferTemplate, tid)
-            assert TestTheConflictChooserRoundTrip._series(saved) == before
+            assert _price_series(saved) == before
             # Amount rule 4's manual arm: $500.00 stated + $100.00 extra =
             # $600.00 leaves checking.
             assert todays_price(

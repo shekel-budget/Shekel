@@ -9,9 +9,9 @@ from app.services.statement_match import (
     RowKind,
     Tab,
     reconcile_page,
+    ReviewedDifference,
 )
 from app.services.statement_match._preview import NOTHING_TICKED
-from app.services.statement_match._submission import ReviewedDifference
 
 from tests.test_services.test_statement_match._builders import (
     a_rule,

@@ -25,6 +25,14 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app import ref_cache
+from app.enums import (
+    BusinessDayShiftEnum,
+    PeriodPlacementEnum,
+    RecurrenceUnitEnum,
+    StatusEnum,
+    TxnTypeEnum,
+)
 from app.extensions import db
 from tests._test_helpers import bare_expense_template
 
@@ -254,13 +262,6 @@ def test_server_default_fills_omitted_recurrence_integers(seed_user):
     occurrence on every read now, so there is no stored value for a default to
     fill.
     """
-    from app import ref_cache  # pylint: disable=import-outside-toplevel
-    from app.enums import (  # pylint: disable=import-outside-toplevel
-        BusinessDayShiftEnum,
-        PeriodPlacementEnum,
-        RecurrenceUnitEnum,
-    )
-
     # The cadence columns are stated because plan step R7c-b made them NOT
     # NULL, and the OWNER because plan step R-F6 made a rule belong to exactly
     # one definition (``ck_recurrence_rules_one_owner``).  Omitting either
@@ -307,9 +308,6 @@ def test_transactions_is_override_and_is_deleted_default_to_false(seed_user, see
     rather than an ORM-driven create so the test exercises the
     storage tier exclusively.
     """
-    from app import ref_cache  # pylint: disable=import-outside-toplevel
-    from app.enums import StatusEnum, TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
     db.session.execute(db.text(
         "INSERT INTO budget.transactions "
         "(template_id, user_id, account_id, pay_period_id, scenario_id, "

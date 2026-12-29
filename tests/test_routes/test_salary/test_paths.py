@@ -18,7 +18,7 @@ from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.ref import CalcMethod, PaycheckLineKind, FilingStatus, RaiseType
 from app.enums import WithholdingKindEnum
-from app.services import recurrence_engine
+from app.services import cash_ledger, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.obligations_aggregator import todays_price
@@ -375,10 +375,6 @@ class TestNetBiweeklyMismatchFixes:
 
             gross_biweekly = (Decimal("75000.00") / 26).quantize(Decimal("0.01"))
 
-            # Pylint: ``import-outside-toplevel`` -- the amount model is not
-            # this module's subject and is imported where it is used, as the
-            # recurrence engine above it is.
-            from app.services import cash_ledger  # pylint: disable=import-outside-toplevel
             priced = cash_ledger.amounts_by_key(
                 [txn_2026, txn_2027],
                 cash_ledger.derived_amount_basis(user.id, seed_user["scenario"].id),

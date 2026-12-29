@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
+from app.models.investment_params import InvestmentParams
 from app.services.pay_calendar import calendar_for
 from app.services.projection_inputs import load_payroll_feeds
 from app.services import balance_at
@@ -40,7 +41,6 @@ class TestThePerPeriodGrossIsTheENGINES:
     @staticmethod
     def _feed_for(user_id, profile, account_id):
         """Price *account_id*'s feed off *profile* as the funding job."""
-        from app.models.investment_params import InvestmentParams
         params = db.session.query(InvestmentParams).filter_by(
             account_id=account_id,
         ).one()
@@ -129,7 +129,6 @@ class TestThePerPeriodGrossIsTheENGINES:
             )
             db.session.commit()
 
-            from app.models.investment_params import InvestmentParams
             params = db.session.query(InvestmentParams).filter_by(
                 account_id=account.id,
             ).one()
@@ -195,7 +194,6 @@ class TestConsumerIntegration:
             )
             db.session.commit()
 
-            from app.models.investment_params import InvestmentParams
             params = db.session.query(InvestmentParams).filter_by(
                 account_id=inv.id,
             ).one()

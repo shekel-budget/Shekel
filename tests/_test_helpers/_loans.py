@@ -4,11 +4,20 @@ its genesis ledger and its escrow lines.
 
 from collections import namedtuple
 from dataclasses import dataclass
-from datetime import date as _real_date
+from datetime import date as _real_date, timedelta
 from decimal import Decimal
 from typing import NamedTuple
 
+from app import ref_cache
 from app.enums import AcctTypeEnum, InterestAccrualConventionEnum, LoanAnchorSourceEnum
+from app.extensions import db
+from app.models.account_opening import AccountOpening
+from app.models.escrow_line import EscrowComponentVersion, EscrowLine
+from app.models.loan_anchor_event import LoanAnchorEvent
+from app.models.loan_features import RateHistory
+from app.models.loan_params import LoanParams
+from app.services import account_service
+from app.services.cash_ledger import account_opening_fact
 
 from ._anchors import open_books_before_the_first_assertion
 
@@ -89,14 +98,6 @@ def insert_origination_rate(loan_params, interest_rate):
         ``db.session.add()``'d but not committed.  The caller's existing
         ``db.session.commit()`` carries the row into the same transaction.
     """
-    # Pylint: ``import-outside-toplevel`` -- avoid module-load circular deps
-    # via the models package; tests/_test_helpers loads early enough that an
-    # unconditional top-level import would snowball into ref_cache / Flask
-    # app bootstrapping.
-    # pylint: disable=import-outside-toplevel
-    from app.extensions import db
-    from app.models.loan_features import RateHistory
-
     row = RateHistory(
         account_id=loan_params.account_id,
         effective_date=loan_params.origination_date,
@@ -146,14 +147,6 @@ def insert_trueup_event(loan_params, anchor_balance, anchor_date=None):
     Returns:
         The newly added :class:`LoanAnchorEvent`, flushed and not committed.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as
-    # insert_origination_rate above.
-    # pylint: disable=import-outside-toplevel
-    from datetime import timedelta
-    from app import ref_cache
-    from app.extensions import db
-    from app.models.loan_anchor_event import LoanAnchorEvent
-
     if anchor_date is None:
         anchor_date = loan_params.origination_date + timedelta(days=1)
     event = LoanAnchorEvent(
@@ -199,13 +192,6 @@ def insert_tracking_start_event(loan_params, anchor_balance, anchor_date):
     Returns:
         The newly added :class:`LoanAnchorEvent`, flushed and not committed.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as
-    # insert_trueup_event above.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.extensions import db
-    from app.models.loan_anchor_event import LoanAnchorEvent
-
     event = LoanAnchorEvent(
         account_id=loan_params.account_id,
         anchor_date=anchor_date,
@@ -337,14 +323,6 @@ def create_loan_account(
     Raises:
         ValueError: When *tracked* states a balance for a day not after the origination.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as
-    # the loan helpers above; these pull the models/services package, which
-    # must not load at tests/_test_helpers import time.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.models.loan_params import LoanParams
-    from app.services import account_service
-
     if tracked is not None and tracked.on <= loan.origination_date:
         raise ValueError(
             f"the tracked balance's day {tracked.on} is not after origination "
@@ -427,11 +405,6 @@ def loan_params_for(db_session, account_id):
         NoResultFound: If the account has no ``LoanParams`` (not a configured
             loan) -- a fixture bug, surfaced rather than papered over with None.
     """
-    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import convention
-    # every helper in this module follows.
-    # pylint: disable=import-outside-toplevel
-    from app.models.loan_params import LoanParams
-
     return db_session.query(LoanParams).filter_by(account_id=account_id).one()
 
 
@@ -463,12 +436,6 @@ def add_escrow_line(
         ``annual_amount`` to exercise a live escrow change, or give the version an
         ``inflation_rate``.
     """
-    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import convention
-    # every helper in this module follows.
-    # pylint: disable=import-outside-toplevel
-    from app.models.escrow_line import EscrowComponentVersion, EscrowLine
-    from app.models.loan_params import LoanParams
-
     if effective_date is None:
         params = (
             db_session.query(LoanParams).filter_by(account_id=account_id).one()
@@ -516,11 +483,6 @@ def create_loan_with_trueup(
     Returns:
         The created loan :class:`~app.models.account.Account`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as the
-    # loan helpers above; these pull the models/services package, which must not
-    # load at tests/_test_helpers import time.
-    from app.models.loan_params import LoanParams  # pylint: disable=import-outside-toplevel
-
     account = create_loan_account(seed_user, db_session, loan)
     params = (
         db_session.query(LoanParams).filter_by(account_id=account.id).one()
@@ -565,12 +527,6 @@ def create_loan_with_a_late_opening_record(
     Returns:
         The committed loan :class:`~app.models.account.Account`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dep avoidance as the
-    # loan helpers above: the models package must not load at import time.
-    from app.models.account_opening import AccountOpening  # pylint: disable=import-outside-toplevel
-    # Pylint: ``import-outside-toplevel`` -- the services package, likewise.
-    from app.services.cash_ledger import account_opening_fact  # pylint: disable=import-outside-toplevel
-
     loan = create_loan_account(
         seed_user, db_session,
         LoanSpec(principal=principal, origination_date=originated),

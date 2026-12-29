@@ -2,20 +2,25 @@
 the net-worth context and stream it renders.
 """
 
+import json
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum, EmployerContributionTypeEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
+from app.models.category import Category
+from app.models.interest_params import InterestParams
 from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
-from app.models.ref import AccountType, CalcMethod, PaycheckLineKind, FilingStatus
+from app.models.ref import AccountType, CalcMethod, PaycheckLineKind, FilingStatus, Status
 from app.models.salary_profile import SalaryProfile
-from app.services import account_service
+from app.services import account_service, transfer_service
 
 from tests._test_helpers import (
     create_hysa_account,
@@ -171,8 +176,6 @@ class TestDashboard:
         self, app, auth_client, seed_user,
     ):
         """Investment account cards show projected balances with compound growth."""
-        import re
-
         with app.app_context():
             # Start periods 14 days before today so today falls inside
             # period 0 or 1.  The savings dashboard renders milestone
@@ -226,8 +229,6 @@ class TestDashboard:
         self, app, auth_client, seed_user,
     ):
         """Investment cards include employee + employer contributions in projections."""
-        import re
-
         with app.app_context():
             # See test_dashboard_investment_account_shows_growth_projections
             # for why ``start`` is computed relative to today.
@@ -271,8 +272,6 @@ class TestDashboard:
         self, app, auth_client, seed_user,
     ):
         """Employer flat 5% works even when no paycheck deduction targets the account."""
-        import re
-
         with app.app_context():
             # See test_dashboard_investment_account_shows_growth_projections
             # for why ``start`` is computed relative to today.
@@ -389,10 +388,6 @@ class TestSavingsDashboardCountsTransferDeposits:
         increase the projected balance.  Without this, HYSA projections
         underestimate the balance by the total of all missed deposits.
         """
-        from app.models.category import Category  # pylint: disable=import-outside-toplevel
-        from app.models.ref import Status  # pylint: disable=import-outside-toplevel
-        from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             # Create HYSA account with known anchor balance, through the
             # shared factory rather than an inline account + InterestParams
@@ -460,10 +455,6 @@ class TestSavingsDashboardCountsTransferDeposits:
         balance for a savings account receiving a $1000 transfer must
         reflect the deposit, not just the anchor balance.
         """
-        from app.models.category import Category  # pylint: disable=import-outside-toplevel
-        from app.models.ref import Status  # pylint: disable=import-outside-toplevel
-        from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             # Origination anchor written at creation time so the
             # dated AccountAnchorHistory SoT (E-19 / Commit 4)
@@ -578,8 +569,6 @@ class TestSetupRequiredBadge:
     def test_setup_badge_hidden_for_hysa_with_params(self, app, auth_client, seed_user):
         """HYSA with InterestParams does NOT show 'Setup Required' badge."""
         with app.app_context():
-            from app.models.interest_params import InterestParams
-
             hysa_type = db.session.query(AccountType).filter_by(
                 name="HYSA"
             ).one()
@@ -715,10 +704,6 @@ class TestDashboardNetWorthContext:
         HTML.  Asserts the dashboard template rendered (a 200 page), so the
         test fails loud rather than inspecting a redirect.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the
-        # file-wide test convention.
-        from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
         recorded = []
 
         def _record(_sender, template, context, **_extra):
@@ -780,8 +765,6 @@ class TestDashboardNetWorthContext:
         balances, every ``2 years`` ``net`` point is ``5000.0`` (the float
         boundary), and the horizon starts there too.
         """
-        # pylint: disable=import-outside-toplevel
-        import json
         with app.app_context():
             _create_savings_account(
                 seed_user, name="Savings",

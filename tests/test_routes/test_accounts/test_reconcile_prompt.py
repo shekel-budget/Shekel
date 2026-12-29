@@ -24,7 +24,7 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
 )
 
-from ._helpers import _ACK_SWAP, _TestTheReconcileRouteMembers
+from ._helpers import _ACK_SWAP, make_grocery_txn_with_entries, true_up
 
 
 @pytest.fixture(name="balance_it_sets")
@@ -39,8 +39,8 @@ def _balance_it_sets(seed_user, seed_periods_today):
     )
 
 
-class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
-    """The prompt after a true-up; members on _TestTheReconcileRouteMembers."""
+class TestTheReconcileRoute:
+    """The prompt after a true-up."""
 
     @pytest.mark.parametrize(
         "revert",
@@ -84,16 +84,16 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             today = display_today()
             statement_day = today - timedelta(days=20)
             # An outstanding purchase the modal WOULD offer.
-            self._make_grocery_txn_with_entries(
+            make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("120.00", today - timedelta(days=2), False, None)],
                 account=balance_it_sets,
             )
             # Establish a recent coverage boundary, so the back-dated
             # submission below is genuinely not the account's latest day.
-            self._true_up(auth_client, acct_id, "1000.00")
+            true_up(auth_client, acct_id, "1000.00")
 
-            response = self._true_up(
+            response = true_up(
                 auth_client, acct_id, "2500.00",
                 observed_on=statement_day, revert=revert,
             )
@@ -207,10 +207,10 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             acct_id = balance_it_sets.id
             statement_day = display_today() - timedelta(days=6)
 
-            self._true_up(
+            true_up(
                 auth_client, acct_id, "1500.00", observed_on=statement_day,
             )
-            response = self._true_up(
+            response = true_up(
                 auth_client, acct_id, "1500.00", observed_on=display_today(),
             )
 
@@ -245,10 +245,10 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             acct_id = balance_it_sets.id
             statement_day = display_today() - timedelta(days=6)
 
-            self._true_up(
+            true_up(
                 auth_client, acct_id, "1500.00", observed_on=statement_day,
             )
-            response = self._true_up(
+            response = true_up(
                 auth_client, acct_id, "1600.00", observed_on=display_today(),
             )
 
@@ -272,15 +272,15 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         with app.app_context():
             acct_id = seed_user["account"].id
             today = display_today()
-            self._make_grocery_txn_with_entries(
+            make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("120.00", today - timedelta(days=2), False, None)],
             )
-            self._true_up(
+            true_up(
                 auth_client, acct_id, "1500.00",
                 observed_on=today - timedelta(days=6),
             )
-            response = self._true_up(
+            response = true_up(
                 auth_client, acct_id, "1500.00", observed_on=today,
             )
 
@@ -307,13 +307,13 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             acct_id = balance_it_sets.id
             today = display_today()
 
-            self._true_up(
+            true_up(
                 auth_client, acct_id, "1500.00",
                 observed_on=today - timedelta(days=6),
             )
             # No ``observed_on`` at all -- the shape an older client submits,
             # and the one the fallback exists for.
-            response = self._true_up(auth_client, acct_id, "1500.00")
+            response = true_up(auth_client, acct_id, "1500.00")
 
             ack = response.data.decode().split(_ACK_SWAP, 1)[1]
             assert f"as of {today.strftime('%b %-d, %Y')}" in ack
@@ -338,11 +338,11 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
             acct_id = balance_it_sets.id
             today = display_today()
 
-            self._true_up(auth_client, acct_id, "1500.00", observed_on=today)
+            true_up(auth_client, acct_id, "1500.00", observed_on=today)
             before = db.session.query(AccountAnchorHistory).filter_by(
                 account_id=acct_id,
             ).count()
-            response = self._true_up(
+            response = true_up(
                 auth_client, acct_id, "1500.00", observed_on=today,
             )
 
@@ -384,17 +384,17 @@ class TestTheReconcileRoute(_TestTheReconcileRouteMembers):
         with app.app_context():
             acct_id = seed_user["account"].id
             today = display_today()
-            self._make_grocery_txn_with_entries(
+            make_grocery_txn_with_entries(
                 seed_user, seed_periods_today,
                 [("120.00", today - timedelta(days=2), False, None)],
             )
 
-            omitted = self._true_up(
+            omitted = true_up(
                 auth_client, acct_id, "1000.00", revert=revert,
             )
             assert "data-modal-auto-show" in omitted.data.decode()
 
-            explicit = self._true_up(
+            explicit = true_up(
                 auth_client, acct_id, "1100.00", observed_on=today,
                 revert=revert,
             )
@@ -424,8 +424,6 @@ class TestTheTransferArmThroughItsROUTE:
     without a single test noticing, on the screen whose whole job is telling
     the user what a tick is about to do.
     """
-
-    _true_up = staticmethod(TestTheReconcileRoute._true_up)
 
     @staticmethod
     def _outstanding_transfer(seed_user, period, amount="75.00"):
@@ -475,7 +473,7 @@ class TestTheTransferArmThroughItsROUTE:
                 seed_user, seed_periods_today[0],
             )
             transfer_id = transfer.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             body = auth_client.get(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -508,7 +506,7 @@ class TestTheTransferArmThroughItsROUTE:
                 seed_user, seed_periods_today[0],
             )
             transfer_id = transfer.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -552,7 +550,7 @@ class TestTheTransferArmThroughItsROUTE:
                 seed_user, seed_periods_today[0],
             )
             transfer_id = transfer.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",
@@ -593,7 +591,7 @@ class TestTheTransferArmThroughItsROUTE:
                 seed_user, seed_periods_today[0],
             )
             transfer_id = transfer.id
-            self._true_up(auth_client, seed_user["account"].id, "4537.66")
+            true_up(auth_client, seed_user["account"].id, "4537.66")
 
             response = auth_client.post(
                 f"/accounts/{seed_user['account'].id}/reconcile",

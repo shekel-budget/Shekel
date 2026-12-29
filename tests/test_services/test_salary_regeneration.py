@@ -32,24 +32,19 @@ import sqlalchemy
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
+from app.models.transaction_template import TransactionTemplate
 from app.services import salary_regeneration, template_amount_service
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
-from tests._test_helpers import make_salary_profile, leftover_answer_for
+from tests._test_helpers import make_salary_profile, leftover_answer_for, make_every_period_rule
 
 
 def _linked_profile(seed_user, db_session):
     """An active profile priced through a template with a cadence."""
-    # Pylint: ``import-outside-toplevel`` -- the test-helper module's
-    # own convention, so this file's import block stays the service's.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import TxnTypeEnum
-    from app.models.transaction_template import TransactionTemplate
-    from tests._test_helpers import make_every_period_rule
-
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
         newest_account_id=seed_user["account"].id,

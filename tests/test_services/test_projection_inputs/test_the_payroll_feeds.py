@@ -15,6 +15,7 @@ from app.enums import (
     RaiseTypeEnum,
 )
 from app.extensions import db
+from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
@@ -38,6 +39,25 @@ def _flat_id():
     return ref_cache.calc_method_id(CalcMethodEnum.FLAT)
 
 
+def _params_for(account_id, salary_profile_id=None):
+    """Attach an :class:`InvestmentParams` row and return the map entry."""
+    params = InvestmentParams(
+        account_id=account_id,
+        assumed_annual_return=Decimal("0.07"),
+        annual_contribution_limit=Decimal("23500"),
+        employer_contribution_type_id=(
+            ref_cache.employer_contribution_type_id(
+                EmployerContributionTypeEnum.FLAT_PERCENTAGE,
+            )
+        ),
+        employer_flat_percentage=Decimal("0.05"),
+        salary_profile_id=salary_profile_id,
+    )
+    db.session.add(params)
+    db.session.flush()
+    return params
+
+
 class TestLoadPayrollFeeds:
     """The producer plan step **salary:R14-b** puts in place of the feed's own
     arithmetic (ruling **R-SAL2**), graded against REAL rows.
@@ -56,26 +76,6 @@ class TestLoadPayrollFeeds:
     worth $888 on an ARCHIVED profile, and another owner's worth $777.  Three
     of the five must contribute nothing, and each does so for its own reason.
     """
-
-    @staticmethod
-    def _params_for(account_id, salary_profile_id=None):
-        """Attach an :class:`InvestmentParams` row and return the map entry."""
-        from app.models.investment_params import InvestmentParams
-        params = InvestmentParams(
-            account_id=account_id,
-            assumed_annual_return=Decimal("0.07"),
-            annual_contribution_limit=Decimal("23500"),
-            employer_contribution_type_id=(
-                ref_cache.employer_contribution_type_id(
-                    EmployerContributionTypeEnum.FLAT_PERCENTAGE,
-                )
-            ),
-            employer_flat_percentage=Decimal("0.05"),
-            salary_profile_id=salary_profile_id,
-        )
-        db.session.add(params)
-        db.session.flush()
-        return params
 
     @pytest.mark.usefixtures("seed_user", "seed_second_user", "seed_periods")
     def test_the_fold_keys_each_line_by_its_target_account(self, app, seed_user, seed_second_user):
@@ -174,7 +174,7 @@ class TestLoadPayrollFeeds:
                 .filter_by(user_id=ids["user_id"], name="Active")
                 .one()
             )
-            params = self._params_for(ids["acct_a_id"], profile.id)
+            params = _params_for(ids["acct_a_id"], profile.id)
             db.session.commit()
             calendar = calendar_for(ids["user_id"])
             feed = load_payroll_feeds(
@@ -282,7 +282,7 @@ class TestLoadPayrollFeeds:
                 .filter_by(user_id=ids["user_id"], name="Active")
                 .one()
             )
-            params = self._params_for(ids["acct_a_id"], profile.id)
+            params = _params_for(ids["acct_a_id"], profile.id)
             db.session.add(SalaryRaise(
                 salary_profile_id=profile.id,
                 raise_type_id=ref_cache.raise_type_id(RaiseTypeEnum.MERIT),
@@ -397,8 +397,8 @@ class TestLoadPayrollFeeds:
                 .filter_by(user_id=ids["user_id"], name="Active")
                 .one()
             )
-            named = self._params_for(ids["acct_a_id"], profile.id)
-            unnamed = self._params_for(ids["acct_b_id"], None)
+            named = _params_for(ids["acct_a_id"], profile.id)
+            unnamed = _params_for(ids["acct_b_id"], None)
             db.session.commit()
 
             calendar = calendar_for(ids["user_id"])
@@ -463,7 +463,7 @@ class TestLoadPayrollFeeds:
                 ),
                 is_active=True,
             ))
-            named = self._params_for(ids["acct_a_id"], profile.id)
+            named = _params_for(ids["acct_a_id"], profile.id)
             db.session.commit()
 
             calendar = calendar_for(ids["user_id"])
@@ -494,7 +494,7 @@ class TestLoadPayrollFeeds:
                 .filter_by(user_id=ids["user_id"], name="Inactive")
                 .one()
             )
-            params = self._params_for(ids["acct_a_id"], archived.id)
+            params = _params_for(ids["acct_a_id"], archived.id)
             db.session.commit()
 
             calendar = calendar_for(ids["user_id"])
@@ -525,7 +525,7 @@ class TestLoadPayrollFeeds:
                 .filter_by(user_id=ids["other_user_id"], name="Other")
                 .one()
             )
-            params = self._params_for(ids["acct_a_id"], stranger.id)
+            params = _params_for(ids["acct_a_id"], stranger.id)
             db.session.commit()
 
             calendar = calendar_for(ids["user_id"])
@@ -617,7 +617,7 @@ class TestTheFeedIsBuiltOverTheWiring:
             .filter_by(user_id=ids["user_id"], name="Active")
             .one()
         )
-        params = TestLoadPayrollFeeds._params_for(ids["acct_a_id"], profile.id)
+        params = _params_for(ids["acct_a_id"], profile.id)
         row = SalaryRaise(
             salary_profile_id=profile.id,
             raise_type_id=ref_cache.raise_type_id(RaiseTypeEnum.MERIT),
@@ -761,7 +761,7 @@ class TestTheFeedIsBuiltOverTheWiring:
             start_test_pay_list(second, Decimal("2000.00"))  # $52,000.00 a year / 26
             db.session.flush()
             params_by_account[ids["acct_b_id"]] = (
-                TestLoadPayrollFeeds._params_for(ids["acct_b_id"], second.id)
+                _params_for(ids["acct_b_id"], second.id)
             )
             db.session.commit()
             calendar = calendar_for(ids["user_id"])

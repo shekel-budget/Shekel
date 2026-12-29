@@ -15,7 +15,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import account_service
+from app.services import account_service, transfer_service
 from app.services import (
     carry_forward_service,
     recurrence_engine,
@@ -146,8 +146,6 @@ class TestTransferToBalance:
     def test_transfer_reduces_source_balance(self, app, seed_user, seed_periods):
         """A Projected transfer reduces its source account's balance by its amount."""
         with app.app_context():
-            from app.services import transfer_service
-
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
             savings = account_service.create_account(
                 account_service.AccountSpec(

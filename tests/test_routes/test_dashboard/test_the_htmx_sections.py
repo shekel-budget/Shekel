@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 from app.extensions import db
+from app.models.account import Account
 from tests._test_helpers import add_txn as _add_txn, current_pay_period
 
 
@@ -126,9 +127,6 @@ class TestBalanceSection:
         the id so any enclosing swap target stays valid) rather than 500 on
         a missing ``account_id``.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.account import Account
-
         with app.app_context():
             account = db.session.get(Account, seed_user["account"].id)
             account.is_active = False

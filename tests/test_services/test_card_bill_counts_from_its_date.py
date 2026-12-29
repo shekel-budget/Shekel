@@ -31,8 +31,8 @@ from app.services.balance_at import (
     cash_daily_facts_series,
     cash_outstanding_difference,
     records_balance_at,
+    assertion_corrections,
 )
-from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import walk_cash_ledger

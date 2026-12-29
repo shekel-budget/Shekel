@@ -13,7 +13,7 @@ from html.parser import HTMLParser
 import pytest
 
 from app.extensions import db
-from tests.test_routes.test_retirement._helpers import _TestTheRailProbesARaisesEndYearMembers
+from tests.test_routes.test_retirement._helpers import seed_forever_raise
 from tests.test_routes.test_statement_reconcile._helpers import _page, an_unexplained_outflow
 
 
@@ -61,7 +61,7 @@ def test_the_retirement_what_ifs(auth_client, seed_user):
     """The return, the withdrawal rate, a raise's end and both steppers; a saved box is
     refilled.
     """
-    raise_id, _ = _TestTheRailProbesARaisesEndYearMembers._seed_forever_raise(seed_user)
+    raise_id, _ = seed_forever_raise(seed_user)
 
     controls = _read(auth_client.get("/retirement").get_data(as_text=True))
 

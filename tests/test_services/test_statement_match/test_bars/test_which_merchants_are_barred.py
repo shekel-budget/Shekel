@@ -6,8 +6,7 @@ from datetime import datetime, timezone
 
 from app.enums import StatementSourceEnum
 from app.extensions import db
-from app.services.statement_match import CreationBar
-from app.services.statement_match._vocabulary import SOURCE_WORDS
+from app.services.statement_match import CreationBar, SOURCE_WORDS
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,

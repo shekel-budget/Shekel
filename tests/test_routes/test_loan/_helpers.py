@@ -2,6 +2,8 @@
 ``tests/test_routes/test_loan.py``, moved verbatim by ``tools/split``.
 """
 
+import json
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -19,6 +21,7 @@ from app.services.transfer_service import (
     update_transfer,
 )
 from app.models.amount_ownership import AmountOwnership
+from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
     add_escrow_line,
     an_entered_day,
@@ -141,8 +144,6 @@ def _create_auto_loan(seed_user, db_session, name="My Auto Loan"):
 
 def _payment_template(db_session, seed_user, acct):
     """Return the loan's recurring payment template (the settings doors' URLs name it)."""
-    from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
     tpl = (
         db_session.query(TransferTemplate)
         .filter_by(newest_to_account_id=acct.id, user_id=seed_user["user"].id)
@@ -220,13 +221,10 @@ def _parse_chart_array(html, attr):
             (``"original"``, ``"committed"``, ``"accelerated"``,
             ``"labels"``).
     """
-    import json as _json  # pylint: disable=import-outside-toplevel
-    import re as _re  # pylint: disable=import-outside-toplevel
-
-    match = _re.search(rf"data-{attr}='([^']*)'", html)
+    match = re.search(rf"data-{attr}='([^']*)'", html)
     if match is None:
         return None
-    return _json.loads(match.group(1))
+    return json.loads(match.group(1))
 
 
 def _parse_band_chart(html):

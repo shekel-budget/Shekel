@@ -11,8 +11,10 @@ import pytest
 
 from app import ref_cache
 from app.extensions import db
+from app.models.paycheck_line import PaycheckLine
 from app.models.recurrence_rule import RecurrenceRule
 from app.models.recurrence_stretch import RecurrenceStretch
+from app.models.ref import CalcMethod, PaycheckLineKind
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     AuthoredLine,
@@ -184,10 +186,6 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
         Args:
             seed_user: The owner fixture.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.paycheck_line import PaycheckLine
-        from app.models.ref import CalcMethod, PaycheckLineKind
-
         user_id = seed_user["user"].id
         savings = create_savings_account(
             seed_user, db.session, "Arc Savings", Decimal("0.00"),

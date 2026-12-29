@@ -1,5 +1,6 @@
 """Grid route tests: the period header's date format, and the tooltip content."""
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -387,7 +388,6 @@ class TestTooltipContent:
         tooltip text itself is unchanged, so every assertion in this
         class still checks the same content.
         """
-        import re
         return re.findall(
             r'<span class="txn-open"[^>]*title="([^"]*)"', html,
         )

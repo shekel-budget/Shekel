@@ -13,6 +13,7 @@ from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
+from app.routes.loan.calculators import _build_refinance_comparison
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 
@@ -480,12 +481,6 @@ class TestRefinanceForwardOnlyBaseline:
         context carries a configured loan and a pinned read pass; only the
         current side is a stand-in.
         """
-        # Pylint: ``import-outside-toplevel`` -- route-private helper under
-        # test; imported here so the module import stays route-surface only.
-        from app.routes.loan.calculators import (  # pylint: disable=import-outside-toplevel
-            _build_refinance_comparison,
-        )
-
         def _installment(month, interest, is_projected_payoff):
             """A contract-line outcome's stand-in: the fields the builder reads."""
             return SimpleNamespace(

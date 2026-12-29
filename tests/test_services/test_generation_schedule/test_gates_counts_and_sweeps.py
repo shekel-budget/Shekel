@@ -10,13 +10,20 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import recurrence_engine
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
+from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.amount_ownership import state_own_amount
 from tests._empty import EMPTY_LIST
 from tests._events import paid
-from tests._test_helpers import make_cadence_rule, populate_in_a_fresh_pass, state_end
+from tests._test_helpers import (
+    create_savings_account,
+    make_cadence_rule,
+    populate_in_a_fresh_pass,
+    state_end,
+)
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY_FIRST
 
@@ -166,13 +173,6 @@ class TestTheTransferEngineTakesTheSameSchedule:
         Returns:
             The flushed :class:`~app.models.transfer_template.TransferTemplate`.
         """
-        # Pylint: ``import-outside-toplevel`` -- the account helper and the
-        # transfer model are needed by this class alone; at module scope they
-        # would load for every test in the file.
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-        # Pylint: ``import-outside-toplevel`` -- see above.
-        from tests._test_helpers import create_savings_account  # pylint: disable=import-outside-toplevel
-
         savings = create_savings_account(
             seed_user, db.session, "Savings", Decimal("0.00"),
         )
@@ -199,12 +199,6 @@ class TestTheTransferEngineTakesTheSameSchedule:
         engines are deliberate parallels that have drifted before.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- the transfer engine and
-            # its model are this class's collaborators only.
-            from app.models.transfer import Transfer  # pylint: disable=import-outside-toplevel
-            # Pylint: ``import-outside-toplevel`` -- see above.
-            from app.services import transfer_recurrence  # pylint: disable=import-outside-toplevel
-
             scenario_id = seed_user["scenario"].id
             template = self._transfer_template(
                 seed_user, MONTHLY_FIRST,

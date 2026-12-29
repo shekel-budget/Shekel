@@ -6,11 +6,9 @@ import pytest
 
 from app.extensions import db
 from app.models.statement_line_skip import StatementLineSkip
-from app.services.statement_match import Tab, skip_line
+from app.services.statement_match import Tab, skip_line, REGISTER_LIMIT, Verb
 from app.services.statement_match._cards import CardKind
 from app.services.statement_match._sentence import for_skip
-from app.services.statement_match._accepted_view import REGISTER_LIMIT
-from app.services.statement_match._verbs import Verb
 
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (

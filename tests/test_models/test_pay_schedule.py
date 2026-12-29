@@ -33,10 +33,18 @@ from sqlalchemy import CheckConstraint, UniqueConstraint, text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.pay_era import CADENCE_DAYS_MAX, CADENCE_DAYS_MIN, PayEra
+from app.models.pay_era import (
+    CADENCE_DAYS_MAX,
+    CADENCE_DAYS_MIN,
+    DAY_OF_MONTH_MAX,
+    DAY_OF_MONTH_MIN,
+    PayEra,
+    SEMI_MONTHLY_LOWER_DAY_MAX,
+)
 from app.models.pay_schedule import PaySchedule
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.services import pay_calendar, pay_period_write
+from app.services.pay_calendar import _eras
 from tests._test_helpers import (
     restore_pay_period_derived_columns,
     rhythm_of,
@@ -188,14 +196,6 @@ class TestTheCadenceBoundHasOneValue:
         the write door and the CHECKs read the model's; this is the
         reconciler for the deliberate duplicate.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.pay_era import (
-            DAY_OF_MONTH_MAX,
-            DAY_OF_MONTH_MIN,
-            SEMI_MONTHLY_LOWER_DAY_MAX,
-        )
-        from app.services.pay_calendar import _eras
-
         assert DAY_OF_MONTH_MIN == _eras.MIN_DAY_OF_MONTH
         assert DAY_OF_MONTH_MAX == _eras.MAX_DAY_OF_MONTH
         assert SEMI_MONTHLY_LOWER_DAY_MAX == _eras.MAX_SEMI_MONTHLY_LOWER_DAY

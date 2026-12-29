@@ -1,5 +1,6 @@
 """The retirement routes' negative paths and their render-on-error validation."""
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -555,8 +556,6 @@ class TestRetirementValidationUX:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_pension_select_fields_preserve_selection(self, auth_client, seed_user):
         """Select dropdown preserves the selected salary profile on error re-render."""
-        import re
-
         profile = _create_salary_profile(seed_user, db.session)
         pension = _create_pension(seed_user, db.session)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={

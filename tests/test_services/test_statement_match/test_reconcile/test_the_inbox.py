@@ -6,8 +6,7 @@ from decimal import Decimal
 from app.enums import StatusEnum
 from app.extensions import db
 from app.services import statement_match
-from app.services.statement_match import Tab
-from app.services.statement_match._verbs import Verb
+from app.services.statement_match import Tab, Verb
 
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests.test_services.test_statement_match._builders import (

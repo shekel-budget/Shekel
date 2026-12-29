@@ -2,10 +2,14 @@
 owner's paycheck.
 """
 
+from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services import balance_at
 from app.services.pay_calendar import DerivedPeriod
@@ -147,22 +151,20 @@ class TestMobilePlanTab:
         controlled ``plan_columns`` balances.  No database setup --
         the partial is template logic only for the class assignment.
         """
-        from datetime import date as _date  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             p_neg = DerivedPeriod(
                 period_id=101, period_index=10,
-                start_date=_date(2026, 6, 1), end_date=_date(2026, 6, 14),
+                start_date=date(2026, 6, 1), end_date=date(2026, 6, 14),
                 end_is_projected=False,
             )
             p_low = DerivedPeriod(
                 period_id=102, period_index=11,
-                start_date=_date(2026, 6, 15), end_date=_date(2026, 6, 28),
+                start_date=date(2026, 6, 15), end_date=date(2026, 6, 28),
                 end_is_projected=False,
             )
             p_ok = DerivedPeriod(
                 period_id=103, period_index=12,
-                start_date=_date(2026, 6, 29), end_date=_date(2026, 7, 12),
+                start_date=date(2026, 6, 29), end_date=date(2026, 7, 12),
                 end_is_projected=False,
             )
             plan_columns = {
@@ -242,9 +244,6 @@ class TestMobilePlanTab:
         verifies the Plan accordion body for that period is free of
         all interactive markers.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import TxnTypeEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current = current_pay_period(
                 seed_user["user"].id,
@@ -297,13 +296,10 @@ class TestMobilePlanTab:
         Skipping empty sections keeps the scan-oriented Plan view
         from carrying placeholder noise.
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-        from datetime import date as _date  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             period = DerivedPeriod(
                 period_id=200, period_index=10,
-                start_date=_date(2026, 6, 1), end_date=_date(2026, 6, 14),
+                start_date=date(2026, 6, 1), end_date=date(2026, 6, 14),
                 end_is_projected=False,
             )
             rk_exp = SimpleNamespace(
@@ -370,13 +366,10 @@ class TestMobilePlanTab:
         ``if _income_rows`` / ``if _expense_rows`` symmetry in the
         partial.
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-        from datetime import date as _date  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             period = DerivedPeriod(
                 period_id=201, period_index=10,
-                start_date=_date(2026, 6, 1), end_date=_date(2026, 6, 14),
+                start_date=date(2026, 6, 1), end_date=date(2026, 6, 14),
                 end_is_projected=False,
             )
             rk_inc = SimpleNamespace(
@@ -444,13 +437,10 @@ class TestMobilePlanTab:
         rather than flattening it, mirroring the interactive
         ``render_row_card`` contract.
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-        from datetime import date as _date  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             period = DerivedPeriod(
                 period_id=300, period_index=10,
-                start_date=_date(2026, 6, 1), end_date=_date(2026, 6, 14),
+                start_date=date(2026, 6, 1), end_date=date(2026, 6, 14),
                 end_is_projected=False,
             )
             rk = SimpleNamespace(

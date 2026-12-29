@@ -5,8 +5,10 @@ Split from ``tests/test_routes/test_loan.py`` by ``tools/split`` (ruling R-BAL30
 """
 
 import inspect
+import re
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +16,7 @@ from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.loan_features import RateHistory
 from app.routes import loan as loan_routes
-from app.routes.loan._helpers import accelerated_overlay, build_band_chart
+from app.routes.loan._helpers import accelerated_overlay, band_chart_dates, build_band_chart
 from app.services.balance_at import BalanceContext
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import months_between
@@ -245,9 +247,6 @@ class TestPayoffChartShape:
         and the overlay are the same fold on the band's monthly grid, so they
         agree by construction.
         """
-        # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
-        import re as _re  # pylint: disable=import-outside-toplevel
-
         acct = self._create_loan_with_historical_confirmed(
             seed_user, db.session, seed_periods,
         )
@@ -277,7 +276,7 @@ class TestPayoffChartShape:
         # The template renders Months Saved as the first numeric value following
         # the "Months Saved" label; the negated class skips every non-digit
         # character (including hyphens in HTML class names) up to the integer.
-        match = _re.search(
+        match = re.search(
             r"Months Saved[^0-9]*(\d+)", html,
         )
         assert match is not None, (
@@ -367,9 +366,6 @@ class TestPayoffChartShape:
         call-style use of the symbol on its
         ``amortization_engine.`` prefix.
         """
-        # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
-        from pathlib import Path  # pylint: disable=import-outside-toplevel
-
         # loan.py is now the app/routes/loan/ package (Phase 3 pylint
         # cleanup split); grep every sub-module so coverage is preserved.
         # The package is found from its own module, never from this test's
@@ -398,9 +394,6 @@ class TestPayoffChartShape:
         ``app/routes/loan/calculators.py`` and assert it makes no direct
         ``generate_schedule`` / ``calculate_summary`` call.
         """
-        # Pylint: ``import-outside-toplevel`` -- a module only this test reads.
-        from pathlib import Path  # pylint: disable=import-outside-toplevel
-
         # Found from the package's own module, never from this test's place
         # in the tree; a missing file raises and the marker assert below
         # fails on an empty read.
@@ -437,10 +430,6 @@ def _band_inputs(seed_user, acct):
     recurrence:R16-f) and the plan as it stands, as the dashboard hands
     it.
     """
-    # Pylint: import-outside-toplevel -- route-private helpers under test.
-    from app.routes.loan._helpers import (  # pylint: disable=import-outside-toplevel
-        band_chart_dates,
-    )
     params = load_loan_params(acct.id)
     balance_ctx = BalanceContext.build(seed_user["user"].id)
     history_rows = balance_at.loan_confirmed_rows(acct, balance_ctx)

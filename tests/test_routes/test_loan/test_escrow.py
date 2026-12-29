@@ -12,6 +12,7 @@ from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion, EscrowLine
 from app.services import escrow_calculator, loan_loaders
+from app.services.loan_walk_reads import confirmed_loan_payment_history
 
 from tests._test_helpers import add_escrow_line, create_settled_transfer, read_pass
 
@@ -223,9 +224,6 @@ class TestEscrow:
         stored split before and after the merge until task#3077
         deleted it; the history reads the walk, never that store.
         """
-        from app.services.loan_walk_reads import (  # pylint: disable=import-outside-toplevel
-            confirmed_loan_payment_history,
-        )
         acct = _create_mortgage(seed_user, db.session)
         old, new = self._build_split_escrow(acct.id, date(2026, 3, 1))
         create_settled_transfer(

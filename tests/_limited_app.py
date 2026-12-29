@@ -41,10 +41,7 @@ def limited_app():
     finally:
         with limited.app_context():
             db.engine.dispose()
-        # Pylint: ``protected-access`` -- the limiter's ``storage`` asserts its
-        # store was built, and nothing public asks whether it was.
-        if limiter._storage is not None:  # pylint: disable=protected-access
-            limiter.reset()
+        limiter.reset()
         limiter.enabled = False
 
 

@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam
@@ -11,6 +13,7 @@ from app.services.money_moved import moved_on
 from tests._events import bought, paid
 from tests._settle_days import display_instant
 from tests._test_helpers import (
+    create_envelope_txn,
     create_settled_cash_transaction,
     make_its_typed_balance_set_it,
     one_off_row_of,
@@ -228,8 +231,6 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         against 900.00 / 2000.00 unlinked -- the same split its transaction twin
         makes, from the purchase's own column.
         """
-        from tests._test_helpers import create_envelope_txn  # pylint: disable=import-outside-toplevel
-
         account = make_its_typed_balance_set_it(seed_user["account"])
         scenario = seed_user["scenario"]
         _opened_at(account, display_instant(2026, 1, 1))
@@ -389,11 +390,6 @@ class TestTheSameDayTieBreakIsTheMovementId:
 
     def test_the_row_settled_second_sorts_second(self, seed_user, seed_periods):
         """Electric created first and settled second, both on 02-10."""
-        # Pylint: ``import-outside-toplevel`` -- the module convention.
-        # pylint: disable=import-outside-toplevel
-        from app import ref_cache
-        from app.enums import TxnTypeEnum
-
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, display_instant(2026, 1, 1))
         first_created = one_off_row_of(

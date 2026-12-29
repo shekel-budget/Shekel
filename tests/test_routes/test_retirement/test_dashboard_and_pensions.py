@@ -1,7 +1,7 @@
 """The retirement dashboard, its pension profiles, its settings and its projections."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -11,7 +11,9 @@ from app.models.pension_profile import PensionProfile
 from app.models.user import UserSettings
 from app.models.paycheck_line import PaycheckLine
 from app.services.balance_at import BalanceContext
-from app.models.ref import CalcMethod, PaycheckLineKind
+from app.models.ref import CalcMethod, PaycheckLineKind, RaiseType
+from app.models.salary_raise import SalaryRaise
+from app.services import retirement_plan, retirement_readiness
 
 from ._helpers import _create_salary_profile, _create_pension, _create_retirement_account
 
@@ -83,8 +85,6 @@ class TestRetirementDashboard:
         never the funded one, and the stepper input survives the None
         solved amount.
         """
-        from datetime import timedelta
-
         _create_salary_profile(seed_user, db.session)
         _create_retirement_account(seed_user, db.session)
         settings = db.session.query(UserSettings).filter_by(
@@ -733,9 +733,6 @@ class TestRetirementProjections:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_dashboard_uses_projected_salary_for_gap(self, auth_client, seed_user):
         """Gap analysis uses projected pre-retirement income, not current."""
-        from app.models.salary_raise import SalaryRaise
-        from app.models.ref import RaiseType
-
         profile = _create_salary_profile(seed_user, db.session)
 
         # Add a recurring 3% annual raise.
@@ -763,8 +760,6 @@ class TestRetirementProjections:
         # the raise-aware readiness producer's net monthly target exactly
         # (page == service, a strictly stronger pin than the old
         # label-presence check).  The money macro renders "$1,234.56".
-        from app.services import retirement_plan, retirement_readiness
-
         inputs = retirement_plan.load_retirement_inputs(
             BalanceContext.build(seed_user["user"].id),
         )

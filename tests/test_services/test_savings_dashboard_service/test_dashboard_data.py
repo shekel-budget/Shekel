@@ -15,6 +15,7 @@ from app.models.scenario import Scenario
 from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
+from app.services.savings_dashboard_service._metrics import _recent_expenses_monthly
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
@@ -216,13 +217,6 @@ class TestTheRecentAverageReadsATransferAsItsFromLeg:
         300 = 800``; no leg arm, ``0``; no window clause, ``350 + 40 = 390``;
         no scenario clause, ``350 + 25 = 375``.
         """
-        # Pylint: import-outside-toplevel -- the file-wide deferred-import
-        # convention for test-local symbols.
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._metrics import (
-            _recent_expenses_monthly,
-        )
-
         with app.app_context():
             checking = seed_user["account"]
             second_checking = create_account_of_type(

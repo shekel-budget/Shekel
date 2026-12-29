@@ -7,6 +7,7 @@ The clock itself is ``scripts/moved_clock.c``, which these cases build with this
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,8 @@ def test_a_named_day_reaches_the_cluster_and_pytest_and_its_clock_goes_with_the_
     clock = _handed_to_pytest(tmp_path)["LD_PRELOAD"]
     assert Path(clock).is_relative_to(scratch)
     [started] = _started(tmp_path)
-    assert f" -v {clock}:/preload.so:ro -e LD_PRELOAD=/preload.so " in started
+    assert (f" --mount type=bind,source={clock},target=/preload.so,readonly"
+            " -e LD_PRELOAD=/preload.so ") in started
     assert (tmp_path / "pytest-day").read_text(encoding="utf-8") == _DAY
     assert list(scratch.iterdir()) == EMPTY_LIST
 
@@ -94,4 +96,43 @@ def test_a_clock_that_cannot_be_moved_stops_the_run_before_anything_starts(
     assert said in ran.stderr
     assert _started(tmp_path) == EMPTY_LIST
     assert not (tmp_path / "pytest-env.json").exists()
+    assert list(scratch.iterdir()) == EMPTY_LIST
+
+
+def test_a_folder_that_cannot_be_made_stops_the_run_too(tmp_path: Path) -> None:
+    """Exit 2, and not the 1 pytest gives for a test that failed: ``TMPDIR`` is not there."""
+    missing = tmp_path / "not-there"
+    ran = _run_wrapper(_stub_tree(tmp_path), {"SHEKEL_FAKE_TODAY": _DAY, "TMPDIR": str(missing)})
+
+    assert ran.returncode == 2, ran.stderr
+    assert f"could not be moved to SHEKEL_FAKE_TODAY, '{_DAY}'" in ran.stderr
+    assert str(missing) in ran.stderr
+    assert _started(tmp_path) == EMPTY_LIST
+
+
+def test_a_clock_built_under_a_private_umask_is_read_by_postgresql(tmp_path: Path) -> None:
+    """The container's user is another one, so the library is made readable by everyone."""
+    binaries = _stub_tree(tmp_path)
+    (binaries / "cc").write_text(f'#!/bin/sh\numask 077\nexec {shutil.which("cc")} "$@"\n',
+                                 encoding="utf-8")
+    (binaries / "cc").chmod(0o755)
+    ran = _run_wrapper(binaries, {"SHEKEL_FAKE_TODAY": _DAY, "TMPDIR": str(_scratch(tmp_path))})
+
+    assert ran.returncode == 0, ran.stderr
+    assert (tmp_path / "pytest-day").read_text(encoding="utf-8") == _DAY
+
+
+def test_postgresql_on_the_real_day_stops_the_run(tmp_path: Path) -> None:
+    """Exit 2 with no test run, the cluster stopped and nothing left: the container's C library
+    says nothing of a library it could not load, so only PostgreSQL's own day tells."""
+    binaries = _stub_tree(tmp_path)
+    (tmp_path / "no-clock-in-the-container").touch()
+    scratch = _scratch(tmp_path)
+    ran = _run_wrapper(binaries, {"SHEKEL_FAKE_TODAY": _DAY, "TMPDIR": str(scratch)})
+
+    assert ran.returncode == 2, ran.stderr
+    assert f"PostgreSQL is not on SHEKEL_FAKE_TODAY, '{_DAY}': asked the day, it said '2" \
+        in ran.stderr
+    assert not (tmp_path / "pytest-env.json").exists()
+    assert not (tmp_path / "stub-container").exists()
     assert list(scratch.iterdir()) == EMPTY_LIST

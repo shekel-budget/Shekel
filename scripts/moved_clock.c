@@ -13,7 +13,9 @@
  * WHAT STAYS ON THE REAL DAY, so a test that reads it beside this clock fails:
  *   - a file's times, which the kernel stamps;
  *   - a program started in an environment without LD_PRELOAD (tests/_child_env.py);
- *   - a program linked with no shared library, and one in a container a test starts itself.
+ *   - a program that asks the kernel itself: one linked with no shared library, and any written
+ *     in Go, however it is linked (restic, measured 2026-12-28);
+ *   - a program in a container a test starts itself.
  * A wait UNTIL a time on the date's clock, not for a length of time, ends at once or not for
  * months: multiprocessing's Semaphore.acquire(timeout=) is one (measured 2026-12-28).
  */

@@ -166,7 +166,8 @@ as that image does (ruling#4610). Each was missing from the root disk on 2026-12
 
 - `libpq5`, which psycopg loads;
 - `gcc`, `libc6-dev` and `libpq-dev`: every job's `uv sync --locked` builds `psycopg-c`, which
-  `uv.lock` holds only as source;
+  `uv.lock` holds only as source, and the calendar sweep builds its clock with `gcc`
+  (`scripts/moved_clock.c`);
 - `curl` and `openssl`, which the nginx tests run on the job's machine; without `openssl`, they
   skip;
 - `python3`, run as `/usr/bin/python3` by the stub `docker` the private cluster's tests write;

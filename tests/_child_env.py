@@ -1,5 +1,8 @@
 """What a program a test starts is handed of this process's environment, where it is not handed
-all of it: the one list of it.
+all of it: the one list for a child that runs Python.
+
+A test that writes its child's environment out by hand, as those of the shell scripts do, leaves
+that child on the real day unless it names ``LD_PRELOAD`` too.
 """
 from __future__ import annotations
 

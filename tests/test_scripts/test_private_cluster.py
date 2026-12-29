@@ -164,7 +164,8 @@ def test_client_names_a_docker_it_cannot_run_and_exits_2(tmp_path, monkeypatch):
 @pytest.mark.parametrize(("options", "loaded"), [
     ([], []),
     (["--preload", "/a/clock.so"],
-     ["-v", "/a/clock.so:/preload.so:ro", "-e", "LD_PRELOAD=/preload.so"]),
+     ["--mount", "type=bind,source=/a/clock.so,target=/preload.so,readonly",
+      "-e", "LD_PRELOAD=/preload.so"]),
 ], ids=["as it is", "with a library loaded first"])
 def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtime, options,
                                                                   loaded):

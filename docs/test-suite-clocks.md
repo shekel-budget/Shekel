@@ -154,10 +154,11 @@ they do in production, where they are one machine's.
 builds it with the seconds from now to that day, and the cluster's container and pytest load it
 before the C library (`LD_PRELOAD`). A program a test starts inherits it. It moves the two clocks
 that tell the date and leaves alone the ones that measure a wait, so a timeout still lasts as long
-as it says. The wrapper reads the day back from a program under it before it starts anything, and
-stops with exit 2 if it is not the day named: the loader only warns of a library it cannot load, and
-a sweep on the real day would pass having swept nothing.
-`tests/test_arch/test_a_run_has_one_clock.py` asks Python, a child and PostgreSQL the time.
+as it says. Before a test runs the wrapper reads the day back twice, from a program under it here
+and from PostgreSQL once that is up, and stops with exit 2 if either is not the day named: the
+loader here only warns of a library it cannot load and the container's says nothing, so a sweep on
+the real day would pass having swept nothing. `tests/test_arch/test_a_run_has_one_clock.py` asks
+Python, a child and PostgreSQL the time.
 
 Until step#7430 the sweep moved the clock of the pytest process alone, with `time-machine`. Code
 that was right then failed wherever a test met one of the others: 27 tests were marked to be left
@@ -169,10 +170,13 @@ A test that reads one of these beside the run's clock fails in the sweep, and th
 test's:
 
 - **A file's times.** The kernel stamps them. Set them with `os.utime` where a test judges them.
-- **A child given an environment without `LD_PRELOAD`.** `tests/_child_env.py` is the one list of
-  what such a child is handed, and it is on it.
-- **A program linked with no shared library, and one in a container a test starts itself.** The
-  sweep leaves out the `docker` tests, as every local run does.
+- **A child given an environment without `LD_PRELOAD`.** `tests/_child_env.py` is the list a child
+  that runs Python is handed, and it is on it. A test that writes an environment out by hand, as
+  those of the shell scripts do, leaves its child on the real day.
+- **A program that asks the kernel itself**: one linked with no shared library, and any written in
+  Go, however it is linked (`restic`, measured 2026-12-28).
+- **A program in a container a test starts itself.** The sweep leaves out the `docker` tests, as
+  every local run does.
 - **A wait UNTIL a time on the date's clock**, rather than for a length of time, ends at once or not
   for months. `multiprocessing`'s `Semaphore.acquire(timeout=)` is one; nothing here uses it.
 

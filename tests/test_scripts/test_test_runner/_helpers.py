@@ -43,12 +43,16 @@ def _stub_tree(
     The docker stub answers only what the per-run branch asks and records
     each subcommand.  The pytest stub records the ENVIRONMENT it was handed,
     which is what the flag-scrub assertion reads, and the UTC day it reads
-    (``pytest-day``), which a run that names a day has moved.
+    (``pytest-day``), which a run that names a day has moved.  The container's
+    ``psql`` answers with the day by the clock mounted at ``/preload.so``, as
+    PostgreSQL does, and by the real one, saying nothing of it, where it holds
+    none or not everyone may read it (its user is another one).
 
     A case changes the stubs' behaviour by writing a file into ``tmp_path``
     (the ``survives`` paragraph names three more): ``run-seconds`` makes
     ``run`` sleep that many seconds before it acts, ``never-ready`` makes the
-    readiness probe (``exec``) fail every time, and ``pytest-waits`` makes
+    readiness probe (``exec``) fail every time, ``no-clock-in-the-container``
+    makes the container load no clock, and ``pytest-waits`` makes
     pytest run that many seconds, as the signal cases need.  pytest then
     writes ``pytest-running`` once it is ready for a signal, holding its PID
     and whether SIGINT reached it IGNORED (``1``) or at its default (``0``),
@@ -129,6 +133,8 @@ def _docker_stub(
     slow = tmp_path / "run-seconds"
     never_ready = tmp_path / "never-ready"
     stage_uv = tmp_path / "stage-uv"
+    clock = tmp_path / "container-clock"
+    no_clock = tmp_path / "no-clock-in-the-container"
     return (
         "#!/usr/bin/env python3\n"
         "import os, signal, socket, sys, time\n"
@@ -165,9 +171,19 @@ def _docker_stub(
         "            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
         # Bound and deliberately NOT unlinked: the file must outlive the stub.
         f"{socket_arm}\n"
+        "    for mount in [args[i + 1] for i, a in enumerate(args) if a == '--mount']:\n"
+        "        said = dict(part.partition('=')[::2] for part in mount.split(','))\n"
+        "        if said.get('target') == '/preload.so':\n"
+        f"            os.symlink(said['source'], {str(clock)!r})\n"
         "    print('stubcontainer')\n"
         f"elif cmd == 'exec' and os.path.exists({str(never_ready)!r}):\n"
         "    sys.exit(1)\n"
+        "elif cmd == 'exec' and 'psql' in args:\n"
+        f"    loads = (os.path.exists({str(clock)!r}) and not os.path.exists({str(no_clock)!r})\n"
+        f"             and os.stat({str(clock)!r}).st_mode & 0o004)\n"
+        f"    os.environ['LD_PRELOAD'] = {str(clock)!r} if loads else ''\n"
+        "    sys.stdout.flush()\n"
+        "    os.execvp('date', ['date', '-u', '+%F'])\n"
         f"elif cmd == 'rm' and 'stubcontainer' in args and os.path.exists({str(held)!r}):\n"
         # This removal is already recorded, so it is counted too.
         f"    removals = sum(line.startswith('rm ') for line in open({str(calls)!r}))\n"

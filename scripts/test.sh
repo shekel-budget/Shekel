@@ -488,18 +488,23 @@ trap '_end_by HUP' HUP
 # Noon UTC is the same day in New York, with seven hours or more on either side.
 # A run that names no day builds nothing and loads nothing.
 #
-# WHAT IT SAYS IS READ BEFORE ANYTHING RUNS ON IT.  The loader only warns of a
-# library it cannot load, and the program goes on under the real clock, exit 0
-# (measured 2026-12-28), so a whole sweep could pass having swept nothing.  The
-# same reading refuses a day ``date`` takes and nobody meant, like ``tomorrow``.
+# WHAT IT SAYS IS READ BEFORE A TEST RUNS ON IT, from a program here and, once
+# it is up, from PostgreSQL.  The loader here only warns of a library it cannot
+# load, and the container's says nothing: each program goes on under the real
+# clock, exit 0 (measured 2026-12-28), so a whole sweep could pass having swept
+# nothing.  The first reading also refuses a day ``date`` takes and nobody
+# meant, like ``tomorrow``.  Every user may read the library, whatever the
+# caller's umask: the container's postgres is another one.
 if [ -n "${SHEKEL_FAKE_TODAY:-}" ]; then
-    _clock="$(mktemp -d)/clock.so"
     if ! {
-        _noon="$(date -u -d "${SHEKEL_FAKE_TODAY} 12:00" +%s)" \
+        _made="$(mktemp -d)" \
+            && _clock="${_made}/clock.so" \
+            && _noon="$(date -u -d "${SHEKEL_FAKE_TODAY} 12:00" +%s)" \
             && _now="$(date +%s)" \
             && cc -shared -fPIC -nostdlib -fno-stack-protector -O2 \
                 "-DMOVED=$((_noon - _now))" -o "$_clock" \
                 "${_REPO_ROOT}/scripts/moved_clock.c" \
+            && chmod a+r "$_clock" \
             && _says="$(LD_PRELOAD="$_clock" date -u +%F)" \
             && [ "$_says" = "$SHEKEL_FAKE_TODAY" ]
     }; then
@@ -509,7 +514,7 @@ if [ -n "${SHEKEL_FAKE_TODAY:-}" ]; then
             "named above, where a program said." >&2
         exit 2
     fi
-    unset _noon _now _says
+    unset _made _noon _now _says
 fi
 
 # The start prints the socket directory, then the container's id, once the
@@ -535,9 +540,26 @@ _child=""
 if [ "$_start_status" -ne 0 ]; then
     exit 2
 fi
-read -r _run_sockdir <&"$_start_out"
+{
+    read -r _run_sockdir
+    read -r _run_container_id
+} <&"$_start_out"
 exec {_start_out}<&-
 unset _start_out _start_status
+
+if [ -n "$_clock" ]; then
+    _says="$("$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" \
+        client "$_run_container_id" psql -XAtc \
+        "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')" postgres </dev/null)" || true
+    if [ "$_says" != "$SHEKEL_FAKE_TODAY" ]; then
+        echo "[test.sh] no test ran: PostgreSQL is not on SHEKEL_FAKE_TODAY," \
+            "'${SHEKEL_FAKE_TODAY}': asked the day, it said '${_says}'. Its container did not" \
+            "load this run's clock, ${_clock}, or could not be asked." >&2
+        exit 2
+    fi
+    unset _says
+fi
+unset _run_container_id
 
 # The URLs are the one home's (``private_cluster.py url``): the image's user
 # and password, the database, and the socket directory as libpq's host.

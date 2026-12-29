@@ -422,8 +422,8 @@ class AccountAnchorHistory(db.Model):
     # ``display_today()``.  The balance-history card captions a row as
     # back-dated when the two differ, so the caption compared two clocks --
     # which made the weekly calendar sweep red on every matrix date from
-    # 2026-08-10 (``time_machine`` fakes the Python clock and cannot fake
-    # Postgres), and which in production mis-captions any true-up submitted
+    # 2026-08-10 (it moved Python's clock and not PostgreSQL's until
+    # step#7430), and which in production mis-captioned any true-up submitted
     # in the last second of a civil day as back-dated.
     #
     # **The split is a responsibility split, not a duplicate.**  ``created_at``

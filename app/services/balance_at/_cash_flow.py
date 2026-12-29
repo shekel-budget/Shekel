@@ -582,11 +582,11 @@ class CashAnchorRow:
             :attr:`observed_on` comes from the application's
             ``display_today()``.  So the caption gated on
             ``recorded_on != observed_on`` compared two clocks: red on every
-            calendar-sweep matrix date since 2026-08-10, because
-            ``time_machine`` fakes one of them and cannot fake the other, and
-            wrong in production for a true-up submitted in a civil day's last
-            second.  The shown value now has its own application-written
-            column and :attr:`recorded_at` keeps the ranking job alone.
+            calendar-sweep matrix date from 2026-08-10, because the sweep
+            moved one of them alone until step#7430, and wrong in production
+            for a true-up submitted in a civil day's last second.  The shown
+            value now has its own application-written column and
+            :attr:`recorded_at` keeps the ranking job alone.
         recorded: The balance the user asserted, cent-quantized.  A fact for
             every account kind, which is why it is never ``None``.
         ledger: What the running balance held immediately before this assertion

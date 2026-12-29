@@ -19,6 +19,7 @@ from app.services.cash_ledger import (
     DefinitionDay,
     amounts_by_key,
     money_by_key,
+    money_once_closed,
     stated_prices,
 )
 from app.services.money_moved import purchases_of
@@ -355,6 +356,13 @@ def preview_carry_forward(
         ],
         ctx.basis,
     )
+    # The money set aside for one-time expenses closes in the same press as the envelopes
+    # whose own money goes back, and each of those then took only what was spent on it.
+    money |= {
+        txn.id: money_once_closed(txn, ctx.returning_txns, ctx.basis)
+        for txn in (*ctx.returning_txns, *ctx.envelope_txns)
+        if txn.takes_one_time_expenses
+    }
 
     # Envelopes first: they settle money, so showing them at the
     # top of the modal puts what matters most in front of the user.

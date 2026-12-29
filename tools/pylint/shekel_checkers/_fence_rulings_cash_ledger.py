@@ -205,6 +205,9 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # Non-producer on the same ground: nothing is folded across an account's
     # items, dated or anchored.
     "money_by_key",
+    # And those of ONE row as they will stand once others are closed with it (step#6129),
+    # for Carry Forward's window.  Non-producer on the same ground.
+    "money_once_closed",
     # One of those figures taken apart (step#6129): what each one-time expense took
     # from ONE row, for the list on that row's popup.  Non-producer on the same ground.
     "taken_by",

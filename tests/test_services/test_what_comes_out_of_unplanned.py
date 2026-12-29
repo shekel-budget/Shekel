@@ -339,6 +339,32 @@ class TestWhenItsPaycheckEnds:
         plan = next(plan for plan in preview.plans if plan.item.id == ended.id)
         assert (plan.budget, plan.leftover) == (Decimal("350.00"), Decimal("270.00"))
 
+    @pytest.mark.parametrize("answer, left", [
+        # Closed at its $40.00, and its $60.00 is let go: 350 - 40.
+        (LeftoverAnswerEnum.BACK_TO_CHECKING, "310.00"),
+        # Its $60.00 waits in the next paycheck and still comes out of this one: 350 - 100.
+        (LeftoverAnswerEnum.CARRIES_OVER, "250.00"),
+    ])
+    def test_the_window_counts_an_envelope_that_closes_with_it(
+        self, seed_user, ended_and_running, answer, left,
+    ):
+        """A one-time envelope of $100.00 with $40.00 bought: the window says what is saved."""
+        ended, running = ended_and_running
+        shop = bought_once(seed_user, ended.pay_period, "Shop", "40.00", planned="100.00")
+        shop.template.leftover_answer_id = ref_cache.leftover_answer_id(answer)
+        db.session.commit()
+        args, kwargs = carry_arguments(seed_user, ended.pay_period, running.pay_period)
+
+        preview = carry_forward_service.preview_carry_forward(*args, **kwargs)
+        self._carry(seed_user, ended_and_running)
+
+        plan = next(plan for plan in preview.plans if plan.item.id == ended.id)
+        assert (plan.leftover, plan.target_estimated_after) == (
+            Decimal(left), Decimal(left) + Decimal("350.00"),
+        )
+        assert _taken_and_left(ended)[1] == Decimal(left)
+        assert resolved_amount(running) == plan.target_estimated_after
+
     def test_a_repair_still_unpaid_stays_out_of_the_first(self, seed_user, ended_and_running):
         """$200.00 comes out of the ended paycheck, so $150.00 moves on and none of the next's.
 

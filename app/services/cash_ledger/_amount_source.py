@@ -173,7 +173,8 @@ rows in, ``Decimal`` out; no Flask import, no writes.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
+from dataclasses import replace
 from decimal import Decimal
 
 from app.exceptions import AmountUnresolvable
@@ -442,7 +443,9 @@ def _resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     return _resolve_transaction_amount(parent, basis)
 
 
-def _money_of(parent: PlanParent, basis: AmountBasis) -> PlannedAndSpent:
+def _money_of(
+    parent: PlanParent, basis: AmountBasis, closing: Collection[int] = frozenset(),
+) -> PlannedAndSpent:
     """Return what *parent* was to cost, what was spent on it and what came out of it.
 
     **The one place a plan's three figures are put together** (step#6129), so what a
@@ -455,6 +458,7 @@ def _money_of(parent: PlanParent, basis: AmountBasis) -> PlannedAndSpent:
     Args:
         parent: The plan row or transfer, what was recorded for it loaded or loadable.
         basis: The read pass's :class:`AmountBasis`.
+        closing: The one-time expenses to price as closed (:func:`money_once_closed`).
 
     Returns:
         The :class:`~app.services.planned_and_spent.PlannedAndSpent`.
@@ -468,12 +472,14 @@ def _money_of(parent: PlanParent, basis: AmountBasis) -> PlannedAndSpent:
         planned=_resolve_amount(parent, basis),
         spent=spent_on(parent),
         taken=sum(
-            (share.amount for share in _shares_of(parent, basis)), Decimal("0"),
+            (share.amount for share in _shares_of(parent, basis, closing)), Decimal("0"),
         ),
     )
 
 
-def _shares_of(parent: PlanParent, basis: AmountBasis) -> list[Taken]:
+def _shares_of(
+    parent: PlanParent, basis: AmountBasis, closing: Collection[int] = frozenset(),
+) -> list[Taken]:
     """Return what each one-time expense took from *parent*, first made first.
 
     Each expense is priced by :func:`_whole_amount`, and no row set aside for them is
@@ -482,14 +488,18 @@ def _shares_of(parent: PlanParent, basis: AmountBasis) -> list[Taken]:
     Args:
         parent: The plan row or transfer.
         basis: The read pass's :class:`AmountBasis`, which keeps what it has read.
+        closing: The ids of expenses to price as closed, at what was spent on each.  What
+            they then took is worked out apart from what the pass keeps.
 
     Returns:
         :func:`~._set_aside._taken_from`'s answer: none for any plan but the money
         set aside for them.
     """
     return _taken_from(
-        parent, basis.set_aside,
-        comes_to=lambda expense: _whole_amount(expense, basis),
+        parent, replace(basis.set_aside, taken={}) if closing else basis.set_aside,
+        comes_to=lambda expense: (
+            spent_on(expense) if expense.id in closing else _whole_amount(expense, basis)
+        ),
         room_in=lambda row: _resolve_amount(row, basis) - spent_on(row),
     )
 
@@ -732,6 +742,28 @@ def money_by_key(
     return _first_refusal_raised(
         _priced_each(items, basis, SETTLEMENT, _money_of),
     )
+
+
+def money_once_closed(
+    row: Transaction, closing: Iterable[Transaction], basis: AmountBasis,
+) -> PlannedAndSpent:
+    """Return *row*'s three figures as they will stand once *closing* are closed as well.
+
+    For a page that says what an act will do before it closes several rows together, as
+    Carry Forward's window does (step#6129).  $350.00 is set aside and a one-time envelope of
+    $100.00 that carries nothing on holds $40.00 of purchases: open it takes all $100.00, and
+    closed the $40.00, so $310.00 is what is left once both are.
+
+    Args:
+        row: The money set aside for one-time expenses, priced on this pass already
+            (:func:`money_by_key`), so what it reads is loaded.
+        closing: The rows that close with it and carry nothing on.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Raises:
+        AmountUnresolvable: When the rule that owns an expense cannot answer.
+    """
+    return _money_of(row, basis, frozenset(one.id for one in closing))
 
 
 def taken_by(row: Transaction, basis: AmountBasis) -> list[Taken]:

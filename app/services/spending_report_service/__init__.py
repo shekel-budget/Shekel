@@ -145,9 +145,9 @@ def _scope(
 ) -> SpendingScope:
     """Return what the page says its figures are of: the set, and any account that paid beside it.
 
-    The report reads the bills filed on checking and its cards, and a bill can be
-    paid from another account: a $920.00 checking bill Savings paid read "Spending
-    from Checking" (finding#5099, ruling#7096).  The accounts are read off what was
+    An item the report reads can be paid from an account outside the set: a $920.00
+    checking bill Savings paid read "Spending from Checking" (finding#5099,
+    ruling#7096).  The accounts are read off what was
     recorded for *spent*, the list every figure of the window adds up, so the names
     and the figures cannot part.  A transfer's side is on an account of the set
     already (:func:`~app.services.cash_flow_set.leg_accounts_shown`).

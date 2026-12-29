@@ -11,6 +11,10 @@ Josh's rulings of 2026-12-24 (step#6232):
 
 Until then the page read closed plans alone, for all of it, and timed an envelope by the day it
 was closed.  Each figure below is worked by hand from those rulings.
+
+And whichever account its plan is filed on (step#5116, a recorded Decision of 2026-12-29): an
+envelope of Savings' is counted whole once checking or a card paid any of it.  Until then it was
+left out, and what the card bought into it was in no month.
 """
 
 from datetime import date, timedelta
@@ -25,12 +29,14 @@ from app.models.category import Category
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
-from tests._empty import EMPTY_LIST
+from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import bought, paid, transferred
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
     create_transfer,
+    generate_row_of,
+    make_expense_template,
     one_off_row_of,
 )
 
@@ -234,6 +240,73 @@ def test_the_comparisons_count_open_envelopes_of_earlier_windows(seed_user, seed
     assert (report.hero.vs_average.baseline, report.hero.vs_average.delta) == (
         Decimal("80.00"), Decimal("10.00"),
     )
+
+
+@pytest.fixture(name="savings_envelope")
+def _savings_envelope(seed_user):
+    """Make Savings, and an open $100.00 envelope filed on it in a period."""
+    savings = create_savings_account(seed_user, db.session, "Savings", Decimal("500.00"))
+
+    def _make(period, name):
+        return generate_row_of(
+            make_expense_template(
+                db.session, seed_user, amount="100.00", name=name,
+                category_key="Groceries", is_envelope=True, account=savings,
+            ),
+            period,
+        )
+    return _make
+
+
+@pytest.mark.parametrize("paid_from", ["card", "checking"])
+def test_an_envelope_on_savings_is_spending_once_the_set_paid_into_it(
+    seed_user, seed_periods, savings_envelope, paid_from,
+):
+    """$40.00 bought from checking or the card into a Savings envelope is $40.00 spent.
+
+    Savings paid for none of it, so the page names no account beside checking and the card.
+    What it missed its $100.00 by waits, as any open envelope's does.
+    """
+    period = seed_periods[0]
+    account = {"card": add_card(seed_user), "checking": seed_user["account"]}[paid_from]
+    bought(
+        savings_envelope(period, "Vacation"), Decimal("40.00"), period.start_date,
+        account=account,
+    )
+
+    report = _report(seed_user, _pp_window(period))
+
+    assert report.hero.spent_total == report.series[-1].total == Decimal("40.00")
+    assert _listed(report) == [("Groceries", Decimal("40.00"))]
+    assert report.surprises.rows == EMPTY_LIST
+    assert report.scope.beside_names == EMPTY_TUPLE
+    assert report.scope.card_names == ("Visa",)
+
+
+def test_an_envelope_on_savings_is_counted_whole_and_names_savings(
+    seed_user, seed_periods, savings_envelope,
+):
+    """$40.00 on the card and $25.00 from Savings into one envelope: $65.00, Savings named.
+
+    A second envelope Savings paid the whole $30.00 of is Savings' own, and is not counted.
+    Closed, the first is 65 - 100 = -$35.00 as a surprise and the second is none.
+    """
+    period = seed_periods[0]
+    day = period.start_date
+    mixed, savings_own = (savings_envelope(period, name) for name in ("Vacation", "Holiday"))
+    bought(mixed, Decimal("40.00"), day, account=add_card(seed_user))
+    bought(mixed, Decimal("25.00"), day)
+    bought(savings_own, Decimal("30.00"), day)
+    for envelope in (mixed, savings_own):
+        paid(envelope)
+
+    report = _report(seed_user, _pp_window(period))
+
+    assert report.hero.spent_total == Decimal("65.00")
+    assert report.scope.beside_names == ("Savings",)
+    assert [(row.name, row.delta) for row in report.surprises.rows] == [
+        ("Vacation", Decimal("-35.00")),
+    ]
 
 
 def test_bills_on_time_counts_what_holds_a_payment(seed_user, seed_periods, plan):

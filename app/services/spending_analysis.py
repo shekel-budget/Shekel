@@ -129,6 +129,11 @@ def query_expenses(
     :func:`~app.services.cash_flow_set.leg_accounts_shown` names (ruling ``R-CC23``).  The
     income leg is money arriving, which is not spending.
 
+    **An item filed on an account outside the set is the set's spending once any of its
+    money moved on a member** (step#5116), and is counted whole, as a checking bill Savings
+    paid is (ruling#7096): $40.00 bought on the card into a Savings envelope is $40.00 of
+    where the money went.  One paid wholly from Savings is Savings' own and is left out.
+
     **A payment INTO A CARD is not spending, and is left out** (developer ruling#2926,
     2026-11-05: "the Spending report counts a purchase once, as what was bought").  A
     purchase on the card is here at what was bought, in its own category; counting the
@@ -162,7 +167,7 @@ def query_expenses(
             window=window,
             band=band,
             expenses_only=True,
-            money_on_balance=False,
+            money_on=cash_flow.member_ids,
         ),
         (joinedload(Transaction.category), recorded_load()),
         (),

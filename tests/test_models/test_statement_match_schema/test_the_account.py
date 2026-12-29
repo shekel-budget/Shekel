@@ -7,6 +7,8 @@ import sqlalchemy.exc
 
 from app.extensions import db
 from app.models.statement_match import StatementMatch
+from app.models.user import User
+from app.services import auth_service
 
 from ._helpers import (
     _another_account, _a_line, _a_match, _a_member, _a_transaction, _an_entry,
@@ -83,9 +85,6 @@ class TestAnActsOwnerIsItsAccountsOwner:
 
     def test_an_act_naming_another_user_is_refused(self, seed_user):
         """A match recorded against an account its claimed owner does not own."""
-        from app.models.user import User  # local: schema test only
-        from app.services import auth_service
-
         stranger = User(
             email="matchstranger@shekel.local",
             password_hash=auth_service.hash_password("otherpass"),

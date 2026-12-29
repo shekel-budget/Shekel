@@ -16,13 +16,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.ci.scratch import commit_files, repository, run
 from tools.ci.test_ci_workflow import CHECKOUT, CHECKOUT_STEP, _is_a_limit, _run_step, _workflows
 from tools.update.scheduled_alert import CHECKS
 
 #: The file that defines the action.
-ACTION_FILE = arcs.REPO / ".github/actions/checkout/action.yml"
+ACTION_FILE = repo_root.REPO / ".github/actions/checkout/action.yml"
 #: The workflows whose every job starts with it: the ones both forges run on their own
 #: machines.  The release's and the updates' check out as they did.
 CALLERS = ("calendar-sweep.yml", "ci.yml", "tax-law.yml")

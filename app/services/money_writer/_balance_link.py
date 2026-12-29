@@ -6,6 +6,11 @@ each record by it before it asks the day.
 
 from collections.abc import Collection
 
+from sqlalchemy import or_
+
+from app.extensions import db
+from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
 from app.services.cash_ledger import cash_anchor_facts
 
 from ._records import raise_plans_version, records, transfer_of
@@ -65,6 +70,59 @@ def not_in_balance(side_id: int, balance_id: int | None) -> bool:
     if says or forgets:
         raise_plans_version(record)
     return says or forgets
+
+
+def forget_unread(account_id: int, opened_with: int) -> dict[int, bool]:
+    """End what is said of balances an account's books no longer hold, and return it.
+
+    What the account was opened with was typed again, and its balances start there
+    (``typed_balances.from_the_opening_on_clause``), so one before it has nothing to say.
+
+    **What he ticked of a purchase or a bill moves to the new one**: the bank had taken it by
+    the day of the balance it was in, and the new one is for that day or later.  **Of a
+    transfer it is asked again**, since the new figure may be right for the very reason that
+    the old one had not got the money.
+
+    Args:
+        account_id: The account.
+        opened_with: The balance its opening names now.
+
+    Returns:
+        ``{transfer id: whether he had said such a balance had its money}``, of the
+        transfers something was forgotten of, the unpaid ones among them.
+    """
+    read = [fact.anchor_id for fact in cash_anchor_facts(account_id)]
+    said = {}
+    for transfer in db.session.query(Transfer).filter(
+        Transfer.to_account_id == account_id, Transfer.after_balance_id.not_in(read),
+    ):
+        said[transfer.id] = False
+        transfer.after_balance_id = None
+    for transfer in db.session.query(Transfer).filter(
+        Transfer.from_account_id == account_id,
+        Transfer.paying_after_balance_id.not_in(read),
+    ):
+        said[transfer.id] = False
+        transfer.paying_after_balance_id = None
+    for record in db.session.query(TransactionEntry).filter(
+        TransactionEntry.account_id == account_id,
+        or_(
+            TransactionEntry.reconciled_by_id.not_in(read),
+            TransactionEntry.after_balance_id.not_in(read),
+        ),
+    ):
+        transfer = transfer_of(record)
+        if transfer is None:
+            record.reconciled_by_id = opened_with
+            continue
+        was_in = record.reconciled_by_id not in (None, *read)
+        said[transfer.id] = was_in
+        if was_in:
+            record.reconciled_by_id = None
+        if record.after_balance_id not in (None, *read):
+            record.after_balance_id = None
+        raise_plans_version(record)
+    return said
 
 
 def _up_to(account_id: int, balance_id: int | None) -> list[int]:

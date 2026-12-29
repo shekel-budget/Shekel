@@ -341,7 +341,7 @@ def settle_transaction(
     """Settle one regular transaction -- what "the money moved" MEANS for a row.
 
     **Ruling R-FA's verb.**  The rule lived in a ROUTE branch
-    (``mutations.py:_mark_done_regular``) until plan step X-f2-c2, which needs
+    (``mutations.py:mark_done_regular``) until plan step X-f2-c2, which needs
     the reconcile panel's tick to settle a row the SAME way the grid's Mark
     Paid does.  The two alternatives R-FA rejected were the reconcile writer
     re-stating the amount rule -- this arc's own root cause 1, on a money rule

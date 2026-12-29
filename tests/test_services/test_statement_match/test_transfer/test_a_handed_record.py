@@ -15,15 +15,11 @@ from decimal import Decimal
 from app.extensions import db
 from app.routes.accounts._statement_release import _release_report
 from app.services import statement_match, transfer_service
-from app.services.statement_match import RowKind, accepted_register
+from app.services.statement_match import RowKind, accepted_register, ReleasedMatch, Verb
 from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
-from app.services.statement_match._removals import (
-    InheritedTransfers,
-    ReleasedMatch,
-)
+from app.services.statement_match._removals import InheritedTransfers
 from app.services.statement_match._sentence import for_accepted
-from app.services.statement_match._verbs import Verb
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_made
 

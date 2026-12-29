@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.rehearsal import bench, rows
 from tools.rehearsal.rows import Held, Moved
 
@@ -163,7 +163,7 @@ def test_a_crash_exits_1_never_the_3_that_says_rows_differ(tmp_path):
     tool's: until step#7298 that was the status for rows that differ."""
     (tmp_path / "psycopg.py").write_text("raise ImportError('planted')\n", encoding="utf-8")
     done = subprocess.run([sys.executable, "-m", "tools.rehearsal.rows", "--help"],
-                          cwd=arcs.REPO, env={"PYTHONPATH": str(tmp_path)}, check=False,
+                          cwd=repo_root.REPO, env={"PYTHONPATH": str(tmp_path)}, check=False,
                           capture_output=True, text=True)
     assert done.returncode == 1 and "ImportError: planted" in done.stderr
 

@@ -258,7 +258,7 @@ tracker's to say (`quill show step#N`), not this table's.
 | T-219 | `.gitleaks.toml`, `.djlintrc`, `.hadolint.yaml`, `_typos.toml`, `.rumdl.toml`, `biome.jsonc`, `.yamllint`, `.shellcheckrc`: exemptions from stock rules | by part | the 2 rows below |
 | part of T-219 | `biome.jsonc`'s list of shared names | fence | step#5921: four of its names are a copy of what our own scripts define |
 | part of T-219 | the rest | not a fence | each is a setting, or lets something past a stock rule, and refuses nothing itself |
-| T-220 | `tools/quill/check.py`: a tracker card that breaks the planning rules | gone | the plan server holds these rules now; step#4282 deletes the copy left here, which only quill's old GitHub client loads |
+| T-220 | `tools/quill/check.py`: a tracker card that breaks the planning rules | gone | `8fe920ad4`, with quill's old GitHub client, which alone loaded it; the plan server holds these rules |
 | T-221 | `scripts/check_template_syntax.py`: a template that does not parse | not a fence | Jinja's own parser, run over every template |
 | T-222 | `tests/test_routes/test_url_id_converter.py:53`: an integer route rule that escaped the row-id converter | fence | step#5933: the app's URL map is made with our converter, so no route can be added before it |
 | T-223 | `tests/test_routes/test_no_baseline_policy/test_the_sweep.py:31`, `:189`: a page that fails for an owner with no baseline scenario | not a fence | it asks the running app for every page, for an owner with no baseline scenario; the test beside it checks that none was left out |
@@ -270,9 +270,9 @@ tracker's to say (`quill show step#N`), not this table's.
 ## Fences outside the 90 that another check was to replace
 
 The census planned to replace these rather than delete them. What is still true of that on
-2026-12-22; the rest of the list has shipped, but for what is left of T-51 and T-53 in quill's old
-GitHub client, which step#4282 deletes. A check that takes a fence's place and reads our own text is
-a fence too, so ruling#5824 ends it as well.
+2026-12-22; the rest of the list has shipped, the last of T-51 and T-53 on 2026-12-28, when
+`8fe920ad4` deleted quill's old GitHub client. A check that takes a fence's place and reads our own text is a
+fence too, so ruling#5824 ends it as well.
 
 - T-40, the count of read passes per render: step#1125 puts a rule over the service modules in its
   place, and that rule stands only until a pass can be built nowhere but where a request begins.

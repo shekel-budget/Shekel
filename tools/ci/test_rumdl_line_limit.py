@@ -37,14 +37,14 @@ from pathlib import Path
 
 import pytest
 
-from tools.ci import arcs
+from tools.ci import repo_root
 
 #: The rumdl the running interpreter's environment holds, the lock's (the module docstring
 #: says why not ``PATH``'s).
 RUMDL = Path(sysconfig.get_path("scripts")) / "rumdl"
 #: The checkout's rumdl configuration; its ``[global]`` ``line-length`` is the limit, which
 #: MD013 inherits.
-CONFIG = arcs.REPO / ".rumdl.toml"
+CONFIG = repo_root.REPO / ".rumdl.toml"
 #: How long one rumdl run may take before the test gives up on it, in seconds: a run here
 #: takes milliseconds, so this only stops a hung binary from hanging the job.
 RUN_TIMEOUT_SECONDS = 60

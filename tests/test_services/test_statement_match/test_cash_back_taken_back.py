@@ -26,11 +26,11 @@ from app.services.statement_match import (
     PurchaseCreation,
     file_new_swipes,
     review_set,
+    AddAct,
+    LinePipeline,
 )
 from app.services.statement_match._card_sections import to_explain_sections
-from app.services.statement_match._panel import AddAct
 from app.services.statement_match._receipt_sentences import income_summary
-from app.services.statement_match._rules import LinePipeline
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
 from tests._empty import EMPTY_TUPLE

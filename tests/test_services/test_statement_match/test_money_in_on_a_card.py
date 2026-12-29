@@ -35,15 +35,13 @@ from app.services.statement_match import (
     review_set,
     skip_line,
     state_rules,
-)
-from app.services.statement_match._card_sections import to_explain_sections
-from app.services.statement_match._panel import AddAct
-from app.services.pay_calendar import calendar_for
-from app.services.statement_match._undisposed import awaiting_review_count
-from app.services.statement_match._verbs import (
-    TRANSFER_SHUT_PAYMENT_RETURNED,
+    AddAct,
+    awaiting_review_count,
     Verb,
 )
+from app.services.statement_match._card_sections import to_explain_sections
+from app.services.pay_calendar import calendar_for
+from app.services.statement_match._verbs import TRANSFER_SHUT_PAYMENT_RETURNED
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_events, event
 from tests._the_only import the_only

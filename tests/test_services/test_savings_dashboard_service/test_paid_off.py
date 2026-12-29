@@ -10,6 +10,8 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache as rc
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import savings_dashboard_service
@@ -17,10 +19,13 @@ from app.services import account_service
 from app.services.balance_at import BalanceContext
 
 from app.models.amount_ownership import AmountOwnership
+from app.services.transfer_service import create_transfer, settle_transfer, TransferSpec
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
+    create_settled_transfer,
+    insert_trueup_event,
     settle_instant_on,
 )
 
@@ -43,10 +48,6 @@ class TestPaidOffFlag:
         The engine's overpayment guard caps the payment at the remaining
         balance + interest, resulting in remaining_balance = $0.00.
         """
-        from app import ref_cache as rc  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum  # pylint: disable=import-outside-toplevel
-        from app.services.transfer_service import TransferSpec, create_transfer, settle_transfer  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             payment = create_transfer(
@@ -70,7 +71,6 @@ class TestPaidOffFlag:
             # not auto-pay-off; the operator records the payoff as a
             # balance true-up to $0 (the explicit-event path the user now
             # follows after an extra/lump-sum payment).
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(acct.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -104,10 +104,6 @@ class TestPaidOffFlag:
         A $500 payment on a $1,000 loan leaves ~$504 (principal minus
         payment plus interest).
         """
-        from app import ref_cache as rc  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum  # pylint: disable=import-outside-toplevel
-        from app.services.transfer_service import TransferSpec, create_transfer, settle_transfer  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             payment = create_transfer(
@@ -144,10 +140,6 @@ class TestPaidOffFlag:
         since it has Projected status (is_settled=False), the paid-off
         flag must remain False.
         """
-        from app import ref_cache as rc  # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum  # pylint: disable=import-outside-toplevel
-        from app.services.transfer_service import TransferSpec, create_transfer  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             create_transfer(
@@ -252,11 +244,6 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
         payoff (a band-aid for a producer that could not see the cash).  Reading
         the ledger removes that requirement: the payment alone is enough.
         """
-        # Pylint: import-outside-toplevel -- the file-wide deferred-import
-        # convention for test-local symbols.
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_settled_transfer
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             # The production settle chokepoint, so the payment is settled as a
@@ -298,11 +285,6 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
         card and its full original principal counted as paid.  The ledger read
         keeps the loan on the books.
         """
-        # Pylint: import-outside-toplevel -- the file-wide deferred-import
-        # convention for test-local symbols.
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_settled_transfer
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session, term=2)
             for idx in (3, 4):

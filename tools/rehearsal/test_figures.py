@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.rehearsal import bench, figures
 
 #: What a planted reader reads: a figure of each of four families.  ``cash`` holds the day.
@@ -395,7 +395,7 @@ def test_an_import_that_fails_exits_1_never_the_3_that_says_figures_differ(tmp_p
     """Python ends a crash with 1 (finding#2826), which is no verdict of this tool's."""
     (tmp_path / "psycopg.py").write_text("raise ImportError('planted')\n", encoding="utf-8")
     done = subprocess.run([sys.executable, "-m", "tools.rehearsal.figures", "--help"],
-                          cwd=arcs.REPO, env={"PYTHONPATH": str(tmp_path)}, check=False,
+                          cwd=repo_root.REPO, env={"PYTHONPATH": str(tmp_path)}, check=False,
                           capture_output=True, text=True)
     assert done.returncode == 1 and "ImportError: planted" in done.stderr
 

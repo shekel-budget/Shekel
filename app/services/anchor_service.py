@@ -184,7 +184,7 @@ and it was a second definition of "the opening" beside the positional one
 
 One consequence is worth stating where the rule lives: **the amortizing-kind
 refusal is no longer duplicated at a route validator.**
-``_validate_update_account`` carried its own copy because that door reached the
+``validate_update_account`` carried its own copy because that door reached the
 stager without passing ``apply_anchor_true_up``'s gate; with the door gone,
 :class:`~app.services.cash_anchor_service.AmortizingAccountAnchorError` is raised in
 one place.
@@ -284,8 +284,11 @@ class ObservationDay:
 
     **The bound is applied ONCE per write, and this type is what makes "once"
     structural** (plan step X-f1e2, ``ReconciledThrough``'s precedent one
-    question over).  :func:`resolve_observation_day` alone mints one and
-    :func:`stage_anchor_true_up` accepts nothing else.
+    question over).  :func:`stage_anchor_true_up` accepts nothing else, and two
+    mint one: :func:`resolve_observation_day`, for a balance typed as itself, and
+    ``opening_service``'s writer, for the balance an account's books opened with,
+    whose day an owner restating it may put before their pay calendar begins and
+    whose own bounds that module holds (step#7251).
 
     **Twice is not free, because the rule is CLOCK-DEPENDENT.**  The floor is
     ``min(earliest pay period start, today)``, so for an owner whose schedule is
@@ -427,6 +430,70 @@ def resolve_observation_day(
             "after that, or generate earlier pay periods first."
         )
     return ObservationDay(observed_on)
+
+
+def earliest_observable_day(account: Account) -> date:
+    """Return the first day a balance may be typed for on *account*.
+
+    Where the owner's recorded history starts
+    (:func:`app.services.pay_period_service.earliest_recordable_day`), or the day the
+    account's balances are read from where that is later (:func:`_balances_read_from`).  The
+    balance form's own ``min`` too, so a browser refuses what the save would.
+
+    Args:
+        account: The account, its books open.
+
+    Returns:
+        The day.
+    """
+    recorded_from = pay_period_service.earliest_recordable_day(account.user_id)
+    read_from = _balances_read_from(account)
+    return recorded_from if read_from is None else max(recorded_from, read_from)
+
+
+def _balances_read_from(account: Account) -> date | None:
+    """Return the day of the balance *account*'s opening names, or ``None`` where it names none.
+
+    An account whose opening names the balance he typed is read from that balance on
+    (:func:`app.services.typed_balances.from_the_opening_on_clause`), so one typed for a day
+    before it would be saved and shown nowhere (finding#1444).  One whose opening the app
+    worked out keeps every balance typed for it, so a day before is a day like any other.
+
+    Args:
+        account: The account, its books open.
+    """
+    opening = cash_ledger.account_opening_fact(account.id)
+    return None if opening.balance_id is None else opening.opened_on
+
+
+def observation_day_for(account: Account, observed_on: date | None) -> ObservationDay:
+    """Return the civil day a balance is typed for on *account*, whose books are open.
+
+    :func:`resolve_observation_day`, and one rule more: not before the balance the account was
+    opened with, where he typed one (:func:`_balances_read_from`).  What the account held
+    earlier is said by opening its books earlier, which that refusal names.  Adding an account
+    asks the first alone, since the balance typed there is what opens them.
+
+    Args:
+        account: The account.  Caller owns the ownership check.
+        observed_on: The candidate civil day, or ``None`` for today.
+
+    Returns:
+        The :class:`ObservationDay`.
+
+    Raises:
+        ValidationError: As :func:`resolve_observation_day`, and when the day is before that
+            balance's, naming both days and what to change instead.
+    """
+    day = resolve_observation_day(account.user_id, observed_on)
+    opened_on = _balances_read_from(account)
+    if opened_on is not None and day.civil_day < opened_on:
+        raise ValidationError(
+            f"You cannot enter a balance for {day.civil_day.isoformat()}: this account's "
+            f"books open on {opened_on.isoformat()}.  To say what it held before that, "
+            "change when its books opened, on the account's Edit page."
+        )
+    return day
 
 
 def stage_anchor_true_up(
@@ -585,8 +652,8 @@ def stage_anchor_true_up(
             ownership check.
         new_balance: The validated :class:`Decimal` balance being asserted.
         observed_on: The :class:`ObservationDay` the balance is asserted TRUE
-            for (ruling **R-DH**).  Only :func:`resolve_observation_day` mints
-            one, so an unbounded day cannot reach this line.
+            for (ruling **R-DH**).  Its class names what may mint one, so an
+            unbounded day cannot reach this line.
 
     Returns:
         An :class:`AnchorStageReport`.  Its ``staged`` is ``True`` when an

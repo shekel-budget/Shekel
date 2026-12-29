@@ -16,8 +16,6 @@ from app.services.statement_match import (
     PurchaseCreation,
     as_reviewed,
     review_set,
-)
-from app.services.statement_match._panel import (
     AddAct,
 )
 

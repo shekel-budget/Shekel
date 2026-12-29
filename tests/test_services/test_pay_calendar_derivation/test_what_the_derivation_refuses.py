@@ -16,6 +16,7 @@ from app.services.pay_calendar import (
     cadence_steps_to,
     derive_periods,
     nominal_payday,
+    _grid,
 )
 from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import era_of, eras_of
@@ -274,8 +275,6 @@ class TestTheCadenceIsAValueOfAKnownKind:
         in it, which is the point of reading the table rather than restating
         it.
         """
-        from app.services.pay_calendar import _grid  # pylint: disable=import-outside-toplevel
-
         assert _grid.KINDS == frozenset({
             pay_rhythm.FixedDays, pay_rhythm.Monthly, pay_rhythm.SemiMonthly,
         })

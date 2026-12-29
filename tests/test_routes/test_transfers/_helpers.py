@@ -11,15 +11,14 @@ from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
-from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.models.ref import AccountType, Status
 from app.services import transfer_service
-from app.services.auth_service import hash_password
 from app.services import account_service
 from app.utils.dates import display_today
 from app.models.amount_ownership import AmountOwnership
 from tests._ledger_reads import account_net
+from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     generate_transfer_of,
     make_every_period_rule,
@@ -166,22 +165,7 @@ def _create_other_user_with_template():
     Returns:
         dict with keys: user, account, savings, template, transfer.
     """
-    other_user = User(
-        email="other@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other User",
-    )
-    db.session.add(other_user)
-    db.session.flush()
-
-
-    # The account_service factory requires the user to have at least one pay
-    # period to anchor against.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    from tests._test_helpers import open_owner_calendar as _open_calendar
-    _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
-    settings = UserSettings(user_id=other_user.id)
-    db.session.add(settings)
+    other_user = add_other_owner()
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     savings_type = db.session.query(AccountType).filter_by(name="Savings").one()

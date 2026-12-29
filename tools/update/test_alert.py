@@ -12,8 +12,8 @@ import sys
 
 import pytest
 
-from tools.ci.arcs import REPO
 from tools.ci.plan_door import ALERT, CLOUDFLARE, DOOR, Answer
+from tools.ci.repo_root import REPO
 from tools.update import alert
 
 _RUN = "https://github.com/owner/shekel/actions/runs/7"

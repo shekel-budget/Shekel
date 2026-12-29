@@ -267,8 +267,8 @@ class TestWhenItAsks:
         assert _holds(seed_user, card, _JAN_13)[0] == _SENT
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
-    def test_no_balance_its_records_can_hold_it_by(self, client, seed_user, seed_periods, card):
-        """Paid from savings opened Jan 13 at $500.00: its one balance is its first, so no ask."""
+    def test_the_balance_its_account_was_opened_with(self, client, seed_user, seed_periods, card):
+        """Paid from savings opened Jan 13 at $500.00, which could have let it go (step#7251)."""
         savings = create_account_via_service(
             seed_user, db.session, "Savings", "Spare", anchor_balance=Decimal("500.00"),
             observed_on=_JAN_13,
@@ -277,7 +277,9 @@ class TestWhenItAsks:
         transfer_service.update_transfer(row.id, row.user_id, from_account_id=savings.id)
         db.session.commit()
 
-        assert "Was it already out of" not in _window(client, card, "800.00")
+        assert "Was it already out of the $500.00 you opened Spare with on Jan 13?" in " ".join(
+            _window(client, card, "800.00").split(),
+        )
 
     @pytest.mark.usefixtures("checking")
     def test_a_no_to_the_card(self, client, seed_user, card, sent):
@@ -541,7 +543,8 @@ class TestWhatEndsANo:
     def test_a_day_checking_borrowed_leaves_it(self, client, seed_user, sent, checking):
         """Settled by the card's line alone, so checking follows the card's day, back to Jan 12.
 
-        That day says nothing of checking's bank: the $2,000.00 still held it.
+        That day says nothing of checking's bank: the $2,000.00 of Jan 13 still held it, so it
+        leaves checking on Jan 13 at the earliest (step#7251's Decision).
         """
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         transfer_service.update_transfer(sent.id, sent.user_id, status_id=projected)
@@ -558,7 +561,7 @@ class TestWhatEndsANo:
         db.session.commit()
 
         assert side_on(event_of(sent), seed_user["account"]).bank_day == BankDay(
-            _JAN_12, HowKnown.WORKED_OUT,
+            _JAN_13, HowKnown.WORKED_OUT,
         )
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 

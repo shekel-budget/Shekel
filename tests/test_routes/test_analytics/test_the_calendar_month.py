@@ -1,9 +1,15 @@
 """The Calendar tab's month detail view and its flow strip."""
 
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
 import pytest
 
+from app import ref_cache
+from app.enums import TxnTypeEnum
 from app.extensions import db
-from tests._test_helpers import one_off_row_of
+from app.utils.dates import to_display_date
+from tests._test_helpers import create_settled_cash_transaction, one_off_row_of
 
 from ._helpers import _extract_flow_strip_payload
 
@@ -134,11 +140,6 @@ class TestCalendarMonthView:
         not.
         """
         with app.app_context():
-            from app import ref_cache
-            from app.enums import TxnTypeEnum
-            from datetime import date
-            from decimal import Decimal
-
             one_off_row_of(
                 seed_periods[0],
                 name="Test Income",
@@ -196,8 +197,6 @@ class TestCalendarMonthView:
     def test_calendar_today_highlighted(self, app, auth_client):
         """Current month view contains today indicator class."""
         with app.app_context():
-            from datetime import datetime, timezone
-            from app.utils.dates import to_display_date
             # The route marks today in the display timezone, so the test must
             # ask for the display-tz month (not the server's UTC day) or it
             # flakes at the midnight-UTC month boundary.
@@ -304,10 +303,6 @@ class TestCalendarFlowStrip:
         bill nobody paid, and one that pins no trough.
         """
         with app.app_context():
-            from datetime import date
-            from decimal import Decimal
-            from tests._test_helpers import create_settled_cash_transaction
-
             create_settled_cash_transaction(
                 seed_user, seed_periods[0], Decimal("600.00"),
                 name="Trough Expense",
@@ -356,10 +351,6 @@ class TestCalendarFlowStrip:
         documents: a past month's line moves on what actually happened.
         """
         with app.app_context():
-            from datetime import date
-            from decimal import Decimal
-            from tests._test_helpers import create_settled_cash_transaction
-
             create_settled_cash_transaction(
                 seed_user, seed_periods[0], Decimal("1600.00"),
                 name="Overdraft Expense",
@@ -397,9 +388,6 @@ class TestCalendarFlowStrip:
         while Remaining does.
         """
         with app.app_context():
-            from datetime import datetime, timezone
-            from app.utils.dates import to_display_date
-
             today = to_display_date(datetime.now(timezone.utc))
             year = today.year + (1 if today.month >= 11 else 0)
             month = today.month - 10 if today.month >= 11 else today.month + 2
@@ -432,11 +420,6 @@ class TestCalendarFlowStrip:
         -$150, rendered whole-dollar as "-$150".
         """
         with app.app_context():
-            from app import ref_cache
-            from app.enums import TxnTypeEnum
-            from datetime import date
-            from decimal import Decimal
-
             flows = [
                 ("Salary Chunk", TxnTypeEnum.INCOME, Decimal("3000.00")),
                 ("Rent Big", TxnTypeEnum.EXPENSE, Decimal("1200.00")),

@@ -14,7 +14,7 @@ from tests import _worker_database as worker_database
 
 #: A world-free database under this worker's own name, which the start-up sweep
 #: would collect as its own leftover were it ever left standing.
-_PROBE = f"{worker_database._WORKER_DB_NAME}_settings_probe"
+_PROBE = f"{worker_database.WORKER_DB_NAME}_settings_probe"
 
 
 def test_a_clone_a_lookup_and_a_drop_read_no_setting_the_test_made(monkeypatch):
@@ -27,13 +27,13 @@ def test_a_clone_a_lookup_and_a_drop_read_no_setting_the_test_made(monkeypatch):
     is dropped under the setting too, as every test's is under its own.
     """
     monkeypatch.setenv("PGSERVICE", "no_service_file_defines_this_one")
-    worker_database._clone_worker_database(_PROBE)
+    worker_database.clone_worker_database(_PROBE)
     try:
         assert worker_database.database_exists(_PROBE), (
             f"{_PROBE} was cloned and the catalog does not hold it"
         )
     finally:
-        worker_database._drop_worker_database(_PROBE)
+        worker_database.drop_worker_database(_PROBE)
     assert not worker_database.database_exists(_PROBE), (
         f"{_PROBE} was dropped and the catalog still holds it"
     )

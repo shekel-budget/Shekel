@@ -1,9 +1,10 @@
 """The commit hook (ruling#1872, ``commit_hook``): each commit on ``card/N`` stamped with
 the task in progress, refused while none is, and a merge, a detached ``HEAD`` and any other
-branch left alone.  Its rule over plain inputs (:func:`commit_hook.judge`); its reads over the
-``code`` fixture's real git, a claim and its starts made by ``quill`` over the in-memory
-tracker; and ``git commit`` itself, run through pre-commit with this repository's own entry
-for the hook, at both message stages, from a shell whose ``python`` is not the checkout's.
+branch left alone.  Its rule over plain inputs (:func:`commit_hook.judge`); its reads over a
+throwaway repository's real git, the claim, each start and each task's done file written as
+``quill`` writes them (:func:`_claimed`, :func:`_begin`, :func:`_finish`); and ``git commit``
+itself, run through pre-commit with this repository's own entry for the hook, at both message
+stages, from a shell whose ``python`` is not the checkout's.
 """
 from __future__ import annotations
 
@@ -14,15 +15,16 @@ import sys
 import pytest
 import yaml
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import run as _git_run
+from tools.ci.repo_root import REPO
+from tools.ci.scratch import commit_files
 from tools.ci.scratch import run as _run
-from tools.quill import _git, commit_hook
+from tools.quill import _git, _names, commit_hook
 from tools.quill._exits import Refused
-from tools.quill._fake import begun, claim, run, two_tasks
+from tools.quill._histories import MON, begun, claim
 from tools.quill.commit_hook import judge
 
-#: Card 1's branch, as ``quill claim plan#1`` checks it out.
+#: Card 1's branch, as ``quill claim step#1`` checks it out.
 BRANCH = "card/1"
 #: What ``git commit -v`` leaves in the message file before the editor opens (measured
 #: 2026-10-27, git 2.56): comments, git's cut line, and the diff below it.
@@ -32,14 +34,6 @@ VERBOSE = ("\n# Please enter the commit message for your changes. Lines starting
            "# Do not modify or remove the line above.\n"
            "# Everything below it will be ignored.\n"
            "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1,2 @@\n a\n+b\n")
-
-
-def _claimed_with_tasks(code):
-    """A tracker holding step 1 and its tasks 2 then 3, step 1 claimed in ``code`` (its
-    branch checked out); the tracker."""
-    tracker = two_tasks()
-    assert run(tracker, code, "claim", "plan#1") == 0
-    return tracker
 
 
 def _judged(code, tmp_path, text):
@@ -57,6 +51,31 @@ def _commit(code, message, *paths):
     if paths:
         _run(code, "add", *paths)
     _run(code, "commit", "--quiet", "--allow-empty", "-m", message)
+
+
+def _claimed(code):
+    """Claim card 1 in ``code`` as ``quill claim`` leaves it: its branch :data:`BRANCH` checked
+    out at the commit adding its marker, no task begun."""
+    _run(code, "switch", "--quiet", "--create", BRANCH, commit_files(
+        code, "feat/work", "claim step#1", {_names.marker(1): f"claimed {MON}\n"}))
+
+
+def _write(code, path, line):
+    """Write ``line`` in the file at ``path`` of ``code``'s working tree, staging nothing."""
+    (code / path).parent.mkdir(parents=True, exist_ok=True)
+    (code / path).write_text(f"{line}\n", encoding="utf-8")
+
+
+def _begin(code, task):
+    """Begin ``task`` on :data:`BRANCH` as ``quill start`` does: a commit naming it by its
+    trailer, whose one change is card 1's file ``plan/doing/1`` naming it."""
+    _write(code, _git.doing_file(1), f"plan#{task}")
+    _commit(code, f"start task#{task}: a piece\n\n{_names.task_trailer(task)}", _git.doing_file(1))
+
+
+def _finish(code, task):
+    """Write ``task``'s done file as ``quill task-file`` does, for the commit that ends it."""
+    _write(code, _git.task_file(task), f"done {MON}")
 
 
 # -- the rule ----------------------------------------------------------------------
@@ -123,13 +142,13 @@ def test_the_hook_stamps_each_commit_of_a_piece_its_last_too_and_refuses_the_nex
     """Begun by ``quill start``, a piece's commits are each stamped with its task, at the end
     of the message's trailers, the commit adding its file too; the commit after that is
     refused, its message left as it was, until the next piece begins."""
-    tracker = _claimed_with_tasks(code)
-    assert run(tracker, code, "start", "plan#2") == 0
+    _claimed(code)
+    _begin(code, 2)
     status, text = _judged(code, tmp_path, "work\n\nCo-Authored-By: A <a@example.invalid>\n")
     assert status == 0
     assert text == "work\n\nCo-Authored-By: A <a@example.invalid>\nTask: plan#2\n"
     _commit(code, text)
-    assert run(tracker, code, "task-file", "plan#2") == 0
+    _finish(code, 2)
     _run(code, "add", _git.task_file(2))
     status, text = _judged(code, tmp_path, "piece a's end\n")
     assert (status, text) == (0, "piece a's end\n\nTask: plan#2\n")
@@ -138,15 +157,15 @@ def test_the_hook_stamps_each_commit_of_a_piece_its_last_too_and_refuses_the_nex
     assert _judged(code, tmp_path, "more\n") == (1, "more\n")
     assert ("refused: no task is in progress on card/1, so this commit is no piece's"
             in capsys.readouterr().err)
-    assert run(tracker, code, "start", "plan#3") == 0
+    _begin(code, 3)
     assert _judged(code, tmp_path, "more\n") == (0, "more\n\nTask: plan#3\n")
 
 
 def test_the_hook_refuses_a_message_naming_another_task(code, tmp_path, capsys):
     """A message naming a task not in progress -- the card's next piece -- is refused, left
     as it was."""
-    tracker = _claimed_with_tasks(code)
-    assert run(tracker, code, "start", "plan#2") == 0
+    _claimed(code)
+    _begin(code, 2)
     assert _judged(code, tmp_path, "work\n\nTask: plan#3\n") == (1, "work\n\nTask: plan#3\n")
     assert ("refused: its trailer `Task: plan#3` names no task in progress on card/1, where "
             "task#2 is" in capsys.readouterr().err)
@@ -157,9 +176,9 @@ def test_the_hook_reads_a_message_as_git_keeps_it(code, tmp_path):
     stamped while a task is in progress, and is refused while none is.  A trailer's key is
     matched in any case, as ``_git.stamps`` reads one, and a ``Task:`` line inside the
     body's prose is no trailer."""
-    tracker = _claimed_with_tasks(code)
+    _claimed(code)
     assert _judged(code, tmp_path, VERBOSE) == (1, VERBOSE)
-    assert run(tracker, code, "start", "plan#2") == 0
+    _begin(code, 2)
     assert _judged(code, tmp_path, VERBOSE) == (0, VERBOSE)
     assert _judged(code, tmp_path, "\n# only a comment\n") == (0, "\n# only a comment\n")
     assert _judged(code, tmp_path, "work\n\ntask: plan#2\n") == (0, "work\n\ntask: plan#2\n")
@@ -178,16 +197,16 @@ def test_a_reverted_piece_is_in_progress_again_only_while_the_cards_file_names_i
     revert of a finished piece's done file makes it in progress again while the file still
     names it; once the next piece has begun, the file names that one, which the hook stamps,
     and the reverted piece is not started."""
-    tracker = _claimed_with_tasks(code)
-    assert run(tracker, code, "start", "plan#2") == 0
-    assert run(tracker, code, "task-file", "plan#2") == 0
+    _claimed(code)
+    _begin(code, 2)
+    _finish(code, 2)
     _commit(code, "piece a's end\n\nTask: plan#2", _git.task_file(2))
     ended = _run(code, "rev-parse", "HEAD")
     _run(code, "rm", "--quiet", _git.task_file(2))
     _commit(code, "Revert piece a's end")
     assert _git.in_progress(code, "HEAD", 1) == 2
     _run(code, "reset", "--quiet", "--hard", ended)
-    assert run(tracker, code, "start", "plan#3") == 0
+    _begin(code, 3)
     _run(code, "rm", "--quiet", _git.task_file(2))
     _commit(code, "Revert piece a's end\n\nTask: plan#3")
     assert _git.in_progress(code, "HEAD", 1) == 3
@@ -198,17 +217,16 @@ def test_another_cards_branch_merged_in_begins_nothing_here(code, tmp_path, caps
     """task#1991's case: card/1 merges card 5's branch, on which task 55 is begun.  Card 1's
     hook stamps none of card 5's tasks, refusing the commit while no task of card 1 is in
     progress, and ``quill start`` begins card 1's next task, which the hook then stamps."""
-    tracker = _claimed_with_tasks(code)
-    claim(code, 5)
-    begun(code, 5, 55)
-    _run(code, "fetch", "--quiet", "origin", "+refs/heads/card/5:refs/remotes/origin/card/5")
-    _run(code, "merge", "--quiet", "--no-edit", "refs/remotes/origin/card/5")
+    _claimed(code)
+    five = begun(code, claim(code, "feat/work", 5)[1], 5, 55)
+    _run(code, "switch", "--quiet", BRANCH)
+    _run(code, "merge", "--quiet", "--no-edit", five)
     assert _git.in_progress(code, "HEAD", 5) == 55
     assert _git.in_progress(code, "HEAD", 1) is None
     capsys.readouterr()
     assert _judged(code, tmp_path, "work\n") == (1, "work\n")
     assert "refused: no task is in progress on card/1" in capsys.readouterr().err
-    assert run(tracker, code, "start", "plan#2") == 0
+    _begin(code, 2)
     assert _judged(code, tmp_path, "work\n") == (0, "work\n\nTask: plan#2\n")
 
 
@@ -219,7 +237,7 @@ def test_the_hook_leaves_a_merge_a_detached_head_and_another_branch_alone(code, 
     named = "work\n\nTask: plan#9\n"
     assert _git.checked_out(code) == "feat/work"
     assert _judged(code, tmp_path, named) == (0, named)
-    _claimed_with_tasks(code)
+    _claimed(code)
     claimed = _run(code, "rev-parse", "HEAD")
     _run(code, "checkout", "--quiet", "--detach")
     assert _judged(code, tmp_path, named) == (0, named)
@@ -234,12 +252,11 @@ def test_the_hook_leaves_a_merge_a_detached_head_and_another_branch_alone(code, 
 
 def test_the_hook_stamps_a_commit_with_no_package_installed(code, tmp_path, monkeypatch):
     """Run as pre-commit runs it, by an interpreter given no installed package (``-S``, so
-    neither ``requests`` nor ``cryptography`` can be imported), the hook stamps a commit as
-    it does in the venv: it imports the standard library and quill's git reads alone, so no
-    package can fail a commit, as a ``python`` lacking ``cryptography`` failed every commit
-    while the hook took its refusal from ``_command``, which loads ``_github`` (task#1990)."""
-    tracker = _claimed_with_tasks(code)
-    assert run(tracker, code, "start", "plan#2") == 0
+    no package can be imported), the hook stamps a commit as it does in the venv: it imports
+    the standard library and this package's git reads alone, so no package can fail a commit,
+    as a ``python`` lacking one the hook then loaded failed every commit (task#1990)."""
+    _claimed(code)
+    _begin(code, 2)
     message = tmp_path / "MESSAGE"
     message.write_text("work\n", encoding="utf-8")
     monkeypatch.setenv("PYTHONPATH", str(REPO))
@@ -257,6 +274,20 @@ def test_the_hook_needs_one_message_file(code, capsys):
     assert ("usage: python -m tools.quill.commit_hook <message file> (pre-commit names the one "
             "file at prepare-commit-msg and commit-msg); given ['a', 'b']"
             ) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("repository", "why"), [
+    (True, "No such file or directory"), (False, "not a git repository")],
+    ids=["no message file", "no repository"])
+def test_the_hook_that_cannot_read_what_it_judges_fails_the_commit(code, tmp_path, capsys,
+                                                                  repository, why):
+    """The message file or git unread is no pass and no refusal: exit 2, which fails the commit,
+    and one line saying what failed."""
+    _claimed(code)
+    _begin(code, 2)
+    assert commit_hook.main(["NONE"], root=code if repository else tmp_path) == 2
+    _, err = capsys.readouterr()
+    assert err.startswith("failed: ") and why in err and err.count("\n") == 1
 
 
 # -- git commit through pre-commit ------------------------------------------------------
@@ -314,8 +345,8 @@ def test_git_commit_through_pre_commit_stamps_refuses_and_keeps_an_empty_message
     on git's stderr, where git sends a hook's output, and so is an amend of that last commit,
     which ``git reset --soft HEAD~1`` and a commit make again, stamped.  The hook that names
     no stage never runs at either, since it would fail every commit."""
-    tracker = _claimed_with_tasks(code)
-    assert run(tracker, code, "start", "plan#2") == 0
+    _claimed(code)
+    _begin(code, 2)
     commit = _through_pre_commit(code, tmp_path, monkeypatch)
     assert commit("--no-verify", "-m", "given").returncode == 0
     assert _run(code, "log", "-1", "--format=%B") == "given\n\nTask: plan#2"
@@ -328,7 +359,7 @@ def test_git_commit_through_pre_commit_stamps_refuses_and_keeps_an_empty_message
     monkeypatch.setenv("GIT_EDITOR", "sed -i 1s/^/edited/")
     assert commit().returncode == 0
     assert _run(code, "log", "-1", "--format=%B") == "edited\n\nTask: plan#2"
-    assert run(tracker, code, "task-file", "plan#2") == 0
+    _finish(code, 2)
     _run(code, "add", _git.task_file(2))
     assert commit("-m", "piece a's end").returncode == 0
     assert _run(code, "log", "-1", "--format=%B") == "piece a's end\n\nTask: plan#2"

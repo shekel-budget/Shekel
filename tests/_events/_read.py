@@ -13,7 +13,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date
 
-from sqlalchemy import Row, inspect, or_, select, text
+from sqlalchemy import Row, func, inspect, or_, select, text
 
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
@@ -87,6 +87,7 @@ def _stored(*where) -> list[Row]:
             *(getattr(TransactionEntry, name) for name in _COLUMNS),
             SettledDayBasis.name.label("basis"), MovementFigureSource.name.label("source"),
             AccountType.has_revolving_credit.label("on_a_card"),
+            AccountType.has_amortization.label("on_a_loan"),
         )
         .join(Account, Account.id == TransactionEntry.account_id)
         .join(AccountType, AccountType.id == Account.account_type_id)
@@ -149,6 +150,25 @@ def _of_one_plan(row: Row) -> Event:
     )
 
 
+def _typed_for(balance_id: int) -> date:
+    """The day the balance *balance_id* was typed for."""
+    return db.session.execute(
+        select(AccountAnchorHistory.observed_on).where(AccountAnchorHistory.id == balance_id)
+    ).scalar_one()
+
+
+def _opened_on(account_id: int) -> date:
+    """The day the books of *account_id*, no loan, opened."""
+    return db.session.execute(
+        select(func.coalesce(AccountOpening.opened_on, AccountAnchorHistory.observed_on))
+        .outerjoin(
+            AccountAnchorHistory, AccountAnchorHistory.id == AccountOpening.balance_id,
+        )
+        .where(AccountOpening.account_id == account_id)
+        .order_by(AccountOpening.id.desc()).limit(1)
+    ).scalar_one()
+
+
 def _kept_on_a_card(
     account_id: int, due: date | None, left_on: date, paid_on: date, not_in: int | None,
 ) -> date:
@@ -161,11 +181,7 @@ def _kept_on_a_card(
         paid_on: The day the transfer was paid.
         not_in: The balance typed for the card that the payment was not in, or ``None``.
     """
-    opened_on = db.session.execute(
-        select(AccountOpening.opened_on).where(AccountOpening.account_id == account_id)
-        .order_by(AccountOpening.id.desc()).limit(1)
-    ).scalar_one()
-    if due is not None and due <= opened_on:
+    if due is not None and due <= _opened_on(account_id):
         due = None  # The card's books hold nothing that early.
     if not_in is None:
         return left_on if due is None else min(due, left_on)
@@ -194,22 +210,44 @@ def _kept_on_a_card(
     return max(left_on, after)
 
 
+def _opened_holding(row: Row) -> date | None:
+    """The day the account of *row* opened, where what it opened with had the money already."""
+    if row.reconciled_by_id is None or db.session.execute(
+        select(AccountOpening.balance_id)
+        .where(AccountOpening.account_id == row.account_id)
+        .order_by(AccountOpening.id.desc()).limit(1)
+    ).scalar_one() != row.reconciled_by_id:
+        return None
+    return _opened_on(row.account_id)
+
+
 def _day_nobody_said(silent: Row, other: Row, paid_on: date, due: date | None, not_in: int | None):
     """The day of a transfer's side that stores none, worked out from what does.
 
-    Written from the rule and never from the app's reader of it, which it grades.
+    Written from the rule and never from the app's reader of it, which it grades.  On every
+    account but a loan it is never before the day the account opened (step#7251's Decision).
+    Money either account opened with had left the one and reached the other by that day
+    (step#7251's Decision, "the other account counts it from that day too").
 
     Args:
         silent: The side.
         other: The transfer's other side.
         paid_on: The day the transfer was paid.
         due: The payment's own date, or ``None``.
-        not_in: The balance typed for this side's account that a payment into it was not in.
+        not_in: The balance typed for this side's account that the money was not in, which
+            it never counts before, whoever dated the other side (step#7251's Decision).
     """
     left_on = paid_on if other.settled_on is None else other.settled_on
     typed = other.basis == SettledDayBasisEnum.ENTERED.value
+    for held_from in map(_opened_holding, (silent, other)):
+        if held_from is not None:
+            left_on = min(left_on, held_from)
     if silent.on_a_card and not typed:
         left_on = _kept_on_a_card(silent.account_id, due, left_on, paid_on, not_in)
+    if not silent.on_a_loan:
+        left_on = max(left_on, _opened_on(silent.account_id))
+    if not_in is not None:
+        left_on = max(left_on, _typed_for(not_in))
     return BankDay(left_on, HowKnown.WORKED_OUT)
 
 
@@ -241,7 +279,8 @@ def _of_a_transfer(transfer_id: int, rows: list[Row]) -> Event:
         Side(
             paying.account_id, paying.reconciled_by_id,
             _bank_day(paying) or _day_nobody_said(
-                paying, arriving, paying.purchased_on, stored.due_date, None,
+                paying, arriving, paying.purchased_on, stored.due_date,
+                paying.after_balance_id,
             ),
             after_balance_id=paying.after_balance_id,
         ),

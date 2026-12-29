@@ -14,6 +14,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
+from app.services.carry_forward_service import _execute
 from app.services.generation_schedule import GenerationSchedule
 from app.services.one_off import PlacedDates, state_dates
 from app.services.row_valuation import settled_figure
@@ -504,9 +505,7 @@ class TestACarriedForwardLeftoverRowIsDated:
         from ``recurrence_engine.occurrences_in_period`` and it is this
         function's ``[0]`` that states the rule.
         """
-        # pylint: disable=import-outside-toplevel,protected-access
-        from app.services.carry_forward_service import _execute
-
+        # pylint: disable=protected-access
         with app.app_context():
             template = _create_envelope_template(seed_user, name="Twice")
             clear_the_schedule(template)

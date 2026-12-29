@@ -81,6 +81,13 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   in order. `db` is imported, never a parameter; `del x` only hides one.
   `docs/testing-standards.md`, How a test asks for its set-up.
 - **Check for existing coverage** before writing a new test.
+- **A test that checks a package's inside goes in that package's own test folder**, the one of its
+  name: `app/services/balance_at` is tested by `tests/test_services/test_balance_at`, a folder or
+  one file. There it may import the package's private modules and names, and the private names of a
+  public file are for that file's own tests. Any other test, and every shared helper, asks the
+  public surface, as `app/` does (gate: `shekel-private-module-import`; a disable is a fault).
+  Moving a test into the folder only to reach a name is the same reach: it goes there when the
+  package is what it checks.
 - **Money that moved is made and checked through `tests/_events/`** (`bought`, `paid`, `matched`,
   `events_of`, ...), never by naming its tables, which step#6237 replaces. The files that still name
   them are listed, one to a line, in `tests/test_events/still_name_the_tables.txt`; the test beside

@@ -8,12 +8,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.escrow_line import EscrowComponentVersion
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
+from app.models.transfer_template import TransferTemplate
 from app.services.loan_loaders import load_loan_params
 from app.utils.money import round_money
 from app.services import account_service, escrow_calculator, loan_loaders
@@ -65,8 +67,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         transfer; the closing bound is the door's derived payoff, years out
         for a mortgage, and the column stays NULL.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         acct = _create_mortgage(seed_user, db.session)
         resp = auth_client.post(
             f"/accounts/{acct.id}/loan/create-transfer",
@@ -301,8 +301,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Nothing about the rule is reached because the dashboard returns
         early when params are missing.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         loan_type = db.session.query(AccountType).filter_by(name="Auto Loan").one()
         account = account_service.create_account(
             account_service.AccountSpec(
@@ -347,8 +345,6 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         Confirms the ownership check prevents cross-user mutation of a
         recurrence rule.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         other_loan = _create_other_loan(second_user, db.session, AcctTypeEnum.MORTGAGE)
 
         # Create a transfer template for the other user's loan.
@@ -381,6 +377,26 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
         assert rule.newest.starts_on == start_before
 
 
+def _capture_schedule_context(app, auth_client, account_id):
+    """Return the context GET ``/loan/schedule`` handed its template."""
+    recorded = []
+
+    def _record(_sender, template, context, **_extra):
+        recorded.append((template, context))
+
+    template_rendered.connect(_record, app)
+    try:
+        response = auth_client.get(f"/accounts/{account_id}/loan/schedule")
+    finally:
+        template_rendered.disconnect(_record, app)
+    assert response.status_code == 200, (
+        f"the schedule returned {response.status_code}; expected 200"
+    )
+    contexts = [c for t, c in recorded if t.name == "loan/schedule.html"]
+    assert contexts, "loan/schedule.html did not render"
+    return contexts[0], response.data.decode()
+
+
 class TestScheduleRowsResolveTheirOwnTerms:
     """Every schedule row's escrow and rate come from ITS OWN installment.
 
@@ -397,29 +413,6 @@ class TestScheduleRowsResolveTheirOwnTerms:
     these read exactly what the route handed the template -- the whole wiring,
     route through builder -- rather than parsing 360 rows of HTML.
     """
-
-    @staticmethod
-    def _capture_schedule_context(app, auth_client, account_id):
-        """Return the context GET ``/loan/schedule`` handed its template."""
-        # Pylint: import-outside-toplevel -- the file-wide test convention.
-        from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
-        recorded = []
-
-        def _record(_sender, template, context, **_extra):
-            recorded.append((template, context))
-
-        template_rendered.connect(_record, app)
-        try:
-            response = auth_client.get(f"/accounts/{account_id}/loan/schedule")
-        finally:
-            template_rendered.disconnect(_record, app)
-        assert response.status_code == 200, (
-            f"the schedule returned {response.status_code}; expected 200"
-        )
-        contexts = [c for t, c in recorded if t.name == "loan/schedule.html"]
-        assert contexts, "loan/schedule.html did not render"
-        return contexts[0], response.data.decode()
 
     @staticmethod
     def _mortgage_with_a_future_escrow_step(seed_user, db_session):
@@ -467,7 +460,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         """
         acct = self._mortgage_with_a_future_escrow_step(seed_user, db.session)
 
-        context, _html = self._capture_schedule_context(
+        context, _html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -500,7 +493,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         """
         acct = self._mortgage_with_a_future_escrow_step(seed_user, db.session)
 
-        context, html = self._capture_schedule_context(
+        context, html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -537,7 +530,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
             seed_user, db.session, origination_date=date(2026, 1, 1),
         )
 
-        context, html = self._capture_schedule_context(
+        context, html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         assert {
@@ -575,7 +568,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         )
         db.session.commit()
 
-        context, html = self._capture_schedule_context(
+        context, html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -623,7 +616,7 @@ class TestScheduleRowsResolveTheirOwnTerms:
         ))
         db.session.commit()
 
-        context, _html = self._capture_schedule_context(
+        context, _html = _capture_schedule_context(
             app, auth_client, acct.id,
         )
         rows = context["amortization_schedule"]
@@ -699,11 +692,7 @@ class TestTheLoanPageNamesAPaymentByItsInstallment:
         """``#1 . Feb 22, 2026``, escrow ``$100.00``, total ``$1,299.10`` = the cash."""
         acct = self._mortgage_paid_off_day(seed_user, seed_periods, db.session)
 
-        context, html = (
-            TestScheduleRowsResolveTheirOwnTerms._capture_schedule_context(  # pylint: disable=protected-access
-                app, auth_client, acct.id,
-            )
-        )
+        context, html = _capture_schedule_context(app, auth_client, acct.id)
         rows = context["amortization_schedule"]
         assert [row.is_confirmed for row in rows[:2]] == [True, False]
         confirmed = rows[0]

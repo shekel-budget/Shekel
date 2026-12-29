@@ -2,7 +2,9 @@
 precision, baseline and producer.
 """
 
+import re
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -678,8 +680,6 @@ class TestGridPeriodSubtotalCanonical:
         Scoped to the whole ``app/routes/grid/`` package since plan step
         C2-f2b; see :func:`_grid_route_source`.
         """
-        import re  # pylint: disable=import-outside-toplevel
-
         pattern = re.compile(
             r"sum\([^\)]*(effective_amount|estimated_amount)",
         )
@@ -765,10 +765,6 @@ class TestGridPeriodSubtotalCanonical:
         this assertion locks that obligations never grows the same
         inline ``sum(... effective_amount ...)`` loop the grid had.
         """
-        import re
-
-        from pathlib import Path
-
         obligations_source = Path(
             "app/routes/obligations.py",
         ).read_text(encoding="utf-8")

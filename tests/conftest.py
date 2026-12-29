@@ -30,7 +30,7 @@ The clone uses ``STRATEGY WAL_LOG``.  Phase 3b's original
 box's btrfs PGDATA and is 20x SLOWER on any cluster that has not
 switched durability off -- which CI's postgres service container had
 not, until 2026-08-18 (since ``bank_import:X-gy`` CI runs the
-wrapper's non-durable cluster).  ``_clone_worker_database``
+wrapper's non-durable cluster).  ``clone_worker_database``
 (``tests/_worker_database.py``) carries the measurements
 and the failures that decision produced; do not restore
 ``FILE_COPY`` without re-measuring against a durable cluster.
@@ -44,9 +44,9 @@ import pytest
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
 from tests._shard import SHARD_ENV, apply_shard, parse_shard
 from tests._worker_database import (
-    _ADMIN_CONNECTION,
-    _BOOTSTRAP_RESULT,
-    _drop_worker_database,
+    ADMIN_CONNECTION,
+    BOOTSTRAP_RESULT,
+    drop_worker_database,
 )
 
 # The environment is set here, before any ``app`` module is imported.  Importing
@@ -55,7 +55,7 @@ from tests._worker_database import (
 # own key there and keep it.  The configuration itself reads the environment when
 # an app is built, by a fixture, and takes from it:
 #
-# * ``TEST_DATABASE_URL`` -- ``_bootstrap_worker_database``, which runs when
+# * ``TEST_DATABASE_URL`` -- ``bootstrap_worker_database``, which runs when
 #   ``tests._worker_database`` is imported above, sets it to the per-session DSN.
 # * ``SECRET_KEY``, which has no fallback (audit finding F-016).
 # * ``TOTP_ENCRYPTION_KEY``, the suite's one two-factor key (ruling#3890).
@@ -230,7 +230,7 @@ def pytest_sessionfinish():
     nothing; it is there for a session that ended with a database
     standing under the name (a fixture that never reached its
     teardown).  No-op when the xdist master process skipped the
-    bootstrap (``_BOOTSTRAP_RESULT`` is ``None``); only worker
+    bootstrap (``BOOTSTRAP_RESULT`` is ``None``); only worker
     processes own a DB to drop.
 
     Why the worker's admin connection (not SQLAlchemy):
@@ -258,7 +258,7 @@ def pytest_sessionfinish():
     runs leaves an orphan DB.  Where a NEXT session reaches the same
     cluster, its bootstrap drops it via the
     ``shekel_test_{worker_id}_*`` cleanup pass (see
-    :func:`_bootstrap_worker_database`), so the orphan is at worst a
+    :func:`bootstrap_worker_database`), so the orphan is at worst a
     temporary disk-space cost between runs.  Under ``./scripts/test.sh``
     since ``balance:X-br-4`` there IS no next session on this cluster --
     it is removed with the container -- and since ``bank_import:X-gy`` CI
@@ -277,17 +277,17 @@ def pytest_sessionfinish():
 
     It takes neither of the hook's arguments, since pluggy passes a hook
     only the ones it names: the cleanup keys off the module-level
-    ``_BOOTSTRAP_RESULT``, not the session, and the DB is dropped
+    ``BOOTSTRAP_RESULT``, not the session, and the DB is dropped
     whatever the exit status, because it is throwaway.
     """
-    if _BOOTSTRAP_RESULT is not None:
-        db_name, _admin_url = _BOOTSTRAP_RESULT
+    if BOOTSTRAP_RESULT is not None:
+        db_name, _admin_url = BOOTSTRAP_RESULT
         # The worlds' snapshots are not dropped here: the ``_seeded_snapshots``
         # fixture's teardown drops them, as pytest tears session fixtures down.
         try:
-            _drop_worker_database(db_name)
+            drop_worker_database(db_name)
         finally:
-            _ADMIN_CONNECTION.close()
+            ADMIN_CONNECTION.close()
 
     # Only the xdist controller / single-process run aggregates and
     # prints.  Workers (PYTEST_XDIST_WORKER set) are write-only: they

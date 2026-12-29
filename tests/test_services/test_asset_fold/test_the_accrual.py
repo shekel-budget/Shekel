@@ -9,7 +9,7 @@ from app.models.interest_params import InterestParams
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
-from app.services.balance_at._context import BalanceContext
+from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     account_never_asserted,
     append_balance_assertion,

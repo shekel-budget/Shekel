@@ -63,8 +63,8 @@ from pathlib import Path
 
 import yaml
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError, git
+from tools.ci.repo_root import REPO
 from tools.quill import door
 from tools.update import host_teller
 from tools.update.teller import WORKFLOW_AUDIT, Untaken, capped

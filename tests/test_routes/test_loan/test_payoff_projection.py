@@ -8,6 +8,7 @@ import inspect
 import re
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -488,8 +489,6 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
         derived beside the one the new loan's rate period states), and never
         ``generate_schedule``.
         """
-        from pathlib import Path  # pylint: disable=import-outside-toplevel
-
         # Found from the package's own module, never from this test's place
         # in the tree; a missing file raises and ``index`` below raises on an
         # empty read.

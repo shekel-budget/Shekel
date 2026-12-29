@@ -5,7 +5,7 @@ stale form.
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import inspect, text
+from sqlalchemy import event, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -429,8 +429,6 @@ class TestArchiveAndDeleteStaleData:
         never a 500.  The account stays unchanged; the user reloads
         and retries.
         """
-        from sqlalchemy import event  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             checking_type = (
                 db.session.query(AccountType).filter_by(name="Checking").one()
@@ -483,8 +481,6 @@ class TestArchiveAndDeleteStaleData:
         version race goes against this request.  The user receives a
         warning flash and the row remains for the winner of the race.
         """
-        from sqlalchemy import event  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             checking_type = (
                 db.session.query(AccountType).filter_by(name="Checking").one()

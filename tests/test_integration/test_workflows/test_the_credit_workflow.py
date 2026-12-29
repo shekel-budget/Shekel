@@ -15,6 +15,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.exceptions import ValidationError as ShekelValidationError
 from app.extensions import db
 from app.models.ref import Status, TransactionType
 from app.models.transfer import Transfer
@@ -131,7 +132,6 @@ class TestCreditWorkflowEdgeCases:
             paid(txn)
             db.session.commit()
 
-            from app.exceptions import ValidationError as ShekelValidationError
             with pytest.raises(ShekelValidationError, match="Cannot mark a 'Paid' transaction"):
                 transaction_service.mark_as_credit(txn)
 
@@ -157,7 +157,6 @@ class TestCreditWorkflowEdgeCases:
             txn.status_id = cancelled.id
             db.session.commit()
 
-            from app.exceptions import ValidationError as ShekelValidationError
             with pytest.raises(
                 ShekelValidationError, match="Cannot mark a 'Cancelled' transaction",
             ):
@@ -183,6 +182,5 @@ class TestCreditWorkflowEdgeCases:
             )
             db.session.commit()
 
-            from app.exceptions import ValidationError as ShekelValidationError
             with pytest.raises(ShekelValidationError, match="Cannot mark income as credit"):
                 transaction_service.mark_as_credit(txn)

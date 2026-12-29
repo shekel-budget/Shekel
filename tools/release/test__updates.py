@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import yaml
 
-from tools.ci.arcs import REPO
+from tools.ci.repo_root import REPO
 from tools.ci.scratch import run
 from tools.release._journal import DONE, Ran
 from tools.release._model import ReleaseError

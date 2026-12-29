@@ -174,12 +174,44 @@ class BooksSpan:
 
 
 @dataclass(frozen=True)
-class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
-    """What an account's owner typed, beside what its records say it could hold.
+class LeftOut:
+    """What an account has recorded that :attr:`CashOutstandingDifference.books` leaves out.
 
-    Pylint: ``too-many-instance-attributes`` (10/7) -- the two sides of one subtraction,
-    the day and moment it is about, and the five parts that say what the second side
-    starts from and leaves out, each of which the page prints as its own line.
+    The page prints each on a line of its own, so its owner can add up the opening and
+    everything recorded and come to the figure shown.
+
+    Attributes:
+        on_top: The purchases on a card nobody had seen post by the day, which
+            the declared balance leaves out and the books therefore do too
+            (ruling#5060): negative for purchases, ``0.00`` off a card.
+        paid_since: The payments dated by that day and known not to be in the
+            declared balance, left out for the same reason and
+            signed into the account: positive into a card, for one that came after
+            its balance (task#5093), and negative out of the account that paid it,
+            for one its bank had yet to take (step#6528).
+        not_posted: What had been spent by that day that the bank had not posted,
+            taken off the books (:attr:`CouldHold.not_posted`): negative, and
+            ``0.00`` on a card, whose own are :attr:`on_top`.
+        spent_since: Whether what was entered later that day is left out,
+            the balance having matched before it (:func:`~._checked.left_out_since`).
+            Never on a card.
+        already_in: What arrived and was already in the balance the account was opened with,
+            on its owner's word (step#7251, **ruling#7411**): an amount, positive.  Recorded,
+            and counted in :attr:`CashOutstandingDifference.opening_equity`.
+        already_out: What left and was already out of it, the same way.
+    """
+
+    on_top: Decimal
+    paid_since: Decimal
+    not_posted: Decimal
+    spent_since: bool
+    already_in: Decimal
+    already_out: Decimal
+
+
+@dataclass(frozen=True)
+class CashOutstandingDifference:
+    """What an account's owner typed, beside what its records say it could hold.
 
     The output of :func:`cash_outstanding_difference`.
 
@@ -189,32 +221,16 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
 
     Attributes:
         opened_on: The civil day the account's books opened.
-        opening_equity: What they opened WITH -- the stored
-            ``budget.account_openings`` level the books figure starts from
-            (plan step X-f3c-2a, ruling **R-GX**), cent-quantized and
-            LEDGER-NATIVE.
+        opening_equity: What they opened WITH, as its owner typed it (plan step X-f3c-2a,
+            ruling **R-GX**), cent-quantized and LEDGER-NATIVE.
         asserted_on: The civil day of the account's latest assertion.
         asserted_at: The moment it was typed.
         asserted: The balance the owner declared for that day, cent-quantized.
         books: What the account's records say that balance could hold
             (:func:`could_hold`): :attr:`opening_equity` plus every record dated on or
-            before the day, no assertion applied, :attr:`not_posted` taken off and
-            :attr:`on_top`, :attr:`paid_since` and :attr:`spent_since` left out.
+            before the day, no assertion applied, less what :attr:`left_out` names.
             Cent-quantized.
-        on_top: The purchases on a card nobody had seen post by that day, which
-            the declared balance leaves out and :attr:`books` therefore does too
-            (ruling#5060): negative for purchases, ``0.00`` off a card.
-        paid_since: The payments dated by that day and known not to be in the
-            declared balance, left out of :attr:`books` for the same reason and
-            signed into the account: positive into a card, for one that came after
-            its balance (task#5093), and negative out of the account that paid it,
-            for one its bank had yet to take (step#6528).
-        not_posted: What had been spent by that day that the bank had not posted,
-            taken off :attr:`books` (:attr:`CouldHold.not_posted`): negative, and
-            ``0.00`` on a card, whose own are :attr:`on_top`.
-        spent_since: Whether :attr:`books` leaves out what was entered later that day,
-            the balance having matched before it (:func:`~._checked.left_out_since`).
-            Never on a card.
+        left_out: What is recorded by that day and not in :attr:`books`.
     """
 
     opened_on: date
@@ -223,10 +239,7 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
     asserted_at: datetime
     asserted: Decimal
     books: Decimal
-    on_top: Decimal
-    paid_since: Decimal
-    not_posted: Decimal
-    spent_since: bool
+    left_out: LeftOut
 
     @property
     def span(self) -> BooksSpan:
@@ -246,27 +259,29 @@ class CashOutstandingDifference:  # pylint: disable=too-many-instance-attributes
         """Return whether :attr:`books` leaves a card's unposted purchases out.
 
         Returns:
-            True when :attr:`on_top` is not zero, so the card says what it left out.
+            True when :attr:`LeftOut.on_top` is not zero, so the card says what it left out.
         """
-        return self.on_top != ZERO
+        return self.left_out.on_top != ZERO
 
     @property
     def leaves_payments_out(self) -> bool:
         """Return whether :attr:`books` leaves out a payment made since the declaration.
 
         Returns:
-            True when :attr:`paid_since` is not zero, so the card says what it left out.
+            True when :attr:`LeftOut.paid_since` is not zero, so the card says what it left
+            out.
         """
-        return self.paid_since != ZERO
+        return self.left_out.paid_since != ZERO
 
     @property
     def takes_purchases_off(self) -> bool:
         """Return whether :attr:`books` has anything taken off that had not posted.
 
         Returns:
-            True when :attr:`not_posted` is not zero, so the page says what it took off.
+            True when :attr:`LeftOut.not_posted` is not zero, so the page says what it took
+            off.
         """
-        return self.not_posted != ZERO
+        return self.left_out.not_posted != ZERO
 
     @property
     def amount(self) -> Decimal:
@@ -374,8 +389,16 @@ def cash_outstanding_difference(
         asserted_at=governing.asserted_at,
         asserted=round_money(governing.anchor_balance),
         books=round_money(compared_with.balance - _total(since)),
-        on_top=round_money(on_top.purchases),
-        paid_since=round_money(on_top.payments),
-        not_posted=round_money(not_posted),
-        spent_since=bool(since),
+        left_out=LeftOut(
+            on_top=round_money(on_top.purchases),
+            paid_since=round_money(on_top.payments),
+            not_posted=round_money(not_posted),
+            spent_since=bool(since),
+            already_in=round_money(_total(
+                share for share in folded.walk.in_the_opening if share.amount > 0
+            )),
+            already_out=round_money(-_total(
+                share for share in folded.walk.in_the_opening if share.amount < 0
+            )),
+        ),
     )

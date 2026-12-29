@@ -36,12 +36,16 @@ import pytest
 
 from app.enums import SettledDayBasisEnum
 from app.services.pay_calendar import DerivedPeriod
-from app.services.statement_match import DAY_WINDOW, NEAR_MISS_BOUND
+from app.services.statement_match import (
+    BankLine,
+    CandidateRow,
+    DAY_WINDOW,
+    NEAR_MISS_BOUND,
+    propose,
+    RowKind,
+)
 from app.services.statement_match._near import near_misses
 from app.services.statement_match._pairing import days_outside
-from app.services.statement_match._offers import BankLine
-from app.services.statement_match._subjects import CandidateRow, RowKind
-from app.services.statement_match._propose import propose
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 
 from ._builders import the_bank_day

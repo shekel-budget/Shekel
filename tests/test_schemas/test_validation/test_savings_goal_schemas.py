@@ -7,6 +7,8 @@ from decimal import Decimal
 import pytest
 from marshmallow import ValidationError
 
+from app import ref_cache
+from app.enums import GoalModeEnum, IncomeUnitEnum
 from app.schemas.validation import SavingsGoalCreateSchema, SavingsGoalUpdateSchema
 
 
@@ -108,9 +110,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
 
         goal_mode_id=1 (Fixed), target_amount required, income fields absent.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum  # pylint: disable=import-outside-toplevel
-
         fixed_id = ref_cache.goal_mode_id(GoalModeEnum.FIXED)
         data = SavingsGoalCreateSchema().load({
             "account_id": "1",
@@ -129,9 +128,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
         goal_mode_id=2 (Income-Relative), income_unit_id and
         income_multiplier required, target_amount optional.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum, IncomeUnitEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
         data = SavingsGoalCreateSchema().load({
@@ -152,9 +148,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
         Both income_unit_id and income_multiplier must be provided when
         goal_mode_id is Income-Relative.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         with pytest.raises(ValidationError) as exc:
             SavingsGoalCreateSchema().load({
@@ -169,9 +162,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
 
         income_unit_id and income_multiplier must be absent for Fixed goals.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum, IncomeUnitEnum  # pylint: disable=import-outside-toplevel
-
         fixed_id = ref_cache.goal_mode_id(GoalModeEnum.FIXED)
         paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
         with pytest.raises(ValidationError) as exc:
@@ -191,9 +181,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
         The Range(min=0, min_inclusive=False) validator rejects zero
         and negative values.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum, IncomeUnitEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
 
@@ -225,9 +212,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
         Existing forms that do not include goal_mode_id should produce
         a Fixed-mode goal automatically via load_default=1.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum  # pylint: disable=import-outside-toplevel
-
         data = SavingsGoalCreateSchema().load({
             "account_id": "1",
             "name": "Default Mode",
@@ -241,9 +225,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
         target_amount is conditionally required: mandatory for Fixed,
         optional for Income-Relative.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum  # pylint: disable=import-outside-toplevel
-
         fixed_id = ref_cache.goal_mode_id(GoalModeEnum.FIXED)
         with pytest.raises(ValidationError) as exc:
             SavingsGoalCreateSchema().load({
@@ -259,9 +240,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
         target_amount is calculated on read by the service layer;
         it does not need to be provided at creation time.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum, IncomeUnitEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         months_id = ref_cache.income_unit_id(IncomeUnitEnum.MONTHS)
         data = SavingsGoalCreateSchema().load({
@@ -286,9 +264,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
 
     def test_invalid_income_unit_id_rejected(self):
         """Invalid income_unit_id (not in ref.income_units) raises ValidationError."""
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         with pytest.raises(ValidationError) as exc:
             SavingsGoalCreateSchema().load({
@@ -305,9 +280,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
 
         Half a paycheck is a legitimate savings goal target.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum, IncomeUnitEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
         data = SavingsGoalCreateSchema().load({
@@ -326,9 +298,6 @@ class TestSavingsGoalCreateSchemaGoalMode:
         on read), but including it is not an error -- it may be a
         cached value from a prior edit.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum, IncomeUnitEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
         data = SavingsGoalCreateSchema().load({
@@ -350,9 +319,6 @@ class TestSavingsGoalUpdateSchemaGoalMode:
 
         Fixed-mode update with income fields raises ValidationError.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum, IncomeUnitEnum  # pylint: disable=import-outside-toplevel
-
         fixed_id = ref_cache.goal_mode_id(GoalModeEnum.FIXED)
         paychecks_id = ref_cache.income_unit_id(IncomeUnitEnum.PAYCHECKS)
         with pytest.raises(ValidationError) as exc:
@@ -366,9 +332,6 @@ class TestSavingsGoalUpdateSchemaGoalMode:
 
     def test_update_schema_requires_income_fields_for_relative(self):
         """Update to income-relative mode requires income fields."""
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import GoalModeEnum  # pylint: disable=import-outside-toplevel
-
         ir_id = ref_cache.goal_mode_id(GoalModeEnum.INCOME_RELATIVE)
         with pytest.raises(ValidationError) as exc:
             SavingsGoalUpdateSchema().load({

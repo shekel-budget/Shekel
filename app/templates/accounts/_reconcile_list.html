@@ -1,5 +1,6 @@
 {% from "_balance_question.html" import balance_question_fields %}
 {% from "_money_macros.html" import money %}
+{% from "_opening_question.html" import opening_of_a_line %}
 {% macro period_span(period) -%}
 {#- WHICH paycheck a block belongs to, in this panel's narrow register.
 
@@ -89,6 +90,9 @@
 
    **Another amount typed over a card's payoff asks whether the balance typed for
    the card already includes it** (ruling#5127), on its own line under the row.
+
+   **A transfer ticked asks whether what each account was opened with already had it**
+   (step#7251), where that account was opened on its day or after and nobody has said.
 #}
 {%- set control = 'reconcile-' ~ panel_id ~ '-' ~ group.settle.control_id %}
 <li class="list-group-item">
@@ -133,6 +137,13 @@
   </div>
   {% if group.settle.balance_question %}
   {{ balance_question_fields(group.settle.balance_question, group.settle.answer_field, control ~ "-amount", control, sent_field=group.settle.sent_amount_field) }}
+  {% endif %}
+  {% if group.settle.opening_questions %}
+  <div aria-live="polite">
+    {% for question in group.settle.opening_questions %}
+    {{ opening_of_a_line(question, group.settle.opening_answer_field(question), control ~ "-opening-" ~ question.balance_id, holds_the_save=true, tick_id=control, space="mt-2 mb-2") }}
+    {% endfor %}
+  </div>
   {% endif %}
 </li>
 {% endmacro %}

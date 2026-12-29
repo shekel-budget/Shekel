@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from tools.ci import arcs, scratch
+from tools.ci import repo_root, scratch
 
-STAND_INS = arcs.REPO / "tools" / "ci" / "deploy_stand_ins.sh"
+STAND_INS = repo_root.REPO / "tools" / "ci" / "deploy_stand_ins.sh"
 #: The image a block installs, the commit it was built from, and another image.
 BUILT, REVISION = "shekel:main", "c" * 40
 RELEASED = "ghcr.io/shekel-budget/shekel:latest"

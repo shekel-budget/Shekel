@@ -89,8 +89,8 @@ from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.bank_check import BankCheck, bank_check
 from app.utils.account_validation import (
-    _appreciation_params_schema,
-    _interest_params_schema,
+    appreciation_params_schema,
+    interest_params_schema,
 )
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.period_projections import (
@@ -755,12 +755,12 @@ def update_interest_params(account_id):
         flash("This account type does not support interest parameters.", "warning")
         return redirect(url_for("savings.dashboard"))
 
-    errors = _interest_params_schema.validate(request.form)
+    errors = interest_params_schema.validate(request.form)
     if errors:
         flash("Please correct the highlighted errors and try again.", "danger")
         return redirect(url_for("accounts.cash_detail", account_id=account_id))
 
-    data = _interest_params_schema.load(request.form)
+    data = interest_params_schema.load(request.form)
 
     params = (
         db.session.query(InterestParams)
@@ -968,12 +968,12 @@ def update_appreciation_params(account_id):
         flash("This account type does not track appreciation.", "warning")
         return redirect(url_for("savings.dashboard"))
 
-    errors = _appreciation_params_schema.validate(request.form)
+    errors = appreciation_params_schema.validate(request.form)
     if errors:
         flash("Please correct the highlighted errors and try again.", "danger")
         return redirect(url_for("accounts.property_detail", account_id=account_id))
 
-    data = _appreciation_params_schema.load(request.form)
+    data = appreciation_params_schema.load(request.form)
 
     params = (
         db.session.query(AssetAppreciationParams)

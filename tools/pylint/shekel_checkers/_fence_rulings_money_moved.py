@@ -36,6 +36,7 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # And one record a page named, read only where its owner is the one asking (step#6235).
     "recorded_on",
     "transferred_on",
+    "every_transfer_on",
     "shares_of",
     "share_owned_by",
     # Movements already in hand as the shares they are, for a caller that holds the
@@ -50,14 +51,20 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # The day of a transfer's side nobody gave one (step#7250), as the transfer is recorded
     # and as a save would leave it: a day off what the two sides and a card's typed
     # balances say, and no figure.  ``first_day_worked_out_on`` is the first such day on one
-    # account, which bounds where its opening may stand.
+    # account, which bounds where its opening may stand.  ``balances_with`` is the ids of the
+    # balances its sides were found in, and ``moved_by`` the day of an opening among them
+    # (step#7251).
     "as_recorded",
+    "balances_with",
+    "by_its_dates",
     "days_nobody_said",
     "days_of",
     "first_day_worked_out_on",
     "keeps",
+    "moved_by",
     "over",
     "own_date_on_a_card",
+    "sides",
     "worked_out_day",
     # The first day a typed balance has one side's money (step#6768): a day off the
     # side's own facts, and no figure.
@@ -71,6 +78,7 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "spent_on",
     "purchases_of",
     "payment_of",
+    "payments_of",
     "recorded_for",
     "recorded_load",
     # Which plans hold any (step#6232), and which rows have a movement on an account

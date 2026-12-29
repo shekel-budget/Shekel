@@ -14,8 +14,9 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
+from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import cash_anchor_service, cash_ledger
+from app.services import cash_anchor_service, opening_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.utils.dates import display_today
 from app.services.ledger_lines import account_counter_key, linked_key
@@ -43,6 +44,14 @@ from ._helpers import (
     _assert_balance_at,
     _settle_expense,
 )
+
+
+def _booked(account, scenario_id):
+    """How many of the ledger's unbudgeted lines *account* has, by day and amount."""
+    return Counter(
+        (line.entry_date, line.amount)
+        for line in unbudgeted_lines(db.session, linked_key(account), scenario_id)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -318,92 +327,54 @@ class TestBackDatedTrueUpReBasesTheLedger:
             assert trial_balance(db.session) == Decimal("0.00")
             _assert_account_anchors_reconcile(scenario_id)
 
-    def test_back_dating_below_the_opening_re_designates_it_and_reconciles(self, app, seed_user):
-        """An assertion before the opening BECOMES the opening, and ties exactly.
+    def test_a_balance_below_the_opening_is_refused_and_books_nothing(self, app, seed_user):
+        """An earlier balance is what the account OPENED with, said where the opening is said.
 
-        **Developer ruling 2026-08-04**, taken at this step's adversarial
-        review: a LOAN's origination is a contractual fact and its door refuses
-        below it (``routes/loan/params.true_up_balance``), but a CASH account's
-        opening is merely its earliest record -- so learning an earlier balance
-        legitimately makes that the opening, and the cash door does NOT inherit
-        the loan's third bound.  The reviewer who found this reproduced the
-        re-designation and asked for it to be blocked; it was ruled ALLOWED and
-        graded instead, which is what this case is.
+        **Developer ruling 2026-08-04** allowed one: learning an earlier balance made it the
+        account's opening.  Since plan step X-f3c-2a the opening is a record of its own, so one
+        typed here stayed a balance before the books opened, and since step#7251 an account's
+        balances are read from its opening's own on, so it would be stored and shown nowhere.
+        The balance form refuses it and names the opening's own door, which does what that
+        ruling meant (step#7251's Decision, which departs from it).
 
-        **What that ruling MEANT changed at plan step X-f3c-2a, and the money
-        did not.**  ``cash_anchor_facts`` still marks the earliest row
-        ``is_opening``, so the re-designation the 2026-08-04 ruling allows is
-        still visible on the FACTS -- and it no longer decides a posting.  Which
-        correction books ``account_opening`` is now read from the stored
-        ``budget.account_openings`` row (**R-GX**, **R-HE**), so the opening
-        entry stays where the books actually opened and the back-dated
-        assertion books an ordinary ``account_trueup`` on its own day.
-
-        *Until then the flag chose the posting: back-dating below the
-        origination REVERSED the original opening entry and re-posted it as a
-        true-up, moving the account's opening equity onto a day the owner had
-        merely typed a balance for.  An owner who genuinely means "my books
-        opened earlier, at $250" restates the opening record -- X-f3c-2b's
-        door -- rather than having a true-up re-designate it implicitly.*
-
-        The money must not move either way: the linked ledger still lands on
-        the latest anchor, which is what the totals below grade.
+        By hand: $1,000.00 opens the books, and the balance they opened with corrects them by
+        $0.00, before the refusal and after.  Said through the opening's door instead, $250.00
+        opens them ten days sooner and the $1,000.00 typed for the first day corrects them up
+        by $750.00.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
             opening_day = display_today() - timedelta(days=20)
+            earlier = opening_day - timedelta(days=10)
             # Built through the PRIMITIVE, so the books stay exactly where
-            # ``create_account`` put them (plan step X-f3c-2b): this case
-            # asserts WHICH DAY the ``account_opening`` entry is filed on, and
-            # the shared factory opens the books earlier -- right for a
-            # fixture that records movements, wrong for one whose subject is
-            # the day.
+            # ``create_account`` put them: the shared factory opens them earlier.
             savings = create_account_via_service(
                 seed_user, db.session, "HYSA", "Pre-opening Savings",
                 anchor_balance=Decimal("1000.00"), observed_on=opening_day,
             )
             db.session.commit()
 
-            facts_before = cash_ledger.cash_anchor_facts(savings.id)
-            assert [(f.observed_on.civil, f.is_opening) for f in facts_before] == [
-                (opening_day, True),
-            ], "precondition: exactly one assertion, and it is the opening"
+            with pytest.raises(ValidationError, match="change when its books opened"):
+                cash_anchor_service.apply_anchor_true_up(
+                    account=savings, new_balance=Decimal("250.00"),
+                    observed_on=earlier,
+                )
 
-            earlier = opening_day - timedelta(days=10)
-            cash_anchor_service.apply_anchor_true_up(
-                account=savings, new_balance=Decimal("250.00"),
-                observed_on=earlier,
+            assert _booked(savings, scenario_id) == {
+                (opening_day, Decimal("1000.00")): 1,
+            }
+            _assert_account_anchors_reconcile(scenario_id)
+
+            opening_service.apply_opening_restatement(
+                account=savings,
+                opening=opening_service.BooksOpening(earlier, Decimal("250.00"), rewards=None),
             )
 
-            # The flag MOVED -- this is the behaviour the ruling allows, and it
-            # is asserted rather than merely tolerated.
-            facts_after = cash_ledger.cash_anchor_facts(savings.id)
-            assert [(f.observed_on.civil, f.is_opening) for f in facts_after] == [
-                (earlier, True), (opening_day, False),
-            ], "the earlier assertion must become the account's opening"
-
-            # The ledger is unmoved by the re-designation: still the latest
-            # anchor, still balanced, still reconciling across the scenario.
+            assert _booked(savings, scenario_id) == {
+                (earlier, Decimal("250.00")): 1, (opening_day, Decimal("750.00")): 1,
+            }
             assert account_net(
                 db.session, savings.id, scenario_id,
             ) == Decimal("1000.00")
             assert trial_balance(db.session) == Decimal("0.00")
             _assert_account_anchors_reconcile(scenario_id)
-
-            # The OPENING stays where the books opened, carrying the stored
-            # opening equity ($1,000.00): the back-dated day gets no opening
-            # line, because nothing was re-designated.  The two assertions book
-            # TRUE-UPS that net to zero: the back-dated $250.00 corrects the
-            # books DOWN by $750.00 and the original $1,000.00 assertion corrects
-            # them back UP by $750.00.  The opening and the second share a day
-            # and are told apart by amount.
-            assert Counter(
-                (line.entry_date, line.amount)
-                for line in unbudgeted_lines(
-                    db.session, linked_key(savings), scenario_id,
-                )
-            ) == Counter([
-                (opening_day, Decimal("1000.00")),
-                (earlier, Decimal("-750.00")),
-                (opening_day, Decimal("750.00")),
-            ])

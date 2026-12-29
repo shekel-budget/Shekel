@@ -2,7 +2,7 @@
 while no piece is begun (ruling#1872; step#1861's spec, item 4).
 
 **A commit on ``card/N`` names its task** by the trailer ``Task: plan#T``
-(:func:`_git.task_trailer`), T the task in progress on the branch by quill's one reading of it
+(:func:`_names.task_trailer`), T the task in progress on the branch by quill's one reading of it
 (:func:`_git.in_progress` at ``HEAD``, from local git and no network): the one the branch's
 file ``plan/doing/N`` names, which ``quill start`` wrote, while ``HEAD`` holds no done file
 for it (ruling#2009).  So the commit that adds T's file is T's, and the next is refused
@@ -34,9 +34,8 @@ The repository is the one git runs the hook in, from the top of its working tree
 the variables git exports to a hook (``GIT_DIR``, ``GIT_INDEX_FILE``) bind none of them; only
 refs and their commits are read (``HEAD``, ``MERGE_HEAD``, and ``dev``'s and ``main``'s
 remote-tracking branches, as fetched last), and the message, never the index being committed.
-Nothing it imports reads the tracker or needs an installed package: its refusal and exit
-status are :mod:`_exits`'s, not ``_command``'s, whose reads of the tracker load ``requests``
-and ``cryptography`` (task#1990), and its test runs it under ``python -S``.
+Nothing it imports reads the plan or needs an installed package (task#1990), and its test runs
+it under ``python -S``.
 
 Usage, as pre-commit runs it (its hook ``quill-task``, with the checkout's own interpreter)::
 
@@ -53,7 +52,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from tools.ci.gitcmd import GitError, git, run
-from tools.quill import _git
+from tools.quill import _git, _names
 from tools.quill._exits import Refused, exit_status
 
 #: The line below which git drops a commit's message, the diff ``git commit -v`` shows there
@@ -63,9 +62,9 @@ _CUT = re.compile(r"^\S+ -{24} >8 -{24}$", re.MULTILINE)
 
 def _listed(tasks: Iterable[int]) -> str:
     """The trailer naming each of ``tasks``, two or more, listed in a sentence in order, the last
-    two joined by "and".  Each is quoted as a message spells it (:func:`_git.task_trailer`), since
-    git cannot say that the card one names is a task."""
-    *names, last = [f"`{_git.task_trailer(number)}`" for number in sorted(tasks)]
+    two joined by "and".  Each is quoted as a message spells it (:func:`_names.task_trailer`),
+    since git cannot say that the card one names is a task."""
+    *names, last = [f"`{_names.task_trailer(number)}`" for number in sorted(tasks)]
     return f"{', '.join(names)} and {last}"
 
 
@@ -93,7 +92,7 @@ def judge(branch: str, begun: int | None, values: list[str], has_text: bool) -> 
     if len(named) > 1:
         raise Refused(f"its message holds {_listed(named)}: a commit is one piece's")
     if named and (task := named.pop()) != begun:
-        raise Refused(f"its trailer `{_git.task_trailer(task)}` names no task in progress on "
+        raise Refused(f"its trailer `{_names.task_trailer(task)}` names no task in progress on "
                       f"{branch}, where task#{begun} is: a commit is the piece's it builds, begun "
                       "by `quill start` and not finished")
     if values or not has_text:
@@ -151,7 +150,7 @@ def stamp(root: Path, message: Path) -> None:
                  _has_text(root, message.read_text(encoding="utf-8")))
     if task is not None:
         git(root, "interpret-trailers", "--in-place", "--where", "end", "--if-missing", "add",
-            "--trailer", _git.task_trailer(task), str(message))
+            "--trailer", _names.task_trailer(task), str(message))
 
 
 def main(argv: list[str] | None = None, root: Path | None = None) -> int:

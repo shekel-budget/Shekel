@@ -106,10 +106,18 @@ def _is_only_checked(account_id: int) -> bool:
 
 
 def _opening_equity(account_id: int) -> Decimal:
-    """Return what the account's books opened with: its latest recorded opening's figure."""
+    """Return what the account's books opened with: its latest recorded opening's figure.
+
+    The typed balance that opening names has it, where it names one.
+    """
     return (
-        db.session.query(AccountOpening.opening_equity)
-        .filter_by(account_id=account_id)
+        db.session.query(db.func.coalesce(
+            AccountOpening.opening_equity, AccountAnchorHistory.anchor_balance,
+        ))
+        .outerjoin(
+            AccountAnchorHistory, AccountAnchorHistory.id == AccountOpening.balance_id,
+        )
+        .filter(AccountOpening.account_id == account_id)
         .order_by(AccountOpening.id.desc())
         .limit(1)
         .scalar()

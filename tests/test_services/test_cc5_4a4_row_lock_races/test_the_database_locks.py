@@ -176,28 +176,28 @@ def _posted_groceries(seed_user):
     return row_id
 
 
+def _raw_copy(row_id, source_row_id):
+    """Return a click copying *source_row_id*'s movement under *row_id*, raw."""
+    copied = ", ".join(
+        column.name for column in TransactionEntry.__table__.columns
+        if column.name not in ("id", "transaction_id")
+    )
+
+    def click():
+        db.session.execute(
+            text(
+                f"INSERT INTO budget.transaction_entries "
+                f"(transaction_id, {copied}) "
+                f"SELECT :row, {copied} FROM budget.transaction_entries "
+                f"WHERE transaction_id = :src"
+            ),
+            {"row": row_id, "src": source_row_id},
+        )
+    return click
+
+
 class TestTheDatabaseLocksTheRow:
     """The arrival arm's lock, raced with raw statements: the writer nobody enumerated."""
-
-    @staticmethod
-    def raw_insert(row_id, source_row_id):
-        """Return a click copying *source_row_id*'s movement under *row_id*, raw."""
-        copied = ", ".join(
-            column.name for column in TransactionEntry.__table__.columns
-            if column.name not in ("id", "transaction_id")
-        )
-
-        def click():
-            db.session.execute(
-                text(
-                    f"INSERT INTO budget.transaction_entries "
-                    f"(transaction_id, {copied}) "
-                    f"SELECT :row, {copied} FROM budget.transaction_entries "
-                    f"WHERE transaction_id = :src"
-                ),
-                {"row": row_id, "src": source_row_id},
-            )
-        return click
 
     @staticmethod
     def _raw_hide(row_id):
@@ -237,7 +237,7 @@ class TestTheDatabaseLocksTheRow:
         with app.app_context():
             row_id, source_id = self._two_rows(seed_user)
             hide, insert = _race_statements(
-                app, self._raw_hide(row_id), self.raw_insert(row_id, source_id),
+                app, self._raw_hide(row_id), _raw_copy(row_id, source_id),
             )
             assert hide.committed
             assert insert.waited, "the arrival did not wait for the open hide"
@@ -249,7 +249,7 @@ class TestTheDatabaseLocksTheRow:
         with app.app_context():
             row_id, source_id = self._two_rows(seed_user)
             insert, hide = _race_statements(
-                app, self.raw_insert(row_id, source_id), self._raw_hide(row_id),
+                app, _raw_copy(row_id, source_id), self._raw_hide(row_id),
             )
             assert insert.committed
             assert hide.waited
@@ -288,7 +288,7 @@ class TestTheDatabaseLocksTheRowForItsPayment:
             db.session.get(Transaction, row_id), submitted=typed(Decimal("0.00")),
         )
         db.session.commit()
-        return row_id, TestTheDatabaseLocksTheRow.raw_insert(
+        return row_id, _raw_copy(
             row_id, _paid_hotel(seed_user),
         )
 

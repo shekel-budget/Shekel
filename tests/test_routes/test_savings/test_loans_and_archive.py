@@ -14,10 +14,12 @@ from app.models.account import Account
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
-from app.services import account_service, balance_at
+from app.services import account_service, balance_at, transfer_service
 from app.services.balance_at import BalanceContext
 
 from tests._test_helpers import (
+    insert_trueup_event,
+    loan_params_for,
     create_account_of_type, create_loan_account, LoanSpec, start_test_pay_list,
 )
 
@@ -31,8 +33,6 @@ def _make_confirmed_transfer(seed_user, to_account, period, amount):
     the owner's today): the create makes no settled transfer (ruling
     **R-BAL379**).
     """
-    from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
     transfer = transfer_service.create_transfer(
         transfer_service.TransferSpec(
             user_id=seed_user["user"].id,
@@ -71,7 +71,6 @@ class TestPaidOffBadge:
             )
             # Payoff recorded as a balance true-up to $0 (cash lump sums
             # no longer auto-pay-off under the contractual schedule).
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(acct.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -113,8 +112,6 @@ class TestPaidOffBadge:
         payments count toward the paid-off determination.
         """
         with app.app_context():
-            from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
             acct = _create_small_loan(seed_user)
             transfer_service.create_transfer(
                 transfer_service.TransferSpec(
@@ -152,7 +149,6 @@ class TestPaidOffBadge:
                 seed_user, acct, seed_periods[7], Decimal("600.00"),
             )
             # Payoff recorded as a balance true-up to $0.
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(acct.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -180,7 +176,6 @@ class TestPaidOffBadge:
             )
             # Payoff recorded as a balance true-up to $0; the $5,000 loan
             # stays active (no true-up), so only one Paid Off badge.
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(paid_off.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -480,7 +475,6 @@ class TestAccountArchivalDashboard:
                 seed_user, acct, seed_periods[7], Decimal("1100.00"),
             )
             # Payoff recorded as a balance true-up to $0.
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(acct.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -637,9 +631,6 @@ class TestDebtSummaryDisplay:
         confused with are asserted absent: a payoff DATE, and the unclearing
         warning.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import insert_trueup_event, loan_params_for
-
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session,

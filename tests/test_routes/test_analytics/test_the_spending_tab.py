@@ -2,6 +2,7 @@
 
 import html as html_lib
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 
@@ -208,7 +209,6 @@ class TestSpendingTab:
 
     def test_spending_tab_empty_state_no_account(self, app, auth_client):
         """No active checking account renders the empty state, not a crash."""
-        from unittest.mock import patch
         with app.app_context():
             with patch(
                 "app.services.spending_report_service.resolve_cash_flow_set",

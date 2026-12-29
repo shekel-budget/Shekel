@@ -18,17 +18,18 @@ from app.models.paycheck_line import PaycheckLine
 from app.models.ref import CalcMethod, PaycheckLineKind, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
-from app.services import cash_ledger, recurrence_engine
+from app.services import cash_ledger, paycheck_calculator, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import (
     PayCalendar,
     projection_paydays_in_month_through,
 )
+from app.services.payroll_basis import PayrollBasis
 from app.tax_law import TaxLaw
 from tests._empty import EMPTY_LIST
 from tests._made_up_federal import made_up_credits, made_up_federal
-from tests._tax_configs import payroll_on
+from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
     make_cadence_rule,
     make_line_cadence_rule,
@@ -162,19 +163,7 @@ class TestThePaycheckSeesTheWholeSchedule:
             )
             db.session.flush()
 
-            # Pylint: ``import-outside-toplevel`` -- the calculator is
-            # imported here only to recompute the contract this test asserts;
-            # at module scope it would read as a collaborator of the tests.
-            from app.services import paycheck_calculator  # pylint: disable=import-outside-toplevel
-            # Pylint: ``import-outside-toplevel`` -- see above.
-            from tests._tax_configs import (  # pylint: disable=import-outside-toplevel
-                tax_configs_for,
-            )
             configs = tax_configs_for(profile, 2026)
-            # Pylint: ``import-outside-toplevel`` -- see above.
-            from app.services.payroll_basis import (  # pylint: disable=import-outside-toplevel
-                PayrollBasis,
-            )
             # The engine takes a DERIVED calendar (pay-calendar plan step
             # C2-f2d-3 and plan step balance:X-bh-1), and this case's whole
             # point is the difference between the OWNER's calendar and one

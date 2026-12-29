@@ -19,7 +19,7 @@ the user can retry against fresh row state.
 
 The C-28 / F-044 multi-tenant ownership guard for
 ``ref.account_types`` lives in :mod:`app.utils.account_validation`
-(``_visible_account_type``, ``_visible_account_types``); routes
+(``visible_account_type``, ``visible_account_types``); routes
 in this file call those helpers rather than inlining the guard.
 """
 
@@ -44,6 +44,7 @@ from app.routes._commit_helpers import (
 from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_lifecycle import archive_transfer_definition
 from app.routes.accounts._bp import accounts_bp
+from app.routes.accounts._edit_page import edit_page
 from app.routes.accounts._type_change import balances_held, say_what_moved
 from app.routes.accounts.opening import books_opening_context
 from app.services import (
@@ -62,10 +63,10 @@ from app.services.account_projection import (
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.utils.account_validation import (
-    _create_schema,
-    _validate_update_account,
-    _visible_account_type,
-    _visible_account_types,
+    create_schema,
+    validate_update_account,
+    visible_account_type,
+    visible_account_types,
 )
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -123,7 +124,7 @@ def new_account():
     POST, so a custom type whose category is edited in another tab between the
     two is read by the new category (see :func:`create_account`).
     """
-    account_types = _visible_account_types(current_user.id)
+    account_types = visible_account_types(current_user.id)
     return render_template(
         "accounts/form.html",
         account=None,
@@ -207,7 +208,7 @@ def _settle_retype_payoff(account, data):
     Args:
         account: The owned account being saved, its type the current one.
         data: The update payload, every gate passed
-            (``_validate_update_account``), so a submitted type is visible to
+            (``validate_update_account``), so a submitted type is visible to
             the owner.
 
     Returns:
@@ -352,12 +353,12 @@ def _account_spec(data: dict, account_type: AccountType) -> account_service.Acco
 @require_owner
 def create_account():
     """Create a new account."""
-    errors = _create_schema.validate(request.form)
+    errors = create_schema.validate(request.form)
     if errors:
         flash("Please correct the highlighted errors and try again.", "danger")
         return redirect(url_for("accounts.new_account"))
 
-    data = _create_schema.load(request.form)
+    data = create_schema.load(request.form)
 
     # Multi-tenant guard (commit C-28 / F-044): the submitted
     # account_type_id must reference a seeded built-in or one of
@@ -366,7 +367,7 @@ def create_account():
     # "Invalid account type." response as a non-existent FK so the
     # response cannot be used to probe for the existence of other
     # owners' catalogues.
-    account_type = _visible_account_type(
+    account_type = visible_account_type(
         data["account_type_id"], current_user.id,
     )
     if account_type is None:
@@ -443,12 +444,7 @@ def edit_account(account_id):
     if account is None:
         abort(404)
 
-    return render_template(
-        "accounts/form.html",
-        account=account,
-        account_types=_visible_account_types(current_user.id),
-        books_opening=books_opening_context(account),
-    )
+    return edit_page(account, books_opening_context(account))
 
 
 @accounts_bp.route("/accounts/<int:account_id>", methods=["POST"])
@@ -503,7 +499,7 @@ def update_account(account_id):
     # payment a re-type into a card makes reads its own, built after the write
     # (``_reconcile_type_effects``).
     before_the_write = BalanceContext.build(current_user.id, as_of=display_today())
-    data, failure = _validate_update_account(account, request.form, before_the_write)
+    data, failure = validate_update_account(account, request.form, before_the_write)
     if failure is not None:
         flash(failure[0], failure[1])
         return redirect(url_for("accounts.edit_account", account_id=account_id))
@@ -535,7 +531,7 @@ def update_account(account_id):
         Seed the new kind's params row, read off the NEW type.  The worked-out
         ledger classes each line by the account's current type when it reads
         it (ruling#2785), so a crossing of the Asset/Liability boundary,
-        or of the amortizing one (which ``_validate_update_account`` allows only
+        or of the amortizing one (which ``validate_update_account`` allows only
         on an account holding no line), leaves nothing to bring in step.
         *Until task#3076 this also re-classed the account's stored
         linked ledger row and re-synced its stored anchor corrections;

@@ -78,9 +78,9 @@ from pathlib import Path
 
 import requests
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import MAIN, git
 from tools.ci.plan_door import Answer, Route, posted
+from tools.ci.repo_root import REPO
 from tools.quill.door import GitHub, GitHubError, paged, reading
 from tools.update import judge
 from tools.update.app import (

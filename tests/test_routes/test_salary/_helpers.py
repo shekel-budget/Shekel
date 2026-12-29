@@ -6,27 +6,27 @@ from datetime import date
 import re
 from decimal import Decimal
 
+from flask import template_rendered
+
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.paycheck_line import PaycheckLine
 from app.services import pay_period_write
 from app.models.pay_period import PayPeriod
 from app.models.transaction_template import TransactionTemplate
-from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.models.category import Category
 from app.models.ref import AccountType, CalcMethod, PaycheckLineKind, FilingStatus, TransactionType
 from app import ref_cache
-from app.services.auth_service import hash_password
 
 from app.services import account_service
 from app.utils.dates import display_today
 
+from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     rhythm_of,
     make_line_cadence_rule,
     make_every_period_rule,
-    open_owner_calendar,
     start_test_pay_list,
     leftover_answer_for,
 )
@@ -83,21 +83,7 @@ def _create_other_user_profile():
         dict with keys: user, profile.
     """
 
-    other_user = User(
-        email="other@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other User",
-    )
-    db.session.add(other_user)
-    db.session.flush()
-
-    settings = UserSettings(user_id=other_user.id)
-    db.session.add(settings)
-
-    # The owner's calendar, so the account factory can resolve an anchor
-    # period without raising ValidationError.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    _bootstrap = open_owner_calendar(other_user.id, date(2024, 1, 5))[0]
+    other_user = add_other_owner()
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     account = account_service.create_account(
@@ -442,10 +428,6 @@ def _capture_render(app, auth_client, url, template_name):
     route handed ``render_template`` (the cockpit/projection templates are
     thin in P1; asserting on the context is the precise contract check).
     """
-    # Pylint: import-outside-toplevel -- deferred import is the file-wide
-    # test convention.
-    from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
     recorded = []
 
     def _record(_sender, template, context, **_extra):

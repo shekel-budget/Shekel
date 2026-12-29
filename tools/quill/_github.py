@@ -1,10 +1,7 @@
-"""The one HTTP path quill takes to GitHub, under either of two identities, or none.
-
-The private tracker (ruling ``balance:R-BAL170``) is written by two identities
-on purpose.  The developer's own login -- the token ``gh`` already holds --
-configures the tracker (:mod:`setup_tracker`).  Every CARD write goes through
-quill's GitHub App instead, a separate identity, so a check can tell a
-tool write from the developer's own edit and never act on his.
+"""The one HTTP path the tools take to GitHub: CI's landing check, the release tool and the
+update tools, each under the token its caller holds, or none.  "Quill" below is this package,
+where the path was first written for the plan's cards; the installed ``quill`` keeps the plan
+itself and shares nothing with it.
 
 **A read of a public repository may carry no token at all** (:class:`GitHub` given None):
 the release tool reads the update workflow's runs so (``tools/release/_updates.py``), as
@@ -15,17 +12,9 @@ landing check reads the pull request it judges from the API address its runner n
 or that of the Gitea on this project's own computer, which answers it in GitHub's shape
 (measured on Gitea 28.4.0, 2026-12-21).  Every other request goes to GitHub.
 
-An App proves who it is with a JSON Web Token signed by its private key, and
-trades that token for an installation token, which quill narrows to the one
-repository it reads and writes (:func:`installation_token`).  The signing is
-done here with ``cryptography`` (pinned in ``uv.lock``) rather than a JWT
-package, because RS256 over two JSON segments is the whole of what the App flow
-needs.
-
-**A redirect is an error, never followed.**  GitHub answers 301 for an issue
-transferred to another repository and for a renamed repository; followed, a read
-would describe another repository's issue as the tracker's, and a write would
-land where it was not aimed (``requests`` re-sends a 307 or 308 with its body).
+**A redirect is an error, never followed.**  GitHub answers 301 for a renamed
+repository; followed, a read would describe a repository its caller did not name, and a
+write would land where it was not aimed (``requests`` re-sends a 307 or 308 with its body).
 So no request follows one, and any 3xx is raised like a 4xx.
 
 **A rate limit is waited out, as GitHub's documentation directs, and then STOPS.**
@@ -38,57 +27,46 @@ and GraphQL pages, read 2026-10-09).  GitHub's pages do not say whether a reques
 refused for a rate limit was performed; they say to retry it, and quill does.
 
 **A READ that GitHub cut off is re-sent; a WRITE never is** (ruling#1816).  GitHub
-ends a request it cannot answer in about ten seconds with a 502 or a 504 (measured on the
-tracker 2026-10-26: the open-cards listing, cut off at 10.6 and 11.1 s), and answers 503
+ends a request it cannot answer in about ten seconds with a 502 or a 504 (measured
+2026-10-26: a listing of a repository's issues, cut off at 10.6 and 11.1 s), and answers 503
 when it cannot serve one.  A read (:func:`_is_read`) so answered is re-sent up to
 :data:`CUT_OFF_RETRIES` times, the wait doubling from :data:`CUT_OFF_BACKOFF_SECONDS`, or
 as long as a ``retry-after`` it carries says.  A write is never re-sent: GitHub may have
-done it before cutting the answer off, and a filing sent twice makes two cards, so its
-error says to read the tracker back before running the command again.
+done it before cutting the answer off, and a comment sent twice is two comments, so its
+error says to read GitHub back before running the command again.
 
 **Quill never re-sends sooner than GitHub's answer asks, so a wait it cannot honour
 STOPS it instead** (:func:`_wait_seconds`): a ``retry-after`` or reset it cannot
 read as a time (not a number of seconds or an HTTP date, negative, or not finite),
 and a wait that would carry one request's waits past :data:`WAIT_BUDGET_SECONDS`.
 Shortening the wait would be the early retry GitHub warns can ban the integration;
-a stop costs a re-run, and every quill command finishes what a stopped run left.
+a stop costs a re-run.
 
 **An answer is read whole or refused**: a body that is not JSON, an empty body to a REST
 request but a DELETE, and a GraphQL answer holding no ``data`` object are each a
 :class:`GitHubError` naming the request, never a value a caller takes a field from (two runs
-on 2026-10-26 ended in an ``AttributeError`` instead of quill's ``failed:`` line,
-finding#1812).  Refused to a WRITE, it says GitHub answered the write, so the tracker is read
-back before the command runs again.  A card's connection -- its labels, its field values,
-its links -- answered null or cut short is a :class:`TrackerError` (:func:`counted`).
+on 2026-10-26 ended in an ``AttributeError`` instead of a ``failed:`` line,
+finding#1812).  Refused to a WRITE, it says GitHub answered the write, so GitHub is read
+back before the command runs again.
 
-**A failure names the read it cut short** (step#1809 item 3): each read quill's commands, CI's
-landing check and the release tool make runs inside :func:`reading`, which notes what it was
-reading, the page or the batch, on the error that ends it, and every printer of a failure
-prints it as :func:`_exits.described` writes it, one line.  (``setup_tracker``, the
-developer's own check of the tracker's configuration, prints it so too, without naming its
-reads.)
+**A failure names the read it cut short** (step#1809 item 3): a read made inside
+:func:`reading` notes what it was reading, and its page, on the error that ends it, and every
+printer of a failure prints it as :func:`_exits.described` writes it, one line.
 
 Nothing in this module reads or writes the code repository.  Its tests feed it
-recorded responses and never call GitHub.
+scripted responses and never call GitHub.
 """
 from __future__ import annotations
 
-import base64
 import json
 import math
 import re
-import subprocess
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
-from functools import partial
-from pathlib import Path
 
 import requests
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 API = "https://api.github.com"
 API_VERSION = "2022-11-28"
@@ -130,19 +108,7 @@ CUT_OFF_BACKOFF_SECONDS = 2
 _QUERY = re.compile(r"\s*(?:query\b|\{)")
 #: What a failed WRITE tells the person to do, as GitHub may have done it (the module
 #: docstring): quill never re-sends one.
-_READ_BACK = "read the tracker back before running the command again"
-
-#: Where the App's two credentials live: OUTSIDE every repository, readable by
-#: the developer's account only.  ``app.json`` holds the App's client ID (an
-#: identifier, not a secret); ``app.pem`` is the private key GitHub issued.
-APP_DIR = Path.home() / ".config" / "shekel-quill"
-
-#: GitHub refuses a token whose ``iat`` is in its future, and this host's clock
-#: and GitHub's need not agree to the second; the App documentation's own
-#: example backdates by 60 seconds.  ``exp`` may be at most ten minutes ahead.
-_CLOCK_SKEW_SECONDS = 60
-_JWT_LIFETIME_SECONDS = 540
-
+_READ_BACK = "read GitHub back before running the command again"
 
 class GitHubError(RuntimeError):
     """A request GitHub answered with an error, carrying the HTTP status."""
@@ -153,24 +119,11 @@ class GitHubError(RuntimeError):
         self.status = status
 
 
-class TrackerError(RuntimeError):
-    """The tracker refused a write or answered something quill cannot read."""
-
-
-class CredentialsError(ValueError):
-    """The App's credentials in :data:`APP_DIR` are there but cannot be used: ``app.json``
-    holds no client ID, or ``app.pem`` no RSA private key quill can sign a token with.
-    Raised where each file is read or parsed (:func:`app_credentials`, :func:`app_jwt`).
-    ``quill`` reports it as a tracker it cannot reach (exit 2) and ``setup_tracker`` as a
-    difference (exit 1).  A file that is MISSING stays the
-    :class:`FileNotFoundError` reading it raises."""
-
-
 def _graphql_errors_say_rate_limit(response) -> bool:
     """Whether a 200 GraphQL answer is a rate-limit refusal: it carries ``errors`` and one of
     them says so, by type or by message.  An answer's DATA is never read for the words: a
-    card's body may hold them.  A body that is not JSON says no rate limit; :meth:`GitHub.rest`
-    refuses it."""
+    pull request's text may hold them.  A body that is not JSON says no rate limit;
+    :meth:`GitHub.rest` refuses it."""
     try:
         payload = response.json() if response.content else None
     except requests.JSONDecodeError:
@@ -266,7 +219,7 @@ class GitHub:
     """GitHub's REST and GraphQL APIs under one bearer token, or none.
 
     ``session`` is any object with ``requests.Session.request``'s signature;
-    the tests pass one that replays recorded responses.  ``sleep`` and ``clock``
+    the tests pass one that replays scripted responses.  ``sleep`` and ``clock``
     wait out a rate limit (the module docstring); tests pass ones that do not wait.
     """
 
@@ -380,27 +333,6 @@ class GitHub:
             raise GitHubError(200, f"graphql: {json.dumps(payload['errors'])[:500]}")
         return _data(payload, query)
 
-    def graphql_lookup(self, query: str, **variables) -> dict:
-        """One GraphQL call whose unresolvable fields BELOW the top-level object are
-        ABSENT, not errors.
-
-        Asked for an issue number nobody filed, GitHub answers 200 with that
-        field ``null`` beside the others and a ``NOT_FOUND`` error whose ``path``
-        names it under the repository (measured 2026-10-04); this answers the
-        ``data`` with the field None.  Only that two-step path is read as absent: a
-        top-level object it cannot find -- the repository itself, a one-step path
-        (measured 2026-10-04) -- and anything deeper, which no read has measured,
-        still raise, as does every other error.
-        """
-        payload = self.rest("POST", "/graphql", {"query": query, "variables": variables})
-        errors = payload.get("errors") if isinstance(payload, dict) else None
-        others = [e for e in errors or []
-                  if e.get("type") != "NOT_FOUND" or len(e.get("path") or ()) != 2
-                  or e["path"][0] != "repository"]
-        if others:
-            raise GitHubError(200, f"graphql: {json.dumps(errors)[:500]}")
-        return _data(payload, query)
-
 
 def _data(payload, query: str) -> dict:
     """A GraphQL answer's ``data`` object, the answer to ``query``.
@@ -457,14 +389,13 @@ def reading(what: str) -> Iterator[None]:
 def paged(read: Callable[..., dict], connection: Callable[[dict], dict],
           what: str) -> tuple[list[dict], dict]:
     """Every node of a GraphQL connection, read a page at a time: the one walk of a
-    connection, which every read of :mod:`_tracker` that pages takes.
+    connection, which the update tools take (``tools/update/queue.py``, ``publish.py``).
 
     ``read(after=cursor)`` sends one page's query (None for the first page), and
     ``connection`` finds the connection, with its ``pageInfo``, in that page's answer.
     ``what`` names the connection, so a page's failure says which read and which page it
     ended (:func:`reading`).  The nodes in GitHub's order, and the last answer read, for a
-    caller that reads what the query holds around the connection
-    (``_tracker.Tracker.edits``)."""
+    caller that reads what the query holds around the connection."""
     nodes, after, number = [], None, 1
     while True:
         with reading(f"{what}, page {number}"):
@@ -474,136 +405,3 @@ def paged(read: Callable[..., dict], connection: Callable[[dict], dict],
         if not page["pageInfo"]["hasNextPage"]:
             return nodes, answer
         after, number = page["pageInfo"]["endCursor"], number + 1
-
-
-def issue_listing(github: GitHub, query: str, what: str) -> list[dict]:
-    """Every issue node a listing ``query`` holds (``_queries.open_cards``,
-    ``_queries.marked_cards``, ``_queries.export_cards``, ``_arcs.listing``), read page by
-    page (:func:`paged`); ``what`` names the listing in a failure's line.  Here, below
-    :mod:`_tracker`, so :mod:`_arcs`, which :mod:`setup_tracker` imports, walks a listing
-    as every other reader does."""
-    return paged(partial(github.graphql, query),
-                 lambda answer: answer["repository"]["issues"], what)[0]
-
-
-def connection_nodes(connection: dict | None, what: str, number: int) -> list:
-    """A connection's nodes, refusing one GitHub answered as null, which would read as none,
-    and one holding a null node, which no fact can be read from: GitHub's schema lets it
-    answer an issue's ``labels`` so, any connection's ``nodes``, and each node in them
-    (``[Label]``, ``[Issue]``, ``[IssueTimelineItems]``; read 2026-10-18)."""
-    if connection is None or connection["nodes"] is None:
-        raise TrackerError(f"GitHub answered plan#{number}'s {what} as null, so the read "
-                           "holds none of them")
-    if None in connection["nodes"]:
-        raise TrackerError(f"GitHub answered one of plan#{number}'s {what} as null, so the "
-                           "read cannot say what it is")
-    return connection["nodes"]
-
-
-def counted(connection: dict | None, what: str, number: int) -> list:
-    """A connection's nodes (:func:`connection_nodes`), refusing one GitHub truncated (a silent
-    partial read): the one read of a card's connection whole, which every read of a card
-    makes, :mod:`_tracker`'s and the every-card listing's (:func:`_arcs.card_arcs`).  Here,
-    beside :func:`paged`, because :mod:`setup_tracker` reads that listing too, and
-    :mod:`_tracker` imports :mod:`setup_tracker`, so it cannot import :mod:`_tracker`."""
-    nodes = connection_nodes(connection, what, number)
-    if connection["totalCount"] > len(nodes):
-        raise TrackerError(
-            f"plan#{number} has {connection['totalCount']} {what}; the read holds "
-            f"{len(nodes)}"
-        )
-    return nodes
-
-
-def user_token() -> str:
-    """The developer's own token, as ``gh`` holds it."""
-    result = subprocess.run(
-        ["gh", "auth", "token"], check=True, capture_output=True, text=True
-    )
-    return result.stdout.strip()
-
-
-def _segment(raw: bytes) -> str:
-    """Base64url without padding, the encoding every JWT segment uses."""
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def app_jwt(client_id: str, private_key_pem: bytes, now: int) -> str:
-    """A JSON Web Token proving the App's identity, valid nine minutes from ``now``.
-
-    RS256 (RSASSA-PKCS1-v1_5 over SHA-256), issuer the App's client ID, which
-    GitHub's App documentation recommends over the numeric App ID.
-
-    Raises:
-        CredentialsError: When ``private_key_pem`` is no RSA private key quill can sign
-            with: not PEM or corrupt (``cryptography`` raises ValueError), encrypted
-            (TypeError, no password being given), of a key type it does not support
-            (UnsupportedAlgorithm), a key of another algorithm, or an RSA key too small
-            to sign an RS256 token (ValueError at signing).
-    """
-    try:
-        key = serialization.load_pem_private_key(private_key_pem, password=None)
-    except (ValueError, TypeError, UnsupportedAlgorithm) as error:
-        raise CredentialsError(f"the App's private key cannot be loaded: {error}") from error
-    if not isinstance(key, rsa.RSAPrivateKey):
-        raise CredentialsError("a GitHub App private key is an RSA key")
-    header = _segment(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
-    claims = {
-        "iat": now - _CLOCK_SKEW_SECONDS,
-        "exp": now + _JWT_LIFETIME_SECONDS,
-        "iss": client_id,
-    }
-    signing_input = f"{header}.{_segment(json.dumps(claims).encode())}"
-    try:
-        signature = key.sign(signing_input.encode("ascii"), padding.PKCS1v15(),
-                             hashes.SHA256())
-    except ValueError as error:
-        raise CredentialsError(f"the App's private key cannot sign a token: {error}") from error
-    return f"{signing_input}.{_segment(signature)}"
-
-
-def app_credentials(app_dir: Path = APP_DIR) -> tuple[str, bytes]:
-    """The App's client ID and private key, read from ``app_dir``.
-
-    Raises:
-        CredentialsError: When ``app.json`` is not UTF-8 JSON that Python's parser takes
-            (``json.loads`` raises ValueError, JSONDecodeError and UnicodeDecodeError among
-            them, and RecursionError past its nesting limit), or not an object holding a
-            ``client_id`` that is a non-empty string.
-        OSError: When either file cannot be read (FileNotFoundError when it is missing).
-    """
-    path = app_dir / "app.json"
-    try:
-        config = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, RecursionError) as error:
-        raise CredentialsError(f"{path} is not JSON: {error}") from error
-    client_id = config.get("client_id") if isinstance(config, dict) else None
-    if not isinstance(client_id, str) or not client_id:
-        raise CredentialsError(f"{path} holds no client_id: it is a JSON object whose "
-                               "client_id is the App's client ID, a non-empty string")
-    return client_id, (app_dir / "app.pem").read_bytes()
-
-
-def app_installation(org: str, app_token: str, session=None) -> dict:
-    """The App's installation on ``org``, as GitHub describes it (id, permissions, ...)."""
-    return GitHub(app_token, session).rest("GET", f"/orgs/{org}/installation")
-
-
-def installation_token(installation_id: int, app_token: str, *, repository: str | None,
-                       session=None) -> str:
-    """A one-hour token acting as the App, limited to what its installation grants, and,
-    given a ``repository`` (a name in the installation's organization), to that one
-    repository: GitHub's ``repositories`` narrowing, read back from its answer.
-
-    ``None`` keeps every repository the installation reaches, for the one caller that
-    must see them all (``setup_tracker.check_app``).
-    """
-    body = None if repository is None else {"repositories": [repository]}
-    response = GitHub(app_token, session).rest(
-        "POST", f"/app/installations/{installation_id}/access_tokens", body
-    )
-    if repository is not None:
-        reached = [each["name"] for each in response.get("repositories") or ()]
-        if reached != [repository]:
-            raise GitHubError(201, f"a token narrowed to {repository!r} reaches {reached}")
-    return response["token"]

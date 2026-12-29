@@ -21,6 +21,7 @@ Graded from every side, on this test's own clone:
 The migration's two steps are driven through ``_run`` on the session's own
 connection, the idiom ``test_template_row_needs_due_date`` established.
 """
+import inspect
 from unittest.mock import patch
 
 import pytest
@@ -147,8 +148,6 @@ class TestTheMigrationIsSchemaOnly:
 
     def test_the_revision_names_its_parent_and_no_data_statement(self):
         """Structural: one ALTER TABLE per direction, one refusal, no UPDATE or INSERT."""
-        import inspect  # pylint: disable=import-outside-toplevel
-
         source = inspect.getsource(_MIGRATION)
         assert _MIGRATION.revision == "9c1e4b7a2d3f"
         assert _MIGRATION.down_revision

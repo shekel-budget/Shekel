@@ -829,3 +829,8 @@ a.acct-cell__link:focus-visible {
   [data-rule-row]:has(select[data-rule] option[value="new"]:checked)
     [data-rule-new-field] { display: block; }
 }
+
+/* A new opening balance that asks about transfers comes back with the cursor on the first
+   question unanswered (step#7251).  The page scrolls only until that answer shows, so it is
+   given room for the question above it and the other answer below. */
+#books-opening .form-check-input { scroll-margin: 10rem 0; }

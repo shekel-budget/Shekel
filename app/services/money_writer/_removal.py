@@ -21,6 +21,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import transfer_legs
+from app.services.cash_ledger import account_opening_fact
 from app.services.match_press import Press
 from app.services.match_withdrawal import MatchWithdrawal
 
@@ -65,6 +66,10 @@ def remove(
     """
     leaving = records(side_ids)
     transfers = _whole_transfers(leaving)
+    not_out_of = {
+        record.expense_transfer_id: record.after_balance_id for record in leaving
+        if _is_said_of_its_opening(record)
+    }
     freed = free_lines(
         side_ids, owner_id, because=because, press=press, plans_leaving=plans_leaving,
     )
@@ -80,7 +85,23 @@ def remove(
         if transfer not in plans_leaving:
             # What moved is stored once, on the transfer, and goes with its records.
             transfer.settled_figure_pair = None
+            transfer.paying_after_balance_id = not_out_of.get(transfer.id)
     return freed
+
+
+def _is_said_of_its_opening(record: TransactionEntry) -> bool:
+    """Return whether *record* says its money was not in what its account was opened with.
+
+    The transfer keeps that answer as it is unpaid again (step#7251): it has not left, and its
+    popup shows the answer and lets him change it.  One about a balance typed since goes with
+    the record, since no page of an unpaid transfer shows it.
+
+    Args:
+        record: A record about to be deleted.
+    """
+    return record.after_balance_id is not None and (
+        record.after_balance_id == account_opening_fact(record.account_id).balance_id
+    )
 
 
 def _whole_transfers(leaving: list[TransactionEntry]) -> list[Transfer]:

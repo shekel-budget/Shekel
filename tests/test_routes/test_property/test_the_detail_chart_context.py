@@ -8,6 +8,7 @@ from flask import template_rendered
 import pytest
 
 from app.extensions import db
+from app.services.balance_at import _resolution as resolution_module
 from app.services.loan_loaders import load_loan_params
 from app.utils.dates import add_months
 from tests._empty import EMPTY_LIST
@@ -147,12 +148,6 @@ class TestPropertyDetailChartContext:
             loan.collateral_account_id = prop.id
             db.session.commit()
             prop_id, loan_id = prop.id, loan.id
-
-        # Pylint: import-outside-toplevel -- the file-wide deferred-import
-        # convention for test-local symbols.
-        from app.services.balance_at import (  # pylint: disable=import-outside-toplevel
-            _resolution as resolution_module,
-        )
 
         calls = []
         real_resolve = resolution_module.resolve_loan_bundle

@@ -45,9 +45,8 @@ from app import ref_cache
 from app.enums import CalcMethodEnum, PaycheckLineKindEnum
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
-from app.services.balance_at import _asset_fold
+from app.services.balance_at import _asset_fold, BalanceContext
 from app.services.balance_at._asset_contributions import ContributionInputs
-from app.services.balance_at._context import BalanceContext
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.pay_calendar import calendar_for
 from app.services.projection_inputs import (

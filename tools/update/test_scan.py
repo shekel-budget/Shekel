@@ -23,8 +23,8 @@ from pathlib import Path
 import pytest
 
 from scripts import private_cluster
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import GitError, git
+from tools.ci.repo_root import REPO
 from tools.update import scan, scan_seen
 
 #: The trimmed copy of a real scan.

@@ -10,10 +10,17 @@ from decimal import Decimal
 import pytest
 
 from app.models.transaction_template import TransactionTemplate
-from app.services import carry_forward_service, pay_period_write, recurrence_engine
+from app.services import (
+    carry_forward_service,
+    pay_period_write,
+    recurrence_engine,
+    salary_profile_service,
+)
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
+from app.models.ref import FilingStatus, TransactionType
+from app.models.salary_profile import SalaryProfile
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.log_events import (
@@ -161,16 +168,6 @@ class TestRecurrenceEngineLogging:
         re-prices later -- so the outcome alone cannot see it.  Named by an
         adversarial review of that step.
         """
-        # Pylint: ``import-outside-toplevel`` -- the salary models and the
-        # archive service are not this module's subject and would put the
-        # paycheck stack on every logging test's load path.
-        # pylint: disable=import-outside-toplevel
-        from app.models.ref import FilingStatus
-        # Pylint: ``import-outside-toplevel`` -- see above.
-        from app.models.salary_profile import SalaryProfile
-        # Pylint: ``import-outside-toplevel`` -- see above.
-        from app.services import salary_profile_service
-
         with app.app_context():
             # The template is built HERE rather than taken from
             # ``_recurrence_setup``: ``is_salary_linked_template`` reads the
@@ -265,7 +262,6 @@ class TestRecurrenceEngineLogging:
         The resolve helper silently skips the row but the audit trail
         must record the probe so SOC tooling sees it.
         """
-        from app.models.ref import TransactionType  # noqa: WPS433
         expense_type = db.session.query(
             TransactionType,
         ).filter_by(name="Expense").one()
@@ -314,7 +310,6 @@ class TestCarryForwardLogging:
 
     def test_carry_forward_emits_event(self, app, seed_user, seed_periods):
         """A successful carry-forward emits the structured event."""
-        from app.models.ref import TransactionType  # noqa: WPS433
         expense_type = db.session.query(
             TransactionType,
         ).filter_by(name="Expense").one()

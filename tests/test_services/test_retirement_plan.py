@@ -25,13 +25,23 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import event
 
+from app import ref_cache
+from app.enums import EmployerContributionTypeEnum, RaiseTypeEnum
 from app.extensions import db
+from app.models.investment_params import InvestmentParams
 from app.models.pension_profile import PensionProfile
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
+from app.models.salary_raise import SalaryRaise
 from app.models.user import UserSettings
-from app.services import retirement_levers, retirement_readiness
+from app.services import (
+    account_service,
+    retirement_levers,
+    retirement_projection,
+    retirement_readiness,
+)
 from app.services.balance_at import BalanceContext
 from app.services import retirement_plan
 from app.services.retirement_plan import (
@@ -39,9 +49,16 @@ from app.services.retirement_plan import (
     load_retirement_inputs,
     picture_at,
 )
+from app.services.salary_raises import terms_of
 from app.utils.dates import add_months, display_today
 from app.utils.money import round_money
-from tests._test_helpers import NO_TAX_LAW, freeze_today, start_test_pay_list
+from tests._test_helpers import (
+    NO_TAX_LAW,
+    freeze_today,
+    start_test_pay_list,
+    counting_calls,
+    make_recurring_raise,
+)
 
 
 class _FakeAccount:
@@ -187,12 +204,6 @@ def _seed_plan(seed_user, *, balance, annual_return, months_out=240):
     Returns:
         The created 401(k) :class:`~app.models.account.Account`.
     """
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import EmployerContributionTypeEnum
-    from app.models.investment_params import InvestmentParams
-    from app.services import account_service
-
     user = seed_user["user"]
     filing = db.session.query(FilingStatus).first()
     retirement_date = add_months(date.today(), months_out)
@@ -391,9 +402,6 @@ class TestTheBatchIsHorizonIndependent:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_batch_built_at_one_horizon_projects_another_identically(self, app, seed_user):
         """Same figures whichever horizon the batch was loaded at."""
-        # pylint: disable=import-outside-toplevel
-        from app.services import retirement_projection
-
         with app.app_context():
             _seed_plan(
                 seed_user,
@@ -460,12 +468,6 @@ def _seed_believed_plan(seed_user, *, effective_year, effective_month=1):
     Returns:
         ``(profile, raise_row, account)``.
     """
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import EmployerContributionTypeEnum
-    from app.models.investment_params import InvestmentParams
-    from tests._test_helpers import make_recurring_raise
-
     account = _seed_plan(
         seed_user,
         balance=Decimal("100000.00"),
@@ -517,12 +519,6 @@ class TestThePointBelievesARaiseSet:
         stored ``None``, because the believed set is total over the profile's
         rows.
         """
-        # pylint: disable=import-outside-toplevel
-        from app import ref_cache
-        from app.enums import RaiseTypeEnum
-        from app.models.salary_raise import SalaryRaise
-        from app.services.salary_raises import terms_of
-
         with app.app_context():
             year = display_today().year + 1
             profile, raise_row, _ = _seed_believed_plan(
@@ -857,9 +853,6 @@ class TestThePointBelievesARaiseSet:
         nothing -- the refusal, with the constant not-found sentence and no
         half named, is the assertion.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import make_recurring_raise
-
         with app.app_context():
             year = display_today().year + 1
             _seed_believed_plan(seed_user, effective_year=year)
@@ -903,11 +896,6 @@ class TestThePointBelievesARaiseSet:
         issued three tax-series SELECTs until plan step salary:X-at-1 moved the
         tax law into the code, so a probe now costs no query.
         """
-        # pylint: disable=import-outside-toplevel
-        from sqlalchemy import event
-
-        from tests._test_helpers import counting_calls
-
         with app.app_context():
             year = display_today().year + 1
             _, raise_row, _ = _seed_believed_plan(

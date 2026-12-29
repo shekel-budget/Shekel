@@ -27,6 +27,9 @@ TYPED_BALANCES_NON_PRODUCERS = frozenset({
     "governing_account_opening",
     "governing_openings",
     "required_openings",
+    # WHERE an account's typed balances start (step#7251), as a clause on the stored rows: the
+    # balance its opening names.  It picks rows by day and id and reads no figure.
+    "from_the_opening_on_clause",
     # WHICH STATEMENT showed a line (plan step X-f3a-1, ruling **R-FL**), the recorded fact that
     # replaced ``ReconciledThrough.covers``' date comparison on the cash side.  One question at
     # several surfaces:

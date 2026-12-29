@@ -89,7 +89,7 @@ def test_a_bound_environment_reaches_no_repository_but_the_one_named(binding, tm
     answer is that directory's, and the sentinel -- its refs, config, HEADs and indexes --
     is byte-identical afterwards.  The sentinel is proven bound, and its indexes not empty
     (review cp3 M-1's control), before it is handed over (``scratch._prove_bound``).  The
-    tracker tool's own calls are held the same way in ``tools/quill/test__git.py``."""
+    landing check's own calls are held the same way in ``tools/quill/test__git.py``."""
     sentinel, before = scratch.bound_sentinel(tmp_path, binding, monkeypatch.setenv)
     work, leaf = scratch.leaf_on_dev(tmp_path)
     assert git(work, "rev-parse", "dev").strip() == leaf

@@ -26,11 +26,10 @@ from app.services.one_time_transfer import (
     place_one_time_transfer,
 )
 from app.services.pay_calendar import calendar_for
-from app.services.statement_match import accepted_register
+from app.services.statement_match import accepted_register, Verb
 from app.services.statement_match._accept import MatchContent, record_match
 from app.services.statement_match._resolve import resolve_lines, resolve_rows
 from app.services.statement_match._sentence import for_accepted
-from app.services.statement_match._verbs import Verb
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import Plan, made_by
 

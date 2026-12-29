@@ -5,27 +5,35 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
+import ast
+import inspect
+import pathlib
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
 from app import ref_cache
-from app.enums import GoalModeEnum, IncomeUnitEnum, WithholdingKindEnum
+from app.enums import GoalModeEnum, IncomeUnitEnum, StatusEnum, WithholdingKindEnum
 from app.extensions import db
 from app.models.pay_stub import PayStub
-from app.models.ref import FilingStatus
+from app.models.ref import FilingStatus, RaiseType
 from app.models.salary_profile import SalaryProfile
 from app.models.savings_goal import SavingsGoal
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.models.amount_ownership import AmountOwnership
+from app.models.salary_raise import SalaryRaise
+from app.services.savings_dashboard_service import _orchestrator
+from app.services.savings_dashboard_service._metrics import _dti_metrics, _get_dti_label
+from app.services.transfer_service import create_transfer, settle_transfer, TransferSpec
 from tests._test_helpers import (
     add_test_pay_stub,
     current_pay_period,
     make_salary_profile,
     fica_only_law,
     start_test_pay_list,
+    insert_trueup_event,
 )
 
 from ._helpers import _create_small_loan
@@ -105,11 +113,6 @@ class TestDTI:
 
     def test_dti_zero_debt(self, app, seed_user, seed_periods):
         """C-5.12-13: Salary exists, all loans paid off -> DTI = 0.0%."""
-        from app.enums import StatusEnum
-        from app.services.transfer_service import (
-            TransferSpec, create_transfer, settle_transfer,
-        )
-
         with app.app_context():
             filing = db.session.query(FilingStatus).first()
             profile = SalaryProfile(
@@ -141,7 +144,6 @@ class TestDTI:
             db.session.commit()
 
             # All debt paid off -> recorded as a balance true-up to $0.
-            from tests._test_helpers import insert_trueup_event  # pylint: disable=import-outside-toplevel
             insert_trueup_event(acct.loan_params, Decimal("0.00"))
             db.session.commit()
 
@@ -168,9 +170,6 @@ class TestDTI:
         of monthly income is 40.4%, which is the "moderate" band.  A conversion
         smuggled back in here would move one of these two and not the other.
         """
-        from app.services.savings_dashboard_service._metrics import (
-            _dti_metrics,
-        )
         # $4,000 a paycheck at 26/year -> $8,666.67 a month; at 52/year ->
         # $17,333.33.  BOTH are handed in already converted, so this function
         # sees only the monthly figure and cannot tell them apart.
@@ -193,9 +192,6 @@ class TestDTI:
         now, so the property is structural -- this pins the branch that makes
         it safe for the CALLER to skip the resolution.
         """
-        from app.services.savings_dashboard_service._metrics import (
-            _dti_metrics,
-        )
         assert _dti_metrics(Decimal("3500.00"), Decimal("0.00")) is None
 
     def test_dti_thresholds(self):
@@ -206,7 +202,6 @@ class TestDTI:
         43.0% -> moderate (not > 43)
         43.1% -> high (> 43)
         """
-        from app.services.savings_dashboard_service._metrics import _get_dti_label
         assert _get_dti_label(Decimal("35.9")) == "healthy"
         assert _get_dti_label(Decimal("36.0")) == "moderate"
         assert _get_dti_label(Decimal("43.0")) == "moderate"
@@ -214,7 +209,6 @@ class TestDTI:
 
     def test_dti_over_100(self):
         """C-5.12-16: DTI > 100% is valid and labeled 'high'."""
-        from app.services.savings_dashboard_service._metrics import _get_dti_label
         assert _get_dti_label(Decimal("124.5")) == "high"
 
     def test_gross_monthly_uses_26_not_24(self):
@@ -288,9 +282,6 @@ class TestDTIRaiseAware:
         payment is $438.71: 438.71 / 8,926.67 = 4.91% -> 4.9, where the
         dropped raise's 438.71 / 8,666.67 = 5.06% -> 5.1.
         """
-        from app.models.salary_raise import SalaryRaise  # pylint: disable=import-outside-toplevel
-        from app.models.ref import RaiseType  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             filing = db.session.query(FilingStatus).first()
             profile = SalaryProfile(
@@ -428,17 +419,11 @@ class TestDTIRaiseAware:
         assertion -- only an actual subscript expression that READS
         the value does.
         """
-        import ast  # pylint: disable=import-outside-toplevel
-        import inspect  # pylint: disable=import-outside-toplevel
-        import pathlib  # pylint: disable=import-outside-toplevel
         # ``compute_dashboard_data`` lives in the package's
         # ``_orchestrator`` sub-module after the Phase 2 split; ``svc``
         # re-exports it, but the source-inspection guards must target the
         # sub-module (the package ``__init__`` holds only the re-export,
         # not the function body).
-        from app.services.savings_dashboard_service import (  # pylint: disable=import-outside-toplevel
-            _orchestrator,
-        )
 
         # Guard 1a: positive lock -- the engine's yearly gross is
         # read in the shared DTI applier (the #82 refactor moved the
@@ -551,9 +536,6 @@ class TestDTIRaiseAware:
         bites at larger debt loads), but C26-1 above pins the
         denominator exactly so the band-flip regression cannot hide.
         """
-        from app.models.salary_raise import SalaryRaise  # pylint: disable=import-outside-toplevel
-        from app.models.ref import RaiseType  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             filing = db.session.query(FilingStatus).first()
             profile = SalaryProfile(

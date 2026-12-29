@@ -121,7 +121,8 @@ class AccountAnchorCorrection:
         observed_on: The civil day this correction's journal entry is dated --
             the assertion's own ``observed_on``, or the opening's ``opened_on``.
         target_balance: What the linked ledger must read once this correction
-            posts -- the asserted balance, or the opening equity.
+            posts -- the asserted balance, or what the account held before the money its
+            records hold (:attr:`~app.services.cash_ledger.CashLedgerWalk.opening_level`).
         ledger_before: The books' running total JUST BEFORE this correction
             -- the fold's
             :attr:`~app.services.balance_at.CashAnchorCorrection.balance_before`
@@ -187,17 +188,18 @@ def account_corrections(
         opening: what the account opened with is in its books whether or not
         anything was typed for it since.
     """
-    # The OPENING EQUITY is the first correction and it is not an assertion
+    # What the account opened with is the first correction and it is not an assertion
     # (plan step X-f3c-2a, ruling R-GX): what the account held before its
     # records begin, read from ``budget.account_openings``.  Booking it here --
     # rather than letting the earliest assertion's delta come out equal to it --
     # is what gives the quantity ONE definition, and the replay seeds its
-    # running total at the same stored figure.
+    # running total at the same level: a transfer that was already in the opening
+    # balance books its own line, so this one leaves it out (step#7251).
     opening = walk.opening
     return [
         AccountAnchorCorrection(
             observed_on=opening.opened_on,
-            target_balance=opening.opening_equity,
+            target_balance=walk.opening_level,
             ledger_before=_ZERO_MONEY,
             opens_the_books=True,
         ),

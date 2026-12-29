@@ -954,11 +954,10 @@ def due_line(root: Path, unfetched: str | None = None) -> str | None:
     """The line a session is told while a release is due for a version (ruling#2829,
     option D), by :func:`versions_waiting` over the references as last fetched; None while
     none is.  The session-start hook prints it, after its fetch
-    (:mod:`tools.quill.release_due`, ruling#4305), and the old ``quill next`` after its
-    read of git.  It says how many and lists none of them, and what it says is for a session
-    to pass on to the developer, never a step to take: a release starts only on his word.  A
-    branch, or a pin, that cannot be read is said so too, never raised, so it stops none of
-    the lines printed beside it.
+    (:mod:`tools.quill.release_due`, ruling#4305).  It says how many and lists none of them,
+    and what it says is for a session to pass on to the developer, never a step to take: a
+    release starts only on his word.  A branch, or a pin, that cannot be read is said so too,
+    never raised, so it stops none of the lines printed beside it.
 
     ``unfetched`` says why ``dev`` and ``main`` could not be fetched just before (the hook's
     fetch), None when they were.  A line read from copies that could not be fetched says so,

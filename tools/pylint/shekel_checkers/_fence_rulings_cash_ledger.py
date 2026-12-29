@@ -387,6 +387,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "reject_movement_before_books_open",
     "earliest_assertion_day",
     "earliest_recorded_movement_day",
+    "earliest_stated_movement_day",
     # ``_walk`` (plan step X-a) -- the account's FACT stream and the
     # visible-day re-key of its source events.  Ruled NON-producers on
     # exactly the grounds ``loan_ledger``'s twins below are, and since plan
@@ -441,4 +442,11 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # :mod:`._fence_rulings_typed_balances`.
     "coverage",
     "counted_from",
+    # What an account held before any money its records hold (step#7251): the figure its owner
+    # opened it with, less the recorded money already in that.  It is where a running total
+    # starts, answers for no day, and is folded into a balance inside ``balance_at`` alone.
+    "opening_level",
+    # ``CashLedgerWalk.in_the_opening`` (task#7435 of step#7251): the records that figure
+    # leaves out, each an amount that moved.  It answers for no day and folds nothing.
+    "in_the_opening",
 })

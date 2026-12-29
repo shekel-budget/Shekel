@@ -29,9 +29,10 @@ exists** (finding N-95, deleted at plan step X-g4b).
   brokerage and a Property are therefore not four dispatches; they are one
   producer given different facts, which is what ruling R-AD deleted the ladder
   to say.  Every period is answered: a past one reads the balance in force
-  THEN, and a period before the account's FIRST assertion reads the account's
-  stored OPENING EQUITY plus whatever its records hold by then (plan step
-  X-f3c-2a, ruling R-GX).
+  THEN, and a period before the account's FIRST assertion reads what the account
+  held before its records (``CashLedgerWalk.opening_level``: its stored OPENING
+  EQUITY, less the recorded money already in it, step#7251) plus whatever they
+  hold by then (plan step X-f3c-2a, ruling R-GX).
 
 The seam does NOT reimplement the growth math.  It loads each account's
 modelled-contribution feed (its investment params, its deductions and the
@@ -471,7 +472,8 @@ from ._secured_debt import (
 # ``balance_at.<entry>`` attribute access keeps working unchanged after the
 # module -> package split.  The underscore-prefixed names are
 # internal-but-tested: ``tests/test_services/test_income_service/test_the_engines_gross.py``
-# reaches ``balance_at._contribution_inputs_for_account`` to pin the raise-aware gross at
+# and ``tests/test_services/test_paycheck_count_derivation.py`` reach
+# ``balance_at._contribution_inputs_for_account`` to pin the raise-aware gross at
 # the seam's own loading point.  It is the ONLY private name here with an outside
 # reader.
 # They are listed here so the re-export is explicit rather than an unused

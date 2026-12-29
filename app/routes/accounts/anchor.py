@@ -74,7 +74,6 @@ from app.services import (
     cash_anchor_service,
     cash_ledger,
     liability_sign,
-    pay_period_service,
 )
 from app.services.account_projection import (
     AccountProjectionKind,
@@ -82,7 +81,7 @@ from app.services.account_projection import (
     is_revolving,
     typed_balance_sets_it,
 )
-from app.services.anchor_service import AnchorTrueUpOutcome
+from app.services.anchor_service import AnchorTrueUpOutcome, earliest_observable_day
 from app.services.balance_at import BalanceContext
 from app.services.bank_check import bank_check
 from app.services.cash_anchor_service import (
@@ -91,7 +90,7 @@ from app.services.cash_anchor_service import (
     Told,
 )
 from app.services.transfer_service import PaymentsUnanswered
-from app.utils.account_validation import _anchor_schema
+from app.utils.account_validation import anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 from app.utils.error_fragments import designed_error, flatten_schema_errors
@@ -126,7 +125,7 @@ def _submission_is_the_coverage_boundary(
     **A ``None`` day is ALWAYS the boundary, and that is exact rather than a
     convenience.**  The service files ``display_today()`` for it, and every
     other assertion carries an ``observed_on`` at or before its own today
-    (:func:`app.services.anchor_service.resolve_observation_day` refuses a
+    (:func:`app.services.anchor_service.observation_day_for` refuses a
     future day), so today is ``>=`` every stored day and is therefore the new
     maximum.  For a supplied day *D* the new maximum is ``max(previous, D)``,
     so *D* is the boundary exactly when it equals it.  **The two branches are
@@ -187,7 +186,7 @@ class _AnchorSubmission:
             below compares held; the acknowledgement crosses it back.
         observed_on: The civil day the form submitted, or ``None`` when its date
             box was left blank -- which the write door reads as the user's today
-            (:func:`app.services.anchor_service.resolve_observation_day`).  It is
+            (:func:`app.services.anchor_service.observation_day_for`).  It is
             NOT defaulted here: a route that invented the day would be a second
             answer to "when is an assertion dated", and both anchor write doors
             already share one.
@@ -207,7 +206,7 @@ def _submitted_or_resolved_day(
 
     The acknowledgement names a day, and a blank date box carries none: the
     write door resolves that to the user's today
-    (:func:`app.services.anchor_service.resolve_observation_day`), and this
+    (:func:`app.services.anchor_service.observation_day_for`), and this
     route may not resolve it a SECOND time -- re-reading the clock here is a
     second answer to "when is an assertion dated" that a midnight tick can make
     disagree with the one that was stored.
@@ -409,16 +408,16 @@ def _true_up_success_response(
     return html + as_of + feedback, 200, {"HX-Trigger": changed}
 
 
-def _anchor_day_bounds() -> dict[str, date]:
+def _anchor_day_bounds(account: Account) -> dict[str, date]:
     """Return the editor's date-input bounds, keyed for the template.
 
     The browser refuses what the seam would refuse rather than round-tripping a
-    rejection, and both bounds come from the same two PRIMITIVES
-    :func:`app.services.anchor_service.resolve_observation_day` refuses by --
+    rejection, and both bounds come from the same PRIMITIVES
+    :func:`app.services.anchor_service.observation_day_for` refuses by --
     never from a template literal.  **Stated precisely, because a first version
-    of this docstring claimed the bounds come from that function**: it exposes
-    neither as a value, so the floor here is genuinely one shared implementation
-    (``pay_period_service.earliest_recordable_day``) while the ceiling is a
+    of this docstring claimed the bounds come from that function**: the floor
+    here is genuinely one shared implementation
+    (:func:`app.services.anchor_service.earliest_observable_day`) while the ceiling is a
     SECOND reading of the same clock.  A midnight tick between this render and
     the submission therefore lets the browser offer a day the service then
     refuses -- which is exactly why that refusal is rendered
@@ -430,17 +429,18 @@ def _anchor_day_bounds() -> dict[str, date]:
 
     The layering is deliberate, not redundant: an input bound is captured at
     RENDER time, and the floor moves when pay periods are generated or
-    truncated, so a form left open across such a change can still submit a day
-    the seam refuses.  That is why the refusal is also rendered
-    (:func:`_anchor_editor_error`) rather than assumed unreachable.
+    truncated or the account's books are restated, so a form left open across
+    such a change can still submit a day the seam refuses.  That is why the refusal
+    is also rendered (:func:`_anchor_editor_error`) rather than assumed unreachable.
+
+    Args:
+        account: The owned, attached account the balance is typed for.
 
     Returns:
         The ``observed_on_min`` / ``observed_on_max`` pair, as dates.
     """
     return {
-        "observed_on_min": pay_period_service.earliest_recordable_day(
-            current_user.id,
-        ),
+        "observed_on_min": earliest_observable_day(account),
         "observed_on_max": display_today(),
     }
 
@@ -562,7 +562,7 @@ def _anchor_editor_error(
             error=message,
             revert_url=revert_url(account.id, revert_context),
             revert_context=revert_context,
-            **_anchor_day_bounds(),
+            **_anchor_day_bounds(account),
         ),
         400,
     )
@@ -576,7 +576,7 @@ def _true_up_request_gates(
     The route grew a fifth early-return gate when the amortizing-kind
     refusal landed (ruling D4 / step A1), tripping Pylint's
     return-statement ceiling; consolidating the gates into a
-    ``(values, failure)`` helper mirrors ``_validate_update_account``'s
+    ``(values, failure)`` helper mirrors ``validate_update_account``'s
     established shape.  Gate order: kind refusal first (a loan is
     rejected before its form is even validated -- the KIND of edit is
     wrong, not the payload), then schema validation.
@@ -632,13 +632,13 @@ def _true_up_request_gates(
     if classify_account(account) is AccountProjectionKind.AMORTIZING:
         return None, _anchor_kind_refusal(account)
 
-    errors = _anchor_schema.validate(request.form)
+    errors = anchor_schema.validate(request.form)
     if errors:
         return None, _anchor_editor_error(
             account, revert_context, flatten_schema_errors(errors),
         )
 
-    data = _anchor_schema.load(request.form)
+    data = anchor_schema.load(request.form)
     # Ruling R-CC61: a form rendered under the other meaning is refused BEFORE
     # anything is staged, and re-opened as a fresh click opens it under the
     # account's meaning now -- NOT echoing the figure typed under the old one
@@ -728,7 +728,7 @@ def true_up(account_id):
     #
     # The DAY's bounds are the seam's, not this route's (ruling R-ER): a future
     # day and a day below the owner's schedule are refused by
-    # ``anchor_service.resolve_observation_day``, shared with
+    # ``anchor_service.observation_day_for``, shared with
     # ``account_service.create_account`` so an account's OPENING assertion and
     # every later one agree about which days are assertable.  (It was shared
     # with the account-edit door too, until plan step X-f1e deleted that door --
@@ -836,7 +836,7 @@ def _fresh_editor(
         The rendered editor.
     """
     cancel_url = revert_url(account.id, revert_context)
-    bounds = _anchor_day_bounds()
+    bounds = _anchor_day_bounds(account)
     check = bank_check(
         account, BalanceContext.build(current_user.id), current_user.settings,
     )

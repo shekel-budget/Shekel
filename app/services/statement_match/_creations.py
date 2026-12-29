@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING
 
 from app.enums import CardItemKindEnum
 from app.services.money_writer import Made
+from app.services.transfer_service import BalanceAnswer
 from app.utils.digit_strings import parse_row_id
 
 from ._item_lines import item_token
@@ -787,12 +788,15 @@ class TransferCreation:
             a loan (ruling#5265, :mod:`._loan_month`), or ``None`` where no
             month was asked: a loan requires an answer, and an account that
             is no loan refuses one.
+        opening_answer: Whether the balance the other account was opened with
+            already had this money (step#7251), or ``None`` where nobody said.
     """
 
     line_id: int
     other_account_id: int
     separate_from: "frozenset[ReviewedRow]" = frozenset()
     loan_month: LoanMonthAnswer | None = None
+    opening_answer: BalanceAnswer | None = None
 
 
 @dataclass(frozen=True)

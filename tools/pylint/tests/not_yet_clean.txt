@@ -1,4 +1,3 @@
-app/routes/accounts/outstanding.py
 app/routes/investment.py
 app/routes/templates/_edit.py
 app/routes/templates/crud.py
@@ -10,7 +9,6 @@ app/services/balance_at/_cash_fold.py
 app/services/balance_at/_context.py
 app/services/balance_at/_grid.py
 app/services/balance_at/_loan_stream.py
-app/services/balance_at/_outstanding.py
 app/services/balance_at/_statements_due.py
 app/services/bank_agreement/__init__.py
 app/services/calendar_day_flows.py
@@ -47,7 +45,3 @@ app/services/tax_liability_service.py
 app/services/transfer_legs/_leg.py
 app/services/transfer_service/_create.py
 tests/
-tools/quill/_command.py
-tools/quill/_draft.py
-tools/quill/_fake.py
-tools/quill/_tracker.py

@@ -68,6 +68,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import ClassVar, Self
 
 from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
@@ -82,9 +83,10 @@ from app.services.cash_ledger import (
 from app.services.money_moved import Side, payment_of
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service._could_hold import (
+    CardReach,
+    can_be_told_of,
     filled_in_day,
     has_an_amount_of_its_own,
-    may_be_in,
     records_reach,
 )
 from app.services.transfer_service._open_drop import DropAsked, drop_asked_of
@@ -124,6 +126,49 @@ def read_spelled(posted: str) -> "tuple[bool, str] | None":
     if said not in (_IN, _OUT) or not about:
         return None
     return said == _IN, about
+
+
+@dataclass(frozen=True)
+class AnswerAsShown:
+    """An answer about something the page showed, told by how it was shown.
+
+    What a balance being typed had is asked before that balance has an id to name.  With what
+    was shown changed since, the answer is about something else.
+
+    Attributes:
+        shown: What it is about, as the page showed it.
+        already_in: Whether the balance already had the money.
+    """
+
+    shown: str
+    already_in: bool
+
+    #: How each kind spells what it shows.
+    _SPELLING: ClassVar[re.Pattern[str]]
+
+    @property
+    def posted(self) -> str:
+        """Return the answer as a form posts it (:func:`spelled`)."""
+        return spelled(self.already_in, self.shown)
+
+    @classmethod
+    def read(cls, posted: str) -> Self | None:
+        """Return the answer *posted* spells, or ``None`` where it spells none.
+
+        Args:
+            posted: A form value.
+        """
+        said = read_spelled(posted)
+        if said is None or cls._SPELLING.fullmatch(said[1]) is None:
+            return None
+        return cls(shown=said[1], already_in=said[0])
+
+
+#: What a Paid is told of a card's typed balance nobody has said has the payment.
+_ASKED_OF_THE_CARD = (
+    "Not marked Paid yet. Say whether this payment is already in the balance "
+    "you typed for the card."
+)
 
 
 @dataclass(frozen=True)
@@ -281,12 +326,13 @@ class AskedBeforePaid(AnswerRefused):
     A door with no popup of its own opens it on the question.
     """
 
-    def __init__(self) -> None:
-        """Carry the one sentence every door says."""
-        super().__init__(
-            "Not marked Paid yet. Say whether this payment is already in the balance "
-            "you typed for the card."
-        )
+    def __init__(self, facts: str = _ASKED_OF_THE_CARD) -> None:
+        """Say what is to be answered.
+
+        Args:
+            facts: The sentence; the card's where none is given.
+        """
+        super().__init__(facts)
 
 
 def said_as(day: date) -> str:
@@ -300,12 +346,12 @@ def balance_question(
     """Return the question *transfer* raises, or ``None`` where the app need not ask.
 
     It is raised by any payment into a card that the card's last typed balance could
-    hold: an unpaid one planned by the end of the paycheck after that balance's
-    (:func:`~._could_hold.may_be_in`), and a paid one its days put there.  Not by one the
+    hold: an unpaid one planned as near to it as :class:`~._could_hold.CardReach` says, and a
+    paid one its days put there.  Not by one the
     app knows to be after every balance, nor by one closed at ``$0.00``, which moved
-    nothing, nor by one cancelled.  Nor of a balance typed for the day the card's records
-    start, its first or the same day's put right: they start after that day, so no Yes
-    about it could be recorded (:func:`records_reach`).
+    nothing, nor by one cancelled.  The balance the card was opened with is asked about like
+    any other (step#7251), but for an old one its opening does not name
+    (:func:`~._could_hold.can_be_told_of`).
 
     Args:
         transfer: The transfer, as stored.
@@ -324,7 +370,8 @@ def balance_question(
             balance=last, already_in=a_balance_has(on_the_card(transfer)),
             decides=True, sent_on=None,
         )
-    if not may_be_in(transfer, last.observed_on.civil, ctx.calendar()):
+    reach = CardReach.of(transfer.to_account_id, ctx.calendar())
+    if not reach.holds_unpaid(last, transfer):
         return None
     drop = drop_asked_of(transfer, last, ctx)
     return BalanceQuestion(
@@ -343,15 +390,13 @@ def balance_asked_about(transfer: Transfer) -> CashAnchorFact | None:
         transfer: The transfer.
 
     Returns:
-        The balance; ``None`` where the transfer pays no card, or where the card's
-        records start after that balance's day (:func:`records_reach`).
+        The balance; ``None`` where the transfer pays no card, or where no answer about it
+        could be recorded (:func:`~._could_hold.can_be_told_of`).
     """
     if not is_revolving(transfer.to_account):
         return None
     last = cash_anchor_facts(transfer.to_account_id)[-1]
-    if not records_reach(transfer.to_account, last.observed_on.civil):
-        return None
-    return last
+    return last if can_be_told_of(transfer.to_account, last) else None
 
 
 def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
@@ -359,7 +404,9 @@ def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
 
     By its dates, whatever he said of it, or by the day the card's own line says it was
     sent: $200.00 sent on the day $800.00 was typed for, and posted the day after.  Or
-    because a balance does have it, on his word, where the line says it was sent later.
+    because a balance does have it, on his word, where the line says it was sent later.  Or
+    because he said it does not, of one typed for the day the card was opened: no date of
+    the payment's own by then is kept, so its dates put it after once he has.
 
     Args:
         transfer: A settled transfer.
@@ -373,7 +420,14 @@ def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
     if side is None:
         return False
     first_day = min(days_by_date(legs).arriving.civil, side.in_balances_from)
-    return first_day <= balance.observed_on.civil or a_balance_has(side)
+    return (
+        first_day <= balance.observed_on.civil
+        or a_balance_has(side)
+        or (
+            transfer.after_balance_id == balance.anchor_id
+            and not records_reach(transfer.to_account, balance.observed_on.civil)
+        )
+    )
 
 
 def on_the_card(transfer: Transfer) -> Side | None:

@@ -24,14 +24,7 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 
-from ._helpers import (
-    _url,
-    _page,
-    _choosing,
-    _post,
-    _row_tokens,
-    _TestThePaneOffersWHEREADifferenceGoesMembers,
-)
+from ._helpers import _url, _page, _choosing, _post, _row_tokens, a_payroll_deposit, priced_pane
 
 
 def _option_label(pane, value):
@@ -75,9 +68,7 @@ def _uncategorized_rows(seed_user):
     )
 
 
-class TestThePaneOffersWHEREADifferenceGoes(
-    _TestThePaneOffersWHEREADifferenceGoesMembers,
-):
+class TestThePaneOffersWHEREADifferenceGoes:
     """Plan steps **bank_import:X-gj-3a** and **X-gp**; rulings **R-GD(a)**,
     **R-FN** and **R-BI2**.
 
@@ -111,12 +102,12 @@ class TestThePaneOffersWHEREADifferenceGoes(
         the figure at that member's own row token -- so no two acts share a
         value, which is the whole of ruling **R-BI2**.
         """
-        line, _, _ = self._a_payroll_deposit(seed_user)
+        line, _, _ = a_payroll_deposit(seed_user)
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
 
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
 
         options = _consent_options(pane, line.id)
         assert options[0] == "0.05", (
@@ -143,12 +134,12 @@ class TestThePaneOffersWHEREADifferenceGoes(
         default option until X-gp; a pre-selected member would be a money
         decision the page made and the owner never saw, on either widget.
         """
-        line, _, _ = self._a_payroll_deposit(seed_user)
+        line, _, _ = a_payroll_deposit(seed_user)
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
 
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
 
         assert any(
             name == f"consent-{line.id}" and value
@@ -167,9 +158,9 @@ class TestThePaneOffersWHEREADifferenceGoes(
         a radio, valued with the figure alone -- a member is named only where
         there are several to choose between.
         """
-        line, _, _ = self._a_payroll_deposit(seed_user)
+        line, _, _ = a_payroll_deposit(seed_user)
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
         # The difference the pane must state, from the scraped token's own
         # figure against the staged line -- so the assertion below is an
@@ -177,7 +168,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
         # (adversarial review 2026-09-11).
         expected = str(Decimal("2573.43") - Decimal(tokens[0].split(":")[2]))
 
-        pane = self._pane(auth_client, seed_user, line, rows=tokens[:1])
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens[:1])
 
         assert _consent_options(pane, line.id) == [expected], (
             "a lone row must be offered exactly the one act, valued with the "
@@ -200,12 +191,12 @@ class TestThePaneOffersWHEREADifferenceGoes(
 
         The figure still travels, as a HIDDEN ``0.00`` naming no member.
         """
-        line, _, _ = self._a_payroll_deposit(seed_user, amount="2573.38")
+        line, _, _ = a_payroll_deposit(seed_user, amount="2573.38")
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
 
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
 
         assert "These add up" in pane
         assert _consent_options(pane, line.id) == EMPTY_LIST, (
@@ -222,15 +213,15 @@ class TestThePaneOffersWHEREADifferenceGoes(
         that already worked and names a `$2,573.43` deposit as what gets
         written to a `$2,473.38` salary row the moment a group can attribute.
         """
-        line, salary, _ = self._a_payroll_deposit(seed_user)
+        line, salary, _ = a_payroll_deposit(seed_user)
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
         salary_token = next(
             token for token in tokens if token.split(":")[1] == str(salary.id)
         )
 
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
 
         # THE SALARY OPTION'S OWN SENTENCE alone.  The row list, the sums line
         # and the other options legitimately print every figure in this
@@ -256,14 +247,14 @@ class TestThePaneOffersWHEREADifferenceGoes(
         a template that emitted a field name the schema does not read would
         fail here rather than pass by agreement.
         """
-        line, salary, allowance = self._a_payroll_deposit(seed_user)
+        line, salary, allowance = a_payroll_deposit(seed_user)
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
         salary_token = next(
             token for token in tokens if token.split(":")[1] == str(salary.id)
         )
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
         page = _page(auth_client, seed_user)
         # No option is ticked, so the pane's own submitted set carries no
         # consent; ticking the salary option is the owner's act and its value
@@ -301,11 +292,11 @@ class TestThePaneOffersWHEREADifferenceGoes(
         the two-control design both bodies submitted ``residual=0.05`` and
         which act ran depended on a second field the consent did not bind.
         """
-        line, salary, allowance = self._a_payroll_deposit(seed_user)
+        line, salary, allowance = a_payroll_deposit(seed_user)
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
         page = _page(auth_client, seed_user)
         consent = next(
             pair for pair in reconcile_offerable(pane)
@@ -357,7 +348,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
         )
         db.session.commit()
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
         deduction_token = next(
             token for token in tokens
@@ -367,7 +358,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
             token for token in tokens if token.split(":")[1] == str(salary.id)
         )
 
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
 
         live = {
             value for name, value in reconcile_offerable(pane)
@@ -407,13 +398,13 @@ class TestThePaneOffersWHEREADifferenceGoes(
         where R-GD's determinacy answers the question and the pane offers the
         one act -- also right, and not the arm this case is about.
         """
-        line, salary, _ = self._a_payroll_deposit(seed_user)
+        line, salary, _ = a_payroll_deposit(seed_user)
         a_transaction(
             seed_user, name="Phone Allowance", amount="39.54", income=True,
         )
         db.session.commit()
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
         salary_token = next(
             token for token in tokens if token.split(":")[1] == str(salary.id)
@@ -421,7 +412,7 @@ class TestThePaneOffersWHEREADifferenceGoes(
         kept = [token for token in tokens if token != salary_token]
         assert len(kept) == 2, "this case needs two rows left after the untick"
 
-        pane = self._pane(
+        pane = priced_pane(
             auth_client, seed_user, line, rows=kept,
             chosen=f"0.05@{salary_token}",
         )
@@ -452,16 +443,16 @@ class TestThePaneOffersWHEREADifferenceGoes(
         something asks, and a field added to a money door without an
         ownership case is how the next one gets added without one.
         """
-        line, salary, allowance = self._a_payroll_deposit(seed_user)
+        line, salary, allowance = a_payroll_deposit(seed_user)
         foreign = a_transaction(
             seed_second_user, name="Someone else's salary", amount="2473.38",
             income=True,
         )
         db.session.commit()
         tokens = _row_tokens(
-            self._pane(auth_client, seed_user, line), line.id,
+            priced_pane(auth_client, seed_user, line), line.id,
         )
-        pane = self._pane(auth_client, seed_user, line, rows=tokens)
+        pane = priced_pane(auth_client, seed_user, line, rows=tokens)
         page = _page(auth_client, seed_user)
         # The pane's own figure, at a row it never offered.
         figure = _consent_options(pane, line.id)[0]

@@ -72,7 +72,7 @@ from app.services.account_projection import (
     is_revolving,
     typed_balance_sets_it,
 )
-from app.utils.account_validation import _anchor_schema
+from app.utils.account_validation import anchor_schema
 from app.utils.auth_helpers import get_or_404, require_owner
 
 #: What the difference preview says when the date box holds something that is
@@ -105,7 +105,7 @@ def _preview_submission() -> _Previewed | None:
     The preview fires while the user is still typing, so it must answer a
     half-finished form rather than refuse one -- and it must nonetheless read
     both boxes by exactly the rules ``true_up`` will apply, or it would preview
-    a figure the save then rejects.  Sharing ``_anchor_schema`` is what makes
+    a figure the save then rejects.  Sharing ``anchor_schema`` is what makes
     that structural rather than a claim: the cent quantization
     (``fields.Decimal(places=2)``) and the empty-string normalizer that lets a
     cleared date box mean "today" are the SAME code both paths run.  The whole
@@ -122,7 +122,7 @@ def _preview_submission() -> _Previewed | None:
       the field is ``required=True`` for the save, and asking the schema to
       relax exactly that one requirement is narrower than a second parser.
     * **A blank date box** is ``None``, which the caller resolves to the user's
-      today through the same :func:`~app.services.anchor_service.resolve_observation_day`
+      today through the same :func:`~app.services.anchor_service.observation_day_for`
       the write door uses (ruling R-ER).  The default is NOT applied here: a
       route that invented the day would be the second answer to "when is an
       assertion dated" that ruling deleted.
@@ -138,7 +138,7 @@ def _preview_submission() -> _Previewed | None:
         unparseable.
     """
     raw = dict(request.args)
-    errors = _anchor_schema.validate(raw)
+    errors = anchor_schema.validate(raw)
     if "observed_on" in errors:
         # Not ``flatten_schema_errors``: that renders "observed_on: Not a valid
         # date." -- a schema FIELD NAME, under a box the user sees labelled
@@ -153,7 +153,7 @@ def _preview_submission() -> _Previewed | None:
     # R-CC61) rather than ``load`` raising a 500 from a GET.
     for field in errors:
         raw.pop(field, None)
-    data = _anchor_schema.load(raw, partial=("anchor_balance",))
+    data = anchor_schema.load(raw, partial=("anchor_balance",))
     balance = data.get("anchor_balance")
     return _Previewed(
         recorded=None if balance is None else Decimal(str(balance)),
@@ -251,9 +251,7 @@ def _previewed_day(
     if refusal is not None:
         return None, refusal
     try:
-        return anchor_service.resolve_observation_day(
-            current_user.id, form.observed_on,
-        ), None
+        return anchor_service.observation_day_for(account, form.observed_on), None
     except ValidationError as exc:
         return None, str(exc)
 

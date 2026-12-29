@@ -23,6 +23,7 @@ from app.enums import (
     EmployerContributionTypeEnum,
     PaycheckLineKindEnum,
     RaiseTypeEnum,
+    StatusEnum,
 )
 from app.extensions import db
 from app.models.investment_params import InvestmentParams
@@ -51,7 +52,7 @@ from app.utils.money import round_money
 from app.utils.dates import add_months
 
 from tests._empty import EMPTY_LIST
-from tests._test_helpers import derived_window, start_test_pay_list
+from tests._test_helpers import create_transfer, derived_window, start_test_pay_list
 
 
 def _readiness(user_id, **whatif):
@@ -358,10 +359,6 @@ class TestComputeReadinessData:
         contribution at all, where both readings agree.  This one is the case
         where they disagree, so it is the one that pins the fix.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import StatusEnum
-        from tests._test_helpers import create_transfer
-
         with app.app_context():
             acct = _build_scenario(seed_user)
             period = seed_periods_today[0]

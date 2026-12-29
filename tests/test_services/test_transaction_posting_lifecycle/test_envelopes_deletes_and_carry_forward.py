@@ -1,6 +1,5 @@
 """An envelope books effective less its credits and an entry edit moves it; every delete path takes
-a settled row's money off the ledger; and carry-forward books each envelope it settles. The
-three share TestEnvelopePostingLifecycle._posted_purchase.
+a settled row's money off the ledger; and carry-forward books each envelope it settles.
 """
 
 from __future__ import annotations
@@ -47,6 +46,21 @@ from ._helpers import (
 # ---------------------------------------------------------------------------
 
 
+def _posted_purchase(seed_user, txn, amount):
+    """Attach a purchase the bank has TAKEN, and return it.
+
+    Two acts because the entry doors are two: the purchase is recorded, then
+    the day it posted is.  Both move what the case grades.
+    """
+    purchase = _add_purchase(txn, amount)
+    db.session.flush()
+    entry_service.update_entry(
+        purchase.ref, seed_user["user"].id,
+        settle_day=an_entered_day(txn.pay_period.start_date + timedelta(days=1)),
+    )
+    return event(purchase.ref)
+
+
 class TestEnvelopePostingLifecycle:
     """An envelope books ``effective - Sigma(credit)``, and an entry edit moves it."""
 
@@ -69,7 +83,7 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            self._posted_purchase(seed_user, txn, "60.00")
+            _posted_purchase(seed_user, txn, "60.00")
             _add_purchase(txn, "40.00")
             db.session.commit()
             txn_id = txn.id
@@ -103,21 +117,6 @@ class TestEnvelopePostingLifecycle:
     # onto_its_own_day`` below is about), so a day inside the assertion would
     # make every total read $1,000.00 and grade nothing.
 
-    @staticmethod
-    def _posted_purchase(seed_user, txn, amount):
-        """Attach a purchase the bank has TAKEN, and return it.
-
-        Two acts because the entry doors are two: the purchase is recorded, then
-        the day it posted is.  Both move what the case grades.
-        """
-        purchase = _add_purchase(txn, amount)
-        db.session.flush()
-        entry_service.update_entry(
-            purchase.ref, seed_user["user"].id,
-            settle_day=an_entered_day(txn.pay_period.start_date + timedelta(days=1)),
-        )
-        return event(purchase.ref)
-
     def test_entry_create_on_a_posted_envelope_books_the_purchase(
         self, app, seed_user, seed_periods,
     ):
@@ -133,7 +132,7 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            self._posted_purchase(seed_user, txn, "40.00")
+            _posted_purchase(seed_user, txn, "40.00")
             db.session.commit()
             txn_id = txn.id
             groceries_ledger = _category_chart_key(
@@ -186,7 +185,7 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            purchase = self._posted_purchase(seed_user, txn, "40.00")
+            purchase = _posted_purchase(seed_user, txn, "40.00")
             db.session.commit()
             entry_id = purchase.ref
             groceries_ledger = _category_chart_key(
@@ -228,8 +227,8 @@ class TestEnvelopePostingLifecycle:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            self._posted_purchase(seed_user, txn, "40.00")
-            doomed = self._posted_purchase(seed_user, txn, "30.00")
+            _posted_purchase(seed_user, txn, "40.00")
+            doomed = _posted_purchase(seed_user, txn, "30.00")
             db.session.commit()
             doomed_id = doomed.ref
             groceries_ledger = _category_chart_key(
@@ -387,7 +386,7 @@ class TestDeleteReversesPostings:
             txn = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            TestEnvelopePostingLifecycle._posted_purchase(seed_user, txn, "40.00")
+            _posted_purchase(seed_user, txn, "40.00")
             db.session.commit()
             txn_id = txn.id
             auth_client.post(f"/transactions/{txn_id}/mark-done")
@@ -443,7 +442,7 @@ class TestCarryForwardPostsSettledSources:
             source = create_envelope_txn(
                 seed_user, db.session, seed_periods[0], "Food", Decimal("100.00"),
             )
-            TestEnvelopePostingLifecycle._posted_purchase(seed_user, source, "30.00")
+            _posted_purchase(seed_user, source, "30.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(

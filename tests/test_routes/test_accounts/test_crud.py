@@ -12,6 +12,7 @@ from app.models.account import Account, AccountAnchorHistory
 from app.models.pay_period import PayPeriod
 from app.utils.dates import display_today
 from app.models.ref import AccountType
+from app.models.transfer_template import TransferTemplate
 from app.services import account_service, cash_ledger, pay_period_service
 from app.services.balance_at import BalanceContext, balance_at
 
@@ -574,8 +575,6 @@ class TestAccountArchive:
     ):
         """POST /accounts/<id>/archive is blocked when active transfer templates reference it."""
         with app.app_context():
-            from app.models.transfer_template import TransferTemplate
-
             # Create a second account and an active transfer template.
             savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
             savings = account_service.create_account(

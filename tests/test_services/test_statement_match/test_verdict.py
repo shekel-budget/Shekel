@@ -35,10 +35,8 @@ from app.services.statement_match import (
     RowKind,
     RuleVerdict,
     TransferEnds,
+    MatchProposal,
 )
-# Pylint: ``shekel-private-module-import`` -- a test of a service's INTERNALS
-# reaches for them by name, the convention this package's test modules keep.
-# pylint: disable=shekel-private-module-import
 from app.services.statement_match._already_held import (
     AlreadyHeld,
     HeldRows,
@@ -116,8 +114,6 @@ def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
 
 def _proposal(row):
     """Return a proposal naming *row* for this line."""
-    from app.services.statement_match import MatchProposal  # noqa: PLC0415
-
     return MatchProposal(lines=(_line(),), rows=(row,), day_gap=0)
 
 

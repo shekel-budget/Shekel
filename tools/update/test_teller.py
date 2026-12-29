@@ -11,10 +11,10 @@ import sys
 
 import pytest
 
-from tools.ci.arcs import REPO
 from tools.ci.environment import NotSet
 from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, ALERT, CLOUDFLARE, DOOR, HOST, Answer,
                                 DoorError, posted)
+from tools.ci.repo_root import REPO
 from tools.ci.wire import Reply, wired
 from tools.update.teller import TITLE_CAP, Untaken, block, capped, told
 

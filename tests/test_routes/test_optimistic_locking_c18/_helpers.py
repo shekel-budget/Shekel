@@ -24,7 +24,7 @@ from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services import account_service
+from app.services import account_service, transfer_service
 from app.utils.dates import display_today
 from app.models.amount_ownership import AmountOwnership
 from tests._events import bought
@@ -239,8 +239,6 @@ def _make_paycheck_line(profile_id):
 
 def _make_transfer(seed_user, period):
     """Insert a transfer (and its two shadows) via the service."""
-    from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
     savings = _make_savings_account(seed_user["user"].id)
     projected = (
         db.session.query(Status).filter_by(name="Projected").one()

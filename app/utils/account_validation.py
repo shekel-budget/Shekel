@@ -9,8 +9,8 @@ financial-calculation follow-up remediation (F-1) when the monolithic
 The helpers fall into two groups:
 
 * **Multi-tenant ``ref.account_types`` ownership** (commit C-28 /
-  F-044).  ``_visible_account_types`` enumerates the seeded built-ins
-  plus the caller's own custom types; ``_owned_account_type`` looks
+  F-044).  ``visible_account_types`` enumerates the seeded built-ins
+  plus the caller's own custom types; ``owned_account_type`` looks
   up a single owned row for per-type mutation routes;
   ``_account_type_is_visible`` is the route-layer guard that prevents
   a forged form from re-parenting an account onto another owner's
@@ -18,13 +18,13 @@ The helpers fall into two groups:
 
 * **``Account`` update validation** (consolidates the four early-
   return gates of the ``update_account`` route into a single helper).
-  ``_validate_update_account`` returns a ``(data, failure)`` tuple
+  ``validate_update_account`` returns a ``(data, failure)`` tuple
   so the route owns the flash + redirect composition while this
   module owns the business validation.
 
 * **The loan-boundary type guard** (ruling#2785).  A re-type of an
   account (``_validate_account_type_change``) or an in-place edit of a custom
-  type's ``has_amortization`` (``_validate_account_type_boundary_edit``) that
+  type's ``has_amortization`` (``validate_account_type_boundary_edit``) that
   crosses between a loan type and a non-loan type is refused while the
   affected account(s) hold a line of the worked-out ledger -- see
   ``_crosses_amortizing_boundary`` for why.  Crossing between an asset and a
@@ -37,11 +37,11 @@ The helpers fall into two groups:
   ``_refuse_goal_crossing``.  A re-type also keeps a card that a worked-out
   card payment names a card (plan step credit_card:CC-6).
 
-The Marshmallow schema singletons (``_anchor_schema``,
-``_payment_answer_schema``,
-``_create_schema``, ``_update_schema``, ``_type_create_schema``,
-``_type_update_schema``, ``_interest_params_schema``,
-``_opening_schema``) are also kept
+The Marshmallow schema singletons (``anchor_schema``,
+``payment_answer_schema``,
+``create_schema``, ``_update_schema``, ``type_create_schema``,
+``type_update_schema``, ``interest_params_schema``,
+``opening_schema``) are also kept
 here so every sub-domain module in the accounts package imports the
 same instance -- preserving the pre-split behaviour where each
 schema was constructed exactly once at module load.
@@ -83,15 +83,15 @@ from app.services.recurring_transfer_query import due_date_repeats_into
 # imported by every sub-module of ``app.routes.accounts`` so the pre-
 # split behaviour ("one schema instance shared across every endpoint
 # that consumes it") is preserved.
-_anchor_schema = AnchorUpdateSchema()
-_payment_answer_schema = PaymentAnswerSchema()
-_appreciation_params_schema = AppreciationParamsUpdateSchema()
-_create_schema = AccountCreateSchema()
+anchor_schema = AnchorUpdateSchema()
+payment_answer_schema = PaymentAnswerSchema()
+appreciation_params_schema = AppreciationParamsUpdateSchema()
+create_schema = AccountCreateSchema()
 _update_schema = AccountUpdateSchema()
-_type_create_schema = AccountTypeCreateSchema()
-_type_update_schema = AccountTypeUpdateSchema()
-_interest_params_schema = InterestParamsUpdateSchema()
-_opening_schema = OpeningRestatementSchema()
+type_create_schema = AccountTypeCreateSchema()
+type_update_schema = AccountTypeUpdateSchema()
+interest_params_schema = InterestParamsUpdateSchema()
+opening_schema = OpeningRestatementSchema()
 
 
 #: THE answer to "this collateral submission does not name an account you
@@ -99,7 +99,7 @@ _opening_schema = OpeningRestatementSchema()
 #: not-yours and not-an-id-at-all deliberately collapse into one response
 #: -- the project's "404 for both not-found and not-yours" rule expressed
 #: as a flash -- so the picker cannot be used to probe for another owner's
-#: account ids.  Named rather than inlined because :func:`_validate_collateral_link`
+#: account ids.  Named rather than inlined because :func:`validate_collateral_link`
 #: is no longer its only emitter: the route rejects a value that names no id
 #: at all before this validator is reached (plan step X-ae), and two spellings
 #: of one answer is how the two paths would come to differ.
@@ -154,7 +154,7 @@ CARD_ITEM_KEEPS_ITS_CARD = (
 )
 
 
-def _visible_account_types(user_id):
+def visible_account_types(user_id):
     """Return the account types this user is allowed to see.
 
     Built-in types (``user_id IS NULL``) are visible to every owner;
@@ -181,7 +181,7 @@ def _visible_account_types(user_id):
     )
 
 
-def _owned_account_type(type_id, user_id):
+def owned_account_type(type_id, user_id):
     """Return the account type if owned by this user, else ``None``.
 
     Used by the per-type mutation routes (``update``, ``delete``) to
@@ -229,10 +229,10 @@ def _account_type_is_visible(type_id, user_id):
         "does not exist" and "owned by another user" so the
         response cannot be used to enumerate other owners' types.
     """
-    return _visible_account_type(type_id, user_id) is not None
+    return visible_account_type(type_id, user_id) is not None
 
 
-def _visible_account_type(type_id, user_id):
+def visible_account_type(type_id, user_id):
     """Return the account type ``type_id`` names if this user may use it, else ``None``.
 
     :func:`_account_type_is_visible`'s rule, answering with the ROW -- for the
@@ -467,7 +467,7 @@ def _refuse_leaving_the_card_kind(account):
     return None
 
 
-def _validate_account_type_boundary_edit(account_type, data, balance_ctx):
+def validate_account_type_boundary_edit(account_type, data, balance_ctx):
     """Refuse an edit across the loan boundary of a type whose accounts have history.
 
     The second crossing vector (C4 adversarial review M2): editing a CUSTOM
@@ -540,7 +540,7 @@ def _validate_account_type_boundary_edit(account_type, data, balance_ctx):
     return None
 
 
-def _validate_collateral_link(collateral_account_id, source_account, user_id):
+def validate_collateral_link(collateral_account_id, source_account, user_id):
     """Validate a submitted ``collateral_account_id`` for a secured loan.
 
     The collateral link points a secured liability (the *source_account*,
@@ -596,7 +596,7 @@ def _validate_collateral_link(collateral_account_id, source_account, user_id):
 
 
 def _account_type_gates(account, data, balance_ctx):
-    """Run both ``account_type_id`` gates for ``_validate_update_account``.
+    """Run both ``account_type_id`` gates for ``validate_update_account``.
 
     Combines the C-28 multi-tenant visibility check and the
     loan-boundary re-type check behind ONE return site in the parent,
@@ -628,7 +628,7 @@ def _account_type_gates(account, data, balance_ctx):
     return None
 
 
-def _validate_update_account(account, form, balance_ctx):
+def validate_update_account(account, form, balance_ctx):
     """Run every non-mutating gate for ``update_account`` in one place.
 
     The route grew enough early-return guards (schema validation,

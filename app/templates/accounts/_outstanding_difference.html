@@ -1,3 +1,4 @@
+{% from "_bank_check_macros.html" import already_in_the_opening %}
 {% from "_money_macros.html" import money, worded %}
 {# Outstanding difference: what a credit card's own records cannot explain.  On an
    account a typed balance only checks it is another card, in the owner's words of
@@ -105,12 +106,13 @@
         </dt>
         <dd class="font-mono mb-0">{{ worded(f.books) }}</dd>
       </div>
+      {{ already_in_the_opening(f.left_out) }}
       {# The books figure above leaves these out, so "every transaction" is untrue
          without this line (ruling#5060): a card's purchases nobody has seen
          post, which the recorded balance does not hold either. #}
       {% if d.leaves_purchases_out %}
       <div class="text-body-secondary fs-xs">
-        Leaves out {{ money(f.on_top) }} of purchases not ticked as posted by
+        Leaves out {{ money(f.left_out.on_top) }} of purchases not ticked as posted by
         that day. They count on top of the balance you recorded.
       </div>
       {% endif %}
@@ -119,11 +121,11 @@
          books, and not in the balance. #}
       {% if d.leaves_payments_out %}
       <div class="text-body-secondary fs-xs">
-        {% if f.paid_out > 0 %}
-        Leaves out {{ money(f.paid_out) }} your bank had not taken by the time you
+        {% if f.left_out.paid_out > 0 %}
+        Leaves out {{ money(f.left_out.paid_out) }} your bank had not taken by the time you
         typed that balance. It comes out after it.
         {% else %}
-        Leaves out {{ money(f.paid_in) }} paid to the card after you recorded
+        Leaves out {{ money(f.left_out.paid_in) }} paid to the card after you recorded
         that balance. It comes off what the card owes.
         {% endif %}
       </div>

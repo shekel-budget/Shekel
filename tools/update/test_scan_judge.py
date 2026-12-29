@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.ci.arcs import REPO
+from tools.ci.repo_root import REPO
 from tools.update import scan
 
 #: The trimmed copy of a real scan.

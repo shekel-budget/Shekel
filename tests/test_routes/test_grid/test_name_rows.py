@@ -1,5 +1,6 @@
 """Grid route tests: the rows named by transaction."""
 
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -10,6 +11,7 @@ from app.models.category import Category
 from app.models.ref import AccountType, Status, TransactionType
 from app.services import account_service
 from app.models.amount_ownership import AmountOwnership
+from app.models.transfer import Transfer
 from tests._grid_reads import table_read
 from tests._test_helpers import (
     current_pay_period,
@@ -74,7 +76,6 @@ class TestTransactionNameRows:
             assert "Geico" in html
 
             # Verify they are in separate <th> elements.
-            import re
             th_labels = re.findall(
                 r'<th[^>]*class="[^"]*row-label[^"]*"[^>]*>\s*(\S[^<]*?)\s*</th>',
                 html,
@@ -107,7 +108,6 @@ class TestTransactionNameRows:
             assert resp.status_code == 200
             html = resp.data.decode()
 
-            import re
             th_labels = re.findall(
                 r'<th[^>]*class="[^"]*row-label[^"]*"[^>]*>\s*(\S[^<]*?)\s*</th>',
                 html,
@@ -125,8 +125,6 @@ class TestTransactionNameRows:
         (re-expressed under ruling **R-BAL167** class 1).
         """
         with app.app_context():
-            from app.models.transfer import Transfer
-
             projected = db.session.query(Status).filter_by(name="Projected").one()
             current = self._get_current_period(seed_user)
 
@@ -172,7 +170,6 @@ class TestTransactionNameRows:
             assert resp.status_code == 200
             html = resp.data.decode()
 
-            import re
             th_labels = re.findall(
                 r'<th[^>]*class="[^"]*row-label[^"]*"[^>]*>\s*(\S[^<]*?)\s*</th>',
                 html,
@@ -316,7 +313,6 @@ class TestTransactionNameRows:
             resp = auth_client.get("/grid?periods=3")
             html = resp.data.decode()
 
-            import re
             # Find quick-create hx-get URLs for the Rent category.
             # The route URL is /transactions/new/quick; HTML encodes & as &amp;.
             cat_id = seed_user["categories"]["Rent"].id
@@ -591,8 +587,6 @@ class TestTransactionNameRows:
                 )
             db.session.commit()
 
-            import re
-
             def extract_row_labels(html_str):
                 """Extract row-label <th> text in order."""
                 return re.findall(
@@ -648,7 +642,6 @@ class TestTransactionNameRows:
             assert resp.status_code == 200
             html = resp.data.decode()
 
-            import re
             th_labels = re.findall(
                 r'<th[^>]*class="[^"]*row-label[^"]*"[^>]*>\s*(\S[^<]*?)\s*</th>',
                 html,
@@ -697,7 +690,6 @@ class TestTransactionNameRows:
             assert resp.status_code == 200
             html = resp.data.decode()
 
-            import re
             th_labels = re.findall(
                 r'<th[^>]*class="[^"]*row-label[^"]*"[^>]*>\s*(\S[^<]*?)\s*</th>',
                 html,

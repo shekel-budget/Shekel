@@ -21,6 +21,7 @@ from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     all_periods,
+    create_settled_cash_transaction,
     make_appreciating_account,
     make_investment_account,
     one_off_row_of,
@@ -812,9 +813,6 @@ class TestTheRemainderIsWhatTheRowsCannotExplain:
         remainder the two facts were indistinguishable, and this is the shape
         that tells them apart.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_settled_cash_transaction
-
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)

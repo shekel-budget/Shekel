@@ -29,6 +29,7 @@ test for ``investment._convert_percentage_inputs``.
 Cross-references: F-145 (Low), C-46.
 """
 
+import logging
 from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
@@ -442,7 +443,6 @@ class TestRegenerateHelperNarrowCatch:
         outer route's ``except SQLAlchemyError`` block then converts
         the re-raised error into the standard flash + redirect.
         """
-        import logging
         with app.app_context():
             profile = _create_profile(seed_user)
             filing_status = db.session.query(FilingStatus).filter_by(

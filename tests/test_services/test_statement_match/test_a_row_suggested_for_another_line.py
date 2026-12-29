@@ -30,12 +30,10 @@ from app.services.statement_match import (
     RowKind,
     Verb,
     review_set,
+    DAY_WINDOW,
 )
 from app.services.statement_match._card_sections import (
     to_explain_sections,
-)
-from app.services.statement_match._pairing import (
-    DAY_WINDOW,
 )
 from tests._empty import EMPTY_TUPLE
 

@@ -48,7 +48,7 @@ from tests import _seeded_start_states as seeded_states
 from tests import _worker_database as worker_database
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, build_seed_user
 from tests._seeded_start_states import (
-    _build_seeded_snapshot,
+    build_seeded_snapshot,
     register_seeded_state,
 )
 
@@ -99,7 +99,7 @@ def _free_the_worker_name():
     """
     db.session.remove()
     db.engine.dispose()
-    worker_database._drop_worker_database(worker_database._WORKER_DB_NAME)
+    worker_database.drop_worker_database(worker_database.WORKER_DB_NAME)
 
 
 class _CollectedTest:
@@ -174,10 +174,10 @@ class TestADeclaredWorldIsPresentAndPrivate:
         as its last step.  Asked by connecting, as a leak would have to.
         """
         name = {
-            "snapshot": seeded_states._seeded_snapshot_name("arch_probe"),
-            "template": worker_database._TEST_TEMPLATE_DATABASE,
+            "snapshot": seeded_states.seeded_snapshot_name("arch_probe"),
+            "template": worker_database.TEST_TEMPLATE_DATABASE,
         }[seed]
-        url = worker_database._database_url(worker_database._WORKER_ADMIN_URL, name)
+        url = worker_database.database_url(worker_database.WORKER_ADMIN_URL, name)
         with pytest.raises(
             psycopg.OperationalError, match="is not currently accepting connections",
         ):
@@ -253,10 +253,10 @@ def restore_registry():
     The build pass reads the registry by name, so a world a test registered
     and left behind would be built by every later pass that named it.
     """
-    builders = dict(seeded_states._SEEDED_STATE_BUILDERS)
+    builders = dict(seeded_states.SEEDED_STATE_BUILDERS)
     yield
-    seeded_states._SEEDED_STATE_BUILDERS.clear()
-    seeded_states._SEEDED_STATE_BUILDERS.update(builders)
+    seeded_states.SEEDED_STATE_BUILDERS.clear()
+    seeded_states.SEEDED_STATE_BUILDERS.update(builders)
 
 
 @pytest.mark.usefixtures("restore_registry")
@@ -294,18 +294,18 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         register_seeded_state(second, lambda: {})
         _free_the_worker_name()
         try:
-            _build_seeded_snapshot(first, app)
+            build_seeded_snapshot(first, app)
             with pytest.raises(psycopg.errors.DuplicateDatabase):
-                _build_seeded_snapshot(second, app)
+                build_seeded_snapshot(second, app)
         finally:
-            worker_database._drop_worker_database(
-                seeded_states._seeded_snapshot_name(first),
+            worker_database.drop_worker_database(
+                seeded_states.seeded_snapshot_name(first),
             )
 
     def test_an_unregistered_world_names_the_ones_that_exist(self, app):
         """A typo in a marker fails with the list, before it touches a database."""
         with pytest.raises(KeyError, match="no seeded start state"):
-            _build_seeded_snapshot("x_be_2_never_registered", app)
+            build_seeded_snapshot("x_be_2_never_registered", app)
 
     def test_a_builder_returning_rows_instead_of_ids_is_refused(self):
         """A world's dict must be flat scalars, and that is ENFORCED.
@@ -317,18 +317,18 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         sufficient rather than merely usual.
         """
         with pytest.raises(RuntimeError, match="non-scalar values"):
-            seeded_states._plain_data_or_raise("w", {"rows": [1, 2]})
+            seeded_states.plain_data_or_raise("w", {"rows": [1, 2]})
         with pytest.raises(RuntimeError, match="not a dict"):
-            seeded_states._plain_data_or_raise("w", [1, 2])
+            seeded_states.plain_data_or_raise("w", [1, 2])
         # Scalars a builder legitimately returns are accepted unchanged.
         flat = {"a": 1, "b": "x", "c": None, "d": Decimal("1.00")}
-        assert seeded_states._plain_data_or_raise("w", flat) is flat
+        assert seeded_states.plain_data_or_raise("w", flat) is flat
 
     def test_the_refusal_is_wired_into_the_build(self, app):
         """A real build of a bad world is refused, not just the checker.
 
         The arm above grades the predicate; this grades that the predicate is
-        CALLED.  Deleting the call from ``_build_seeded_snapshot`` left every
+        CALLED.  Deleting the call from ``build_seeded_snapshot`` left every
         other arm in this file green, which is the whole reason this exists.
         The test frees the worker's database name first, as a build needs
         (:func:`_free_the_worker_name`).
@@ -339,7 +339,7 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         register_seeded_state("x_be_2_wired", rows_not_ids)
         _free_the_worker_name()
         with pytest.raises(RuntimeError, match="non-scalar values"):
-            _build_seeded_snapshot("x_be_2_wired", app)
+            build_seeded_snapshot("x_be_2_wired", app)
 
 
 #: Two worlds the pass tests register, named so they sort ``_a`` before ``_z``.
@@ -448,7 +448,7 @@ class TestTheOnePass:
         with pytest.raises(RuntimeError, match="second world's builder refuses"):
             with seeded_states.built_worlds(items, app):
                 pass
-        first = seeded_states._seeded_snapshot_name(_PASS_FIRST)
+        first = seeded_states.seeded_snapshot_name(_PASS_FIRST)
         assert not worker_database.database_exists(first), (
             f"a pass whose second build raised left {first}, the first world's "
             f"snapshot, on the cluster with nothing left to drop it"

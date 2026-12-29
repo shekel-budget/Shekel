@@ -7,12 +7,14 @@ from decimal import Decimal
 
 import pytest
 from app.extensions import db
+from app.models.scenario import Scenario
 from tests._empty import EMPTY_DICT
 from tests._settle_days import display_instant
 
 from tests._test_helpers import (
     account_never_asserted,
     add_txn,
+    create_account_of_type,
     create_savings_account,
     create_settled_cash_transaction,
 )
@@ -32,8 +34,6 @@ class TestScope:
         $1,000.00 on 04-08, while the SAME assertions fold to $600.00 in the
         scenario that owns the row.
         """
-        from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
-
         account, scenario = seed_user["account"], seed_user["scenario"]
         _opened_at(account, display_instant(2026, 1, 1))
         other = Scenario(
@@ -183,8 +183,6 @@ class TestTotality:
         folds to -$375.00.  Nothing in the fold consults the account's kind to
         get that right, which is what makes the claim structural.
         """
-        from tests._test_helpers import create_account_of_type  # pylint: disable=import-outside-toplevel
-
         scenario = seed_user["scenario"]
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa", Decimal("-300.00"),

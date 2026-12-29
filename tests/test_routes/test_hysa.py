@@ -5,15 +5,17 @@ Tests for HYSA routes (detail view and params update).
 from decimal import Decimal
 
 import pytest
+from flask import template_rendered
 
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.interest_params import InterestParams
-from app.models.ref import AccountType
-from app.services import account_service
+from app.models.ref import AccountType, Status
+from app.services import account_service, transfer_service
 from app.models.amount_ownership import AmountOwnership
+from app.models.category import Category
 
 
 def _create_hysa_account(seed_user, db_session, name="My HYSA"):
@@ -398,10 +400,6 @@ def _cash_detail_current_balance(app, auth_client, account_id):
     current-period balance -- not a late table row -- is the figure that
     reflects a shadow-transfer deposit.
     """
-    # Pylint: import-outside-toplevel -- deferred import is the file-wide
-    # test convention.
-    from flask import template_rendered  # pylint: disable=import-outside-toplevel
-
     recorded = []
 
     def _record(_sender, context, **_extra):
@@ -433,10 +431,6 @@ class TestHysaDetailCountsTransferDeposits:
         all missed transfer deposits, and interest compounds on the
         wrong base amount.
         """
-        from app.models.category import Category  # pylint: disable=import-outside-toplevel
-        from app.models.ref import Status  # pylint: disable=import-outside-toplevel
-        from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
         # Re-pinned (rule 2 exception; CRIT-01 / F-001 / Commit 4):
         # pass ``anchor_period_id`` through the canonical factory so the
         # origination ``AccountAnchorHistory`` row points at

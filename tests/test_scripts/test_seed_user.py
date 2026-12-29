@@ -20,6 +20,7 @@ back up).  That the web server's entrypoint names neither is
 covered by tests/test_deploy/test_entrypoints.py.
 """
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -349,7 +350,6 @@ class TestSeedUserCredentialScrub:
         manipulation BEFORE calling this helper, and the helper just
         loads and returns the module under test.
         """
-        import importlib.util  # pylint: disable=import-outside-toplevel
         spec = importlib.util.spec_from_file_location(
             "scripts_seed_user_under_test",
             str(SEED_USER_SCRIPT),

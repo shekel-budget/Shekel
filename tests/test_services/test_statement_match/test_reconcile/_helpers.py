@@ -3,8 +3,7 @@
 ``tools/split``.
 """
 
-from app.services.statement_match import reconcile_page
-from app.services.statement_match._accepted_view import REGISTER_LIMIT
+from app.services.statement_match import reconcile_page, REGISTER_LIMIT
 
 from tests.test_services.test_statement_match._builders import a_scope
 

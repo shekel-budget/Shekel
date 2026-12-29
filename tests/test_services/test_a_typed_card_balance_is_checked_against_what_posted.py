@@ -232,7 +232,7 @@ class TestTheOutstandingDifferenceLeavesItOut:
 
         read = cash_outstanding_difference(card, _pass(seed_user))
 
-        assert (read.books, read.on_top, read.amount) == (
+        assert (read.books, read.left_out.on_top, read.amount) == (
             Decimal("-250.00"), Decimal("-55.00"), amount,
         )
         assert read.leaves_purchases_out
@@ -245,7 +245,7 @@ class TestTheOutstandingDifferenceLeavesItOut:
 
         read = cash_outstanding_difference(card, _pass(seed_user))
 
-        assert (read.books, read.on_top, read.amount) == (
+        assert (read.books, read.left_out.on_top, read.amount) == (
             Decimal("-305.00"), _ZERO, _ZERO,
         )
         assert not read.leaves_purchases_out

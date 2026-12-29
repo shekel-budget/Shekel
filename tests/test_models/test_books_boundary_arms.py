@@ -29,6 +29,7 @@ exist:
 from __future__ import annotations
 
 import ast
+import importlib.util
 from datetime import timedelta
 from decimal import Decimal
 
@@ -51,6 +52,7 @@ from app.opening_infrastructure import (
 )
 from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
+from tests._test_helpers import account_never_asserted, append_only_guard_lifted, match_two_lines
 
 _MIGRATIONS = REPO_ROOT / "migrations" / "versions"
 
@@ -85,7 +87,7 @@ _LOAN_ORIGINATION_OBJECTS = (
 
 #: The revision that declares every arm the module knows, which the two
 #: scripts' :data:`ALL_ARMS` must equal.
-_HEAD_ARMS_REVISION = "f0efafc440bd_a_bills_day_is_its_payments.py"
+_HEAD_ARMS_REVISION = "b41f7e29d6c8_an_opening_names_the_balance_he_typed.py"
 
 #: The books day, as the CREATE that installs its body names it.
 _BOOKS_DAY_CREATE = (
@@ -625,6 +627,7 @@ class TestAFromScratchDatabaseMatchesAMigratedOne:
         )
         assert declared == {
             "RECORDED_MONEY_ARM", "MATCHED_LINE_ARM", "LOAN_ORIGINATION_ARM",
+            "NAMED_BALANCE_ARM",
         }, declared
         assert len(declared) == len(ALL_ARMS), (
             f"the head revision installs {len(declared)} arm(s) while the "
@@ -758,8 +761,6 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
         Returns:
             The imported module.
         """
-        import importlib.util
-
         path = (
             _MIGRATIONS
             / "d1f6a83c9e47_a_matched_bank_line_cannot_predate_the_books.py"
@@ -789,12 +790,6 @@ class TestTheCensusRefusesAnUpgradeItCannotMake:
         precede -- which is the only way to reach it, and is exactly the state
         a database upgrading from below ``d1f6a83c9e47`` can already be in.
         """
-        from tests._test_helpers import (
-            account_never_asserted,
-            append_only_guard_lifted,
-            match_two_lines,
-        )
-
         with app.app_context():
             account = account_never_asserted(
                 seed_user, db.session, name="Census Offender",

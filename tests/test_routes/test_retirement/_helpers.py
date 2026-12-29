@@ -19,7 +19,7 @@ from app.models.user import UserSettings
 from app.models.investment_params import InvestmentParams
 from app.services import account_service
 from app.models.ref import AccountType, FilingStatus, TransactionType
-from app.utils.dates import display_today
+from app.utils.dates import add_months, display_today
 from tests._test_helpers import (
     make_every_period_rule,
     make_recurring_raise,
@@ -142,8 +142,6 @@ def _seed_overfunded(seed_user, db_session):
     ~ $2,200 * 26 / 0.04), so both levers report already_funded at their
     baselines.  Shared by the acceptance-fix-3 override-rendering tests.
     """
-    from app.utils.dates import add_months
-
     _create_salary_profile(seed_user, db_session)
     settings = (
         db_session.query(UserSettings)
@@ -185,8 +183,6 @@ def _seed_underfunded(seed_user, db_session):
     ($10k * 1.07^35 < $110k).  Shared by the lever-fragment (P2c) and
     readiness-fragment (P3a) route tests.
     """
-    from app.utils.dates import add_months
-
     _create_salary_profile(seed_user, db_session)
     settings = (
         db_session.query(UserSettings)
@@ -196,6 +192,47 @@ def _seed_underfunded(seed_user, db_session):
     settings.planned_retirement_date = add_months(date.today(), 240)
     _create_retirement_account(seed_user, db_session)
     db_session.commit()
+
+
+def seed_forever_raise(seed_user):
+    """An underfunded owner with one recurring 5% January raise, no end year.
+
+    Effective NEXT year so the probe can end it after its first year --
+    a smaller salary path, a smaller target, a higher funded ratio.
+    """
+    _seed_underfunded(seed_user, db.session)
+    profile = (
+        db.session.query(SalaryProfile)
+        .filter_by(user_id=seed_user["user"].id).one()
+    )
+    effective = display_today().year + 1
+    row = make_recurring_raise(
+        profile.id, db.session, effective_date=date(effective, 1, 1),
+    )
+    db.session.commit()
+    return row.id, effective
+
+
+def rail_controls(html):
+    """Every ``whatif-param`` control the rail's raise rows render: name -> value."""
+    rows = re.findall(_RAISE_ROW_MARKUP, html, re.S)
+    assert rows, "the dashboard rendered no recurring-raise row"
+    controls = {}
+    for _raise_id, row in rows:
+        select = re.search(
+            r'<select[^>]*name="(raise_end_mode_\d+)"[^>]*>(.*?)</select>',
+            row, re.S,
+        )
+        assert select and "whatif-param js-whatif-input" in select.group(0)
+        selected = re.search(r'<option value="(\w+)" selected>', select.group(2))
+        controls[select.group(1)] = selected.group(1) if selected else ""
+        year = re.search(
+            r'<input[^>]*name="(raise_end_year_\d+)"[^>]*value="([^"]*)"',
+            row, re.S,
+        )
+        assert year and "whatif-param js-whatif-input" in year.group(0)
+        controls[year.group(1)] = year.group(2)
+    return controls
 
 
 class _TestTheRailProbesARaisesEndYearMembers:
@@ -210,47 +247,6 @@ class _TestTheRailProbesARaisesEndYearMembers:
     reads the rendered controls back off the dashboard and submits exactly
     those, which must be the stored plan; the rest vary one control.
     """
-
-    @staticmethod
-    def _seed_forever_raise(seed_user):
-        """An underfunded owner with one recurring 5% January raise, no end year.
-
-        Effective NEXT year so the probe can end it after its first year --
-        a smaller salary path, a smaller target, a higher funded ratio.
-        """
-        _seed_underfunded(seed_user, db.session)
-        profile = (
-            db.session.query(SalaryProfile)
-            .filter_by(user_id=seed_user["user"].id).one()
-        )
-        effective = display_today().year + 1
-        row = make_recurring_raise(
-            profile.id, db.session, effective_date=date(effective, 1, 1),
-        )
-        db.session.commit()
-        return row.id, effective
-
-    @staticmethod
-    def _rail_controls(html):
-        """Every ``whatif-param`` control the rail's raise rows render: name -> value."""
-        rows = re.findall(_RAISE_ROW_MARKUP, html, re.S)
-        assert rows, "the dashboard rendered no recurring-raise row"
-        controls = {}
-        for _raise_id, row in rows:
-            select = re.search(
-                r'<select[^>]*name="(raise_end_mode_\d+)"[^>]*>(.*?)</select>',
-                row, re.S,
-            )
-            assert select and "whatif-param js-whatif-input" in select.group(0)
-            selected = re.search(r'<option value="(\w+)" selected>', select.group(2))
-            controls[select.group(1)] = selected.group(1) if selected else ""
-            year = re.search(
-                r'<input[^>]*name="(raise_end_year_\d+)"[^>]*value="([^"]*)"',
-                row, re.S,
-            )
-            assert year and "whatif-param js-whatif-input" in year.group(0)
-            controls[year.group(1)] = year.group(2)
-        return controls
 
     def _fragment(self, auth_client, params):
         """GET the readiness fragment with *params*; return ``(status, html)``."""
@@ -285,70 +281,66 @@ class _TestTheRailProbesARaisesEndYearMembers:
         return dict(re.findall(_RAISE_ROW_MARKUP, html, re.S))
 
 
-class _TestTheRailSavesARaisesEndYearMembers:
-    """The rail-save helpers ``test_the_rails_lost_race.py`` reads as well."""
+def seed_saveable_raise(seed_user, periods, *, terminal_year=None, effective_month=1):
+    """An owner with a template-backed profile and one recurring 5% raise.
 
-    @staticmethod
-    def _seed_saveable_raise(seed_user, periods, *, terminal_year=None, effective_month=1):
-        """An owner with a template-backed profile and one recurring 5% raise.
+    Effective the year BEFORE the current payday's (R-SAL21's fixture),
+    in *effective_month*.  **It is priced only where it lands AFTER the
+    profile's one pay entry** (plan step salary:X-av-3a, ruling R-SAL59:
+    a raise landing on or before the entry is already in it), and the
+    entry sits on the first of *periods*.  So believed forever it has
+    applied twice by the current payday, and believed through its first
+    year only once -- the case in which a Save that ends it after its
+    first year moves TODAY's paycheck -- only where the caller's calendar
+    opens before its first landing; see ``test_the_rail_saves.py``'s
+    ``test_an_end_year_is_written_and_the_paychecks_regenerated``.
+    Every other caller grades the row's write, saving ``effective + 2`` or
+    later: the entry can hold every landing through ``effective + 1``,
+    and the Save refuses an end year that leaves no paycheck the raise
+    (ruling#3492).
 
-        Effective the year BEFORE the current payday's (R-SAL21's fixture),
-        in *effective_month*.  **It is priced only where it lands AFTER the
-        profile's one pay entry** (plan step salary:X-av-3a, ruling R-SAL59:
-        a raise landing on or before the entry is already in it), and the
-        entry sits on the first of *periods*.  So believed forever it has
-        applied twice by the current payday, and believed through its first
-        year only once -- the case in which a Save that ends it after its
-        first year moves TODAY's paycheck -- only where the caller's calendar
-        opens before its first landing; see
-        :meth:`test_an_end_year_is_written_and_the_paychecks_regenerated`.
-        Every other caller grades the row's write, saving ``effective + 2`` or
-        later: the entry can hold every landing through ``effective + 1``,
-        and the Save refuses an end year that leaves no paycheck the raise
-        (ruling#3492).
+    Returns:
+        ``(raise id, effective year, profile id)``.
+    """
+    current_payday = max(
+        period.start_date for period in periods
+        if period.start_date <= display_today()
+    )
+    _seed_underfunded(seed_user, db.session)
+    profile = (
+        db.session.query(SalaryProfile)
+        .filter_by(user_id=seed_user["user"].id).one()
+    )
+    effective = current_payday.year - 1
+    row = make_recurring_raise(
+        profile.id, db.session, effective_date=date(effective, effective_month, 1),
+        terminal_year=terminal_year,
+    )
+    db.session.commit()
+    return row.id, effective, profile.id
 
-        Returns:
-            ``(raise id, effective year, profile id)``.
-        """
-        current_payday = max(
-            period.start_date for period in periods
-            if period.start_date <= display_today()
-        )
-        _seed_underfunded(seed_user, db.session)
-        profile = (
-            db.session.query(SalaryProfile)
-            .filter_by(user_id=seed_user["user"].id).one()
-        )
-        effective = current_payday.year - 1
-        row = make_recurring_raise(
-            profile.id, db.session, effective_date=date(effective, effective_month, 1),
-            terminal_year=terminal_year,
-        )
-        db.session.commit()
-        return row.id, effective, profile.id
 
-    @staticmethod
-    def _save(auth_client, raise_id, mode, year, *, htmx=True):
-        """POST one row's pair as its form emits it; return the response."""
-        return auth_client.post(
-            "/retirement/settings",
-            data={
-                f"raise_end_mode_{raise_id}": mode,
-                f"raise_end_year_{raise_id}": year,
-            },
-            headers={"HX-Request": "true"} if htmx else {},
-        )
+def save_end_year(auth_client, raise_id, mode, year, *, htmx=True):
+    """POST one row's pair as its form emits it; return the response."""
+    return auth_client.post(
+        "/retirement/settings",
+        data={
+            f"raise_end_mode_{raise_id}": mode,
+            f"raise_end_year_{raise_id}": year,
+        },
+        headers={"HX-Request": "true"} if htmx else {},
+    )
 
-    @staticmethod
-    def _stored(raise_id):
-        """The row's ``(terminal_year, version_id)`` as the database holds it."""
-        db.session.expire_all()
-        row = db.session.get(SalaryRaise, raise_id)
-        return row.terminal_year, row.version_id
 
-    @staticmethod
-    def _row(html, raise_id):
-        """The rendered row for *raise_id*, or fail."""
-        rows = dict(re.findall(_RAISE_ROW_MARKUP, html, re.S))
-        assert str(raise_id) in rows, f"no rendered row for raise {raise_id}"
-        return rows[str(raise_id)]
+def stored_end_year(raise_id):
+    """The row's ``(terminal_year, version_id)`` as the database holds it."""
+    db.session.expire_all()
+    row = db.session.get(SalaryRaise, raise_id)
+    return row.terminal_year, row.version_id
+
+
+def raise_row(html, raise_id):
+    """The rendered row for *raise_id*, or fail."""
+    rows = dict(re.findall(_RAISE_ROW_MARKUP, html, re.S))
+    assert str(raise_id) in rows, f"no rendered row for raise {raise_id}"
+    return rows[str(raise_id)]

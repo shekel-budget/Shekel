@@ -9,13 +9,13 @@ import re
 
 import yaml
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.ci.test_ci_workflow import _run_step
 from tools.ci.test_dockerfile_uv_action import USES as DOCKERFILE_UV
 
 
 #: The file that defines the install action.
-INSTALL_LOCK_FILE = arcs.REPO / ".github/actions/install-lock/action.yml"
+INSTALL_LOCK_FILE = repo_root.REPO / ".github/actions/install-lock/action.yml"
 
 
 def _action_steps() -> dict[str, dict]:

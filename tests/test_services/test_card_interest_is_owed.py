@@ -41,9 +41,10 @@ from app.services.balance_at import (
     payments_lowered_on,
     records_balance_at,
     statement_closed_on,
+    StatementNotKnown,
 )
 from app.services.balance_at._card_cycle_doors import card_interest
-from app.services.balance_at._card_interest import StatementNotKnown, interest_at
+from app.services.balance_at._card_interest import interest_at
 from app.services.card_interest import AprNotStated
 from app.services.card_statement import statement_sequence
 from tests.test_services.test_card_interest_for_a_cycle import (

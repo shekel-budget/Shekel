@@ -18,7 +18,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.rehearsal import bench
 
 
@@ -46,7 +46,7 @@ def _dump(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
             connection.execute("CREATE DATABASE planted")
         planted = bench.cluster("url", socket_dir, "planted").strip()
         with psycopg.connect(planted, autocommit=True) as connection:
-            connection.execute((arcs.REPO / "scripts" / "init_db.sql").read_text(
+            connection.execute((repo_root.REPO / "scripts" / "init_db.sql").read_text(
                 encoding="utf-8"))
             connection.execute(
                 "CREATE TABLE ledger (id integer PRIMARY KEY, amount numeric(12, 2))")

@@ -66,7 +66,7 @@ from app.exceptions import ValidationError
 
 from ._cash_back_lines import leftover_refusal, reject_not_a_redemption
 from ._offers import MatchDays
-from ._payment_asks import PaymentAsk, drawn_asks
+from ._payment_asks import DrawnAsks, drawn_asks
 from ._subjects import CandidateRow
 from ._resolve import resolve_lines, resolve_rows
 from ._scope import ReviewScope
@@ -239,9 +239,9 @@ class HandTotals:
             deposit name one row.  The control is NOT retired with it -- a
             genuine multi-row group has no computed member, so it has no
             candidate either.
-        asks: The payments into a card among the ticked rows whose match waits
-            for an answer (:class:`~._payment_asks.PaymentAsk`, ruling#6760),
-            empty on every panel that states no act.
+        asks: What the match waits to be told of the ticked rows' transfers
+            (:class:`~._payment_asks.DrawnAsks`, ruling#6760, step#7251), nothing
+            on every panel that states no act.
     """
 
     sides: MatchSides
@@ -249,7 +249,7 @@ class HandTotals:
     consent: "str | None" = None
     refusal: "str | None" = None
     options: "tuple[DifferenceOption, ...]" = ()
-    asks: "tuple[PaymentAsk, ...]" = ()
+    asks: DrawnAsks = DrawnAsks()
 
     @property
     def bank(self) -> Decimal:
@@ -425,7 +425,7 @@ def preview_hand_build(
     )
     # The door's own days, so a question drawn is one the door waits for.
     asks = drawn_asks(
-        scope, rows, MatchDays.of(lines), options, submission.answers,
+        scope, rows, MatchDays.of(lines), options, submission,
     )
     if not options:
         return HandTotals(

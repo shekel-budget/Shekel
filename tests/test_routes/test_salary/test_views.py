@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import event
 
 from app.extensions import db
 from app.models.salary_raise import SalaryRaise
@@ -139,9 +140,6 @@ class TestDeductionFrequencyDisplay:
         through.  Exactly one, so a counter that never fired reads 0 and
         fails here.
         """
-        # pylint: disable=import-outside-toplevel
-        from sqlalchemy import event
-
         with app.app_context():
             profile = _create_profile(seed_user)
             self._seed(profile, "401k", 26)

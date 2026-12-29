@@ -23,6 +23,7 @@ from tests._test_helpers import (
     all_periods,
     create_account_of_type,
     create_savings_account,
+    create_settled_cash_transaction,
     create_settled_transfer,
     create_transfer,
     current_pay_period,
@@ -259,9 +260,6 @@ class TestASettledRowMovesEveryCashAnswerTogether:
         row contributed nothing and both would read $1,000.00 -- which is why
         this needs a settled row to have teeth at all.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_settled_cash_transaction
-
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)
@@ -304,9 +302,6 @@ class TestASettledRowMovesEveryCashAnswerTogether:
         accrual stays a few hundred dollars of real interest -- never the
         $2,000.00 gap.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_settled_cash_transaction
-
         with app.app_context():
             user_id = seed_user["user"].id
             bctx = BalanceContext.build(user_id)

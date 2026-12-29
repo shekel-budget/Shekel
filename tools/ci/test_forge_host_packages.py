@@ -12,11 +12,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from tools.ci import arcs
+from tools.ci import repo_root
 from tools.ci.test_ci_workflow import _run_step, _steps
 
 #: The list, one package a line, and a line starting with ``#`` saying why.
-LIST = arcs.REPO / "forge" / "ci-runner" / "forge-host-test-packages"
+LIST = repo_root.REPO / "forge" / "ci-runner" / "forge-host-test-packages"
 
 #: The tools job's step that installs what the runner lacks of it.
 STEP = "Install what forge/host's tests build packages with"
@@ -65,7 +65,7 @@ def _install(tmp_path: Path, states: dict[str, str],
         (stubs / name).write_text(text, encoding="utf-8")
         (stubs / name).chmod(0o755)
     step = _steps("tools")[STEP]
-    ran = _run_step(step["run"], {"PATH": f"{stubs}:/usr/bin:/bin"}, cwd=arcs.REPO)
+    ran = _run_step(step["run"], {"PATH": f"{stubs}:/usr/bin:/bin"}, cwd=repo_root.REPO)
     return ((ran.returncode, ran.stderr),
             told.read_text(encoding="utf-8").splitlines() if told.exists() else [])
 
@@ -116,5 +116,5 @@ class TestOneListOfForgeHostsPackages:
                 "    | DEBIAN_FRONTEND=noninteractive xargs apt-get install -y "
                 "--no-install-recommends \\\n" in install)
         assert install.count("apt-get install") == 1
-        assert (f"grep -v '^#' {LIST.relative_to(arcs.REPO)})"
+        assert (f"grep -v '^#' {LIST.relative_to(repo_root.REPO)})"
                 in _steps("tools")[STEP]["run"])

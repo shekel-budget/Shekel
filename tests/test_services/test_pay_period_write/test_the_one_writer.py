@@ -3,6 +3,7 @@ constructs or deletes a pay period, the ids it takes are scoped to the owner (C2
 owner-id reader, and the retired count is the intersection.
 """
 
+import ast
 import logging
 from datetime import date
 
@@ -170,9 +171,6 @@ class TestThereIsOneWriter:
 
     def test_only_pay_period_write_constructs_or_deletes_a_pay_period(self):
         """``app/`` holds exactly one PayPeriod construction and one DELETE."""
-        # pylint: disable=import-outside-toplevel
-        import ast
-
         # Three shapes, and an adversarial review of this step is why it is
         # not one.  The first cut matched only a bare ``PayPeriod(...)`` and a
         # bare ``.delete()``, so ``models.PayPeriod(...)``, a bulk ``.update()``

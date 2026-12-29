@@ -49,9 +49,8 @@ import pytest
 
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, StatementNotKnown
 from app.services.balance_at._card_cycle_doors import card_interest
-from app.services.balance_at._card_interest import StatementNotKnown
 from app.services.card_apr import set_apr
 from app.services.card_interest import AprNotStated
 from app.services.card_terms import set_terms

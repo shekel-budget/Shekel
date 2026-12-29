@@ -7,9 +7,14 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.models.account import Account
+from app.models.ref import FilingStatus
+from app.models.salary_profile import SalaryProfile
+from app.models.savings_goal import SavingsGoal
 from app.utils.dates import add_months, display_today
 from tests._test_helpers import (
     create_loan_account,
+    create_savings_account,
     insert_trueup_event,
     LoanSpec,
     start_test_pay_list,
@@ -54,10 +59,6 @@ class TestDashboardTracks:
         from calculate_trajectory, and the pace_pill macro renders a
         verdict-pill chip.  This locks the pill rendering path.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.savings_goal import SavingsGoal
-        from tests._test_helpers import create_savings_account
-
         with app.app_context():
             acct = create_savings_account(
                 seed_user, db.session, "Goal Account",
@@ -182,10 +183,6 @@ class TestDashboardTracks:
         $43.87 monthly P&I, so DTI = 43.87 / 6500 * 100 = 0.7% -- 'healthy',
         which is the badge, and the figure the title attribute carries.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.ref import FilingStatus
-        from app.models.salary_profile import SalaryProfile
-
         with app.app_context():
             create_loan_account(
                 seed_user, db.session,
@@ -244,9 +241,6 @@ class TestDashboardDegraded:
         (2026-08-18): "an account" was false for the owner this state is
         actually reachable by, who has entered one and had it refused.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.account import Account
-
         with app.app_context():
             account = db.session.get(Account, seed_user["account"].id)
             account.is_active = False
@@ -276,9 +270,6 @@ class TestDashboardDegraded:
         are the loan's own: a $200,000.00 principal, so the debt track states
         that total.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.account import Account
-
         with app.app_context():
             create_loan_account(
                 seed_user, db.session,

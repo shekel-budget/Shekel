@@ -95,13 +95,13 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg import sql
 
-from tools.ci import arcs, gitcmd
+from tools.ci import gitcmd, repo_root
 
-_CLUSTER = arcs.REPO / "scripts" / "private_cluster.py"
+_CLUSTER = repo_root.REPO / "scripts" / "private_cluster.py"
 #: The image builder, run as a module from this checkout, whose ``app`` it imports.
 _IMAGE_BUILDER = "scripts.build_test_db_image"
 #: The postgres pin's one reader, run on a revision's compose file (the module says why).
-_PIN_READER = arcs.REPO / "scripts" / "postgres_pin.py"
+_PIN_READER = repo_root.REPO / "scripts" / "postgres_pin.py"
 #: The compose file a revision pins its postgres build in, relative to its tree.
 _COMPOSE = "docker-compose.yml"
 #: The database the dump is restored into once; each state's is a TEMPLATE clone of it.
@@ -362,7 +362,7 @@ def image_tag() -> str:
     """
     chosen = cluster("daemon").strip()
     done = run([sys.executable, "-m", _IMAGE_BUILDER, "--json"],
-                env=builder_environment(arcs.REPO, chosen), cwd=arcs.REPO)
+                env=builder_environment(repo_root.REPO, chosen), cwd=repo_root.REPO)
     if done.returncode:
         raise BenchError(f"build_test_db_image.py exited {done.returncode}: "
                          f"{(done.stderr or done.stdout).strip()}")
@@ -405,7 +405,7 @@ def pinned_majors(states: dict[str, str]) -> dict[str, int]:
     majors: dict[str, int] = {}
     for name, revision in states.items():
         try:
-            compose = gitcmd.git(arcs.REPO, "show", f"{revision}:{_COMPOSE}")
+            compose = gitcmd.git(repo_root.REPO, "show", f"{revision}:{_COMPOSE}")
         except gitcmd.GitError as exc:
             raise BenchError(f"state {name}'s revision {revision!r} gives no {_COMPOSE}, so "
                              f"the PostgreSQL major it pins is not known: {exc}") from exc
@@ -665,7 +665,7 @@ class Bench:
         began = time.monotonic()
         self._teardown.callback(self._remove_worktree, worktree)
         try:
-            gitcmd.git(arcs.REPO, "worktree", "add", "--detach", str(worktree), revision)
+            gitcmd.git(repo_root.REPO, "worktree", "add", "--detach", str(worktree), revision)
             commit = gitcmd.git(worktree, "rev-parse", "HEAD").strip()
         except gitcmd.GitError as exc:
             raise BenchError(f"state {name}'s worktree at {revision!r}: {exc}") from exc
@@ -680,7 +680,7 @@ class Bench:
         if not worktree.exists():
             return
         try:
-            gitcmd.git(arcs.REPO, "worktree", "remove", "--force", str(worktree))
+            gitcmd.git(repo_root.REPO, "worktree", "remove", "--force", str(worktree))
         except gitcmd.GitError as exc:
             self._teardown.note(f"worktree {worktree} could not be removed: {exc}")
 
@@ -694,7 +694,7 @@ class Bench:
     def _census(self, scratch: Path) -> None:
         """The teardown's last step: the scratch directory, and with it every worktree path,
         is gone, and git lists no worktree under it; anything left is noted."""
-        listed = gitcmd.run(arcs.REPO, "worktree", "list", "--porcelain")
+        listed = gitcmd.run(repo_root.REPO, "worktree", "list", "--porcelain")
         under = str(scratch) + os.sep
         self._teardown.note(*(f"git still lists worktree {path}" for path in (
             line.removeprefix("worktree ") for line in listed.stdout.splitlines()

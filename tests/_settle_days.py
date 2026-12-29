@@ -16,13 +16,20 @@ from app.models.transfer import Transfer
 from app.services import (
     match_press,
     match_withdrawal,
+    money_writer,
     transaction_service,
     transfer_legs,
     transfer_service,
 )
+from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 from app.services.transfer_service import SideDay
+# Pylint: ``shekel-private-module-import`` -- the day is read in the settle's own module, and
+# only there can :func:`press_paid_on_transfer` pin the read.
+from app.services.transfer_service import (  # pylint: disable=shekel-private-module-import
+    _status as transfer_status,
+)
 from app.utils.dates import DISPLAY_TIMEZONE, display_today
 
 
@@ -413,6 +420,19 @@ def undo_payment(item):
     db.session.commit()
 
 
+def as_paid_before_it_asked(transfer, account):
+    """Take back what was said of *account*'s opening, as a transfer paid before step#7251 is.
+
+    Args:
+        transfer: A transfer marked Paid.
+        account: The account whose opening nobody was asked about.
+    """
+    db.session.flush()
+    for side in transfer_legs.transfer_sides(transfer):
+        if side.record is not None and side.record.account_id == account.id:
+            money_writer.not_in_balance(side.record.id, None)
+
+
 def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
     """Press Paid on *transfer*, as if the day were *settled_on*.
 
@@ -430,19 +450,24 @@ def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
     stopped reaching the writer (the read moved) fails here, naming itself, instead
     of settling every fixture on today in silence.
 
+    **What the app would ask of an account's opening is left unsaid** (step#7251), as on every
+    transfer paid before it asked: a case about what he said says it itself.
+
     Args:
         transfer: The Projected transfer, flushed.
         settled_amount: When not ``None``, the figure the owner typed as what moved.
         settled_on: The civil day Paid is pressed on; ``None`` presses it on the
             owner's today.
     """
-    # Pylint: ``shekel-private-module-import`` -- the day is read in the settle's own module,
-    # and only there can the read be pinned; ``import-outside-toplevel`` -- kept inside the one
-    # press that pins it.
-    # pylint: disable=import-outside-toplevel,shekel-private-module-import
-    from app.services.transfer_service import _status as transfer_status
-
-    update_kwargs = {"status_id": ref_cache.status_id(StatusEnum.DONE)}
+    asked = [
+        question for question in transfer_service.opening_questions(
+            transfer, calendar_for(transfer.user_id),
+        ) if question.waits
+    ]
+    update_kwargs = {
+        "status_id": ref_cache.status_id(StatusEnum.DONE),
+        "opening_answers": tuple(question.answer(False) for question in asked),
+    }
     if settled_amount is not None:
         # The service's key is the VALUE -- the figure and who wrote it, a
         # person's here as the popover's would be (plan step X-bi-3e-1) --
@@ -454,14 +479,16 @@ def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
         transfer_service.update_transfer(
             transfer.id, transfer.user_id, **update_kwargs
         )
-        return
-    with mock.patch.object(
-        transfer_status, "display_today", return_value=settled_on,
-    ) as clock:
-        transfer_service.update_transfer(
-            transfer.id, transfer.user_id, **update_kwargs
+    else:
+        with mock.patch.object(
+            transfer_status, "display_today", return_value=settled_on,
+        ) as clock:
+            transfer_service.update_transfer(
+                transfer.id, transfer.user_id, **update_kwargs
+            )
+        assert clock.called, (
+            f"Paid was pressed on transfer {transfer.id} for {settled_on}, but the pin on "
+            "the writer's clock read no longer reaches it (see this helper's docstring)"
         )
-    assert clock.called, (
-        f"Paid was pressed on transfer {transfer.id} for {settled_on}, but the pin on "
-        "the writer's clock read no longer reaches it (see this helper's docstring)"
-    )
+    for question in asked:
+        as_paid_before_it_asked(transfer, question.account)

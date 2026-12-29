@@ -1,7 +1,7 @@
 """``tools/ci`` is the bottom layer of ``tools/``: its modules import the standard library
 and each other, and nothing else.
 
-Two claims rest on it.  The tracker tool and the other tools import this package,
+Two claims rest on it.  The landing check and the other tools import this package,
 so an import back would make the layers depend on each other (the design the
 developer approved, ruling balance:R-BAL223); and ``ci.yml`` runs the verdict with
 no install, so a third-party import would fail only on the runner.  An AST rule, so a
@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from tools.ci import arcs
+from tools.ci import repo_root
 
-PACKAGE = arcs.REPO / "tools" / "ci"
+PACKAGE = repo_root.REPO / "tools" / "ci"
 #: The layer's modules, and ``tools/__init__.py``, which every no-install job imports first.
 MODULES = sorted(path for path in PACKAGE.glob("*.py")
                  if not (path.match("test_*.py") or path.match("conftest.py")))
@@ -45,7 +45,7 @@ def _allowed(module: str) -> bool:
 
 def test_every_module_of_the_layer_is_graded():
     """The glob finds the modules CI runs, so an empty list cannot pass by grading nothing."""
-    assert {"arcs.py", "ci_verdict.py", "gitcmd.py"} <= {
+    assert {"ci_verdict.py", "gitcmd.py", "repo_root.py"} <= {
         path.name for path in MODULES}
     assert PACKAGE.parent / "__init__.py" in MODULES
 
@@ -57,7 +57,7 @@ def test_a_relative_import_is_refused(module):
     assert not _allowed(module)
 
 
-@pytest.mark.parametrize("path", MODULES, ids=lambda path: str(path.relative_to(arcs.REPO)))
+@pytest.mark.parametrize("path", MODULES, ids=lambda path: str(path.relative_to(repo_root.REPO)))
 def test_a_module_imports_the_standard_library_and_this_package_only(path):
     """Nothing from ``tools.quill``, another tool or a third-party package."""
     outside = [f"{path.name}:{line}: {module}" for line, module in _imports(path)

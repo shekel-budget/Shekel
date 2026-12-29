@@ -40,9 +40,9 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, GitError, git, is_ancestor, tracking
 from tools.ci.gitcmd import run as git_run
+from tools.ci.repo_root import REPO
 from tools.update import folder, publishing
 from tools.update.app import INTO
 from tools.update.gitea import Gitea, GiteaError, opened

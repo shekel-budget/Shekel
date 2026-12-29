@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-from tools.ci import arcs, scratch
+from tools.ci import repo_root, scratch
 from tools.ci.scratch import commit as _commit
 from tools.ci.scratch import commit_files as _files
 from tools.ci.scratch import run as _run
@@ -284,7 +284,7 @@ def test_the_release_s_tax_law_gate_runs_install_lock():
     """This repository's own commit: the publish workflow's tax-law gate, which decides
     whether the image is built, installs the lock by ``.github/actions/install-lock``, so an
     edit to it changes production (task#2482)."""
-    assert ".github/actions/install-lock/action.yml" in files(arcs.REPO, "HEAD")
+    assert ".github/actions/install-lock/action.yml" in files(repo_root.REPO, "HEAD")
 
 
 def test_each_action_the_release_loads_runs_production(repo):
@@ -300,7 +300,7 @@ def test_each_action_the_release_loads_runs_production(repo):
              ".github/actions/dockerfile-uv/action.yml",
              ".github/actions/build-image/action.yml", "scripts/dockerfile_uv.sh",
              "scripts/build_app_image.sh")
-    held = {name: (arcs.REPO / name).read_text(encoding="utf-8") for name in names}
+    held = {name: (repo_root.REPO / name).read_text(encoding="utf-8") for name in names}
     sha = _files(repo, _commit(repo, "root"), "base",
                  {".dockerignore": ".dockerignore\n.github/\nscripts/\n", **held})
     assert sorted(files(repo, sha)) == sorted(names)
@@ -414,7 +414,7 @@ def test_the_release_s_tax_law_gate_runs_its_script(repo):
     script = "scripts/check_tax_law.py"
     names = (_production.PUBLISH, ".github/actions/install-lock/action.yml",
              ".github/actions/dockerfile-uv/action.yml", ".dockerignore", script)
-    held = {name: (arcs.REPO / name).read_text(encoding="utf-8") for name in names}
+    held = {name: (repo_root.REPO / name).read_text(encoding="utf-8") for name in names}
     sha = _files(repo, _commit(repo, "root"), "base", held)
     assert not kept(rules(held[".dockerignore"]), [script])
     edited = _files(repo, sha, "an edit", {script: f"{held[script]}# moved\n"})

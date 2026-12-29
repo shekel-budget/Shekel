@@ -12,7 +12,7 @@ import pytest
 from app.audit_infrastructure import AUDITED_TABLES, EXPECTED_TRIGGER_COUNT
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
-from app.models.ref import Status, TransactionType
+from app.models.ref import FilingStatus, Status, TransactionType
 from tests._test_helpers import one_off_row_of, start_test_pay_list, leftover_answer_for
 
 
@@ -30,8 +30,7 @@ def _get_audit_rows(table_name=None, operation=None):
         query += " AND operation = :operation"
         params["operation"] = operation
     query += " ORDER BY id"
-    result = db.session.execute(db.text(query), params)
-    return [dict(row._mapping) for row in result]
+    return [dict(row) for row in db.session.execute(db.text(query), params).mappings()]
 
 
 def _create_transaction(seed_user, seed_periods):
@@ -101,7 +100,6 @@ class TestAuditTriggerInsert:
 
     def test_insert_on_salary_profile_creates_audit_row(self, seed_user):
         """INSERT on salary.salary_profiles produces an audit_log row."""
-        from app.models.ref import FilingStatus
         filing = db.session.query(FilingStatus).first()
         profile = SalaryProfile(
             period_end_days_before_payday=6,

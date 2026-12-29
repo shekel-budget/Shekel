@@ -49,7 +49,7 @@ from ._offers import (
     corrected_purchase_day,
 )
 from ._paying_day import PayingDay
-from ._payment_asks import HeardAnswer
+from ._payment_asks import Heard
 from ._scope import ReviewScope
 from ._landing import DifferenceLanding
 
@@ -64,12 +64,12 @@ class TransferActs:
     Attributes:
         moves: Where each settled transfer the Transfer button made moves, by
             transfer id (:func:`~._paying_day.paying_days`, ruling#5260).
-        heard: What the owner said of each unpaid payment into a card, by transfer
-            id (:func:`~._payment_asks.heard_answers`, ruling#6760).
+        heard: What the owner said of the balances that could hold each transfer
+            (:func:`~._payment_asks.heard_answers`, ruling#6760, step#7251).
     """
 
     moves: "dict[int, PayingDay]"
-    heard: "dict[int, HeardAnswer]"
+    heard: Heard
 
 
 def _move_transfer_side(
@@ -100,6 +100,9 @@ def _move_transfer_side(
       into a card he was asked about is settled as he answered
       (``settle_as_said``, ruling#6760).
 
+    Either arm is handed what he said of the balance the OTHER account was opened with
+    (step#7251), which refuses a transfer nobody answered for.
+
     *stated* is the bank's figure for the TRANSFER where it differs from
     what the transfer holds and no statement has shown the other side
     (ruling#5258, :attr:`~._subjects.CandidateRow.figure_is_correctable`).
@@ -120,16 +123,18 @@ def _move_transfer_side(
             before an account's books, an illegal transition.
     """
     shown = transfer_service.SideDay(scope.account_id, settle_day)
+    of_the_opening = acts.heard.of_openings.get(row.transfer_id, ())
     if not row.is_settled:
-        heard = acts.heard.get(row.transfer_id)
-        if heard is not None:
+        of_the_card = acts.heard.of_cards.get(row.transfer_id)
+        if of_the_card is not None:
             transfer_service.settle_as_said(
-                heard.asks, heard.said, shown, submitted=stated,
+                of_the_card.asks, of_the_card.said, shown, submitted=stated,
+                opening_answers=of_the_opening,
             )
             return
         transfer_service.settle_transfer(
             row.transfer_id, scope.owner_id, submitted=stated,
-            side_days=(shown,),
+            side_days=(shown,), opening_answers=of_the_opening,
         )
         return
     paying_day = acts.moves.get(row.transfer_id)
@@ -138,7 +143,8 @@ def _move_transfer_side(
     if stated is not None:
         fields["figure"] = stated
     transfer_service.update_transfer(
-        row.transfer_id, scope.owner_id, side_days=(shown,), **fields,
+        row.transfer_id, scope.owner_id, side_days=(shown,),
+        opening_answers=of_the_opening, **fields,
     )
 
 

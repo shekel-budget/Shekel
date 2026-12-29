@@ -40,7 +40,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import AccountOpeningSourceEnum, AcctCategoryEnum
+from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.ref import AccountType
@@ -113,23 +113,25 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
 
     Performs the E-19 / CRIT-01 invariant work in one place: resolves
     the assertion's civil day, constructs the Account, flushes to assign
-    ``account.id``, then appends the origination assertion carrying that
-    day.  The pair is added to the current session; the caller commits.
+    ``account.id``, then opens its books with the balance typed for that
+    day.  The rows are added to the current session; the caller commits.
 
     **The assertion is appended through
     :func:`app.services.anchor_service.stage_anchor_true_up`, not constructed
-    here, and that is ruling R-ES** (plan step X-f1e2).  This function built the
-    ``AccountAnchorHistory`` row itself until then, which made it the table's
-    SECOND writer -- and the two differed in every rule that is not the row's
-    columns: the stager applies ruling R-EQ's did-this-change compare and logs
-    the resolved day in the one line both doors share (and took the owner's
-    write lock, until plan step ``balance:X-bn`` made that lock the
-    transaction's).  With one writer those rules cannot be true on one path and
-    absent on the other.  **The books OPENING goes through its own single
-    writer for the identical reason since plan step X-f3c-2b-2a**
-    (:func:`app.services.opening_service.stage_account_opening`), which is what
-    lets an owner restate it later without this function becoming that table's
-    second writer.
+    here, and that is ruling R-ES** (plan step X-f1e2); since step#7251 the
+    books-opening writer calls it, because the opening NAMES that assertion.
+    This function built the ``AccountAnchorHistory`` row itself until X-f1e2,
+    which made it the table's SECOND writer -- and the two differed in every
+    rule that is not the row's columns: the stager applies ruling R-EQ's
+    did-this-change compare and logs the resolved day in the one line both
+    doors share (and took the owner's write lock, until plan step
+    ``balance:X-bn`` made that lock the transaction's).  With one writer those
+    rules cannot be true on one path and absent on the other.  **The books
+    OPENING goes through its own single writer for the identical reason since
+    plan step X-f3c-2b-2a**
+    (:func:`app.services.opening_service.stage_account_opening`), which is
+    what lets an owner restate it later without this function becoming that
+    table's second writer.
 
     **This function takes no lock, and it has two callers that differ in
     whether one is held** (plan step ``balance:X-bn``).  From
@@ -214,14 +216,6 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
         TypeError: When ``anchor_balance`` is not a ``Decimal``.  The
             project rejects ``float`` in monetary code; passing
             ``int`` or ``str`` is also a caller bug.
-        RuntimeError: When the write door declines to append the origination
-            assertion.  Structurally unreachable -- the stager declines only
-            when an assertion already governs the submitted day, and an account
-            flushed two lines earlier carries none -- and raised rather than
-            ignored because this function IS the E-19 / CRIT-01 invariant.  The
-            same fail-loud placement
-            :func:`app.services.cash_ledger.resolve_anchor` documents for the
-            READ side, moved to the write that establishes the state.
     """
     # ``Decimal`` is the canonical type for monetary values per
     # ``docs/coding-standards.md``.  ``int`` is exact when converted to
@@ -280,10 +274,11 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     # (``_resolution.configured_loan`` answers ``None``), and that fold refuses
     # an account with no opening rather than fabricating a level for it.
     #
-    # It is written BEFORE the assertion: ``cash_ledger.account_opening_fact``
-    # raises without it, and every reader of the account's books walks it.
-    # (The anchor sync that once followed the assertion walked it too, to book
-    # the ``account_opening`` journal entry, until task#3076.)
+    # **It types the balance too, and names it** (step#7251): one figure he typed
+    # for one day, stored once.  That is also the E-19 / CRIT-01 invariant this
+    # module exists for, an account with an assertion from the moment it exists,
+    # and it needs no check of its own: an opening cannot be written without the
+    # assertion it names.
     #
     # **Through ``opening_service``'s door rather than by constructing the row
     # here** (plan step X-f3c-2b-2a), and that is ruling **R-ES** applied one
@@ -295,8 +290,7 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     # both assertion doors share, and a second application of a clock-dependent
     # bound is the defect ruling R-ER deletes.
     #
-    # The return is deliberately NOT checked, unlike the assertion's below, and
-    # the asymmetry is real: the stager declines only when a governing opening
+    # The return is deliberately NOT checked: the writer declines only when a governing opening
     # already matches the submission, and this account was INSERTed four
     # statements ago -- no row can reference an id that did not exist when the
     # transaction began.  ``False`` here is unreachable rather than merely
@@ -312,31 +306,7 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
             # ``None``; the writer refuses a stated figure off a card.
             rewards=spec.opening_rewards,
         ),
-        source=AccountOpeningSourceEnum.USER_DECLARED,
     )
-
-    # The origination assertion goes through the ONE write door (ruling R-ES,
-    # plan step X-f1e2).  This function constructed the row itself until then,
-    # which made it the table's second writer: it took no owner write lock, ran
-    # no did-this-change compare and logged a different line, so "one door
-    # writes an assertion" held by convention rather than by construction.
-    #
-    # The return is CHECKED.  The stager declines only when an assertion already
-    # governs the submitted day, and a just-flushed account carries none, so a
-    # decline means the E-19 / CRIT-01 invariant this module exists to enforce
-    # has broken.  The alternative is an anchorless account whose first READER
-    # raises out of ``cash_ledger.resolve_anchor``, far from the cause.
-    if not anchor_service.stage_anchor_true_up(
-        account=account,
-        new_balance=anchor_balance,
-        observed_on=observed_on,
-    ).staged:
-        raise RuntimeError(
-            f"create_account: no origination assertion was appended for "
-            f"account id={account.id} (${anchor_balance} on {observed_on.civil_day}) "
-            "-- an assertion already governs that day on a just-created "
-            "account, which breaks the E-19 / CRIT-01 invariant."
-        )
 
     # No chart-of-accounts row is paired here.  This tail paired the account
     # with its stored ``budget.ledger_accounts`` row (Build-Order Step 2), so

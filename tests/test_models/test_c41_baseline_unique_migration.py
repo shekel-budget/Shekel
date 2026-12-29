@@ -51,7 +51,11 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from alembic import op
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models.scenario import Scenario
@@ -246,11 +250,6 @@ class TestUpgradeIdempotentOnAlreadyCorrectDb:
         the no-op path was taken; the test verifies that signal
         through the live DB state because the helper is private.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             assert _index_present(db.session)
             ctx = MigrationContext.configure(
@@ -311,11 +310,6 @@ class TestUpgradeRecreatesMissingIndex:
         ``flask db upgrade``, and the schema converges to the model
         declaration.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             _drop_index(db.session)
             db.session.commit()
@@ -359,11 +353,6 @@ class TestUpgradeRecreatesMissingIndex:
         the migration's helper is buggy and accepts a malformed
         shape, this test would still flag the divergence.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             _drop_index(db.session)
             db.session.commit()
@@ -415,12 +404,6 @@ class TestUpgradeRecreatesMissingIndex:
         ``uq_scenarios_one_baseline`` so the operator can trace the
         rejection back to this constraint.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-        from sqlalchemy.exc import IntegrityError
-
         with app.app_context():
             _drop_index(db.session)
             db.session.commit()
@@ -475,9 +458,6 @@ class TestUpgradeRefusesOnDuplicateBaselines:
         The exception's message must reference the index name so the
         operator immediately knows which migration refused.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-
         with app.app_context():
             _drop_index(db.session)
             db.session.commit()
@@ -505,9 +485,6 @@ class TestUpgradeRefusesOnDuplicateBaselines:
         re-detect the next violator anyway, but a complete list lets
         the operator plan the remediation in one batch).
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-
         with app.app_context():
             _drop_index(db.session)
             db.session.commit()
@@ -555,9 +532,6 @@ class TestUpgradeRefusesOnDuplicateBaselines:
         ``op.create_index``, so the index must not appear when the
         pre-flight raises.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-
         with app.app_context():
             _drop_index(db.session)
             db.session.commit()
@@ -736,11 +710,6 @@ class TestRecreatedIndexPreservesPerUserScope:
         after the recreate path runs, both rows must remain visible
         without the partial unique index colliding them.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             _drop_index(db.session)
             db.session.commit()

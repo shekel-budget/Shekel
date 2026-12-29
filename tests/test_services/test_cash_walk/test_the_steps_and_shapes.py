@@ -6,8 +6,8 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services.balance_at import assertion_corrections
 from app.services.cash_ledger import cash_anchor_facts, dated_deltas, walk_cash_ledger
-from app.services.balance_at._assertions import assertion_corrections
 from tests._empty import EMPTY_LIST
 from tests._settle_days import display_instant
 from tests._test_helpers import (
@@ -101,7 +101,7 @@ class TestDegenerateShapes:
         # re-stamp that row onto 2026-01-01 and read the re-stamped copy; the
         # table is append-only, and the row ``account_service.create_account``
         # wrote IS the first assertion the claim is about.
-        assert [fact.is_opening for fact in facts] == [True]
+        assert len(facts) == 1
         before, delta = _corrections(account, scenario)[
             facts[0].asserted_at
         ]

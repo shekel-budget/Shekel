@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import bcrypt
 import pytest
+from cryptography.fernet import InvalidToken
 
 from app.models.user import MfaConfig
 from app.services import mfa_service
@@ -176,8 +177,6 @@ class TestNegativeAndBoundaryPaths:
         Corrupted database entries (disk errors, migration bugs) must produce
         a clear error, not silently return garbage that gets used as a TOTP secret.
         """
-        from cryptography.fernet import InvalidToken
-
         with pytest.raises(InvalidToken):
             mfa_service.decrypt_secret(b"not-valid-fernet-token")
 
@@ -187,8 +186,6 @@ class TestNegativeAndBoundaryPaths:
         Empty ciphertext could happen if the database column was cleared
         without proper cleanup.
         """
-        from cryptography.fernet import InvalidToken
-
         with pytest.raises(InvalidToken):
             mfa_service.decrypt_secret(b"")
 

@@ -17,9 +17,14 @@ each stock answer, so the day Werkzeug changes either one a test here says
 so.
 """
 
+import re
+import sys
+
 import pytest
+from flask import url_for
 from werkzeug.exceptions import MethodNotAllowed, NotFound
 from werkzeug.routing import IntegerConverter, Map, Rule
+from werkzeug.routing.converters import IntegerConverter as SubmoduleConverter
 
 from app.url_converters import RowIdConverter
 
@@ -30,8 +35,6 @@ from app.url_converters import RowIdConverter
 # stop testing the boundary it names.
 def _oversized_digits():
     """Return a digit run one longer than CPython will convert."""
-    import sys  # pylint: disable=import-outside-toplevel
-
     return "1" * (sys.get_int_max_str_digits() + 1)
 
 
@@ -56,26 +59,32 @@ class TestTheConverterIsInstalled:
         The failure this guards is a partial application: a blueprint
         registered before the converter, or a rule built on a second map,
         would keep the stock converter and stay lax with nothing to say so.
+        Each is asked of the map itself: ``7`` reaches the rule and ``007``,
+        which the stock converter reads as 7, is refused.
         """
-        int_converters = [
-            converter
-            for rule in app.url_map.iter_rules()
-            for converter in rule._converters.values()  # pylint: disable=protected-access
-            if isinstance(converter, RowIdConverter)
-        ]
-        # Premise: the map really does carry the ~123 id parameters, so a
-        # regression that emptied this list could not pass as "all clean".
-        assert len(int_converters) > 100, (
-            f"only {len(int_converters)} row-id path parameters found; the "
-            "override may have run after the blueprints"
-        )
-        stock = [
-            (rule.rule, name)
-            for rule in app.url_map.iter_rules()
-            for name, converter in rule._converters.items()  # pylint: disable=protected-access
-            if type(converter).__name__ == "IntegerConverter"
-        ]
-        assert not stock, f"rules still on the stock lax converter: {stock}"
+        address = app.url_map.bind("localhost")
+        asked, lax = 0, []
+        for rule in app.url_map.iter_rules():
+            # "/a/<int:b>/c" in its parts: "/a/", "<int:b>", "/c".
+            parts = re.split(r"(<[^<>]+>)", rule.rule)
+            sevens = ["7" if part.startswith("<") else part for part in parts]
+            # Every rule answers OPTIONS, so only another method finds this one.
+            method = min(rule.methods - {"OPTIONS"})
+            for place, part in enumerate(parts):
+                if not part.startswith("<int"):
+                    continue
+                asked += 1
+                assert address.match("".join(sevens), method)[0] == rule.endpoint
+                padded = sevens[:place] + ["007"] + sevens[place + 1:]
+                try:
+                    address.match("".join(padded), method)
+                except (NotFound, MethodNotAllowed):
+                    continue
+                lax.append((rule.rule, part))
+        # Premise: the map really does carry the id parameters (190 on
+        # 2026-12-28), so a loop that met none could not pass as "all clean".
+        assert asked > 100, f"only {asked} row-id path parameters found"
+        assert not lax, f"rules that read 007 as row 7, as the stock converter does: {lax}"
 
 
 class TestTheOversizedPathSegment:
@@ -125,10 +134,6 @@ class TestTheOversizedPathSegment:
         asserts they really are the same object, so the choice is a free
         reduction in exposure rather than a guess.
         """
-        from werkzeug.routing.converters import (  # pylint: disable=import-outside-toplevel
-            IntegerConverter as SubmoduleConverter,
-        )
-
         assert IntegerConverter is SubmoduleConverter
         assert issubclass(RowIdConverter, IntegerConverter)
 
@@ -149,10 +154,8 @@ class TestTheOversizedPathSegment:
         stock = Map([
             Rule("/x/<int:row_id>", endpoint="x"),
         ]).bind("localhost")
-        assert isinstance(
-            stock.map._rules[0]._converters["row_id"],  # pylint: disable=protected-access
-            IntegerConverter,
-        )
+        # It is the stock one: ours refuses a second spelling of 7.
+        assert stock.match("/x/007") == ("x", {"row_id": 7})
         with pytest.raises(NotFound):
             stock.match(f"/x/{_oversized_digits()}")
         # The control: the same stock rule matches an ordinary id, so the
@@ -275,8 +278,6 @@ class TestTheSpellingOfAPathId:
         exactly the kind of change that can pass every match test and break
         every rendered link, so the build direction is asserted explicitly.
         """
-        from flask import url_for  # pylint: disable=import-outside-toplevel
-
         with app.test_request_context():
             account_id = seed_user["account"].id
             assert url_for(

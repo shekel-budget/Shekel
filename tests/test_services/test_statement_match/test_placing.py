@@ -16,7 +16,7 @@ own doors: R-BAL43 in
 and ``test_one_off.py``, R-BAL44 in
 ``test_carry_forward_service/test_a_leftover_row_is_dated.py``.
 """
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -44,10 +44,10 @@ from app.services.statement_match import (
     parse_place_token,
     place_token,
     review_set,
+    CreatedPurchase,
+    NewEnvelope,
 )
-# pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._placement import placements_for
-# pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
 from app.utils.dates import display_today
 from tests._events import events_of
@@ -55,6 +55,7 @@ from tests._test_helpers import (
     clear_the_schedule,
     is_an_envelope,
     leftover_answer_for,
+    make_expense_template,
     resolved_amount,
 )
 
@@ -302,7 +303,6 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
             )
             db.session.flush()
 
-            from app.services.statement_match import NewEnvelope  # pylint: disable=import-outside-toplevel
             add_purchase(
                 seed_user,
                 PurchaseCreation(
@@ -422,8 +422,6 @@ class TestThePlaceArmAtTheCreateDoor:
         lookup and not the ownership; found by 7b-3's adversarial review),
         and the ARCHIVED arm is this owner's own, deactivated.
         """
-        from tests._test_helpers import make_expense_template  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             if shape == "recurring":
                 template = make_expense_template(
@@ -513,8 +511,6 @@ class TestTheTemplatePlacement:
 
     def test_a_recurring_definition_with_no_row_here_stays_unresolved(self, app, seed_user):
         """THE CONTROL: the engine's rows are the engine's to place."""
-        from tests._test_helpers import make_expense_template  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             template = make_expense_template(
                 db.session, seed_user, amount="50.00", name="Streaming",
@@ -671,9 +667,6 @@ class TestTheRegistry:
 
     def test_an_answer_maps_to_its_definition_and_a_definition_to_its_row_per_paycheck(self):
         """Both keys, written by remember, read by the two lookups."""
-        from app.services.statement_match import CreatedPurchase, NewEnvelope  # pylint: disable=import-outside-toplevel
-        from datetime import date  # pylint: disable=import-outside-toplevel
-
         minted = MintedEnvelopes.none_yet()
         answer = NewEnvelope(name="Amazon", category_id=4)
         assert minted.definition_for(answer) is None

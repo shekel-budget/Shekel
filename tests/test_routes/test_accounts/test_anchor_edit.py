@@ -6,6 +6,7 @@ import pytest
 
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
+from app.models.loan_anchor_event import LoanAnchorEvent
 from app.utils.dates import display_today
 from app.models.ref import AccountType
 from app.services import account_service, cash_ledger
@@ -268,8 +269,6 @@ class TestAnchorKindGate:
         ``LoanAnchorEvent`` was created (the refusal must not leak into
         the loan's REAL true-up path either).
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             loan = self._loan(seed_user)
             column_before = cash_ledger.resolve_anchor(loan).balance

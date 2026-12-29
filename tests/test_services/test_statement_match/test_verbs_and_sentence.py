@@ -17,32 +17,25 @@ from decimal import Decimal
 
 import pytest
 
-# Pylint: ``shekel-private-module-import`` -- a test of a service's
-# INTERNALS reaches for them by name, which is the convention this
-# package's own test modules already keep (``test_bars``,
-# ``test_candidates``, ``test_residual``).  The alternative is widening
-# the package's public surface for the tests alone, which is the
-# "surface nobody asked for" its ``__init__`` refuses in as many words.
-# pylint: disable=shekel-private-module-import
 from app.services.pay_calendar import DerivedPeriod
+from app.services.statement_match import (
+    AddAct,
+    AddTab,
+    BankLine,
+    CandidateRow,
+    MatchProposal,
+    NewEnvelope,
+    Placement,
+    PlacementKind,
+    PurchaseDestination,
+    RowKind,
+    Verb,
+    VerbOffer,
+    VerbPanel,
+)
 from app.services.statement_match._cards import (
     LineCard,
     Section,
-)
-from app.services.statement_match._panel import (
-    AddAct,
-    AddTab,
-    VerbPanel,
-)
-from app.services.statement_match._creations import (
-    NewEnvelope,
-    PurchaseDestination,
-)
-from app.services.statement_match._offers import BankLine, MatchProposal
-from app.services.statement_match._subjects import CandidateRow, RowKind
-from app.services.statement_match._placement import (
-    Placement,
-    PlacementKind,
 )
 from app.services.statement_match._sentence import (
     NAMED_ROW_LIMIT,
@@ -57,8 +50,6 @@ from app.services.statement_match._verbs import (
     MATCH_SHUT_NO_ROWS,
     SKIP_SHUT_PAYS_AN_ACCOUNT,
     TRANSFER_SHUT_NO_OTHER_END,
-    Verb,
-    VerbOffer,
     offers_for,
 )
 

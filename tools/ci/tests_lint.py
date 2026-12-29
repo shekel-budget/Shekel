@@ -19,8 +19,11 @@ the same line of code, where it is in none), in the same words.  No path is part
 file moved or split adds nothing.  What finds no such fault may still be an old one its author
 edited: one of the same rule in the same file, when both are in one test, or when the old test
 or line is gone from that file and the new one was not in it.  So a test renamed adds nothing,
-and no file gains a fault by it.  Pylint's own figure ("Too many arguments (7/5)") is left out of
-the words and compared as a number, which may fall and never rise.
+and no file gains a fault by it.  An import of private code is known by the private module it
+reaches and its file (:data:`_REACH`): pylint places one inside a function by the function and
+one at the top by its line, and moving it adds no reach (step#7457).  Pylint's own figure ("Too
+many arguments (7/5)") is left out of the words and compared as a number, which may fall and
+never rise.
 
 **A disable hides nothing from it.**  Each message a disable comment silences is counted as a
 fault of its own (pylint's ``suppressed-message``), so neither a new disable nor a new fault
@@ -66,8 +69,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, GitError, git, run, tracking
+from tools.ci.repo_root import REPO
 
 #: What is judged, and the part of it that has a gate of its own.
 TESTS, MANUAL = "tests/", "tests/manual/"
@@ -75,6 +78,8 @@ TESTS, MANUAL = "tests/", "tests/manual/"
 _RULES = (".pylintrc", "tools/pylint")
 #: The rules pylint can only answer over the whole tree.
 _COPIED, _CYCLE = _WHOLE_TREE = ("duplicate-code", "cyclic-import")
+#: The rule that a file imports what another package keeps private.  Its words name the module.
+_REACH = "shekel-private-module-import"
 #: What the folder an older tree is laid out in is named by.
 _SCRATCH = "shekel-tests-lint-"
 #: The most pylint processes at once, on a machine others are working on too.
@@ -222,6 +227,13 @@ def _unpaired(older: Iterable[Fault], newer: Iterable[Fault],
     return [fault for same in held.values() for fault in same], found
 
 
+def _reach(fault: Fault) -> Hashable:
+    """What ``fault`` shares with the same import anywhere in its file, when it is a
+    :data:`_REACH`; any other fault shares this with none.  One a disable hides needs no such
+    help: pylint places it by its line, wherever that is."""
+    return (fault.words, fault.path) if fault.rule == _REACH else fault
+
+
 def _elsewhere(faults: Iterable[Fault], other: Lint) -> list[Fault]:
     """Those of ``faults`` whose test or line the same file does not hold in ``other``."""
     return [fault for fault in faults
@@ -232,13 +244,13 @@ def new_faults(before: Lint, after: Lint) -> list[str]:
     """Each fault of ``after`` that ``before`` does not hold, as it is shown, by path and line.
 
     The surest pairs are taken first, so what is left over names the new place: one fault in one
-    file, one fault in two files, two of a kind in one test, and two of a kind in one file whose
-    test or line was renamed.  A fault in none of its file's places, as an import cycle is, has
-    no such second chance.
+    file, one fault in two files, two of a kind in one test, one import moved within its file,
+    and two of a kind in one file whose test or line was renamed.  A fault in none of its file's
+    places, as an import cycle is, has no such second chance.
     """
     older, newer = before.faults, after.faults
     for alike in (lambda one: (one.same, one.path), lambda one: one.same,
-                  lambda one: (one.kind, one.path, one.where)):
+                  lambda one: (one.kind, one.path, one.where), _reach):
         older, newer = _unpaired(older, newer, alike)
     fresh = _elsewhere(newer, before)
     _gone, added = _unpaired(_elsewhere(older, after), fresh, lambda one: (one.kind, one.path))

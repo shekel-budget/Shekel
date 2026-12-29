@@ -53,11 +53,34 @@ from app.utils.money import ZERO
 
 
 @dataclass(frozen=True)
-class _StatedFigures:  # pylint: disable=too-many-instance-attributes
-    """The Outstanding difference card's figures in the page's words (ruling#5542).
+class _StatedLeftOut:
+    """What the books leave out, each amount as its own line of the card prints it.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- one field for each figure the card
-    prints, which its template reads one line at a time.
+    Attributes:
+        on_top: The purchases the books leave out, as an amount the card owes:
+            positive for purchases (``0.00`` off a card, where none is shown).
+        paid_in: The payments into a card the books leave out, made after the balance;
+            an amount paid, positive in both signs.
+        paid_out: The payments out of the account the books leave out, which its bank
+            had not taken by the balance; an amount paid, the same way.
+        not_posted: What was spent that the bank had not posted by that day, taken off
+            the books; an amount spent, positive.
+        already_in: What arrived and was already in the balance the account was opened
+            with (step#7251); an amount moved, positive in both signs.
+        already_out: What left and was already out of it, the same way.
+    """
+
+    on_top: Decimal
+    paid_in: Decimal
+    paid_out: Decimal
+    not_posted: Decimal
+    already_in: Decimal
+    already_out: Decimal
+
+
+@dataclass(frozen=True)
+class _StatedFigures:
+    """The Outstanding difference card's figures in the page's words (ruling#5542).
 
     Crossed once, from the held figures the verdict is decided on.  On a card's
     page every balance is what it owes and the difference keeps its sign in
@@ -69,14 +92,7 @@ class _StatedFigures:  # pylint: disable=too-many-instance-attributes
         asserted: The balance the owner last recorded.
         books: What the books produce for that day.
         opening: What the books opened with.
-        on_top: The purchases the books leave out, as an amount the card owes:
-            positive for purchases (``0.00`` off a card, where none is shown).
-        paid_in: The payments into a card the books leave out, made after the balance;
-            an amount paid, positive in both signs.
-        paid_out: The payments out of the account the books leave out, which its bank
-            had not taken by the balance; an amount paid, the same way.
-        not_posted: What was spent that the bank had not posted by that day, taken off
-            the books; an amount spent, positive.
+        left_out: What the books leave out.
         amount: The outstanding difference, recorded minus books in the page's
             sign: on a card, positive when the owner says more is owed than
             the records account for.
@@ -85,10 +101,7 @@ class _StatedFigures:  # pylint: disable=too-many-instance-attributes
     asserted: liability_sign.WordedBalance
     books: liability_sign.WordedBalance
     opening: liability_sign.WordedBalance
-    on_top: Decimal
-    paid_in: Decimal
-    paid_out: Decimal
-    not_posted: Decimal
+    left_out: _StatedLeftOut
     amount: Decimal
 
 
@@ -101,7 +114,8 @@ def _stated(
     each difference through :func:`~app.services.liability_sign.page_figure`,
     the one flip.  ``paid_since`` crosses nothing: it is an amount paid, and which way
     it went says which sentence the card prints.  Nor does ``not_posted``, which only an
-    account that holds money has.
+    account that holds money has, nor what was already in the opening or out of it, which
+    is money moved.
 
     Args:
         account: The account the difference is about.
@@ -110,17 +124,21 @@ def _stated(
     Returns:
         The :class:`_StatedFigures`.
     """
-    account_type = account.account_type
+    account_type, left_out = account.account_type, difference.left_out
     return _StatedFigures(
         asserted=liability_sign.worded_balance(account_type, difference.asserted),
         books=liability_sign.worded_balance(account_type, difference.books),
         opening=liability_sign.worded_balance(
             account_type, difference.opening_equity,
         ),
-        on_top=liability_sign.page_figure(account_type, difference.on_top),
-        paid_in=max(difference.paid_since, ZERO),
-        paid_out=max(-difference.paid_since, ZERO),
-        not_posted=-difference.not_posted,
+        left_out=_StatedLeftOut(
+            on_top=liability_sign.page_figure(account_type, left_out.on_top),
+            paid_in=max(left_out.paid_since, ZERO),
+            paid_out=max(-left_out.paid_since, ZERO),
+            not_posted=-left_out.not_posted,
+            already_in=left_out.already_in,
+            already_out=left_out.already_out,
+        ),
         amount=liability_sign.page_figure(account_type, difference.amount),
     )
 

@@ -29,11 +29,12 @@ from tests._events import bought, paid
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
-    an_observed_day,
     create_account_of_type,
     create_transfer,
     generate_row_of,
+    load_migration_module,
     make_expense_template,
+    run_migration_callable,
     typed,
 )
 from tests.test_figures._expecting import MODULES, amounts, expect
@@ -549,12 +550,12 @@ def test_a_paid_card_payments_page_asks_about_the_paying_account(
                 seed_user, checking, sent, "-120.00", f"VISA PMT {xfer.id}", transfers=[xfer],
             )
             # The records the module was written for: a match stored the bank's day until
-            # step#7252.
-            db.session.execute(text(
-                "UPDATE budget.transaction_entries SET settled_day_basis_id = :shown "
-                "WHERE expense_transfer_id = :id"
-            ), {"shown": an_observed_day(sent).basis_id, "id": xfer.id})
-            db.session.commit()
+            # step#7252, whose migration writes it so again on the way down.
+            run_migration_callable(
+                load_migration_module(
+                    "e94b7c1d5a38_what_a_match_wrote_over_is_put_back.py",
+                ).downgrade, db.session,
+            )
         return f"page/transfers/transfer-{xfer.id}/full-edit"
 
     moves = {

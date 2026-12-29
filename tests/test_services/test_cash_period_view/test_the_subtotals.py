@@ -108,7 +108,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
             for side in unpaid(
                 read_pass(account, scenario, _EARLY_AS_OF),
             ).on(account.id)
-            if side.item.period.period_id == seed_periods[2].id
+            if side.item.paychecks.now_in.period_id == seed_periods[2].id
         ]
         basis = basis_for(account, scenario)
         unpaid_only_expense = -sum(

@@ -96,7 +96,7 @@ def planned_payments(plan: _CashPlan) -> "tuple[_Payment, ...]":
     return tuple(
         _payment_of(
             row.side.item.definition,
-            _FiledAt(row.side.item.period, row.side.item.place_in_line),
+            _FiledAt(row.side.item.paychecks.planned_for, row.side.item.place_in_line),
             dated_on=row.dated_on, lands_on=row.lands_on, item_key=row.side.item.key,
         )
         for row in sorted(plan.worked_out, key=lambda row: row.dated_on)

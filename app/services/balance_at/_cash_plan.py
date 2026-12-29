@@ -774,7 +774,7 @@ def tick_day_on_a_card(
 def _paycheck_of(item: PlanItem | UnpaidSide, calendar: PayCalendar) -> DerivedPeriod:
     """Return the paycheck *item* is in: what an unpaid one says, or where a row is filed."""
     if isinstance(item, UnpaidSide):
-        return item.item.period
+        return item.item.paychecks.planned_for
     return calendar.require_period(FiledRow.for_row(parent_of(item)))
 
 

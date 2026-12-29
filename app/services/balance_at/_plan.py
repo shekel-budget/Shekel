@@ -398,7 +398,8 @@ def _planned_from_items(
     planned: list[PlannedPayment] = []
     for side, cash in planned_deltas(paid_in, basis).items():
         due = installment_for(
-            side.item.days.due_date, side.item.period.start_date,
+            side.item.days.due_date,
+            side.item.paychecks.planned_for.start_date,
             fwd.calendar.payment_day,
         )
         planned.append(PlannedPayment(

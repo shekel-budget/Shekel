@@ -71,7 +71,13 @@ from app.services.recurrence import (
     price_series_at,
     projected_occurrence_placements,
 )
-from app.services.unpaid_item import ItemDays, ItemKey, UnpaidItem, table_of
+from app.services.unpaid_item import (
+    ItemDays,
+    ItemKey,
+    UnpaidItem,
+    paychecks_planned_for,
+    table_of,
+)
 
 
 if TYPE_CHECKING:
@@ -250,7 +256,7 @@ def as_its_item(
         ),
         definition=template,
         days=ItemDays(placement.occurrence, due_date=due, priced_on=due),
-        period=placement.period,
+        paychecks=paychecks_planned_for(placement.period),
         accounts=accounts_of(template).on(due),
         series_number=price_series_at(template.recurrence_rule, placement.place_in_line),
         record=None,

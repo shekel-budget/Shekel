@@ -696,7 +696,7 @@ def waiting_on(
     """
     return [
         side for side in unpaid(ctx).on(statement.account_id)
-        if side.item.period.period_id in statement.offerable_period_ids
+        if side.item.paychecks.planned_for.period_id in statement.offerable_period_ids
         and (tick_ids is None or side.item.saved_row.id in tick_ids)
     ]
 

@@ -147,7 +147,8 @@ def _visible_rows(
     """
     asked_for = Transaction.id.in_([
         item.saved_row.id for item in unpaid(ctx).items
-        if not item.is_transfer and item.period.period_id in period_ids
+        if not item.is_transfer
+        and item.paychecks.now_in.period_id in period_ids
     ])
     if paid_too:
         asked_for = or_(asked_for, and_(

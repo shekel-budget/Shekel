@@ -101,7 +101,7 @@ class Unpaid:
                 side for side in self.on(account_id)
                 if side.item.is_transfer and side.is_income
             ),
-            key=lambda side: side.item.period.start_date,
+            key=lambda side: side.item.paychecks.planned_for.start_date,
         ))
 
 

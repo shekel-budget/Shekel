@@ -551,7 +551,7 @@ class Paychecks:
 
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item* is in one of the paychecks."""
-        return item.period.period_id in self.period_ids
+        return item.paychecks.now_in.period_id in self.period_ids
 
 
 @dataclass(frozen=True)
@@ -609,7 +609,9 @@ class AttributionSpan:
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item*'s day, by the same rule, is in the span."""
         due_date = item.days.due_date
-        attribution_day = item.period.start_date if due_date is None else due_date
+        attribution_day = (
+            item.paychecks.planned_for.start_date if due_date is None else due_date
+        )
         return self.first_day <= attribution_day <= self.last_day
 
 
@@ -662,7 +664,7 @@ class DrawnSpan:
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item* is filed in, or dated in, the span."""
         due_date = item.days.due_date
-        return item.period.period_id in self.period_ids or (
+        return item.paychecks.planned_for.period_id in self.period_ids or (
             due_date is not None and self.first_day <= due_date <= self.last_day
         )
 

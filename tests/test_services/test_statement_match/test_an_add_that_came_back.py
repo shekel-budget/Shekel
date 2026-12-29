@@ -32,7 +32,7 @@ from tests._filed_lines import a_one_off_envelope, an_envelope, answered
 from tests._ledger_rows import a_purchase
 from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_bank_line, a_rule, an_import
-from tests._test_helpers import a_later_period
+from tests._test_helpers import a_later_period, create_account_of_type
 
 
 MERCHANT = "Food Lion"
@@ -263,10 +263,24 @@ class TestWhereARefusedAddIsAimedNow:
         assert _press(seed_user, again)[0].recorded_count == 1
         assert self._names(wanted.name) == 1
 
+    @pytest.fixture(name="another_shop", params=["another category", "another account"])
+    def _another_shop(self, seed_user, request):
+        """A one-off envelope called Shop that is not the Shop, Rent, on Checking he typed.
+
+        One is filed under Groceries.  The other is under Rent and on Savings, where a new
+        envelope for a Checking line does not go (step#5116).
+        """
+        if request.param == "another category":
+            return a_one_off_envelope(seed_user, name="Shop")
+        return a_one_off_envelope(
+            seed_user, name="Shop", category=seed_user["categories"]["Rent"],
+            account=create_account_of_type(seed_user, db.session, "Savings", "Rainy Day"),
+        )
+
+    @pytest.mark.usefixtures("another_shop")
     def test_a_new_envelope_nothing_made_comes_back_as_it_was_typed(self, seed_user, statement):
-        """One of that name under ANOTHER category is another budget line."""
+        """The Shop this paycheck holds is another budget line."""
         rent = seed_user["categories"]["Rent"].id
-        a_one_off_envelope(seed_user, name="Shop")
         waiting = an_envelope(seed_user, name="Pets")
         a_purchase(seed_user, waiting, amount="50.00", description=MERCHANT)
         line = _a_charge(seed_user, statement)
@@ -280,18 +294,17 @@ class TestWhereARefusedAddIsAimedNow:
         assert add.opens_on_a_new_envelope
         assert add.new_envelope == wanted
 
-    def test_nor_is_it_the_rules_one_off_of_that_name(self, seed_user, statement):
-        """The rule places Shop under Groceries; the owner typed Shop, Rent.
+    def test_nor_is_it_the_rules_one_off_of_that_name(
+        self, seed_user, statement, another_shop,
+    ):
+        """The rule places a Shop that is not the one typed.
 
         This paycheck holds no row of the rule's Shop, so the rule's answer is
         the definition itself and not a row on offer.  Set to that, the card
-        would file the charge under Groceries at the next press.
+        would file the charge in the rule's Shop at the next press.
         """
         later = a_later_period(seed_user)
-        a_rule(
-            seed_user, MERCHANT,
-            template_id=a_one_off_envelope(seed_user, name="Shop").template_id,
-        )
+        a_rule(seed_user, MERCHANT, template_id=another_shop.template_id)
         a_purchase(
             seed_user, an_envelope(seed_user, name="Pets"),
             amount="50.00", description=MERCHANT,

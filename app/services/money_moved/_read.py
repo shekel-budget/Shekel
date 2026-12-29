@@ -521,19 +521,20 @@ def on_its_way(account_id: int, scenario_id: int) -> list[Share]:
     )
 
 
-def rows_moving_money_on(account_id: int) -> ColumnElement[bool]:
-    """Return the clause selecting the plan rows with money on *account_id*.
+def rows_moving_money_on(*account_ids: int) -> ColumnElement[bool]:
+    """Return the clause selecting the plan rows with money on any of *account_ids*.
 
-    A row with at least one movement on the account, on its way or taken,
+    A row with at least one movement on one of the accounts, on its way or taken,
     WHATEVER account the row is filed on: a Savings bill paid from checking has
-    its money on checking.  The analytics calendar loads such a row though it is
-    on no account of the set (ruling#4938), so a figure its totals count has a
-    line.  The scenario is the loader's own (``cash_flow_set._scoped``).
+    its money on checking.  A screen that counts an account's money loads such a
+    row though it is on no account of the set (ruling#4938), so a figure its
+    totals count has a line.  The scenario is the loader's own
+    (``cash_flow_set._scoped``).
 
     Args:
-        account_id: The account the money moved on.
+        account_ids: The accounts the money moved on, at least one.
 
     Returns:
         A SQLAlchemy boolean clause over :class:`~app.models.transaction.Transaction`.
     """
-    return Transaction.entries.any(_on_account(account_id))
+    return Transaction.entries.any(or_(*map(_on_account, account_ids)))

@@ -591,13 +591,14 @@ class RuleView:
         """Derive the view for one pass over one account's statement.
 
         **The answers are the STATEMENT's account's and what they name is on
-        the BUDGET accounts** (task#5051): a merchant is this bank's
-        word for who was paid, so its answer is kept per account, and the
-        recurring envelope it names for a card's merchant sits on Checking.
+        any account whose envelopes its lines may go in** (task#5051): a
+        merchant is this bank's word for who was paid, so its answer is kept
+        per account, and the recurring envelope it names for a card's merchant
+        sits on Checking.
 
         Args:
-            accounts: Whose statement this is and where its spending is
-                budgeted.
+            accounts: Whose statement this is and whose envelopes its lines
+                may go in.
 
         Returns:
             The :class:`RuleView`.  Small indexed reads: the answers, the
@@ -607,7 +608,7 @@ class RuleView:
             category has been archived, and one for a card's own items.
         """
         rules = rules_for(accounts.owner_id, accounts.statement_id)
-        offerable_rows = offerable_template_rows(accounts.budget_ids)
+        offerable_rows = offerable_template_rows(accounts.envelope_account_ids)
         offerable = {row.id: row.name for row in offerable_rows}
         active = active_category_names(accounts.owner_id)
         return cls(

@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, TypeVar
 from ._opened import MatchReach
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from ._accounts import PassAccounts
     from ._batch import ReviewedBatch
     from ._creations import IncomeCreation, PurchaseCreation, TransferCreation
     from ._leftovers import CreatableLine, RecordableInflow
@@ -175,6 +176,7 @@ def _refused_of(
 
 def aimed_again(
     refused: "PurchaseCreation", item: "CreatableLine",
+    accounts: "PassAccounts",
 ) -> "PurchaseCreation":
     """Return a refused ADD naming what its destination has since become.
 
@@ -182,23 +184,25 @@ def aimed_again(
         refused: The ADD, as submitted.
         item: The same line as this pass offers it, with the envelopes it could
             go in and what the merchant's rule comes to for it.
+        accounts: The pass's accounts, for where a new envelope goes.
 
     Returns:
         The same ADD with one of these for a destination:
 
-        * the envelope of that name and category this paycheck now holds, where
-          a new one was asked for (:meth:`~._creations.PurchaseDestination
-          .is_the_envelope`, the test a rule's own new envelope is put to);
+        * the envelope of that name and category this paycheck now holds, on
+          the account a new one goes on, where a new one was asked for
+          (:meth:`~._creations.PurchaseDestination.is_the_envelope`, the test a
+          rule's own new envelope is put to);
         * what the merchant's rule comes to now, where it names the definition
           that was asked for, or, where the paycheck holds no row of it yet, the
-          definition a new envelope of that name and category has become;
+          definition a new envelope of that name and category has become there;
         * otherwise what was submitted.  Where that is no longer on offer the
           control has no such option and opens on none.
     """
     if refused.new_envelope is not None:
         made = [
             destination for destination in item.destinations
-            if destination.is_the_envelope(refused.new_envelope)
+            if destination.is_the_envelope(refused.new_envelope, accounts)
         ]
         if len(made) == 1:
             return replace(
@@ -206,7 +210,9 @@ def aimed_again(
                 transaction_id=made[0].transaction_id,
             )
     placement = item.placement
-    if placement is None or not _is_what_was_asked_for(refused, placement):
+    if placement is None or not _is_what_was_asked_for(
+        refused, placement, accounts,
+    ):
         return refused
     now = placement.creation_for(refused.line_id)
     return refused if now is None else replace(
@@ -217,22 +223,24 @@ def aimed_again(
 
 def _is_what_was_asked_for(
     refused: "PurchaseCreation", placement: "Placement",
+    accounts: "PassAccounts",
 ) -> bool:
     """Return whether a rule now files where a refused ADD was aimed.
 
     Args:
         refused: The ADD, as submitted.
         placement: What the merchant's rule comes to for its line.
+        accounts: The pass's accounts, for where a new envelope goes.
 
     Returns:
         Whether both name one definition, or the rule places the definition
-        that the ADD asked for as a new envelope, by its name and its category
-        (:meth:`~._placement.NamedDefinition.is_the_envelope`).
+        that the ADD asked for as a new envelope, by its name, its category and
+        its account (:meth:`~._placement.NamedDefinition.is_the_envelope`).
     """
     if refused.template_id is not None:
         return refused.template_id == placement.definition_id
     return (
         refused.new_envelope is not None
         and placement.places
-        and placement.definition.is_the_envelope(refused.new_envelope)
+        and placement.definition.is_the_envelope(refused.new_envelope, accounts)
     )

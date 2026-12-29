@@ -54,6 +54,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.transaction import Transaction
     from app.services.pay_calendar import DerivedPeriod
 
+    from ._accounts import PassAccounts
     from ._submission import ReviewedLine, ReviewedRow
 
 
@@ -123,21 +124,17 @@ class PurchaseDestination:
             other 60.  (A legacy link-less row held ``None`` here until the
             cutover: it could hold a purchase but never be a RULE's
             destination, having nothing period-independent to remember.)
-        is_placed: Whether the row is a RULE-LESS definition's
-            (``Transaction.is_placed``: a grid one-off's, a bank-born
-            envelope's).  It answers :attr:`names_no_cadence`, the
-            convergence key of :func:`~._placement._new_envelope_placement`:
-            a new-envelope answer's FIRST firing converges on a same-named
-            envelope no cadence made -- a placed one -- already in the
-            line's period, and names its DEFINITION where it has one
-            (:func:`~._naming.name_the_filed_definition`), so an envelope
-            the owner made at the grid under that name is not doubled beside
-            (finding **N-327**); a recurring definition's row is a different
-            answer's and is never converged on.  Leaf 7b-1 carried ``recurs``
-            here for that reader and for :func:`~._rule_submission.rule_naming`; leaf
-            7b-3 (``X-f6c``'s shape, ruling **R-BAL24**) made a rule-less
-            definition a rule's destination in its own right, and the field
-            became this one.
+        placed_on: The account the row is on, where the row is a RULE-LESS
+            definition's (``Transaction.is_placed``: a grid one-off's, a
+            bank-born envelope's); ``None`` where a recurring definition made
+            it.  It is all :meth:`is_the_envelope` asks of a row beside its
+            name and category: a new-envelope answer's FIRST firing converges
+            on a same-named envelope no cadence made, already in the line's
+            period and on the account a new one would go on, and names its
+            DEFINITION (:func:`~._naming.name_the_filed_definition`), so an
+            envelope the owner made at the grid under that name is not doubled
+            beside (finding **N-327**).  A recurring definition's row is a
+            different answer's and is never converged on.
     """
 
     transaction_id: int
@@ -146,32 +143,29 @@ class PurchaseDestination:
     period: "DerivedPeriod"
     is_settled: bool
     template_id: int
-    is_placed: bool = False
+    placed_on: "int | None" = None
 
-    @property
-    def names_no_cadence(self) -> bool:
-        """Return whether no rule generated this row: it was PLACED.
-
-        The convergence key of :func:`~._placement._new_envelope_placement`
-        (the ``recurs`` 7b-1 read, spelled off the fields this value
-        carries).  It read ``is_placed or template_id is None`` until the
-        family's cutover (plan step ``balance:X-bi-7d-2``) minted every bare
-        row a definition; a row the matcher created names one, so the
-        link-less arm selected the legacy shape alone and went with it.
-        """
-        return self.is_placed
-
-    def is_the_envelope(self, wanted: "NewEnvelope") -> bool:
+    def is_the_envelope(
+        self, wanted: "NewEnvelope", accounts: "PassAccounts",
+    ) -> bool:
         """Return whether this is already the envelope *wanted* would create.
 
         **The whole answer, never just its name**: two answers spelling one
         word under two categories are two budget lines, and filing into the
         other would put spending under a category the owner did not pick.  A
-        recurring definition's row is never it (:attr:`names_no_cadence`).
-        The label is not compared: it appends the pay-period span for a reader.
+        recurring definition's row is never it (:attr:`placed_on`).  The label
+        is not compared: it appends the pay-period span for a reader.
+
+        **And on the account a new one would go on** (step#5116, a recorded
+        Decision).  Vacation on Savings is another plan of the owner's: a card's
+        answer *a new envelope called Vacation* is one on Checking, which pays
+        the card.  A row on Savings is offered beside it for the owner to pick.
 
         Args:
             wanted: The envelope asked for.
+            accounts: The pass's accounts, for where a new one goes.  Asked
+                last, so only a row of that name reads it
+                (:attr:`~._accounts.PassAccounts.new_envelope_id`).
 
         Returns:
             Whether filing into this row is what creating *wanted* here would
@@ -179,7 +173,8 @@ class PurchaseDestination:
         """
         return (
             (self.name, self.category_id) == envelope_answer_key(wanted)
-            and self.names_no_cadence
+            and self.placed_on is not None
+            and self.placed_on == accounts.new_envelope_id
         )
 
     @property

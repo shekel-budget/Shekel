@@ -19,9 +19,8 @@ Boundary discipline: no Flask import; DB reads only, ``Decimal`` out.
 from decimal import Decimal
 
 from app.services import spending_analysis
-from app.services.cash_flow_set import AttributionSpan, Paychecks, PlanBand
-from app.services.money_moved import spent_on
-from app.services.transfer_legs import PlanItem, parent_of
+from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks, PlanBand
+from app.services.transfer_legs import PlanItem
 from app.utils.money import ZERO
 
 from ._types import (
@@ -132,7 +131,7 @@ def _window_expenses(
 
 
 def _window_total(
-    resolved: _ResolvedWindow, txns: list[PlanItem],
+    ids: _ScopeIds, resolved: _ResolvedWindow, txns: list[PlanItem],
 ) -> Decimal | None:
     """Return a loaded window's spend total, or ``None`` when untracked.
 
@@ -144,6 +143,7 @@ def _window_total(
     every period's span) sums them rather than hiding real money.
 
     Args:
+        ids: The report's scope ids.
         resolved: The resolved window (the tracked signal).
         txns: The window's loaded expense items, those holding money.
 
@@ -152,7 +152,7 @@ def _window_total(
     """
     if not resolved.period_ids and not txns:
         return None
-    return _spent_total(txns)
+    return _spent_total(txns, ids.cash_flow)
 
 
 def _load_window(
@@ -169,7 +169,7 @@ def _load_window(
     """
     resolved = _resolve_window(ids, window)
     items = _window_expenses(ids, resolved, PlanBand.HOLDS_MONEY)
-    return items, _window_total(resolved, items)
+    return items, _window_total(ids, resolved, items)
 
 
 # ── Trailing series ─────────────────────────────────────────────────
@@ -346,7 +346,7 @@ def _shift_month(year: int, month: int, steps: int) -> tuple[int, int]:
     return absolute // _MONTHS_PER_YEAR, absolute % _MONTHS_PER_YEAR + 1
 
 
-def _spent_total(txns: list[PlanItem]) -> Decimal:
+def _spent_total(txns: list[PlanItem], cash_flow: CashFlowSet) -> Decimal:
     """Return what was spent on *txns*, SIGNED.
 
     A refund is a negative purchase (ruling **bank_import:R-II**), so a window
@@ -361,10 +361,13 @@ def _spent_total(txns: list[PlanItem]) -> Decimal:
     Args:
         txns: The window's expense items: rows, and transfer legs since leaf
             ``balance:X-bi-6-1b``.
+        cash_flow: The set they were loaded for.
 
     Returns:
-        The sum over *txns* of what was spent on each item's parent
-        (:func:`~app.services.money_moved.spent_on`, **ruling#1983**: a leg's
-        is its transfer's), a purchase the bank has not shown yet included.
+        The sum over *txns* of what each counts for
+        (:func:`~app.services.spending_analysis.counted_for`), a purchase the
+        bank has not shown yet included.
     """
-    return sum((spent_on(parent_of(txn)) for txn in txns), ZERO)
+    return sum(
+        (spending_analysis.counted_for(txn, cash_flow) for txn in txns), ZERO,
+    )

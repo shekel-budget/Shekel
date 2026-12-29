@@ -78,7 +78,7 @@ def _loaded(seed_user, window):
     """Return what the loader finds on checking in *window*, as it names each."""
     scope = PlanScope(
         cash_flow=CashFlowSet.single(seed_user["account"]), ctx=_pass(seed_user), window=window,
-        band=PlanBand.BALANCE_CONTRIBUTING, expenses_only=False, money_on_balance=False,
+        band=PlanBand.BALANCE_CONTRIBUTING, expenses_only=False, money_on=(),
     )
     return [cell_key(item) for item in load_plan_items(scope, ())]
 
@@ -175,7 +175,7 @@ def test_a_paid_bill_is_found_in_the_paycheck_its_money_counts_in(
     scope = PlanScope(
         cash_flow=CashFlowSet.single(seed_user["account"]), ctx=_pass(seed_user),
         window=Paychecks((fifth,)), band=PlanBand.EVERY, expenses_only=False,
-        money_on_balance=True,
+        money_on=(seed_user["account"].id,),
     )
 
     assert load_plan_items(scope, ()) == [rent_paid]

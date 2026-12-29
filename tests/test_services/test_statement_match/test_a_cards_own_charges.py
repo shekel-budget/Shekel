@@ -56,13 +56,14 @@ from app.services.statement_match import (
 from app.services.statement_match._item_lines import ItemChoice, item_choices_on, item_token
 from tests._card_charges import visa_at_29_owing_800
 from tests._card_items import charged_under
+from tests._cards import give_it_its_payment
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import HowKnown, matches, purchases_of
 from tests._filed_lines import add_purchase, answered
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, last_covered_day
 from tests.test_services.test_card_interest_for_a_cycle import _charge
 from tests.test_services.test_card_interest_is_owed import _owes, _pass
 from tests.test_services.test_statement_match._builders import the_accounts
@@ -81,10 +82,14 @@ _OWED = Decimal("-800.00")
 
 @pytest.fixture(name="card")
 def _card(seed_user):
-    """The owner's one credit card, owing $800.00."""
+    """The owner's one credit card, owing $800.00, paid from Checking after this paycheck."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
         anchor_balance=_OWED,
+    )
+    give_it_its_payment(
+        card, seed_user["account"],
+        since=last_covered_day(seed_user["bootstrap_period"]) + timedelta(days=1),
     )
     db.session.commit()
     return card

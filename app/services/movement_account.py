@@ -225,7 +225,7 @@ def paid_from_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account,
         never empty.
     """
     return _its_own_first(
-        txn, owner.cash + owner.cards if txn.is_income else owner.cash,
+        txn.account, owner.cash + owner.cards if txn.is_income else owner.cash,
     )
 
 
@@ -256,7 +256,7 @@ def payment_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, .
     """
     if txn.status_id not in settled_status_ids():
         return paid_from_accounts(txn, owner)
-    return _its_own_first(txn, owner.cash + owner.cards)
+    return _its_own_first(txn.account, owner.cash + owner.cards)
 
 
 def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
@@ -277,25 +277,68 @@ def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, 
         The row's own account, the owner's cash accounts, then their other cards;
         never empty.
     """
-    return (*paid_from_accounts(txn, owner), *credit_cards(txn, owner))
+    return _purchase_accounts_of(txn.account, owner)
+
+
+def purchase_row_accounts(account: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
+    """Return the accounts whose rows a NEW purchase on *account* may be filed under.
+
+    :func:`purchase_accounts` asked from the other side (step#5116): that one starts from
+    the row and lists the accounts its purchase may be on, and this starts from the account
+    the money moved on, which a bank statement knows before anybody picks a row, and answers
+    the accounts whose rows list it.  Today an active account that holds cash, or an active
+    card, is listed by every row the owner has, and any other by its own rows alone.
+
+    Rows on an archived account other than *account* are left out: the purchase form still
+    takes one the owner opens there, and nothing offers it from elsewhere.
+
+    Args:
+        account: The account the money moved on, the owner's.
+        owner: The same owner's :class:`OwnerAccounts`.
+
+    Returns:
+        *account* first, then the owner's other active accounts in account order where its
+        purchases may go under their rows; never empty.
+    """
+    return (
+        account,
+        *[
+            one for one in owner.by_id.values()
+            if one.is_active and one.id != account.id
+            and account.id in {listed.id for listed in _purchase_accounts_of(one, owner)}
+        ],
+    )
+
+
+def _purchase_accounts_of(own: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
+    """Return every account a NEW purchase under a row on *own* may be filed on.
+
+    The rule :func:`purchase_accounts` and :func:`purchase_row_accounts` both answer from.
+    It turns on nothing of the row but the account it is on.
+
+    Args:
+        own: The account the row is on, the owner's.
+        owner: The same owner's :class:`OwnerAccounts`.
+
+    Returns:
+        *own*, the owner's cash accounts, then their other cards; never empty.
+    """
+    return _its_own_first(own, owner.cash + owner.cards)
 
 
 def _its_own_first(
-    txn: Transaction, accounts: tuple[Account, ...],
+    own: Account, accounts: tuple[Account, ...],
 ) -> tuple[Account, ...]:
-    """Return *txn*'s own account, then the *accounts* that are not it, in their order.
+    """Return *own*, then the *accounts* that are not it, in their order.
 
     Args:
-        txn: The row, its ``account`` loaded.
+        own: The account a row is on.
         accounts: The owner's accounts the list offers.
 
     Returns:
         The list, never empty.
     """
-    return (
-        txn.account,
-        *[account for account in accounts if account.id != txn.account_id],
-    )
+    return (own, *[account for account in accounts if account.id != own.id])
 
 
 def admitted_payment_account_id(txn: Transaction, account_id: int) -> int:
@@ -342,6 +385,29 @@ def admitted_purchase_account_id(txn: Transaction, account_id: int) -> int:
     return _admitted(txn, account_id, purchase_accounts, movement="purchase")
 
 
+def archived_refusal(account: Account, movement: str) -> str | None:
+    """Return why no *movement* can be filed on *account*, or ``None`` while it is active.
+
+    One sentence for the forms that pick an account and for a bank statement, whose
+    account is the only one its lines can be on (step#5116): the statement's page
+    withholds Add with it and the door raises it.
+
+    Args:
+        account: The account the money moved on.
+        movement: What to call it: ``"payment"`` or ``"purchase"``.
+
+    Returns:
+        The sentence with no stop at its end, so a form can go on to say that another
+        account may be picked; ``None`` for an active account.
+    """
+    if account.is_active:
+        return None
+    return (
+        f"'{account.name}' is archived, so a {movement} cannot be filed "
+        "on it. Unarchive the account first"
+    )
+
+
 def _admitted(
     txn: Transaction, account_id: int,
     listed: Callable[[Transaction, OwnerAccounts], tuple[Account, ...]],
@@ -370,11 +436,9 @@ def _admitted(
     account = db.session.get(Account, account_id)
     if account is None or account.user_id != txn.user_id:
         raise NotFoundError("Account not found.")
-    if not account.is_active:
-        raise ValidationError(
-            f"'{account.name}' is archived, so a {movement} cannot be filed "
-            "on it. Unarchive the account first, or pick another."
-        )
+    archived = archived_refusal(account, movement)
+    if archived is not None:
+        raise ValidationError(f"{archived}, or pick another.")
     offered = listed(txn, owner_accounts(txn.user_id))
     if account.id in {a.id for a in offered}:
         return account.id
@@ -597,11 +661,9 @@ def _named_card(txn: Transaction, card_account_id: int, *, what: str) -> Account
     account = db.session.get(Account, card_account_id)
     if account is None or account.user_id != txn.user_id:
         raise NotFoundError("Account not found.")
-    if not account.is_active and account.id != txn.account_id:
-        raise ValidationError(
-            f"'{account.name}' is archived, so a purchase cannot be filed "
-            "on it. Unarchive the account first, or pick another."
-        )
+    archived = archived_refusal(account, "purchase")
+    if archived is not None and account.id != txn.account_id:
+        raise ValidationError(f"{archived}, or pick another.")
     if not is_revolving(account):
         raise ValidationError(
             f"'{account.name}' is not a credit card, so {what} cannot go "

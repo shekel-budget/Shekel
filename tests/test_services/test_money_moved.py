@@ -255,16 +255,22 @@ class TestWhichMoney:
         ]
 
     def test_the_plans_with_money_on_an_account(self, world):
-        """Groceries is a checking plan with money on both; Electric's is on checking alone."""
-        def rows_on(account):
-            return {
-                row.name for row in
-                db.session.query(Transaction).filter(rows_moving_money_on(account.id))
-            }
+        """Groceries is a checking plan with money on both; Electric's is on checking alone.
 
-        assert rows_on(world.checking) == {"Groceries", "Electric", "Paycheck"}
-        assert rows_on(world.card) == {"Groceries"}
-        assert rows_on(world.savings) == set()
+        Asked of two accounts, the plans with money on either, each once.
+        """
+        def rows_on(*accounts):
+            return sorted(
+                row.name for row in db.session.query(Transaction).filter(
+                    rows_moving_money_on(*(account.id for account in accounts)),
+                )
+            )
+
+        assert rows_on(world.checking) == ["Electric", "Groceries", "Paycheck"]
+        assert rows_on(world.card) == ["Groceries"]
+        assert rows_on(world.savings) == EMPTY_LIST
+        assert rows_on(world.checking, world.card) == ["Electric", "Groceries", "Paycheck"]
+        assert rows_on(world.savings, world.card) == ["Groceries"]
 
 
 class TestTheTwoDays:

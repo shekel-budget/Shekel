@@ -27,7 +27,8 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_item import not_a_card_item
-from app.services.definition_accounts import accounts_of, moves_money_in
+from app.services.definition_accounts import MoneyAccounts, accounts_of, moves_money_in
+from app.utils.by_day import ByDay
 from app.utils.dates import display_today
 from app.utils.leftover import LeftoverSetting
 
@@ -51,6 +52,7 @@ class Placeable:
             states none.
         leftover: What it says happens to money left over, which says in which
             paychecks a row of it takes purchases (step#6530).
+        accounts: Which account it is on, by the day (step#5218).
         held_in: The paychecks that already hold a LIVE row of it, any status,
             offerable or not.  Found by 7b-3's adversarial reviews, which
             placed onto a cancelled row and met the occurrence index.
@@ -58,7 +60,15 @@ class Placeable:
 
     category_id: "int | None"
     leftover: LeftoverSetting
+    accounts: ByDay[MoneyAccounts]
     held_in: "frozenset[int]" = frozenset()
+
+    def account_in(self, period: DerivedPeriod) -> int:
+        """Return the account a row of it placed in *period* goes on.
+
+        Its account on the paycheck's first day, which is the day such a row is dated.
+        """
+        return self.accounts.on(period.start_date).account_id
 
     def takes_a_new_row_in(self, period: DerivedPeriod) -> bool:
         """Return whether a row of it that takes a purchase may be placed in *period*.
@@ -105,6 +115,7 @@ def placeable_among(
         template_id: Placeable(
             category_id=row.category_id,
             leftover=row.leftover_setting,
+            accounts=accounts_of(row),
             held_in=frozenset(held.get(template_id, ())),
         )
         for template_id, row in rule_less.items()
@@ -123,7 +134,7 @@ def offerable_template_rows(
     definition.
 
     Args:
-        account_ids: The accounts this statement's spending is budgeted on.
+        account_ids: The accounts whose envelopes this statement's lines may go in.
 
     Returns:
         The rows, in no order: a control sorts the names it draws.  An envelope
@@ -179,8 +190,8 @@ def offerable_templates(account_ids: "Sequence[int]") -> "dict[int, str]":
     are the transfer service's, and money coming IN is not a purchase.
 
     Args:
-        account_ids: The accounts this statement's spending is budgeted on
-            (:attr:`~._accounts.PassAccounts.budget_ids`), the ones
+        account_ids: The accounts whose envelopes this statement's lines may go
+            in (:attr:`~._accounts.PassAccounts.envelope_account_ids`), the ones
             :func:`~._destinations.destinations_for` offers rows of.
 
     Returns:
@@ -207,12 +218,12 @@ def named_templates(
     accepting them.  The caller already holds the owner, so the safety is
     local now and costs nothing.
 
-    **The OWNER's and not the budget accounts'** (task#5051; it was
-    the statement's account until then), because these are the names of answers
-    that can no longer be acted on, and one way to become that is for the
-    envelope to stop being on a budget account: a card's answer naming a
-    Checking envelope, once the card is archived.  Scoped to the budget
-    accounts that answer would be shown with no name at all.
+    **Any account of the OWNER's** (task#5051; the statement's account until
+    then), because these are the names of answers that can no longer be acted
+    on, and one way to become that is for the envelope to be on an account the
+    statement's lines may not reach: a card's answer naming a Checking envelope,
+    once the card is archived.  Scoped to those accounts that answer would be
+    shown with no name at all.
 
     Args:
         template_ids: The ids wanted.  Empty issues no query -- ``IN ()`` is a

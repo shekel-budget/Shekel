@@ -110,7 +110,7 @@ def _scope(seed_user, window, band, *, expenses_only=False, cash_flow=None):
         window=window,
         band=band,
         expenses_only=expenses_only,
-        money_on_balance=False,
+        money_on=(),
     )
 
 
@@ -314,7 +314,7 @@ class TestEveryScopePartOnBothTables:
 
             assert _keys(load_plan_items(scope, ())) == EMPTY_LIST
             assert _keys(load_plan_items(
-                replace(scope, money_on_balance=True), (),
+                replace(scope, money_on=(seed_user["account"].id,)), (),
             )) == [from_checking.id]
 
     @pytest.mark.parametrize("band", [
@@ -327,6 +327,7 @@ class TestEveryScopePartOnBothTables:
 
         It is unpaid and on no account of checking's set, so the list of what is unpaid
         there does not hold it: the scope that asks for money on checking draws it once.
+        One that asks for two accounts' money draws what either paid for (step#5116).
         """
         with app.app_context():
             here = seed_periods[0]
@@ -349,9 +350,16 @@ class TestEveryScopePartOnBothTables:
             scope = _scope(seed_user, Paychecks((here.id,)), band)
 
             assert _keys(load_plan_items(scope, ())) == [on_checking.id]
+            for money_on in (
+                (seed_user["account"].id,), (seed_user["account"].id, savings.id),
+                (savings.id, seed_user["account"].id),
+            ):
+                assert _keys(load_plan_items(
+                    replace(scope, money_on=money_on), (),
+                )) == [envelope.id, on_checking.id]
             assert _keys(load_plan_items(
-                replace(scope, money_on_balance=True), (),
-            )) == [envelope.id, on_checking.id]
+                replace(scope, money_on=(savings.id,)), (),
+            )) == [on_checking.id]
 
 
 class TestTheAttributionSpan:

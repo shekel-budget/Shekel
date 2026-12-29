@@ -13,6 +13,7 @@ from tests._filed_lines import an_envelope, an_unexplained_outflow
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._test_helpers import a_later_period
 from tests.test_services.test_statement_match._reconcile_page import (
     CARD_PAYMENT,
     tab_counts,
@@ -152,6 +153,31 @@ class TestEverySentenceALineIsOwedIsRENDERED:
         )
         assert printed == 1, (
             f"the creatable card printed its search gap {printed} times"
+        )
+
+    def test_a_spending_answer_that_cannot_be_used_says_why(self, seed_user):
+        """The owner's own answer was tried, so the line says what came of it.
+
+        A recorded Decision on step#5116 of 2026-12-29.  The page this one
+        replaced printed the reason, and this one drew the line as if nothing
+        had been said about its merchant: *Choose what this is*.
+        """
+        envelope = an_envelope(seed_user)
+        a_rule(seed_user, "Amazon", template_id=envelope.template_id)
+        a_bank_line(
+            seed_user, an_import(seed_user), amount="-57.96",
+            posted_on=a_later_period(seed_user).start_date, merchant="Amazon",
+        )
+        db.session.commit()
+
+        card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
+
+        assert not card.offers_ok
+        assert card.panel.notes[0] == (
+            "You file Amazon in Groceries, and this pay period has none that can "
+            "take a purchase -- it may not have been generated here, it may "
+            "have closed at a fixed figure, or it may be on an account this "
+            "statement's lines cannot go in."
         )
 
 

@@ -23,7 +23,8 @@ which table answered and step#6237 changes the tables behind it alone.
   of them, :func:`shares_of` a few read again by id, :func:`share_owned_by` one by
   its id and its owner, and :func:`shares_in_hand` movements already in hand, :func:`share_of` one.
 * :mod:`._plan` -- the same money asked of a PLAN already in hand:
-  :func:`spent_on` how much, :func:`purchases_of`, :func:`payment_of` and
+  :func:`spent_on` how much, :func:`spent_from` how much of it left the accounts asked
+  about, :func:`purchases_of`, :func:`payment_of` and
   :func:`payments_of` which events, :func:`recorded_for` both kinds,
   :func:`holds_money` the plans that hold any, and :func:`recorded_load` the one
   option that loads them (step#6232).
@@ -61,6 +62,7 @@ from ._plan import (
     purchases_of,
     recorded_for,
     recorded_load,
+    spent_from,
     spent_on,
 )
 from ._read import (
@@ -122,6 +124,7 @@ __all__ = [
     "shares_in_hand",
     "shares_of",
     "signed_by_type",
+    "spent_from",
     "spent_on",
     "transferred_on",
 ]

@@ -167,7 +167,8 @@ class CashFlowSet:
             grid account by default, or the override the request named.
         members: Every account whose plan items are the paycheck's rows:
             the PRIMARY first, then the owner's active cards by
-            ``sort_order`` then ``id``.  The balance account is a member and
+            ``sort_order`` then ``id``, then for the Spending report alone the
+            archived ones (step#5116).  The balance account is a member and
             not necessarily the first -- an override naming a card puts the
             card on the line and leaves the order alone.  ONE account when
             the owner has no active card, or when the balance line is an
@@ -709,9 +710,10 @@ class PlanScope:
             screen counts the money of, so it draws the row that money belongs
             to.  The balance account for the grid and the calendar, whose totals
             are its own, so a Savings bill marked Paid from checking is on both
-            (ruling#4938, ruling#7096); every member for the Spending report,
-            which counts a card's purchases beside checking's (step#5116); none
-            for the dashboard's unpaid bills.  A transfer needs no such arm: a
+            (ruling#4938, ruling#7096); every member for where the money went on
+            the Spending report, which counts a card's purchases beside
+            checking's (step#5116); none for its missed plans, nor for the
+            dashboard's unpaid bills.  A transfer needs no such arm: a
             side of it on a member is a side the set touches.
     """
 

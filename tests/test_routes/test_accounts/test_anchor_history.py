@@ -596,8 +596,9 @@ class TestTheBalanceHistoryCard:
         **It said "leaves the two CLOCKS equal" until finding N-299**, and that
         was the defect in one sentence: the entered day was PostgreSQL's and
         the observed day the application's, so a same-day true-up left them
-        equal only where the two clocks agreed.  Under the calendar sweep they
-        do not, and this control was red on every matrix date from 2026-08-10.
+        equal only where the two clocks agreed.  The calendar sweep moved one of
+        them alone until step#7430, and this control was red on every matrix
+        date from 2026-08-10.
 
         **Scoped to the row under test, for the reason its sibling above gives**
         (plan step X-f3c-2c).  The account's ORIGINATION row is genuinely
@@ -626,11 +627,10 @@ class TestTheBalanceHistoryCard:
     ):
         """The caption's day is the app's, and moving ``created_at`` cannot move it.
 
-        **The regression control for finding N-299**, and it is what makes the
-        two sweep tests above non-vacuous on an ordinary clock: they only
-        distinguish a stored day from a derived one on a calendar position
-        where the Python and PostgreSQL clocks disagree, which is exactly the
-        position the sweep runs at and the ordinary suite never reaches.
+        **The regression control for finding N-299**, and the only one: the two
+        tests above tell a stored day from a derived one only where the Python
+        and PostgreSQL clocks disagree, and no run has two clocks, the calendar
+        sweep's included (``docs/test-suite-clocks.md``, section 5).
 
         This reaches it directly instead.  A row is WRITTEN whose two clocks
         already disagree -- one civil day under both stored names, and a

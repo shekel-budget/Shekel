@@ -120,11 +120,13 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   derive the rest from that. Findings N-131, N-132, R8 and the 2026-08-01 loan
   failures are all this shape. Never `date.replace(year=...)` (29 February raises;
   `app.utils.dates.add_months` clamps), and never a hard-coded "future" date
-  (derive it from `display_today()`). `@pytest.mark.server_clock` states that
-  Postgres's clock cannot be faked, and is never a way to quiet a failure.
+  (derive it from `display_today()`).
+- **The weekly calendar sweep runs the suite a local run does on five other days**, and the day is
+  the whole run's: PostgreSQL and each program a test starts read it too (`SHEKEL_FAKE_TODAY`,
+  `scripts/moved_clock.c`). A failure there is a fault to put right, never a test to leave out.
 - **Check both:** `TZ=Pacific/Kiritimati ./scripts/test.sh` must pass unchanged.
-  Full rationale and worked cases: `docs/testing-standards.md`; the gates, the
-  `server_clock` marker and the debugging pitfalls: `docs/test-suite-clocks.md`.
+  Full rationale and worked cases: `docs/testing-standards.md`; the gates, what keeps the real
+  day in the sweep and the debugging pitfalls: `docs/test-suite-clocks.md`.
 
 ## What a test must assert
 

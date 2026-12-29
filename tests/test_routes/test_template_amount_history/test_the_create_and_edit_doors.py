@@ -3,7 +3,7 @@ counter where its INSERT put it, archiving its salary profile gives it one, and 
 price at the date it states, refuses a wild date, and bumps the version counter once.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -18,6 +18,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import todays_price
+from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     cadence_payload,
@@ -269,11 +270,14 @@ class TestEditRecordsThePrice:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_new_amount_at_a_date_appends_a_version(self, app, auth_client, seed_user):
-        """Raising the premium from September leaves August on the old price.
+        """Changing the premium from a day to come leaves the day before it on the old price.
 
         The defect ruling R-FI names is the opposite: with a bare scalar, this
-        edit reprices every past projection too.
+        edit reprices every past projection too.  The day is never today: this
+        bill is made today, and a price typed from today corrects its first one
+        (``template_amount_service._is_corrected_from``).
         """
+        from_day = display_today() + timedelta(days=30)
         with app.app_context():
             template = _template_with_history(
                 seed_user, [(date(2026, 4, 1), "178.00")],
@@ -282,7 +286,7 @@ class TestEditRecordsThePrice:
             resp = auth_client.post(f"/templates/{template.id}", data={
                 "name": "Geico",
                 "amount": "165.30",
-                "effective_from": "2026-09-01",
+                "effective_from": from_day.isoformat(),
             }, follow_redirects=True)
             assert resp.status_code == 200
 
@@ -292,9 +296,9 @@ class TestEditRecordsThePrice:
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
                 (None, Decimal("178.00")),
-                (date(2026, 9, 1), Decimal("165.30")),
+                (from_day, Decimal("165.30")),
             ]
-            assert tas.amount_as_of(template, date(2026, 8, 1)) == Decimal("178.00")
+            assert tas.amount_as_of(template, from_day - timedelta(days=1)) == Decimal("178.00")
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_a_rename_records_no_price(self, app, auth_client, seed_user):

@@ -9,6 +9,7 @@ was measured with the unit on a throwaway forge, 2026-12-23.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import fcntl
 import os
 import pathlib
@@ -301,13 +302,15 @@ def test_a_copy_stopped_while_gitea_stops_leaves_it_up(forge):
 
 def test_the_newest_three_are_kept(forge):
     """Of the copies there are, the newest three stay, this night's among them."""
-    for day in ("20", "21", "22"):
-        (forge.copies / f"2026-12-{day}T064000Z").mkdir()
+    now = datetime.datetime.now(datetime.UTC)
+    before = [f"{now - datetime.timedelta(days=ago):%Y-%m-%d}T064000Z" for ago in (3, 2, 1)]
+    for name in before:
+        (forge.copies / name).mkdir()
 
     assert forge.run("backup.sh").returncode == 0
 
     names = [path.name for path in _named(forge)]
-    assert names[:2] == ["2026-12-21T064000Z", "2026-12-22T064000Z"]
+    assert names[:2] == before[1:]
     assert len(names) == 3
     _whole(forge, forge.copies / names[2], forge.current())
 

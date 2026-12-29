@@ -1,8 +1,8 @@
 """What NEITHER half of a loan's payments holds: a hidden payment, another scenario's, a plain row.
 
 :func:`app.services.loan_loaders.settled_payments` and
-:func:`app.services.loan_loaders.projected_income_legs` are the SETTLED and
-PROJECTED halves of the payments into a loan, and ``test_the_two_halves.py``
+:meth:`app.services.balance_at.Unpaid.transfers_into` are the SETTLED and
+UNPAID halves of the payments into a loan, and ``test_the_two_halves.py``
 grades that every payment it holds lands in exactly one.  These three cases
 grade the other claim, that a row which is not this scenario's live payment
 reaches neither half.  They were graded through the loan's priced payment list

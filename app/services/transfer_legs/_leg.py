@@ -14,8 +14,7 @@ priced AS (:func:`item_of`, ruling#4123), and the one construction of a leg from
 :func:`side_legs` for both sides), and the one read of the records a pair of
 sides holds (:func:`held_records`).
 The package docstring carries the argument.  The functions these definitions
-name by bare name (:func:`planned_transfer_legs`,
-:func:`recorded_transfer_legs`, :func:`preload_side_records`,
+name by bare name (:func:`recorded_transfer_legs`, :func:`preload_side_records`,
 :func:`grid_transfer_legs`, :func:`movement_parent`, ``_leg_is_income``) live
 in :mod:`._records`, beside the join.
 """

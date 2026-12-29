@@ -93,9 +93,9 @@ came to be false at the top of its file for months.
 **THE PLAN HALF READS ``budget.transfers`` BY DESIGN SINCE PLAN STEP X-bi-6a**
 (ruling **R-BAL13**, developer ruling **R-BAL38**).  A still-projected
 transfer's two legs are not rows in ``budget.transactions``; they are the
-parent's projection onto its two accounts, :func:`planned_cash_rows`
-derives them from the parent through
-:mod:`app.services.transfer_legs`, and :func:`planned_deltas` prices each as
+parent's projection onto its two accounts, the read pass's list of what is
+unpaid (:func:`app.services.balance_at.unpaid`) derives them from the parent
+through :mod:`app.services.transfer_legs`, and :func:`planned_deltas` prices each as
 that parent (:func:`._amount_source._resolve_transfer_amount`) -- the same
 figure the TRANSFER rule answered for the shadow row a leg replaced, with the
 shadow taken out of the walk.
@@ -111,9 +111,8 @@ read by ``money_moved._figure``; the transfer paragraph at the end of
 that has settled.
 **What the two halves could and could not double count, measured rather than
 claimed.**  A PROJECTED shadow could not be counted beside its leg: the plan
-excluded it by the same ``transfer_id`` test that identified it (the test still
-stands in :func:`planned_cash_rows` and excludes nothing now, since no shadow
-can be stored).  A SETTLED shadow under a
+excluded it by the same ``transfer_id`` test that identified it, until no shadow
+could be stored.  A SETTLED shadow under a
 still-Projected parent -- a STATUS drift, which Transfer Invariants 3 and 4
 forbade and no door wrote (0 of 350 shadow rows on the 2026-09-15 snapshot) --
 was counted by both halves while the record half keyed settled-ness on the
@@ -293,7 +292,6 @@ from ._facts import (
     AnchorPoint,
     governing_anchor,
     governing_anchor_on,
-    planned_cash_rows,
     reconciled_through,
     resolve_anchor,
 )
@@ -361,7 +359,6 @@ __all__ = [
     "own_amounts_by_key",
     "own_amounts_by_key_or_none",
     "owner_cash_records",
-    "planned_cash_rows",
     "planned_deltas",
     "posted_purchase_sum",
     "reconciled_through",

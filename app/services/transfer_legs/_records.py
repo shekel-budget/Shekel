@@ -18,11 +18,10 @@ leg's record is READ off its transfer's list for its side
 (:attr:`~TransferLeg.record`, **ruling#1984**), which these loaders fill; one
 side's lazy read goes through the list's relationship, whose join is the same
 side link.  Plan step ``balance:X-bi-6-4d-2`` moved the join off the shadows
-HERE, once, for every reader built on it. The plan half's
-:func:`planned_transfer_legs` and :func:`unpaid_leg`, one transfer asked again by its
-id, live here too: a still-Projected transfer's side
-holds no record (the status-band rule, :mod:`app.side_band_infrastructure`), so
-they read the transfer alone.
+HERE, once, for every reader built on it.  :func:`unpaid_leg`, one unpaid transfer
+asked again by its id, lives here too: a still-Projected transfer's side holds no
+record (the status-band rule, :mod:`app.side_band_infrastructure`), so it reads the
+transfer alone.
 
 **This module names the movement table's columns because it stands below the one
 reader of money that moved** (:mod:`app.services.money_moved`, step#6231), which
@@ -59,53 +58,6 @@ from app.services.transfer_legs._leg import (
 from app.utils.balance_predicates import is_projected_clause
 
 
-def planned_transfer_legs(
-    account_id: int, scenario_id: int, *, options: tuple,
-) -> list[TransferLeg]:
-    """Return every still-planned leg of a projected transfer *account_id* is on.
-
-    The plan-half loader behind the cash fold's plan
-    (:func:`app.services.cash_ledger.planned_cash_rows`) and the loan
-    partition's projected half
-    (:func:`app.services.loan_loaders.projected_income_legs`): one statement
-    against ``budget.transfers``, scoped by account and scenario, narrowed to
-    live still-Projected parents through the SAME shared builder the shadow
-    loaders narrow with (:func:`~app.utils.balance_predicates.is_projected_clause`),
-    so the plan half and the record half cannot disagree about which status is
-    "still planned".
-
-    **It takes no period window, for the reason the cash plan loader does not**
-    (``cash_ledger._facts.planned_cash_rows``): a fold over a windowed plan is a
-    fold over a different account, and an argument a caller can get wrong is a
-    defect rather than a contract.
-
-    **The caller states the loads that cost a round trip** (the rule plan step
-    ``balance:X-bl-2a`` gave the shadow loaders), for its OWN reads of the
-    parents: pricing loads what it reads itself since step#4093, so the cash
-    fold's plan, priced through its door (``cash_ledger.planned_deltas``),
-    passes ``()`` (task#4541), and the loan partition
-    (``loan_loaders.projected_income_legs``) adds the period it sorts on.
-    Required rather than defaulted, so a new caller
-    decides instead of inheriting a guess.
-
-    Args:
-        account_id: The account whose legs to load -- either side.
-        scenario_id: The budget scenario the transfers live in.
-        options: The loader options for every relationship the caller will
-            traverse on the parents, rooted at
-            :class:`~app.models.transfer.Transfer`.
-
-    Returns:
-        One :class:`TransferLeg` per matching transfer, its side on this
-        account, unordered, its side's records not pre-loaded (no reader of
-        the fold's plan reads one); ``[]`` for an account no
-        still-projected transfer touches.
-    """
-    return _still_planned_legs(
-        account_id, options, Transfer.scenario_id == scenario_id,
-    )
-
-
 def unpaid_leg(transfer_id: int, account_id: int) -> TransferLeg | None:
     """Return *transfer_id*'s leg on *account_id* as it stands now, while it is unpaid.
 
@@ -121,56 +73,13 @@ def unpaid_leg(transfer_id: int, account_id: int) -> TransferLeg | None:
         The leg, its side's records not pre-loaded; ``None`` once the transfer is paid,
         cancelled or deleted, or no longer has *account_id* at either end.
     """
-    return next(iter(_still_planned_legs(account_id, (), Transfer.id == transfer_id)), None)
-
-
-def _still_planned_legs(
-    account_id: int, options: tuple, *filters,
-) -> list[TransferLeg]:
-    """Return the legs on *account_id* of live, still-Projected transfers.
-
-    The ONE statement of "this transfer's leg on this account is still
-    planned" for :func:`planned_transfer_legs` and
-    :func:`unpaid_leg`: the parent is live and Projected (the
-    shared :func:`~app.utils.balance_predicates.is_projected_clause`) and the
-    account is one of its endpoints.  Each caller adds its own scope.
-
-    **The parent's status decides alone** (plan step ``balance:X-bi-6-5``'s
-    third leaf).  From plan step ``balance:X-bi-4a`` a side's DATED record
-    decided too (ruling **R-BAL79**): a still-Projected transfer holding one
-    was emitted for its other side only, so the settled half, which reads
-    that record, and this one could not both count it.  The status-band rule
-    (:mod:`app.side_band_infrastructure`) refuses that state at commit -- a
-    record is dated exactly while its transfer is Paid or Received -- so the
-    test excluded nothing a transaction can leave, and no reader of these
-    legs runs inside the one act that stages it (the transfer writer dates
-    the records before it writes the status,
-    ``transfer_service._status.apply_status_to_all_three``, and reads no leg
-    between).
-
-    Args:
-        account_id: The account whose legs to load -- either side.
-        options: The caller's loader options, rooted at ``Transfer``.
-        *filters: The caller's further clauses over ``Transfer``.
-
-    Returns:
-        The legs, unordered, their sides' records not pre-loaded.
-    """
-    transfers = (
-        db.session.query(Transfer)
-        .options(*options)
-        .filter(
-            *filters,
-            Transfer.is_deleted.is_(False),
-            is_projected_clause(Transfer),
-            or_(
-                Transfer.from_account_id == account_id,
-                Transfer.to_account_id == account_id,
-            ),
-        )
-        .all()
-    )
-    return [leg_of(transfer, account_id) for transfer in transfers]
+    transfer = db.session.query(Transfer).filter(
+        Transfer.id == transfer_id,
+        Transfer.is_deleted.is_(False),
+        is_projected_clause(Transfer),
+        or_(Transfer.from_account_id == account_id, Transfer.to_account_id == account_id),
+    ).one_or_none()
+    return None if transfer is None else leg_of(transfer, account_id)
 
 
 def _side_records() -> Query:

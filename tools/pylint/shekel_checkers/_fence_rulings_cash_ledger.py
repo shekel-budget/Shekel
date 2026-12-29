@@ -54,19 +54,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``resolve_anchor``'s ruling verbatim -- a stored user-asserted FACT,
     # not a computed projection.
     "governing_anchor",
-    # The PLAN loader (plan step X-b), a non-producer on the same ground
-    # as its settled twin ``money_moved.moved_on``: it SELECTS rows and
-    # returns them unchanged.  Its WINDOWED sibling
-    # ``load_balance_transactions`` carried this same ruling until plan step
-    # X-g4b deleted it with the anchor-forward producer that was its last
-    # caller.  It is the weaker of the two shapes, deliberately -- the
-    # settled loader returns facts
-    # already VALUED and DATED, while this one cannot date anything, because
-    # a projected row's effective date is ``max(attribution, as_of + 1d)``
-    # (ruling R-G) and this package reads no clock.  Rows in, rows out; the
-    # dating, the valuation and the prefix-sum that make them a balance are
-    # all seam-private in ``balance_at._cash_fold``.
-    "planned_cash_rows",
     # ``_amounts`` -- what ONE row is worth to checking.  An amount per
     # TRANSACTION is not a balance per ACCOUNT.  The cash analog of
     # ``loan_ledger``'s ``split_*`` rulings below, and carried for the same
@@ -229,9 +216,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # step#4093, ruling#4121): it re-selects by primary key what
     # a settle's figure would fetch an input for, and returns nothing.
     # It prices nothing, folds nothing, dates nothing and reads no anchor --
-    # a load, on the ground ``planned_cash_rows`` stands on as a loader that
-    # SELECTS rows and returns them unchanged, and further from a balance
-    # still, since it returns none at all.
+    # a load that returns nothing, and a balance is a figure returned.
     "load_settlement_inputs",
     # Its twin for a read pass's owner-wide load of the recurring
     # definitions (ruling#4826): the same loader over the definition

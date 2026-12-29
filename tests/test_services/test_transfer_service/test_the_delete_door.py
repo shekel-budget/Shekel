@@ -11,10 +11,9 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.models.transfer import Transfer
 from app.services import transfer_service
-from app.services.transfer_legs import planned_transfer_legs
+from app.services.transfer_legs import unpaid_leg
 from app.exceptions import NotFoundError
 from app.extensions import db
-from tests._empty import EMPTY_LIST
 from tests._test_helpers import transfer_amount
 
 from ._helpers import _create_basic_transfer, _reread
@@ -152,8 +151,8 @@ class TestHideTransfer:
         """The flag alone moves: still Projected at $250.00, and in neither account's plan.
 
         The door returns the session's own row, the one it hid, by identity.  Each
-        endpoint's plan loader holds a leg of the transfer before the hide, a guard on
-        the input, and none after.
+        endpoint has an unpaid side of the transfer before the hide, a guard on the
+        input, and none after.
         """
         with app.app_context():
             td = transfer_data
@@ -161,11 +160,9 @@ class TestHideTransfer:
             xfer_id = xfer.id
             endpoints = (xfer.from_account_id, xfer.to_account_id)
             for account_id in endpoints:
-                assert [
-                    leg.transfer.id for leg in planned_transfer_legs(
-                        account_id, td["scenario"].id, options=(),
-                    )
-                ] == [xfer_id], "precondition: each endpoint plans its leg"
+                assert unpaid_leg(
+                    xfer_id, account_id,
+                ) is not None, "precondition: each endpoint plans its leg"
 
             hidden = transfer_service.hide_transfer(xfer_id, td["user"].id)
 
@@ -175,9 +172,7 @@ class TestHideTransfer:
                 True, ref_cache.status_id(StatusEnum.PROJECTED), Decimal("250.00"),
             )
             for account_id in endpoints:
-                assert planned_transfer_legs(
-                    account_id, td["scenario"].id, options=(),
-                ) == EMPTY_LIST
+                assert unpaid_leg(xfer_id, account_id) is None
 
     def test_one_hidden_already_is_not_found(self, app, transfer_data):
         """A hidden transfer is absent to this door, as to an edit, and stays hidden."""

@@ -29,9 +29,16 @@ from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.recurrence import DueOn
 from tests import _events
 from tests._card_terms import a_visa
+from tests._carried_envelopes import assert_closed_carrying_nothing, press_carry_forward
 from tests._held_clock import held_at, signed_in_on
 from tests._recurring_items import row_answering
-from tests._test_helpers import add_txn, clear_the_schedule, rhythm_of, shift_form_value
+from tests._test_helpers import (
+    add_txn,
+    clear_the_schedule,
+    resolved_amount,
+    rhythm_of,
+    shift_form_value,
+)
 from tests.test_routes.test_a_line_re_dated import _re_date
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
     _asked_about,
@@ -42,11 +49,6 @@ from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _edit, _set_up
 from tests.test_routes.test_card_repeating_row_moved import _regenerate
-from tests.test_services.test_carry_forward_service.test_what_goes_back import (
-    _assert_closed_carrying_nothing,
-    _carry,
-    _plan_of,
-)
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _OVER = LeftoverAnswerEnum.CARRIES_OVER
@@ -199,10 +201,10 @@ class TestItGoesWithItsPaycheck:
         with held_at(_JUL_2):
             _events.bought(spent_from, Decimal("60.00"), date(2026, 6, 20))
             db.session.commit()
-            _carry(seed_user, _paycheck(_JUN_18), _paycheck(_JUL_2))
+            press_carry_forward(seed_user, _paycheck(_JUN_18), _paycheck(_JUL_2))
 
-        _assert_closed_carrying_nothing(spent_from, "60.00")
-        assert _plan_of(after) == Decimal("100.00")
+        assert_closed_carrying_nothing(spent_from, "60.00")
+        assert resolved_amount(after) == Decimal("100.00")
 
     def test_to_a_later_day_too_and_it_can_still_be_taken_back(self, client, seed_user):
         """From Jan 30's, paid Feb 2 now: "Carries over" starting with that one ends it.
@@ -390,13 +392,15 @@ class TestMoneyCarriedIntoABillsPaycheck:
                 row_answering(item, date(2026, 4, 28)), Decimal("52.10"), date(2026, 4, 30),
             )
             db.session.commit()
-            _carry(seed_user, _paycheck(date(2026, 4, 24)), _paycheck(date(2026, 5, 22)))
+            press_carry_forward(
+                seed_user, _paycheck(date(2026, 4, 24)), _paycheck(date(2026, 5, 22)),
+            )
             _edit(client, item, starts_on=_JUN_18.isoformat(), next_due_taken_by="2")
             _changed(client, item, _UNPAID, _JUN_19)
             add_txn(db.session, seed_user, _paycheck(_JUN_19), "Cash", "50.00")
             db.session.commit()
             row = row_answering(item, _JUN_18)
-            assert (row.payday, _plan_of(row)) == (_JUN_5, Decimal("147.90"))
+            assert (row.payday, resolved_amount(row)) == (_JUN_5, Decimal("147.90"))
             was = item.version_id
 
             assert _post_rebuild(client, _JUN_5, **rebuilt).status_code == 302
@@ -419,7 +423,7 @@ class TestMoneyCarriedIntoABillsPaycheck:
             ).status_code == 302
 
             row = row_answering(item, _JUN_18)
-            assert (row.payday, _plan_of(row)) == (_JUN_18, Decimal("147.90"))
+            assert (row.payday, resolved_amount(row)) == (_JUN_18, Decimal("147.90"))
             assert _answers(item)[_JUN_18] is _OVER
 
 

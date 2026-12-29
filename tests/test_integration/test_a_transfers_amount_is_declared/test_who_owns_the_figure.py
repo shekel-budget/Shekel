@@ -26,8 +26,8 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     transfer_amount,
 )
-from tests.test_integration.test_transfer_settle_freeze._helpers import _derived_loan_transfer
 from tests._test_helpers import rendered_transfer_amount
+from tests.test_integration._live_loan_transfer import first_loan_payment
 
 from ._helpers import _CONTRACT, _TYPED, _plain_transfer, _reread
 
@@ -268,7 +268,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
         frozen leg would still read ``$1,499.10``.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             loan_id = xfer.to_account_id
             xfer_id = xfer.id
 
@@ -318,7 +318,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
         period move.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             user_id = seed_user["user"].id
             xfer_id = xfer.id
 
@@ -366,7 +366,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
         assembled by hand grades an arm a browser never takes.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id = xfer.id
             assert transfer_amount(xfer) == _CONTRACT
 
@@ -409,7 +409,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
         grades a taken leg moved by the form.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id = xfer.id
 
             # 1. The owner types $1,325.00 through the real form.
@@ -467,7 +467,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
         carries the echoed amount and NO flag at all.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id = xfer.id
 
             resp = auth_client.patch(
@@ -531,7 +531,7 @@ class TestWhoOwnsTheFigureAfterAnEdit:
         class 1; the account is the same one).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id, leg_account_id = xfer.id, xfer.from_account_id
             stored_before = xfer.amount
 

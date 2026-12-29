@@ -26,9 +26,10 @@ from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.money_moved import moved_on
-from app.services.statement_match import AddPass
+from app.services.statement_match import AddPass, accept_match
 from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
+from tests._cards import add_savings
 from tests._events import (
     bought,
     event,
@@ -39,6 +40,8 @@ from tests._events import (
     purchases_of,
 )
 from tests._filed_lines import filed_by
+from tests._match_submission import a_submission
+from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
@@ -48,11 +51,6 @@ from tests._test_helpers import (
     typed,
     undo_payment,
 )
-from tests.test_services.test_cc5_4a1_settlement_subject._helpers import (
-    _accept,
-    _first_day,
-    _savings,
-)
 
 
 def _reopened_lump(seed_user, home, tender):
@@ -61,7 +59,7 @@ def _reopened_lump(seed_user, home, tender):
     Returns:
         The Projected envelope, holding no payment and named by no match.
     """
-    bank_day = _first_day(seed_user)
+    bank_day = day_of(seed_user, 1)
     envelope = generate_row_of(
         make_expense_template(
             db.session, seed_user, amount="120.00", name="Groceries",
@@ -80,7 +78,9 @@ def _reopened_lump(seed_user, home, tender):
         posted_on=bank_day, description="KROGER LUMP",
     )
     db.session.commit()
-    _accept(seed_user, tender, [lump_line], [envelope])
+    scope = a_scope(seed_user, tender)
+    accept_match(a_submission(scope, lines=[lump_line], transactions=[envelope]), scope)
+    db.session.commit()
     assert payment_of(envelope).side.account_id == tender.id, (
         "precondition: the lump left *tender*"
     )
@@ -159,7 +159,7 @@ def _accounts(request, seed_user):
     """
     checking = seed_user["account"]
     if request.param == "elsewhere":
-        savings = _savings(seed_user)
+        savings = add_savings(seed_user, observed_on=day_of(seed_user))
         db.session.commit()
         return savings, checking
     return checking, checking
@@ -179,7 +179,7 @@ def test_a_bank_line_files_into_the_reopened_envelope(app, seed_user, accounts):
         before = _before(seed_user, home, tender)
         walmart = a_bank_line(
             seed_user, an_import(seed_user, home), amount="-30.00",
-            posted_on=_first_day(seed_user), description="WALMART",
+            posted_on=day_of(seed_user, 1), description="WALMART",
         )
         db.session.commit()
         scope = a_scope(seed_user, home)
@@ -212,12 +212,12 @@ def test_a_purchase_under_the_reopened_envelope_matches(app, seed_user, accounts
         # already be inside a reading taken after the add.
         before = _before(seed_user, home, tender)
         purchase = bought(
-            envelope, Decimal("30.00"), _first_day(seed_user), description="Kroger",
+            envelope, Decimal("30.00"), day_of(seed_user, 1), description="Kroger",
         )
         db.session.commit()
         kroger = a_bank_line(
             seed_user, an_import(seed_user, home), amount="-30.00",
-            posted_on=_first_day(seed_user), description="KROGER",
+            posted_on=day_of(seed_user, 1), description="KROGER",
         )
         db.session.commit()
         matched(kroger, purchase)

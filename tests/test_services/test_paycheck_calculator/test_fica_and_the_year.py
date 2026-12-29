@@ -13,16 +13,15 @@ from app.utils.money import ZERO
 from tests._empty import EMPTY_LIST
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
-
-from ._helpers import (
-    TWO_PLACES,
-    FakeRaise,
-    _period,
-    FakeStateTaxRules,
+from tests.test_services._paycheck_stand_ins import (
     FakeFicaRules,
     FakeProfile,
+    FakeRaise,
+    FakeStateTaxRules,
     wages_before,
 )
+
+from ._helpers import TWO_PLACES, _period
 
 
 class TestCumulativeWages:

@@ -33,6 +33,14 @@ from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
 from tests import _events
 from tests._card_terms import a_visa
+from tests._carried_envelopes import (
+    answer_from,
+    assert_rolled_into,
+    carry_arguments,
+    gas_turned_bill,
+    press_carry_forward,
+    spend_on_payday,
+)
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     bare_expense_template,
@@ -42,38 +50,14 @@ from tests._test_helpers import (
     generate_row_of,
     make_cadence_rule,
     make_expense_template,
+    resolved_amount,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 
-from ._helpers import _assert_rolled_into, _plan_of
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _UNPAID = LeftoverAnswerEnum.UNPAID_UNTIL_PAID
-
-
-def _set(template, answer, period):
-    """Change what *template*'s item does from *period*'s paycheck on, flushed."""
-    save_answer(template, AnswerSave(
-        answer_id=ref_cache.leftover_answer_id(answer),
-        type_id=template.transaction_type_id, payday=period.start_date,
-    ))
-    db.session.flush()
-
-
-def _gas(seed_user, envelopes, bill_from, *, account=None):
-    """Return an $80.00 "Gas" with a row in each of *envelopes*, a bill from *bill_from*.
-
-    On checking, or on *account*.
-    """
-    template = make_expense_template(
-        db.session, seed_user, name="Gas", amount="80.00",
-        category_key="Groceries", is_envelope=True, account=account,
-    )
-    rows = [generate_row_of(template, period) for period in envelopes]
-    _set(template, _UNPAID, bill_from)
-    db.session.commit()
-    return template, rows
 
 
 def _trip(seed_user, placed, bill_from, *, account=None):
@@ -93,7 +77,7 @@ def _trip(seed_user, placed, bill_from, *, account=None):
         )
         for period in placed
     ]
-    _set(template, _UNPAID, bill_from)
+    answer_from(template, _UNPAID, bill_from)
     db.session.commit()
     return rows
 
@@ -105,32 +89,9 @@ def _type_zero(row):
     db.session.commit()
 
 
-def _spend(row, amount):
-    """Record a purchase of *amount* under *row* on its payday, committed."""
-    _events.bought(row, Decimal(amount), row.payday)
-    db.session.commit()
-
-
-def _asked(seed_user, source, target):
-    """Return the arguments both of Carry Forward's entry points take."""
-    return (
-        (source.id, target.id, seed_user["scenario"].id),
-        {"balance_ctx": BalanceContext.build(seed_user["user"].id)},
-    )
-
-
-def _carry(seed_user, source, target):
-    """Press Carry Forward from *source* to *target*, committed; the count it answers."""
-    args, kwargs = _asked(seed_user, source, target)
-    count = carry_forward_service.carry_forward_unpaid(*args, **kwargs)
-    db.session.commit()
-    db.session.expire_all()
-    return count
-
-
 def _window(seed_user, source, target):
     """Return the preview the window draws."""
-    args, kwargs = _asked(seed_user, source, target)
+    args, kwargs = carry_arguments(seed_user, source, target)
     return carry_forward_service.preview_carry_forward(*args, **kwargs)
 
 
@@ -172,11 +133,11 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
         """The bill plans $80.00 and the line beside it $27.90, and the window says so."""
         with app.app_context():
             here, there = seed_periods_today[:2]
-            template, (source, bill) = _gas(seed_user, [here, there], there)
-            _spend(source, "52.10")
+            template, (source, bill) = gas_turned_bill(seed_user, [here, there], there)
+            spend_on_payday(source, "52.10")
 
             (plan,) = _window(seed_user, here, there).plans
-            assert _carry(seed_user, here, there) == 1
+            assert press_carry_forward(seed_user, here, there) == 1
 
             assert (plan.kind, plan.beside_a_bill, plan.blocked) == (
                 carry_forward_service.PLAN_KIND_ENVELOPE, True, False,
@@ -184,9 +145,9 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             assert plan.leftover == Decimal("27.90")
             assert settled_figure(source) == Decimal("52.10")
             assert _live_rows(template, there) == [bill, source.rolled_into]
-            assert _plan_of(bill) == Decimal("80.00")
+            assert resolved_amount(bill) == Decimal("80.00")
             assert bill.carried_from == EMPTY_LIST
-            _assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
+            assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
             assert source.rolled_into.occurs_on is None
             assert source.rolled_into.tracks_purchases is False
 
@@ -194,9 +155,9 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
         """$80.00 left checking, not $107.90, and the $27.90 still waits."""
         with app.app_context():
             here, there = seed_periods_today[:2]
-            _template, (source, bill) = _gas(seed_user, [here, there], there)
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            _template, (source, bill) = gas_turned_bill(seed_user, [here, there], there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
 
             transaction_service.settle_transaction(bill)
             db.session.commit()
@@ -205,46 +166,46 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             assert source.rolled_into.status_id == ref_cache.status_id(
                 StatusEnum.PROJECTED,
             )
-            assert _plan_of(source.rolled_into) == Decimal("27.90")
+            assert resolved_amount(source.rolled_into) == Decimal("27.90")
 
     def test_the_line_moves_whole_next_time(self, app, seed_user, seed_periods_today):
         """The bill is paid; the line is carried on as a bill is, still worth $27.90."""
         with app.app_context():
             here, there, after = seed_periods_today[:3]
-            template, (source, bill, next_bill) = _gas(
+            template, (source, bill, next_bill) = gas_turned_bill(
                 seed_user, [here, there, after], there,
             )
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
             line = source.rolled_into
             transaction_service.settle_transaction(bill)
             db.session.commit()
 
             (plan,) = _window(seed_user, there, after).plans
-            _carry(seed_user, there, after)
+            press_carry_forward(seed_user, there, after)
 
             assert plan.kind == carry_forward_service.PLAN_KIND_DISCRETE
             assert _live_rows(template, after) == [next_bill, line]
-            assert _plan_of(next_bill) == Decimal("80.00")
-            _assert_rolled_into(line, "27.90", source, own="0.00")
+            assert resolved_amount(next_bill) == Decimal("80.00")
+            assert_rolled_into(line, "27.90", source, own="0.00")
 
     def test_a_second_envelopes_money_joins_the_first(self, app, seed_user, seed_periods_today):
         """27.90 from the first and 80.00 - 30.00 from the second: one line of $77.90."""
         with app.app_context():
             first_pay, second_pay, there = seed_periods_today[:3]
-            template, (first, second, bill) = _gas(
+            template, (first, second, bill) = gas_turned_bill(
                 seed_user, [first_pay, second_pay, there], there,
             )
-            _spend(first, "52.10")
-            _spend(second, "30.00")
+            spend_on_payday(first, "52.10")
+            spend_on_payday(second, "30.00")
 
-            _carry(seed_user, first_pay, there)
+            press_carry_forward(seed_user, first_pay, there)
             line = first.rolled_into
-            _carry(seed_user, second_pay, there)
+            press_carry_forward(seed_user, second_pay, there)
 
             assert _live_rows(template, there) == [bill, line]
-            _assert_rolled_into(line, "77.90", first, second, own="0.00")
-            assert _plan_of(bill) == Decimal("80.00")
+            assert_rolled_into(line, "77.90", first, second, own="0.00")
+            assert resolved_amount(bill) == Decimal("80.00")
 
     def test_a_bill_typed_down_to_nothing_is_still_the_bill(
         self, app, seed_user, seed_periods_today,
@@ -252,15 +213,15 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
         """This month's Gas is $0.00, so it plans $0.00 and the $27.90 waits beside it."""
         with app.app_context():
             here, there = seed_periods_today[:2]
-            template, (source, bill) = _gas(seed_user, [here, there], there)
+            template, (source, bill) = gas_turned_bill(seed_user, [here, there], there)
             _type_zero(bill)
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
 
             assert _live_rows(template, there) == [bill, source.rolled_into]
-            assert _plan_of(bill) == Decimal("0.00")
+            assert resolved_amount(bill) == Decimal("0.00")
             assert bill.carried_from == EMPTY_LIST
-            _assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
+            assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
 
     def test_one_fully_spent_is_followed_by_an_empty_line(
         self, app, seed_user, seed_periods_today,
@@ -268,12 +229,12 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
         """A purchase removed later still reaches the paycheck (ruling#3976): $52.10."""
         with app.app_context():
             here, there = seed_periods_today[:2]
-            _template, (source, bill) = _gas(seed_user, [here, there], there)
-            _spend(source, "27.90")
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            _template, (source, bill) = gas_turned_bill(seed_user, [here, there], there)
+            spend_on_payday(source, "27.90")
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
             line = source.rolled_into
-            _assert_rolled_into(line, "0.00", source, own="0.00")
+            assert_rolled_into(line, "0.00", source, own="0.00")
 
             (removed,) = [
                 event for event in _events.purchases_of(source)
@@ -283,8 +244,8 @@ class TestTheMoneyWaitsOnALineOfItsOwn:
             db.session.commit()
             db.session.expire_all()
 
-            _assert_rolled_into(line, "52.10", source, own="0.00")
-            assert _plan_of(bill) == Decimal("80.00")
+            assert_rolled_into(line, "52.10", source, own="0.00")
+            assert resolved_amount(bill) == Decimal("80.00")
 
 
 class TestTheDayTheLineIsDue:
@@ -307,14 +268,14 @@ class TestTheDayTheLineIsDue:
         freeze_today(monkeypatch, date(2026, 1, 22))
         with app.app_context():
             here, there = seed_periods[:2]
-            _template, (source, _bill) = _gas(
+            _template, (source, _bill) = gas_turned_bill(
                 seed_user, [here, there], there,
                 account=a_visa(seed_user) if on_a_card else None,
             )
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
 
-            _assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
+            assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
             assert source.rolled_into.due_date == due
 
     @pytest.mark.parametrize(("on_a_card", "due"), [
@@ -334,13 +295,13 @@ class TestTheDayTheLineIsDue:
                 seed_user, [here], there,
                 account=a_visa(seed_user) if on_a_card else None,
             )
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
 
-            _assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
+            assert_rolled_into(source.rolled_into, "27.90", source, own="0.00")
             assert source.rolled_into.due_date == due
 
-    @pytest.mark.parametrize("make", [_gas, _trip], ids=["repeating", "one-time"])
+    @pytest.mark.parametrize("make", [gas_turned_bill, _trip], ids=["repeating", "one-time"])
     def test_an_empty_envelope_that_moves_there_too(
         self, app, monkeypatch, seed_user, seed_periods, make,
     ):
@@ -355,7 +316,7 @@ class TestTheDayTheLineIsDue:
             (empty,) = made[1] if isinstance(made, tuple) else made
             _type_zero(empty)
 
-            _carry(seed_user, here, there)
+            press_carry_forward(seed_user, here, there)
 
             assert empty.pay_period_id == there.id
             assert empty.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
@@ -369,17 +330,17 @@ class TestTheBillIsStillPlanned:
         """The paycheck held no row of Gas when the money came: its $80.00 comes too."""
         with app.app_context():
             here, there = seed_periods_today[:2]
-            template, (source,) = _gas(seed_user, [here], there)
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            template, (source,) = gas_turned_bill(seed_user, [here], there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
             line = source.rolled_into
             assert _live_rows(template, there) == [line]
 
             bill = generate_row_of(template, there)
             db.session.commit()
 
-            assert _plan_of(bill) == Decimal("80.00")
-            _assert_rolled_into(line, "27.90", source, own="0.00")
+            assert resolved_amount(bill) == Decimal("80.00")
+            assert_rolled_into(line, "27.90", source, own="0.00")
 
     def test_a_bill_whose_day_moves_is_kept(self, app, seed_user, seed_periods):
         """Gas moves from every paycheck to the 15th: Jan 2 to 15's holds bill and line.
@@ -394,9 +355,9 @@ class TestTheBillIsStillPlanned:
                     day.day == 15 for day in _days_of(period)
                 )
             )
-            template, (source, bill) = _gas(seed_user, [here, there], there)
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            template, (source, bill) = gas_turned_bill(seed_user, [here, there], there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
             line = source.rolled_into
             assert bill.occurs_on.day != 15
 
@@ -409,8 +370,8 @@ class TestTheBillIsStillPlanned:
             assert line in rows
             (moved,) = [row for row in rows if row is not line]
             assert moved.occurs_on.day == 15
-            assert _plan_of(moved) == Decimal("80.00")
-            _assert_rolled_into(line, "27.90", source, own="0.00")
+            assert resolved_amount(moved) == Decimal("80.00")
+            assert_rolled_into(line, "27.90", source, own="0.00")
 
 
     def test_following_the_template_leaves_the_line_as_it_is(
@@ -423,9 +384,9 @@ class TestTheBillIsStillPlanned:
         """
         with app.app_context():
             here, there = seed_periods_today[:2]
-            template, (source, bill) = _gas(seed_user, [here, there], there)
-            _spend(source, "52.10")
-            _carry(seed_user, here, there)
+            template, (source, bill) = gas_turned_bill(seed_user, [here, there], there)
+            spend_on_payday(source, "52.10")
+            press_carry_forward(seed_user, here, there)
             line = source.rolled_into
             state_template_price(template, "90.00", effective_on=there.start_date)
             db.session.commit()
@@ -439,8 +400,8 @@ class TestTheBillIsStillPlanned:
             db.session.expire_all()
 
             assert asked == [line.id]
-            assert _plan_of(bill) == Decimal("90.00")
-            _assert_rolled_into(line, "27.90", source, own="0.00")
+            assert resolved_amount(bill) == Decimal("90.00")
+            assert_rolled_into(line, "27.90", source, own="0.00")
 
 
 def _days_of(period):
@@ -460,18 +421,18 @@ class TestAOneTimeItem:
         with app.app_context():
             here, there = seed_periods_today[:2]
             source, bill = _trip(seed_user, [here, there], there)
-            _spend(source, "52.10")
+            spend_on_payday(source, "52.10")
 
             (plan,) = _window(seed_user, here, there).plans
             assert plan.blocked is True
             assert "Back to checking" in plan.block_reason
             with pytest.raises(ValidationError, match="Back to checking"):
-                _carry(seed_user, here, there)
+                press_carry_forward(seed_user, here, there)
             db.session.rollback()
 
             assert source.rolled_into_id is None
             assert source.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            assert _plan_of(bill) == Decimal("80.00")
+            assert resolved_amount(bill) == Decimal("80.00")
 
     def test_what_it_says_to_press_lets_it_through(self, app, seed_user, seed_periods_today):
         """Set to go back on its card, it closes at $52.10 and the bill is still a bill.
@@ -482,17 +443,17 @@ class TestAOneTimeItem:
         with app.app_context():
             here, there = seed_periods_today[:2]
             source, bill = _trip(seed_user, [here, there], there)
-            _spend(source, "52.10")
+            spend_on_payday(source, "52.10")
 
-            _set(source.template, _BACK, here)
+            answer_from(source.template, _BACK, here)
             db.session.commit()
 
             assert _window(seed_user, here, there).any_blocked is False
-            _carry(seed_user, here, there)
+            press_carry_forward(seed_user, here, there)
             assert settled_figure(source) == Decimal("52.10")
             assert source.rolled_into_id is None
             assert bill.tracks_purchases is False
-            assert _plan_of(bill) == Decimal("80.00")
+            assert resolved_amount(bill) == Decimal("80.00")
 
 
 class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
@@ -507,8 +468,8 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
         )
         source, target = (generate_row_of(template, period) for period in (here, there))
         db.session.commit()
-        _spend(source, spent)
-        _carry(seed_user, here, there)
+        spend_on_payday(source, spent)
+        press_carry_forward(seed_user, here, there)
         assert source.rolled_into is target
         return template, source, target
 
@@ -518,7 +479,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             template, source, target = self._carried(seed_user, *seed_periods[:2])
 
             with pytest.raises(ValidationError) as refused:
-                _set(template, _UNPAID, seed_periods[1])
+                answer_from(template, _UNPAID, seed_periods[1])
 
             assert str(refused.value) == (
                 f'"Gas" holds money carried into the '
@@ -527,7 +488,7 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
                 f"{day_with_year_if_not_this(date(2026, 1, 30))} paycheck on, not before."
             )
             assert target.tracks_purchases is True
-            _assert_rolled_into(target, "147.90", source)
+            assert_rolled_into(target, "147.90", source)
 
     def test_it_is_taken_from_the_paycheck_the_refusal_names(self, app, seed_user, seed_periods):
         """The envelope keeps its $147.90, and the next paycheck's Gas is a bill."""
@@ -535,12 +496,12 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             template, source, target = self._carried(seed_user, *seed_periods[:2])
             bill = generate_row_of(template, seed_periods[2])
 
-            _set(template, _UNPAID, seed_periods[2])
+            answer_from(template, _UNPAID, seed_periods[2])
             db.session.commit()
 
-            _assert_rolled_into(target, "147.90", source)
+            assert_rolled_into(target, "147.90", source)
             assert [row.tracks_purchases for row in (target, bill)] == [True, False]
-            assert _plan_of(bill) == Decimal("80.00")
+            assert resolved_amount(bill) == Decimal("80.00")
 
     def test_a_fully_spent_envelope_carried_into_it_is_refused_too(
         self, app, seed_user, seed_periods,
@@ -550,10 +511,10 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
             template, _source, target = self._carried(
                 seed_user, *seed_periods[:2], spent="80.00",
             )
-            assert _plan_of(target) == Decimal("80.00")
+            assert resolved_amount(target) == Decimal("80.00")
 
             with pytest.raises(ValidationError, match="holds money carried into the"):
-                _set(template, _UNPAID, seed_periods[1])
+                answer_from(template, _UNPAID, seed_periods[1])
 
     def test_a_one_time_envelope_given_no_date_is_refused_too(self, app, seed_user, seed_periods):
         """Trip's row there is $0.00 of its own, given no day, and holds 80.00 - 12.10.
@@ -564,14 +525,14 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
         with app.app_context():
             here, there, later = seed_periods[:3]
             (source,) = _trip(seed_user, [here], later)
-            _spend(source, "12.10")
-            _carry(seed_user, here, there)
+            spend_on_payday(source, "12.10")
+            press_carry_forward(seed_user, here, there)
             target = source.rolled_into
-            _assert_rolled_into(target, "67.90", source, own="0.00")
+            assert_rolled_into(target, "67.90", source, own="0.00")
             assert (target.stated_due_date, target.occurs_on) == (None, None)
 
             with pytest.raises(ValidationError, match="holds money carried into the"):
-                _set(source.template, _UNPAID, there)
+                answer_from(source.template, _UNPAID, there)
 
     def test_it_can_not_become_income_either(self, app, seed_user, seed_periods):
         """Income holds no money left over."""
@@ -593,14 +554,14 @@ class TestAnEnvelopeMoneyWasCarriedIntoStaysOne:
         """A wrong press put right: the bill is $80.00 again and the line still $67.90."""
         with app.app_context():
             here, there = seed_periods[:2]
-            template, (source, bill) = _gas(seed_user, [here, there], there)
-            _spend(source, "12.10")
-            _carry(seed_user, here, there)
+            template, (source, bill) = gas_turned_bill(seed_user, [here, there], there)
+            spend_on_payday(source, "12.10")
+            press_carry_forward(seed_user, here, there)
 
-            _set(template, _BACK, there)
-            _set(template, _UNPAID, there)
+            answer_from(template, _BACK, there)
+            answer_from(template, _UNPAID, there)
             db.session.commit()
 
             assert bill.tracks_purchases is False
-            assert _plan_of(bill) == Decimal("80.00")
-            _assert_rolled_into(source.rolled_into, "67.90", source, own="0.00")
+            assert resolved_amount(bill) == Decimal("80.00")
+            assert_rolled_into(source.rolled_into, "67.90", source, own="0.00")

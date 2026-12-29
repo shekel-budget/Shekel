@@ -37,13 +37,10 @@ from tests._recurring_items import (
     row_answering,
     schedule_of,
 )
+from tests._salary_profiles import archive_profile as _deactivate, job_and_its_paycheck
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 from tests.test_routes.test_card_repeating_row_moved import _move, _save
-from tests.test_services.test_archiving_a_salary_profile import (
-    _archive as _deactivate,
-    _salary_profile,
-)
 
 _FEB_25 = date(2026, 2, 25)
 _FEB_28 = date(2026, 2, 28)
@@ -207,7 +204,7 @@ def test_a_deactivated_profiles_paychecks_keep_their_amounts(auth_client, seed_u
     fixture's pay never changes, so that paycheck is given its own figure by the act the
     deactivation uses.
     """
-    profile, paycheck = _salary_profile(seed_user)
+    profile, paycheck = job_and_its_paycheck(seed_user)
     db.session.commit()
     recurrence_engine.generate_for_template(
         paycheck, schedule_of(seed_user["user"].id), seed_user["scenario"].id,

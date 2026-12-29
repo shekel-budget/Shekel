@@ -6,15 +6,10 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services import account_service, status_seam, transfer_recurrence
-from app.services.balance_at import BalanceContext
-from app.services.generation_schedule import GenerationSchedule
+from app.services import account_service, status_seam
 from app.services.transfer_legs import parent_of
 from tests._test_helpers import create_transfer, open_books_before_the_first_assertion
-from tests.test_integration.test_loan_transfer_live_amount._helpers import (
-    _build_derived_loan_transfer,
-    _side_leg,
-)
+from tests.test_integration._live_loan_transfer import side_leg
 
 
 #: P&I 1,199.10 + escrow 300.00, the figure the freeze captures.
@@ -23,44 +18,6 @@ _LIVE_PITI = Decimal("1499.10")
 
 #: The deliberately stale price the template's dormant series states.
 _STALE = Decimal("1.00")
-
-
-def _derived_loan_transfer(seed_user, seed_periods):
-    """Return one projected loan-payment transfer.
-
-    Built on the derive-from-loan fixture the live-override integration test
-    already owns, so the two grade the same loan with the same arithmetic: a
-    $200k / 6% / 360mo mortgage with $3,600/yr escrow behind a recurring
-    transfer whose stated price is stale.
-
-    It returned the transfer AND its expense shadow until plan step
-    ``balance:X-bi-6-4d-2``, where a transfer became one row and the shadow
-    stopped being born (ruling **R-BAL167** class 4).  Four callers read the
-    shadow and every other discarded it: three read only its ``account_id``,
-    the transfer's from-account, where the expense twin sat; one read the
-    period it was filed in and its due date, both copied off the transfer.
-    Each reads the transfer's own column now.
-    """
-    loan, _escrow, scenario_id, template, _rule, _periods = (
-        _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
-    )
-    transfer_recurrence.generate_for_template(
-        template,
-        GenerationSchedule.for_period_ids(
-            BalanceContext.build(template.user_id), {p.id for p in seed_periods},
-        ),
-        scenario_id,
-    )
-    db.session.commit()
-
-    xfer = (
-        db.session.query(Transfer)
-        .filter_by(to_account_id=loan.id)
-        .order_by(Transfer.id)
-        .first()
-    )
-    assert xfer is not None, "expected a generated loan-payment transfer"
-    return xfer
 
 
 def _plain_transfer(
@@ -112,12 +69,12 @@ def _sides(xfer_id):
 def _side_settlement(xfer_id, account_id):
     """Return the settlement *xfer_id*'s side on *account_id* records, or ``None``.
 
-    ``status_seam.recorded_settlement`` of :func:`_side_leg`'s parent
+    ``status_seam.recorded_settlement`` of :func:`side_leg`'s parent
     (**ruling#1983**): the record's figure and who wrote it.  It read the
     side-shaped twin ``recorded_leg_settlement`` until that ruling, and the
     ``recorded_settlement(shadow)`` before plan step ``balance:X-bi-6-4d-2``
     (ruling **R-BAL167** class 4).
     """
     return status_seam.recorded_settlement(
-        parent_of(_side_leg(xfer_id, account_id)),
+        parent_of(side_leg(xfer_id, account_id)),
     )

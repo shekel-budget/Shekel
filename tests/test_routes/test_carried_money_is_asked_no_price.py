@@ -17,17 +17,15 @@ import pytest
 from app.extensions import db
 from app.models.transaction import Transaction
 from tests._cards import add_savings
+from tests._carried_envelopes import (
+    assert_rolled_into,
+    gas_turned_bill,
+    press_carry_forward,
+    spend_on_payday,
+)
 from tests._statement_forms import form_fields
+from tests._test_helpers import resolved_amount
 from tests.test_routes._row_cards import submit_row_card
-from tests.test_services.test_carry_forward_service._helpers import (
-    _assert_rolled_into,
-    _plan_of,
-)
-from tests.test_services.test_carry_forward_service.test_beside_a_bill import (
-    _carry,
-    _gas,
-    _spend,
-)
 
 _ASKS = "Some upcoming instances were hand-edited"
 
@@ -37,10 +35,10 @@ def _gas_with_money_waiting(app, seed_user, seed_periods_today):
     """The item, the envelope the money left, the bill beside it, and the bill after."""
     with app.app_context():
         here, there, after = seed_periods_today[4:7]
-        template, rows = _gas(seed_user, [here, there, after], there)
-        _spend(rows[0], "12.10")
-        _carry(seed_user, here, there)
-        _assert_rolled_into(rows[0].rolled_into, "67.90", rows[0], own="0.00")
+        template, rows = gas_turned_bill(seed_user, [here, there, after], there)
+        spend_on_payday(rows[0], "12.10")
+        press_carry_forward(seed_user, here, there)
+        assert_rolled_into(rows[0].rolled_into, "67.90", rows[0], own="0.00")
         yield template, *rows
 
 
@@ -74,8 +72,8 @@ def test_a_new_price_is_saved_with_no_page(auth_client, gas):
     assert _save(auth_client, template, amount="95.00").status_code == 302
 
     db.session.expire_all()
-    assert [_plan_of(row) for row in (bill, later)] == [Decimal("95.00")] * 2
-    _assert_rolled_into(envelope.rolled_into, "67.90", envelope, own="0.00")
+    assert [resolved_amount(row) for row in (bill, later)] == [Decimal("95.00")] * 2
+    assert_rolled_into(envelope.rolled_into, "67.90", envelope, own="0.00")
 
 
 def test_a_line_he_deleted_is_not_asked_about_either(auth_client, gas):
@@ -128,5 +126,5 @@ def test_a_move_with_a_new_price_asks_its_account_alone(auth_client, seed_user, 
         Transaction.id.in_([line.id, bill.id]),
     )
     assert {row.account.name for row in moved} == {"Savings"}
-    assert _plan_of(bill) == Decimal("95.00")
-    _assert_rolled_into(line, "67.90", envelope, own="0.00")
+    assert resolved_amount(bill) == Decimal("95.00")
+    assert_rolled_into(line, "67.90", envelope, own="0.00")

@@ -39,7 +39,7 @@ none (finding L1).  :func:`_side_record_fetches` counts those.
 """
 
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -71,11 +71,12 @@ from tests._review_pass import a_basis, a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
+    LoanSpec,
+    create_loan_account,
     create_settled_transfer,
     create_transfer,
     open_books_before_the_first_assertion,
 )
-from tests.test_services.test_loan_settled_legs._helpers import _loan
 
 from ._helpers import _savings
 
@@ -409,7 +410,11 @@ class TestNoPageReadsASideAlone:
         seen too (finding M2).
         """
         with app.app_context():
-            loan = _loan(seed_user)
+            loan = create_loan_account(seed_user, db.session, LoanSpec(
+                name="Settled Leg Loan", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2026, 2, 1), payment_day=1,
+            ))
+            db.session.commit()
             for index in (3, 4, 5):
                 period = seed_periods[index]
                 _paid(

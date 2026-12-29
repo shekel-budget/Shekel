@@ -26,15 +26,13 @@ from app.utils.dates import display_today
 from tests import _events
 from tests._card_items import redeemed_by_hand
 from tests._cards import add_card
+from tests._carried_envelopes import envelope_carried
 from tests._events import payment_of
 from tests._test_helpers import (
     add_txn,
     generate_row_of,
     make_expense_template,
     undo_payment,
-)
-from tests.test_services.test_carry_forward_service.test_a_revert_undoes_the_carry import (
-    _carried,
 )
 
 
@@ -152,7 +150,7 @@ class TestWhereTheUndoIsRefused:
 
     def test_an_envelope_whose_leftover_was_spent(self, seed_user, seed_periods):
         """Its leftover went into an envelope already paid: that one first."""
-        source, target = _carried(seed_user, seed_periods)
+        source, target = envelope_carried(seed_user, seed_periods)
         _paid(target)
         assert "Undo or reopen that one first" in status_seam.undo_refusal(source)
 

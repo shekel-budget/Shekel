@@ -9,6 +9,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.projection_inputs import load_payroll_feeds
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from tests._salary_profiles import job_paying, one_time_raise
 from tests._test_helpers import make_investment_account, pricing_over
 
 from ._helpers import (
@@ -16,8 +17,6 @@ from ._helpers import (
     _NO_RAISE_GROSS,
     _AS_OF_AFTER_RAISE,
     _AS_OF_BEFORE_RAISE,
-    _create_profile,
-    _add_one_time_raise,
 )
 
 
@@ -69,8 +68,8 @@ class TestThePerPeriodGrossIsTheENGINES:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
-            _add_one_time_raise(profile)
+            profile = job_paying(user_id, seed_user["scenario"].id)
+            one_time_raise(profile)
             account = make_investment_account(
                 seed_user, db.session, seed_periods[0], Decimal("10000.00"),
             )
@@ -97,7 +96,7 @@ class TestThePerPeriodGrossIsTheENGINES:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
+            profile = job_paying(user_id, seed_user["scenario"].id)
             account = make_investment_account(
                 seed_user, db.session, seed_periods[0], Decimal("10000.00"),
             )
@@ -184,8 +183,8 @@ class TestConsumerIntegration:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
-            _add_one_time_raise(
+            profile = job_paying(user_id, seed_user["scenario"].id)
+            one_time_raise(
                 profile, effective_month=2, effective_year=2026,
             )
             inv = make_investment_account(

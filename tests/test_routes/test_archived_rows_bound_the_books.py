@@ -29,7 +29,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.routes.accounts import opening as opening_route
-from app.services import planned_rows_books, transfer_recurrence
+from app.services import planned_rows_books
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.opening_service import (
     BooksOpening,
@@ -42,26 +42,22 @@ from app.services.transfer_service import TransfersUnanswered
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
 from tests._definition_edits import as_flashed
-from tests._test_helpers import (
-    make_cadence_rule,
-    months_deleted,
-    restate_account_opening,
-    state_template_price,
+from tests._planned_rows import (
+    account_opened_early,
+    account_with_planned_rows,
+    opening_count,
+    paycheck_save_into,
+    planned_transfers_of,
 )
-from tests.oracles.recurrence_baseline import EVERY_PERIOD
+from tests._test_helpers import months_deleted, restate_account_opening
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _a_save_made_today,
     _transaction_update_payload,
     _transfer_template_with_rows,
     _transfer_update_payload,
 )
-from tests.test_services.test_opening_restatement_planned_rows import (
-    _ONE_DAY,
-    _account_opened_early,
-    _account_with_projected_rows,
-    _opening_count,
-    _schedule,
-)
+
+_ONE_DAY = timedelta(days=1)
 
 
 class TestATransactionDefinitionsHiddenRows:
@@ -75,7 +71,7 @@ class TestATransactionDefinitionsHiddenRows:
             account, template_id, first_due = _archived_rent(
                 auth_client, seed_user, seed_periods,
             )
-            before = _opening_count(account)
+            before = opening_count(account)
 
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
@@ -95,7 +91,7 @@ class TestATransactionDefinitionsHiddenRows:
             ) in message
             assert "for good" not in message, "M-1: the clause was dropped"
             db.session.rollback()
-            assert _opening_count(account) == before
+            assert opening_count(account) == before
             assert _hidden_rows(template_id), "the rows are still hidden"
 
     def test_the_day_before_it_is_accepted_and_the_unarchive_restores_above_it(
@@ -169,7 +165,7 @@ class TestATransactionDefinitionsHiddenRows:
             _account, template_id, first_due = _archived_rent(
                 auth_client, seed_user, seed_periods,
             )
-            later = _account_opened_early(seed_user, name="Later books")
+            later = account_opened_early(seed_user, name="Later books")
             _restate_directly(later, first_due)
             template = db.session.get(
                 Transaction, _hidden_rows(template_id)[0].id,
@@ -220,14 +216,14 @@ class TestATransferDefinitionsHiddenRows:
     ):
         """Refused naming the archived transfer; the unarchive then restores every row."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Hidden savings")
-            template = _monthly_save_into(seed_user, seed_periods, savings)
+            savings = account_opened_early(seed_user, name="Hidden savings")
+            template = paycheck_save_into(seed_user, seed_periods, savings)
             template_id = template.id
             every_id = {
-                transfer.id for transfer in _transfers(template_id, deleted=False)
+                transfer.id for transfer in planned_transfers_of(template_id, deleted=False)
             }
             first_due = min(
-                transfer.due_date for transfer in _transfers(template_id)
+                transfer.due_date for transfer in planned_transfers_of(template_id)
             )
             assert auth_client.post(
                 f"/transfers/{template_id}/archive",
@@ -248,7 +244,7 @@ class TestATransferDefinitionsHiddenRows:
 
             db.session.expire_all()
             assert {
-                transfer.id for transfer in _transfers(template_id, deleted=False)
+                transfer.id for transfer in planned_transfers_of(template_id, deleted=False)
             } == every_id
 
 
@@ -358,9 +354,9 @@ class TestARowTheBooksHavePassedStaysDeleted:
     ):
         """The transfer twin: the later of its two books binds, and the notice names it."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Hidden savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            savings = account_opened_early(seed_user, name="Hidden savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+            first = min(planned_transfers_of(template_id), key=lambda row: row.due_date)
             first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transfers/{template_id}/archive",
@@ -461,7 +457,7 @@ class TestTheEditDoorsAskBeforeTheEdit:
             _account, template_id, first_due = _archived_rent(
                 auth_client, seed_user, seed_periods,
             )
-            later = _account_opened_early(seed_user, name="Later books")
+            later = account_opened_early(seed_user, name="Later books")
             _restate_directly(later, first_due)
             template = db.session.get(TransactionTemplate, template_id)
 
@@ -487,14 +483,14 @@ class TestTheEditDoorsAskBeforeTheEdit:
     def test_an_archived_transfers_destination_move_is_refused(self, app, auth_client, seed_user):
         """The transfer door, whose capture sits before the destination settle."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Hidden savings")
+            savings = account_opened_early(seed_user, name="Hidden savings")
             template = _transfer_template_with_rows(seed_user, savings)
             template_id = template.id
-            first_due = min(row.due_date for row in _transfers(template_id))
+            first_due = min(row.due_date for row in planned_transfers_of(template_id))
             assert auth_client.post(
                 f"/transfers/{template_id}/archive",
             ).status_code == 302
-            later = _account_opened_early(seed_user, name="Late savings")
+            later = account_opened_early(seed_user, name="Late savings")
             _restate_directly(later, first_due)
             db.session.expire_all()
             template = db.session.get(TransferTemplate, template_id)
@@ -559,15 +555,15 @@ class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
     ):
         """The twin, over a transfer deleted by hand above the books."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Hidden savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
+            savings = account_opened_early(seed_user, name="Hidden savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
             first_id = min(
-                _transfers(template_id), key=lambda row: row.due_date,
+                planned_transfers_of(template_id), key=lambda row: row.due_date,
             ).id
             assert auth_client.delete(
                 f"/transfers/instance/{first_id}",
             ).status_code == 200
-            live = {row.id for row in _transfers(template_id, deleted=False)}
+            live = {row.id for row in planned_transfers_of(template_id, deleted=False)}
             version = db.session.get(TransferTemplate, template_id).version_id
             forecast = _forecast(seed_user, savings)
 
@@ -581,7 +577,7 @@ class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
             ) in resp.data
             db.session.expire_all()
             assert {
-                row.id for row in _transfers(template_id, deleted=False)
+                row.id for row in planned_transfers_of(template_id, deleted=False)
             } == live
             template = db.session.get(TransferTemplate, template_id)
             assert months_deleted(template) == [(1, None)]
@@ -607,9 +603,9 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
     ):
         """The review's probe P9b, through the routes: $50.00 no longer counted twice."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Unrepeat savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            savings = account_opened_early(seed_user, name="Unrepeat savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+            first = min(planned_transfers_of(template_id), key=lambda row: row.due_date)
             first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transfers/{template_id}/archive",
@@ -623,7 +619,7 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
             }).status_code in (200, 302)
             db.session.expire_all()
             assert not db.session.get(TransferTemplate, template_id).recurs
-            hidden = {row.id for row in _transfers(template_id, deleted=True)}
+            hidden = {row.id for row in planned_transfers_of(template_id, deleted=True)}
             assert first_id in hidden, "precondition: the rows are still hidden"
             _restate_directly(savings, first_due)
             forecast = _forecast(seed_user, savings)
@@ -643,7 +639,7 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
                 (None, first_due),
             ]
             assert {
-                row.id for row in _transfers(template_id, deleted=False)
+                row.id for row in planned_transfers_of(template_id, deleted=False)
             } == hidden - {first_id}
             assert _forecast(seed_user, savings) == (
                 forecast + Decimal("50.00") * (len(hidden) - 1)
@@ -659,7 +655,7 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
         above them.
         """
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first, _second, third = sorted(rows, key=lambda row: row.due_date)[:3]
             # An undated row answers no place either (the table refuses one).
             third.place_in_line = None
@@ -792,7 +788,7 @@ class TestAnUnwalkableRuleCostsTheCardNotThePage:
     ):
         """A rule the recurrence package refuses hides the card; the page still renders."""
         with app.app_context():
-            account = _account_opened_early(seed_user)
+            account = account_opened_early(seed_user)
             db.session.commit()
 
             def refusing(*_args, **_kwargs):
@@ -818,7 +814,7 @@ def _archived_rent(auth_client, seed_user, seed_periods):
         ``(account, template_id, first_due)`` -- the first row's due day is
         the first day a books move would strand it.
     """
-    account, rows = _account_with_projected_rows(seed_user, seed_periods)
+    account, rows = account_with_planned_rows(seed_user, seed_periods)
     db.session.commit()
     template_id = rows[0].template_id
     first_due = min(row.due_date for row in rows)
@@ -835,7 +831,7 @@ def _rent_with_its_first_month_deleted(auth_client, seed_user, seed_periods):
         ``(account, template_id, first_due, others)`` -- ``first_due`` is the day the deleted
         month fell on, and ``others`` the ids of the rent's other rows, all still live.
     """
-    account, rows = _account_with_projected_rows(seed_user, seed_periods)
+    account, rows = account_with_planned_rows(seed_user, seed_periods)
     db.session.commit()
     first = min(rows, key=lambda row: row.due_date)
     template_id, first_due = first.template_id, first.due_date
@@ -855,7 +851,7 @@ def _rent_with_an_undated_row(seed_user, seed_periods):
         ``(account, template_id, undated_id, due)`` -- the undated row's id
         and its stored due day.
     """
-    account, rows = _account_with_projected_rows(seed_user, seed_periods)
+    account, rows = account_with_planned_rows(seed_user, seed_periods)
     first = min(rows, key=lambda row: row.due_date)
     # An undated row answers no place either (the table refuses one).
     first.place_in_line = None
@@ -871,29 +867,6 @@ def _forecast(seed_user, account):
         _fresh(account), BalanceContext.build(seed_user["user"].id),
         display_today() + timedelta(days=30),
     )
-
-
-def _monthly_save_into(seed_user, seed_periods, savings):
-    """An every-paycheck transfer from checking into *savings*, its rows generated."""
-    template = TransferTemplate(
-        user_id=seed_user["user"].id,
-        newest_from_account_id=seed_user["account"].id,
-        newest_to_account_id=savings.id,
-        name="Monthly save",
-    )
-    db.session.add(template)
-    db.session.flush()
-    state_template_price(template, Decimal("50.00"))
-    make_cadence_rule(
-        template, EVERY_PERIOD, starts_on=seed_periods[0].start_date,
-    )
-    db.session.refresh(template)
-    created = transfer_recurrence.generate_for_template(
-        template, _schedule(seed_user, seed_periods), seed_user["scenario"].id,
-    )
-    assert created, "the fixture must generate transfers"
-    db.session.commit()
-    return template
 
 
 def _restate_directly(account, day):
@@ -935,14 +908,3 @@ def _hidden_rows(template_id):
         is_projected_clause(Transaction),
         Transaction.is_deleted.is_(True),
     ).order_by(Transaction.due_date).all()
-
-
-def _transfers(template_id, *, deleted=None):
-    """The template's still-Projected transfers, optionally by deleted state."""
-    query = db.session.query(Transfer).filter(
-        Transfer.transfer_template_id == template_id,
-        is_projected_clause(Transfer),
-    )
-    if deleted is not None:
-        query = query.filter(Transfer.is_deleted.is_(deleted))
-    return query.all()

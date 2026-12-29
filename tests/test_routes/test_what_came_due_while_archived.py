@@ -40,6 +40,7 @@ from tests._recurring_items import (
     schedule_of,
     terms_by_place,
 )
+from tests._salary_profiles import archive_profile as _deactivate, job_and_its_paycheck
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     clear_the_schedule,
@@ -60,10 +61,6 @@ from tests.test_routes.test_what_a_loans_start_leaves_alone import (
     _loan,
     _own_payment,
     _set_payment_day,
-)
-from tests.test_services.test_archiving_a_salary_profile import (
-    _archive as _deactivate,
-    _salary_profile,
 )
 
 _JAN_10 = date(2026, 1, 10)
@@ -626,7 +623,7 @@ class TestASalary:
     def test_paydays_that_came_while_it_was_away(self, auth_client, seed_user):
         """Paychecks added on May 1 hold no pay: back Jul 20, Jul 31's is the next one planned."""
         rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 8, 14)
-        profile, pay = _salary_profile(seed_user)
+        profile, pay = job_and_its_paycheck(seed_user)
         db.session.commit()
         recurrence_engine.generate_for_template(
             pay, schedule_of(seed_user["user"].id), seed_user["scenario"].id,

@@ -8,6 +8,7 @@ import pytest
 from app.extensions import db
 from app.services import paycheck_calculator
 from app.tax_law import FicaRules, TaxLaw
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._tax_configs import hand_built_law, payroll_on, tax_configs_for
 from tests._test_helpers import (
     made_up_state,
@@ -17,7 +18,7 @@ from tests._test_helpers import (
     payroll_basis,
 )
 
-from ._helpers import _create_profile, _make_salary_template, _make_txn, _net_map, _derived
+from ._helpers import _make_txn, _net_map, _derived
 
 
 class TestLiveProjectedNetUsesPerYearTaxConfigs:
@@ -50,8 +51,8 @@ class TestLiveProjectedNetUsesPerYearTaxConfigs:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)  # $104k, NC
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)  # $104k, NC
+            template = paycheck_of(seed_user, profile)
 
             # A NC state rate per year and nothing else: a law year cannot
             # lack federal rules or FICA, so each carries the zero ones.
@@ -168,8 +169,8 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)  # $104k, NC
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)  # $104k, NC
+            template = paycheck_of(seed_user, profile)
             tax_law(self._law_2026_only())
 
             periods = all_periods(user_id)
@@ -211,8 +212,8 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)  # $104k, NC
-            _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)  # $104k, NC
+            paycheck_of(seed_user, profile)
             tax_law(self._law_2026_only())
 
             derived = _derived(user_id)

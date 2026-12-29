@@ -6,15 +6,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from app.services.paycheck_calculator import calculate_paycheck
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
+from tests.test_services._paycheck_stand_ins import FakeDeduction, FakeProfile, FakeStateTaxRules
 
-from ._helpers import (
-    TWO_PLACES,
-    _period,
-    twenty_four_rule,
-    FakeDeduction,
-    FakeStateTaxRules,
-    FakeProfile,
-)
+from ._helpers import TWO_PLACES, _period, twenty_four_rule
 
 
 # ── Pre-Tax Deduction Tax Impact Tests ─────────────────────────

@@ -63,12 +63,10 @@ from app.services.recurrence import (
 # pylint: disable=protected-access
 from app.services.recurrence import _describe  # pylint: disable=shekel-private-module-import
 from app.services.recurrence import EndsAfterOccurrences
+from tests.test_services._resolved_recurrence import resolved_value
 # The shape-set sample table, shared so the totality sweep here covers the
 # same closed set the bounds suite does.
 from tests.test_services.test_recurrence_bounds import sample_bound
-# Pylint: ``shekel-private-module-import`` -- the occurrence suite's own builder of a
-# resolved recurrence, so the two suites describe and walk one shape.
-from tests.test_services.test_recurrence_occurrence._helpers import resolved_value  # pylint: disable=shekel-private-module-import
 
 _DEFER = PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER
 _CONTAIN = PeriodPlacementEnum.CONTAINING_DATE

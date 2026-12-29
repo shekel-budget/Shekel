@@ -20,20 +20,17 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, cash_balance_at
+from tests._planned_rows import account_with_planned_rows, planned_transfers_of
 from tests._test_helpers import months_deleted, repriced_by_the_owner
 from tests.test_routes.test_a_revert_below_the_books import _paid_then_held
 from tests.test_routes.test_archived_rows_bound_the_books import (
     _fresh,
     _live_rows,
     _restate_directly,
-    _transfers,
 )
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _transaction_update_payload,
     _transfer_update_payload,
-)
-from tests.test_services.test_opening_restatement_planned_rows import (
-    _account_with_projected_rows,
 )
 
 
@@ -44,7 +41,7 @@ def test_a_transfer_its_books_hold(app, auth_client, seed_user, seed_periods):
             auth_client, seed_user, seed_periods,
         )
         assert auth_client.delete(f"/transfers/instance/{first_id}").status_code == 200
-        others = {row.id for row in _transfers(template_id)}
+        others = {row.id for row in planned_transfers_of(template_id)}
         # Nine live $50.00 transfers into Savings; Checking opened at
         # $1,000.00 pays them.
         assert len(others) == 9
@@ -63,7 +60,7 @@ def test_a_transfer_its_books_hold(app, auth_client, seed_user, seed_periods):
             category_id="",
         ))
 
-        assert {row.id for row in _transfers(template_id)} == others
+        assert {row.id for row in planned_transfers_of(template_id)} == others
         assert months_deleted(db.session.get(TransferTemplate, template_id)) == [(1, None)]
         # The nine live transfers at the new $60.00 from the first
         # paycheck on, and nothing for the deleted one: 9 x $60.00.
@@ -85,7 +82,7 @@ def test_a_bill_its_books_hold(
     left it deleted (finding#1781).
     """
     with app.app_context():
-        account, rows = _account_with_projected_rows(seed_user, seed_periods)
+        account, rows = account_with_planned_rows(seed_user, seed_periods)
         first = min(rows, key=lambda row: row.due_date)
         if is_priced_by_hand:
             repriced_by_the_owner(first, "15.00")
@@ -113,7 +110,7 @@ def test_a_bill_its_books_hold(
 def test_bills_above_the_books(app, auth_client, seed_user, seed_periods):
     """The first three deleted, two of them held by the books: the third stays deleted too."""
     with app.app_context():
-        account, rows = _account_with_projected_rows(seed_user, seed_periods)
+        account, rows = account_with_planned_rows(seed_user, seed_periods)
         db.session.commit()
         first, second, third = sorted(rows, key=lambda row: row.due_date)[:3]
         ids, second_due = (first.id, second.id, third.id), second.due_date

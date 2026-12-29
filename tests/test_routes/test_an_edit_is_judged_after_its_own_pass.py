@@ -53,6 +53,7 @@ from app.services.amount_ownership import state_own_amount
 from app.utils.balance_predicates import is_projected_clause
 from tests._definition_edits import as_flashed
 from tests._held_clock import held_at
+from tests._planned_rows import account_opened_early
 from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
@@ -73,9 +74,6 @@ from tests.test_routes.test_definition_edit_strands_no_row import (
     _transaction_template_with_rows,
     _transaction_update_payload,
     _transfer_update_payload,
-)
-from tests.test_services.test_opening_restatement_planned_rows import (
-    _account_opened_early,
 )
 
 # The fifth paycheck's first and last days, and the sixth's first.
@@ -149,7 +147,7 @@ class TestTheEnvelopeUntickedAndMoved:
         """
         with app.app_context():
             _account, template = _groceries_on_books_opening_on_its_payday(seed_user)
-            early = _account_opened_early(seed_user, name="Early books")
+            early = account_opened_early(seed_user, name="Early books")
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
@@ -184,7 +182,7 @@ class TestTheEnvelopeUntickedAndMoved:
         """
         with app.app_context():
             account, template = _groceries_on_books_opening_on_its_payday(seed_user)
-            early = _account_opened_early(seed_user, name="Early books")
+            early = account_opened_early(seed_user, name="Early books")
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
@@ -222,7 +220,7 @@ class TestTheEnvelopeUntickedAndMoved:
             state_own_amount(row, Decimal("120.00"))
             row.is_override = True
             db.session.commit()
-            early = _account_opened_early(seed_user, name="Early books")
+            early = account_opened_early(seed_user, name="Early books")
 
             resp = auth_client.post(
                 f"/templates/{template.id}",
@@ -387,7 +385,7 @@ class TestARowTheRewriteLeavesInItsPaycheck:
         open early) or skipped as rewritten, the save went through.
         """
         with app.app_context():
-            old = _account_opened_early(seed_user, name="Old account")
+            old = account_opened_early(seed_user, name="Old account")
             template = _transaction_template_with_rows(
                 seed_user, "Groceries", account_id=old.id, is_envelope=True,
                 cadence=MONTHLY, starts_on=date(2026, 3, 27),
@@ -451,12 +449,12 @@ def _sweep_inside_its_source_books(seed_user):
         ``(template, new_source)`` -- *new_source* an account whose books
         open before the schedule.
     """
-    source = _account_opened_early(seed_user, name="Old source")
-    destination = _account_opened_early(seed_user, name="Early savings")
+    source = account_opened_early(seed_user, name="Old source")
+    destination = account_opened_early(seed_user, name="Early savings")
     template = _sweep(seed_user, source, destination)
     _open_books_directly(source, _FIFTH_PAYCHECK)
     db.session.commit()
-    return template, _account_opened_early(seed_user, name="New source")
+    return template, account_opened_early(seed_user, name="New source")
 
 
 @pytest.mark.usefixtures("seed_periods")

@@ -18,6 +18,7 @@ from app.services.carry_forward_service import _execute
 from app.services.generation_schedule import GenerationSchedule
 from app.services.one_off import PlacedDates, state_dates
 from app.services.row_valuation import settled_figure
+from tests._carried_envelopes import assert_rolled_into, envelope_item, purchase_on_jan_5
 from tests._events import events_of
 from tests._test_helpers import (
     derived_span,
@@ -29,8 +30,6 @@ from tests._test_helpers import (
 )
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import ANNUAL, MONTHLY
-
-from ._helpers import _add_entry, _assert_rolled_into, _create_envelope_template
 
 
 class TestACarriedForwardLeftoverRowIsDated:
@@ -62,10 +61,10 @@ class TestACarriedForwardLeftoverRowIsDated:
         the same answer, and a case that cannot tell its two candidates apart
         grades neither.
         """
-        template = _create_envelope_template(
+        template = envelope_item(
             seed_user, name="Monthly Envelope",
         )
-        # ``_create_envelope_template`` gives an every-paycheck rule; this
+        # ``envelope_item`` gives an every-paycheck rule; this
         # cadence has to name a day, so the rule is re-authored -- cleared
         # as the app leaves a definition with no schedule
         # (``clear_the_schedule``), then a new one authored.
@@ -184,12 +183,12 @@ class TestACarriedForwardLeftoverRowIsDated:
         and OWN with the flag (R-BAL43: one occurrence among many).
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, name="Father's Day",
             )
             source = generate_row_of(template, seed_periods[0])
             clear_the_schedule(template)
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
             source_id = source.id
             assert source.is_placed is True
@@ -228,7 +227,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert placed.stated_due_date is None
             assert placed.occurs_on is None
             assert placed.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-            _assert_rolled_into(placed, "70.00", source, own="0.00")
+            assert_rolled_into(placed, "70.00", source, own="0.00")
             assert placed.amount_source_id is None
             assert not events_of(placed)
 
@@ -237,13 +236,13 @@ class TestACarriedForwardLeftoverRowIsDated:
     ):
         """R-BAL44's TOP_UP arm: the target already holds the definition's row, open."""
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, name="Father's Day",
             )
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             clear_the_schedule(template)
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
             sibling_id = sibling.id
 
@@ -263,7 +262,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             assert [row.id for row in rows] == [source.id, sibling_id]
             sibling = rows[1]
             # `$100.00` of its own budget plus the `$70.00` leftover.
-            _assert_rolled_into(sibling, "170.00", rows[0])
+            assert_rolled_into(sibling, "170.00", rows[0])
             assert rows[0].status.is_settled is True
 
     @pytest.mark.parametrize("given", [0, 2], ids=["its payday", "two days on"])
@@ -278,7 +277,7 @@ class TestACarriedForwardLeftoverRowIsDated:
         money is for is a guess, so it is refused as it always was.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user, name="Father's Day")
+            template = envelope_item(seed_user, name="Father's Day")
             source, undated, dated = (
                 generate_row_of(template, period) for period in seed_periods[:3]
             )
@@ -287,7 +286,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             day = undated.payday + timedelta(days=given)
             dated.pay_period_id = undated.pay_period_id
             dated.stated_due_date = dated.occurs_on = day
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
             asked = (
                 seed_periods[0].id, seed_periods[1].id, seed_user["scenario"].id,
@@ -318,14 +317,14 @@ class TestACarriedForwardLeftoverRowIsDated:
         answers no occurrence; that arm is graded by its own cases above.
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, name="Father's Day",
             )
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             clear_the_schedule(template)
-            _add_entry(source, "30.00")
-            _add_entry(sibling, "5.00")
+            purchase_on_jan_5(source, "30.00")
+            purchase_on_jan_5(sibling, "5.00")
             db.session.commit()
             transaction_service.settle_transaction(sibling, submitted=None)
             db.session.commit()
@@ -364,12 +363,12 @@ class TestACarriedForwardLeftoverRowIsDated:
         occurrence index failed the batch.  The refusal names the day.
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, name="Father's Day",
             )
             source = generate_row_of(template, seed_periods[0])
             clear_the_schedule(template)
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             target_start = derived_span(seed_periods[1]).start_date
             state_dates(source, PlacedDates(target_start, None))
             db.session.commit()
@@ -507,7 +506,7 @@ class TestACarriedForwardLeftoverRowIsDated:
         """
         # pylint: disable=protected-access
         with app.app_context():
-            template = _create_envelope_template(seed_user, name="Twice")
+            template = envelope_item(seed_user, name="Twice")
             clear_the_schedule(template)
             make_cadence_rule(template, MONTHLY, fires_on_day=15)
             db.session.refresh(template)
@@ -547,7 +546,7 @@ class TestACarriedForwardLeftoverRowIsDated:
         dating -- a date its definition's price series can be resolved on.
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, name="Father's Day",
             )
             # The source is the engine's row under the every-paycheck cadence

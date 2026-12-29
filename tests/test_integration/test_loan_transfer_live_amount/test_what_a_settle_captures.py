@@ -17,16 +17,9 @@ from app.services.transfer_legs import parent_of
 from app.services import template_amount_service
 from app.utils.dates import display_today
 from tests._events import Plan, event_of
+from tests.test_integration._live_loan_transfer import loan_and_its_payment, side_leg, state_price
 
-from ._helpers import (
-    _derived_cash,
-    _state_price,
-    _build_derived_loan_transfer,
-    _mark_done_from_leg,
-    _side_leg,
-    _loan_payment_legs,
-    _first_payment,
-)
+from ._helpers import _derived_cash, _mark_done_from_leg, _loan_payment_legs, _first_payment
 
 
 def test_settling_derived_loan_payment_captures_live_amount(
@@ -67,7 +60,7 @@ def test_settling_derived_loan_payment_captures_live_amount(
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
@@ -100,7 +93,7 @@ def test_settling_derived_loan_payment_captures_live_amount(
         # Capture-on-settle froze the LIVE PITI, not the $1.00 estimate.
         assert event_of(Plan(transfer_id, is_transfer=True)).amount == Decimal("1499.10")
         assert settled_contribution(
-            parent_of(_side_leg(transfer_id, loan.id)),
+            parent_of(side_leg(transfer_id, loan.id)),
         ) == Decimal("1499.10")
         # The PLAN column stays empty: a settle RECORDS what moved beside the
         # plan (plan step X-au-c3) and never writes into it.
@@ -221,7 +214,7 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
@@ -255,7 +248,7 @@ def test_nothing_after_the_settle_moves_what_a_loan_payment_paid(
         # The valuation the calendar's day cells index still reads the paid
         # Feb 1 payment at what it paid, not at its plan's 1,599.10.
         assert cash_ledger.contributions_by_key(
-            [_side_leg(paid_id, loan.id)],
+            [side_leg(paid_id, loan.id)],
             cash_ledger.derived_amount_basis(
                 seed_user["user"].id, seed_user["scenario"].id,
             ),
@@ -292,7 +285,7 @@ def test_settling_with_extra_lands_the_extra_in_principal(
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         template.settings.extra_principal = Decimal("100.00")
         db.session.flush()
@@ -345,7 +338,7 @@ def test_settling_manual_payment_with_extra_captures_base_plus_extra(
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         template.settings.derive_from_loan = False
         template.settings.extra_principal = Decimal("100.00")
@@ -355,7 +348,7 @@ def test_settling_manual_payment_with_extra_captures_base_plus_extra(
         # once the parent started reading its definition -- $101.00 against
         # the $1,599.10 below, which is the figure this case has always
         # asserted and which is unchanged.
-        _state_price(template, Decimal("1499.10"))
+        state_price(template, Decimal("1499.10"))
         transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
                 BalanceContext.build(template.user_id), {p.id for p in seed_periods},
@@ -430,7 +423,7 @@ def test_each_payments_cash_is_its_own_installments_pi(app, seed_user, seed_peri
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         # The lender's recorded recast: a rate change carrying its own P&I, so
         # period 1's level payment is stated rather than derived (and the

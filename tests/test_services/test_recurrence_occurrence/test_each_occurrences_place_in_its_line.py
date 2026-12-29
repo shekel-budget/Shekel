@@ -33,9 +33,9 @@ from app.services.recurrence import (
 from app.utils.by_day import ByDay
 
 from tests._test_helpers import eras_of
+from tests.test_services._resolved_recurrence import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
-from ._helpers import resolved_value
 
 #: The owner every calendar here names.
 _USER_ID = 1

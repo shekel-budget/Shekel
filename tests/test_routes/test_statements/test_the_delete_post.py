@@ -444,6 +444,7 @@ class TestTheDeletePost:
         # with the delete form's token deleted, because the upload form on the
         # same page carries one; measured by planting it 2026-08-20.
         assert 'name="csrf_token"' in _delete_form(body)
+        assert "goes back to the amount" not in _delete_form(body), "no match is undone"
 
     def test_it_says_how_many_matches_it_would_undo(self, auth_client, seed_user):
         """The one LIVE count on the confirmation, and its arm.
@@ -475,6 +476,9 @@ class TestTheDeletePost:
         ).get_data(as_text=True)
 
         assert "undoes 1 accepted match(es)" in body
+        assert "A row of your own goes back to the amount and days you had entered" in (
+            _delete_form(body)
+        )
 
     def test_it_destroys_what_was_created_from_those_lines_and_says_so(
         self, auth_client, seed_user,

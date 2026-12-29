@@ -176,12 +176,10 @@ class TestAPaymentAlreadyPaid:
         ]
 
     def test_the_day_goes_with_the_line(self, seed_user, card, paid):
-        """The match undone leaves the posting day, and nothing that says when it was sent.
+        """The match undone leaves nothing of the line, so the payment is dated as before it.
 
-        By hand the $800.00 still has the payment, as before the match.  The app reads
-        800 - 200 = $600.00, as it did before step#6768 for as long as the line was matched:
-        Jan 18 stays on the payment, after the balance, until its right line is matched.
-        step#6237 stores no such day, and this figure goes with it.
+        The $800.00 has the payment again, as it had before the match.  Until step#7252 the
+        line's Jan 18 stayed on it, after the balance: 800 - 200 = $600.00.
         """
         true_up_card(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=17), paid)
@@ -190,7 +188,7 @@ class TestAPaymentAlreadyPaid:
         db.session.commit()
         db.session.expire_all()
 
-        assert _owes(seed_user, card, 22) == ["600.00"]
+        assert _owes(seed_user, card, 22) == ["800.00"]
 
     def test_a_statement_that_closed_between_the_two_days(
         self, seed_user, seed_periods, card,

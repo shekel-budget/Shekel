@@ -614,7 +614,7 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
         loaded.  A :class:`DerivedFlag` so the
         class-level name refuses to key a query rather than silently
         matching nothing.  Order is ``entries``' own
-        (``TransactionEntry.listed_order``).
+        (``TransactionEntry.listed_order``); a page's is ``money_moved.purchases_of``'s.
 
         Returns:
             The purchases as a list, in ``entries`` order; empty when none.

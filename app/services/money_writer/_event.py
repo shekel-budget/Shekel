@@ -11,7 +11,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transaction import Transaction
@@ -19,9 +19,9 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.settle_day import SettleDay
-from app.services.transfer_legs import leg_label
+from app.services.transfer_legs import leg_label, was_out_by_then
 
-from ._bank_day import owner_denies, was_out_by_then
+from ._bank_day import owner_denies
 from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
@@ -145,7 +145,9 @@ def _sides_of_a_transfer(
     paid_to, came_from = leg_label(transfer.from_account, transfer.to_account)
     # What he said while it was unpaid is the record's from here on.
     not_out_of, transfer.paying_after_balance_id = transfer.paying_after_balance_id, None
-    if was_out_by_then(not_out_of, paying.bank_day):
+    if was_out_by_then(
+        not_out_of, None if paying.bank_day is None else paying.bank_day.day,
+    ):
         not_out_of = None
     return (
         TransactionEntry(
@@ -198,13 +200,19 @@ def edit(
     nothing.  A transfer's amount is one figure for both sides, so either names it, and both
     sides' names follow its accounts'.
 
+    **The amount a matched bank line says is restated by every save of its page and never
+    stored** (step#7252): put down as $40.00 and matched to a line of $41.50, a purchase is
+    shown at $41.50, and a save that renames it says $41.50 again.  A bought day posted back
+    is the save's to drop (``entry_service.update_entry``): the CC tick frees the line first.
+
     Does not flush.
 
     Args:
         side_id: The record.
-        figure: How much, and who said so.
+        figure: How much, and who said so.  The bank's own, stated for a paid transfer as a
+            line is matched to it, is read off the line from then on and is not stored.
         name: What it is called; never given for a transfer's side.
-        own_day: The day a purchase was made.
+        own_day: The day a purchase was made, where the owner changed it.
 
     Returns:
         Whether anything was written.
@@ -215,8 +223,8 @@ def edit(
     """
     (row,) = records([side_id])
     transfer = transfer_of(row)
-    if figure is not None:
-        _reject_another_amount_while_matched(row, transfer, figure.amount)
+    if figure is not None and _the_bank_says(row, transfer, figure):
+        figure = None
     if transfer is not None:
         changed = _name_the_sides(transfer)
         changed = (figure is not None and _state_figure(transfer, figure)) or changed
@@ -232,23 +240,29 @@ def edit(
             # it is then put right to Jan 21: a balance cannot have had money not yet spent.
             row.reconciled_by_id = None
         changed = _assign(row, stated)
+        if own_day is not None and row.line_day is not None:
+            _end_a_posting_day_before(row, own_day)
     if changed:
         raise_plans_version(row)
     return changed
 
 
-def _reject_another_amount_while_matched(
-    row: TransactionEntry, transfer: Transfer | None, amount: Decimal,
-) -> None:
-    """Refuse an amount other than the one recorded where the bank's line gives it.
+def _the_bank_says(
+    row: TransactionEntry, transfer: Transfer | None, figure: Figure,
+) -> bool:
+    """Return whether *figure* is a bank line's, and refuse another where a line gives it.
 
     A transfer moved one amount, so a line matched on either of its accounts gives it.  The
     amount recorded is the one the pages show, which a matched line gives.
 
+    **A match states the bank's amount for a paid transfer before its line is joined**, in
+    the call that hears what he says of the transfer (``statement_match``), so its source
+    says whose it is.
+
     Args:
         row: The record.
         transfer: The transfer it is a side of, or ``None``.
-        amount: The amount stated.
+        figure: The amount stated, and who said so.
 
     Raises:
         ValidationError: As :func:`~._matched.reject_unsaying_the_bank`.
@@ -258,8 +272,32 @@ def _reject_another_amount_while_matched(
     else:
         recorded = transfer.settled_figure
         sides = [*transfer.expense_movements, *transfer.income_movements]
-    if amount != recorded:
+    if figure.amount != recorded:
         reject_unsaying_the_bank([side.id for side in sides], BanksWord.AMOUNT)
+    return any(side.line_day is not None for side in sides) or (
+        transfer is not None and figure.source is MovementFigureSourceEnum.OBSERVED
+    )
+
+
+def _end_a_posting_day_before(purchase: TransactionEntry, bought: date) -> None:
+    """End the posting day he gave *purchase* where it is before the day he now bought it.
+
+    Reached only while a bank line is matched to it: the pages show the line's day, the new
+    day is held against that one, and his own stands underneath, where the database refuses
+    it beside a later bought day (``ck_transaction_entries_settled_not_before_purchase``).
+    A purchase still ticked in a balance is taken to have posted the day it was bought; of
+    any other nobody has said a day that still holds.
+
+    Args:
+        purchase: The purchase, its new bought day and its tick written.
+        bought: That day.
+    """
+    if purchase.settled_on is None or purchase.settled_on >= bought:
+        return
+    ticked = purchase.reconciled_by_id is not None
+    posted = SettleDay(bought, SettledDayBasisEnum.ASSERTED) if ticked else None
+    purchase.settled_on = None if posted is None else posted.day
+    purchase.settled_day_basis_id = None if posted is None else posted.basis_id
 
 
 def _assign(row: TransactionEntry, stated: dict[str, object]) -> bool:

@@ -250,10 +250,14 @@ class TestItGoesWithTheLastLine:
 
 
 class TestMatchingTheOtherLineIsNotAnEdit:
-    """The match's own write restamps the record, and only a record still current."""
+    """It writes nothing on the transfer, so the record of it stands."""
 
-    def test_the_match_moves_the_revision_and_the_record_follows(self, seed_user):
-        """Savings' day 7 is not the borrowed day 5, so the transfer is written."""
+    def test_the_match_moves_no_revision_and_the_record_stands(self, seed_user):
+        """Savings' line posts on day 7 where it had borrowed day 5: read, not written.
+
+        step#7252's Decision (comment 6444).  A match that MOVES the transfer does write it,
+        and stamps the record again (``test_the_paying_day``).
+        """
         savings, _, _ = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
         pressed_at = transfer.version_id
@@ -262,8 +266,8 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         _matched_on_savings(seed_user, savings)
 
         db.session.expire_all()
-        assert transfer.version_id != pressed_at
-        assert _record().version == transfer.version_id
+        assert transfer.version_id == pressed_at
+        assert _record().version == pressed_at
 
     def test_the_match_never_writes_the_definition(self, seed_user):
         """task#5699: its revision stands, so the record's needs no restamp.
@@ -372,15 +376,15 @@ class TestOneMatchOverTwoMadeTransfers:
         ]
         return record
 
-    def test_the_current_record_follows_and_the_stale_one_keeps_its_press(self, seed_user):
-        """The first record reads the match's revision; the renamed one's stays at its press."""
+    def test_the_current_record_stays_current_and_the_stale_one_stale(self, seed_user):
+        """The first transfer is as its press left it; the renamed one is not, and says so."""
         _, _, transfers, pressed_at, _ = (
             self._both_pressed_the_second_renamed(seed_user)
         )
         current, renamed = transfers
 
-        # The match wrote both, and the rename had already moved the second.
-        assert current.version_id != pressed_at[0]
+        # The match wrote neither (step#7252); the rename had moved the second.
+        assert current.version_id == pressed_at[0]
         assert renamed.version_id != pressed_at[1]
         assert self._record_of(current).version == (
             current.version_id

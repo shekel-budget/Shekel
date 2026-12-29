@@ -31,8 +31,9 @@ _MADE_NOTE = (
 _MADE_CONFIRM = (
     'data-confirm="Undo this match? It puts 1 statement line(s) back among '
     "the unexplained, and it REMOVES the 1 row(s) this match created, worth "
-    "-$500.00 of money the app currently records. Settle dates on rows the "
-    'match only re-dated are NOT changed."'
+    "-$500.00 of money the app currently records. A row of your own goes back to the "
+    "amount and days you had entered, which can change a balance. One a match marked "
+    'Paid stays Paid, on the bank\'s day."'
 )
 
 #: What the act handed the record says of the same transfer.
@@ -44,8 +45,9 @@ _HANDED_CONFIRM = (
     'data-confirm="Undo this match? It puts 1 statement line(s) back among '
     "the unexplained, and it REMOVES the 1 transfer(s) made by a Transfer "
     "press, since this is the last statement line still matched to each, "
-    "worth $500.00 of money the app currently records. Settle dates on rows "
-    'the match only re-dated are NOT changed."'
+    "worth $500.00 of money the app currently records. A row of your own goes back to the "
+    "amount and days you had entered, which can change a balance. One a match marked "
+    'Paid stays Paid, on the bank\'s day."'
 )
 
 

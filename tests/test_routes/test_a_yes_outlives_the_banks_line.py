@@ -39,7 +39,6 @@ from app.extensions import db
 from app.services import cash_ledger, transfer_service
 from app.services.balance_at import BalanceContext, records_balance_at
 from app.services.statement_match import release_match
-from app.services.transfer_service import SideDay
 from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card, one_off_payment
 from tests._card_terms import a_visa
@@ -49,7 +48,7 @@ from tests._held_clock import held_at
 from tests._review_pass import accepted_acts
 from tests._statement_forms import card_markup, with_the_banks_boxes_open
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import an_observed_day, left_unexplained, restate_opening_equity
+from tests._test_helpers import left_unexplained, restate_opening_equity
 from tests._typed_balances import balance_it_is_not_in
 from tests.test_routes._reconcile_page import ReconcilePage, card_answer, checking_answer
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
@@ -351,8 +350,8 @@ class TestADayHeTypes:
         assert owner.owes(17, 22) == ["800.00", "800.00"]
 
     @pytest.mark.parametrize(("day", "owes"), [
-        pytest.param(lambda: an_observed_day(_JAN[20]), "800.00", id="its bank's line"),
-        pytest.param(None, "600.00", id="typed"),
+        pytest.param("line", "800.00", id="its bank's line"),
+        pytest.param("typed", "600.00", id="typed"),
     ])
     def test_a_day_the_card_borrows(self, owner, day, owes):
         """A payment with no date of its own takes checking's day on the card.
@@ -363,14 +362,10 @@ class TestADayHeTypes:
         owner.payment.stated_due_date = None
         db.session.commit()
         _changed_after_it_was_paid(owner, True)
-        if day is None:
+        if day == "typed":
             owner.presses("Save", settled_on_from="2026-01-20")
         else:
-            transfer_service.update_transfer(
-                owner.payment.id, owner.payment.user_id,
-                side_days=(SideDay(owner.checking.id, day()),),
-            )
-            db.session.commit()
+            owner.matches(owner.checking, owner.line(owner.checking, posted=20))
 
         assert owner.owes(17, 22) == ["800.00", owes]
 

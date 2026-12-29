@@ -98,7 +98,7 @@ def _match_checking_line(seed_user, transfer, posted_on=EVE):
 
 
 def _undo(seed_user, accepted):
-    """Undo a match on Checking: the line is unexplained again, and the days stay."""
+    """Undo a match on Checking: the line is unexplained again, and the transfer stays put."""
     statement_match.release_match(
         accepted.match_id, seed_user["user"].id, seed_user["account"].id,
     )
@@ -189,8 +189,8 @@ class TestMatchingThePayingLineMovesIt:
     def test_undone_and_matched_to_another_line_it_moves_again(self, seed_user, seed_periods):
         """Matched to 01-29, undone, then matched to 01-15: the 01-02 paycheck, due 01-15.
 
-        The first match left Checking's side observed on 01-29 with the
-        transfer there, so it is still where the code placed it.
+        Nobody has edited it since the first match moved it to 01-29, so it is
+        still where the code placed it.
         """
         _, transfer = _pressed_on_the_cards_line(seed_user)
         _undo(seed_user, _match_checking_line(seed_user, transfer))
@@ -344,25 +344,30 @@ class TestWhatAMatchLeavesWhereItIs:
             seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
         )
 
-    def test_one_moved_back_by_hand_after_an_undo_stays(self, seed_user, seed_periods):
-        """Moved to 01-29 by the match, undone, put back on 01-30 by hand: it stays.
-
-        Checking's side stays observed on 01-29 after the undo, so 01-30 is
-        the owner's placement, though it is the press's day.
-        """
+    @pytest.mark.parametrize("by_hand, then", [
+        pytest.param(date(2026, 2, 2), None, id="on a day of his own: it stays"),
+        # step#7252's Decision of 2026-12-28 on ruling#5260: nothing stored tells this one
+        # from a transfer never moved.
+        pytest.param(PAYDAY, EVE, id="on the pressed line's day again: it moves"),
+    ])
+    def test_one_moved_by_hand_after_an_undo(self, seed_user, seed_periods, by_hand, then):
+        """Moved to 01-29 by the match, undone, moved by hand to the 01-30 paycheck."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         checking = seed_user["account"]
         line = a_transfer_line(seed_user, posted_on=EVE, ordinal=1)
         _undo(seed_user, _match_line(seed_user, checking, transfer, line))
         transfer_service.update_transfer(
             transfer.id, seed_user["user"].id,
-            pay_period_id=seed_periods[2].id, due_date=PAYDAY,
+            pay_period_id=seed_periods[2].id, due_date=by_hand,
         )
         db.session.commit()
 
         _match_line(seed_user, checking, transfer, line)
 
-        assert _placed(transfer) == (seed_periods[2].id, PAYDAY, PAYDAY)
+        assert _placed(transfer) == (
+            (seed_periods[2].id, by_hand, by_hand) if then is None
+            else (seed_periods[1].id, then, then)
+        )
 
     def test_one_no_press_made_stays(self, seed_user, seed_periods):
         """A transfer the Transfers page placed, its card side seen 01-30, stays put.

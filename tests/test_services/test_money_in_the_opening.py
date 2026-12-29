@@ -35,7 +35,7 @@ from app.services.balance_at import BalanceContext, balance_at, cash_anchor_hist
 from app.services.cash_ledger import account_opening_fact, walk_cash_ledger
 from app.services.transfer_legs import leg_of, transfer_sides
 from app.services.transfer_service import SideDay
-from tests._events import BankDay, HowKnown, event_of, side_on
+from tests._events import BankDay, HowKnown, event_of, shown, side_on
 from tests._ledger_reads import (
     linked_key_of,
     linked_net_by_date,
@@ -44,7 +44,6 @@ from tests._ledger_reads import (
 from tests._test_helpers import (
     LoanSpec,
     an_entered_day,
-    an_observed_day,
     create_account_via_service,
     create_loan_account,
     create_settled_transfer,
@@ -203,7 +202,8 @@ class TestMoneyThatWasInIt:
         savings = books.open("Savings")
         moved = books.send(savings, 1)
         moved.was_in(savings)
-        moved.dated(books.checking, an_observed_day(books.day(2)))
+        shown(moved.transfer, -_TWO_HUNDRED, books.day(2), account=books.checking)
+        db.session.commit()
 
         assert books.reads(savings, 0, 1, 2, 9) == [_THOUSAND] * 4
 
@@ -212,7 +212,8 @@ class TestMoneyThatWasInIt:
         savings = books.open("Savings")
         moved = books.send(savings, 1)
         moved.was_in(savings)
-        moved.dated(books.checking, an_observed_day(books.day(-2)))
+        shown(moved.transfer, -_TWO_HUNDRED, books.day(-2), account=books.checking)
+        db.session.commit()
 
         assert books.reads(savings, 0, 1, 9) == [_THOUSAND] * 3
         assert books.ledger(savings) == {books.opened_on: _THOUSAND}

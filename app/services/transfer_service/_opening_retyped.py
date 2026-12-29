@@ -33,7 +33,6 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import money_writer
-from app.services.cash_ledger import account_opening_fact
 from app.services.money_moved import every_transfer_on
 from app.services.transfer_legs import preload_side_records
 from app.services.transfer_service._balance_question import (
@@ -153,8 +152,7 @@ def ask_again_of_the_opening(
         TransfersUnanswered: Nobody has answered about one of them.
         ValidationError: As :func:`~._opening_question.asked_of_a_paid_one`.
     """
-    opened_with = account_opening_fact(account.id).balance_id
-    said = money_writer.forget_unread(account.id, opened_with)
+    said = money_writer.forget_unread(account.id)
     forget_unread_drops(account)
     asked = _transfers_asked(account, opened_with_before, said)
     heard = {one.transfer_id: one.heard(answers) for one in asked}

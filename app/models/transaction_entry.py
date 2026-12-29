@@ -552,8 +552,9 @@ class TransactionEntry(OptimisticLockMixin, db.Model):
     # movement, and a payment its day places.  It goes with the record when the payment
     # is undone, but for one about what the account was opened with, which an unpaid
     # transfer keeps (``Transfer.paying_after_balance_id``) and this record takes as it is
-    # made.  It ends when a bank line or a typed day dates the money before that balance
-    # (``money_writer.state_bank_day``).
+    # made.  It ends when a typed day dates the money before that balance
+    # (``money_writer.state_bank_day``); while a bank line does, the line answers and this
+    # is kept (``TransferLeg.after_balance_id``, step#7252).
     after_balance_id = db.Column(db.Integer, nullable=True)
     # The account this movement's money moved THROUGH -- its OWN fact since
     # plan step ``credit_card:CC-5-1`` (rulings **R-BAL75**, **R-BAL76**), read
@@ -744,26 +745,33 @@ class TransactionEntry(OptimisticLockMixin, db.Model):
     #: What a loaded record reads off the bank line matched to it.  The two acts that join and
     #: free a line expire these on each record they name (``money_writer._bank_line``).
     READS_OFF_ITS_LINE = (
-        "_TransactionEntry__line_day", "_TransactionEntry__line_amount",
+        "_TransactionEntry__line_day", "_TransactionEntry__line_posted_first",
+        "_TransactionEntry__line_spent_on", "_TransactionEntry__line_amount",
     )
 
     @classmethod
-    def map_its_line(cls, day: ScalarSelect, amount: ScalarSelect) -> None:
+    def map_its_line(
+        cls, *, day: ScalarSelect, posted_first: ScalarSelect, spent_on: ScalarSelect,
+        amount: ScalarSelect,
+    ) -> None:
         """Map what the bank line matched to a record says of it, read with the record.
 
         Called once, by :mod:`app.models._line_word`, which writes the SQL when every table
-        it reads exists.  The two are private to this class: a ``column_property`` takes an
-        assignment in silence, and :attr:`line_day` and :attr:`moved`, which read them, refuse
-        one.
+        it reads exists.  All are private to this class: a ``column_property`` takes an
+        assignment in silence, and what reads them here refuses one.
 
         ``expire_on_flush=False``: a save of the row itself never changes what its line says.
         With the default, every record saved would be read again, one statement each.
 
         Args:
-            day: The SQL of the day the line posted.
+            day: The SQL of the day the line posted, the last of them where it has several.
+            posted_first: The SQL of the day the first of them posted.
+            spent_on: The SQL of the day they say the money was spent.
             amount: The SQL of what the line leaves for the record.
         """
         cls.__line_day = column_property(day, expire_on_flush=False)
+        cls.__line_posted_first = column_property(posted_first, expire_on_flush=False)
+        cls.__line_spent_on = column_property(spent_on, expire_on_flush=False)
         cls.__line_amount = column_property(amount, expire_on_flush=False)
 
     @hybrid_property
@@ -779,6 +787,24 @@ class TransactionEntry(OptimisticLockMixin, db.Model):
         No setter: a match is made and undone in ``app.services.money_writer`` alone.
         """
         return self.__line_day
+
+    @property
+    def line_posted_first(self) -> date | None:
+        """Return the day the first bank line matched to this record posted, or ``None``.
+
+        :attr:`line_day` but for money the bank took in parts.  With :attr:`line_spent_on`,
+        what is read beside :attr:`purchased_on` for the day a purchase was bought
+        (``app.utils.bank_line_days.bought_day``), and never stored.
+        """
+        return self.__line_posted_first
+
+    @property
+    def line_spent_on(self) -> date | None:
+        """Return the day the bank lines matched to this record say it was spent, or ``None``.
+
+        The day they posted where they state no other, and never after it.
+        """
+        return self.__line_spent_on
 
     @property
     def moved(self) -> Decimal | None:
@@ -810,17 +836,15 @@ class TransactionEntry(OptimisticLockMixin, db.Model):
 
     @classmethod
     def listed_order(cls) -> tuple[InstrumentedAttribute, InstrumentedAttribute]:
-        """Return the ``ORDER BY`` columns a row's purchases are listed in.
+        """Return the ``ORDER BY`` columns a row's own list of purchases loads in.
 
-        By the day each was MADE, not the day the bank took it: the list is
-        read back as "what I spent on this envelope", a budget-clock question.
-        Then by id, the order they were entered.  The day alone leaves one
-        day's purchases in whatever order the database reads them, which can
+        By the day he gave each, then by id, the order they were entered.  The day alone
+        leaves one day's purchases in whatever order the database reads them, which can
         change with no change to the data (step#2289); no two rows share an id.
 
-        **ONE spelling, because two readers list purchases by it**: the
-        row's own list (``Transaction.entries``) and the reconcile panel's
-        purchases (``reconcile_service._purchases``).
+        **Not the order a page lists them in**: a bank line can give a matched purchase an
+        earlier day (step#7252), which no column holds, so
+        ``app.services.money_moved.purchases_of`` puts them in order by the day shown.
 
         Returns:
             ``(TransactionEntry.purchased_on, TransactionEntry.id)``.

@@ -5,9 +5,10 @@ An owner's one-time expenses come out of the money he sets aside for them
 (ruling#7566, step#6129), and his real average beside its amount is counted from them
 (ruling#7565).  This module is the one read of which they are: every one in some paychecks
 (:func:`one_time_expenses_in`), and those spent from one account's money
-(:func:`one_time_expenses_of`); and of the rows that hold the money (:func:`rows_set_aside`).
-What each says of the money, and which paycheck's it is, is
-:mod:`app.services.one_time_answer`'s.
+(:func:`one_time_expenses_of`); and of the rows that hold the money (:func:`rows_set_aside`),
+those of one account in some paychecks with what was bought straight from each
+(:func:`rows_set_aside_on`).  What each expense says of the money, and which paycheck's it is,
+is :mod:`app.services.one_time_answer`'s.
 
 Boundary discipline (``CLAUDE.md`` Architecture): no Flask import, no write and no clock.
 """
@@ -18,7 +19,7 @@ from collections.abc import Collection, Sequence
 from datetime import date
 
 from sqlalchemy import or_
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import Query, selectinload
 
 from app.extensions import db
 from app.models.account import Account
@@ -40,7 +41,34 @@ def rows_set_aside(user_id: int, scenario_id: int) -> list[Transaction]:
         user_id: The owner.
         scenario_id: The scenario.
     """
-    rows = (
+    return _holding_money(_set_aside(user_id, scenario_id))
+
+
+def rows_set_aside_on(
+    paycheck_ids: Collection[int], account: Account, scenario_id: int,
+) -> list[Transaction]:
+    """Return those of :func:`rows_set_aside` on *account* in some paychecks.
+
+    For a reader of what was bought straight from them, which is loaded with each.
+
+    Args:
+        paycheck_ids: The owner's saved paychecks to ask of.
+        account: The checking account the money is set aside on.
+        scenario_id: The scenario.
+    """
+    return _holding_money(
+        _set_aside(account.user_id, scenario_id)
+        .options(recorded_load())
+        .filter(
+            Transaction.pay_period_id.in_(paycheck_ids),
+            Transaction.account_id == account.id,
+        )
+    )
+
+
+def _set_aside(user_id: int, scenario_id: int) -> Query[Transaction]:
+    """Return the query for an owner's rows of money set aside, first made first."""
+    return (
         db.session.query(Transaction)
         .join(TransactionTemplate, Transaction.template)
         .filter(
@@ -50,6 +78,10 @@ def rows_set_aside(user_id: int, scenario_id: int) -> list[Transaction]:
         )
         .order_by(Transaction.id)
     )
+
+
+def _holding_money(rows: Query[Transaction]) -> list[Transaction]:
+    """Return those of *rows* that hold money: not cancelled and not deleted."""
     return [row for row in rows if is_balance_contributing(row)]
 
 
@@ -148,4 +180,5 @@ __all__ = [
     "one_time_expenses_in",
     "one_time_expenses_of",
     "rows_set_aside",
+    "rows_set_aside_on",
 ]

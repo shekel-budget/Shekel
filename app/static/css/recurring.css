@@ -454,6 +454,16 @@
   cursor: pointer;
 }
 
+/* No tick, so the name stands where the ticked lines' names do. */
+.one-time-average__line--no-tick {
+  grid-template-columns: 1em 1fr auto;
+  cursor: default;
+}
+
+.one-time-average__line--no-tick > :first-child {
+  grid-column: 2;
+}
+
 .one-time-average__line .form-check-input {
   margin-top: 0;
 }

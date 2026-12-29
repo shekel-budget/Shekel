@@ -23,6 +23,7 @@ from app.models.transaction import Transaction
 from app.services.one_time_answer import OneTimeTerms, terms_of
 from app.utils.dates import day_with_year_if_not_this
 from tests._cards import add_savings
+from tests._carried_envelopes import spend_on_payday
 from tests._test_helpers import (
     capture_sql_statements,
     generate_row_of,
@@ -125,6 +126,40 @@ class TestWhatTheFormShows:
         shown, rest = page.split("<summary>Show all 12</summary>")
         assert [name for name, *_ in _lines(shown)] == [f"Item {at}" for at in range(11, 1, -1)]
         assert [name for name, *_ in _lines(rest)] == ["Item 1", "Item 0"]
+
+    def test_what_was_bought_straight_from_it_has_no_tick(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """(60.00 + 20.00) / 4 = $20.00: the $60.00 bought in Unplanned has no box to untick."""
+        item, (row,) = set_aside(seed_user, seed_periods_today[1])
+        spend_on_payday(row, "60.00")
+        tire = bought_once(seed_user, seed_periods_today[2], "Tire", "20.00")
+
+        page = auth_client.get(f"/templates/{item.id}/edit").data.decode()
+
+        assert _figure(page).startswith("$20.00 a paycheck is your real average")
+        assert [name for name, *_ in _lines(page)] == ["Tire"]
+        [line] = re.findall(
+            r'<div class="one-time-average__line .*?</div>', page, re.DOTALL,
+        )
+        assert _text(line) == (
+            f"Unplanned {day_with_year_if_not_this(seed_periods_today[1].start_date)} &middot; "
+            "bought straight from it $60.00"
+        )
+        assert "<input" not in line
+        assert page.index(line) < page.index(f'id="one-time-{tire.id}"')
+
+    def test_with_nothing_to_untick_it_says_nothing_of_unticking(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """All of it bought straight from Unplanned: 60.00 / 4 = $15.00."""
+        item, (row,) = set_aside(seed_user, seed_periods_today[1])
+        spend_on_payday(row, "60.00")
+
+        page = auth_client.get(f"/templates/{item.id}/edit").data.decode()
+
+        assert _figure(page).startswith("$15.00 a paycheck is your real average")
+        assert "Untick" not in page
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_nothing_bought_once_is_an_average_of_nothing(self, auth_client):
@@ -289,13 +324,19 @@ class TestATick:
         assert _says(tire) == OneTimeTerms(OneTimeAnswerEnum.COMES_OUT)
         assert auth_client.post(door, data={"counted": "false"}).status_code == 200
 
-    @pytest.mark.parametrize("made", ["planned", "repeating"])
-    def test_one_his_average_does_not_list_is_not_found(
+    @pytest.mark.parametrize("made", ["planned", "repeating", "the money itself"])
+    def test_one_his_average_gives_no_tick_is_not_found(
         self, auth_client, seed_user, seed_periods_today, made,
     ):
-        """One nothing was paid on yet, and one of a repeating item, which says nothing."""
+        """One nothing was paid on yet, and one of a repeating item, which says nothing.
+
+        What was bought straight from Unplanned is listed, and says nothing either.
+        """
         if made == "planned":
             row = bought_once(seed_user, seed_periods_today[1], "Tire")
+        elif made == "the money itself":
+            _item, (row,) = set_aside(seed_user, seed_periods_today[1])
+            spend_on_payday(row, "60.00")
         else:
             gas = make_expense_template(
                 db.session, seed_user, amount="80.00", name="Gas",

@@ -31,7 +31,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     one_off_row_of,
 )
-from tests._unplanned import bought_once
+from tests._unplanned import bought_once, set_aside
 
 
 def _average(seed_user, *, account=None, as_of=None):
@@ -98,9 +98,12 @@ class TestTheFigure:
 
 
 def test_a_longer_list_costs_no_more_reads(seed_user, seed_periods_today):
-    """Eight expenses, and what the list shows of each, are read in as many statements as two."""
+    """Twelve lines, and what the list shows of each, are read in as many statements as three.
+
+    Eight expenses and what was bought straight from the money set aside in four paychecks.
+    """
     account_id = seed_user["account"].id
-    periods = [period.id for period in seed_periods_today[:4]]
+    periods = [period.id for period in seed_periods_today[:5]]
 
     def reads():
         """``(expenses listed, statements run)``, from a session holding nothing."""
@@ -113,16 +116,24 @@ def test_a_longer_list_costs_no_more_reads(seed_user, seed_periods_today):
         ])
         return len(shown), len(statements)
 
+    _item, rows = set_aside(seed_user, *seed_periods_today[:4])
+    for row in rows:
+        spend_on_payday(row, "10.00")
+    unplanned_ids = [row.id for row in rows]
     for at in range(8):
         bought_once(seed_user, seed_periods_today[at % 4], f"Item {at}", "10.00")
     listed, statements = reads()
-    assert listed == 8
+    assert listed == 12
     db.session.query(Transaction).filter(
         Transaction.pay_period_id.in_(periods[1:]),
+        Transaction.one_time_answer_id.isnot(None),
     ).update({"one_time_answer_id": None})
+    db.session.query(Transaction).filter(Transaction.id.in_(unplanned_ids[1:])).update(
+        {"pay_period_id": periods[-1]},
+    )
     db.session.commit()
 
-    assert reads() == (2, statements)
+    assert reads() == (3, statements)
 
 
 class TestWhatItHolds:
@@ -240,6 +251,80 @@ class TestWhatItHolds:
         assert average.figure == Decimal("25.00")
         assert _listed(average) == [
             ("Repair", Decimal("60.00")), ("Fine", Decimal("40.00")),
+        ]
+
+
+class TestWhatWasBoughtStraightFromIt:
+    """A purchase put in the money set aside itself was nobody's plan either."""
+
+    def test_each_paychecks_is_a_line_of_its_own(self, seed_user, seed_periods_today):
+        """$60.00 less $10.00 back in one paycheck and $90.00 in another, a $20.00 fine beside.
+
+        (50.00 + 90.00 + 20.00) / 4 = 40.00.  Only the fine says it may be left out.
+        """
+        _item, (first, _quiet, third) = set_aside(seed_user, *seed_periods_today[1:4])
+        spend_on_payday(first, "60.00")
+        spend_on_payday(first, "-10.00")
+        spend_on_payday(third, "90.00")
+        fine = bought_once(seed_user, seed_periods_today[0], "Fine", "20.00")
+
+        average = _average(seed_user)
+
+        assert average.figure == Decimal("40.00")
+        assert [
+            (line.row, line.spent, line.last_on, line.can_be_left_out)
+            for line in average.expenses
+        ] == [
+            (third, Decimal("90.00"), seed_periods_today[3].start_date, False),
+            (first, Decimal("50.00"), seed_periods_today[1].start_date, False),
+            (fine, Decimal("20.00"), seed_periods_today[0].start_date, True),
+        ]
+
+    def test_not_what_came_out_of_it_a_second_time(self, seed_user, seed_periods_today):
+        """An $80.00 order comes out of it and is counted once: 80.00 / 4 = 20.00."""
+        set_aside(seed_user, seed_periods_today[1])
+        bought_once(seed_user, seed_periods_today[1], "Order", "80.00")
+
+        average = _average(seed_user)
+
+        assert average.figure == Decimal("20.00")
+        assert _listed(average) == [("Order", Decimal("80.00"))]
+
+    def test_not_in_the_paycheck_still_running(self, seed_user, seed_periods_today):
+        """More may be bought in it before it ends."""
+        _item, (running,) = set_aside(seed_user, seed_periods_today[4])
+        spend_on_payday(running, "60.00")
+
+        average = _average(seed_user)
+
+        assert (average.figure, average.expenses) == (Decimal("0.00"), EMPTY_TUPLE)
+
+    def test_not_what_is_set_aside_on_another_account(self, seed_user, seed_periods_today):
+        """Asked of another account's money, checking's is none of it."""
+        _item, (row,) = set_aside(seed_user, seed_periods_today[3])
+        spend_on_payday(row, "60.00")
+        other = an_account_opened_on(seed_user, seed_periods_today[0].start_date)
+
+        average = _average(seed_user, account=other)
+
+        assert (average.figure, average.expenses) == (Decimal("0.00"), EMPTY_TUPLE)
+
+    def test_from_one_archived_since_and_the_one_set_up_after(
+        self, seed_user, seed_periods_today,
+    ):
+        """$60.00 in the old one and $20.00 in the new: 80.00 / 4 = 20.00."""
+        old, (first,) = set_aside(seed_user, seed_periods_today[1], name="Surprises")
+        spend_on_payday(first, "60.00")
+        old.archive(seed_periods_today[2].start_date)
+        db.session.commit()
+        _item, (second,) = set_aside(seed_user, seed_periods_today[2])
+        spend_on_payday(second, "20.00")
+
+        average = _average(seed_user)
+
+        assert average.figure == Decimal("20.00")
+        assert _listed(average) == [
+            ("Surprises", Decimal("60.00")), ("Unplanned", Decimal("20.00")),
         ]
 
 

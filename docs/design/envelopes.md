@@ -585,8 +585,9 @@ to ruling#7575). The Decisions named here by what they say are comments on that 
 The owner may set money aside in every paycheck for spending nobody has planned yet, so that a
 forecast two years out allows for it. It is one expense, "Unplanned" unless they name it otherwise:
 an envelope in every paycheck, on the checking account the grid opens on. A form of its own makes
-it, showing what their one-time expenses came to on average. An expense is made as this one or never
-is, and an owner has one at a time (`transaction_templates.takes_one_time_expenses`).
+it, showing what their one-time expenses came to on average, with anything bought straight in it. An
+expense is made as this one or never is, and an owner has one at a time
+(`transaction_templates.takes_one_time_expenses`).
 
 **One-time expenses come out of it by themselves.** Each expense that does not repeat says one of
 three things (`transactions.one_time_answer_id`), and its owner can change which:

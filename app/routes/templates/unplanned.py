@@ -140,8 +140,8 @@ def tick_average(transaction_id: int) -> ResponseReturnValue:
     """Count one expense in the owner's average, or leave it out, and draw both again.
 
     Args:
-        transaction_id: The expense's id.  One that is not his, or that his average does not
-            list, is a 404.
+        transaction_id: The expense's id.  One that is not his, or that his average gives no
+            tick, is a 404.
 
     Returns:
         The expense's line, with the figure it changed swapped in out of band.
@@ -173,7 +173,10 @@ def _as_listed(
         unplanned_expense.account_of(current_user.id, current_user.settings), ctx,
     )
     expense = next(
-        (spent for spent in average.expenses if spent.row.id == transaction_id), None,
+        (
+            spent for spent in average.expenses
+            if spent.row.id == transaction_id and spent.can_be_left_out
+        ), None,
     )
     if expense is None:
         abort(404)

@@ -1,6 +1,7 @@
 {# What an owner's one-time expenses really come to in a paycheck, beside the amount he
    sets aside for them (ruling#7573, step#6129): the figure, and under it what it is made
-   of, each expense with a tick that says whether it counts.
+   of, each expense with a tick that says whether it counts.  What was bought straight from
+   the money set aside is a line with none: it always counts.
 
    On the form that sets the money aside and on the item's edit form.  `average` is
    `one_time_average.OneTimeAverage`.
@@ -27,13 +28,27 @@
     {{ average.paychecks[0].start_date|day_with_year_if_not_this }} to
     {{ average.paychecks[-1].end_date|day_with_year_if_not_this }}.
     {% if average.left_out %}{{ average.left_out }} left out.{% endif %}
-    {% if average.expenses %}Untick anything you were paid back for.{% endif %}
+    {% if average.expenses|selectattr('can_be_left_out')|first %}Untick anything you were paid back for.{% endif %}
   </div>
   {% endif %}
 </div>
 {% endmacro %}
 
+{# The name, the day with *said* beside it, and what was spent. #}
+{% macro _line_words(expense, said) %}
+<span>
+  <span class="one-time-average__name">{{ expense.row.name }}</span>
+  <small>{{ expense.last_on|day_with_year_if_not_this }} &middot; {{ said }}</small>
+</span>
+<span class="one-time-average__spent font-mono">{{ money(expense.spent) }}</span>
+{% endmacro %}
+
 {% macro expense_line(expense) %}
+{% if not expense.can_be_left_out %}
+<div class="one-time-average__line one-time-average__line--no-tick">
+  {{ _line_words(expense, 'bought straight from it') }}
+</div>
+{% else %}
 {% set line_id = 'one-time-' ~ expense.row.id %}
 <label class="one-time-average__line{{ '' if expense.is_counted else ' one-time-average__line--out' }}"
        id="{{ line_id }}">
@@ -44,15 +59,9 @@
          hx-params="counted"
          hx-target="#{{ line_id }}"
          hx-swap="outerHTML">
-  <span>
-    <span class="one-time-average__name">{{ expense.row.name }}</span>
-    <small>
-      {{- expense.last_on|day_with_year_if_not_this }} &middot;
-      {{ expense.row.category.display_name if expense.row.category else 'no category' -}}
-    </small>
-  </span>
-  <span class="one-time-average__spent font-mono">{{ money(expense.spent) }}</span>
+  {{ _line_words(expense, expense.row.category.display_name if expense.row.category else 'no category') }}
 </label>
+{% endif %}
 {% endmacro %}
 
 {# The first ten stand in view, being the largest, and the rest behind one press. #}

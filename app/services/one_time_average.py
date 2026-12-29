@@ -3,7 +3,7 @@ Shekel Budget App -- what an owner's one-time expenses really come to in a paych
 
 He types the amount he sets aside for spending nobody has planned, and this is the average
 shown beside it (ruling#7565, step#6129): what his one-time expenses came to in each finished
-paycheck of the last year.
+paycheck of the last year, with what was bought straight from the money itself.
 
     average = money recorded on them, refunds taken off / the number of those paychecks
 
@@ -14,6 +14,10 @@ a paycheck, which is what each later one must hold for the year to come out righ
 not what its owner left out: a roof the insurance paid back, which nothing recorded links to
 the money that came in.  Each is listed so he can see why the figure is high and leave one
 out.
+
+**What was bought straight from the money set aside is one line for each paycheck**, and is
+always counted: no expense of its own holds an answer to leave it out by, and what he was
+paid back is a refund under it, taken off already.
 
 Worked out on each read and stored nowhere.
 
@@ -33,7 +37,11 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import books_start
 from app.services.money_moved import spent_on
 from app.services.one_time_answer import terms_of
-from app.services.one_time_expenses import days_shown, one_time_expenses_of
+from app.services.one_time_expenses import (
+    days_shown,
+    one_time_expenses_of,
+    rows_set_aside_on,
+)
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.dates import add_months
 from app.utils.money import ZERO, round_money
@@ -44,10 +52,10 @@ _MONTHS_BACK = 12
 
 @dataclass(frozen=True)
 class SpentOnce:
-    """One of the expenses the average is made of, or that its owner left out.
+    """One line of what the average is made of, or that its owner left out.
 
     Attributes:
-        row: The expense.
+        row: The expense, or the money set aside that something was bought straight from.
         spent: What was recorded on it, refunds taken off, so below zero for a refund alone.
         last_on: The last day money moved for it.
     """
@@ -55,6 +63,11 @@ class SpentOnce:
     row: Transaction
     spent: Decimal
     last_on: date
+
+    @property
+    def can_be_left_out(self) -> bool:
+        """Whether its owner may leave it out: it is an expense of its own."""
+        return terms_of(self.row).answer is not None
 
     @property
     def is_counted(self) -> bool:
@@ -68,8 +81,9 @@ class OneTimeAverage:
 
     Attributes:
         paychecks: The finished paychecks it is counted over, first to last.
-        expenses: Every one-time expense money was recorded on in them, largest first, the
-            ones left out among them.
+        expenses: Every one-time expense money was recorded on in them, the ones left out
+            among them, and each row of the money set aside that something was bought straight
+            from; largest first.
     """
 
     paychecks: tuple[DerivedPeriod, ...]
@@ -102,9 +116,8 @@ def one_time_average(account: Account, ctx: BalanceContext) -> OneTimeAverage:
         The :class:`OneTimeAverage`.
     """
     paychecks = _finished_paychecks(account, ctx)
-    rows = one_time_expenses_of(
-        {paycheck.period_id for paycheck in paychecks}, account, ctx.scenario_id,
-    )
+    asked = {paycheck.period_id for paycheck in paychecks}, account, ctx.scenario_id
+    rows = [*one_time_expenses_of(*asked), *rows_set_aside_on(*asked)]
     last_on = days_shown(rows)
     spent = [
         SpentOnce(row, spent_on(row), last_on[row.id])

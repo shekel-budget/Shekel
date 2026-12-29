@@ -185,12 +185,15 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   the WAL/fsync pipeline pre-Phase-3) is the serialised resource; see
   `docs/audits/test_improvements/test-performance-research.md` for the full profile.
 
-- **CI: six shards, each through the wrapper at `-n logical`** (plan step `bank_import:X-gy`,
-  rulings R-BI38..R-BI41, 2026-09-22). `.github/workflows/ci.yml` runs `landing` (step X-cx's M2:
-  which change may write a ship marker), `tools`, `tax-law`, `lint`, `tests-lint`, six `test` shards
-  and `image` in parallel, and a `lint-and-test` job -- the check branch protection requires -- that
-  needs them all, runs `if: always()` and fails closed through `tools/ci/ci_verdict.py` (GitHub
-  counts a SKIPPED required check as passing). Each shard exports
+- **CI: twelve shards, each through the wrapper at `-n logical`** (step#7592; six shards until then,
+  plan step `bank_import:X-gy`, rulings R-BI38..R-BI41, 2026-09-22). Each set of files is graded in
+  full once, in the merge queue: the first job of `.github/workflows/ci.yml`, `owed`, says what the
+  run owes (`tools/ci/owed.py`), and a pull request into `dev` or `main` runs the quick checks
+  alone. A full run is `landing` (step X-cx's M2: which change may write a ship marker), `tools`,
+  `tax-law`, `lint`, `tests-lint`, twelve `test` shards, `rehearsal` and `image` in parallel, and a
+  `lint-and-test` job -- the check the rulesets require -- that needs them all, runs `if: always()`
+  and fails closed through `tools/ci/ci_verdict.py`: GitHub counts a SKIPPED required check as
+  passing, so it is red unless exactly the jobs owed passed. Each shard exports
   `SHEKEL_TEST_SHARD=<index>/<total>` and keeps the share `tests/_shard.py` assigns: a stable hash
   of each test's node id, so the shards partition the collection by construction --
   **no test may depend on another test's session or process**, since any test can land on any shard
@@ -210,7 +213,9 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   the worker count (2.46 / 0.79) times 1.2-2.1x per core is 3.7-6.5x, and the top of the range fits
   SMT and postgres sharing two physical cores, which no arm measured apart. Six shards ran 6.4-9.7
   min per job; their union was the runner's own collection of that tree exactly (15,166 items, none
-  in two shards, the container tests included). Quote none of these without the date.
+  in two shards, the container tests included). Twelve shards ran 8.0-15.3 min per job over three
+  runs of 2026-12-29 (run 52624487022), 31,131 items in all, their tree's whole collection. Quote
+  none of these without the date.
 
 - **Test timeout:** 50 s per test, configured in `pytest.ini`; it covers setup + call + teardown,
   and anything past it raises a timeout error rather than hanging the suite. It is the one limit on

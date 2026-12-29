@@ -1,6 +1,6 @@
 """What each of CI's three deploys must end in, and what is refused before one starts.
 
-CI makes the deploys themselves on every pull request (``ci.yml``'s ``image`` job), so a passing
+CI makes the deploys themselves before every merge (``ci.yml``'s ``image`` job), so a passing
 stack is graded there.  Graded here, in front of a ``docker`` that answers from a table, is what
 a passing stack never shows: that each thing a deploy must end in refuses the deploy when it
 does not hold, and that a daemon holding a stack is left alone.  The README's blocks are read

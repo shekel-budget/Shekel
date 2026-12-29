@@ -5,7 +5,7 @@
 # why.  The release (docker-publish.yml's build-and-push) pushes what it
 # builds and signs its digest; ci.yml's ``image`` job loads it into the
 # runner's docker and checks what it holds, so a change that breaks the build
-# fails a pull request rather than a release (task#2366).  Each caller says
+# fails in the merge queue rather than at a release (task#2366).  Each caller says
 # only whether the image is pushed or loaded, its tags and labels, and the tree
 # where it is not the checkout.  What each caller's job holds is its own: its
 # runner label, its environment, and the steps before this one.
@@ -14,7 +14,7 @@
 # (tools/ci/test_ci_image.py reads ``docker/setup-buildx-action`` by name;
 # another way of setting one up, or a ``BUILDX_`` variable in a job's
 # environment, is review's to hold).  So an image store that cannot hold the
-# provenance record refuses the image job's build at a pull request first.
+# provenance record refuses the image job's build before a merge first.
 #
 # THE SCRIPT IS THE CHECKOUT'S, and so is the tree it builds unless a caller
 # names another: the image job builds main's release from a worktree of

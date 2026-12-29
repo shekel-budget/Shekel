@@ -26,8 +26,7 @@ commit from the forge running the job, GitHub or Gitea, at the API address its r
 whose second parent is not that head -- a group of several pull requests might build one
 (unmeasured) -- is not judged (exit 2), so the gate fails closed whatever GitHub builds.  A
 pull request into a branch other than ``dev`` or ``main`` lands nothing on either: what it
-carries is judged when that branch's own pull request lands it (exit 0, said).  A push to
-``main`` was judged in ``main``'s queue, its only way in (exit 0, said).
+carries is judged when that branch's own pull request lands it (exit 0, said).
 
 **The rule, over each entry under ``plan/ships/`` the change writes (rules 1-7), and each
 it leaves as it was (rule 8):**
@@ -870,14 +869,10 @@ def main(argv: list[str] | None = None,
     tracker's door, :func:`_ci_door.refusals`); print each refusal; exit as the module
     says."""
     args = sys.argv[1:] if argv is None else argv
-    if len(args) == 3 and args[0] == "push":
-        print("landing check: a push to main is judged in main's merge queue, its only way in "
-              "(R-BAL322), so nothing is judged here")
-        return 0
     if (number := named(args)) is None:
         print("usage: python -m tools.quill.landing <event> <merge-sha> <pull> (pull_request "
               "and a pull request's number, or merge_group and its queue branch, beside the "
-              f"full commit id checked out; or push); given {args!r}", file=sys.stderr)
+              f"full commit id checked out); given {args!r}", file=sys.stderr)
         return 2
     try:
         pull = pulls(number)

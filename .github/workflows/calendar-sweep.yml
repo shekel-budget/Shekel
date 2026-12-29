@@ -49,12 +49,11 @@
 # checkout's twice for the post step of the action it runs, plus 5 for setting
 # the job up (tools/ci/test_scheduled_checks.py).  Each step's is twice its
 # longest successful run on either host, rounded up to a whole five minutes
-# (ruling#2330).  The suite's, one shard's, took at most 11.15 min on GitHub
-# (run 51072201895, 2026-12-22) and 13.73 on the copy (probe run 31, the same
-# day), over every job that passed.  The checkout, the lock and the suite's
-# tools took at most 11 s, 45 s and 1 s there on GitHub and 22 s, 77 s and 1 s
-# on the copy.  Gitea and its runner end any job at 3 hours, which the job's
-# limit stays under.
+# (ruling#2330).  The suite's, one shard's, took from 12.8 to 26.3 min on GitHub
+# over every job that passed (run 52422492708, 2026-12-28).  The checkout, the
+# lock and the suite's tools took at most 12 s, 50 s and 1 s there, and 22 s,
+# 77 s and 1 s on the copy (probe run 31, 2026-12-22).  Gitea and its runner end
+# any job at 3 hours, which the job's limit stays under.
 
 name: Calendar sweep
 
@@ -73,7 +72,7 @@ permissions:
 jobs:
   sweep:
     runs-on: ubuntu-26.04
-    timeout-minutes: 55
+    timeout-minutes: 80
 
     strategy:
       # One red date must not cancel the others: the whole point is to
@@ -127,7 +126,7 @@ jobs:
       # runner, which is what sanctions the wrapper using the runner's own
       # throwaway daemon.
       - name: Run shard ${{ matrix.shard }} of the tests as if today were ${{ matrix.fake_today }}
-        timeout-minutes: 30
+        timeout-minutes: 55
         env:
           SHEKEL_TEST_SHARD: ${{ matrix.shard }}/6
         run: ./scripts/test.sh -n logical --tb=short -q

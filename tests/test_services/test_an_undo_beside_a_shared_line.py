@@ -14,11 +14,16 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatch
-from app.models.transfer import Transfer
-from app.services.statement_import import delete_import, remove_line
-from app.services.statement_match import release_match, removals_by_match
-from tests._events import events_of, matched, paid, transferred
+from app.services.statement_import import delete_import, lines_posted_on, remove_line
+from tests._events import (
+    event_of,
+    match_on,
+    matched,
+    paid,
+    payment_of,
+    transferred,
+    unmatched,
+)
 from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type, create_transfer
@@ -56,9 +61,8 @@ class _Books:
         db.session.commit()
         if transfer_first:
             paid(self.water, on=self.day)
-        matched(
-            self._line(self.checking, str(-Decimal(on_savings) - 40)), self.sent, self.water,
-        )
+        self.checking_line = self._line(self.checking, str(-Decimal(on_savings) - 40))
+        matched(self.checking_line, self.sent, self.water)
         db.session.commit()
 
     @property
@@ -78,24 +82,11 @@ class _Books:
             posted_on=self.day,
         )
 
-    def match_on(self, account):
-        """The id of the one match on *account*, or ``None``."""
-        return db.session.query(StatementMatch.id).filter_by(account_id=account.id).scalar()
-
-    def undo(self, account):
-        """Press Undo on *account*'s match."""
-        release_match(self.match_on(account), self.owner_id, account.id)
-        db.session.commit()
-
     def amounts(self):
         """What the transfer and Water moved, as every page says it, read afresh."""
         db.session.rollback()
         db.session.expire_all()
-        (water,) = events_of(self.water)
-        return (
-            db.session.get(Transfer, self.sent.id).settled_figure,
-            water.shares[0].amount,
-        )
+        return event_of(self.sent).amount, payment_of(self.water).amount
 
 
 @pytest.fixture(name="books")
@@ -106,7 +97,7 @@ def _books(seed_user):
 
 def _undo(books):
     """Press Undo on savings' match."""
-    release_match(books.match_on(books.savings), books.owner_id, books.savings.id)
+    unmatched(match_on(books.savings_line.id))
 
 
 def _remove_the_line(books):
@@ -129,28 +120,31 @@ def test_every_way_to_end_the_match_is_refused(books, end_it):
 
     assert str(refused.value) == _REFUSED
     assert books.amounts() == (Decimal("505.00"), Decimal("40.00"))
-    assert books.match_on(books.savings) is not None
-    assert books.match_on(books.checking) is not None
+    assert match_on(books.savings_line.id) is not None
+    assert match_on(books.checking_line.id) is not None
 
 
 def test_the_page_says_so_before_the_press(books):
-    """Beside Undo, on savings' statement; checking's own Undo is not refused."""
-    on_savings, on_checking = (
-        books.match_on(account) for account in (books.savings, books.checking)
-    )
+    """Beside Remove, on savings' line; removing checking's own is not refused."""
+    said = {
+        account.name: [
+            recorded.removal.blocked
+            for recorded in lines_posted_on(books.owner_id, account.id, books.day)
+        ]
+        for account in (books.savings, books.checking)
+    }
 
-    said = removals_by_match(books.owner_id, books.savings.id, {on_savings})
-
-    assert said[on_savings].refusal == _REFUSED
-    assert not removals_by_match(books.owner_id, books.checking.id, {on_checking})
+    assert said == {"Savings": [_REFUSED], "Checking": [None]}
 
 
 def test_the_shared_line_first_and_then_the_other(books):
     """Checking's undone, savings' line still says $505.00; then each is as it was entered."""
-    books.undo(books.checking)
+    unmatched(match_on(books.checking_line.id))
+    db.session.commit()
     assert books.amounts() == (Decimal("505.00"), Decimal("40.00"))
 
-    books.undo(books.savings)
+    unmatched(match_on(books.savings_line.id))
+    db.session.commit()
     assert books.amounts() == (Decimal("500.00"), Decimal("40.00"))
 
 
@@ -169,7 +163,8 @@ def test_an_undo_that_changes_no_other_item_is_made(seed_user, said, amounts):
     books = _Books(seed_user, **said)
     assert books.amounts() == amounts
 
-    books.undo(books.savings)
+    unmatched(match_on(books.savings_line.id))
+    db.session.commit()
 
-    assert books.match_on(books.savings) is None
+    assert match_on(books.savings_line.id) is None
     assert books.amounts() == amounts

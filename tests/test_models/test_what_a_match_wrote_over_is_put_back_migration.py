@@ -16,7 +16,7 @@ Day 0 is the first day of the owner's bootstrap paycheck.
 """
 
 import json
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -25,14 +25,16 @@ from sqlalchemy import text
 
 from app.extensions import db
 from tests._cards import add_card
-from tests._events import bought, matched, paid, payment_of, shown
+from tests._events import bought, entered_at, event_of, matched, paid, payment_of, shown
 from tests._ledger_rows import a_transaction, an_assertion
 from tests._shared_lines import bills_on_one_line
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    append_balance_assertion,
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
+    left_unexplained,
     load_migration_module,
     restate_account_opening,
     run_migration_callable,
@@ -136,6 +138,11 @@ def _ticked(ref, balance, day):
     ), {"day": day, "balance": balance.id, "id": ref})
     db.session.commit()
     db.session.expire_all()
+
+
+def _noon(day):
+    """Noon in New York on *day*, or 1 PM in summer: the same day there and in UTC."""
+    return datetime.combine(day, time(17), tzinfo=timezone.utc)
 
 
 @pytest.fixture(name="day")
@@ -280,6 +287,30 @@ class TestDownAndUpAgain:
         _up()
         assert _records() == before
 
+    def test_an_amount_typed_between_two_matches(self, groceries, day):
+        """$40.00, matched, undone in the older app, typed again as $45.00, and matched again.
+
+        An undo there left the bank's day, so only the amount was his when the second match
+        came, and $45.00 is what that one replaced.
+        """
+        fish = bought(groceries, Decimal("40.00"), day(0), bank_day=day(1))
+        shown(fish, Decimal("-46.00"), day(2), difference=Decimal("-6.00"))
+        db.session.commit()
+        before = _records()
+        _down()
+        for amount, said_by in (("45.00", "typed"), ("46.00", "observed")):
+            db.session.execute(text(
+                "UPDATE budget.transaction_entries SET amount = :amount, figure_source_id = "
+                "(SELECT id FROM ref.movement_figure_sources WHERE name = :said_by) "
+                " WHERE id = :id"
+            ), {"amount": amount, "said_by": said_by, "id": fish.ref})
+            db.session.commit()
+
+        _up()
+        assert _records() == {
+            fish.ref: before[fish.ref]._replace(amount=Decimal("45.00")),
+        }
+
     def test_what_the_match_itself_paid_is_left(self, seed_user, day):
         """An open bill or transfer its line paid held nothing: the bank's word is all there is."""
         checking = seed_user["account"]
@@ -364,17 +395,102 @@ class TestATick:
             seam_cash_balance_at(card, seed_user["scenario"].id, day(n)) for n in range(8)
         ]
 
-    def test_on_checking_a_typed_balance_only_checks(self, seed_user, groceries, day):
-        """Ticked in a balance typed before its line posted, and put back all the same."""
-        typed = an_assertion(seed_user, observed_on=day(2))
+    @pytest.mark.parametrize("case", [
+        pytest.param(("40.00", 2, True), id="spent, in one typed before its line posted"),
+        pytest.param(("-30.00", 2, False), id="a refund, in one typed before its line posted"),
+        pytest.param(("-30.00", 4, True), id="a refund, in one typed after its line posted"),
+    ])
+    def test_on_checking_a_typed_balance_only_checks(self, seed_user, groceries, day, case):
+        """What the balance does not explain is the same with the tick back, or it stays.
+
+        Spent and unticked, $40.00 is taken off as not posted yet, as the tick has it.  A
+        refund still to come is in no balance but the one it is ticked in.
+        """
+        amount, typed_for, goes_back = case
+        typed = an_assertion(seed_user, observed_on=day(typed_for))
+        item = bought(groceries, Decimal(amount), day(1))
+        shown(item, -Decimal(amount), day(3))
+        self._put_back(seed_user, item.ref, typed, day(3), goes_back)
+
+    @pytest.mark.parametrize("goes_back", [True, False])
+    def test_on_checking_what_was_entered_after_the_balance(
+        self, seed_user, groceries, day, goes_back,
+    ):
+        """$1,000.00 is typed on day 1 over records of $1,000.00, and $40.00 spent that day.
+
+        Entered before the balance was typed, it counts, tick or none.  Entered after, the two
+        had matched, so it is left out unless it is ticked.
+        """
+        typed = append_balance_assertion(
+            db.session, seed_user["account"], Decimal("1000.00"), _noon(day(1)),
+        )
         fish = bought(groceries, Decimal("40.00"), day(1))
-        shown(fish, Decimal("-40.00"), day(3))
-        _ticked(fish.ref, typed, day(2))
-        before = _records()
-        _written_over(fish.ref, day(3))
+        entered_at(fish, _noon(day(1)) + timedelta(hours=-1 if goes_back else 1))
+        shown(fish, Decimal("-40.00"), day(1))
+        self._put_back(seed_user, fish.ref, typed, day(1), goes_back)
+
+    @pytest.mark.parametrize("goes_back", [True, False])
+    def test_on_checking_a_bill_paid_after_the_balance(self, seed_user, day, goes_back):
+        """A $25.00 bill ticked in what was typed for day 2, and its line posts on day 3.
+
+        Its payment was put down on day 1, or on day 3: spent by the balance's day, or not.
+        """
+        typed = append_balance_assertion(
+            db.session, seed_user["account"], Decimal("1000.00"), _noon(day(2)),
+            recorded_at=_noon(day(5)),
+        )
+        water = paid(
+            a_transaction(seed_user, name="Water", amount="25.00", template=False), on=day(1),
+        )
+        entered_at(water, _noon(day(1 if goes_back else 3)))
+        shown(water, Decimal("-25.00"), day(3))
+        self._put_back(seed_user, water.ref, typed, day(3), goes_back)
+
+    @pytest.mark.parametrize("what", ["paycheck", "transfer"])
+    def test_on_checking_other_money_that_came_in(self, seed_user, day, what):
+        """$500.00 of pay, or $50.00 from Savings, ticked for day 2 and posted day 3: it stays."""
+        checking = seed_user["account"]
+        typed = an_assertion(seed_user, observed_on=day(2))
+        if what == "paycheck":
+            came = paid(a_transaction(
+                seed_user, name="Pay", amount="500.00", income=True, template=False,
+            ), on=day(1))
+            ref = came.ref
+            shown(came, Decimal("500.00"), day(3))
+        else:
+            sent = create_settled_transfer(
+                seed_user, create_account_of_type(seed_user, db.session, "Savings", "Savings"),
+                checking, seed_user["bootstrap_period"],
+                amount=Decimal("50.00"), settled_on=day(1),
+            )
+            shown(sent, Decimal("50.00"), day(3), account=checking)
+            came, ref = event_of(sent), _side(sent, checking)
+        entered_at(came, _noon(day(1)))
+        self._put_back(seed_user, ref, typed, day(3), False)
+
+    @staticmethod
+    def _put_back(seed_user, ref, typed, posted_on, goes_back):
+        """Tick record *ref* in *typed*, match it as the older app did, and run the migration.
+
+        *goes_back* is whether the tick does.  What *typed* does not explain moves in neither
+        case, and it would have moved had one that stays gone back.
+        """
+        _ticked(ref, typed, min(typed.observed_on, posted_on))
+        before = _records()[ref]
+        _written_over(ref, posted_on)
+        unexplained = left_unexplained(seed_user["account"])
 
         _up()
-        assert _records() == before
+        assert _records()[ref] == before._replace(
+            ticked_in=typed.id if goes_back else None,
+        )
+        assert left_unexplained(seed_user["account"]) == unexplained
+        if not goes_back:
+            db.session.execute(text(
+                "UPDATE budget.transaction_entries SET reconciled_by_id = :typed WHERE id = :id"
+            ), {"typed": typed.id, "id": ref})
+            db.session.expire_all()
+            assert left_unexplained(seed_user["account"]) != unexplained
 
     def test_one_he_took_back_since_stays_taken_back(self, seed_user, groceries, day):
         """The older match kept it, and he unticked it after: the later word."""

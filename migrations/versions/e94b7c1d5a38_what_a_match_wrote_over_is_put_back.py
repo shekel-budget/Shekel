@@ -18,7 +18,9 @@ gave, and it keeps 365 days.
 **What each record gets: what it held as the bank's day replaced it**, by the log and by no list
 of ids.
 
-* Its own log's last row that turned its day into the bank's (:data:`_REPLACED`).
+* Its own log's last row that turned its day into the bank's, and for its amount the last that
+  turned that (:data:`_REPLACED`): the older app's undo left both the bank's, and he may have
+  typed one of them again before a second match.
 * A record made after its match, when each paid row was given a record of its own, has none: what
   was replaced is on the log of the row its first log row names, at the moment of its match.
 * One the match itself made held nothing before it, and is left.
@@ -30,10 +32,12 @@ the app had only guessed, which is worked out as it is read since ``c5e08d3f6a41
 
 * what somebody has changed since the match, which is the later word;
 * a value one of the database's rules would refuse, so this never stops a deploy;
-* a tick that would move a figure.  On an account whose records are its balance a typed balance
-  only checks them, so none can.  Where the typed balance sets the account's, a card's above all,
-  the money is in the first one typed for its bank day or later, tick or none: a tick is put back
-  where that is the ticked one, or one of an earlier day;
+* a tick that would move a figure.  Tick or none, the money is in the first balance typed for its
+  bank day or later, so a tick is put back where that is the ticked one, or one of an earlier day.
+  On an account whose records are its balance (checking, above all) a typed balance only checks
+  them, and what he had spent by its day and the bank had not posted is taken off them, as the
+  tick has it: that tick is put back too.  Money that came in is not, and there what was entered
+  after a balance was typed that same day counts in it only by its tick, so those two stay;
 * a tick whose day is left, since the two were said together;
 * on a line several records share, another amount for one that does not take the rest: that one
   is read at the amount it stores.
@@ -67,6 +71,22 @@ _TURNED_INTO_THE_BANKS = f"""
     AND (log.old_data->>'settled_day_basis_id')::int IS DISTINCT FROM {_BANKS_DAY}
 """
 
+#: Whether the money went out by the day of the balance it is ticked in, as the page beside that
+#: balance reads it (``balance_at._checked``): a purchase by the day it was bought, which no tick
+#: is before, and a payment by the day it was put down.  A refund's amount is negative.
+_SPENT_BY_ITS_DAY = """
+    held.income_transfer_id IS NULL AND kind.name IS DISTINCT FROM 'Income'
+    AND coalesce(held.amount, 0) >= 0
+    AND (NOT held.covers_settlement
+         OR (held.created_at AT TIME ZONE 'America/New_York')::date <= ticked.observed_on)
+"""
+
+#: Whether it was put down after the balance it is ticked in, on the one day both are for.
+_ENTERED_AFTER_IT_THAT_DAY = """
+    held.created_at > ticked.created_at
+    AND (ticked.created_at AT TIME ZONE 'America/New_York')::date = ticked.observed_on
+"""
+
 #: Every matched record whose day is stored as the bank's, beside what that replaced:
 #: ``his_...`` is what it held before and ``left_...`` what the same write left.  ``replaced`` is
 #: whether it held anything.  A purchase or a side can have had no day; a paid row or a bill's
@@ -82,6 +102,7 @@ _REPLACED = f"""
                  WHERE shown.match_id = match.id) AS posted_on,
                own.old_data IS NOT NULL AS on_its_own_log,
                coalesce(own.old_data, before_it.old_data) AS was,
+               priced.old_data AS his,
                coalesce(own.new_data, to_jsonb(entry)) AS left_there
           FROM budget.statement_match_members AS member
           JOIN budget.statement_matches AS match ON match.id = member.match_id
@@ -93,6 +114,15 @@ _REPLACED = f"""
                  AND log.row_id = entry.id AND {_TURNED_INTO_THE_BANKS}
                ORDER BY log.id DESC LIMIT 1
           ) AS own ON true
+          LEFT JOIN LATERAL (
+              SELECT log.old_data
+                FROM system.audit_log AS log
+               WHERE log.table_schema = 'budget' AND log.table_name = 'transaction_entries'
+                 AND log.row_id = entry.id AND log.operation = 'UPDATE'
+                 AND (log.new_data->>'figure_source_id')::int = {_BANKS_AMOUNT}
+                 AND (log.old_data->>'figure_source_id')::int IS DISTINCT FROM {_BANKS_AMOUNT}
+               ORDER BY log.id DESC LIMIT 1
+          ) AS priced ON true
           LEFT JOIN LATERAL (
               -- The paid row's day was the only one it had, so it was paid on that day too.
               SELECT jsonb_build_object(
@@ -128,21 +158,17 @@ _REPLACED = f"""
            (held.was->>'purchased_on')::date AS his_purchased_on,
            (held.left_there->>'purchased_on')::date AS left_purchased_on,
            CASE WHEN held.figure_source_id = {_BANKS_AMOUNT}
-                THEN (held.was->>'amount')::numeric(12, 2) END AS his_amount,
-           nullif((held.was->>'figure_source_id')::int, {_BANKS_AMOUNT}) AS his_source_id,
+                THEN (held.his->>'amount')::numeric(12, 2) END AS his_amount,
+           (held.his->>'figure_source_id')::int AS his_source_id,
            (held.was->>'reconciled_by_id')::int AS his_tick_id,
            (held.left_there->>'reconciled_by_id')::int AS left_tick_id,
            ticked.observed_on AS ticked_on,
-           (NOT (type.has_revolving_credit OR type.has_amortization OR type.has_interest
-                 OR type.has_appreciation OR type.has_parameters))
-             OR coalesce((
-                 SELECT by_day.id = ticked.id OR by_day.observed_on < ticked.observed_on
-                   FROM budget.account_anchor_history AS by_day
-                  WHERE by_day.account_id = held.account_id
-                    AND by_day.statement_import_id IS NULL
-                    AND by_day.observed_on >= held.posted_on
-                  ORDER BY by_day.observed_on, by_day.created_at, by_day.id LIMIT 1
-             ), false) AS the_tick_moves_nothing,
+           CASE WHEN type.has_revolving_credit OR type.has_amortization OR type.has_interest
+                     OR type.has_appreciation OR type.has_parameters
+                THEN coalesce(by_day.has_it, false)
+                ELSE (coalesce(by_day.has_it, false) OR ({_SPENT_BY_ITS_DAY}))
+                     AND NOT ({_ENTERED_AFTER_IT_THAT_DAY})
+                END AS the_tick_moves_nothing,
            (held.was->>'after_balance_id')::int AS his_after_id,
            (held.left_there->>'after_balance_id')::int AS left_after_id,
            not_out.observed_on AS not_out_on
@@ -155,6 +181,15 @@ _REPLACED = f"""
       LEFT JOIN budget.account_anchor_history AS ticked
         ON ticked.id = (held.was->>'reconciled_by_id')::int
        AND ticked.account_id = held.account_id
+      LEFT JOIN LATERAL (
+          SELECT first.id = ticked.id OR first.observed_on < ticked.observed_on AS has_it
+            FROM budget.account_anchor_history AS first
+           WHERE first.account_id = held.account_id AND first.statement_import_id IS NULL
+             AND first.observed_on >= held.posted_on
+           ORDER BY first.observed_on, first.created_at, first.id LIMIT 1
+      ) AS by_day ON true
+      LEFT JOIN budget.transactions AS plan ON plan.id = held.transaction_id
+      LEFT JOIN ref.transaction_types AS kind ON kind.id = plan.transaction_type_id
       LEFT JOIN budget.account_anchor_history AS not_out
         ON not_out.id = (held.was->>'after_balance_id')::int
        AND not_out.account_id = held.account_id
@@ -267,8 +302,7 @@ _LEFT_FOR_A_RECORD = f"""
 #: the bank's.  A transfer keeps the day Paid was pressed where the bank took the money later.
 #: The older app dropped "not yet out of that balance" where a line dates the money before it.
 #:
-#: Days and amount in ONE write, so the row of the log that says what was there before the bank's
-#: day says the amount too, which is where the upgrade reads both.
+#: Days and amount in one write, as the older app's match made them.
 _WRITE_THE_LINES_ON_RECORDS = f"""
     UPDATE budget.transaction_entries AS entry
        SET settled_on = says.posted_on, settled_day_basis_id = {_BANKS_DAY},

@@ -17,14 +17,10 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
-from tests._card_items import held_cash_back_item
+from tests._card_items import held_cash_back_item, redeemed_by_hand
 from tests._empty import EMPTY_LIST
+from tests._statement_rows import a_sighting, an_import
 from tests._test_helpers import is_an_envelope, resolved_amount
-from tests.test_services.test_statement_match._builders import (
-    a_sighting,
-    an_import,
-    redeemed_by_hand,
-)
 
 from ._helpers import (
     _CASH_BACK,

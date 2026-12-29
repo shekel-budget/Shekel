@@ -32,6 +32,7 @@ from app.services.one_time_transfer import (
 )
 from app.services.pay_calendar import calendar_for
 from tests._companions import text_of
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     derived_span,
     one_off_row_of,
@@ -40,7 +41,6 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._notices import LEFT_IN_PLACE
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (

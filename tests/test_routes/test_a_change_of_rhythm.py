@@ -28,6 +28,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.new_rhythm import end_the_old_line
 from app.services.recurrence import recurrence_spec
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     leftover_answer_for,
     make_cadence_rule,
@@ -36,7 +37,6 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import ANNUAL, EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _answered,

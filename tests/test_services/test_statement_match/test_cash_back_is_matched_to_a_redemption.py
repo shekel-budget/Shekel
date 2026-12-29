@@ -46,23 +46,18 @@ from app.services.statement_match._verbs import (
     MATCH_SHUT_NO_ROWS,
     TRANSFER_SHUT_CASH_BACK,
 )
+from tests._card_items import redeemed_by_hand
 from tests._empty import EMPTY_TUPLE
 from tests._events import event, matches
-from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_scope,
-    a_submission,
-    a_transaction,
-    add_income,
-    an_import,
-    as_shown,
-    redeemed_by_hand,
-)
+from tests._filed_lines import add_income
+from tests._ledger_rows import a_transaction
+from tests._made_transfers import make_transfer
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope, as_shown
+from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import a_later_period, create_account_of_type
 
 from ._on_two_accounts import held_as, press, refusal_of
-from .test_transfer._helpers import make
 
 _CASH_BACK = "CASH BACK"
 _ZERO = Decimal("0.00")
@@ -331,7 +326,7 @@ class TestTheMoney:
             TRANSFER_SHUT_CASH_BACK
         )
         with pytest.raises(ValidationError) as refused:
-            make(seed_user, line, seed_user["account"], account=card)
+            make_transfer(seed_user, line, seed_user["account"], account=card)
 
         assert str(refused.value) == (
             f"{TRANSFER_SHUT_CASH_BACK}  Nothing was changed."

@@ -26,18 +26,18 @@ from app.services.statement_match import (
     transfer_waits,
 )
 from app.utils.dates import display_today
-from tests._test_helpers import last_covered_day
-
-from .._builders import a_scope
-from ._helpers import (
+from tests._made_transfers import (
     a_day,
-    a_line,
     a_savings,
     a_savings_opening_after,
-    make,
-    nothing_written,
+    a_transfer_line,
+    make_transfer,
     other_books_refusal,
 )
+from tests._review_pass import a_scope
+from tests._test_helpers import last_covered_day
+
+from ._helpers import nothing_written
 
 
 def _waits(seed_user, line):
@@ -50,7 +50,7 @@ def _waits(seed_user, line):
 def _door_refusal(seed_user, line, other):
     """Return the TRANSFER door's refusal of *line* named against *other*."""
     with pytest.raises(ValidationError) as refusal:
-        make(seed_user, line, other)
+        make_transfer(seed_user, line, other)
     return str(refusal.value)
 
 
@@ -66,7 +66,7 @@ class TestTheLinesOwnDayShutsTheTab:
         """
         savings = a_savings(seed_user)
         day = display_today() + timedelta(days=3)
-        line = a_line(seed_user, posted_on=day)
+        line = a_transfer_line(seed_user, posted_on=day)
         db.session.flush()
         assert day > last_covered_day(seed_user["bootstrap_period"])
 
@@ -88,7 +88,7 @@ class TestTheLinesOwnDayShutsTheTab:
         beyond = last_covered_day(seed_user["bootstrap_period"]) + timedelta(
             days=400,
         )
-        line = a_line(seed_user, posted_on=beyond)
+        line = a_transfer_line(seed_user, posted_on=beyond)
         db.session.flush()
         # The day must be past, so the paycheck refusal is the one reached.
         assert beyond < display_today()
@@ -108,7 +108,7 @@ class TestTheLinesOwnDayShutsTheTab:
     def test_a_day_the_door_takes_leaves_the_tab_open(self, seed_user):
         """The control: five days into the seeded paycheck, long past."""
         a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.flush()
 
         assert _waits(seed_user, line) is None
@@ -125,7 +125,7 @@ class TestTheOtherAccountsBooksAreAskedOnceItIsPicked:
         the door's words without *Nothing was changed.*: nothing was pressed.
         """
         day = a_day(seed_user)
-        line = a_line(seed_user, posted_on=day)
+        line = a_transfer_line(seed_user, posted_on=day)
         savings, opened = a_savings_opening_after(seed_user, day)
         db.session.flush()
         scope = a_scope(seed_user)

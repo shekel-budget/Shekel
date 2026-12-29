@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from html.parser import HTMLParser
 
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _url
 
 #: The form's fields the script leaves out of its question.

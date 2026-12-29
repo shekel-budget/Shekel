@@ -28,8 +28,8 @@ from app.services import loan_recurrence_sync, transfer_recurrence
 from app.services.loan_loaders import load_loan_params
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
+from tests._statement_forms import form_fields
 from tests._test_helpers import make_loan_payment_template
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_line_re_dated import _pay, _rows
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan, _press
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings

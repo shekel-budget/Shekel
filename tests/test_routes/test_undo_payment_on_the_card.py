@@ -37,6 +37,8 @@ from tests._cards import add_card, add_card_by_its_door
 from tests._empty import EMPTY_LIST
 from tests._events import events_of, matched as matched_to, payment_of
 from tests._explained import lines_explained_on
+from tests._review_pass import accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import add_txn, an_entered_day, derived_span, LogCapture, on_both_sides
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
@@ -47,14 +49,6 @@ from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
 )
 from tests.test_routes.test_cc5_4a3_captions import _bank_lines_said
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line, a scope and an accepted act as the app does (``test_statement_reconcile``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    accepted_acts,
-    an_import,
-)
 
 _EIGHT_HUNDRED = Decimal("800.00")
 

@@ -65,6 +65,9 @@ from app.services.transfer_legs import preload_side_records, transfer_side_leg
 from app.services.transfer_legs._leg import side_movements_key
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
+from tests._match_submission import a_submission
+from tests._review_pass import a_basis, a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_settled_transfer,
@@ -73,13 +76,6 @@ from tests._test_helpers import (
 )
 from tests.test_services.test_loan_settled_legs._helpers import _loan
 from tests.test_services.test_reconcile_service._helpers import _reconciled
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_basis,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 from ._helpers import _savings
 

@@ -49,19 +49,15 @@ from app.services.statement_import import (
     bank_levels,
 )
 
+from tests import _csv_builder as build
 from tests._events import matches, payment_of
 from tests._explained import lines_explained_on, payment_is_explained
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_sighting,
-    a_submission,
-    a_transaction,
-    an_import,
-)
-from tests.test_services.test_statement_import.test_record._helpers import _second_account
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_sighting, an_import
+from tests._test_helpers import create_second_checking
 
-from . import _csv_builder as build
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV
 
@@ -740,7 +736,7 @@ class TestItRefusesWhatIsNotThisOwnersImport:
         id from one of the owner's own accounts reaching another's statements.
         """
         outcome = _import(seed_user)
-        other = _second_account(seed_user)
+        other = create_second_checking(seed_user)
 
         with pytest.raises(ValidationError):
             delete_import(

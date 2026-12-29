@@ -15,7 +15,8 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.services import account_service
 from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
-from tests.test_services.test_statement_import import _csv_builder as build
+
+from tests import _csv_builder as build
 
 from ._helpers import (
     _ENTRIES,

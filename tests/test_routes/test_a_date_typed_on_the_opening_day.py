@@ -23,8 +23,8 @@ import pytest
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
+from tests._statement_forms import form_fields
 from tests.test_routes._coming_dates_list import asked_of, listed_by
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import _repeats, _starts, _still_to_pay
 from tests.test_routes.test_a_date_typed_between_paydays import _an_envelope
 from tests.test_routes.test_a_line_re_dated import (

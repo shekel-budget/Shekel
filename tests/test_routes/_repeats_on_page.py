@@ -15,8 +15,7 @@ import json
 from html.parser import HTMLParser
 
 from werkzeug.datastructures import MultiDict
-
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 
 
 class _RepeatsOn(HTMLParser):

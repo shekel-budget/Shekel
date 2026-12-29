@@ -21,10 +21,10 @@ from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from tests._statement_forms import form_fields
 from tests._test_helpers import leftover_answer_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
 from tests.test_routes.test_a_line_re_dated import _savings
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _url

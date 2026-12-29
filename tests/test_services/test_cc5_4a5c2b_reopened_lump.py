@@ -38,6 +38,9 @@ from tests._events import (
     payment_of,
     purchases_of,
 )
+from tests._filed_lines import filed_by
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
@@ -49,12 +52,6 @@ from tests.test_services.test_cc5_4a1_settlement_subject._helpers import (
     _accept,
     _first_day,
     _savings,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    an_import,
-    filed_by,
 )
 
 

@@ -35,6 +35,7 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -43,7 +44,6 @@ from tests._test_helpers import (
     make_loan_payment_template,
     months_deleted,
 )
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_line_re_dated import _pay, _re_date, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _savings
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved

@@ -31,9 +31,10 @@ from app.extensions import db
 from app.services.cash_ledger import account_opening_fact
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, review_set
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_loan_with_a_late_opening_record
 
-from ._builders import a_bank_line, a_scope, an_import
 
 #: The loan's origination, the day its books start.
 _ORIGINATED = date(2026, 1, 1)

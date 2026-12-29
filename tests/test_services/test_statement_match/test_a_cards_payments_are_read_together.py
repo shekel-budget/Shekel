@@ -19,14 +19,11 @@ from app.extensions import db
 from app.services.money_moved import moved_on, payment_of, share_of, shares_of
 from app.services.statement_match import accepted_register, removals_by_match
 from tests._events import matched
+from tests._made_transfers import make_transfer
+from tests._review_pass import accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_card_payment_price import _card, _one_off, _settle
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    accepted_acts,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_transfer._helpers import make
 
 
 def _jan(day):
@@ -115,7 +112,9 @@ def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(seed_user, 
     owner_id, card_id, checking = seed_user["user"].id, card.id, seed_user["account"]
 
     def made(sent):
-        make(seed_user, _its_line(seed_user, card, sent, "200.00"), checking, account=card)
+        make_transfer(
+            seed_user, _its_line(seed_user, card, sent, "200.00"), checking, account=card,
+        )
         db.session.commit()
 
     def undone():

@@ -21,11 +21,11 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services.recurrence import recurrence_spec
+from tests._statement_forms import form_fields
 from tests._test_helpers import months_deleted, rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes._notices import LEFT_IN_PLACE
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import (
     _made,
     _repeats,

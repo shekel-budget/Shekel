@@ -26,6 +26,8 @@ from app.services import bank_agreement
 from app.services.balance_at import BalanceContext, cash_last_record_on
 from app.services.statement_match import Tab, reconcile_page
 from tests._events import matched
+from tests._review_pass import a_scope
+from tests._statement_rows import seed_import
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _envelope, _swipe
 from tests.test_services.test_books_vs_bank_names_what_waits import _line_on
 from tests.test_services.test_card_interest_for_a_cycle import _at_29
@@ -35,8 +37,6 @@ from tests.test_services.test_card_payment_price import (
     _spend,
     _spent,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import a_scope
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_3 = date(2026, 1, 3)
@@ -54,7 +54,7 @@ def _agreed_through_jan_5(seed_user, seed_periods):
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[0], "50.00", _JAN_3)
     bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
-    _seed_import(
+    seed_import(
         card, stated="-50.00", effective_on=_JAN_5, proved=True,
         lines=[(_JAN_3, "-50.00")], period=(_JAN_2, _JAN_5), file_name="jan.ofx",
     )

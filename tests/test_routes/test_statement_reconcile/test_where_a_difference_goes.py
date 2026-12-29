@@ -13,16 +13,9 @@ from app.services import status_seam
 from app.services.row_valuation import settled_figure
 from tests._empty import EMPTY_LIST
 from tests._events import matches
-from tests.test_routes._statement_forms import (
-    _consent_options,
-    reconcile_form_fields,
-    reconcile_offerable,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-)
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import consent_options, reconcile_form_fields, reconcile_offerable
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _url, _page, _choosing, _post, _row_tokens, a_payroll_deposit, priced_pane
 
@@ -109,7 +102,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
 
         pane = priced_pane(auth_client, seed_user, line, rows=tokens)
 
-        options = _consent_options(pane, line.id)
+        options = consent_options(pane, line.id)
         assert options[0] == "0.05", (
             "R-FN's ordinary row must be the FIRST option, valued with the "
             f"figure alone: {options}"
@@ -170,7 +163,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
 
         pane = priced_pane(auth_client, seed_user, line, rows=tokens[:1])
 
-        assert _consent_options(pane, line.id) == [expected], (
+        assert consent_options(pane, line.id) == [expected], (
             "a lone row must be offered exactly the one act, valued with the "
             "figure alone"
         )
@@ -199,7 +192,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         pane = priced_pane(auth_client, seed_user, line, rows=tokens)
 
         assert "These add up" in pane
-        assert _consent_options(pane, line.id) == EMPTY_LIST, (
+        assert consent_options(pane, line.id) == EMPTY_LIST, (
             "an agreeing group was offered an act to consent to"
         )
         assert (f"consent-{line.id}", "0.00") in reconcile_form_fields(pane)
@@ -367,7 +360,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         assert f"60.00@{deduction_token}" not in live, (
             "a landing the door refuses is offered as a live option"
         )
-        assert f"60.00@{deduction_token}" in _consent_options(pane, line.id), (
+        assert f"60.00@{deduction_token}" in consent_options(pane, line.id), (
             "the refused landing vanished instead of saying why"
         )
         assert "moving the other way" in _option_label(
@@ -419,7 +412,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
 
         assert "does not include" not in pane
         assert "Reload the page" not in pane
-        options = _consent_options(pane, line.id)
+        options = consent_options(pane, line.id)
         assert options and "@" not in options[0], (
             "the panel must offer what Apply would actually do, which is mint"
         )
@@ -455,7 +448,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         pane = priced_pane(auth_client, seed_user, line, rows=tokens)
         page = _page(auth_client, seed_user)
         # The pane's own figure, at a row it never offered.
-        figure = _consent_options(pane, line.id)[0]
+        figure = consent_options(pane, line.id)[0]
         assert "@" not in figure, "the first option must be the figure alone"
         crafted = _choosing(
             reconcile_form_fields(page) + reconcile_form_fields(pane),

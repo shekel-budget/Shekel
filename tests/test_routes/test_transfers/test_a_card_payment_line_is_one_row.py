@@ -37,8 +37,9 @@ from app.models.transfer import Transfer
 from app.services import statement_match
 from app.services.statement_match import RowKind
 from tests._events import event_of
+from tests._statement_forms import reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
-from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import (
     _CARD_PAYMENT,
     _page,
@@ -52,10 +53,6 @@ from tests.test_services.test_card_payment_price import (
     _spent,
     _type_over,
     _works_out,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
 )
 
 _FEB_2 = datetime(2026, 2, 2, 17, 0, tzinfo=timezone.utc)

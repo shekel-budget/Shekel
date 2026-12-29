@@ -45,14 +45,14 @@ from app.services.outstanding_difference import outstanding_difference
 from app.services.statement_match import Tab, reconcile_page
 from tests._empty import EMPTY_LIST
 from tests._events import matched
+from tests._review_pass import a_scope
+from tests._statement_rows import seed_import
 from tests._test_helpers import create_account_via_service
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
 from tests.test_services.test_a_credit_row_waits_for_its_tick import _put_on_the_card
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _spend
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import a_scope
 
 _JAN_14 = date(2026, 1, 14)
 _JAN_15 = date(2026, 1, 15)
@@ -94,7 +94,7 @@ def _example(how, seed_user, seed_periods):
     else:
         movement = _put_on_the_card(seed_user, seed_periods, _JAN_18)
     _true_up(card, "250.00", _JAN_20)
-    _seed_import(
+    seed_import(
         card, stated="-250.00", effective_on=_JAN_21, proved=True,
         lines=[(_JAN_17, "-250.00")], period=(_JAN_15, _JAN_21),
         file_name="jan.ofx",
@@ -265,7 +265,7 @@ class TestOnceItPosts:
         books are back at -$250.00, the bank's, with nothing waiting.
         """
         card, movement, _bill = _example(how, seed_user, seed_periods)
-        _seed_import(
+        seed_import(
             card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
             file_name="jan2.ofx",
         )

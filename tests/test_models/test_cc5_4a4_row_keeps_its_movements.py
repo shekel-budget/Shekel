@@ -43,21 +43,13 @@ from app.models.transaction_entry import TransactionEntry
 from app.services import match_press, match_withdrawal, money_writer
 from tests._empty import EMPTY_LIST
 from tests._events import bought
+from tests._filed_lines import a_one_off_envelope, filed_by
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     load_migration_module,
     run_migration_callable as _run,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does (the convention ``test_cc5_4a2_member_rekey`` keeps).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_one_off_envelope,
-    an_import,
-    filed_by,
 )
 
 #: This step's own revision, loaded so its SHIPPED callables are what runs.

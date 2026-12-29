@@ -44,22 +44,17 @@ from app.services.statement_import import (
 )
 from app.services.statement_import._reads import orphan_merchants_by_import
 
+from tests import _csv_builder as build
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import event, matches
 from tests._explained import lines_explained_on, payment_is_explained
-from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase_in_a_minted_envelope,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-)
-from tests.test_services.test_statement_import.test_record._helpers import _second_account
+from tests._filed_lines import a_purchase_in_a_minted_envelope
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_line_id, an_import
+from tests._test_helpers import capture_sql_statements, create_second_checking
 
-from . import _csv_builder as build
-from ._id_builder import an_id
 from .test_undo import _ENTRIES, _file, _import, _match, _placements, _rows
 
 
@@ -150,7 +145,7 @@ class TestTheLineGoesAndTheImportsStand:
         """``fk_line_source_ids_line_account`` CASCADE, through this door."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)
-        an_id(line, statement.source_id, "FITID-1")
+        a_line_id(line, statement.source_id, "FITID-1")
         line_id = line.id
         assert _rows("budget.line_source_ids", "line_id", line_id) == 1
 
@@ -555,7 +550,7 @@ class TestItRefusesWhatIsNotThisOwnersLine:
         """The route proves the ACCOUNT; this door holds the line to it."""
         _import(seed_user)
         line = _line_on(date(2026, 3, 2))
-        other = _second_account(seed_user)
+        other = create_second_checking(seed_user)
 
         with pytest.raises(ValidationError):
             remove_line(line.id, seed_user["user"].id, other.id)

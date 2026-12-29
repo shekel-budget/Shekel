@@ -49,9 +49,9 @@ from werkzeug.datastructures import MultiDict
 from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer import Transfer
+from tests._statement_forms import form_fields
 from tests._test_helpers import freeze_today
 from tests.test_routes._not_in_the_balance import not_in_it
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _live_dates,
     _row_on,

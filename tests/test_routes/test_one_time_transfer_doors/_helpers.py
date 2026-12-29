@@ -10,13 +10,13 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.utils.dates import display_today
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_savings_account,
     generate_transfer_of,
     make_transfer_template,
 )
 from tests._test_helpers import clear_the_schedule
-from tests.test_routes._statement_forms import form_fields
 from tests._definition_price import newest_price
 
 

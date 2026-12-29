@@ -12,13 +12,13 @@ from app.services.scenario_resolver import get_baseline_scenario
 from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_row_settled_on
 from tests._empty import EMPTY_LIST
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     append_balance_assertion,
     make_its_typed_balance_set_it,
     today_is,
 )
 from tests._settle_days import display_instant
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _settled, _agreement, _day
 
@@ -51,7 +51,7 @@ class TestATrueUpCannotHideADisagreement:
         """
         with app.app_context():
             make_its_typed_balance_set_it(seed_user["account"])
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
@@ -87,7 +87,7 @@ class TestATrueUpCannotHideADisagreement:
         """
         with app.app_context():
             make_its_typed_balance_set_it(seed_user["account"])
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
@@ -125,7 +125,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
         item.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-60.00"),
@@ -143,7 +143,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
     def test_a_matching_day_agrees_and_is_not_counted(self, app, seed_user, seed_periods):
         """Both records say the same thing, so nothing is reported."""
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
@@ -176,7 +176,7 @@ class TestTheSpanStopsAtTheReadersNow:
         with app.app_context():
             ctx = BalanceContext.build(seed_user["user"].id)
             beyond = ctx.as_of + timedelta(days=7)
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
@@ -201,7 +201,7 @@ class TestTheSpanStopsAtTheReadersNow:
         with app.app_context():
             ctx = BalanceContext.build(seed_user["user"].id)
             beyond = ctx.as_of + timedelta(days=5)
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=beyond, proved=True,
                 lines=[(beyond, "-99.00"),
@@ -228,7 +228,7 @@ class TestTheSpanStopsAtTheReadersNow:
         with app.app_context():
             ctx = BalanceContext.build(seed_user["user"].id)
             beyond = ctx.as_of + timedelta(days=7)
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
@@ -244,7 +244,7 @@ class TestTheSpanStopsAtTheReadersNow:
     def test_an_ordinary_span_reports_no_truncation(self, app, seed_user):
         """The common case: every recorded line is inside the comparison."""
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
@@ -285,7 +285,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             seed_user: The seeded user bundle.
             *lines: ``(day, amount)`` pairs; the figure is placed on the last.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=lines[-1][0], proved=True, lines=list(lines),
         )
@@ -443,7 +443,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             first, second = (
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="500.00",
                 effective_on=second,
                 lines=[(first, "-40.00"), (second, "-10.00")],

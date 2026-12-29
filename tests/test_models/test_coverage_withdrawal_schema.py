@@ -22,10 +22,8 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.coverage_withdrawal import CoverageWithdrawal
 from tests._empty import EMPTY_LIST
-from tests.test_services.test_statement_import.test_record._helpers import (
-    _second_account,
-)
-from tests.test_services.test_statement_match._builders import an_import
+from tests._statement_rows import an_import
+from tests._test_helpers import create_second_checking
 
 _DAY = date(2026, 3, 5)
 
@@ -77,7 +75,7 @@ class TestTheAccountIsTheImports:
     def test_a_row_naming_another_account_than_its_imports_is_refused(self, seed_user):
         """The composite key holds the two equal, so no reader has to."""
         statement = an_import(seed_user)
-        other = _second_account(seed_user)
+        other = create_second_checking(seed_user)
         db.session.add(_withdraw(statement, account_id=other.id))
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:

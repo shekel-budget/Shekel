@@ -15,22 +15,11 @@ from app.extensions import db
 from app.services import pay_calendar
 from app.services.row_valuation import settled_figure
 from tests._events import event, in_balance, matches
-from tests.test_routes._statement_forms import (
-    _card_markup,
-    controls_inside_the_trigger,
-    reconcile_form_fields,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_purchase,
-    a_sighting,
-    a_transaction,
-    an_envelope,
-    an_assertion,
-    an_import,
-    an_unexplained_outflow,
-)
+from tests._filed_lines import an_envelope, an_unexplained_outflow
+from tests._ledger_rows import a_purchase, a_transaction, an_assertion
+from tests._statement_forms import card_markup, controls_inside_the_trigger, reconcile_form_fields
+from tests._statement_rows import a_bank_line, a_sighting, an_import
+from tests._test_helpers import a_later_period
 
 from ._helpers import (
     _match_url,
@@ -568,7 +557,7 @@ class TestTheScriptlessPageShowsTheDatesAHumanVerifiesBy(
     """The ``?open=<line_id>`` render, which puts the pane in the document."""
 
     def _render(self, auth_client, seed_user, line, query=None):
-        return _card_markup(_open(auth_client, seed_user, line.id), line.id)
+        return card_markup(_open(auth_client, seed_user, line.id), line.id)
 
 
 def _token_for(pane, line_id, label):

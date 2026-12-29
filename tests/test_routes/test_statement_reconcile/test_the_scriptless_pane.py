@@ -13,18 +13,11 @@ from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from app.models.statement_line_skip import StatementLineSkip
 from tests._events import matches
-from tests.test_routes._statement_forms import (
-    _card_markup,
-    _consent_options,
-    reconcile_form_fields,
-)
+from tests._filed_lines import an_unexplained_outflow
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import card_markup, consent_options, reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import open_owner_calendar
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-    an_unexplained_outflow,
-)
 
 from ._helpers import (
     _CARD_PAYMENT,
@@ -145,7 +138,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
         # second card on the tab renders a placeholder legitimately, and a
         # page-wide absence would fail for a reason unrelated to what this
         # grades (adversarial review 2026-09-05).
-        card = _card_markup(page, line.id)
+        card = card_markup(page, line.id)
         assert "rec-match-waiting" not in card, (
             "the opened card still renders the spinner placeholder"
         )
@@ -489,7 +482,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
     def _ticked(body, line_id):
         """Return the row tokens the re-drawn pane renders TICKED.
 
-        :func:`~tests.test_routes._statement_forms.reconcile_form_fields`
+        :func:`~tests._statement_forms.reconcile_form_fields`
         keeps what a browser would submit, and an unticked box submits
         nothing -- so this is exactly the echo under test.
         """
@@ -558,7 +551,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             r'(?:.|\n)*?difference(?:.|\n)*?-\$700\.00',
             body,
         ), "the re-drawn pane was not priced from the submitted rows"
-        assert _consent_options(body, line.id) == ["-700.00"], (
+        assert consent_options(body, line.id) == ["-700.00"], (
             "the difference's one act was not offered on the re-draw"
         )
 
@@ -663,7 +656,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         assert "reviewed against a difference of -700.00" in page
         assert not matches()
         assert self._ticked(page, line.id) == [token_700]
-        assert _consent_options(page, line.id) == ["-93.23"]
+        assert consent_options(page, line.id) == ["-93.23"]
         assert not [
             value for name, value in reconcile_form_fields(page)
             if name == f"consent-{line.id}"
@@ -685,7 +678,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         first = priced_pane(auth_client, seed_user, line)
         tokens = _row_tokens(first, line.id)
         chosen = f"0.05@{tokens[0]}"
-        assert chosen in _consent_options(
+        assert chosen in consent_options(
             priced_pane(auth_client, seed_user, line, rows=tokens), line.id,
         ), "the act this case picks is not one the pane offers"
 

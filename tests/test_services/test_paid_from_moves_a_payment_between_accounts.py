@@ -35,6 +35,9 @@ from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._events import BankDay, HowKnown, events_of, payment_of
 from tests._explained import lines_explained_on
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -47,15 +50,6 @@ from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_services.test_card_payment_price import _card
 from tests.test_services.test_credit_puts_the_row_on_the_card import _card_opened_on
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line, a scope and an accepted act as the app does (``test_statement_reconcile``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 _ZERO = Decimal("0.00")
 _EIGHTY = Decimal("80.00")

@@ -25,13 +25,8 @@ from app.models.merchant_rule import MerchantRule
 from app.models.statement_import import BankStatementLine
 from app.services.statement_import._merchants import resolve_merchants
 from tests._empty import EMPTY_LIST
+from tests._statement_rows import a_bank_line, a_merchant, a_sighting, an_import
 from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_merchant,
-    a_sighting,
-    an_import,
-)
 
 # ``_merchants`` is the import package's own internal and has no importer
 # outside it, so exporting it from ``statement_import.__init__`` would be the

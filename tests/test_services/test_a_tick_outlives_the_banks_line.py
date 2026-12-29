@@ -30,7 +30,7 @@ from app.services.balance_at import (
     cash_balance_at,
     statement_closed_on,
 )
-from tests._card_items import charged_under, posting_days_cleared
+from tests._card_items import charged_under, posting_days_cleared, redeemed_by_hand
 from tests._events import (
     all_events,
     bought,
@@ -40,6 +40,8 @@ from tests._events import (
     payment_of,
     purchases_of,
 )
+from tests._review_pass import accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -71,15 +73,6 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
 from tests.test_services.test_card_rewards import _bought as _bought_earning
 from tests.test_services.test_card_rewards import _visa
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line, undoes a
-# match and records a redemption as the app's own doors do.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    accepted_acts,
-    an_import,
-)
-from tests.test_services.test_statement_match._builders._adding import redeemed_by_hand
 
 _JAN_16, _JAN_17, _JAN_18, _JAN_19, _JAN_20, _JAN_21, _JAN_22, _JAN_23 = (
     date(2026, 1, day) for day in range(16, 24)

@@ -27,6 +27,7 @@ from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
 from tests._cards import add_card
 from tests._events import bought
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_via_service,
@@ -56,7 +57,6 @@ from tests.test_services.test_card_payment_price import (
     _spent,
 )
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _DAY = timedelta(days=1)
 #: How many cases share the pages of one owner, so that none nears the suite's time limit.
@@ -590,7 +590,7 @@ class TestWhichPages:
         """Files are imported until the newest page holds no more, and one is on a second."""
         account, day = db.session.get(Account, world.checking), world.paydays[0]
         for number in count():
-            _seed_import(account, period=(day, day), file_name=f"{number}.csv")
+            seed_import(account, period=(day, day), file_name=f"{number}.csv")
             db.session.commit()
             if last_import_page(account.id) == 2:
                 break

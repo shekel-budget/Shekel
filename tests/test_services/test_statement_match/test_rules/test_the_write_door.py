@@ -24,15 +24,9 @@ from app.utils.dates import display_today
 
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import all_events
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_merchant,
-    a_rule,
-    a_scope,
-    a_statement,
-    a_transaction,
-    an_import,
-)
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_merchant, a_rule, a_statement, an_import
 
 
 class TestStatingARuleMovesNoMoney:

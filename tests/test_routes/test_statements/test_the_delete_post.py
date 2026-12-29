@@ -15,16 +15,12 @@ from app.models.user import User, UserSettings
 from app.services import account_service, auth_service, entry_service, statement_match
 from app.services.balance_at import BalanceContext
 from app.utils.log_events import EVT_STATEMENT_IMPORT_DELETED
+from tests import _csv_builder as build
 from tests._events import all_events
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
+from tests._match_submission import a_submission
+from tests._statement_rows import a_rule
 from tests._test_helpers import create_settled_cash_transaction
-from tests.test_services.test_statement_import import _csv_builder as build
-from tests.test_services.test_statement_match._builders import (
-    a_rule,
-    a_submission,
-    an_envelope,
-    an_unexplained_outflow,
-    filed_by,
-)
 
 from ._helpers import (
     _placed_on,

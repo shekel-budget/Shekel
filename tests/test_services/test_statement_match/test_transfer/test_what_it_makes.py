@@ -17,21 +17,21 @@ from app.services import statement_match
 from app.services.amount_ownership import derived_ownership
 from app.services.template_amount_service import amount_versions
 from tests._events import BankDay, HowKnown, Match, Plan, made_by, matches
-from tests._test_helpers import make_its_typed_balance_set_it, transfer_amount
-
-from .._builders import a_scope, a_submission, accepted_acts, an_assertion
-from ._helpers import (
+from tests._ledger_rows import an_assertion
+from tests._made_transfers import (
     MOVED,
     a_card,
     a_day,
-    a_line,
     a_savings,
-    balance_of,
-    bank_day_on,
-    definitions_of,
-    make,
+    a_transfer_line,
+    make_transfer,
     transfers_of,
 )
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope, accepted_acts
+from tests._test_helpers import make_its_typed_balance_set_it, transfer_amount
+
+from ._helpers import balance_of, bank_day_on, definitions_of
 
 
 class TestTheTransferItMakes:
@@ -40,9 +40,9 @@ class TestTheTransferItMakes:
     def test_money_leaving_checking_is_a_transfer_from_checking_to_the_other(self, seed_user):
         """The direction is the line's sign: -$500.00 on Checking went to Savings."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
@@ -57,9 +57,9 @@ class TestTheTransferItMakes:
     def test_money_arriving_on_a_card_is_its_payment_from_the_other(self, seed_user):
         """+$500.00 on the card's statement came from Checking: the card's payment."""
         card = a_card(seed_user)
-        line = a_line(seed_user, account=card, amount="500.00")
+        line = a_transfer_line(seed_user, account=card, amount="500.00")
 
-        made = make(seed_user, line, seed_user["account"], account=card)
+        made = make_transfer(seed_user, line, seed_user["account"], account=card)
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
@@ -74,9 +74,9 @@ class TestTheTransferItMakes:
     def test_it_is_a_one_time_definition_and_the_transfer_it_places(self, seed_user):
         """Ruling#489: a rule-less definition, its one price and its one transfer."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        make(seed_user, line, savings)
+        make_transfer(seed_user, line, savings)
         db.session.commit()
 
         (definition,) = definitions_of(seed_user)
@@ -96,9 +96,9 @@ class TestTheTransferItMakes:
     def test_its_price_is_its_definitions_first_price_with_no_date(self, seed_user):
         """Neither the day of the press nor the bank's: a first price names no day."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        make(seed_user, line, savings)
+        make_transfer(seed_user, line, savings)
         db.session.commit()
 
         (definition,) = definitions_of(seed_user)
@@ -111,9 +111,9 @@ class TestTheTransferItMakes:
         """The due day and the occurrence are the line's posting day."""
         savings = a_savings(seed_user)
         day = a_day(seed_user, 6)
-        line = a_line(seed_user, posted_on=day)
+        line = a_transfer_line(seed_user, posted_on=day)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
@@ -126,9 +126,9 @@ class TestTheTransferItMakes:
     def test_it_is_named_for_the_two_accounts_the_way_the_money_moved(self, seed_user):
         """``transfer_service``'s name for a transfer nobody named."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
         db.session.commit()
 
         expected = f"{seed_user['account'].name} to Rainy Day"
@@ -140,11 +140,11 @@ class TestTheTransferItMakes:
     def test_two_equal_payments_in_one_paycheck_are_two_transfers(self, seed_user):
         """Item 7: two definitions, the second numbered so the names stay unique."""
         savings = a_savings(seed_user)
-        first = a_line(seed_user, ordinal=0)
-        second = a_line(seed_user, ordinal=1)
+        first = a_transfer_line(seed_user, ordinal=0)
+        second = a_transfer_line(seed_user, ordinal=1)
 
-        make(seed_user, first, savings)
-        make(seed_user, second, savings)
+        make_transfer(seed_user, first, savings)
+        make_transfer(seed_user, second, savings)
         db.session.commit()
 
         stem = f"{seed_user['account'].name} to Rainy Day"
@@ -162,9 +162,9 @@ class TestItsTwoSides:
     def test_this_side_is_dated_the_banks_day_as_seen(self, seed_user):
         """The bank showed Checking's statement, so Checking's side is observed."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        make(seed_user, line, savings)
+        make_transfer(seed_user, line, savings)
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
@@ -175,9 +175,9 @@ class TestItsTwoSides:
     def test_the_other_side_borrows_it(self, seed_user):
         """Nobody has read Savings' statement, so its side borrows Checking's day."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        make(seed_user, line, savings)
+        make_transfer(seed_user, line, savings)
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
@@ -192,13 +192,13 @@ class TestItsTwoSides:
         difference is the press's alone: Checking -500.00, Savings +500.00.
         """
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         after = a_day(seed_user, 6)
         db.session.commit()
         checking_before = balance_of(seed_user, seed_user["account"], after)
         savings_before = balance_of(seed_user, savings, after)
 
-        make(seed_user, line, savings)
+        make_transfer(seed_user, line, savings)
         db.session.commit()
 
         assert balance_of(seed_user, seed_user["account"], after) == (
@@ -213,9 +213,9 @@ class TestTheMatchAndItsRecord:
     def test_the_line_is_matched_to_this_sides_payment(self, seed_user):
         """One act: the line, and the payment the settle wrote on Checking."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
         db.session.commit()
 
         (transfer,) = transfers_of(seed_user)
@@ -237,9 +237,9 @@ class TestTheMatchAndItsRecord:
         is not mistaken for an edit.
         """
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        make(seed_user, line, savings)
+        make_transfer(seed_user, line, savings)
         db.session.commit()
         db.session.expire_all()
 
@@ -257,9 +257,9 @@ class TestTheMatchAndItsRecord:
         """
         savings = a_savings(seed_user)
 
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        make(seed_user, line, savings)
+        make_transfer(seed_user, line, savings)
         db.session.commit()
         db.session.expire_all()
 
@@ -270,9 +270,9 @@ class TestTheMatchAndItsRecord:
     def test_the_receipt_value_reads_what_was_written(self, seed_user):
         """The figure is Checking's movement, signed as its bank signs it: -500.00."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
 
         assert made.amount == line.amount == Decimal("-500.00")
 
@@ -283,11 +283,11 @@ class TestTheOtherAccountsLine:
     def test_it_matches_the_transfers_other_side(self, seed_user):
         """Savings' +$500.00 two days later matches; still one transfer, re-dated as seen."""
         savings = a_savings(seed_user)
-        make(seed_user, a_line(seed_user), savings)
+        make_transfer(seed_user, a_transfer_line(seed_user), savings)
         db.session.commit()
         (transfer,) = transfers_of(seed_user)
         arrived = a_day(seed_user, 7)
-        theirs = a_line(
+        theirs = a_transfer_line(
             seed_user, account=savings, amount="500.00", posted_on=arrived,
         )
 
@@ -339,14 +339,16 @@ class TestTheBorrowedDayAgainstAStatedBalance:
             seed_user, observed_on=a_day(seed_user, 6), balance="1000.00",
             account=savings,
         )
-        make(seed_user, a_line(seed_user, posted_on=a_day(seed_user, 5)), savings)
+        make_transfer(
+            seed_user, a_transfer_line(seed_user, posted_on=a_day(seed_user, 5)), savings,
+        )
         db.session.commit()
         read_on = a_day(seed_user, 8)
 
         assert balance_of(seed_user, savings, read_on) == Decimal(while_borrowed)
 
         (transfer,) = transfers_of(seed_user)
-        theirs = a_line(
+        theirs = a_transfer_line(
             seed_user, account=savings, amount="500.00",
             posted_on=a_day(seed_user, 7),
         )

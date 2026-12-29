@@ -42,8 +42,8 @@ from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
 from tests._events import event_of, events_of, shown, side_on
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._statement_forms import form_fields, reconcile_offerable
 from tests._test_helpers import append_balance_assertion
-from tests.test_routes._statement_forms import form_fields, reconcile_offerable
 from tests.test_routes.test_card_repeating_row_moved import (
     _reads,
     _rendered,

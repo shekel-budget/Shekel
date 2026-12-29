@@ -58,6 +58,8 @@ from app.services.pay_period_locks import (
 from app.utils.archive_helpers import HeldMovements
 from tests._events import Plan, bought, event, events_of, match_on, matches
 from tests._explained import lines_explained_on
+from tests._filed_lines import a_one_off_envelope, filed_by
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     LoanSpec,
     create_loan_account,
@@ -69,17 +71,7 @@ from tests._test_helpers import (
     make_transfer_template,
     one_off_row_of,
     rhythm_of,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does (the convention ``test_cc5_4a3_captions`` keeps).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
     a_later_period,
-    a_one_off_envelope,
-    an_import,
-    filed_by,
 )
 
 

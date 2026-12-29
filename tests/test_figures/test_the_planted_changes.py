@@ -26,7 +26,10 @@ from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
 from tests._events import bought, matched
+from tests._match_submission import a_submission
 from tests._repo_root import REPO_ROOT
+from tests._review_pass import a_scope
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     add_test_pay_stub,
     build_pay_stub_world,
@@ -42,8 +45,6 @@ from tests.figures.controls import paid_estimate
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.report_days import windows
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import a_scope, a_submission
 
 _DAY = timedelta(days=1)
 _CONTROLS = REPO_ROOT / "tests" / "figures" / "controls"
@@ -183,7 +184,7 @@ def _open_the_shop(seed_user, period, *, bank, matches=False):
     purchase = bought(envelope, Decimal("5.00"), day, bank_day=day)
     db.session.refresh(envelope)
     transaction_service.settle_from_entries(envelope)
-    _seed_import(
+    seed_import(
         account, stated=bank_holds, effective_on=opened + 6 * _DAY,
         lines=[(day, f"-{bank_took}")], period=(opened - _DAY, opened + 6 * _DAY),
     )
@@ -408,7 +409,7 @@ class TestACard:
         _an_envelope(seed_user, periods[5], category, account=charged)
         _an_envelope(seed_user, periods[6], category)
         soonest = _an_envelope(seed_user, periods[5], category)
-        _seed_import(
+        seed_import(
             charged, stated="-100.00", effective_on=day + 3 * _DAY, lines=[],
             period=(day - _DAY, day + 3 * _DAY),
         )

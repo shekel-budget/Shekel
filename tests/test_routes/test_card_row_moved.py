@@ -33,6 +33,7 @@ from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.one_off import place_row_of
 from app.services.pay_calendar import calendar_for
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     generate_transfer_of,
@@ -41,7 +42,6 @@ from tests._test_helpers import (
     rendered_due_date,
 )
 from tests._test_helpers import clear_the_schedule
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
     _add_extra_payment,

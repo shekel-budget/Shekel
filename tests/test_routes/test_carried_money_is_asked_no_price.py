@@ -17,7 +17,7 @@ import pytest
 from app.extensions import db
 from app.models.transaction import Transaction
 from tests._cards import add_savings
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 from tests.test_routes.test_one_off_row_doors._helpers import _submit
 from tests.test_services.test_carry_forward_service._helpers import (
     _assert_rolled_into,

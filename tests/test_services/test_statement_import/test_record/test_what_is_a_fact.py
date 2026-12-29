@@ -9,9 +9,10 @@ from app.extensions import db
 from app.models.statement_import import AccountExternalIdentity, BankStatementLine, StatementImport
 from app.services.statement_import import StatementAccountMismatch, StatementLineConflict
 
-from tests.test_services.test_statement_import import _csv_builder as build
+from tests import _csv_builder as build
+from tests._test_helpers import create_second_checking
 
-from ._helpers import _ENTRIES, _file, _record, _second_account, _TWINS, _LATER
+from ._helpers import _ENTRIES, _file, _record, _TWINS, _LATER
 
 
 class TestTheAccountMappingIsAFactNotAGuess:
@@ -74,7 +75,7 @@ class TestTheAccountMappingIsAFactNotAGuess:
         twice, under two accounts.
         """
         _record(seed_user, _file())
-        other = _second_account(seed_user)
+        other = create_second_checking(seed_user)
         db.session.flush()
 
         with pytest.raises(StatementAccountMismatch):
@@ -89,7 +90,7 @@ class TestTheAccountMappingIsAFactNotAGuess:
         before": false, since this account has no pairing at all.
         """
         _record(seed_user, _file())
-        other = _second_account(seed_user)
+        other = create_second_checking(seed_user)
         db.session.flush()
         holder = seed_user["account"].name
 

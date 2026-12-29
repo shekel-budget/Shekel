@@ -41,13 +41,13 @@ from app.utils.balance_predicates import is_projected
 from app.utils.dates import display_today
 from tests._events import HowKnown, event_of
 from tests._form_controls import press
+from tests._statement_forms import reconcile_offerable
 from tests._test_helpers import (
     make_every_period_rule,
     restate_opening_equity,
     state_template_price,
 )
 from tests.test_routes._card_terms_page import whole_div
-from tests.test_routes._statement_forms import reconcile_offerable
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
     _List,

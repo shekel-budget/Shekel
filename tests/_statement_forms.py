@@ -482,7 +482,7 @@ def reconcile_offerable(page):
     return reader.offerable
 
 
-def _consent_options(pane, line_id):
+def consent_options(pane, line_id):
     """Return every consent OPTION the pane rendered, live or disabled.
 
     Plan step ``bank_import:X-gp``.  :func:`reconcile_offerable` keeps what a
@@ -516,7 +516,7 @@ def _consent_options(pane, line_id):
     ]
 
 
-def _card_markup(page, line_id):
+def card_markup(page, line_id):
     """Return one card's own markup, from its element to the next card's.
 
     Args:

@@ -24,20 +24,15 @@ from app.services.statement_match import RuleAnswer
 from app.services.statement_match._item_lines import item_token
 from tests._card_items import charged_under
 from tests._events import purchases_of
-from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import (
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import (
     form_fields,
     reconcile_form_fields,
     reconcile_offerable,
     rule_form_controls,
 )
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_transaction,
-    an_import,
-    the_merchant_id,
-)
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
+from tests._test_helpers import create_account_of_type
 
 from ._helpers import _choosing, _post, _url
 

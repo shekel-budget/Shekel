@@ -33,6 +33,7 @@ from app.utils.kinds_of_day import MovedOn, ObservedOn
 from tests._empty import EMPTY_LIST
 from tests._events import matched
 from tests._ledger_reads import linked_key_of, linked_net_by_date
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -45,7 +46,6 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spent
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 #: When a side built here was recorded, which no rule graded here reads.
 _RECORDED = datetime(2026, 1, 21, 12, 0, tzinfo=timezone.utc)
@@ -140,7 +140,7 @@ def the_payment_in_its_balance(seed_user, seed_periods, card):
     """Return the example's $200.00, matched to the card's line of Jan 18, naming the $800.00."""
     payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
     _true_up(card, "800.00", _JAN[17])
-    _seed_import(
+    seed_import(
         card, stated="-800.00", effective_on=_JAN[21], proved=True,
         lines=[(_JAN[18], "200.00")], period=(_JAN[15], _JAN[21]), file_name="jan.ofx",
     )
@@ -257,7 +257,7 @@ def test_a_statement_that_closed_between_the_two_days(seed_user, seed_periods):
     _spent(seed_user, card, seed_periods[0], "1000.00", _JAN[3])
     payment = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN[4])
     _true_up(card, "800.00", _JAN[4])
-    _seed_import(card, lines=[(_JAN[6], "200.00")], file_name="jan.ofx")
+    seed_import(card, lines=[(_JAN[6], "200.00")], file_name="jan.ofx")
     db.session.commit()
     matched(_line_of(card, _JAN[6]), payment)
     _names(payment, card, 1)
@@ -275,7 +275,7 @@ def _the_payment_out_of_checking(seed_user, seed_periods, card):
     checking = seed_user["account"]
     payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
     _checking_typed(seed_user, "2000.00", _JAN[17])
-    _seed_import(
+    seed_import(
         checking, lines=[(_JAN[18], "-200.00")], period=(_JAN[15], _JAN[21]),
         file_name="jan.csv",
     )

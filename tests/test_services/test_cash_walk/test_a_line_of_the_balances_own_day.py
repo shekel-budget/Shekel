@@ -24,6 +24,8 @@ from app.extensions import db
 from app.services import transfer_service
 from app.services.statement_match import release_match
 from tests._events import event_of, side_on
+from tests._review_pass import accepted_acts
+from tests._statement_rows import a_sighting, an_import
 from tests._test_helpers import freeze_today
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
@@ -39,11 +41,6 @@ from tests.test_services.test_cash_walk.test_a_payment_by_the_day_it_was_sent im
     _line,
     _matched,
     _owes,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_sighting,
-    accepted_acts,
-    an_import,
 )
 
 _OUT = ["800.00", "600.00"]

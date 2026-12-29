@@ -24,8 +24,8 @@ from app.models.transfer import Transfer
 from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from tests import _events
+from tests._statement_forms import form_fields
 from tests._test_helpers import create_account_of_type, month_brought_back
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _FEB_3,
     _FEB_13,

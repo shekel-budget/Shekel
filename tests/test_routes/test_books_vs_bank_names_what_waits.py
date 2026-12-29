@@ -11,6 +11,7 @@ from datetime import date
 
 from app.extensions import db
 from tests._events import matched
+from tests._statement_rows import seed_import
 from tests._test_helpers import freeze_today
 from tests.test_services.test_books_vs_bank_names_what_waits import (
     _JAN_18,
@@ -20,7 +21,6 @@ from tests.test_services.test_books_vs_bank_names_what_waits import (
     _example,
     _line_on,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 
 def _said(auth_client, path):
@@ -73,7 +73,7 @@ class TestTheBooksVersusBankPage:
     ):
         """The line posted Jan 23 and matched: no word of waiting is left on the page."""
         card, movement, _bill = _example("cc_tick", seed_user, seed_periods)
-        _seed_import(
+        seed_import(
             card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
             file_name="jan2.ofx",
         )

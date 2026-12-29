@@ -13,13 +13,9 @@ import pytest
 
 from app.extensions import db
 from tests._events import event
-from tests.test_routes._statement_forms import _card_markup
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_transaction,
-    an_import,
-)
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._statement_forms import card_markup
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _match_url, _open, _page
 
@@ -64,7 +60,7 @@ class TestTheCardSaysItBesideTheOneClickOK:
 
         page = _page(auth_client, seed_user)
 
-        summary = _card_markup(page, line.id).split("</summary>")[0]
+        summary = card_markup(page, line.id).split("</summary>")[0]
         assert f"moving its purchase date from {typed} to {bank_day}" in (
             _text(summary)
         )
@@ -84,7 +80,7 @@ class TestTheCardSaysItBesideTheOneClickOK:
 
         page = _page(auth_client, seed_user)
 
-        assert 'data-sweep-class="redate"' in _card_markup(page, line.id)
+        assert 'data-sweep-class="redate"' in card_markup(page, line.id)
         assert 'data-rec-sweep="redate"' in page
         assert (
             "OK all 1 line(s) that change the date you recorded for a purchase"
@@ -133,7 +129,7 @@ class TestEachRowSaysIt:
                 data={"csrf_token": "x"},
             ).get_data(as_text=True)
         else:
-            pane = _card_markup(
+            pane = card_markup(
                 _open(auth_client, seed_user, line.id), line.id,
             )
 

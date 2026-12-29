@@ -30,6 +30,10 @@ from app.services.statement_match import accept_match, release_match
 from app.services.transfer_legs import leg_of
 from tests._cards import add_savings
 from tests._events import match_on, matched, unmatched
+from tests._made_transfers import make_transfer
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import (
     an_entered_day,
     append_balance_assertion,
@@ -50,15 +54,6 @@ from tests.test_services.test_card_payment_price import (
     _settle,
     _spent,
 )
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_sighting,
-    a_submission,
-    accepted_acts,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_transfer._helpers import make
 
 _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 
@@ -270,7 +265,7 @@ class TestAPaymentTheLinePays:
     def test_one_the_transfer_button_makes(self, seed_user, card):
         """Not in the app until its line is pressed: dated Jan 18 by the bank, not by a plan."""
         _true_up(card, "800.00", _JAN[17])
-        make(
+        make_transfer(
             seed_user, _line(seed_user, card, sent=17), seed_user["account"], account=card,
         )
         db.session.commit()

@@ -42,20 +42,12 @@ from tests._events import (
     side_on,
     transferred,
 )
+from tests._ledger_rows import an_assertion
+from tests._plans import a_plan, day_of, savings_of
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_transfer, freeze_today
 
 from tests.test_services.test_card_payment_price import _card, _row, _spend, _works_out
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
-# balance (``tests/_matched_payment.py`` imports them so too).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_assertion,
-    an_import,
-)
-
-from ._plans import a_plan, day_of, savings_of
 
 
 def _transfer(seed_user, to_account, *, due_date=None):

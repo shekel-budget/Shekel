@@ -21,9 +21,8 @@ import pytest
 
 from app.extensions import db
 from app.models.statement_import import StatementImport
+from tests import _csv_builder as build, _ofx_builder as ofx
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_import import _csv_builder as build
-from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 from ._helpers import _flash_toasts, _placed_on, _upload
 

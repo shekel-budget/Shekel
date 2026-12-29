@@ -24,9 +24,9 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
+from tests._statement_forms import reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import reconcile_form_fields
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 from ._helpers import _row_figures
 

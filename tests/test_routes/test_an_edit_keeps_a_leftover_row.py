@@ -30,12 +30,12 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     state_template_price,
     leftover_answer_for,
 )
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_repeating_row_moved import (
     _bill,
     _move,

@@ -58,12 +58,8 @@ import re
 import pytest
 
 from app.extensions import db
-from tests.test_services.test_statement_match._builders import (
-    a_merchant,
-    a_rule,
-    an_envelope,
-    an_unexplained_outflow,
-)
+from tests._filed_lines import an_envelope, an_unexplained_outflow
+from tests._statement_rows import a_merchant, a_rule
 
 #: The assets whose rules this grades.
 _JS = pathlib.Path("app/static/js/statement_reconcile.js")

@@ -22,14 +22,14 @@ from app.extensions import db
 from app.utils.balance_predicates import is_projected
 from tests._cards import tick_the_purchases
 from tests._events import event_of, events_of, side_on
-from tests.test_routes._statement_forms import _card_markup, _consent_options, reconcile_offerable
+from tests._statement_forms import card_markup, consent_options, reconcile_offerable
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
 from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
     _swipe,
 )
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import _Reconcile
 
 from .test_one_window_after_a_cards_balance import _last_balance
@@ -100,7 +100,7 @@ class TestTheBanksAmount:
         page.picks(line, "250.00" if on_card else "-250.00")
         assert _ASKS in page.pane(line)
         assert "You sent" not in page.pane(line)
-        writes = {f"consent__{line.id}": _consent_options(page.page, line.id)[0]}
+        writes = {f"consent__{line.id}": consent_options(page.page, line.id)[0]}
         assert _UNANSWERED in page.applies(line, **writes)
         assert is_projected(sent) and not events_of(sent)
 
@@ -121,7 +121,7 @@ class TestTheBanksAmount:
         assert "Is this payment already in" not in page.pane(line)
 
         said = page.applies(
-            line, **{f"consent__{line.id}": _consent_options(page.page, line.id)[0]},
+            line, **{f"consent__{line.id}": consent_options(page.page, line.id)[0]},
         )
 
         assert "1 applied" in said
@@ -138,7 +138,7 @@ class TestAtTheAmountItAsks:
         line = _line(seed_user, "-900.00")
         page = _Reconcile(client, seed_user["account"])
 
-        assert "data-rec-one-click" in _card_markup(page.page, line.id)
+        assert "data-rec-one-click" in card_markup(page.page, line.id)
         assert "Is this payment already in" not in page.picks(line, "-900.00").pane(line)
         assert is_projected(payment)
 
@@ -147,7 +147,7 @@ class TestAtTheAmountItAsks:
         """The bank's $250.00 is what it asks to the cent, so before this it asked nothing."""
         line = _line(seed_user, "-250.00")
         page = _Reconcile(client, seed_user["account"])
-        assert "data-rec-one-click" not in _card_markup(page.page, line.id)
+        assert "data-rec-one-click" not in card_markup(page.page, line.id)
         page.picks(line, "-250.00")
         assert _ASKS in page.pane(line)
 
@@ -183,7 +183,7 @@ def test_a_match_beside_it_that_changes_what_is_unexplained(
     page.picks(bought, "-50.00").picks(line, "300.00")
 
     said = page.applies(
-        bought, line, **{f"consent__{line.id}": _consent_options(page.page, line.id)[0]},
+        bought, line, **{f"consent__{line.id}": consent_options(page.page, line.id)[0]},
         **_answer(page, line, sent, True),
     )
 

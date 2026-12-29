@@ -41,9 +41,9 @@ from tests._events import (
     unmatched,
 )
 from tests._ledger_rows import a_transaction
+from tests._statement_forms import with_the_banks_boxes_open
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._paid_items import save_page
-from tests.test_routes._statement_forms import with_the_banks_boxes_open
 from tests.test_routes.test_cc5_4a3_captions import (
     _day,
     _hotel,

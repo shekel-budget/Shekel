@@ -11,6 +11,7 @@ from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
 from tests._events import bought, event_of, matched, paid, payment_of
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -18,7 +19,6 @@ from tests._test_helpers import (
     make_expense_template,
     make_income_template,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _settled, _agreement, _day
 
@@ -34,7 +34,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         contributes to both days' residues while being unmatched on neither.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
@@ -69,7 +69,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         read off the wrong record of a pair cannot pass.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00"),
@@ -118,7 +118,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         reader learns to stop trusting the number above it.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
@@ -161,7 +161,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
     def test_a_day_with_nothing_on_it_answers_with_empty_lists(self, app, seed_user):
         """"Neither of us has anything" is an answer a reader asked for."""
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
@@ -197,7 +197,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         rule-5 re-expressions under R-CC45."
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
@@ -245,7 +245,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         rule-5 re-expressions under R-CC45."
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), line_amount)],
@@ -286,7 +286,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         is keyed on the pair.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
@@ -320,7 +320,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         reader.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],

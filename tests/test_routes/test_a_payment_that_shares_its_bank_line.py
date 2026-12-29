@@ -35,6 +35,8 @@ from tests._events import (
     payment_of,
     unmatched,
 )
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_cc5_4a3_captions import (
     _bank_lines_said,
@@ -45,14 +47,6 @@ from tests.test_routes.test_cc5_4a3_captions import (
     _transfer_popover,
 )
 from tests.test_routes.test_cc5_4a5_popover_presses import _committed
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bill
-# and a bank line as the statement-match suites do.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-)
 
 _TWO = (("Hotel", "120.00"), ("Parking", "30.00"))
 _THREE = (("Hotel", "120.00"), ("Parking", "20.00"), ("Coffee", "10.00"))

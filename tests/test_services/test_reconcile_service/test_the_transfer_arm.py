@@ -24,16 +24,13 @@ from tests._ledger_reads import (
     linked_key_of,
     linked_net_by_date,
 )
+from tests._ledger_rows import an_assertion
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     open_books_before_the_first_assertion,
     resolved_amount,
 )
 from tests._test_helpers import create_transfer
-# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
-# (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable-next=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import (
     _make_entry,

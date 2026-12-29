@@ -38,6 +38,7 @@ from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import walk_cash_ledger
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     add_txn,
     generate_row_of,
@@ -59,7 +60,6 @@ from tests.test_services.test_card_payment_price import (
     _spend,
     _spent,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _ZERO = Decimal("0.00")
 _JAN_1 = date(2026, 1, 1)
@@ -872,7 +872,7 @@ class TestBooksVersusBank:
 
     def _statement(self, card, *lines):
         """A statement of *lines* covering Jan 3 through Jan 5."""
-        _seed_import(
+        seed_import(
             card, stated="-800.00", effective_on=_JAN_5, proved=True,
             lines=list(lines), period=(_JAN_3, _JAN_5),
         )

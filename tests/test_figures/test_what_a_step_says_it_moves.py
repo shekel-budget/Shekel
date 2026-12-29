@@ -26,6 +26,9 @@ from app.services.statement_match import accept_match
 from tests._card_items import below_the_card_items
 from tests._cards import add_card, add_savings
 from tests._events import bought, paid
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -37,15 +40,6 @@ from tests._test_helpers import (
 )
 from tests.test_figures._expecting import MODULES, amounts, expect
 from tests.test_services.test_due_date_repeat_read_pass import _terms
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a
-# test stages a bank line, a scope and an accepted act as the app does.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 #: The groceries row ends 5.00 higher, found by the plan's own name in the records.
 _MOVES = """

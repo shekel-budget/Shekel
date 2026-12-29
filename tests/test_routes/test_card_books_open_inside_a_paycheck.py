@@ -41,6 +41,7 @@ from app.services.planned_rows_books import first_row_an_opening_strands
 from app.services.recurring_definition import read_definition
 from app.utils.by_day import ByDay
 from app.utils.dates import display_today
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -48,7 +49,6 @@ from tests._test_helpers import (
     restate_account_opening,
     leftover_answer_for,
 )
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _dates,
     _edit,

@@ -33,10 +33,10 @@ from app.services.recurrence import (
     occurrences,
 )
 from tests._empty import EMPTY_LIST
+from tests._statement_forms import form_fields
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _starts
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import (
     _EVERY_WEEK,

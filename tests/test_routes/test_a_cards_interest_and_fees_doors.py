@@ -35,8 +35,8 @@ from app.utils.dates import display_today
 from tests._card_items import charged_under
 from tests._cards import add_card
 from tests._events import purchases_of
+from tests._statement_forms import form_fields
 from tests._test_helpers import is_an_envelope, leftover_answer_for
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes._undo_button import said, undo_button
 
 

@@ -23,7 +23,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _url
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import (

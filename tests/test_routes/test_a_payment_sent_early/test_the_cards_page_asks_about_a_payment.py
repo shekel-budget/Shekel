@@ -35,7 +35,7 @@ from app.utils.balance_predicates import is_projected
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event, event_of, shown, side_on, transferred
 from tests._form_controls import press
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _says,
     _stored,

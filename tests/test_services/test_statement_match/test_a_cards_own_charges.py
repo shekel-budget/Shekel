@@ -57,20 +57,14 @@ from app.services.statement_match._item_lines import ItemChoice, item_choices_on
 from tests._card_items import charged_under
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import HowKnown, matches, purchases_of
+from tests._filed_lines import add_purchase, answered
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_card_interest_for_a_cycle import _bought, _charge
 from tests.test_services.test_card_interest_is_owed import _owes, _pass
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_scope,
-    a_statement,
-    a_transaction,
-    add_purchase,
-    an_import,
-    answered,
-    the_accounts,
-)
+from tests.test_services.test_statement_match._builders import the_accounts
 
 _INTEREST = CardItemKindEnum.INTEREST
 _FEE = CardItemKindEnum.FEE

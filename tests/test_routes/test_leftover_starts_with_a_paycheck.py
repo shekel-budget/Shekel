@@ -23,12 +23,12 @@ from app.services.balance_at import BalanceContext
 from app.utils.dates import day_with_year_if_not_this
 from tests import _events
 from tests._seed_owner_fixtures import build_periods_today
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     clear_the_schedule,
     generate_row_of,
     make_expense_template,
 )
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_one_off_row_doors._helpers import _card, _placed, _submit
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING

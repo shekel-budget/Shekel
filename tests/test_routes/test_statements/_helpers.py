@@ -14,8 +14,8 @@ from app.models.statement_import import BankStatementLine
 from app.models.ref import AccountType
 from app.services.statement_import import bank_levels
 from app.services.statement_match import NEW_ENVELOPE, Verb
-from tests.test_services.test_statement_import import _csv_builder as build
-from tests.test_services.test_statement_match._builders import as_shown
+from tests import _csv_builder as build
+from tests._review_pass import as_shown
 
 
 _ENTRIES = [

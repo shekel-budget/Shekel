@@ -36,8 +36,8 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from tests._request_race import race_two_requests, signed_in_clients
+from tests._statement_forms import form_fields
 from tests._test_helpers import freeze_today
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _figure,
     _row_on,

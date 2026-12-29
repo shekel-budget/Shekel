@@ -48,7 +48,7 @@ from app.services.balance_at._cash_fold import assembled_fold
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from tests._card_items import charged_under, held_cash_back_item
+from tests._card_items import charged_under, held_cash_back_item, redeemed_by_hand
 from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, bought, event, shown as shown_by_the_bank
 from tests._test_helpers import (
@@ -57,7 +57,6 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests.test_services.test_card_payment_price import _one_off
-from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
 _ZERO = Decimal("0.00")
 _THRESHOLD = Decimal("25.00")

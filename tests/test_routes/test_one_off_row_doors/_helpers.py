@@ -11,6 +11,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services.one_off import OneOffToPlace, place_one_off
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     clear_the_schedule,
     derived_span,
@@ -18,7 +19,6 @@ from tests._test_helpers import (
     make_expense_template,
     leftover_answer_for,
 )
-from tests.test_routes._statement_forms import form_fields
 
 
 def _one_off(seed_user, seed_periods_today):

@@ -15,18 +15,12 @@ from app.services.bank_agreement import AgreementDay, BankAgreement, ComparedSpa
 from app.services.statement_import import RecordedRun
 from app.services.statement_match._release import acts_of
 from tests._dated_books import a_row_settled_on, an_account_opened_on
-from tests.test_services.test_statement_import._placement_builder import _seed_import
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
+from tests._review_pass import a_scope
+from tests._statement_rows import seed_import
+from tests.test_services.test_statement_match._reconcile_page import _counts, a_tab
 
 from tests.test_services.test_statement_match.test_reads_lineless import _planted_lineless
-
-from tests.test_services.test_statement_match._builders import (
-    a_scope,
-    an_envelope,
-    an_unexplained_outflow,
-    filed_by,
-)
-
-from ._helpers import _page, _counts
 
 
 class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
@@ -197,7 +191,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
             self._day(date(2026, 8, 20), None, "2459.60"),
         ], account_id=seed_user["account"].id)
 
-        page = _page(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
 
         assert page.hero.off_by == Decimal("0.00")
         assert page.hero.to_explain == 0
@@ -213,7 +207,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
             self._day(date(2026, 8, 20), "2459.60", "2459.60"),
         ], account_id=seed_user["account"].id)
 
-        page = _page(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
 
         assert page.hero.unpriced_after == 0
         assert page.is_done is True
@@ -235,7 +229,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         ], account_id=seed_user["account"].id,
             last_record_on=date(2026, 8, 21))
 
-        page = _page(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
 
         assert page.hero.off_by == Decimal("0.00")
         assert page.hero.to_explain == 0
@@ -258,7 +252,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         ], account_id=seed_user["account"].id,
             last_record_on=date(2026, 8, 20))
 
-        page = _page(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN, agreement=agreement)
 
         assert page.hero.records_through is None
         assert page.is_done is True
@@ -276,7 +270,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         ], account_id=seed_user["account"].id + 999)
 
         with pytest.raises(ValueError) as refused:
-            _page(seed_user, Tab.TO_EXPLAIN, agreement=other)
+            a_tab(seed_user, Tab.TO_EXPLAIN, agreement=other)
 
         assert "cannot show one account's lines beside another's" in str(
             refused.value,
@@ -302,7 +296,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         assertion made Feb 2 its first cash fact, so the day was compared.*
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2), typed)
-        _seed_import(
+        seed_import(
             account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
@@ -341,12 +335,12 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         days short.
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2))
-        _seed_import(
+        seed_import(
             account, stated="460.00", effective_on=date(2026, 2, 3),
             proved=True,
             lines=[(date(2026, 2, 3), "-40.00")], file_name="first.csv",
         )
-        _seed_import(
+        seed_import(
             account, stated=None,
             lines=[(date(2026, 2, 6), "-5.00"), (date(2026, 2, 7), "-5.00")],
             file_name="unpriced.csv",
@@ -386,7 +380,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         an_envelope(seed_user)
         db.session.commit()
 
-        hero = _page(seed_user, Tab.TO_EXPLAIN, agreement=None).hero
+        hero = a_tab(seed_user, Tab.TO_EXPLAIN, agreement=None).hero
 
         assert (hero.day, hero.bank, hero.books, hero.off_by) == (
             None, None, None, None,
@@ -398,7 +392,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         an_envelope(seed_user)
         db.session.commit()
 
-        page = _page(seed_user, Tab.TO_EXPLAIN, agreement=None)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN, agreement=None)
 
         assert page.hero.to_explain == 0
         assert page.is_done is False
@@ -446,7 +440,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         """FIRING CONTROL: this read ``1`` against ``0 + 0`` before the fix."""
         self._one_real_and_one_lineless(seed_user)
 
-        page = _page(seed_user, Tab.EXPLAINED)
+        page = a_tab(seed_user, Tab.EXPLAINED)
         rendered = sum(section.count for section in page.sections)
         withheld = sum(section.withheld for section in page.sections)
 
@@ -475,7 +469,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         self._one_real_and_one_lineless(seed_user)
 
         with caplog.at_level(logging.ERROR):
-            _page(seed_user, Tab.EXPLAINED)
+            a_tab(seed_user, Tab.EXPLAINED)
 
         assert any(
             record.__dict__.get("event") == "statement_match_lineless"

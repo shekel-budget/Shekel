@@ -40,6 +40,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests._seed_owner_fixtures import log_in_seed_user
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -48,7 +49,6 @@ from tests._test_helpers import (
     months_offered,
     restate_account_opening,
 )
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,

@@ -32,18 +32,19 @@ from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, matches, side_on
+from tests._statement_forms import (
+    card_markup,
+    consent_options,
+    controls_inside_the_trigger,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
     left_unexplained,
     restate_opening_equity,
-)
-from tests.test_routes._statement_forms import (
-    _card_markup,
-    _consent_options,
-    controls_inside_the_trigger,
-    reconcile_form_fields,
-    reconcile_offerable,
 )
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _checking_typed,
@@ -53,7 +54,6 @@ from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 from ._helpers import (
     PaneSpan,
@@ -171,7 +171,7 @@ class _Reconcile:
 
     def _card_fields(self, line):
         """What a redraw of *line*'s pane posts: its whole card (``closest .rec-card``)."""
-        return reconcile_form_fields(_card_markup(self.page, line.id))
+        return reconcile_form_fields(card_markup(self.page, line.id))
 
     def _choose(self, fields, name, value):
         """*fields* with *name* on *value*, which the page must offer."""
@@ -214,7 +214,7 @@ class _Reconcile:
 
     def pane(self, line):
         """What *line*'s card says."""
-        return _says(_card_markup(self.page, line.id))
+        return _says(card_markup(self.page, line.id))
 
     def applies(self, *lines, script=True, **said):
         """OK *lines* on MATCH with *said* chosen, press Apply, and hold what answers.
@@ -347,7 +347,7 @@ class TestUnanswered:
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
         page.applies(line, script=script)
 
-        markup = _card_markup(page.page, line.id)
+        markup = card_markup(page.page, line.id)
         fields = reconcile_form_fields(markup)
         assert f'id="rec-card-{line.id}"\n         open' in markup
         assert (f"verb-{line.id}", "match") in fields
@@ -668,7 +668,7 @@ class TestAnAutomaticPayment:
         """
         line = _line(seed_user, "-300.00")
         page = _Reconcile(client, seed_user["account"]).picks(line, "-800.00")
-        [writes] = _consent_options(page.page, line.id)
+        [writes] = consent_options(page.page, line.id)
         consent = {f"consent__{line.id}": writes}
         # Drawn waiting under the act that writes the $300.00, so nothing is asked before it.
         assert (
@@ -702,7 +702,7 @@ class TestASuggestedMatch:
 
     def _one_click(self, page, line):
         """Whether *line*'s card offers the one-click OK."""
-        return "data-rec-one-click" in _card_markup(page.page, line.id)
+        return "data-rec-one-click" in card_markup(page.page, line.id)
 
     @pytest.mark.usefixtures("payment")
     def test_it_offers_no_one_click_ok_and_no_sweep(self, client, seed_user, seed_periods):
@@ -713,9 +713,9 @@ class TestASuggestedMatch:
         page = _Reconcile(client, seed_user["account"])
 
         assert self._one_click(page, water)
-        assert "data-sweep-class" in _card_markup(page.page, water.id)
+        assert "data-sweep-class" in card_markup(page.page, water.id)
         assert not self._one_click(page, line)
-        assert "data-sweep-class" not in _card_markup(page.page, line.id)
+        assert "data-sweep-class" not in card_markup(page.page, line.id)
         # Still a suggestion: it opens on MATCH, with the payment ticked.
         page.redraws(line)
         assert _ASKS in page.pane(line)
@@ -743,7 +743,7 @@ class TestASuggestedMatch:
         line = _line(seed_user, "-800.10", merchant=card.name)
         page = _Reconcile(client, seed_user["account"])
 
-        fields = dict(reconcile_form_fields(_card_markup(page.page, line.id)))
+        fields = dict(reconcile_form_fields(card_markup(page.page, line.id)))
         assert "-800.00" in fields[f"rows-{line.id}"], "the payoff was not suggested"
         assert not self._one_click(page, line)
 
@@ -850,7 +850,7 @@ class TestOnThePage:
         page.picks(first, "-200.00").picks(second, "-200.00")
         assert _ASKS in page.pane(first) and _ASKS in page.pane(second)
         writes = {
-            f"consent__{line.id}": _consent_options(page.page, line.id)[0]
+            f"consent__{line.id}": consent_options(page.page, line.id)[0]
             for line in (first, second)
         }
         said = page.applies(

@@ -37,8 +37,9 @@ from app.services.balance_at import BalanceContext, balance_at, records_balance_
 from app.services.settle_day import submitted_settle_day
 from tests._events import BankDay, HowKnown, event, matched
 from tests._request_race import race_two_requests, signed_in_clients
+from tests._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_asserted_day, an_entered_day
-from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _owed
 from tests.test_services.test_a_credit_row_waits_for_its_tick import (
     _offers,
@@ -54,13 +55,6 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
     _tick,
 )
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line as the app does (``tests._matched_payment``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
-)
 
 _JAN_18, _JAN_19, _JAN_20, _JAN_21, _JAN_22, _JAN_23 = (
     date(2026, 1, day) for day in range(18, 24)

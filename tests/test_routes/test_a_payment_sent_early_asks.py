@@ -38,6 +38,7 @@ from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
 from tests._events import event_of
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _no,
@@ -66,7 +67,6 @@ from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend, _type_over
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_16 = date(2026, 1, 16)

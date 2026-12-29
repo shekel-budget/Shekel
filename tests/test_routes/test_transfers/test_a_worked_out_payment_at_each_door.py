@@ -41,9 +41,12 @@ from app.services.cash_ledger import AmountRule, amounts_by_key, transfer_amount
 from app.services.generation_schedule import GenerationSchedule
 from app.services.statement_match import RowKind
 from tests._events import WhoSaid, event_of, events_of, share_for
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_forms import reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of, priced_alone
 from tests.test_routes._not_in_the_balance import not_in_it
-from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
 from tests.test_services.test_card_payment_price import (
     _card,
@@ -54,12 +57,6 @@ from tests.test_services.test_card_payment_price import (
     _works_out,
 )
 from tests.test_services.test_reconcile_service._helpers import _reconciled
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 _JAN_10 = datetime(2026, 1, 10, 17, 0, tzinfo=timezone.utc)
 _JAN_16 = date(2026, 1, 16)

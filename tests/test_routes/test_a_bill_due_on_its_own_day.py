@@ -22,9 +22,9 @@ from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import committed_monthly
+from tests._statement_forms import form_fields
 from tests._test_helpers import capture_sql_statements, rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _EVERY_WEEK, _to_pay
 from tests.test_routes.test_a_line_re_dated import _pay

@@ -8,8 +8,8 @@ from collections import namedtuple
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from tests._ledger_rows import a_transaction
+from tests._statement_forms import rule_form_controls
 from tests._statement_rows import a_merchant
-from tests.test_routes._statement_forms import rule_form_controls
 
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads.

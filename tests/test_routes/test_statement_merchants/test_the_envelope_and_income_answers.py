@@ -4,8 +4,8 @@ import re
 
 from app.extensions import db
 from app.models.category import Category
+from tests._statement_forms import rule_form_controls
 from tests._statement_rows import a_merchant, a_rule
-from tests.test_routes._statement_forms import rule_form_controls
 
 from ._helpers import _page, _save_action, _rows, _rule_of, _opened
 

@@ -25,6 +25,7 @@ from app.services import recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests import _events
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
@@ -34,7 +35,6 @@ from tests._test_helpers import (
     set_default_grid_account,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests.test_routes._statement_forms import form_fields
 
 from ._helpers import _TODAYS_PERIOD_INDEX, _create_template
 

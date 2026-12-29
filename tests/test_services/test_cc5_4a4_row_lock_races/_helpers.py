@@ -12,8 +12,8 @@ from app.services import transaction_service
 from app.utils.dates import display_today
 from tests._events import Plan, events_of
 from tests._request_race import RACE_WAIT_SECONDS
+from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import generate_row_of, make_expense_template
-from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
 
 

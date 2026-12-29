@@ -28,6 +28,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.utils.dates import display_today
 from tests import _events
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -40,7 +41,6 @@ from tests._test_helpers import (
     restate_account_opening,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests.test_routes._statement_forms import form_fields
 
 from ._helpers import _TODAYS_PERIOD_INDEX, _create_template
 

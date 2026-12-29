@@ -29,6 +29,17 @@ from app.services.statement_match import (
     refused_transfers,
 )
 from tests._empty import EMPTY_LIST
+from tests._made_transfers import (
+    a_card,
+    a_day,
+    a_savings,
+    a_savings_opening_after,
+    a_transfer_line,
+    other_books_refusal,
+    transfers_of,
+)
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -36,16 +47,6 @@ from tests._test_helpers import (
     LoanSpec,
 )
 
-from .._builders import a_bank_line, a_scope, an_import
-from ._helpers import (
-    a_card,
-    a_day,
-    a_line,
-    a_savings,
-    a_savings_opening_after,
-    other_books_refusal,
-    transfers_of,
-)
 
 #: What the owner planned for the movement the bank shows at $500.00.
 PLANNED = Decimal("450.00")
@@ -133,7 +134,7 @@ class TestTheCardComesBackAsItWasLeft:
         """
         savings = a_savings(seed_user)
         planned = _planned(seed_user, savings)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
         fresh = _card(seed_user, line, FormEcho())
         assert not fresh.came_back
@@ -214,7 +215,7 @@ class TestALoansMonth:
             seed_user, loan, amount=Decimal("300.00"),
             period=seed_periods[3], due=date(2026, 2, 20),
         )
-        line = a_line(seed_user, amount="-400.00", posted_on=BANK_DAY)
+        line = a_transfer_line(seed_user, amount="-400.00", posted_on=BANK_DAY)
         db.session.commit()
         return loan, planned, line
 
@@ -271,7 +272,7 @@ class TestWhatComesBackWithNothingPicked:
         savings = a_savings(seed_user)
         a_savings(seed_user, name="House Fund")
         _planned(seed_user, savings)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
         echo = _press(seed_user, line, savings)
         savings.is_active = False
@@ -295,7 +296,7 @@ class TestWhatComesBackWithNothingPicked:
         comes back as nothing was pressed.
         """
         card_account = a_card(seed_user)
-        line = a_line(seed_user, account=card_account, amount="-50.00")
+        line = a_transfer_line(seed_user, account=card_account, amount="-50.00")
         db.session.commit()
 
         card = _card(
@@ -325,7 +326,7 @@ class TestTheDoorsRefusalOfTheAccountComesBack:
         same account, so it draws the same refusal rather than raising.
         """
         day = a_day(seed_user)
-        line = a_line(seed_user, posted_on=day)
+        line = a_transfer_line(seed_user, posted_on=day)
         savings, opened = a_savings_opening_after(seed_user, day)
         db.session.commit()
 

@@ -10,19 +10,17 @@ from app.services.statement_match._release import acts_of
 from app.services.statement_match._scope import no_period_refusal
 
 from tests._empty import EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import (
-    filed_by,
-    a_bank_line,
-    a_rule,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests.test_services.test_statement_match._reconcile_page import (
+    CARD_PAYMENT,
+    _counts,
+    a_tab,
+    cards_on,
 )
-
-from ._helpers import _CARD_PAYMENT, _page, _cards, _counts
 
 
 class TestTheTabsPartitionWhatTheAccountHolds:
@@ -33,8 +31,8 @@ class TestTheTabsPartitionWhatTheAccountHolds:
         an_envelope(seed_user)
         db.session.commit()
 
-        assert _page(seed_user, Tab.SKIPPED).sections == EMPTY_TUPLE
-        assert _page(seed_user, Tab.TRANSFERS).sections == EMPTY_TUPLE
+        assert a_tab(seed_user, Tab.SKIPPED).sections == EMPTY_TUPLE
+        assert a_tab(seed_user, Tab.TRANSFERS).sections == EMPTY_TUPLE
 
     def test_the_inbox_groups_by_what_suggested_the_verb(self, seed_user):
         """Ruling **R-HP** replaced **R-HB**'s visible evidence grouping.
@@ -47,7 +45,7 @@ class TestTheTabsPartitionWhatTheAccountHolds:
         an_unexplained_outflow(seed_user, merchant="Amazon", amount="-57.96")
         db.session.commit()
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
         assert [section.section.heading for section in page.sections] == [
             "Nothing suggested",
@@ -155,8 +153,8 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
         for tab, expected in (
             (Tab.EXPLAINED, False), (Tab.FILED_AT_IMPORT, True),
         ):
-            page = _page(seed_user, tab)
-            cards = _cards(page)
+            page = a_tab(seed_user, tab)
+            cards = cards_on(page)
             rendered = sum(section.count for section in page.sections)
             withheld = sum(section.withheld for section in page.sections)
 
@@ -201,7 +199,7 @@ class TestASettledActSaysWhichVerbItWas:
         )
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.EXPLAINED))[0]
+        card = cards_on(a_tab(seed_user, Tab.EXPLAINED))[0]
         said = " ".join(span.text or "" for span in card.sentence)
 
         assert card.act.created_every_row is False
@@ -218,7 +216,7 @@ class TestASettledActSaysWhichVerbItWas:
         filed_by(seed_user, line, envelope, by_rule=False)
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.EXPLAINED))[0]
+        card = cards_on(a_tab(seed_user, Tab.EXPLAINED))[0]
         said = " ".join(span.text or "" for span in card.sentence)
 
         assert card.act.created_every_row is True
@@ -257,7 +255,7 @@ class TestADoorThatWouldRefuseIsNeverOFFERED:
         """The door's own sentence, before the press rather than after it."""
         self._a_swipe_made_before_the_calendar_opens(seed_user)
 
-        cards = _cards(_page(seed_user, Tab.TO_EXPLAIN))
+        cards = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert len(cards) == 1
         offer = cards[0].panel.offer_for(Verb.ADD)
@@ -271,7 +269,7 @@ class TestADoorThatWouldRefuseIsNeverOFFERED:
         own root cause, and this rule had three before the step.
         """
         self._a_swipe_made_before_the_calendar_opens(seed_user)
-        card = _cards(_page(seed_user, Tab.TO_EXPLAIN))[0]
+        card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
 
         withheld = card.panel.offer_for(Verb.ADD).waiting_for
         door = no_period_refusal(card.line.happened_on, "this purchase")
@@ -332,7 +330,7 @@ class TestOnlyTheInboxSweeps:
         """
         self._a_clean_line_and_a_withheld_one(seed_user)
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
         assert page.sweeps, "a sweep must exist or this grades nothing"
         assert sum(sweep.count for sweep in page.sweeps) >= 1
@@ -347,8 +345,8 @@ class TestOnlyTheInboxSweeps:
         """
         self._a_clean_line_and_a_withheld_one(seed_user)
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
-        cards = _cards(page)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
+        cards = cards_on(page)
         swept = [card for card in cards if card.sweep_class is not None]
         withheld = [card for card in cards if card.panel.notes]
 
@@ -375,9 +373,9 @@ class TestOnlyTheInboxSweeps:
         """
         self._a_clean_line_and_a_withheld_one(seed_user)
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
         reachable = {}
-        for card in _cards(page):
+        for card in cards_on(page):
             if card.sweep_class is not None:
                 reachable[card.sweep_class] = (
                     reachable.get(card.sweep_class, 0) + 1
@@ -392,15 +390,15 @@ class TestOnlyTheInboxSweeps:
         an_envelope(seed_user)
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        assert _page(seed_user, Tab.TRANSFERS).sweeps == EMPTY_TUPLE
+        assert a_tab(seed_user, Tab.TRANSFERS).sweeps == EMPTY_TUPLE
 
     def test_a_settled_tab_offers_no_sweep(self, seed_user):
         """An undo destroys rows one at a time, under **R-GY**'s confirm."""
         an_envelope(seed_user)
         db.session.commit()
 
-        assert _page(seed_user, Tab.EXPLAINED).sweeps == EMPTY_TUPLE
+        assert a_tab(seed_user, Tab.EXPLAINED).sweeps == EMPTY_TUPLE

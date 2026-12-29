@@ -16,19 +16,10 @@ from app.extensions import db
 from app.services import statement_match
 from tests._empty import EMPTY_LIST
 from tests._events import matches
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_transfer._helpers import (
-    MOVED,
-    a_day,
-    a_savings,
-    make,
-    transfers_of,
-)
+from tests._made_transfers import MOVED, a_day, a_savings, make_transfer, transfers_of
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _url
 
@@ -77,7 +68,7 @@ def _pressed(seed_user):
         seed_user, an_import(seed_user), amount=str(-MOVED),
         posted_on=a_day(seed_user), description="ONLINE TRANSFER",
     )
-    made = make(seed_user, line, savings)
+    made = make_transfer(seed_user, line, savings)
     db.session.commit()
     return savings, made
 

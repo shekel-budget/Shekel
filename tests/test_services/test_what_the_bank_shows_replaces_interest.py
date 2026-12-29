@@ -38,13 +38,13 @@ from app.services.statement_import import remove_line
 from app.services.statement_match import skip_line
 from tests._card_items import charged_under, posting_days_cleared
 from tests._events import bought, matched, purchases_of
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day
 from tests.test_services.test_card_interest_for_a_cycle import _bought, _charge, _paid
 from tests.test_services.test_card_interest_is_owed import _cancelled, _owes, _pass
 from tests.test_services.test_card_page_figures import _envelope
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _card, _price, _spent, _works_out
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 _ZERO = Decimal("0.00")
 _JAN_5 = date(2026, 1, 5)

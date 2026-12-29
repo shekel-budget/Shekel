@@ -14,22 +14,22 @@ import pytest
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.utils.dates import display_today
+from tests._made_transfers import (
+    a_card,
+    a_day,
+    a_savings,
+    a_transfer_line,
+    make_transfer,
+    transfers_of,
+)
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     create_account_of_type,
     last_covered_day,
     restate_account_opening,
 )
 
-from .._builders import a_bank_line, an_import
-from ._helpers import (
-    a_card,
-    a_day,
-    a_line,
-    a_savings,
-    make,
-    nothing_written,
-    transfers_of,
-)
+from ._helpers import nothing_written
 
 
 class TestTheLineAndTheOtherAccount:
@@ -38,12 +38,12 @@ class TestTheLineAndTheOtherAccount:
     def test_a_line_already_matched_is_refused(self, seed_user):
         """A second press on one line would move the money twice."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
-        make(seed_user, line, savings)
+        line = a_transfer_line(seed_user)
+        make_transfer(seed_user, line, savings)
         db.session.flush()
 
         with pytest.raises(ValidationError, match="already matched"):
-            make(seed_user, line, savings)
+            make_transfer(seed_user, line, savings)
 
         assert len(transfers_of(seed_user)) == 1
 
@@ -55,20 +55,20 @@ class TestTheLineAndTheOtherAccount:
         )
 
         with pytest.raises(ValidationError):
-            make(seed_user, theirs, savings)
+            make_transfer(seed_user, theirs, savings)
 
         assert nothing_written(seed_user)
 
     def test_another_owners_account_is_not_found(self, seed_user, second_user):
         """A foreign account answers as a missing one: no existence oracle."""
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         foreign = second_user["account"].id
         missing = foreign + 1_000_000
 
         with pytest.raises(NotFoundError) as foreign_refusal:
-            make(seed_user, line, foreign)
+            make_transfer(seed_user, line, foreign)
         with pytest.raises(NotFoundError) as missing_refusal:
-            make(seed_user, line, missing)
+            make_transfer(seed_user, line, missing)
 
         assert str(foreign_refusal.value) == f"Account {foreign} not found."
         assert str(missing_refusal.value) == f"Account {missing} not found."
@@ -76,10 +76,10 @@ class TestTheLineAndTheOtherAccount:
 
     def test_the_lines_own_account_is_refused(self, seed_user):
         """A transfer moves money between two accounts."""
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         with pytest.raises(ValidationError, match="already on"):
-            make(seed_user, line, seed_user["account"])
+            make_transfer(seed_user, line, seed_user["account"])
 
         assert nothing_written(seed_user)
 
@@ -87,10 +87,10 @@ class TestTheLineAndTheOtherAccount:
         """An archived account takes no new money."""
         savings = a_savings(seed_user)
         savings.is_active = False
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         with pytest.raises(ValidationError, match="Rainy Day is archived"):
-            make(seed_user, line, savings)
+            make_transfer(seed_user, line, savings)
 
         assert nothing_written(seed_user)
 
@@ -102,10 +102,10 @@ class TestTheSource:
         """A card's outflow is a purchase on it, never a transfer out."""
         card = a_card(seed_user)
         savings = a_savings(seed_user)
-        line = a_line(seed_user, account=card, amount="-40.00")
+        line = a_transfer_line(seed_user, account=card, amount="-40.00")
 
         with pytest.raises(ValidationError, match="out of a credit card"):
-            make(seed_user, line, savings, account=card)
+            make_transfer(seed_user, line, savings, account=card)
 
         assert nothing_written(seed_user)
 
@@ -114,10 +114,10 @@ class TestTheSource:
         loan = create_account_of_type(
             seed_user, db.session, "Auto Loan", "Car Loan",
         )
-        line = a_line(seed_user, amount="500.00")
+        line = a_transfer_line(seed_user, amount="500.00")
 
         with pytest.raises(ValidationError, match="out of a loan"):
-            make(seed_user, line, loan)
+            make_transfer(seed_user, line, loan)
 
         assert nothing_written(seed_user)
 
@@ -128,10 +128,10 @@ class TestTheDay:
     def test_a_day_in_the_future_is_refused(self, seed_user):
         """R-EJ: a settled day is a day money has moved."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user, posted_on=display_today() + timedelta(days=3))
+        line = a_transfer_line(seed_user, posted_on=display_today() + timedelta(days=3))
 
         with pytest.raises(ValidationError, match="has not happened yet"):
-            make(seed_user, line, savings)
+            make_transfer(seed_user, line, savings)
 
         assert nothing_written(seed_user)
 
@@ -139,11 +139,11 @@ class TestTheDay:
         """Checking's books opening after the line already hold its money."""
         savings = a_savings(seed_user)
         day = a_day(seed_user)
-        line = a_line(seed_user, posted_on=day)
+        line = a_transfer_line(seed_user, posted_on=day)
         restate_account_opening(db.session, seed_user["account"], day)
 
         with pytest.raises(ValidationError, match="Checking's books open on"):
-            make(seed_user, line, savings)
+            make_transfer(seed_user, line, savings)
 
         assert nothing_written(seed_user)
 
@@ -155,12 +155,12 @@ class TestTheDay:
         """
         savings = a_savings(seed_user)
         day = a_day(seed_user)
-        line = a_line(seed_user, posted_on=day)
+        line = a_transfer_line(seed_user, posted_on=day)
         opened = day + timedelta(days=1)
         restate_account_opening(db.session, savings, opened)
 
         with pytest.raises(ValidationError) as refusal:
-            make(seed_user, line, savings)
+            make_transfer(seed_user, line, savings)
 
         assert str(refusal.value) == (
             f"Your bank posted this line on {day.isoformat()}, and Rainy "
@@ -177,21 +177,21 @@ class TestTheDay:
         beyond = last_covered_day(seed_user["bootstrap_period"]) + timedelta(
             days=400,
         )
-        line = a_line(seed_user, posted_on=beyond)
+        line = a_transfer_line(seed_user, posted_on=beyond)
         # The day must be past, so the paycheck refusal is the one reached.
         assert beyond < display_today()
 
         with pytest.raises(ValidationError, match="No pay period covers"):
-            make(seed_user, line, savings)
+            make_transfer(seed_user, line, savings)
 
         assert nothing_written(seed_user)
 
     def test_the_refusals_leave_the_money_where_it_was(self, seed_user):
         """The control: the same press on a day both books hold lands $500.00."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
 
         assert made.amount == Decimal("-500.00")
         assert len(transfers_of(seed_user)) == 1

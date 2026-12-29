@@ -17,20 +17,14 @@ from werkzeug.datastructures import MultiDict
 from app.extensions import db
 from app.services.balance_at import BalanceContext, cash_balance_at
 from tests._events import BankDay, HowKnown
-from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
 from tests.test_services.test_a_credit_row_waits_for_its_tick import _put_on_the_card
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _card, _spend
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import _the_swipe
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line as the app does (``tests._matched_payment``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
-)
 
 _JAN_18, _JAN_20, _JAN_21, _JAN_22, _JAN_23 = (
     date(2026, 1, day) for day in (18, 20, 21, 22, 23)

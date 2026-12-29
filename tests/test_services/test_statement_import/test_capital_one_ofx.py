@@ -5,7 +5,7 @@ task#5050 of ``bank_import:X-hf`` (step#1242), **ruling#5045**
 database, so every case is bytes in and a value or a refusal out.
 
 Every figure, name and digit here is made up; the shape is the real file's
-(:mod:`._ofx_builder`).
+(:mod:`tests._ofx_builder`).
 """
 
 from datetime import date
@@ -22,8 +22,8 @@ from app.services.statement_import import (
 )
 from app.enums import StatementSourceEnum
 
+from tests import _ofx_builder as ofx
 from tests._empty import EMPTY_LIST
-from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 _MAR_9 = date(2026, 3, 9)
 _MAR_10 = date(2026, 3, 10)

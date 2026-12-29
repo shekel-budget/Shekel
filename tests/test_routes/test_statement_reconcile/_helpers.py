@@ -10,15 +10,10 @@ from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.services.statement_match import skip_line
-from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-)
+from tests._filed_lines import an_envelope, an_unexplained_outflow
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests._statement_rows import a_bank_line, a_rule, an_import
 
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads.
@@ -148,8 +143,8 @@ def _post(
             rendered, and the door reads the rows and consent from the body
             either way, so nothing else would notice.
         account: The account whose page *page* is, or ``None`` for the
-            seeded checking one, as :func:`~tests.test_services
-            .test_statement_match._builders.a_scope` takes it.  It names the
+            seeded checking one, as :func:`~tests._review_pass.a_scope`
+            takes it.  It names the
             URL an unopened page posts to; an opened one posts to the action
             it rendered, which names its own account.
 
@@ -311,7 +306,7 @@ def _line_token(document, line_id):
 def _row_tokens(pane, line_id):
     """Return every candidate-row token the pane rendered, ticked or not.
 
-    :func:`~tests.test_routes._statement_forms.reconcile_form_fields` keeps
+    :func:`~tests._statement_forms.reconcile_form_fields` keeps
     only what a browser would SUBMIT, which is the right reader for a form and
     the wrong one for "what did this pane offer" -- an unticked box submits
     nothing.  This reads the offer.

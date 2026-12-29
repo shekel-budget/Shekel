@@ -33,6 +33,7 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
 from app.services.use_the_template import PassAhead
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     bind_rule_to_loan,
     create_account_of_type,
@@ -44,7 +45,6 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._notices import LEFT_IN_PLACE
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _live_dates, _saved
 from tests.test_routes.test_card_repeating_row_moved import (
     _bill,

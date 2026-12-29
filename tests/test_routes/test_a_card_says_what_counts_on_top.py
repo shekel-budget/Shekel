@@ -24,8 +24,8 @@ from app.extensions import db
 from app.services import transaction_service
 from app.services.cash_ledger import governing_anchor
 from tests._events import bought, event
+from tests._statement_forms import form_fields
 from tests._test_helpers import add_txn, create_account_via_service
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe

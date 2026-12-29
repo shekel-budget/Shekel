@@ -44,6 +44,7 @@ from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     make_cadence_rule,
@@ -52,7 +53,6 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,

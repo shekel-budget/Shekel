@@ -8,8 +8,8 @@ from decimal import Decimal
 from app.enums import SettledDayBasisEnum
 from app.services.statement_match import CandidateRow, DAY_WINDOW, RowKind
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
+from tests._ledger_rows import the_bank_day
 
-from .._builders import the_bank_day
 from ._helpers import _offers, _period, _line, _bill
 
 

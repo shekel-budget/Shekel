@@ -13,8 +13,9 @@ from html.parser import HTMLParser
 import pytest
 
 from app.extensions import db
+from tests._filed_lines import an_unexplained_outflow
 from tests.test_routes.test_retirement._helpers import seed_forever_raise
-from tests.test_routes.test_statement_reconcile._helpers import _page, an_unexplained_outflow
+from tests.test_routes.test_statement_reconcile._helpers import _page
 
 
 class _Refilled(HTMLParser):

@@ -19,18 +19,12 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
-from tests._card_items import held_cash_back_item
+from tests._card_items import held_cash_back_item, redeemed_by_hand
 from tests._events import all_events, share_for
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import consent_options, reconcile_form_fields
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import _consent_options, reconcile_form_fields
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_transaction,
-    an_import,
-    redeemed_by_hand,
-    the_merchant_id,
-)
 
 from ._helpers import (
     _choosing,
@@ -477,7 +471,7 @@ class TestACashBackLinesOtherPanes:
 
         pane = self._pane(auth_client, card, line, rows=rows)
 
-        assert len(_consent_options(pane, line.id)) == 3
+        assert len(consent_options(pane, line.id)) == 3
         assert pane.count("disabled>") == 1
         assert (
             "the difference cannot become a row outside this card's Cash back "

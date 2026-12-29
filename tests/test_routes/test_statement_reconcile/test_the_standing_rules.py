@@ -14,19 +14,12 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services.statement_match import place_token
 from tests._events import all_events, share_for
-from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_one_off_envelope,
-    a_rule,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-    as_shown,
-    the_merchant_id,
-)
+from tests._filed_lines import a_one_off_envelope, an_envelope, an_unexplained_outflow
+from tests._ledger_rows import a_transaction
+from tests._review_pass import as_shown
+from tests._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
+from tests._test_helpers import a_later_period
 
 from ._helpers import _url, _page, _choosing, _post, _a_swipe_a_rule_files
 

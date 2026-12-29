@@ -9,20 +9,17 @@ from app.extensions import db
 from app.services.transaction_service import settle_transaction
 from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests._cards import add_savings
-from tests._test_helpers import an_entered_day
-from tests.test_routes._statement_forms import _card_markup
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import (
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._statement_forms import card_markup
+from tests._statement_rows import (
     a_bank_line,
-    an_account_whose_books_hide_a_line,
-    a_purchase,
     a_rule,
-    a_transaction,
-    an_envelope,
+    an_account_whose_books_hide_a_line,
     an_import,
-    an_unexplained_outflow,
-    filed_by,
+    seed_import,
 )
+from tests._test_helpers import an_entered_day
 
 from ._helpers import _CARD_PAYMENT, _open, _page, _url
 
@@ -562,7 +559,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             ) in " ".join(page.split())
             assert sorted(re.findall(
                 r'<span class="rec-row-name">([^<]+)</span>',
-                _card_markup(page, line.id),
+                card_markup(page, line.id),
             )) == [
                 "Amazon Prime (budgeted on Amazon Savings)",
                 "Hotel (budgeted on Amazon Savings)",
@@ -677,7 +674,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
             The rendered page, as text.
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2))
-        _seed_import(
+        seed_import(
             account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),

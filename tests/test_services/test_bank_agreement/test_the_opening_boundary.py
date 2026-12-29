@@ -11,8 +11,8 @@ from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._empty import EMPTY_LIST
+from tests._statement_rows import seed_import
 from tests._test_helpers import create_account_of_type, make_its_typed_balance_set_it
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _agreement, _day
 
@@ -41,7 +41,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             before = walk.anchor_facts[0].observed_on.civil - timedelta(days=5)
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=before, proved=True,
                 lines=[(before, "-77.00")],
@@ -82,7 +82,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             begins = walk.anchor_facts[0].observed_on.civil
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=begins - timedelta(days=10),
                 proved=True,
@@ -130,7 +130,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 2, 2))
-            _seed_import(
+            seed_import(
                 account,
                 lines=[(date(2026, 2, 2), "-25.00"),
                        (date(2026, 2, 4), "-40.00")],
@@ -175,7 +175,7 @@ class TestTheComparisonStartsTheDayAfterTheBooksOpen:
                 seed_user, db.session, "Checking", "Late Checking",
                 anchor_balance=Decimal("500.00"),
             )
-            _seed_import(
+            seed_import(
                 late,
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 1, 3), "-10.00")],
@@ -226,7 +226,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             The new account.
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 2), typed)
-        _seed_import(
+        seed_import(
             account, stated="500.00", effective_on=date(2026, 2, 2),
             proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
@@ -317,7 +317,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
                 seed_user, seed_periods[2], "40.00", date(2026, 2, 3),
                 account=account,
             )
-            _seed_import(
+            seed_import(
                 account, stated="460.00", effective_on=date(2026, 2, 3),
                 proved=True, lines=[(date(2026, 2, 3), "-40.00")],
                 file_name="later.csv",
@@ -358,12 +358,12 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
                     seed_user, seed_periods[2], amount, day,
                     account=account,
                 )
-            _seed_import(
+            seed_import(
                 account, stated="460.00", effective_on=date(2026, 2, 3),
                 proved=True, lines=[(date(2026, 2, 3), "-40.00")],
                 file_name="later.csv",
             )
-            _seed_import(
+            seed_import(
                 account, stated=None,
                 lines=[(date(2026, 2, 6), "-5.00")], file_name="unpriced.csv",
             )
@@ -417,7 +417,7 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
             account = make_its_typed_balance_set_it(
                 an_account_opened_on(seed_user, date(2026, 2, 2), "510.00"),
             )
-            _seed_import(
+            seed_import(
                 account, stated="430.00", effective_on=date(2026, 2, 5),
                 proved=True,
                 lines=[(date(2026, 2, 2), "-10.00"),
@@ -495,7 +495,7 @@ class TestADayNoImportCoversIsNotCompared:
                 seed_user, db.session, "Checking", "Late Checking",
                 anchor_balance=Decimal("500.00"),
             )
-            _seed_import(
+            seed_import(
                 late,
                 lines=[(date(2025, 12, 30), "-20.00"),
                        (date(2026, 1, 1), "-25.00"),
@@ -503,7 +503,7 @@ class TestADayNoImportCoversIsNotCompared:
                        (date(2026, 1, 5), "-10.00")],
                 file_name="a.csv",
             )
-            _seed_import(
+            seed_import(
                 late, lines=[(date(2026, 1, 20), "-15.00")],
                 file_name="b.csv",
             )

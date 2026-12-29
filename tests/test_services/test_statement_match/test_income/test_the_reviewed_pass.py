@@ -16,7 +16,8 @@ from app.services.statement_match import (
 )
 
 from tests._empty import EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import a_rule, a_scope
+from tests._review_pass import a_scope
+from tests._statement_rows import a_rule
 
 from ._helpers import _a_deposit, _record_ticked
 

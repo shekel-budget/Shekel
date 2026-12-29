@@ -26,7 +26,10 @@ from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.statement_match import IncomeCreation
 from tests._events import events_of
+from tests._filed_lines import add_income
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_account_of_type, leftover_answer_for
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _balances,
@@ -34,16 +37,6 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
     _true_up,
 )
 from tests.test_services.test_card_payment_price import _card, _price
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line and records income from it (``test_an_undo_names_the_line_it_frees``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_income._helpers import _record
 
 _ZERO = Decimal("0.00")
 _JAN_10 = date(2026, 1, 10)
@@ -366,7 +359,9 @@ class TestABankLinesRow:
             seed_user, "Corner Market", account=card,
             income_category_id=seed_user["categories"]["Salary"].id,
         )
-        recorded = _record(seed_user, line, account=card)
+        recorded = add_income(
+            seed_user, IncomeCreation(line_id=line.id), account=card,
+        )
         row = db.session.get(Transaction, recorded.transaction_id)
         db.session.commit()
         assert row.pay_period_id == seed_periods[1].id
@@ -411,7 +406,9 @@ class TestABankLinesRow:
             amount="100.00", posted_on=_JAN_22,
             description="CASH BACK", merchant="CASH BACK",
         )
-        recorded = _record(seed_user, line, account=card)
+        recorded = add_income(
+            seed_user, IncomeCreation(line_id=line.id), account=card,
+        )
         row = db.session.get(Transaction, recorded.transaction_id)
         db.session.commit()
 

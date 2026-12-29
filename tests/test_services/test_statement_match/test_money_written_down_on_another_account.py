@@ -40,20 +40,13 @@ from app.services.statement_match._reconcile import (
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of, payment_of
 from tests._cards import add_card, add_savings
-from tests._test_helpers import typed
+from tests._filed_lines import an_envelope, answered
+from tests._ledger_rows import a_purchase, a_transaction, an_unpriced_bill
+from tests._made_transfers import make_transfer, transfers_of
+from tests._review_pass import a_scope, as_shown
+from tests._statement_rows import a_rule, an_import
+from tests._test_helpers import a_later_period, typed
 
-from ._builders import (
-    a_later_period,
-    a_purchase,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unpriced_bill,
-    answered,
-    as_shown,
-)
 from ._on_two_accounts import (
     DAY,
     MERCHANT,
@@ -63,7 +56,6 @@ from ._on_two_accounts import (
     press,
     refusal_of,
 )
-from .test_transfer._helpers import make, transfers_of
 
 #: What Capital One calls cash back, which its own source alone is read for.
 _CASH_BACK = "CREDIT-CASH BACK REWARD"
@@ -564,11 +556,11 @@ class TestWhatCountsForATransfer:
 
         assert _found(held) == [(paid.ref, Decimal("-480.00"), savings.name)]
         with pytest.raises(ValidationError, match=r"already hold \$480\.00 leaving"):
-            make(seed_user, line, card)
+            make_transfer(seed_user, line, card)
         db.session.rollback()
         assert transfers_of(seed_user) == EMPTY_LIST
 
-        make(
+        make_transfer(
             seed_user, line, card,
             separate_from=frozenset(as_reviewed(row) for row in held.rows),
         )
@@ -587,7 +579,7 @@ class TestWhatCountsForATransfer:
 
         read = review_set(a_scope(seed_user)).held_rows.on_other_accounts
         assert [one.row.cash_amount for one in read] == [Decimal("-500.00")]
-        make(seed_user, line, card)
+        make_transfer(seed_user, line, card)
         assert len(transfers_of(seed_user)) == 1
 
 

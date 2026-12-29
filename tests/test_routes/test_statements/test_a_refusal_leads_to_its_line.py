@@ -15,8 +15,8 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.line_source_id import LineSourceId
 from app.models.statement_import import BankStatementLine, StatementImport
+from tests import _ofx_builder as ofx
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 from ._helpers import (
     _form_for,

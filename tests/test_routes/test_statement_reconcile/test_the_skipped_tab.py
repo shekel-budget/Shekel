@@ -9,13 +9,9 @@ from app.models.transaction import Transaction
 from app.models.statement_line_skip import StatementLineSkip
 from app.services.statement_match import REGISTER_LIMIT, skip_line
 from tests._events import matches
-from tests.test_routes._statement_forms import reconcile_form_fields
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-)
+from tests._filed_lines import an_envelope, an_unexplained_outflow
+from tests._statement_forms import reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import (
     _url,

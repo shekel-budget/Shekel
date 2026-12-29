@@ -17,16 +17,10 @@ from app.models.user import User, UserSettings
 from app.services import auth_service
 from app.services.statement_match import Tab
 from tests._events import all_events, matches, share_for
-from tests.test_routes._statement_forms import reconcile_form_fields
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-    filed_acts,
-    filed_by,
-)
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import (
     _CARD_PAYMENT,

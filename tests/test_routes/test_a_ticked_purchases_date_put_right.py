@@ -24,7 +24,8 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from tests._cards import tick_the_purchases
 from tests._events import BankDay, HowKnown, matched
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -35,13 +36,6 @@ from tests.test_services.test_card_payment_follows_what_is_owed import (
 from tests.test_services.test_card_payment_price import _card, _price
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import _the_swipe
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line as the app does (``tests._matched_payment``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
-)
 
 _ZERO = Decimal("0.00")
 _OWED = Decimal("-800.00")

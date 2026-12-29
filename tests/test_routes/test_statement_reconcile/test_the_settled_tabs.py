@@ -10,12 +10,7 @@ from app.extensions import db
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
 from tests._events import all_events, event, matches
-from tests.test_services.test_statement_match._builders import (
-    an_envelope,
-    an_unexplained_outflow,
-    filed_acts,
-    filed_by,
-)
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
 
 from ._helpers import _url, _release_url, _page, _a_swipe_a_rule_files
 

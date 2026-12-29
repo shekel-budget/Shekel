@@ -22,13 +22,13 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services import template_amount_service
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     leftover_answer_for,
     rebuild_calendar,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_a_change_of_rhythm import (
     _made,
     _repeats,

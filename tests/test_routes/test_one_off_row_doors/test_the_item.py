@@ -13,13 +13,13 @@ from app.extensions import db
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     derived_span,
     resolved_amount,
     leftover_answer_for,
     is_an_envelope,
 )
-from tests.test_routes._statement_forms import form_fields
 
 from ._helpers import _placed, _card, _submit, _recurring
 

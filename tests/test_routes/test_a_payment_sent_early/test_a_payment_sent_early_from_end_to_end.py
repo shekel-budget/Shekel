@@ -18,12 +18,12 @@ import pytest
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from tests._grid_reads import grid_page
+from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
 )
 from tests.test_routes.test_grid._helpers import _row_figures
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import _Reconcile
 
 from .test_a_payment_that_may_be_sent_is_noted import _lines

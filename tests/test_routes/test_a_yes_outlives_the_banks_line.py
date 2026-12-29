@@ -42,8 +42,10 @@ from app.services.statement_match import release_match
 from app.services.transfer_service import SideDay
 from tests._events import entered_at, event_of, matched, matches, unmatched
 from tests._form_controls import press
+from tests._review_pass import accepted_acts
+from tests._statement_forms import card_markup, with_the_banks_boxes_open
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_observed_day, left_unexplained, restate_opening_equity
-from tests.test_routes._statement_forms import _card_markup, with_the_banks_boxes_open
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
@@ -76,11 +78,6 @@ from tests.test_routes.test_the_cards_list_shows_payments_marked_paid import (
 )
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    accepted_acts,
-    an_import,
-)
 
 _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 
@@ -617,7 +614,7 @@ class TestTheCardsOwnLineAsks:
         """Sent Jan 16 the $800.00 had it, and sent Jan 18 it did not; one press says OK."""
         line = owner.line(owner.card, sent=sent)
         page = _Reconcile(owner.client, owner.card)
-        assert "data-rec-one-click" in _card_markup(page.page, line.id)
+        assert "data-rec-one-click" in card_markup(page.page, line.id)
         assert _ASKS not in page.picks(line, "200.00").pane(line)
         assert "1 applied" in page.applies(line)
 
@@ -628,7 +625,7 @@ class TestTheCardsOwnLineAsks:
         """Sent Jan 17, the hour is not known, however late it posted: he says which."""
         line = owner.line(owner.card, sent=17)
         page = _Reconcile(owner.client, owner.card)
-        assert "data-rec-one-click" not in _card_markup(page.page, line.id)
+        assert "data-rec-one-click" not in card_markup(page.page, line.id)
         assert _ASKS in page.picks(line, "200.00").pane(line)
         assert "Nothing was changed." in page.applies(line)
         assert owner.payment.status_id == ref_cache.status_id(StatusEnum.PROJECTED)

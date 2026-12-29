@@ -599,8 +599,10 @@ class TestAnItemIsDueOnceADay:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             scenario_id = seed_user["scenario"].id
-            row = place_one_off(_spec(seed_user), period,
-            row_to_place(), scenario_id=scenario_id)
+            row = place_one_off(
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=scenario_id,
+            )
             db.session.commit()
 
             assert day_answered(row) == period.start_date

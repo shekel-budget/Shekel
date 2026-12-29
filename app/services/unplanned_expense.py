@@ -102,7 +102,7 @@ def _repeats_every_paycheck(definition: TransactionTemplate) -> bool:
 
     A ceiling on a month's occurrences leaves out the third paycheck of a long month.
     """
-    if definition.recurrence_rule is None:
+    if not definition.recurs:
         return False
     spec = recurrence_spec(definition.recurrence_rule)
     return (

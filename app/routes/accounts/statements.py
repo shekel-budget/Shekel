@@ -15,7 +15,7 @@ could keep.  ``delete_statement_import`` is the human's hands.  It destroys what
 the BANK said, and since ruling **R-GG** it MOVES MONEY where the review had
 CREATED a row from one of those lines: such a row goes with its line, and the
 receipt says how many and how much.  What the owner had put down shows again,
-and a row only the match marked Paid stays Paid on that day.
+and a row only the match said was paid is unpaid again (step#7253).
 
 **It RECORDS, and since plan step ``bank_import:X-ge`` it also FILES what the
 owner has already decided** (ruling **R-GH**).  Recording still moves no
@@ -600,8 +600,7 @@ def delete_statement_import(account_id):
     step ``bank_import:X-gr`` (finding **BI-487**), a sentence true under
     ruling **R-GB** and false since R-GG amended it.*  What else it destroys
     is what the BANK said; what the owner had put down shows again, and a row
-    only the match marked Paid stays Paid on that day, as ``release_match``
-    says of one match.
+    only the match said was paid is unpaid again (step#7253).
 
     **It is a plain POST-redirect-GET**, like ``release_filed_match`` and
     unlike the review screen's batch: it names ONE act and either does it or

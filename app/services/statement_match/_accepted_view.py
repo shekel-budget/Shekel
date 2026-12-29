@@ -43,8 +43,8 @@ from app.utils.log_events import (
 )
 
 from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows, shares_named
-from ._release import planned_removals
-from ._removals import PlannedRemovals
+from ._undo_plan import undo_plans_in_hand
+from ._undone import UndoPlan
 from ._verbs import Verb
 
 _logger = logging.getLogger(__name__)
@@ -85,15 +85,10 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
         amount: The signed total its bank lines state.
         descriptions: What the bank called each line.
         labels: What each record it names is called now (:func:`_label`).
-        removes: What an Undo would take back
-            (:class:`~._release.PlannedRemovals`) -- the rows this act CREATED
-            and the money the account would stop recording.  **From the release
-            door's OWN derivation** (:func:`~._release.planned_removals`),
-            which is the shape :func:`~._preview.preview_hand_build` already
-            has for the accept door: two spellings would let the screen promise
-            one thing and the button do another, and this button destroys
-            records.  It is empty for every match between rows that already
-            existed, which is most of them.
+        removes: What an Undo would do to each thing this act names or made
+            (:class:`~._undone.UndoPlan`), or why it is refused.  The same
+            answer the release door carries out (:mod:`._undo_plan`), so the
+            screen cannot promise one thing and the button do another.
         filed_at_import: Whether an IMPORT performed this act with no press
             rather than a person ticking it (ruling **R-GT**, plan step
             ``bank_import:X-ge``).  **The column exists so that this can be
@@ -119,9 +114,11 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
             books already hold*, so an act naming even one row it did not
             create is one.  An act that made every row it names is a TRANSFER
             when what it names is a transfer's side, the Transfer button's
-            act (task#5267 under step#5047), and an ADD otherwise.  An act
-            HANDED the record of a transfer it names (ruling#5259) did not
-            make it, so it stays a MATCH (task#5650).
+            act (task#5267 under step#5047), and an ADD otherwise.  A
+            transfer's record passes to the act on its other side when the
+            pressing act is undone (ruling#5259), and that act then reads
+            TRANSFER: the transfer it names was made from a bank line, and
+            goes when it is undone.
             **Made every row is NOT "did this act create anything"**, and
             that reading is wrong on the case this whole arc exists for: an
             unbalanced group mints ruling **R-FN**'s residual row and records
@@ -143,7 +140,7 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
     descriptions: "tuple[str, ...]"
     labels: "tuple[str, ...]"
     verb: Verb
-    removes: PlannedRemovals
+    removes: UndoPlan
     filed_at_import: bool
 
     @property
@@ -216,6 +213,9 @@ def accepted_groups(
         return []
 
     named = shares_named(matches)
+    undone = undo_plans_in_hand(
+        matches, named, {match.id: (match.id,) for match in matches},
+    )
     groups = []
     for match in matches:
         # **Every act reaching this fold names a bank line, and that is now the
@@ -279,7 +279,7 @@ def accepted_groups(
             descriptions=tuple(line.description for line in match_lines),
             labels=tuple(_label(share) for share in shares),
             verb=_verb(member_keys, _made_by(match), named_items),
-            removes=planned_removals(match, shares),
+            removes=undone[match.id],
             filed_at_import=match.filed_at_import,
         ))
     return groups
@@ -296,12 +296,6 @@ def _made_by(match: StatementMatch) -> "set[tuple]":
     names the one on its own account, and keying both asks the creation
     nothing about which account that is.
 
-    **A record the act was HANDED is not one it made** (task#5650,
-    ``StatementMatchCreation.inherited``): an undo of the act whose
-    Transfer press made a transfer passes its record to the act naming the
-    other side (ruling#5259), which only matched the transfer, so that act
-    stays a MATCH.
-
     Args:
         match: The act, its creations' transfers loaded
             (:data:`~._acts._WHOLE_ACT`).
@@ -311,8 +305,6 @@ def _made_by(match: StatementMatch) -> "set[tuple]":
     """
     made: "set[tuple]" = set()
     for creation in match.creations:
-        if creation.inherited:
-            continue
         if creation.transfer_id is None:
             made.add((creation.transaction_id, creation.transaction_entry_id))
             continue
@@ -370,7 +362,7 @@ class AcceptedCounts:
     every tab whichever tab is open, so it needs these two numbers on every
     render -- and :func:`accepted_register` is the wrong way to get them:
     it VALUES up to :data:`REGISTER_LIMIT` acts to produce them, re-pricing
-    every member row through :func:`~._release.planned_removals`.  Measured on
+    every member row through :mod:`._undo_plan`.  Measured on
     the developer's own account 2026-08-29: 221 accepted acts, of which 0 filed
     at an import.
 

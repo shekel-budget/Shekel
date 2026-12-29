@@ -18,17 +18,21 @@ from app.services import (
     statement_match,
     transaction_service,
 )
-from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatch
+from app.services.statement_match import Afterwards, PurchaseCreation, Consent, ReviewedBatch
 from app.services.statement_match import _create
 
 from tests._cards import add_savings
-from tests._events import Plan, all_events, all_made, event, events_of
+from tests._empty import EMPTY_TUPLE
+from tests._events import (
+    BankDay, HowKnown, Plan, WhoSaid, all_events, all_made, event, events_of,
+)
 from tests._filed_lines import answered
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._paid_on import paid_on
 from tests._review_pass import a_scope, accepted_acts
 from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._undo_outcomes import outcomes
 
 from ._helpers import (
     _record,
@@ -72,9 +76,11 @@ class TestTheCreateArmHasAnInverse:
         assert event(created.entry_id) is None
         assert _balance_on(seed_user, read_on) == before
         assert _posted_total(seed_user) == Decimal("1000.00")
-        assert released.removed_rows == 2
+        assert outcomes(released) == {Afterwards.REMOVED: [
+            ("Walmart: POINT OF SALE DEBIT L340 WAL-MART", Decimal("-57.96")),
+            ("Walmart", Decimal("0.00")),
+        ]}
         assert released.removed_cash == Decimal("-57.96")
-        assert released.kept_containers == 0
 
     def test_the_undo_removes_the_budget_line_it_minted(self, seed_user):
         """Ruling **R-GG**: an empty, untouched container states nothing.
@@ -133,7 +139,7 @@ class TestTheCreateArmHasAnInverse:
         released = _release(seed_user, created.match_id)
         db.session.flush()
 
-        assert released.removed_rows == 2
+        assert len(released.removed) == 2
         assert db.session.get(Transaction, created.transaction_id) is None
         assert db.session.get(TransactionTemplate, created.template_id) is None
         stored = db.session.query(MerchantRule).one()
@@ -170,12 +176,12 @@ class TestTheCreateArmHasAnInverse:
             Transaction.name == "Walmart",
         ).count() == 1
 
-    def test_a_purchase_the_owner_edited_refuses_the_undo(self, seed_user):
-        """Their record now, so this act may not take it.
+    def test_a_purchase_the_owner_edited_stays_as_his(self, seed_user):
+        """It is his now, and what its page showed is written once as his (Decision 6077).
 
-        The predicate is the row's own revision counter, so ANY edit counts
-        rather than a guessed-at list of columns -- and the refusal leaves the
-        act standing, so nothing is half-undone.
+        Put down by the match at the line's $57.96, renamed, and undone: it still says
+        $57.96, bought and posted on the days it showed, so the balance has not moved.  Its
+        envelope holds it, and stays with it.
         """
         line = _a_swipe(seed_user)
         created = _record(
@@ -186,15 +192,27 @@ class TestTheCreateArmHasAnInverse:
             created.entry_id, seed_user["user"].id,
             description="Walmart -- garden hose",
         )
-        db.session.flush()
+        db.session.commit()
+        read_on = line.posted_on + timedelta(days=2)
+        before, shown = _balance_on(seed_user, read_on), event(created.entry_id)
 
-        with pytest.raises(ValidationError) as caught:
-            _release(seed_user, created.match_id)
+        released = _release(seed_user, created.match_id)
+        db.session.commit()
 
-        assert "you have edited that row since" in str(caught.value)
-        assert event(created.entry_id) is not None
+        assert outcomes(released) == {Afterwards.STAYS: [
+            ("Walmart: Walmart -- garden hose", Decimal("-57.96")),
+            ("Walmart", Decimal("0.00")),
+        ]}
+        kept = event(created.entry_id)
+        assert (kept.description, kept.amount, kept.happened_on) == (
+            "Walmart -- garden hose", Decimal("57.96"), shown.happened_on,
+        )
+        assert kept.side.bank_day == BankDay(line.posted_on, HowKnown.OWNER)
+        assert kept.shares[0].said_by is WhoSaid.OWNER
         assert db.session.get(Transaction, created.transaction_id) is not None
-        assert accepted_acts(seed_user)
+        assert _balance_on(seed_user, read_on) == before
+        assert not accepted_acts(seed_user)
+        assert not all_made()
 
     def test_the_line_is_unexplained_again(self, seed_user):
         """What a release restores is the QUESTION.
@@ -294,8 +312,12 @@ class TestWhatTheUndoLEAVESStanding:
 
         assert db.session.get(Transaction, first.transaction_id) is not None
         assert event(second.entry_id) is not None
-        assert released.removed_rows == 1
-        assert released.kept_containers == 1
+        assert outcomes(released) == {
+            Afterwards.REMOVED: [
+                ("Walmart: POINT OF SALE DEBIT L340 WAL-MART", Decimal("-57.96")),
+            ],
+            Afterwards.STAYS: [("Walmart", Decimal("0.00"))],
+        }
 
     def test_an_envelope_the_owner_picked_is_never_removed(self, seed_user):
         """The destination arm creates no container, so none can go.
@@ -326,8 +348,8 @@ class TestWhatTheUndoLEAVESStanding:
         assert sum(
             (one.amount for one in events_of(envelope)), Decimal("0"),
         ) == Decimal("120.00")
-        assert released.removed_rows == 1
-        assert released.kept_containers == 0
+        assert len(released.removed) == 1
+        assert released.stays == EMPTY_TUPLE
         # The FIGURE on this path had no assertion until adversarial financial
         # review 2026-08-24 said so: a count without one is the bare consent
         # box this arc refuses one door over.
@@ -362,7 +384,7 @@ class TestWhatTheUndoLEAVESStanding:
         )
         db.session.commit()
         (act,) = accepted_acts(seed_user)
-        assert act.removes.cash_amount == Decimal("-10.00")
+        assert act.removes.removed_cash == Decimal("-10.00")
         leftover = db.session.query(Transaction).filter(
             Transaction.category_id.is_(None),
         ).one()
@@ -380,13 +402,16 @@ class TestWhatTheUndoLEAVESStanding:
         assert paid_on(leftover, savings.id) == Decimal("0.00")
         assert paid_on(leftover, seed_user["account"].id) == Decimal("-10.00")
 
-        leftover_id = leftover.id
+        leftover_id, leftover_name = leftover.id, leftover.name
         released = _release(seed_user, accepted.match_id)
         db.session.commit()
 
-        assert (released.removed_rows, released.removed_cash) == (
-            1, Decimal("-10.00"),
-        )
+        assert outcomes(released) == {
+            Afterwards.UNPAID: [
+                ("Power", Decimal("-100.00")), ("Water", Decimal("-80.00")),
+            ],
+            Afterwards.REMOVED: [(leftover_name, Decimal("-10.00"))],
+        }
         assert db.session.get(Transaction, leftover_id) is None
 
     def test_a_match_between_existing_rows_removes_nothing(self, seed_user):
@@ -403,5 +428,5 @@ class TestWhatTheUndoLEAVESStanding:
         db.session.flush()
 
         assert db.session.get(Transaction, txn.id) is not None
-        assert released.removed_rows == 0
+        assert released.removed == EMPTY_TUPLE
         assert released.removed_cash == Decimal("0.00")

@@ -40,8 +40,7 @@ def purchases_are_closed(txn: Transaction) -> bool:
     purchase doors refuse an add, an edit and a delete on it, the purchase list
     prints :func:`closed_purchases_refusal`'s sentence where the add form would
     stand (:class:`~app.services.entry_service._removals.PurchaseControls`),
-    and the statement matcher asks it before it offers a row a purchase or
-    promises to take one back.
+    and the statement matcher asks it before it offers a row a purchase.
 
     **What decides it is what the row RECORDS, never that it has settled.**  A
     settled row records what moved in one of two ways:
@@ -93,9 +92,8 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
     that refusal is said instead (``status_seam.undo_refusal``, step#6229), so
     the remedy is named only where it works.
 
-    It answers where a door raises, because two readers need the answer before
-    anything is written: the purchase list, and the matcher's undo, which must
-    not promise a removal its press would refuse.
+    It answers where a door raises, because the purchase list needs the answer before
+    anything is written.
 
     Args:
         txn: The purchase's row.  Its ``status`` is read, and the ``entries``

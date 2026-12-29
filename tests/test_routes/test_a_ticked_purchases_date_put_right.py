@@ -26,7 +26,7 @@ from tests._card_charges import groceries_envelope, only_purchase_on, swipe_card
 from tests._card_payments import checking_and_card, due_date_payment, payment_price
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
-from tests._events import BankDay, HowKnown, matched
+from tests._events import BankDay, HowKnown, matched, unmatched
 from tests._held_clock import held_at
 from tests._statement_forms import form_fields
 from tests._statement_rows import a_bank_line, an_import
@@ -87,6 +87,18 @@ def _days(card):
 def _tick_on(card):
     """The balance the one purchase on *card* is ticked on, or ``None``."""
     return only_purchase_on(card).side.in_balance_id
+
+
+def _shown_by_the_bank(seed_user, card, on):
+    """The card's own line of $800.00, posted *on*, matched to the purchase."""
+    line = a_bank_line(
+        seed_user, an_import(seed_user, account=card),
+        amount="-800.00", posted_on=on, description="KROGER",
+    )
+    db.session.commit()
+    match = matched(line, only_purchase_on(card))
+    db.session.commit()
+    return match
 
 
 def _put_right(client, card, **typed):
@@ -199,13 +211,7 @@ def test_a_day_the_bank_showed_stays(auth_client, seed_user, card):
     The day is the bank's word though it is the date's own day, and the tick stands beside it.
     """
     _ticked(card)
-    line = a_bank_line(
-        seed_user, an_import(seed_user, account=card),
-        amount="-800.00", posted_on=_JAN_6, description="KROGER",
-    )
-    db.session.commit()
-    matched(line, only_purchase_on(card))
-    db.session.commit()
+    _shown_by_the_bank(seed_user, card, _JAN_6)
     by_the_bank = BankDay(_JAN_6, HowKnown.BANK)
     assert only_purchase_on(card).side.bank_day == by_the_bank
     assert _tick_on(card) is not None
@@ -255,3 +261,85 @@ def test_a_save_that_leaves_the_date_alone_moves_nothing(auth_client, card):
     assert only_purchase_on(card).description == "Kroger fuel"
     assert _days(card) == (_JAN_6, _JAN_6)
     assert _tick_on(card) == tick
+
+
+class TestPutRightWhileItsLineIsMatched:
+    """The page shows the line's day, and the day his tick gave it stands beneath (step#7253).
+
+    Comment 6457 on the card: put right to Jan 4 with its line of Jan 6 matched, the day
+    beneath stayed Jan 6, and undoing the match put the purchase on the wrong statement.
+    """
+
+    def test_an_earlier_date_takes_it_to_the_statement_it_was_on(
+        self, auth_client, seed_user, card, payment,
+    ):
+        """Undone, it reads as one put right with no line: posted Jan 4, asked for Jan 27."""
+        _ticked(card)
+        tick = _tick_on(card)
+        match = _shown_by_the_bank(seed_user, card, _JAN_6)
+        saved = _put_right(auth_client, card, purchased_on=_JAN_4.isoformat())
+        assert saved.status_code == 200, saved.data[:400]
+        assert _days(card) == (_JAN_4, _JAN_6)
+
+        unmatched(match)
+        db.session.commit()
+
+        assert _days(card) == (_JAN_4, _JAN_4)
+        assert tick is not None and _tick_on(card) == tick
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_5)[1] == _OWED
+        assert payment_price(payment, _JAN_27, _JAN_22) == Decimal("800.00")
+        assert payment_price(payment, _FEB_27, _JAN_22) == _ZERO
+
+    @pytest.mark.parametrize("bought, beneath", [
+        # Its line posted Jan 8, so it can have been bought as late as that.
+        pytest.param(_JAN_8, _JAN_8, id="a later one"),
+        # The books open Jan 1, and count one made by then from the day after.
+        pytest.param(date(2025, 12, 30), date(2026, 1, 2), id="one by the opening"),
+    ])
+    def test_another_date_moves_it_as_with_no_line(
+        self, auth_client, seed_user, card, bought, beneath,
+    ):
+        """The day beneath is the one the date gives, and the tick stays with it."""
+        _ticked(card)
+        tick = _tick_on(card)
+        match = _shown_by_the_bank(seed_user, card, _JAN_8)
+        saved = _put_right(auth_client, card, purchased_on=bought.isoformat())
+        assert saved.status_code == 200, saved.data[:400]
+        assert _days(card) == (bought, _JAN_8)
+
+        unmatched(match)
+        db.session.commit()
+
+        assert _days(card) == (bought, beneath)
+        assert _tick_on(card) == tick
+
+    def test_one_after_the_ticked_balance_leaves_no_day_beneath(
+        self, auth_client, seed_user, card,
+    ):
+        """Its line posted Jan 22, and it was bought Jan 21: Jan 20's balance had not got it."""
+        _ticked(card)
+        match = _shown_by_the_bank(seed_user, card, _JAN_22)
+        saved = _put_right(auth_client, card, purchased_on=_JAN_21.isoformat())
+        assert saved.status_code == 200, saved.data[:400]
+
+        unmatched(match)
+        db.session.commit()
+
+        swipe = only_purchase_on(card)
+        assert (swipe.happened_on, swipe.side.bank_day) == (_JAN_21, None)
+        assert _tick_on(card) is None
+
+    def test_a_posted_day_he_typed_stays_beneath(self, auth_client, seed_user, card):
+        """Posted Jan 8 on his word before the line: it is his again, whatever the date."""
+        _ticked(card)
+        typed = _put_right(auth_client, card, settled_on=_JAN_8.isoformat())
+        assert typed.status_code == 200, typed.data[:400]
+        match = _shown_by_the_bank(seed_user, card, _JAN_6)
+        saved = _put_right(auth_client, card, purchased_on=_JAN_4.isoformat())
+        assert saved.status_code == 200, saved.data[:400]
+
+        unmatched(match)
+        db.session.commit()
+
+        assert _days(card) == (_JAN_4, _JAN_8)
+        assert only_purchase_on(card).side.bank_day.known is HowKnown.OWNER

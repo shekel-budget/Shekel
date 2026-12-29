@@ -25,8 +25,8 @@ once; the delete needs no coverage step, because it takes the whole window.
   but a match may name several lines, and a match is released whole: the
   others go back to unexplained and stay recorded.  The release takes any row
   the review CREATED from the match (ruling **R-GG**), so this act MOVES MONEY
-  exactly where the import delete does.  A refusing release (a created row the
-  owner has edited since) blocks the whole act before anything is written.
+  exactly where the import delete does.  A release that is refused blocks the
+  whole act before anything is written.
 * **The balances.**  ``LineChange(days=(day,), import_id=None)``: every
   placement worked out over the line's day is withdrawn, the imports' own
   among them.  None is exempt because every import STANDS: the record door
@@ -87,7 +87,7 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
 from app.services.bank_file_coverage import withdraw_coverage
-from app.services.statement_match import release_match, removals_by_match
+from app.services.statement_match import UndoPlan, release_matches, undo_plans
 
 from ._anchor import LineChange, release_anchors_from, resting_on
 from ._balance import placements_of, standing_bank_levels
@@ -124,8 +124,7 @@ class LineRemovalPreview:  # pylint: disable=too-many-instance-attributes
             money the account would stop recording.
         blocked: The release's refusal, or ``None``.  When set, the press
             changes nothing, and :attr:`rows` and :attr:`cash` are zero
-            because a refused release removes nothing
-            (``PlannedRemovals.rows``).
+            because a refused release removes nothing (``UndoPlan.items``).
         skipped: Whether the owner had answered that nothing explains it.  The
             answer goes with the line, and re-importing it asks again.
         anchors: How many placed balances rest on :attr:`posted_on` and would
@@ -325,7 +324,7 @@ def _previews(
     A fixed number of statements however many lines are asked about, so a
     page listing one day's lines previews every Remove on it at once.  The
     rows and the refusal are the release door's own derivation
-    (``statement_match.removals_by_match``), the balances are
+    (``statement_match.undo_plans``), the balances are
     :func:`~._anchor.resting_on` over the placements standing now -- the
     predicate :func:`~._anchor.release_anchors_from` acts on -- and the
     merchants are :func:`~._reads.orphan_merchants_by_line`.
@@ -340,8 +339,9 @@ def _previews(
     """
     line_ids = {line.id for line in lines}
     matches = _matches_naming(account_id, line_ids)
-    removals = removals_by_match(
-        owner_id, account_id, {match_id for match_id, _ in matches.values()},
+    undone = undo_plans(
+        owner_id, account_id,
+        {line_id: (match_id,) for line_id, (match_id, _) in matches.items()},
     )
     skipped = _skipped(account_id, line_ids)
     standing = placements_of(account_id, standing_bank_levels(account_id))
@@ -349,18 +349,16 @@ def _previews(
     previews: "dict[int, LineRemovalPreview]" = {}
     for line in lines:
         match_id, freed_lines = matches.get(line.id, (None, 0))
-        # Absent when the release would neither remove nor refuse, which is
-        # most matches: one between rows that already existed.
-        planned = removals.get(match_id)
+        planned = undone.get(line.id, UndoPlan())
         previews[line.id] = LineRemovalPreview(
             line_id=line.id,
             posted_on=line.posted_on,
             imports=len(line.sightings),
             match_id=match_id,
             freed_lines=freed_lines,
-            rows=0 if planned is None else len(planned.rows),
-            cash=Decimal("0.00") if planned is None else planned.cash_amount,
-            blocked=None if planned is None else planned.refusal,
+            rows=len(planned.removed),
+            cash=planned.removed_cash,
+            blocked=planned.refusal,
             skipped=line.id in skipped,
             anchors=len(resting_on(standing, LineChange(
                 days=(line.posted_on,), import_id=None,
@@ -444,9 +442,9 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
     Raises:
         ValidationError: When *line_id* names no line on this owner's
             account, when the match naming it has gone since it was read, or
-            when that match created a row the owner has EDITED since -- that
-            release refuses before anything is written, and the refusal takes
-            the whole removal with it.
+            when that match may not be undone -- the release refuses before
+            anything is written, and the refusal takes the whole removal with
+            it.
     """
     lines = _owned_lines(
         owner_id, account_id, BankStatementLine.id == line_id,
@@ -464,9 +462,8 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
     description = line.description
     showed_it = [sighting.import_id for sighting in line.sightings]
 
-    released = (
-        None if preview.match_id is None
-        else release_match(preview.match_id, owner_id, account_id)
+    undone = release_matches(
+        () if preview.match_id is None else (preview.match_id,), owner_id, account_id,
     )
     # Every balance worked out over the line's day goes BEFORE the line does,
     # the import delete's order.  No import is named, because none goes: the
@@ -506,12 +503,10 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
         amount=amount,
         description=description,
         imports=preview.imports,
-        match_released=released is not None,
+        match_released=preview.match_id is not None,
         freed_lines=preview.freed_lines,
-        rows_removed=0 if released is None else released.removed_rows,
-        cash_removed=(
-            Decimal("0.00") if released is None else released.removed_cash
-        ),
+        rows_removed=len(undone.removed),
+        cash_removed=undone.removed_cash,
         skip_forgotten=preview.skipped,
         anchors_released=anchors_released,
         merchants_forgotten=merchants_forgotten,

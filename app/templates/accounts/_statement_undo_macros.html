@@ -9,7 +9,7 @@
    filed at import; all three render this identical control -- so it is a macro
    rather than a third copy.  The reason is not tidiness: what this markup
    states is a DESTRUCTION and its figure, and the whole point of taking both
-   from the release door's own derivation (`planned_removals`) is that a control
+   from the release door's own derivation (`UndoPlan`) is that a control
    cannot promise what the button will not do.  Three copies of the sentence
    would put that guarantee one edit away from being false on one of the pages.
 
@@ -50,7 +50,7 @@
    shows again.  The receipts say it after the press
    (`_statement_receipt.ROWS_GONE_BACK`). #}
 {% macro rows_go_back() -%}
-A row of your own goes back to the amount and days you had entered, which can change a balance. One a match marked Paid stays Paid, on the bank's day.
+A row of your own goes back to the amount and days you had entered, and one that only the match said was paid is unpaid again, which can change a balance.
 {%- endmacro %}
 
 {# THE CONTROL IS TWO MACROS AND ONE DERIVATION (plan step
@@ -61,7 +61,7 @@ A row of your own goes back to the amount and days you had entered, which can ch
    below the grid and only the button sits in the cell.
 
    THE SPLIT IS PRESENTATIONAL AND THE DERIVATION IS NOT.  Both halves read
-   group.removes, which is the release door's own planned_removals -- so the
+   group.removes, which is the release door's own UndoPlan -- so the
    sentence and the confirmation still cannot promise what the button will not
    do, wherever the two are placed. #}
 {% macro undo_removals(group) %}
@@ -73,48 +73,21 @@ A row of your own goes back to the amount and days you had entered, which can ch
 <div class="small text-warning-emphasis mb-1">
   Undo is refused: {{ group.removes.refusal }}
 </div>
-{% elif group.removes.rows %}
-{# WHO MADE EACH ROW IS SAID, not assumed (task#5650).  What an act created
-   is "this match created"; a transfer whose record the act was HANDED, when
-   the act whose Transfer press made it was undone (ruling#5259), is "made by
-   a Transfer press", and the undo removes it because this is the last line
-   still matched to it.  Each share brings its own rows and figure
-   (`PlannedRemovals.made`, `.inherited`), so the template sums nothing.
-   No act holds both today: an act is handed a record only by naming the
-   transfer's other side while the pressing act stood, and a match naming a
-   side whose other side is matched may record no difference
-   (`_variance._reject_uncorrectable_row`), so it minted nothing.  Each share
-   is still said on its own, so a later act holding both is not misstated. #}
-{% set made = group.removes.made %}
-{% set inherited = group.removes.inherited %}
+{% elif group.removes.removed %}
 <div class="small text-warning-emphasis mb-1">
-  {% if made.rows %}
-  Undo removes {{ made.rows | length }} row(s) this
-  match created{% if made.moves_money %},
-  {{ money(made.cash_amount) }} of recorded
-  money{% endif %}:
-  {% for removal in made.rows %}
-  <div>{{ removal.label }}{% if removal.is_container %}
-    (the budget line it was filed under){% endif %}</div>
+  Undo removes {{ group.removes.removed | length }} item(s) made from a bank
+  line, {{ money(group.removes.removed_cash) }} of recorded money:
+  {% for item in group.removes.removed %}
+  <div>{{ item.name }}</div>
   {% endfor %}
-  {% endif %}
-  {% if inherited.rows %}
-  Undo removes {{ inherited.rows | length }} transfer(s) made by a Transfer
-  press, since this is the last statement line still matched to
-  each{% if inherited.moves_money %},
-  {{ money(inherited.cash_amount) }} of recorded money{% endif %}:
-  {% for removal in inherited.rows %}
-  <div>{{ removal.label }}</div>
-  {% endfor %}
-  {% endif %}
 </div>
 {% endif %}
 {% endmacro %}
 
 {% macro undo_form(action, group) %}
 <form method="post" action="{{ action }}"
-      {% if group.removes.rows %}
-      data-confirm="Undo this match? It puts {{ group.descriptions | length }} statement line(s) back among the unexplained, and it REMOVES {% if group.removes.made.rows %}the {{ group.removes.made.rows | length }} row(s) this match created{% if group.removes.made.moves_money %}, worth {{ money(group.removes.made.cash_amount) }} of money the app currently records{% endif %}{% endif %}{% if group.removes.made.rows and group.removes.inherited.rows %}, and {% endif %}{% if group.removes.inherited.rows %}the {{ group.removes.inherited.rows | length }} transfer(s) made by a Transfer press, since this is the last statement line still matched to each{% if group.removes.inherited.moves_money %}, worth {{ money(group.removes.inherited.cash_amount) }} of money the app currently records{% endif %}{% endif %}. {{ rows_go_back() }}"
+      {% if group.removes.removed %}
+      data-confirm="Undo this match? It puts {{ group.descriptions | length }} statement line(s) back among the unexplained, and it REMOVES the {{ group.removes.removed | length }} item(s) made from a bank line that no other line shows, worth {{ money(group.removes.removed_cash) }} of money the app currently records. {{ rows_go_back() }}"
       {% elif not group.removes.refusal %}
       data-confirm="Undo this match? It destroys the record that {{ group.descriptions | length }} statement line(s) are {{ group.labels | length }} of your own row(s), and puts those lines back among the unexplained. {{ rows_go_back() }} The match itself is gone, and matching them again is by hand."
       {% endif %}>
@@ -130,7 +103,7 @@ A row of your own goes back to the amount and days you had entered, which can ch
      the card itself leads with, so the label names the same two facts. #}
   <button type="submit"
           aria-label="Undo the match of {{ group.posts_on }} for {{ money(group.amount) }}"
-          class="btn btn-sm {% if group.removes.rows %}btn-outline-danger{% else %}btn-outline-secondary{% endif %}">Undo</button>
+          class="btn btn-sm {% if group.removes.removed %}btn-outline-danger{% else %}btn-outline-secondary{% endif %}">Undo</button>
 </form>
 {% endmacro %}
 

@@ -15,11 +15,12 @@ from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.ref import AccountType
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.services import account_service, entry_service, statement_match
+from app.services import account_service, statement_match
 from app.utils.log_events import EVT_STATEMENT_LINE_REMOVED
 
 from tests._empty import EMPTY_LIST
 from tests._events import all_events
+from tests._undo_outcomes import a_match_that_may_not_be_undone
 from tests.test_routes._statement_upload import upload_statement
 from ._helpers import (
     _a_loan_account,
@@ -299,7 +300,8 @@ class TestTheRemoveDoor:
         form = _form_for(body, line_id)
         assert (
             "It undoes the accepted match naming it. A row of your own goes back to the "
-            "amount and days you had entered, which can change a balance." in form
+            "amount and days you had entered, and one that only the match said was paid is "
+            "unpaid again, which can change a balance." in form
         )
         assert (
             "It also DESTROYS 2 row(s) the review created from that match, "
@@ -322,45 +324,29 @@ class TestTheRemoveDoor:
         assert db.session.query(BankStatementLine).count() == 0
 
     def test_a_blocked_removal_shows_the_refusal_in_the_buttons_place(
-        self, auth_client, seed_user,
+        self, auth_client, seed_user, seed_periods,
     ):
-        """A created row the owner has edited since refuses the whole act.
+        """A match that may not be undone refuses the whole act.
 
-        The page offers no Remove for that line and says why, and the press
-        -- posted anyway, as a stale page would -- changes nothing and says
-        the same.
+        The $10.00 rent would be left waiting to be paid on books that open the day it is due.
+        The page offers no Remove for its line and says why, and the press -- posted anyway,
+        as a stale page would -- changes nothing and says the same.
         """
-        inside = seed_user["bootstrap_period"].start_date + timedelta(days=2)
-        account_id = seed_user["account"].id
-        upload_statement(auth_client, account_id, _payload(entries=[
-            (inside, "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
-        ]))
-        line = db.session.query(BankStatementLine).one()
-        line_id = line.id
-        _record_in_a_new_envelope(
-            auth_client, account_id, line,
-            seed_user["categories"]["Groceries"].id,
-        )
-        db.session.expire_all()
-        (filed,) = all_events()
-        entry_service.update_entry(
-            filed.ref,
-            seed_user["user"].id, description="Coffee -- the good beans",
-        )
-        db.session.commit()
+        account, line, _, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
+        line_id, posted_on = line.id, line.posted_on
 
-        body = _page(auth_client, account_id, inside).get_data(as_text=True)
+        body = _page(auth_client, account.id, posted_on).get_data(as_text=True)
 
         assert _remove_forms(body) == EMPTY_LIST
         assert "Removing this line is refused:" in body
-        assert "you have edited that row since" in body
+        assert "would leave it unpaid, and that is refused" in body
         assert "DESTROYS" not in body
 
-        response = _remove(auth_client, account_id, line_id, inside)
+        response = _remove(auth_client, account.id, line_id, posted_on)
 
         toasts = _toasts(response)
         assert [category for category, _ in toasts] == ["danger"]
-        assert "you have edited that row since" in toasts[0][1]
+        assert "would leave it unpaid, and that is refused" in toasts[0][1]
         db.session.expire_all()
         assert db.session.get(BankStatementLine, line_id) is not None
         assert len(all_events()) == 1

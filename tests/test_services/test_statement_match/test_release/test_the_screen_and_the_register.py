@@ -11,11 +11,10 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service, statement_match, status_seam, transaction_service
-from app.services.statement_match import RowKind, accept_match
+from app.services import statement_match, status_seam, transaction_service
+from app.services.statement_match import Afterwards, UndoPlan, accept_match
 
-from tests._empty import EMPTY_TUPLE
-from tests._events import event, payment_of
+from tests._events import event, match_on, payment_of
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope, accepted_acts
@@ -27,6 +26,7 @@ from tests._test_helpers import (
     leftover_answer_for,
     typed,
 )
+from tests._undo_outcomes import a_match_that_may_not_be_undone, outcomes
 
 from ._helpers import _record, _a_new_envelope, _release, _a_swipe, _a_submission
 
@@ -57,21 +57,16 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         group = accepted_acts(seed_user)[0]
 
         assert group.match_id == created.match_id
-        assert len(group.removes.rows) == 2
-        assert group.removes.cash_amount == Decimal("-57.96")
-        assert group.removes.moves_money is True
-        labels = [row.label for row in group.removes.rows]
-        assert "Walmart: POINT OF SALE DEBIT L340 WAL-MART" in labels
-        assert "Walmart" in labels
-        assert [row.is_container for row in group.removes.rows] == [
-            False, True,
-        ]
+        assert outcomes(group.removes) == {Afterwards.REMOVED: [
+            ("Walmart: POINT OF SALE DEBIT L340 WAL-MART", Decimal("-57.96")),
+            ("Walmart", Decimal("0.00")),
+        ]}
 
     def test_the_preview_and_the_door_remove_the_same_rows(self, seed_user):
         """Two derivations would let the screen promise what the button does not.
 
-        The panel is rendered, then the door is run, and the ids the panel
-        printed are exactly the rows that are gone.
+        The panel is rendered, then the door is run, and what it says it did is what the panel
+        said it would do, and is what is gone.
         """
         line = _a_swipe(seed_user)
         created = _record(
@@ -79,54 +74,37 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         )
         db.session.flush()
         group = accepted_acts(seed_user)[0]
-        promised = [(row.kind, row.row_id) for row in group.removes.rows]
+        promised = group.removes
 
-        _release(seed_user, created.match_id)
+        released = _release(seed_user, created.match_id)
         db.session.flush()
 
-        for kind, row_id in promised:
-            left = (
-                event(row_id) if kind is statement_match.RowKind.PURCHASE
-                else db.session.get(Transaction, row_id)
-            )
-            assert left is None, (
-                f"the panel promised {kind} {row_id} would go and it did not"
-            )
+        assert released == promised
+        assert [item.purchase_id for item in promised.removed] == [created.entry_id, None]
+        assert event(created.entry_id) is None
+        assert db.session.get(Transaction, created.transaction_id) is None
 
-    def test_a_match_whose_row_was_edited_names_the_refusal_not_a_removal(self, seed_user):
+    def test_a_refused_undo_names_the_refusal_and_nothing_else(self, seed_user, seed_periods):
         """The disagreement one derivation exists to prevent.
 
-        A created purchase the owner has edited stops the undo, so a panel
-        that went on listing "2 rows, -$57.96" would be promising a removal the
-        button refuses.  The refusal travels on the SAME value the door raises
-        from.
+        A panel that listed what a refused press would do would promise what the button does
+        not.  The refusal travels on the SAME value the door raises, and the press writes
+        nothing: the rent is still paid by its line.
         """
-        line = _a_swipe(seed_user)
-        created = _record(
-            seed_user, line, new_envelope=_a_new_envelope(seed_user),
-        )
-        db.session.flush()
-        entry_service.update_entry(
-            created.entry_id, seed_user["user"].id,
-            description="Walmart -- garden hose",
-        )
-        db.session.flush()
+        account, line, bill, act = a_match_that_may_not_be_undone(seed_user, seed_periods)
+        (shown,) = statement_match.accepted_register(
+            seed_user["user"].id, account.id, None,
+        ).shown
 
-        group = accepted_acts(seed_user)[0]
-
-        assert group.removes.refusal is not None
-        assert "you have edited that row since" in group.removes.refusal
-        # **A refused act reports NOTHING to remove**, so no reader can print
-        # a destruction the press will not perform -- the two fields are
-        # exclusive by construction rather than by each reader remembering to
-        # branch, which is the defect the import page shipped with until
-        # adversarial security review 2026-08-24.
-        assert group.removes.rows == EMPTY_TUPLE
-        assert group.removes.cash_amount == Decimal("0.00")
-        assert group.removes.moves_money is False
+        assert shown.removes == UndoPlan(refusal=(
+            f'Undoing the match of "{bill.name}" would leave it unpaid, and that is refused.  '
+            f"{status_seam.undo_refusal(bill)}"
+        ))
         with pytest.raises(ValidationError) as caught:
-            _release(seed_user, created.match_id)
-        assert str(caught.value) == group.removes.refusal
+            statement_match.release_match(act.match_id, seed_user["user"].id, account.id)
+        db.session.commit()
+        assert str(caught.value) == shown.removes.refusal
+        assert match_on(line.id).event_refs == {payment_of(bill).ref}
 
     def test_a_container_cannot_be_put_beyond_the_purchase_door(self, seed_user):
         """The state this case once drove is unrepresentable since ruling R-BAL78.
@@ -206,27 +184,12 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
         # the container -- and refuses nothing.
         group = accepted_acts(seed_user)[0]
         assert group.removes.refusal is None
-        assert {row.kind for row in group.removes.rows} == {
-            RowKind.PURCHASE, RowKind.TRANSACTION,
-        }
+        assert [item.purchase_id for item in group.removes.removed] == [created.entry_id, None]
         assert event(created.entry_id) is not None
         assert db.session.get(Transaction, created.transaction_id) is not None
 
     def test_a_match_that_created_nothing_names_nothing(self, seed_user):
-        """An act between rows that already existed removes nothing.
-
-        What the SCREEN does with that is ruling **bank_import:R-GY**'s and it
-        changed at plan step ``bank_import:X-gf-2``: the press still confirms,
-        because it still destroys the record of the correspondence, and the
-        dialog's wording is what varies
-        (``test_statement_reconcile.test_the_settled_tabs
-        .TestTheSettledTabsAreWhereAnActIsFoundAndUndone
-        .test_an_undo_the_door_would_refuse_says_so_and_offers_no_dialog``,
-        where that coverage sits now that plan step ``bank_import:X-gi-2`` has
-        deleted the register).  What is asserted here is the
-        DERIVATION under it -- this undo would take back no row and move no
-        money -- which is what that wording is chosen from.
-        """
+        """A match of a bill that was there takes back no row: it says the bill was paid."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
@@ -237,16 +200,17 @@ class TestTheScreenNamesWhatTheUndoWouldRemove:
 
         group = accepted_acts(seed_user)[0]
 
-        assert group.removes.rows == EMPTY_TUPLE
-        assert group.removes.moves_money is False
+        assert outcomes(group.removes) == {
+            Afterwards.UNPAID: [(txn.name, Decimal("-180.00"))],
+        }
 
 
 class TestTheBulkPreviewDoesNotScaleWithTheAccount:
     """The import page folds every act; it may not do it one row at a time.
 
-    ``removals_by_match`` was measured at **478 queries and 0.458 s** on the
+    A first form was measured at **478 queries and 0.458 s** on the
     developer's own 230-act account carrying 235 creations, against 5 queries
-    before the step -- because ``planned_removals`` reached each subject with
+    before the step -- because it reached each subject with
     ``session.get``, which is right for the DOOR and wrong for a fold.
 
     **The remedy was a bulk WARM whose result had to be HELD**, SQLAlchemy's
@@ -279,8 +243,9 @@ class TestTheBulkPreviewDoesNotScaleWithTheAccount:
                 new_envelope=_a_new_envelope(seed_user, name=f"M{index}"),
             )
         match_ids = {act.match_id for act in accepted_acts(seed_user)}
-        return _statements_issued(lambda: statement_match.removals_by_match(
-            seed_user["user"].id, seed_user["account"].id, match_ids,
+        return _statements_issued(lambda: statement_match.undo_plans(
+            seed_user["user"].id, seed_user["account"].id,
+            {match_id: (match_id,) for match_id in match_ids},
         ))
 
     def test_the_query_count_is_flat_in_the_number_of_acts(self, seed_user):
@@ -289,8 +254,8 @@ class TestTheBulkPreviewDoesNotScaleWithTheAccount:
         A count asserted against a constant would drift with any unrelated
         eager load; what this pins is the SHAPE -- that the fold does not pay
         PER ACT.  **Shown to fire**: asking the database for each container's
-        remaining entries, which is how ``_container_survives`` was first
-        written, takes the eight-act reading to 18 against the two-act 12.
+        remaining entries, which is how it was first written, takes the
+        eight-act reading to 18 against the two-act 12.
 
         **It did NOT cover the weak-reference half, and that is now moot
         rather than uncovered.**  Dropping the warm's own reference read
@@ -314,7 +279,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
     """The register folds every act too, and had no control saying so.
 
     Plan step ``bank_import:X-gf-2``.  ``accepted_groups`` is the same fold as
-    ``removals_by_match`` and went without the warm the other one had -- it
+    ``undo_plans`` and went without the warm the other one had -- it
     looked cheap only because 218 of the developer's 221 acts pre-date the
     creations relation and short-circuit, so the per-act cost was paid by
     nobody's data yet.  Both are now flat by construction

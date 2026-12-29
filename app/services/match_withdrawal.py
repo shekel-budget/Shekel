@@ -118,7 +118,7 @@ class MatchWithdrawal:
     """What withdrawing a subject's matches would take back, or did.
 
     **ONE dataclass for the read and the write**, which is the shape
-    :func:`~app.services.statement_match.planned_removals` already has one door
+    :class:`~app.services.statement_match.UndoPlan` already has one door
     over: the confirm dialog prints what the press will do, the press does
     exactly that, and two derivations would let the two disagree.
 

@@ -489,7 +489,7 @@ class TestAcceptingALeg:
             seed_user["user"].id, checking.id, limit=None,
         ).shown
         assert not group.created_every_row
-        assert group.removes.rows == EMPTY_TUPLE
+        assert group.removes.removed == EMPTY_TUPLE
 
     def test_the_leg_is_claimed_through_its_payment_and_the_other_side_is_not(self, seed_user):
         """Checking's act claims Checking's side alone; Savings' side stays on offer."""

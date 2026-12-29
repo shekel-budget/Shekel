@@ -805,7 +805,7 @@ under <strong>{{ add.income_category }}</strong>.
   </div>
   {% endif %}
 
-  {% if card.act.removes.says_anything %}
+  {% if card.act.removes.removed or card.act.removes.refusal %}
   <div class="rec-act-removes">
     {{ undo_removals(card.act) }}
   </div>

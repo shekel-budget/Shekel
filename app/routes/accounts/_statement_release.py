@@ -47,7 +47,7 @@ from app.routes.accounts._statement_doors import (
 )
 from app.routes.accounts._statement_receipt import ROWS_GONE_BACK
 from app.schemas.validation.statements import StatementMatchReleaseSchema
-from app.services.statement_match import release_match
+from app.services.statement_match import UndoPlan, release_match
 
 _logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ _logger = logging.getLogger(__name__)
 _release_schema = StatementMatchReleaseSchema()
 
 
-def _release_report(released) -> "tuple[str, str]":
+def _release_report(undone: UndoPlan) -> "tuple[str, str]":
     """Return the flash for one released match: what came back, and what went.
 
     **The removal half is not an aside**, which is why it names a figure and
@@ -65,49 +65,24 @@ def _release_report(released) -> "tuple[str, str]":
     already had to correct once, one door over.
 
     Args:
-        released: The :class:`~app.services.statement_match.ReleasedMatch`.
+        undone: What the undo did.
 
     Returns:
         ``(message, category)``.
     """
-    inherited = released.inherited
     removed = (
-        f"  It also removed the {released.made_rows} row(s) that match had "
-        f"created, worth {released.made_cash:+,.2f}."
-        if released.made_rows else ""
-    )
-    # **A transfer the act was HANDED is not one it created** (task#5650):
-    # another line's Transfer press made it, and its record passed to this
-    # act when that line's act was undone (ruling#5259).
-    removed_inherited = (
-        f"  It also removed the {inherited.removed} transfer(s) made by a "
-        f"Transfer press, worth {inherited.removed_cash:+,.2f}: that match "
-        f"was the last statement line still matched to each."
-        if inherited.removed else ""
+        f"  It also removed {len(undone.removed)} item(s) made from a bank line, "
+        f"worth {undone.removed_cash:+,.2f}."
+        if undone.removed else ""
     )
     kept = (
-        f"  {released.kept_containers} budget line(s) it created were kept: "
-        f"something is still filed under them, or you have edited them since."
-        if released.kept_containers else ""
-    )
-    # A transfer the Transfer button made stays where another account's line
-    # still rests on it or the owner has made it theirs (rulings 5259, 5423):
-    # money the owner may have expected to go, so the receipt says it stayed,
-    # and who made it.
-    kept_transfers = (
-        f"  {released.kept_made} transfer(s) it made were kept: another "
-        f"account's line is still matched to it, or you have edited it since."
-        if released.kept_made else ""
-    )
-    kept_inherited = (
-        f"  {inherited.kept} transfer(s) made by a Transfer press were kept: "
-        f"another account's line is still matched to it, or you have edited "
-        f"it since."
-        if inherited.kept else ""
+        f"  {len(undone.stays)} item(s) stay and still count: another bank line still "
+        f"shows them, something of yours is in them, or you have changed them."
+        if undone.stays else ""
     )
     return (
         f"Match undone.  Those statement lines are unexplained again.  {ROWS_GONE_BACK}"
-        f"{removed}{removed_inherited}{kept}{kept_transfers}{kept_inherited}",
+        f"{removed}{kept}",
         "info",
     )
 

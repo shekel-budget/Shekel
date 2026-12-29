@@ -16,11 +16,8 @@ from app.models.statement_import import BankStatementLine
 from app.models.template_amount_version import TemplateAmountVersion
 from app.services import statement_match
 from app.services.statement_import import delete_import
-from app.services.statement_match._acts import shares_named
-from app.services.statement_match._release import planned_removals
+from app.services.statement_match import Afterwards
 from app.services.template_amount_service import amount_versions
-from app.routes.accounts._statement_release import _release_report
-from app.services.statement_match import ReleasedMatch, RowKind
 
 from tests._by_hand import saved_by_hand
 from tests._empty import EMPTY_LIST
@@ -29,10 +26,11 @@ from tests._form_controls import enabled_form_controls
 from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
 from tests._match_submission import a_submission
 from tests._plans import day_of
-from tests._review_pass import a_scope
+from tests._review_pass import a_scope, accepted_acts
 from tests._statement_rows import a_bank_line, an_import
+from tests._undo_outcomes import outcomes
 
-from ._helpers import balance_of, definitions_of, the_stored_match
+from ._helpers import balance_of, definitions_of
 
 
 def _pressed(seed_user):
@@ -146,10 +144,9 @@ class TestWithNoOtherLineItGoes:
         assert savings.id is not None
 
         # One transfer removed, which Checking stops recording as -$500.00.
-        assert (released.removed_rows, released.removed_cash) == (
-            1, Decimal("-500.00"),
-        )
-        assert released.kept_transfers == 0
+        assert outcomes(released) == {
+            Afterwards.REMOVED: [(f"Transfer to {savings.name}", Decimal("-500.00"))],
+        }
 
     def test_the_money_comes_back_on_both_accounts(self, seed_user):
         """Checking +$500.00 and Savings -$500.00 against the pressed books."""
@@ -174,21 +171,18 @@ class TestWithNoOtherLineItGoes:
 
     def test_the_screen_says_what_the_undo_removes_before_it(self, seed_user):
         """The act's band and the import page both name the transfer at -$500.00."""
-        _, _, made = _pressed(seed_user)
-        (transfer,) = transfers_of(seed_user)
-        match = the_stored_match()
+        savings, _, made = _pressed(seed_user)
+        (act,) = accepted_acts(seed_user)
 
-        planned = planned_removals(match, shares_named((match,))[match.id])
-        folded = statement_match.removals_by_match(
-            seed_user["user"].id, seed_user["account"].id, {made.match_id},
-        )[made.match_id]
+        planned = statement_match.undo_plans(
+            seed_user["user"].id, seed_user["account"].id, {"import": (made.match_id,)},
+        )["import"]
 
-        for removals in (planned, folded):
-            assert removals.refusal is None
-            assert [
-                (row.kind, row.row_id, row.label, row.cash_amount)
-                for row in removals.rows
-            ] == [(RowKind.LEG, transfer.id, transfer.name, Decimal("-500.00"))]
+        for undone in (act.removes, planned):
+            assert undone.refusal is None
+            assert outcomes(undone) == {
+                Afterwards.REMOVED: [(f"Transfer to {savings.name}", Decimal("-500.00"))],
+            }
 
 
 class TestItGoesWithTheLastLine:
@@ -211,7 +205,7 @@ class TestItGoesWithTheLastLine:
         assert (record.line_ids, record.account_id, record.what) == (
             {savings_line.id}, savings.id, Plan(transfer.id, is_transfer=True),
         )
-        assert (released.removed_rows, released.kept_transfers) == (0, 1)
+        assert (len(released.removed), len(released.stays)) == (0, 1)
         # Nothing left the books: both sides still record the $500.00.
         assert _balances(seed_user, savings) == before
 
@@ -225,7 +219,7 @@ class TestItGoesWithTheLastLine:
 
         assert transfers_of(seed_user) == EMPTY_LIST
         assert definitions_of(seed_user) == EMPTY_LIST
-        assert (released.removed_rows, released.removed_cash) == (
+        assert (len(released.removed), released.removed_cash) == (
             1, Decimal("500.00"),
         )
 
@@ -237,13 +231,14 @@ class TestItGoesWithTheLastLine:
         first = _undo(seed_user, savings, accepted.match_id)
 
         assert len(transfers_of(seed_user)) == 1
-        assert (first.removed_rows, first.kept_transfers) == (0, 0)
+        # It is there and counts still: checking's line shows it.
+        assert (len(first.removed), len(first.stays)) == (0, 1)
 
         last = _undo(seed_user, seed_user["account"], made.match_id)
 
         assert transfers_of(seed_user) == EMPTY_LIST
         assert definitions_of(seed_user) == EMPTY_LIST
-        assert (last.removed_rows, last.removed_cash) == (1, Decimal("-500.00"))
+        assert (len(last.removed), last.removed_cash) == (1, Decimal("-500.00"))
 
 
 class TestMatchingTheOtherLineIsNotAnEdit:
@@ -282,7 +277,7 @@ class TestMatchingTheOtherLineIsNotAnEdit:
         assert [kept.name for kept in transfers_of(seed_user)] == [
             "Rainy day savings",
         ]
-        assert (released.removed_rows, released.kept_transfers) == (0, 1)
+        assert (len(released.removed), len(released.stays)) == (0, 1)
 
 
 class TestOneMatchOverTwoMadeTransfers:
@@ -365,10 +360,10 @@ class TestOneMatchOverTwoMadeTransfers:
         ]
         # The unedited transfer goes, which Savings stops recording as
         # +$500.00; the renamed one stays.
-        assert (released.removed_rows, released.removed_cash) == (
+        assert (len(released.removed), released.removed_cash) == (
             1, Decimal("500.00"),
         )
-        assert released.kept_transfers == 1
+        assert len(released.stays) == 1
 
 
 def test_a_renamed_transfer_stays_and_only_the_line_comes_free(seed_user):
@@ -377,9 +372,8 @@ def test_a_renamed_transfer_stays_and_only_the_line_comes_free(seed_user):
     (transfer,) = transfers_of(seed_user)
     _rename(transfer)
     before = _balances(seed_user, savings)
-    match = the_stored_match()
-    planned = planned_removals(match, shares_named((match,))[match.id])
-    assert (planned.rows, planned.refusal) == ((), None)
+    (act,) = accepted_acts(seed_user)
+    assert (act.removes.removed, act.removes.refusal) == ((), None)
 
     released = _undo(seed_user, seed_user["account"], made.match_id)
 
@@ -389,7 +383,7 @@ def test_a_renamed_transfer_stays_and_only_the_line_comes_free(seed_user):
     assert len(definitions_of(seed_user)) == 1
     assert not matches()
     assert not all_made()
-    assert (released.removed_rows, released.kept_transfers) == (0, 1)
+    assert (len(released.removed), len(released.stays)) == (0, 1)
     assert _balances(seed_user, savings) == before
 
 
@@ -417,7 +411,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
         (definition,) = definitions_of(seed_user)
         assert not matches()
         assert not all_made()
-        assert (released.removed_rows, released.kept_transfers) == (0, 1)
+        assert (len(released.removed), len(released.stays)) == (0, 1)
         # Nothing left the books: Checking still -$500.00, Savings +$500.00.
         assert _balances(seed_user, savings) == before
         return definition
@@ -480,7 +474,7 @@ class TestAnEditOnTheTransfersPageIsTheOwners:
         assert [kept.name for kept in definitions_of(seed_user)] == [
             "Rainy day savings",
         ]
-        assert (released.removed_rows, released.kept_transfers) == (0, 1)
+        assert (len(released.removed), len(released.stays)) == (0, 1)
 
 
 class TestDeletingTheImportsInEitherOrder:
@@ -531,24 +525,3 @@ class TestDeletingTheImportsInEitherOrder:
         assert (last.rows_removed, last.cash_removed) == (
             1, Decimal("-500.00"),
         )
-
-
-class TestTheReceipt:
-    """The undo's flash says a transfer it made was kept."""
-
-    def test_a_kept_transfer_is_said(self):
-        """One kept transfer adds its sentence; none adds nothing."""
-        kept = ReleasedMatch(
-            released_count=2, removed_rows=0, removed_cash=Decimal("0.00"),
-            kept_containers=0, kept_transfers=1,
-        )
-        none = ReleasedMatch(
-            released_count=2, removed_rows=0, removed_cash=Decimal("0.00"),
-            kept_containers=0, kept_transfers=0,
-        )
-
-        assert _release_report(kept)[0].endswith(
-            "  1 transfer(s) it made were kept: another account's line is "
-            "still matched to it, or you have edited it since."
-        )
-        assert "transfer(s) it made" not in _release_report(none)[0]

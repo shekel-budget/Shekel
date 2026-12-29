@@ -622,8 +622,8 @@ NO_CHECKED_BALANCE_LEFT = (
 #: three receipts of an act that ends one: Undo, an import's delete and one line's Remove.
 #: The pages say it before the press (``_statement_undo_macros.html``, ``rows_go_back``).
 ROWS_GONE_BACK = (
-    "Any row of your own is back at the amount and days you had entered, and one a match "
-    "marked Paid stays Paid, on the bank's day."
+    "Any row of your own is back at the amount and days you had entered, and one that only "
+    "the match said was paid is unpaid again."
 )
 
 

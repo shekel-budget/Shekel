@@ -9,7 +9,8 @@ decide it again.
 **What each act is:**
 
 * :func:`attach`: these records ARE these bank lines (a match), and what the match made;
-* :func:`release`: the bank lines these records are matched to come free, each match whole;
+* :func:`release`: the bank lines these records are matched to come free, each match whole, and
+  what only those lines said goes with them;
 * :func:`remove`: these records leave the books, their bank lines freed first;
 * :func:`record`: money moved, for a purchase, a payment or a transfer;
 * :func:`edit`: how much, what it is called, or the day it happened;

@@ -1,13 +1,10 @@
-"""A record an act was handed says so: task#5650 of step#5047, finding#5644.
+"""A transfer the button made goes with the last line that shows it, whichever line that is.
 
-The worked case is ``test_the_undo``'s: a -$500.00 line on Checking, five
-days into the paycheck, pressed TRANSFER to Savings, makes a $500.00
-transfer; Savings' own +$500.00 line, two days later, matches its other side.
-Undoing Checking's act hands the record to Savings' act (ruling#5259), which
-only MATCHED the transfer.  So the record says it was handed
-(``Made.handed_on``), the act stays a MATCH, and what its
-undo removes or keeps is a transfer a Transfer press made, never a row this
-match created.
+The worked case is ``test_the_undo``'s: a -$500.00 line on Checking, five days into the
+paycheck, pressed TRANSFER to Savings, makes a $500.00 transfer; Savings' own +$500.00 line, two
+days later, matches its other side.  Undoing Checking's match hands the record of its making to
+Savings' (ruling#5259), and nothing tells the two apart from then on (step#7253).  What is held
+here is what passes with it: that only a match said the money moved.
 """
 
 from decimal import Decimal
@@ -15,21 +12,19 @@ from decimal import Decimal
 from app.extensions import db
 from app.routes.accounts._statement_release import _release_report
 from app.services import statement_match
-from app.services.statement_match import RowKind, accepted_register, ReleasedMatch, Verb
-from app.services.statement_match._acts import shares_named
-from app.services.statement_match._release import planned_removals
-from app.services.statement_match._removals import InheritedTransfers
+from app.services.statement_match import Afterwards, UndoneItem, UndoPlan, Verb
 from app.services.statement_match._sentence import for_accepted
 from tests._by_hand import saved_by_hand
-from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests._events import all_made
+from tests._empty import EMPTY_LIST
+from tests._events import BankDay, HowKnown, all_made, event_of, match_on
 from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
 from tests._match_submission import a_submission
 from tests._plans import day_of
-from tests._review_pass import a_scope
+from tests._review_pass import a_scope, accepted_acts
 from tests._statement_rows import a_bank_line, an_import
+from tests._undo_outcomes import outcomes
 
-from ._helpers import the_stored_match
+from ._helpers import balance_of, bank_day_on
 
 
 def _pressed(seed_user):
@@ -91,214 +86,87 @@ def _handed_to_savings(seed_user):
     return savings, line, accepted
 
 
-def _record():
-    """Return the one record of a made transfer, as stored now."""
-    (record,) = all_made()
-    return record
-
-
 def _verb_on(seed_user, account):
     """Return the one accepted act's verb on *account*, and its card's first word."""
-    (group,) = accepted_register(
-        seed_user["user"].id, account.id, limit=None,
-    ).shown
+    (group,) = accepted_acts(seed_user, account)
     return group.verb, for_accepted(group)[0].text
 
 
-class TestTheHandOverSaysSo:
-    """``release_match`` marks the record it hands on, and only that one."""
+class TestTheLineThatStillShowsItHasIt:
+    """The record and the bank's word pass to the match that stands."""
 
-    def test_the_pressed_record_is_its_acts_own_until_it_is_handed(self, seed_user):
-        """False after the press and after Savings' match; true once on Savings' act."""
+    def test_it_is_paid_by_savings_line_alone(self, seed_user):
+        """Savings' side is of its own line's day, and Checking's says nothing of its own."""
+        savings, line, _ = _handed_to_savings(seed_user)
+        (transfer,) = transfers_of(seed_user)
+
+        assert match_on(line.id) is None
+        assert bank_day_on(transfer, savings) == BankDay(day_of(seed_user, 7), HowKnown.BANK)
+        assert bank_day_on(transfer, seed_user["account"]).known is HowKnown.WORKED_OUT
+        assert balance_of(seed_user, seed_user["account"], day_of(seed_user, 8)) == (
+            Decimal("500.00")
+        )
+
+    def test_its_card_opens_on_transferred(self, seed_user):
+        """Savings' act matched it, and it is now the one whose undo takes it away."""
         savings, line, made = _pressed(seed_user)
-        assert (_record().line_ids, _record().handed_on) == ({line.id}, False)
-        savings_line = _savings_line(seed_user, savings)
-        _matched(seed_user, savings, savings_line)
-        assert (_record().line_ids, _record().handed_on) == ({line.id}, False)
+        _matched(seed_user, savings, _savings_line(seed_user, savings))
+        assert _verb_on(seed_user, seed_user["account"]) == (Verb.TRANSFER, "Transferred")
+        assert _verb_on(seed_user, savings) == (Verb.MATCH, "Matched")
 
         _undo(seed_user, seed_user["account"], made.match_id)
 
-        record = _record()
-        assert (record.line_ids, record.account_id, record.handed_on) == (
-            {savings_line.id}, savings.id, True,
-        )
+        assert match_on(line.id) is None
+        assert _verb_on(seed_user, savings) == (Verb.TRANSFER, "Transferred")
 
-    def test_a_record_handed_twice_still_says_so(self, seed_user):
-        """Checking's line matched again, Savings' undone: the record passes back, still handed.
-
-        The act that made the transfer is gone after the first pass, so no
-        act holding the record afterwards made it.
-        """
+    def test_handed_there_and_back_it_still_goes_with_the_last(self, seed_user):
+        """Checking's line matched again and Savings' undone: Checking's undo removes it."""
         savings, line, accepted = _handed_to_savings(seed_user)
-        _matched(seed_user, seed_user["account"], line)
+        again = _matched(seed_user, seed_user["account"], line)
 
-        _undo(seed_user, savings, accepted.match_id)
+        kept = _undo(seed_user, savings, accepted.match_id)
 
-        record = _record()
-        assert (record.line_ids, record.handed_on) == ({line.id}, True)
-        assert _verb_on(seed_user, seed_user["account"]) == (
-            Verb.MATCH, "Matched",
-        )
+        (record,) = all_made()
+        assert outcomes(kept) == {Afterwards.STAYS: [("Transfer from Checking", MOVED)]}
+        assert record.line_ids == {line.id}
 
+        gone = _undo(seed_user, seed_user["account"], again.match_id)
 
-class TestTheActHandedItOnlyMatchedIt:
-    """``_accepted_view._made_by``: a handed record is not one the act made."""
-
-    def test_the_pressing_act_opens_on_transferred(self, seed_user):
-        """The control: the act whose press made the transfer is a TRANSFER."""
-        _pressed(seed_user)
-
-        assert _verb_on(seed_user, seed_user["account"]) == (
-            Verb.TRANSFER, "Transferred",
-        )
-
-    def test_the_act_handed_it_still_opens_on_matched(self, seed_user):
-        """Savings' act holds the record now, and it is still a MATCH."""
-        savings, _, _ = _handed_to_savings(seed_user)
-
-        assert _verb_on(seed_user, savings) == (Verb.MATCH, "Matched")
-
-
-class TestItsUndoSaysWhoMadeTheTransfer:
-    """The undo's one derivation, and what the door reports, split by who made each."""
-
-    def test_the_plan_puts_the_transfer_in_the_inherited_share(self, seed_user):
-        """Nothing this match created; one transfer a press made, +$500.00 on Savings."""
-        savings, _, accepted = _handed_to_savings(seed_user)
-        (transfer,) = transfers_of(seed_user)
-        act = the_stored_match()
-        assert act.id == accepted.match_id
-
-        planned = planned_removals(act, shares_named((act,))[act.id])
-
-        assert planned.made.rows == EMPTY_TUPLE
-        assert [
-            (row.kind, row.row_id, row.cash_amount, row.inherited)
-            for row in planned.inherited.rows
-        ] == [(RowKind.LEG, transfer.id, MOVED, True)]
-        # Savings stops recording the +$500.00 that arrived.
-        assert (planned.inherited.cash_amount, planned.cash_amount) == (
-            Decimal("500.00"), Decimal("500.00"),
-        )
-        assert planned.made.moves_money is False
-        assert planned.inherited.moves_money is True
-        assert savings.id == act.account_id
-
-    def test_the_pressing_acts_plan_is_all_its_own(self, seed_user):
-        """The control: the press's own undo puts its transfer in the MADE share."""
-        _pressed(seed_user)
-        act = the_stored_match()
-
-        planned = planned_removals(act, shares_named((act,))[act.id])
-
-        assert planned.inherited.rows == EMPTY_TUPLE
-        # Checking stops recording the -$500.00 that left.
-        assert [
-            (row.cash_amount, row.inherited) for row in planned.made.rows
-        ] == [(-MOVED, False)]
-
-    def test_the_door_reports_it_removed_an_inherited_transfer(self, seed_user):
-        """Removed 1, all of it inherited: +$500.00 off Savings, nothing made."""
-        savings, _, accepted = _handed_to_savings(seed_user)
-
-        released = _undo(seed_user, savings, accepted.match_id)
-
+        assert outcomes(gone) == {
+            Afterwards.REMOVED: [(f"Transfer to {savings.name}", -MOVED)],
+        }
         assert transfers_of(seed_user) == EMPTY_LIST
-        assert (released.removed_rows, released.removed_cash) == (
-            1, Decimal("500.00"),
-        )
-        assert released.inherited == InheritedTransfers(
-            removed=1, removed_cash=Decimal("500.00"), kept=0,
-        )
-        assert (released.made_rows, released.made_cash) == (
-            0, Decimal("0.00"),
-        )
 
-    def test_the_door_reports_it_kept_an_inherited_transfer(self, seed_user):
-        """Renamed before the hand-over: the owner's, so it stays, and it was handed."""
+    def test_renamed_before_it_passed_it_stays_his(self, seed_user):
+        """The rename passes with the record: both undone, it says $500.00 on his word."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
         saved_by_hand(transfer, name="Rainy day savings")
-        accepted = _matched(
-            seed_user, savings, _savings_line(seed_user, savings),
-        )
+        accepted = _matched(seed_user, savings, _savings_line(seed_user, savings))
         _undo(seed_user, seed_user["account"], made.match_id)
 
         released = _undo(seed_user, savings, accepted.match_id)
 
-        assert [kept.name for kept in transfers_of(seed_user)] == [
-            "Rainy day savings",
-        ]
-        assert (released.kept_transfers, released.kept_made) == (1, 0)
-        assert released.inherited == InheritedTransfers(
-            removed=0, removed_cash=Decimal("0.00"), kept=1,
-        )
-
-    def test_the_pressing_acts_kept_transfer_is_its_own(self, seed_user):
-        """The control: Checking's undo with Savings' line matched keeps one it made."""
-        savings, _, made = _pressed(seed_user)
-        _matched(seed_user, savings, _savings_line(seed_user, savings))
-
-        released = _undo(seed_user, seed_user["account"], made.match_id)
-
-        assert (released.kept_transfers, released.kept_made) == (1, 1)
-        assert released.inherited.kept == 0
+        (kept,) = transfers_of(seed_user)
+        assert outcomes(released) == {
+            Afterwards.STAYS: [("Transfer from Checking", MOVED)],
+        }
+        assert (kept.name, event_of(kept).amount) == ("Rainy day savings", MOVED)
+        assert bank_day_on(kept, savings) == BankDay(day_of(seed_user, 7), HowKnown.OWNER)
+        assert not all_made()
 
 
-class TestTheReceipt:
-    """``_release_report``: the flash says who made what the undo removed and kept."""
+def test_the_receipt_counts_what_went_and_what_stays():
+    """One removed at -$500.00 and one that stays, and neither said where there is none."""
+    def item(afterwards):
+        return UndoneItem(afterwards, "Transfer to Savings", -MOVED, plan=None)
 
-    def test_an_inherited_removal_is_a_press_s_transfer(self):
-        """No row the match created; one transfer a press made, +500.00."""
-        released = ReleasedMatch(
-            released_count=2, removed_rows=1, removed_cash=Decimal("500.00"),
-            kept_containers=0, kept_transfers=0,
-            inherited=InheritedTransfers(
-                removed=1, removed_cash=Decimal("500.00"), kept=0,
-            ),
-        )
+    both = _release_report(UndoPlan(items=(
+        item(Afterwards.REMOVED), item(Afterwards.STAYS),
+    )))
+    neither = _release_report(UndoPlan(items=(item(Afterwards.UNPAID),)))
 
-        message, category = _release_report(released)
-
-        assert category == "info"
-        assert message == (
-            "Match undone.  Those statement lines are unexplained again.  Any row of "
-            "your own is back at the amount and days you had entered, and one a match "
-            "marked Paid stays Paid, on the bank's day.  It also removed the 1 "
-            "transfer(s) made by a Transfer press, worth +500.00: that match "
-            "was the last statement line still matched to each."
-        )
-
-    def test_an_inherited_keep_is_a_press_s_transfer(self):
-        """One kept, inherited: no "it made" sentence, the press's instead."""
-        released = ReleasedMatch(
-            released_count=2, removed_rows=0, removed_cash=Decimal("0.00"),
-            kept_containers=0, kept_transfers=1,
-            inherited=InheritedTransfers(
-                removed=0, removed_cash=Decimal("0.00"), kept=1,
-            ),
-        )
-
-        message = _release_report(released)[0]
-
-        assert "it made" not in message
-        assert message.endswith(
-            "  1 transfer(s) made by a Transfer press were kept: another "
-            "account's line is still matched to it, or you have edited it "
-            "since."
-        )
-
-    def test_a_made_removal_keeps_today_s_words(self):
-        """The control: an act removing a transfer it made says it created it."""
-        released = ReleasedMatch(
-            released_count=2, removed_rows=1, removed_cash=Decimal("-500.00"),
-            kept_containers=0, kept_transfers=0,
-        )
-
-        message = _release_report(released)[0]
-
-        assert message.endswith(
-            "  It also removed the 1 row(s) that match had created, worth "
-            "-500.00."
-        )
-        assert "Transfer press" not in message
+    assert both[1] == "info"
+    assert "It also removed 1 item(s) made from a bank line, worth -500.00." in both[0]
+    assert "1 item(s) stay and still count" in both[0]
+    assert "removed" not in neither[0] and "stay" not in neither[0]

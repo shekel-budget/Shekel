@@ -26,6 +26,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.match_withdrawal import matches_split
 
+from ._line_goes import AsShown, end_the_banks_day
 from ._matched import reject_leaving_others
 from ._records import records, transfer_of
 
@@ -139,12 +140,13 @@ def attach(joined: Joined, *, rest_side_id: int) -> int:
         ),
     ])
     db.session.flush()
-    _forget_what_lines_said(joined.side_ids)
+    _forget_what_lines_said(records(joined.side_ids))
     return match.id
 
 
 def release(
     side_ids: Collection[int], *, hand_on: Mapping[int, int] | None = None,
+    his: Collection[int] = (),
 ) -> None:
     """Let go of whatever matches hold these records: each goes, and its lines are free.
 
@@ -162,7 +164,10 @@ def release(
         side_ids: The records leaving (``money_moved.Side.id``), the whole set one press
             takes, so a match naming two of them goes once.
         hand_on: ``{a record of what a match made: the match that takes it over}``, for a
-            transfer whose other side another match names (ruling#5259).
+            thing another match still shows: a transfer by its other side (ruling#5259), an
+            envelope by another purchase in it (step#7253).
+        his: Those of the records a match made that the owner has made his own, which stay
+            and are written as his (:mod:`._line_goes`).
 
     Raises:
         ValidationError: When a match names one of them and another record.  Nothing is
@@ -175,26 +180,31 @@ def release(
         _pass_on(emptied, hand_on)
     if not emptied:
         return
-    freed = [
+    freed = records([
         member.transaction_entry_id for match in emptied for member in match.members
         if member.transaction_entry_id is not None
-    ]
+    ])
+    kept = [AsShown.of(record) for record in freed if record.id in his]
     for match in emptied:
         db.session.delete(match)
     db.session.flush()
     _forget_what_lines_said(freed)
+    for shown in kept:
+        shown.write_as_his()
+    end_the_banks_day(record for record in freed if record.id not in his)
+    db.session.flush()
 
 
-def _forget_what_lines_said(side_ids: Collection[int]) -> None:
+def _forget_what_lines_said(matched: Collection[TransactionEntry]) -> None:
     """Have each of these records, and its transfer, read again what its bank line says.
 
     A record in memory keeps the day and amount its line gave it when it was loaded
     (:mod:`app.models._line_word`), and joining or freeing a line changes both.
 
     Args:
-        side_ids: The records a match just made or undone names.
+        matched: The records a match just made or undone names.
     """
-    for record in records(side_ids):
+    for record in matched:
         db.session.expire(record, TransactionEntry.READS_OFF_ITS_LINE)
         transfer = transfer_of(record)
         if transfer is not None:
@@ -209,18 +219,15 @@ def _pass_on(emptied: list[StatementMatch], hand_on: Mapping[int, int]) -> None:
     one's: left first it is an orphan when joining loads the other list, and that load's
     autoflush deletes it (measured 2026-12-21).
 
-    **It says it was handed** (task#5650): the match taking it over only matched the
-    transfer, and the screens say so.
-
     Args:
         emptied: The matches about to go, their records loaded.
         hand_on: As :func:`release` takes it.
     """
     for match in emptied:
         for record in [one for one in match.creations if one.id in hand_on]:
-            record.inherited = True
-            db.session.get_one(
-                StatementMatch, hand_on[record.id],
-            ).creations.append(record)
+            # Named, so that it is held while the record joins it: the session's own hold on
+            # a match nothing has changed is weak, and the loading of its list can lose it.
+            taking_over = db.session.get_one(StatementMatch, hand_on[record.id])
+            taking_over.creations.append(record)
             match.creations.remove(record)
     db.session.flush()

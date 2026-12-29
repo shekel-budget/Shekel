@@ -169,10 +169,8 @@ tests/test_services/test_statement_match/test_money_in_on_a_card.py: hands the a
 tests/test_services/test_statement_match/test_near.py: gives the match page's own rule a day taken from a balance, and stores no row
 tests/test_services/test_statement_match/test_propose/test_windows.py: gives the match page's own rule a day taken from a balance, and stores no row
 tests/test_services/test_statement_match/test_reads_lineless.py: takes a match's bank line away, which no door does
-tests/test_services/test_statement_match/test_release/test_what_the_undo_refuses.py: builds a match's record it never stores, and hands the app's plan of an undo the stored match it takes
 tests/test_services/test_statement_match/test_rules/test_the_merchant_section.py: reads the match page's list of merchants, whose field is also called entries
 tests/test_services/test_statement_match/test_spending_already_held.py: gives a purchase the id its bill has, and the app lets nobody choose an id
-tests/test_services/test_statement_match/test_transfer/_helpers.py: hands the app's plan of an undo the stored match it takes
 tests/test_services/test_statement_match/test_withdrawal.py: names the database's key that refuses to delete a row from under its purchases
 tests/test_services/test_status_seam.py: tests the status code itself
 tests/test_services/test_the_entry_doors_ask_the_movement.py: changes a payment's stored owner, which no door does

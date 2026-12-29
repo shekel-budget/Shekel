@@ -35,7 +35,12 @@ from app.services.reconcile_service import (
     record_reconciliation,
 )
 from app.services.scenario_resolver import require_baseline_scenario
-from app.services.statement_match import ReviewScope, accept_match, release_match
+from app.services.statement_match import (
+    ReviewScope,
+    UndoPlan,
+    accept_match,
+    release_match,
+)
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
@@ -236,18 +241,22 @@ def shown(  # pylint: disable=too-many-arguments
     return matched(line, what, difference=difference, already_in=already_in)
 
 
-def unmatched(match: Match) -> None:
+def unmatched(match: Match) -> UndoPlan:
     """Press Undo on *match* on the match page: its bank line is free again.
 
     Args:
         match: The match, as :func:`matched` and :func:`~._read.match_on` say it.
+
+    Returns:
+        What the press did, as the app answers it.
     """
     named = db.session.query(StatementMatchMember).filter(
         StatementMatchMember.bank_statement_line_id.in_(match.line_ids),
     ).first()
     account = db.session.get(Account, named.account_id)
-    release_match(named.match_id, account.user_id, account.id)
+    done = release_match(named.match_id, account.user_id, account.id)
     db.session.flush()
+    return done
 
 
 def in_balance(

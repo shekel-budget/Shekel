@@ -116,7 +116,7 @@ class RowDeletion:
     """What deleting one row takes with it -- READ or DONE, one shape.
 
     **The dialog prints this and the press performs it**, which is the shape
-    :func:`~app.services.statement_match.planned_removals` already has one door
+    :class:`~app.services.statement_match.UndoPlan` already has one door
     over: two derivations would let a destructive control promise one thing and
     do another.  A first build derived the dialog from the ROW alone while the
     press also tore down the row's CC-payback chain -- measured at a `$200.00`

@@ -1,7 +1,6 @@
 """What the TRANSFER door wrote, read back; :mod:`tests._made_transfers` stages its cases."""
 
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transfer_template import TransferTemplate
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
@@ -18,11 +17,6 @@ def definitions_of(seed_user):
         .order_by(TransferTemplate.id)
         .all()
     )
-
-
-def the_stored_match():
-    """Return the one stored match, which the app's plan of an undo takes."""
-    return db.session.query(StatementMatch).one()
 
 
 def nothing_written(seed_user):

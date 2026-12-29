@@ -476,15 +476,11 @@ class StatementMatchCreation(db.Model):
             Undoing the match then leaves the subject to them (ruling#5423,
             step#7253).  Written by :mod:`app.services.money_writer._by_hand`,
             which says what counts.
-        inherited -- whether this act was HANDED the record rather than
-            making its subject (task#5650 under step#5047).  Only a record of
-            a TRANSFER can be, as
-            ``ck_statement_match_creations_inherited_transfer`` holds: an undo
-            of the act whose Transfer press made the transfer, while another
-            act names the transfer's other side, passes the record to that
-            act (ruling#5259), so the transfer goes with the last bank line
-            matched to it.  The act taking it over only MATCHED the transfer,
-            and this is how its screens know to say so (:attr:`inherited`).
+
+    **The record passes from one act to another** where the subject outlives the act
+    that made it: a transfer to the act on its other side (ruling#5259), an envelope to
+    an act with a purchase in it (step#7253).  So the subject goes with the last bank
+    line that shows it.
 
     Whichever of the three the arc carries is reachable as :attr:`transaction`,
     :attr:`entry` or :attr:`transfer`, joined on its own composite key: the row
@@ -497,10 +493,8 @@ class StatementMatchCreation(db.Model):
 
     **A SUBJECT and a CONTAINER are told apart by MEMBERSHIP, not by a column
     here.**  A creation whose subject is also a member of the same act is what
-    the act is ABOUT, so an undo removes it and REFUSES where the owner has
-    edited it since; a creation that is not a member is a container, so an undo
-    removes it only when nothing is left in it and nothing has touched it, and
-    otherwise leaves it standing without refusing.  Deriving that from the
+    the act is ABOUT; a creation that is not a member is a container, which an
+    undo removes only when nothing is left in it.  Deriving that from the
     members is exact -- they are the one statement of what the act names -- and
     a stored copy of it would be a second answer to a question this schema
     already answers.
@@ -537,13 +531,6 @@ class StatementMatchCreation(db.Model):
             "+ (transaction_entry_id IS NOT NULL)::int "
             "+ (transfer_id IS NOT NULL)::int = 1",
             name="ck_statement_match_creations_one_subject",
-        ),
-        # Only a record of a TRANSFER passes from one act to another
-        # (ruling#5259), so only one can be inherited (migration
-        # ``b5e1d8c3a7f2``).
-        db.CheckConstraint(
-            "transfer_id IS NOT NULL OR NOT inherited",
-            name="ck_statement_match_creations_inherited_transfer",
         ),
         # This creation's account IS its act's.
         db.ForeignKeyConstraint(
@@ -627,20 +614,6 @@ class StatementMatchCreation(db.Model):
     transaction_entry_id = db.Column(db.Integer)
     transfer_id = db.Column(db.Integer)
     changed_by_hand_at = db.Column(db.DateTime(timezone=True))
-    # **A record is born its act's own**: the one writer
-    # (``_accept.record_match``) records what that act made, so ``false`` is
-    # the only value a new record can rightly hold, and the default states it
-    # rather than the writer.  ``_release.release_match`` is the one writer of
-    # ``true``, when it hands the record on.  This is not
-    # ``applied_by_rule``'s case, which has two values a new act can hold and
-    # so takes no default.  Both halves, as ``transaction_entries``' flags
-    # have them: the ORM's, so a record read in the session that staged it
-    # says ``False`` rather than ``None``, and the server's, for a row written
-    # in SQL.
-    inherited = db.Column(
-        db.Boolean, nullable=False, default=False,
-        server_default=db.text("false"),
-    )
 
     match = db.relationship(
         "StatementMatch", back_populates="creations",

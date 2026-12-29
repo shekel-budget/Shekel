@@ -28,7 +28,7 @@ from app.models.statement_import import (
 )
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
-from app.services.statement_match import removals_by_match
+from app.services.statement_match import UndoPlan, undo_plans
 
 from ._adapters import (
     adapter_for,
@@ -491,20 +491,14 @@ class ImportRemovalPreview:
     merchants: int
 
 
-def _removal_preview(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    match_ids, removals, lines: int, skips: int, anchors: int, merchants: int,
+def _removal_preview(
+    undone: UndoPlan, *, lines: int, skips: int, anchors: int, merchants: int,
 ) -> ImportRemovalPreview:
-    """Fold one import's acts into what deleting it would do.
-
-    Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5)
-    -- six because the confirmation states six facts, each from the ONE read
-    the act itself counts with; a parameter object for them would be this
-    very value built twice.
+    """Return what deleting one import would do, each fact from the read the act counts with.
 
     Args:
-        match_ids: The acts naming a line this import alone holds.
-        removals: ``{match_id: PlannedRemovals}`` from
-            ``statement_match.removals_by_match``.
+        undone: What undoing every match on its lines would do, worked out
+            together (``statement_match.undo_plans``).
         lines: How many lines it alone holds (:func:`lines_by_import`).
         skips: How many SKIP decisions those lines carry
             (:func:`skips_by_import`).
@@ -514,21 +508,14 @@ def _removal_preview(  # pylint: disable=too-many-arguments,too-many-positional-
     Returns:
         Its :class:`ImportRemovalPreview`.
     """
-    planned = [
-        removals[match_id] for match_id in match_ids if match_id in removals
-    ]
     return ImportRemovalPreview(
         lines=lines,
-        rows=sum(len(one.rows) for one in planned),
-        cash=sum((one.cash_amount for one in planned), Decimal("0.00")),
+        rows=len(undone.removed),
+        cash=undone.removed_cash,
         skips=skips,
         anchors=anchors,
         merchants=merchants,
-        # The FIRST refusal, because one is enough to stop the whole delete and
-        # the owner fixes them one at a time anyway.
-        blocked=next(
-            (one.refusal for one in planned if one.refusal is not None), None,
-        ),
+        blocked=undone.refusal,
     )
 
 
@@ -766,20 +753,14 @@ def import_history(
         )
     }
     by_import = matches_by_import(account_id)
-    # ONE derivation, shared with the act: the delete releases every match
-    # naming one of this import's lines, and what each release removes is that
+    # ONE derivation, shared with the act: the delete undoes every match
+    # naming one of this import's lines TOGETHER, and what that comes to is that
     # door's answer rather than this page's guess.  **Bounded to the acts the
     # imports on THIS page name**, because an unbounded fold cost 475 queries
-    # on a 230-act account (adversarial security review 2026-08-24).  *Until
-    # step#1241 this comment said so while the fold read every import's acts,
-    # the page's and every one past it.*
-    removals = removals_by_match(
+    # on a 230-act account (adversarial security review 2026-08-24).
+    undone = undo_plans(
         owner_id, account_id,
-        {
-            match_id
-            for row in imports
-            for match_id in by_import.get(row.id, ())
-        },
+        {row.id: by_import.get(row.id, ()) for row in imports},
     )
     # ONE aggregate for every rendered import, shared with the act that
     # performs the delete -- see :func:`skips_by_import`.
@@ -811,7 +792,7 @@ def import_history(
             recorded_count=counts.get(row.id, (0, 0))[1],
             matches_affected=len(by_import.get(row.id, ())),
             removes=_removal_preview(
-                by_import.get(row.id, ()), removals,
+                undone[row.id],
                 lines=owned[row.id].count if row.id in owned else 0,
                 skips=skips.get(row.id, 0),
                 anchors=(

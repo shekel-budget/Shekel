@@ -10,11 +10,11 @@ from html import unescape
 import pytest
 
 from app.extensions import db
-from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
-from tests._events import all_events, event, event_of, matches, paid, shown
+from tests._events import event, event_of, matches, paid, shown
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
 from tests._ledger_rows import a_transaction
+from tests._undo_outcomes import a_match_that_may_not_be_undone
 from tests.test_routes._reconcile_page import (
     a_swipe_a_rule_files,
     release_url,
@@ -171,8 +171,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert (
             'data-confirm="Undo this match? It destroys the record that 1 statement line(s) '
             "are 1 of your own row(s), and puts those lines back among the unexplained. A row "
-            "of your own goes back to the amount and days you had entered, which can change a "
-            "balance. One a match marked Paid stays Paid, on the bank's day. The match itself "
+            "of your own goes back to the amount and days you had entered, and one that only the "
+            "match said was paid is unpaid again, which can change a balance. The match itself "
             'is gone, and matching them again is by hand."'
         ) in page
         action, match_id = _undo_control(page)
@@ -182,8 +182,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         db.session.expire_all()
 
         assert (
-            "Any row of your own is back at the amount and days you had entered, and one a "
-            "match marked Paid stays Paid, on the bank's day."
+            "Any row of your own is back at the amount and days you had entered, and one that "
+            "only the match said was paid is unpaid again."
         ) in unescape(landed.get_data(as_text=True))
         undone = event_of(bill)
         assert (undone.amount, undone.side) == (entered.amount, entered.side)
@@ -216,40 +216,27 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         )
 
     def test_an_undo_the_door_would_refuse_says_so_and_offers_no_dialog(
-        self, auth_client, seed_user,
+        self, auth_client, seed_user, seed_periods,
     ):
-        """The macro's whole argument, on the surface that replaces the register.
+        """A control may not promise what the button will not do.
 
-        A control may not promise what the button will not do, so an act whose
-        undo the door would refuse renders the refusal and NO confirmation --
-        a dialog before a refusal is the dialog-for-nothing ruling **R-GY**'s
-        argument is actually about.  Both come from
-        :func:`~app.services.statement_match._release.planned_removals`, the
-        door's own derivation.
-
-        **Staged the way the register's own case stages it**: a created
-        purchase the owner has EDITED since is their record, so removing it
-        would throw that away -- which is one of the three things that refuse.
-        Nothing rendered this arm on a settled TAB until now, though the macro
-        it shares was covered one surface over.
+        An act whose undo the door would refuse renders the refusal and NO confirmation: a
+        dialog before a refusal asks about nothing (ruling **R-GY**).  Both come from the
+        door's own plan.  The act is the $10.00 rent's, which would be left waiting to be paid
+        on books that open the day it is due.
         """
-        envelope = an_envelope(seed_user)
-        self._an_act(seed_user, "Walmart", envelope, by_rule=False)
-        db.session.commit()
-        (filed,) = all_events()
-        entry_service.update_entry(
-            filed.ref, seed_user["user"].id, description="Walmart -- hose",
-        )
-        db.session.commit()
+        account, _, _, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
 
-        page = reconcile_page(auth_client, seed_user, "explained")
+        page = auth_client.get(
+            reconcile_url(account.id, "explained"),
+        ).get_data(as_text=True)
 
         assert "Undo is refused:" in page
-        assert "you have edited that row since" in page
+        assert "would leave it unpaid, and that is refused" in page
         assert "Undo removes" not in page
         assert "data-confirm=" not in page
-        # The BUTTON is still there: the refusal is a disclosure the owner can
-        # act on by un-editing the row, not a control withdrawn from them.
+        # The BUTTON is still there: the refusal is a disclosure he can act on, not a
+        # control withdrawn from him.
         assert 'name="match_id"' in page
 
     @pytest.mark.usefixtures("auth_client", "seed_second_user")

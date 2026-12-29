@@ -149,13 +149,11 @@ The public surface, and what each piece is for:
   different questions.  It applied four predicates of its own until then, two
   of them SQL restatements of the pass's Python and one the pass did not have,
   and it read **27** where the page read **18**.
-* :func:`release_match` -- the undo.  It restores the QUESTION rather than
-  the days, and removes what the act CREATED: the purchase a bank line became,
-  a group's recorded difference, and the budget line minted to hold a purchase
-  where nothing is left in it (plan step ``bank_import:X-f6f``, ruling
-  **R-GG**).  :class:`PlannedRemoval` is what the screen prints beside the
-  Undo button, from the door's own derivation, so the control names the money
-  it is about to destroy.
+* :func:`release_match`, and :func:`release_matches` for the whole set a deleted
+  import ends -- the undo.  It takes back what the matches said and what they
+  made, and nothing else (step#7253).  :func:`undo_plans` says what it would do
+  before anything is written, the same :class:`UndoPlan` the door carries out, so
+  a page names what its button does.
 * :data:`SOURCE_WORDS` -- what each statement source's own words say a line
   is (``._vocabulary``).  Exported for migration
   ``d98d419b349b``, which finds the cash back a card already holds by the same
@@ -208,15 +206,9 @@ from ._bars import (
     CreationBars,
     MerchantAnswers,
 )
-from ._release import (
-    release_match,
-    removals_by_match,
-)
-from ._removals import (
-    PlannedRemoval,
-    PlannedRemovals,
-    ReleasedMatch,
-)
+from ._release import release_match, release_matches
+from ._undo_plan import undo_plans
+from ._undone import Afterwards, UndoneItem, UndoPlan
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._came_back import (
     FormEcho,
@@ -351,6 +343,9 @@ from ._filing import (
 )
 
 __all__ = [
+    "Afterwards",
+    "UndoneItem",
+    "UndoPlan",
     "NEW_ENVELOPE",
     "RECEIPT_LIMIT",
     "RECORD_AS_INCOME",
@@ -390,8 +385,6 @@ __all__ = [
     "PlaceIn",
     "Placement",
     "PlacementKind",
-    "PlannedRemoval",
-    "PlannedRemovals",
     "CONTAINER_ANSWERS",
     "LinePipeline",
     "RuleAnswer",
@@ -410,7 +403,6 @@ __all__ = [
     "TransferEnds",
     "TransferQuestion",
     "PurchaseDestination",
-    "ReleasedMatch",
     "BooksBound",
     "ReviewBounds",
     "ReviewScope",
@@ -459,6 +451,7 @@ __all__ = [
     "make_transfer_from_line",
     "transfer_question",
     "transfer_waits",
+    "undo_plans",
     "loan_month_question",
     "current_destinations",
     "destinations_for",
@@ -475,7 +468,7 @@ __all__ = [
     "propose",
     "reconcile_page",
     "release_match",
-    "removals_by_match",
+    "release_matches",
     "review_set",
     "SkipRequest",
     "skip_line",

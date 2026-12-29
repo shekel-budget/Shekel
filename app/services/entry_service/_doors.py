@@ -35,6 +35,7 @@ from app.services.settle_day import settle_day_of
 from app.services.entry_service._details import (
     EntryDetails,
     charged_on,
+    day_beneath_its_line,
     posting_day_update,
     purchase_account_id,
     tick_edit,
@@ -514,6 +515,7 @@ def update_entry(
             entry_id, moves_to, day=resulting_posting_day, press=press,
         )
     figure = valid_updates.get("figure")
+    made_on = valid_updates.get("purchased_on")
     money_writer.edit(
         entry_id,
         # The source moves exactly when the figure is written, and it is the caller's
@@ -521,7 +523,8 @@ def update_entry(
         # about who wrote the figure (ruling **R-BAL61**).
         figure=None if figure is None else money_writer.Figure(figure.amount, figure.source),
         name=valid_updates.get("description"),
-        own_day=valid_updates.get("purchased_on"),
+        own_day=made_on,
+        day_beneath=None if made_on is None else day_beneath_its_line(entry_id, made_on),
     )
     if "settle_day" in valid_updates:
         money_writer.state_bank_day({entry_id: valid_updates["settle_day"]})

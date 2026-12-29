@@ -1,16 +1,14 @@
 """What a match created is read by the bank line, each fact from its own column.
 
 As :mod:`.test_reading` does for money that moved: the whole of what is read is checked against
-what the doors were asked for.  The day it was changed by hand and the handing on, which no key
-holds to another row, are then changed by SQL one at a time, and that reading and no other has
-to change.
+what the doors were asked for.  The day it was changed by hand, which no key holds to another
+row, is then changed by SQL, and that reading and no other has to change.
 """
 
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
-import pytest
 from sqlalchemy import text
 
 from app.extensions import db
@@ -38,12 +36,6 @@ def _pressed(seed_user):
     return savings, line, act, db.session.query(Transfer).one()
 
 
-def _change(**columns):
-    """Change *columns* of the one stored record by SQL, behind the session's back."""
-    sets = ", ".join(f"{name} = :{name}" for name in columns)
-    db.session.execute(text(f"UPDATE budget.statement_match_creations SET {sets}"), columns)
-
-
 def test_a_purchase_and_the_envelope_made_to_hold_it(seed_user):
     """Two records, the purchase's by its ref and the envelope's by its row."""
     line, _ = a_purchase_in_a_minted_envelope(seed_user)
@@ -52,7 +44,7 @@ def test_a_purchase_and_the_envelope_made_to_hold_it(seed_user):
     [bought] = purchases_of(envelope)
     purchase = Made(
         line_ids=frozenset({line.id}), account_id=seed_user["account"].id,
-        owner_id=seed_user["user"].id, what=bought.ref, by_hand_at=None, handed_on=False,
+        owner_id=seed_user["user"].id, what=bought.ref, by_hand_at=None,
     )
 
     assert set(made_by(line.id)) == {
@@ -68,23 +60,22 @@ def test_a_transfer(seed_user):
     assert made_by(line.id) == (Made(
         line_ids=frozenset({line.id}), account_id=seed_user["account"].id,
         owner_id=seed_user["user"].id, what=Plan(transfer.id, is_transfer=True),
-        by_hand_at=None, handed_on=False,
+        by_hand_at=None,
     ),)
 
 
-@pytest.mark.parametrize("fact, column, after", [
-    ("by_hand_at", "changed_by_hand_at", datetime(2026, 3, 4, 17, 5, tzinfo=UTC)),
-    ("handed_on", "inherited", True),
-])
-def test_a_change_to_one_column_changes_that_fact_alone(seed_user, fact, column, after):
+def test_the_day_it_was_changed_by_hand_is_that_column_alone(seed_user):
     """No fact is read off another's column."""
     _, line, _, _ = _pressed(seed_user)
     [before] = made_by(line.id)
+    when = datetime(2026, 3, 4, 17, 5, tzinfo=UTC)
 
-    _change(**{column: after})
+    db.session.execute(
+        text("UPDATE budget.statement_match_creations SET changed_by_hand_at = :when"),
+        {"when": when},
+    )
 
-    assert getattr(before, fact) != after
-    assert made_by(line.id) == (replace(before, **{fact: after}),)
+    assert made_by(line.id) == (replace(before, by_hand_at=when),)
 
 
 def test_a_record_handed_on_is_found_by_the_line_that_has_it(seed_user):
@@ -102,9 +93,9 @@ def test_a_record_handed_on_is_found_by_the_line_that_has_it(seed_user):
     db.session.commit()
 
     assert not made_by(line.id)
-    assert made_by(theirs.id) == (replace(
-        before, line_ids=frozenset({theirs.id}), account_id=savings.id, handed_on=True,
-    ),)
+    assert made_by(theirs.id) == (
+        replace(before, line_ids=frozenset({theirs.id}), account_id=savings.id),
+    )
 
 
 def test_a_match_of_two_lines_answers_for_each(seed_user):

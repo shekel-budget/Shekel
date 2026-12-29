@@ -368,7 +368,7 @@ def import_filed_acts(
     (:class:`~._accepted_view.AcceptedGroup`), narrowed.  That list already
     answers everything a receipt item needs: what the bank showed, and what an
     Undo would remove and what that is worth, from
-    :func:`~._release.planned_removals`, which is the door's own derivation
+    :mod:`._undo_plan`, which is the door's own derivation
     rather than a second estimate of it.  A receipt with its own value would be
     a second description of one act, and the figure on the undo control is
     exactly where the two must not differ.
@@ -720,7 +720,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
             exception queue since, which is the backfill that ruling forbids.
             **Taking the ``ImportOutcome`` instead would make that structural
             and CANNOT be done** -- ``statement_import`` imports this package
-            (``_reads`` and ``_undo`` take ``removals_by_match``), so the edge
+            (``_reads`` takes ``undo_plans``), so the edge
             back is a cycle, which is the same wall
             :mod:`._vocabulary` documents for the source adapter's own
             knowledge.  Named by adversarial security review 2026-08-26; the

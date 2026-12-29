@@ -12,7 +12,7 @@ from app.models.ref import AccountType
 from app.models.statement_import import AccountExternalIdentity, BankStatementLine, StatementImport
 from app.models.transaction import Transaction
 from app.models.user import User, UserSettings
-from app.services import account_service, auth_service, entry_service, statement_match
+from app.services import account_service, auth_service, statement_match
 from app.services.balance_at import BalanceContext
 from app.utils.log_events import EVT_STATEMENT_IMPORT_DELETED
 from tests import _csv_builder as build
@@ -21,6 +21,7 @@ from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
 from tests._match_submission import a_submission
 from tests._statement_rows import a_rule
 from tests._test_helpers import create_settled_cash_transaction
+from tests._undo_outcomes import a_match_that_may_not_be_undone
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import (
@@ -545,50 +546,33 @@ class TestTheDeletePost:
         ).count() == 0
 
     def test_a_blocked_delete_says_so_instead_of_naming_a_destruction(
-        self, auth_client, seed_user,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Found by adversarial security review 2026-08-24, in one edit.
 
-        One refusing release takes the WHOLE import delete down
-        (``_release_matches``), so an import holding a created row the owner
-        has since edited cannot be deleted at all.  A first version of this
+        One match that may not be undone takes the WHOLE import delete down, so
+        an import holding one cannot be deleted at all.  A first version of this
         page went on printing *"DESTROYS 2 row(s) ... worth -$25.00"* over a
-        press that destroys nothing and cannot succeed -- a money figure
-        attached to a no-op, and an import the owner cannot delete until they
-        find the row by hand, which is finding **N-302**'s shape with a
-        confirmation that lies on top of it.
+        press that destroys nothing and cannot succeed: a money figure
+        attached to a no-op.  Here undoing the $10.00 rent's match would leave it waiting to
+        be paid on books that open the day it is due.
         """
-        inside = seed_user["bootstrap_period"].start_date + timedelta(days=2)
-        upload_statement(auth_client, seed_user["account"].id, _payload(entries=[
-            (inside, "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
-        ]))
-        line = db.session.query(BankStatementLine).one()
-        _record_in_a_new_envelope(
-            auth_client, seed_user["account"].id, line,
-            seed_user["categories"]["Groceries"].id,
-        )
-        db.session.expire_all()
-        (filed,) = all_events()
-        entry_service.update_entry(
-            filed.ref,
-            seed_user["user"].id, description="Coffee -- the good beans",
-        )
-        db.session.commit()
+        account, _, _, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
 
         listing = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
+            f"/accounts/{account.id}/statements"
         ).get_data(as_text=True)
 
         assert "This delete is REFUSED right now" in listing
-        assert "you have edited that row since" in listing
+        assert "would leave it unpaid, and that is refused" in listing
         assert "DESTROYS" not in listing
         # ...and the press really is refused, so the page was not being
         # pessimistic about an act that would have worked.
         recorded = db.session.query(StatementImport).one()
         body = self._delete(
-            auth_client, seed_user["account"].id, recorded.id,
+            auth_client, account.id, recorded.id,
         ).get_data(as_text=True)
-        assert "you have edited that row since" in body
+        assert "would leave it unpaid, and that is refused" in body
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 1
 

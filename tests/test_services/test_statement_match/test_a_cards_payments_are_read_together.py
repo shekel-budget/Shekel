@@ -17,7 +17,7 @@ import pytest
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.money_moved import moved_on, payment_of, share_of, shares_of
-from app.services.statement_match import accepted_register, removals_by_match
+from app.services.statement_match import accepted_register, undo_plans
 from tests._card_payments import one_off_payment, settle_payment
 from tests._card_terms import a_visa
 from tests._events import matched
@@ -119,7 +119,7 @@ def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(seed_user, 
         db.session.commit()
 
     def undone():
-        return removals_by_match(owner_id, card_id, acts)
+        return undo_plans(owner_id, card_id, {act: (act,) for act in acts})
 
     made(17)
     acts = {act.match_id for act in accepted_acts(seed_user, card)}
@@ -129,5 +129,5 @@ def test_what_an_imports_delete_would_undo_asks_once_for_all_of_them(seed_user, 
     acts = {act.match_id for act in accepted_acts(seed_user, card)}
     with_three, planned = _lines_read(undone)
 
-    assert [plan.cash_amount for plan in planned.values()] == [Decimal("200.00")] * 3
+    assert [plan.removed_cash for plan in planned.values()] == [Decimal("200.00")] * 3
     assert with_three == with_one

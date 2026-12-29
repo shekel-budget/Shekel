@@ -12,10 +12,12 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import statement_match
+from app.services.statement_match import Afterwards
 
 from tests._events import event, in_balance, match_on, matches, payment_of
 from tests._ledger_rows import a_purchase, a_transaction, an_assertion
 from tests._statement_rows import a_bank_line, an_import
+from tests._undo_outcomes import outcomes
 
 from ._helpers import _submit
 
@@ -259,14 +261,10 @@ class TestReleasingAMatch:
     """The repair door finding **N-302** says a refusal owes."""
 
     def test_it_deletes_the_act_and_its_members(self, seed_user):
-        """The bank lines become unexplained again.
+        """The bank line is unexplained again, and nothing is removed.
 
-        **The receipt is a value rather than a count since plan step
-        ``bank_import:X-f6f``** (ruling **R-GG**), because the door can now
-        destroy rows and a receipt that said only "2" could not tell an undo
-        that moved nothing from one that removed a `$213.49` purchase.  This
-        act created nothing, so all three removal facts are zero -- which is
-        the control for the ones below that are not.
+        The control for the undos that remove: this match made nothing.  It is what paid the
+        bill, so the bill waits to be paid again (step#7253).
         """
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)
@@ -277,11 +275,12 @@ class TestReleasingAMatch:
             accepted.match_id, seed_user["user"].id, seed_user["account"].id,
         )
 
-        assert released.released_count == 2
-        assert released.removed_rows == 0
+        assert outcomes(released) == {
+            Afterwards.UNPAID: [(txn.name, Decimal("-180.00"))],
+        }
         assert released.removed_cash == Decimal("0.00")
-        assert released.kept_containers == 0
         assert not matches()
+        assert payment_of(txn) is None
         # A match between rows that already existed leaves the row standing:
         # the release removes what the act CREATED, never what it named.
         assert db.session.get(Transaction, txn.id) is not None

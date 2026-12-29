@@ -1,9 +1,5 @@
-"""The undo's rules for a removal: a settled parent's rule as its arithmetic (finding N-229, ruling
-R-GG), the delete of the row it was handed (finding N-371), and the removal it refuses as an
-edit.
-"""
+"""A settled parent's rule for a removal, as its arithmetic (finding N-229, ruling R-GG)."""
 
-from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -12,24 +8,19 @@ import pytest
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.services import (
     entry_service,
-    statement_match,
     status_seam,
     transaction_service,
 )
 from app.services.money_moved import on_its_way
-from app.models.statement_match import StatementMatch
-from app.services.statement_match._acts import shares_named
-from app.services.statement_match._release import planned_removals
 
 from tests._empty import EMPTY_LIST
 from tests._events import event, planted
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
 
-from ._helpers import _record, _a_new_envelope, _posted_total, _a_swipe
+from ._helpers import _posted_total
 
 
 class TestTheSettledParentRuleIsTheArithmetic:
@@ -173,148 +164,3 @@ class TestTheSettledParentRuleIsTheArithmetic:
         db.session.flush()
 
         assert event(doomed.ref) is None
-
-
-class TestTheDeleteRemovesTheRowItWasHANDED:
-    """Finding **N-371**, plan step ``bank_import:X-gf-3a``.
-
-    ``_remove``'s transaction arm did ``db.session.get(Transaction, row_id)``
-    and handed the result to ``transaction_service.delete_transaction``, whose
-    signature says *the user the caller proved owns it* and which re-checks
-    ``user_id`` nowhere -- so the ownership of a row this path DESTROYS rested
-    on where its id had come from.  Its sibling arm never had the gap:
-    ``entry_service.delete_entry`` re-validates ownership through the parent
-    transaction chain itself, and that asymmetry is what made this one
-    invisible.
-
-    **A behavioural test cannot see this.**  Both spellings reach the same
-    instance through SQLAlchemy's identity map, so the same rows are deleted
-    either way and every figure agrees.  What the cases below grade is that
-    ``_remove`` reads :attr:`PlannedRemoval.subject` and not :attr:`row_id`.
-
-    **That is NARROWER than the invariant the finding states**, and saying so
-    is the point: *no id re-enters a query on a path that destroys* is not
-    graded here and cannot be, because ``db.session.get(Transaction,
-    row.subject.id)`` would satisfy every case below while re-introducing
-    exactly the lookup N-371 names.  The invariant is held by reading
-    ``_remove``, which is four lines long; these cases hold the half a test
-    can.
-    """
-
-    @staticmethod
-    def _an_act_that_created_an_envelope(seed_user):
-        """Record a line into a NEW envelope and return its match id.
-
-        The shape with a CONTAINER as well as a purchase, because the container
-        is what goes through the transaction arm -- the purchase goes through
-        ``entry_service``, which was never the finding.
-        """
-        line = _a_swipe(seed_user)
-        db.session.flush()
-        recorded = _record(
-            seed_user, line, new_envelope=_a_new_envelope(seed_user),
-        )
-        db.session.commit()
-        return recorded.match_id
-
-    def test_the_planned_removal_carries_the_row_it_names(self, seed_user):
-        """The instance, not just its id -- and it IS that row.
-
-        Asserted by identity against the row read back independently, so a
-        field carrying some other transaction of the right shape would fail.
-        """
-        match_id = self._an_act_that_created_an_envelope(seed_user)
-        match = db.session.get(StatementMatch, match_id)
-
-        planned = planned_removals(match, shares_named((match,))[match.id])
-
-        container = next(
-            row for row in planned.rows if row.is_container
-        )
-        assert container.subject is db.session.get(
-            Transaction, container.row_id,
-        )
-        assert container.subject.id == container.row_id
-
-    def test_the_row_removed_is_the_one_carried_and_not_the_one_named(self, seed_user):
-        """THE FIRING CONTROL, and the first version of it could not fire.
-
-        That version recorded which object reached
-        ``transaction_service.delete_transaction`` and compared it with the one
-        the removal carries -- and it passed with the refetch RESTORED, because
-        ``db.session.get`` returns the same instance out of the identity map.
-        A mutation run measured it: the whole file stayed green with
-        ``db.session.get(Transaction, row.row_id)`` back in ``_remove``.
-
-        What distinguishes the two is a removal whose ``subject`` and
-        ``row_id`` DISAGREE -- deliberately inconsistent, because *which of the
-        two does it use* is the only question here, and no consistent value can
-        be asked it.  A door reading the id deletes ``named``; one removing the
-        row it was handed deletes ``carried``.
-        """
-        # NOT RECURRING, because that is the only shape this path ever
-        # removes: a residual is a rule-less definition's row since plan step
-        # balance:X-bi-7b and a created envelope is built link-less (until
-        # 7b-3), so the delete verb's SOFT arm -- keyed on ``recurs`` -- is
-        # unreachable from here and its hard delete is what runs.  A RECURRING
-        # row would be flagged rather than removed, and both assertions below
-        # would read the same either way.  Built link-less here: the question
-        # is which of two ids the door reads, not what it deletes.
-        carried = a_transaction(
-            seed_user, name="Carried", amount="11.00", template=False,
-        )
-        named = a_transaction(
-            seed_user, name="Named", amount="12.00", template=False,
-        )
-        db.session.commit()
-        removal = statement_match.PlannedRemoval(
-            kind=statement_match.RowKind.TRANSACTION,
-            row_id=named.id,
-            # **Agreeing with NEITHER row**, so no reader keyed on the
-            # label can produce the right answer either: a first version said
-            # "Carried" and a label lookup would have passed.
-            label="neither of them",
-            cash_amount=Decimal("0.00"),
-            is_container=True,
-            subject=carried,
-        )
-
-        statement_match._release._remove(  # pylint: disable=protected-access
-            removal, seed_user["user"].id,
-        )
-        db.session.flush()
-
-        assert db.session.get(Transaction, carried.id) is None
-        assert db.session.get(Transaction, named.id) is not None
-
-    def test_two_removals_naming_one_row_are_equal_whatever_they_carry(self, seed_user):
-        """The carried instance is out of equality, and that is deliberate.
-
-        What makes two planned removals the same is which row they NAME; a
-        value whose equality depended on which instance happened to be attached
-        would make every comparison in this suite an identity-map assertion.
-
-        **A first version compared two `planned_removals` calls and could not
-        fail.**  Both run in one session, so both tuples hold the identical
-        instances out of the identity map, and `app/models/` defines no
-        `__eq__` -- so deleting `compare=False` compared an object with itself
-        and stayed green.  Two removals naming ONE row while carrying
-        DIFFERENT instances is the only shape that asks the question.
-        """
-        carried = a_transaction(
-            seed_user, name="Carried", amount="11.00", template=False,
-        )
-        other = a_transaction(
-            seed_user, name="Other", amount="12.00", template=False,
-        )
-        db.session.flush()
-        first = statement_match.PlannedRemoval(
-            kind=statement_match.RowKind.TRANSACTION,
-            row_id=carried.id,
-            label="Carried",
-            cash_amount=Decimal("0.00"),
-            is_container=True,
-            subject=carried,
-        )
-
-        assert first == replace(first, subject=other)

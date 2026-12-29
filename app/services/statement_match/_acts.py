@@ -2,7 +2,7 @@
 
 An act is only readable with BOTH its relations and what each of them names, and
 two readers need exactly that: the register's accepted list
-(:mod:`._accepted_view`) and the undo (:mod:`._release`).  What both share is
+(:mod:`._accepted_view`) and the undo (:mod:`._undo_plan`).  What both share is
 here: the loader (:func:`acts_of`, :data:`_WHOLE_ACT`), the invariant it narrows
 on (:data:`NAMES_A_BANK_LINE`), and what an act NAMES, first as the records
 themselves (:func:`shares_named`, step#6233) and then as the plan items and
@@ -25,7 +25,6 @@ from app.models.statement_match import (
     StatementMatchMember,
 )
 from app.models.transaction_entry import TransactionEntry
-from app.models.transfer import Transfer
 from app.services import transfer_legs
 from app.services.money_moved import Share, recorded_load, shares_in_hand
 
@@ -40,9 +39,8 @@ from app.services.money_moved import Share, recorded_load, shares_in_hand
 #: can only ever hand back its own account's lines and movements, and its own
 #: owner's created rows.
 #:
-#: **It is also what deleted the WARM.**  :func:`~._release.planned_removals`
-#: reached each
-#: created subject with ``db.session.get`` -- right for the door, which reads
+#: **It is also what deleted the WARM.**  The undo reached each
+#: created subject with ``db.session.get`` -- right for the door, which read
 #: one act, and 478 queries for a reader folding 230 -- so the bulk paths
 #: warmed the identity map first and then had to HOLD the result, SQLAlchemy's
 #: identity map being weak.  A relationship loaded here is held by the act, so
@@ -72,17 +70,9 @@ _WHOLE_ACT = (
         StatementMatchCreation.entry,
     ).joinedload(TransactionEntry.transaction).options(recorded_load()),
     # A transfer the act made (task#5267): the register keys it by its two
-    # legs (``_accepted_view._made_by``), which read its endpoints.  And each
-    # side's record with the act naming it (task#5270): the undo asks whether
-    # another act names the OTHER side (``_made_transfers._other_side_act``),
-    # so a fold over many acts walks loaded rows, not one query per transfer.
-    *(
-        selectinload(StatementMatch.creations).selectinload(
-            StatementMatchCreation.transfer,
-        ).selectinload(side).selectinload(
-            TransactionEntry.match_member,
-        ).selectinload(StatementMatchMember.match)
-        for side in (Transfer.expense_movements, Transfer.income_movements)
+    # legs (``_accepted_view._made_by``), which read its endpoints.
+    selectinload(StatementMatch.creations).selectinload(
+        StatementMatchCreation.transfer,
     ),
 )
 
@@ -204,12 +194,10 @@ def acts_of(
     relation added later would otherwise be loaded by one reader and lazily
     fetched per row by the other; it is stated once, in :data:`_WHOLE_ACT`.
 
-    **It filters on the OWNER as well as the account**, which the write door
-    :func:`~._release.release_match` already does.  The account implies the owner
+    **It filters on the OWNER as well as the account**, and the write door
+    :func:`~._release.release_matches` reads through it.  The account implies the owner
     (``fk_statement_matches_owner``), so the second column can only ever be
-    redundant -- and a reader feeding a destructive control's confirmation
-    narrows by the same two columns the control itself does rather than by one
-    of them.  Named by adversarial security review 2026-08-24.
+    redundant.  Named by adversarial security review 2026-08-24.
 
     The ORDER is the panel's (newest first) and costs the other caller nothing,
     where an unordered read would have to be sorted twice.

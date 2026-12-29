@@ -53,11 +53,11 @@ The public surface, and what each piece is for:
   (plan step ``bank_import:X-f6a-4``): a restated line, or a first import
   that named the wrong Shekel account, used to end that account's ability to
   import for good.
-  It removes what the BANK said, and what the owner had put down shows again; a
-  row only the match marked Paid stays Paid on that day -- but it MOVES MONEY where the review had
-  CREATED a row from one of those lines (ruling **R-GG**): the row goes with
-  the line, and the receipt says how many and how much.  *It said
-  BALANCE-NEUTRAL until plan step ``bank_import:X-gr`` (finding **BI-487**).*
+  It removes what the BANK said, and what the owner had put down shows again.  So it
+  MOVES MONEY where only the bank's word recorded some: a row the review had CREATED
+  from one of those lines goes with the line (ruling **R-GG**), and the receipt says
+  how many and how much; and one that only the match said was paid is unpaid again
+  (step#7253).
 * :func:`remove_line` -- the undo for ONE recorded line, returning
   :class:`LineRemoval` (step#1241, ruling#5281): the repair a reworded line
   owes, which a whole import's delete could reach only by deleting every

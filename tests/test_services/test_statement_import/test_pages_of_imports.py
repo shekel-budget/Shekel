@@ -160,18 +160,18 @@ class TestThePreviewsFoldOnlyThePage:
         account_id = seed_user["account"].id
         by_import = matches_by_import(account_id)
         asked = []
-        folded = _reads.removals_by_match
+        folded = _reads.undo_plans
 
-        def recording(owner_id, account_id, match_ids):
+        def recording(owner_id, account_id, ending):
             """Record which acts the fold is asked for, then fold them."""
-            asked.append(set(match_ids))
-            return folded(owner_id, account_id, match_ids)
+            asked.append(ending)
+            return folded(owner_id, account_id, ending)
 
-        monkeypatch.setattr(_reads, "removals_by_match", recording)
+        monkeypatch.setattr(_reads, "undo_plans", recording)
 
         [oldest] = _page(seed_user, 2).records
 
-        assert asked == [set(by_import[oldest.import_id])]
+        assert asked == [{oldest.import_id: by_import[oldest.import_id]}]
         assert len(by_import[oldest.import_id]) == 1
         assert oldest.removes.rows == 1
         assert oldest.removes.cash == Decimal("-10.00")

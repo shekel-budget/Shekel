@@ -14,8 +14,8 @@ promised a repair nothing in ``app/`` could perform.
   answers without saying how many is the shape every other figure on this
   receipt exists to refuse;
 * it RELEASES every match naming one of those lines rather than letting the
-  database shred the membership -- and the settle days those matches wrote
-  STAY, because they are the app's own record;
+  database shred the membership -- and what he entered STAYS, while a bill only a
+  match said was paid waits to be paid again;
 * it forgets the source-account pairing exactly when the last import from that
   source goes, which is what makes a wrongly-recorded pairing repairable;
 * after it runs, the account can import again -- the round trip that closes
@@ -25,7 +25,8 @@ The refusals are FIRING CONTROLS: an unknown id and another owner's import are
 states no ordinary use produces, so each is planted and its refusal asserted.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -50,13 +51,14 @@ from app.services.statement_import import (
 )
 
 from tests import _csv_builder as build
-from tests._events import matches, payment_of
+from tests._events import all_events, all_made, matched, matches, payment_of
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import create_second_checking
+from tests._undo_outcomes import a_match_that_may_not_be_undone, an_envelope_filled_from
 
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV
@@ -414,7 +416,7 @@ class TestItReleasesTheANCHORSItsLinesSupported:
 
 
 class TestItReleasesRatherThanOrphans:
-    """A match may not lose its bank lines, and the days it wrote stay."""
+    """A match may not lose its bank lines, and what he entered stays."""
 
     def test_it_releases_a_match_naming_one_of_its_lines(self, seed_user):
         """The act is DELETED, not left standing with an empty bank side.
@@ -436,40 +438,34 @@ class TestItReleasesRatherThanOrphans:
 
         assert removal.matches_released == 1
         assert not matches()
-        assert not payment_is_explained(txn)
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
-    def test_the_settle_day_the_match_wrote_is_unchanged(self, seed_user):
-        """MONEY: the delete removes what the BANK said, not what the app knows.
+    def test_the_day_he_paid_it_is_his_again(self, seed_user):
+        """MONEY: the delete removes what the BANK said, not what he did.
 
-        A settle day is the app's own record of when money moved, and the bank
-        is still the best evidence it has -- so reverting a correction in order
-        to tidy a relation would throw away the fact and keep the bookkeeping.
-        This is ``release_match``'s own rule, asked of the door that calls it.
+        Marked paid the day after the line posted, matched, and the import deleted: it is
+        still paid, on his own day.
         """
         statement = an_import(seed_user)
         posted = seed_user["bootstrap_period"].start_date
+        his = posted + timedelta(days=1)
         line = a_bank_line(
             seed_user, statement, amount="-180.00", posted_on=posted,
         )
-        txn = a_transaction(seed_user, amount="180.00")
+        txn = a_transaction(
+            seed_user, amount="180.00", status=StatusEnum.DONE, settled_on=his,
+        )
         _match(seed_user, line, txn)
-        db.session.refresh(txn)
         assert payment_of(txn).side.bank_day.day == posted
 
         _undo(seed_user, statement.id)
 
-        db.session.refresh(txn)
-        assert payment_of(txn).side.bank_day.day == posted
+        assert payment_of(txn).happened_on == his
+        assert not payment_is_explained(txn)
         assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
 
-    def test_the_released_rows_are_matchable_again(self, seed_user):
-        """What comes back is the QUESTION, which is the point of a release.
-
-        FIRING CONTROL for the defect this door exists not to create: if the
-        act were left standing without its lines, this row would report as
-        already-matched forever and no door could free it.
-        """
+    def test_a_bill_only_the_match_said_was_paid_waits_again(self, seed_user):
+        """Nobody else said it was paid, and the line that did has gone (step#7253)."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, amount="-180.00")
         txn = a_transaction(seed_user, amount="180.00")
@@ -478,7 +474,8 @@ class TestItReleasesRatherThanOrphans:
 
         _undo(seed_user, statement.id)
 
-        assert not payment_is_explained(txn)
+        assert payment_of(txn) is None
+        assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
     def test_a_match_spanning_two_imports_is_released_whole(self, seed_user):
@@ -514,6 +511,51 @@ class TestItReleasesRatherThanOrphans:
         assert not matches()
         assert _rows("budget.bank_statement_lines", "id", kept.id) == 1
         assert lines_explained_on(seed_user["account"].id) == frozenset()
+
+
+class TestItsMatchesAreUndoneTogether:
+    """One answer for every match on its lines, worked out before any of them ends."""
+
+    def test_an_envelope_its_lines_filled_goes_whole(self, seed_user):
+        """$10.00, $20.00 and $30.00 filed into one new envelope: each alone leaves it standing."""
+        envelope, statement, _ = an_envelope_filled_from(
+            seed_user, ("10.00", 1), ("20.00", 2), ("30.00", 5),
+        )
+        envelope_id = envelope.id
+
+        undone = _undo(seed_user, statement.id)
+        db.session.commit()
+
+        # Its three purchases, and itself.
+        assert (undone.rows_removed, undone.cash_removed) == (4, Decimal("-60.00"))
+        assert _rows("budget.transactions", "id", envelope_id) == 0
+        assert not all_events()
+        assert not all_made()
+
+    def test_one_that_may_not_be_undone_keeps_them_all(self, seed_user, seed_periods):
+        """The rent may not go back to waiting, so the water bill beside it stays paid too."""
+        account, _, rent, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
+        water = a_transaction(
+            seed_user, name="Water", amount="35.00", account=account, period=seed_periods[1],
+        )
+        statement = db.session.query(StatementImport).filter_by(account_id=account.id).one()
+        beside = a_bank_line(
+            seed_user, statement, amount="-35.00",
+            posted_on=seed_periods[1].start_date + timedelta(days=1),
+        )
+        db.session.commit()
+        matched(beside, water)
+        db.session.commit()
+        before = matches()
+        assert len(before) == 2
+
+        with pytest.raises(ValidationError, match="would leave it unpaid, and that is refused"):
+            delete_import(statement.id, seed_user["user"].id, account.id)
+        db.session.commit()
+
+        assert matches() == before
+        assert payment_of(rent) is not None and payment_of(water) is not None
+        assert _rows("budget.statement_imports", "id", statement.id) == 1
 
 
 class TestThePairingOutlivesNoImportThatTaughtIt:

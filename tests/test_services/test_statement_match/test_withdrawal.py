@@ -409,7 +409,7 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         outcome = _delete(seed_user, rows[0])
 
         assert outcome.withdrawn.matches == 0
-        assert events_of(rows[1]) and events_of(rows[2])
+        assert [db.session.get(Transaction, row.id) for row in rows] == [None, *rows[1:]]
         assert line.id not in _matched_line_ids(seed_user)
 
     def test_losing_every_row_at_once_withdraws_the_act(self, seed_user):
@@ -591,7 +591,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
 
     **The first version of this class did not reach the code it named**: it
     released an act built through the FORM door, which creates nothing, so
-    ``planned_removals`` returned no rows and ``_remove`` was never called at
+    ``_remove`` was never called at
     all -- a control over a claim it could not fail on (adversarial review,
     2026-08-25).  The act below CREATES a container, so the removal path runs.
     """
@@ -605,7 +605,7 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         )
         db.session.flush()
 
-        assert released.removed_rows >= 1, (
+        assert released.removed, (
             "the purchase it created goes; this is the path _remove runs on"
         )
         assert db.session.get(Transaction, created.transaction_id) is None, (
@@ -621,8 +621,8 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         owner then adds a $7.00 purchase to that envelope by hand, and a
         second act matches it to its own -$7.00 line.  Releasing the FIRST act
         takes back its own purchase and nothing else: the envelope still holds
-        the hand purchase, so it is not removed (``_container_survives``'
-        content arm) and the shared delete verb -- which takes every movement
+        the hand purchase, so it is not removed and the shared delete verb -- which takes every
+        movement
         of a row it removes off the books -- never reaches the second act.
         **The revision is not what holds it**: adding a purchase underneath
         does not move the envelope's ``version_id``, asserted below as the
@@ -656,8 +656,8 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         assert match_on(second_line.id) is not None, (
             "releasing one act took another with it"
         )
-        assert released.removed_rows == 1
-        assert released.kept_containers == 1
+        assert len(released.removed) == 1
+        assert len(released.stays) == 1
         assert event(created.entry_id) is None
         assert db.session.get(Transaction, envelope.id) is not None
         assert event(hand.ref) is not None

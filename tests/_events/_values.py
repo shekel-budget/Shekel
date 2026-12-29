@@ -240,7 +240,6 @@ class Made:
         what: What it made: the plan, a row or a transfer, or a purchase by its
             :attr:`Event.ref`.
         by_hand_at: When a person first changed anything the match made, or ``None``.
-        handed_on: Whether another match made it, and passed the record on when it was undone.
     """
 
     line_ids: frozenset[int]
@@ -248,4 +247,3 @@ class Made:
     owner_id: int
     what: Plan | int
     by_hand_at: datetime | None
-    handed_on: bool

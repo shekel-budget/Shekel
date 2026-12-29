@@ -212,6 +212,10 @@ def test_nothing_changed(envelope, transfer):
         (version, item) for version, item in _versions() if item is not None
     ] == [(transfer.version_id, transfer.template.version_id)]
     assert envelope.version_id in [version for version, item in _versions() if item is None]
+    # The older app's word for a record another match passed on: it says each match made its own.
+    assert db.session.execute(text(
+        "SELECT inherited FROM budget.statement_match_creations"
+    )).scalars().all() == [False] * 3
 
     _up()
 

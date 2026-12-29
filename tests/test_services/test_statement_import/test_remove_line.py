@@ -10,7 +10,7 @@ showed it.  This door removes the line itself.
 * the line goes with every sighting, source id and skip it has, and every
   import that showed it STANDS, one line fewer;
 * the match naming it is released whole, taking any row the review created
-  from it, and a refusing release blocks the whole act;
+  from it that he has not changed, and a refused undo blocks the whole act;
 * every placed balance worked out over its day is withdrawn, the imports' own
   among them, and the release names no import;
 * a merchant only that line named, with no rule, is forgotten -- keyed by the
@@ -24,6 +24,8 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.anchor_release import AnchorRelease
@@ -46,14 +48,15 @@ from app.services.statement_import._reads import orphan_merchants_by_import
 
 from tests import _csv_builder as build
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
-from tests._events import event, matches
-from tests._explained import lines_explained_on, payment_is_explained
+from tests._events import event, match_on, matches, payment_of
+from tests._explained import lines_explained_on
 from tests._filed_lines import a_purchase_in_a_minted_envelope
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_line_id, an_import
 from tests._test_helpers import capture_sql_statements, create_second_checking
+from tests._undo_outcomes import a_match_that_may_not_be_undone
 
 from .test_undo import _ENTRIES, _file, _import, _match, _placements, _rows
 
@@ -209,8 +212,8 @@ class TestTheOwnersSkipGoesWithIt:
 class TestTheMatchIsReleasedWhole:
     """``fk_statement_match_members_line_account`` refuses the delete otherwise."""
 
-    def test_the_match_goes_and_its_row_is_matchable_again(self, seed_user):
-        """What comes back is the question, as the import delete's does."""
+    def test_the_match_goes_and_its_bill_waits_to_be_paid(self, seed_user):
+        """Only the match said it was paid, so it is a plan again."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, amount="-180.00")
         txn = a_transaction(seed_user, amount="180.00")
@@ -222,7 +225,8 @@ class TestTheMatchIsReleasedWhole:
         assert removal.match_released is True
         assert removal.freed_lines == 0
         assert not matches()
-        assert not payment_is_explained(txn)
+        assert payment_of(txn) is None
+        assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
     def test_a_match_naming_two_lines_frees_the_other_and_says_so(self, seed_user):
         """The other line goes back to unexplained and stays recorded.
@@ -277,13 +281,8 @@ class TestTheMatchIsReleasedWhole:
         )
         assert event(created.entry_id) is None
 
-    def test_a_refusing_release_blocks_the_whole_act(self, seed_user):
-        """The owner edited the created purchase, so nothing may go.
-
-        The preview says the refusal instead of a figure, and the press
-        raises it before anything is written: the line, its match and the
-        purchase all stand.
-        """
+    def test_a_created_row_the_owner_edited_stays_when_its_line_goes(self, seed_user):
+        """It is his now (Decision 6077): the line goes, and his $25.00 purchase does not."""
         line, created = a_purchase_in_a_minted_envelope(
             seed_user, amount="-25.00",
         )
@@ -294,16 +293,32 @@ class TestTheMatchIsReleasedWhole:
         db.session.flush()
 
         preview = _preview(seed_user, line.id)
-        assert "you have edited that row since" in preview.blocked
+        removal = _remove(seed_user, line.id)
+
+        assert (preview.blocked, preview.rows, preview.cash) == (None, 0, Decimal("0.00"))
+        assert (removal.rows_removed, removal.cash_removed) == (0, Decimal("0.00"))
+        assert event(created.entry_id).amount == Decimal("25.00")
+
+    def test_a_refused_undo_blocks_the_whole_act(self, seed_user, seed_periods):
+        """The rent may not go back to waiting, so the line, its match and the rent all stand.
+
+        The preview says the refusal instead of a figure, and the press raises it before
+        anything is written.
+        """
+        account, line, bill, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
+        owner_id = seed_user["user"].id
+        (recorded,) = lines_posted_on(owner_id, account.id, line.posted_on)
+        preview = recorded.removal
+        assert "would leave it unpaid, and that is refused" in preview.blocked
         assert (preview.rows, preview.cash) == (0, Decimal("0.00"))
 
         with pytest.raises(ValidationError) as caught:
-            _remove(seed_user, line.id)
+            remove_line(line.id, owner_id, account.id)
+        db.session.commit()
 
         assert str(caught.value) == preview.blocked
         assert _rows("budget.bank_statement_lines", "id", line.id) == 1
-        assert len(matches()) == 1
-        assert event(created.entry_id) is not None
+        assert match_on(line.id).event_refs == {payment_of(bill).ref}
 
 
 class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:

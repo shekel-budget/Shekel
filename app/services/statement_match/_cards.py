@@ -469,7 +469,7 @@ class ActCard:
         four** -- so this is non-empty for exactly ONE of them, and the card
         stays one line for the other 219.  An earlier draft of this module's
         card claimed *0 of 221 acts have either to say*; that figure is
-        :attr:`~._release.PlannedRemovals.rows`' (removals), and applying it
+        :attr:`~._undone.UndoPlan.removed`'s, and applying it
         to member rows was measured false by adversarial review.
 
         Returns:

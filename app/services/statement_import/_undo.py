@@ -13,17 +13,18 @@ first import that named the wrong Shekel account -- ended that account's ability
 to import for good, while the refusal's own message promised a repair the app
 could not perform.  This is that repair.
 
-**It takes what the BANK said, and nothing the owner entered** (step#7252).  Each
-accepted match of these lines ends as an undo ends it
-(:func:`~app.services.statement_match.release_match`): its rows are matchable again and
-read as they were entered, so where the bank's day or amount was another, a balance
-changes.
+**It takes what the BANK said, and nothing the owner entered** (step#7252).  The accepted
+matches of these lines end as an undo ends them, all at once
+(:func:`~app.services.statement_match.release_matches`): their rows are matchable again and
+read as they were entered, or are unpaid where only the match said they were paid, so a
+balance can change.
 
 **A row the review pass CREATED from one of these lines is not the app's own
 record**: it exists only because that line did, and destroying the line while
 keeping it leaves a movement in the books that nothing accounts for.  So it
-goes with the line, through the same release door (plan step ``bank_import:X-f6f``,
-ruling **R-GG**, which amends **R-GB**).  The receipt says how many rows and how
+goes with the line, unless the owner has changed it (step#7253), through the same
+release door (plan step ``bank_import:X-f6f``, ruling **R-GG**, which amends
+**R-GB**).  The receipt says how many rows and how
 much (:class:`ImportRemoval`), and the confirmation names them before the
 button is pressed -- a destructive act whose report is a single word leaves the
 owner unable to tell a no-op from a much larger removal than they meant.
@@ -88,7 +89,7 @@ from decimal import Decimal
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import StatementImport
-from app.services.statement_match import release_match
+from app.services.statement_match import release_matches
 
 from ._anchor import LineChange, release_anchors_from
 from ._identity import forget_identity_if_last
@@ -266,52 +267,14 @@ def _owned_import(
     return statement_import
 
 
-def _release_matches(
-    import_id: int, owner_id: int, account_id: int,
-) -> "tuple[int, int, Decimal]":
-    """Release every accepted match naming a line this import owns, and tally.
-
-    **Each goes through the ONE door that releases a match**, which is why this
-    package calls up into its sibling at all (see the module docstring).  What
-    that door removes is what this function counts: it decides which created
-    rows go and which containers stay, and a tally re-derived here would be a
-    second answer to a question the act has already answered.
-
-    Args:
-        import_id: The import being undone.
-        owner_id: The user the route proved owns the account.
-        account_id: The account.
-
-    Returns:
-        ``(matches_released, rows_removed, cash_removed)``.
-
-    Raises:
-        ValidationError: From a release -- a match gone since it was read, or
-            one whose created row the owner has edited.  It takes the whole
-            delete with it rather than leaving an import half undone.
-    """
-    # The SAME read the page previews with, so a confirmation cannot count
-    # differently from the act it confirms.
-    match_ids = matches_by_import(account_id).get(import_id, [])
-    released = [
-        release_match(match_id, owner_id, account_id)
-        for match_id in match_ids
-    ]
-    return (
-        len(match_ids),
-        sum(one.removed_rows for one in released),
-        sum((one.removed_cash for one in released), Decimal("0.00")),
-    )
-
-
 def delete_import(
     import_id: int, owner_id: int, account_id: int,
 ) -> ImportRemoval:
     """Undo one import: its lines, the matches naming them, and its pairing.
 
     The order is the guarantee.  Every fact the report needs is read while the
-    rows still exist; the affected matches are RELEASED, each through the one
-    door that releases a match; only then is the import removed, taking its
+    rows still exist; the affected matches are RELEASED together, through the one
+    door that releases any; only then is the import removed, taking its
     sightings and every line it alone sighted with it; and the source-account
     pairing is reconsidered afterwards, because whether it survives depends
     on what is left.
@@ -329,9 +292,8 @@ def delete_import(
     Raises:
         ValidationError: When *import_id* names no import on this owner's
             account, when a match naming its lines has gone since it was read,
-            or when one of those matches created a row the owner has EDITED
-            since -- that release refuses, and the refusal takes the whole
-            delete with it rather than leaving an import half undone.
+            or when one of those matches may not be undone -- the refusal takes
+            the whole delete with it rather than leaving an import half undone.
     """
     statement_import = _owned_import(import_id, owner_id, account_id)
     doomed = _Doomed.of(statement_import)
@@ -361,14 +323,12 @@ def delete_import(
     # its line (``fk_statement_line_skips_line_account``).
     #
     # **The SAME read the page previews with** (:func:`~._reads
-    # .skips_by_import`), which is what ``_release_matches`` says of
-    # ``matches_by_import`` one line down and for the identical reason: a
-    # confirmation that counted differently from the act it confirms would be
-    # a confirmation that lies, and this figure is on both.
+    # .skips_by_import`), and ``matches_by_import`` below it for the identical
+    # reason: a confirmation that counted differently from the act it confirms
+    # would be a confirmation that lies, and both figures are on both.
     skips_forgotten = skips_by_import(account_id).get(import_id, 0)
-    matches_released, rows_removed, cash_removed = _release_matches(
-        import_id, owner_id, account_id,
-    )
+    match_ids = matches_by_import(account_id).get(import_id, [])
+    undone = release_matches(match_ids, owner_id, account_id)
 
     # **Every anchor this delete undercuts is withdrawn BEFORE the rows go,
     # naming this import as the cause**, because an anchor is a conclusion
@@ -425,11 +385,11 @@ def delete_import(
         declared_start=doomed.declared_start,
         declared_end=doomed.declared_end,
         lines_removed=0 if owned is None else owned.count,
-        matches_released=matches_released,
+        matches_released=len(match_ids),
         identity_forgotten=identity_forgotten,
         merchants_forgotten=merchants_forgotten,
         anchors_released=anchors_released,
-        rows_removed=rows_removed,
-        cash_removed=cash_removed,
+        rows_removed=len(undone.removed),
+        cash_removed=undone.removed_cash,
         skips_forgotten=skips_forgotten,
     )

@@ -4,10 +4,11 @@ Revision ID: a27c4e9b1f83
 Revises: e94b7c1d5a38
 Create Date: 2026-12-29
 
-Step#7253, task#7559 (Decision 6538)::
+Step#7253, tasks #7559 and #7560 (Decision 6538)::
 
     budget.statement_match_creations   + changed_by_hand_at
                                        - created_version_id, created_definition_version_id
+                                       - inherited
 
 **Why.**  Undoing a match takes away what the match made, unless the owner has changed it.  The
 record told that by the version the thing had when it was made, and the app's own writes move a
@@ -28,8 +29,14 @@ match made, which is one thing:
 
 The dates are the log's where it has one, else the moment of this upgrade.
 
+**Whether a record was handed from one match to another goes too** (``inherited``, migration
+``b5e1d8c3a7f2``).  It told the screens to say a transfer was made by a Transfer press and not by
+the match holding the record.  What a match made now goes with the last line that shows it,
+whichever match that is, and the screens say that instead.
+
 **The downgrade gives each record its subject's present version**, which the older app reads as
-unchanged, or for a dated one a version no subject reaches, which it reads as changed.
+unchanged, or for a dated one a version no subject reaches, which it reads as changed.  It says
+of every record that its own match made the thing, as that app did before the flag.
 """
 
 import sqlalchemy as sa
@@ -46,6 +53,8 @@ _TABLE = "statement_match_creations"
 _DATE = "changed_by_hand_at"
 _VERSION = "created_version_id"
 _ITEM_VERSION = "created_definition_version_id"
+_HANDED = "inherited"
+_ONLY_A_TRANSFERS = "ck_statement_match_creations_inherited_transfer"
 
 #: The checks on the two versions, each with its rule.
 _VERSION_CHECKS = {
@@ -132,7 +141,7 @@ _VERSION_THEM = f"""
 
 
 def upgrade():
-    """Add the date, give it to what somebody has changed so far, and drop the versions."""
+    """Add the date, give it to what somebody has changed so far, and drop what it replaces."""
     bind = op.get_bind()
     op.add_column(_TABLE, sa.Column(_DATE, sa.DateTime(timezone=True)), schema="budget")
     dated = bind.execute(sa.text(_DATE_THEM)).rowcount
@@ -140,11 +149,13 @@ def upgrade():
         op.drop_constraint(name, _TABLE, schema="budget", type_="check")
     op.drop_column(_TABLE, _ITEM_VERSION, schema="budget")
     op.drop_column(_TABLE, _VERSION, schema="budget")
+    op.drop_constraint(_ONLY_A_TRANSFERS, _TABLE, schema="budget", type_="check")
+    op.drop_column(_TABLE, _HANDED, schema="budget")
     print(f"step#7253: {dated} record(s) of what a match made hold a change by hand.")
 
 
 def downgrade():
-    """Put the versions back, a dated record's as one its subject has left."""
+    """Put back the versions, a dated record's as one its subject has left, and the flag."""
     bind = op.get_bind()
     op.add_column(_TABLE, sa.Column(_VERSION, sa.Integer()), schema="budget")
     op.add_column(_TABLE, sa.Column(_ITEM_VERSION, sa.Integer()), schema="budget")
@@ -153,3 +164,11 @@ def downgrade():
     for name, rule in _VERSION_CHECKS.items():
         op.create_check_constraint(name, _TABLE, rule, schema="budget")
     op.drop_column(_TABLE, _DATE, schema="budget")
+    op.add_column(
+        _TABLE,
+        sa.Column(_HANDED, sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        schema="budget",
+    )
+    op.create_check_constraint(
+        _ONLY_A_TRANSFERS, _TABLE, f"transfer_id IS NOT NULL OR NOT {_HANDED}", schema="budget",
+    )

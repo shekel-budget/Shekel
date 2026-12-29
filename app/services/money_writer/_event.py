@@ -21,7 +21,7 @@ from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label, was_out_by_then
 
-from ._bank_day import owner_denies
+from ._bank_day import owner_denies, write_day
 from ._by_hand import purchase_changed
 from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
@@ -123,7 +123,7 @@ def record(
             )
     if isinstance(plan, Transfer):
         rows = _sides_of_a_transfer(plan, sides, said)
-        _state_figure(plan, said.figure)
+        state_figure(plan, said.figure)
     else:
         (side,) = sides
         rows = (TransactionEntry(
@@ -193,7 +193,7 @@ def _common(
 
 def edit(
     side_id: int, *, figure: Figure | None = None, name: str | None = None,
-    own_day: date | None = None,
+    own_day: date | None = None, day_beneath: SettleDay | None = None,
 ) -> bool:
     """Correct how much moved, what it is called, or the day it happened.
 
@@ -217,13 +217,17 @@ def edit(
             line is matched to it, is read off the line from then on and is not stored.
         name: What it is called; never given for a transfer's side.
         own_day: The day a purchase was made, where the owner changed it.
+        day_beneath: The posting day *own_day* gives the purchase beneath the bank line
+            matched to it, where it gives one.  Written only while a line is matched:
+            otherwise the posting day is :func:`state_bank_day`'s.
 
     Returns:
         Whether anything was written.
 
     Raises:
         ValidationError: When *figure* is another amount and a bank line is matched to the
-            record, or to a transfer's other side.  Nothing is written.
+            record, or to a transfer's other side; or *day_beneath* is on or before its
+            account's opening.  Nothing is written.
     """
     (row,) = records([side_id])
     transfer = transfer_of(row)
@@ -231,8 +235,11 @@ def edit(
         figure = None
     if transfer is not None:
         changed = _name_the_sides(transfer)
-        changed = (figure is not None and _state_figure(transfer, figure)) or changed
+        changed = (figure is not None and state_figure(transfer, figure)) or changed
     else:
+        beneath_a_line = own_day is not None and row.line_day is not None
+        if beneath_a_line and day_beneath is not None:
+            reject_movement_before_books_open(row.account_id, day_beneath.day)
         stated = {"description": name, "purchased_on": own_day}
         if figure is not None:
             stated |= {
@@ -244,8 +251,8 @@ def edit(
             # it is then put right to Jan 21: a balance cannot have had money not yet spent.
             row.reconciled_by_id = None
         changed = _assign(row, stated)
-        if own_day is not None and row.line_day is not None:
-            _end_a_posting_day_before(row, own_day)
+        if beneath_a_line:
+            _follow_beneath_the_line(row, own_day, day_beneath)
         if changed and not row.covers_settlement:
             purchase_changed(side_id)
     if changed:
@@ -285,19 +292,27 @@ def _the_bank_says(
     )
 
 
-def _end_a_posting_day_before(purchase: TransactionEntry, bought: date) -> None:
-    """End the posting day he gave *purchase* where it is before the day he now bought it.
+def _follow_beneath_the_line(
+    purchase: TransactionEntry, bought: date, given: SettleDay | None,
+) -> None:
+    """Put the posting day stored beneath *purchase*'s bank line right with its bought day.
 
-    Reached only while a bank line is matched to it: the pages show the line's day, the new
-    day is held against that one, and his own stands underneath, where the database refuses
-    it beside a later bought day (``ck_transaction_entries_settled_not_before_purchase``).
-    A purchase still ticked in a balance is taken to have posted the day it was bought; of
-    any other nobody has said a day that still holds.
+    The pages show the line's day, the new bought day is held against that one, and his own
+    posting day stands underneath, to be read again once the match is undone.  Where the new
+    day gives it one (*given*), it moves there.  Where it gives none, one before the day it is
+    now bought ends, since the database refuses the two together
+    (``ck_transaction_entries_settled_not_before_purchase``): a purchase still ticked in a
+    balance is taken to have posted the day it was bought; of any other nobody has said a day
+    that still holds.
 
     Args:
         purchase: The purchase, its new bought day and its tick written.
         bought: That day.
+        given: The posting day it gives, or ``None``.
     """
+    if given is not None:
+        write_day(purchase, given)
+        return
     if purchase.settled_on is None or purchase.settled_on >= bought:
         return
     ticked = purchase.reconciled_by_id is not None
@@ -330,7 +345,7 @@ def _name_the_sides(transfer: Transfer) -> bool:
     return any(changed)
 
 
-def _state_figure(transfer: Transfer, figure: Figure) -> bool:
+def state_figure(transfer: Transfer, figure: Figure) -> bool:
     """Store a transfer's one amount and who said it; say whether either differed."""
     stated = SettledFigure(
         figure.amount, ref_cache.movement_figure_source_id(figure.source),
@@ -357,4 +372,4 @@ def close_at_nothing(
         if transfer.settled_figure_pair is not None:
             transfer.settled_figure_pair = None
         return
-    _state_figure(transfer, Figure(Decimal("0.00"), source))
+    state_figure(transfer, Figure(Decimal("0.00"), source))

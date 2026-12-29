@@ -31,6 +31,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
+from app.services import transfer_service
 from app.services.old_card_payment import is_an_old_payment
 from app.services.payoff_row import is_payoff_row
 from tests._card_charges import plan_charge
@@ -48,6 +49,7 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _typed_over,
 )
 from tests.test_routes.test_card_payment_doors import _flashes
+from tests.test_routes.test_card_payoff_put_off import _captions
 from tests.test_routes.test_card_repeating_row_moved import _move, _save
 from tests.test_routes.test_the_card_payment_door import (
     _apply,
@@ -356,6 +358,34 @@ class TestOneTypedOver:
         assert _status(_row_on(payment, _JAN_30)) is StatusEnum.CANCELLED
         assert _status(kept) is StatusEnum.PROJECTED
         assert (kept.due_date, kept.pay_period_id) == (_FEB_20, seed_periods[2].id)
+
+    def test_kept_it_does_not_answer_for_the_paychecks_own(
+        self, owed, auth_client, seed_user, seed_periods,
+    ):
+        """Kept in Jan 30's paycheck, whose own payment is cancelled: Jan 16's popup says that.
+
+        The $300.00 is money of its own, so what the card owes waits for Feb 13's.
+        """
+        card, payment = owed
+        kept = _moved_to_feb_20(auth_client, payment, seed_periods)
+        _typed_over(seed_user, payment, _JAN_27)
+        _apply(
+            auth_client, _read_chooser(_switch(auth_client, card, "payoff")),
+            {f"conflict_decision_{kept.id}": "keep"},
+        )
+        own = _row_on(payment, _JAN_30)
+        transfer_service.update_transfer(
+            own.id, own.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
+        )
+        db.session.commit()
+
+        words, _hidden = _captions(
+            auth_client, _row_on(payment, _JAN_16),
+        )[seed_periods[2].id]
+        assert words == (
+            "The Jan 16 payment will be cancelled, not moved. The Jan 30 payment stays "
+            "cancelled, so what the card owes waits for the Feb 13 payment."
+        )
 
     def test_beside_one_only_moved_it_alone_is_asked_about(
         self, owed, auth_client, seed_user, seed_periods,

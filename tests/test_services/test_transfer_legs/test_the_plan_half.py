@@ -369,9 +369,7 @@ def _recorded(ctx, account):
 
 def _linked(ctx, account, period):
     """Return which of *account* a transfer filed under *period* pays into."""
-    return transfer_linked_account_ids(
-        ctx, [account.id], [period.id],
-    )
+    return transfer_linked_account_ids(ctx, [account.id], [period.id])
 
 
 class TestTheContributionFeedsReadTheParent:
@@ -398,6 +396,7 @@ class TestTheContributionFeedsReadTheParent:
                 for r in recorded_transfers_in(account.id, ctx)
             ] == [(None, period.start_date, _AMOUNT, False)]
             assert _linked(ctx, account, period) == frozenset({account.id})
+            assert _linked(ctx, account, seed_periods[3]) == frozenset()
             assert _recorded(ctx, account) == {period.start_date: _AMOUNT}
 
     def test_a_cancelled_contribution_links_the_account_and_counts_nothing(

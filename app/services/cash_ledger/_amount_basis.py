@@ -7,7 +7,7 @@ it is the seam the package docstring's table already draws: what a row's amount
 IS is a question about the ROW and its rules, and it lives next door; what the
 owner's live producers ANSWER is a question about the OWNER and a SCENARIO, and
 that is this module.  Nothing here classifies a row, dispatches a rule or
-resolves a figure -- :class:`AmountBasis` is data and its three constructors
+resolves a figure -- :class:`AmountBasis` is data and its two constructors
 resolve nothing at all.
 
 **Shaving prose to stay under the cap was the alternative, and this project has
@@ -35,7 +35,6 @@ from app.services import income_service, salary_row_pricing
 from app.services.income_service import PaycheckPricing
 from app.services.loan_ledger import LoanCalendars
 from app.services.salary_row_pricing import SalaryPricing
-from app.services.scenario_resolver import require_baseline_scenario
 
 
 @dataclass(frozen=True)
@@ -225,12 +224,12 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     """Return an :class:`AmountBasis` for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, and its name
-    is that census.**  Four call sites reach here, after task#2859 moved every
+    is that census.**  Three call sites reach here, after task#2859 moved every
     door that can price a card's worked-out payment onto a pass (a basis from
     here refuses one), step#4093 priced the conflict choosers against their
-    pass, and the credit workflow stopped pricing a row: the row settle door,
-    the status seam's refusal of a spent carry's revert, the profile archive,
-    and the companion through :func:`baseline_amount_basis`.
+    pass, the credit workflow stopped pricing a row and step#5219 gave the
+    companion's pages one pass: the row settle door, the status seam's refusal
+    of a spent carry's revert, and the profile archive.
     Each prices a :class:`~app.models.transaction.Transaction`, never a
     transfer.  The pricer it is built over derives the owner's calendar on the
     first paycheck priced
@@ -256,37 +255,3 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
         income_service.derived_paycheck_pricing(user_id), scenario_id,
         LoanCalendars(),
     )
-
-
-def baseline_amount_basis(user_id: int) -> AmountBasis:
-    """Return the BASELINE scenario's :class:`AmountBasis` for *user_id*.
-
-    **The Phase-1 scenario pin for a surface holding no read pass** (plan step
-    X-au-j): the companion card prices rows the app does not filter by
-    ``scenario_id``, so it must say WHICH scenario it prices under.  The
-    reconcile panel and the statement-match review pass made the same pin
-    here until task#2859 moved each onto its read pass, which holds the same
-    baseline, so two surfaces still cannot price under DIFFERENT scenarios,
-    which is exactly what :func:`_resolve_transaction_amount` refuses a row for.
-
-    Phase 1 is baseline-only: the only two scenario writers
-    (``registration_service.register_user``, ``baseline_service``) both write a
-    baseline under ``uq_scenarios_one_baseline``, so an account fully isolates
-    a row set today.
-
-    It RAISES rather than answering ``None`` (ruling **R-BW**): a pass that
-    cannot name its scenario has no honest figure to publish, and the
-    application's one handler answers
-    :class:`~app.exceptions.BaselineMissingError` with the setup-recovery
-    response.
-
-    Args:
-        user_id: The owner whose rows are being priced.
-
-    Returns:
-        The unresolved :class:`AmountBasis` for that owner's baseline.
-
-    Raises:
-        BaselineMissingError: When the owner has no baseline scenario.
-    """
-    return derived_amount_basis(user_id, require_baseline_scenario(user_id).id)

@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum, GoalModeEnum, IncomeUnitEnum, TxnTypeEnum
 from app.extensions import db
@@ -13,6 +15,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.utils.dates import display_today
 from tests._test_helpers import (
     counting_calls,
+    current_pay_period,
     generate_row_of,
     make_every_period_rule,
     make_recurring_raise,
@@ -281,6 +284,35 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             f"{calendars['rhythm_held_at']} times; goals and debt-to-income "
             "read one level, off the pass's pricer"
         )
+
+    @pytest.mark.parametrize("path, paycheck", [
+        ("/companion/", 0), ("/companion/coming-up", 1),
+    ])
+    def test_a_companions_page_prices_a_paycheck_over_its_one_calendar(
+        self, companion_client, seed_user, seed_periods_today, path, paycheck,
+    ):
+        """A paycheck the companion may see is priced off the read that listed it.
+
+        *paycheck* counts from today's: the first page shows today's, and "Coming up" what
+        follows.  The page opened one read for its list and priced by a second that no pass
+        counter sees, so the owner's calendar was derived twice (step#5219).
+        """
+        _seed_projecting_account(seed_user, seed_periods_today)
+        now = current_pay_period(seed_user["user"].id)
+        to_come = [
+            period for period in seed_periods_today if period.start_date >= now.start_date
+        ]
+        row = self._seed_a_salary_row(seed_user, to_come[paycheck:])
+        row.template.companion_visible = True
+        db.session.commit()
+
+        with counting_calls(_CALENDAR_DOOR) as calendars, \
+                counting_calls(_SALARY_ROW_DOOR) as rows:
+            resp = companion_client.get(path)
+
+        assert resp.status_code == 200
+        assert rows["salary_net_on"] >= 1, "the page priced no paycheck"
+        assert calendars["derive_periods"] == 1
 
     def test_savings_prices_its_current_paycheck_through_the_pricer(
         self, app, auth_client, seed_user, seed_periods_today,

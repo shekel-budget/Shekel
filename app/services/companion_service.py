@@ -6,9 +6,11 @@ transactions a companion may see -- those whose
 ``Transaction.visible_to_companion`` is True -- for one pay period, or for
 every paycheck of the year ahead.
 
-This is the security boundary for all companion data access.  Every
-function validates that the requesting user is a companion with a
-valid ``linked_owner_id`` before touching any owner data.
+This is the security boundary for all companion data access.  Whose budget a
+companion may see is :func:`owner_shown_to`'s answer, given only once the user is
+proved a companion with a linked owner.  The page opens its one read pass for
+that owner (a Decision on step#5219) and both lists here take the pass, so every
+row on a page and every price comes from one read.
 
 **``get_companion_periods`` was DELETED at plan step C2-f2b.**  It answered
 "every pay period of the companion's linked owner", built for a period-nav
@@ -53,19 +55,8 @@ class CompanionPageRead(NamedTuple):
 
     What :func:`get_visible_transactions` answers.  The companion page asks the
     linked owner's calendar THREE questions -- which paycheck is on screen,
-    what opened before it, what opens after it -- so a
-    return of the period alone would have the route derive that whole calendar
-    a second time to answer the other two.
-
-    **So this carries the ANSWERS and not the calendar that produced them**,
-    which an adversarial design review of plan step C2-f2b corrected: a first
-    cut returned the ``PayCalendar`` itself, and its only consumer was one
-    route helper asking exactly these two searches.  Handing a whole schedule
-    across this module's security boundary so a presentation layer can search
-    it is the shape the arc already refused once, when ruling **R-PC19** ("How
-    the CONTRIBUTION tier learns its periods") rejected an OWNER value riding
-    on a per-account record.  The neighbours are computed here, beside the
-    validation that decided whose calendar it is.
+    what opened before it, what opens after it -- and they are answered here
+    together, so the page searches no schedule for itself.
 
     Attributes:
         transactions: The companion-visible rows in :attr:`period`, with
@@ -97,24 +88,23 @@ class PaycheckAhead(NamedTuple):
     rows: list[Transaction]
 
 
-def _validate_companion(user_id: int) -> User:
-    """Load and validate a companion user.
+def owner_shown_to(companion_user_id: int) -> int:
+    """Return the owner whose budget a companion may look at.
 
     Verifies the user exists, has the companion role, and has a
-    non-null ``linked_owner_id``.  Returns the User object on
-    success.
+    non-null ``linked_owner_id``.
 
     Args:
-        user_id: The ID of the user to validate.
+        companion_user_id: The companion user's ID.
 
     Returns:
-        User object that passed all companion checks.
+        The linked owner's ID, which the page opens its read pass for.
 
     Raises:
         NotFoundError: If the user does not exist, is not a
             companion, or has no linked owner.
     """
-    user = db.session.get(User, user_id)
+    user = db.session.get(User, companion_user_id)
     if user is None:
         raise NotFoundError("User not found.")
 
@@ -124,11 +114,11 @@ def _validate_companion(user_id: int) -> User:
 
     if user.data_owner_id is None:
         raise NotFoundError(
-            f"Companion user {user_id} has no linked owner. "
+            f"Companion user {companion_user_id} has no linked owner. "
             "This is a data integrity issue -- contact the administrator."
         )
 
-    return user
+    return user.data_owner_id
 
 
 def _visible_rows(
@@ -146,8 +136,7 @@ def _visible_rows(
     undo a cancel, on the grid, which draws it (ruling#6683).
 
     Args:
-        ctx: The linked owner's read pass, that owner already proven by
-            :func:`_validate_companion`.
+        ctx: The linked owner's read pass (:func:`owner_shown_to`).
         period_ids: The paychecks to read, each off the owner's own calendar.
         paid_too: Whether to answer what is already paid, or only what is unpaid.
 
@@ -177,7 +166,7 @@ def _visible_rows(
             asked_for,
             # The owner's BASELINE scenario, and only it (plan step X-au-c2b): the
             # companion reads the owner's plan, and the plan is one scenario.  The
-            # route prices these rows through that scenario's ONE basis.
+            # route prices these rows by this same pass.
             Transaction.scenario_id == ctx.scenario_id,
             Transaction.is_deleted.is_(False),
         )
@@ -191,10 +180,10 @@ def _visible_rows(
 
 
 def get_visible_transactions(
-    companion_user_id: int,
+    ctx: BalanceContext,
     period_id: int | None = None,
 ) -> CompanionPageRead:
-    """Get transactions visible to a companion user for a pay period.
+    """Get the owner's transactions a companion may see for a pay period.
 
     Loads the linked owner's live rows for the period in the baseline
     scenario and keeps those whose :attr:`Transaction.visible_to_companion`
@@ -217,9 +206,6 @@ def get_visible_transactions(
     what the 64 companion pages load, 232 of them are shown, and the 719
     dropped carry 5 purchase entries between them.
 
-    Defense-in-depth: verifies the user is a companion with a valid
-    ``linked_owner_id`` before querying.
-
     **The period comes off the OWNER's pay calendar since plan step C2-f2b,
     which makes the cross-owner refusal STRUCTURAL.**  This function
     resolved the submitted id with ``db.session.get(PayPeriod, ...)`` and then
@@ -232,7 +218,7 @@ def get_visible_transactions(
     period" and "not yours", which is the project's security response rule.
 
     Args:
-        companion_user_id: The companion user's ID.
+        ctx: The linked owner's read pass (:func:`owner_shown_to`).
         period_id: Optional period filter.  If None, returns the
             current period's transactions.
 
@@ -245,8 +231,8 @@ def get_visible_transactions(
         so no projected span can reach the transaction filter.
 
     Raises:
-        NotFoundError: User is not a companion, has no linked owner,
-            period not found, or period belongs to a different owner.
+        NotFoundError: No paycheck holds today, the period is not found, or it
+            belongs to a different owner.
         PayCalendarError: The owner's paydays cannot define a calendar.  *The
             practical route was a cadence outside 1..365 inferred for an owner
             with no ``budget.pay_schedule`` row (plan findings **P8** /
@@ -254,7 +240,6 @@ def get_visible_transactions(
             the inference.*  Loud rather than defaulted, for the reason
             :func:`~app.services.pay_calendar.calendar_for` gives.
     """
-    ctx = BalanceContext.build(_validate_companion(companion_user_id).data_owner_id)
     calendar = ctx.calendar()
 
     if period_id is None:
@@ -284,8 +269,8 @@ def get_visible_transactions(
 
     transactions = _visible_rows(ctx, [period.period_id], paid_too=True)
 
-    # The two navigation searches, resolved HERE off the calendar this
-    # function already derived rather than handed out for the route to search.
+    # The two navigation searches, resolved HERE beside the period they flank
+    # rather than left for the route to search.
     # They were their own ``period_index +/- 1`` queries until plan step C2-f1
     # -- ``pay_period_service.get_next_period`` and this module's own
     # ``get_previous_period``, one rule written twice on the stored ordinal --
@@ -298,7 +283,7 @@ def get_visible_transactions(
     )
 
 
-def get_coming_up(companion_user_id: int) -> list[PaycheckAhead]:
+def get_coming_up(ctx: BalanceContext) -> list[PaycheckAhead]:
     """Return what is still to come for a companion, by paycheck (ruling#7349).
 
     Every paycheck after today's that holds something they may see, for the next
@@ -311,20 +296,18 @@ def get_coming_up(companion_user_id: int) -> list[PaycheckAhead]:
     is_infrequent`).  The rest follow, and each part is by name.
 
     Args:
-        companion_user_id: The companion user's ID.
+        ctx: The linked owner's read pass (:func:`owner_shown_to`).
 
     Returns:
         One :class:`PaycheckAhead` for each paycheck that holds a row, soonest
         first.  Empty when nothing is planned after today's paycheck.
 
     Raises:
-        NotFoundError: User is not a companion, has no linked owner, or the owner
-            has no paycheck holding today.
+        NotFoundError: The owner has no paycheck holding today.
         PayCalendarError: From :func:`~app.services.pay_calendar.calendar_for`.
         RecurrenceResolutionError: From
             :func:`~app.services.calendar_infrequency.is_infrequent`.
     """
-    ctx = BalanceContext.build(_validate_companion(companion_user_id).data_owner_id)
     calendar = ctx.calendar()
     now = calendar.period_containing(display_today())
     if now is None:

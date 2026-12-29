@@ -28,6 +28,7 @@ from app.extensions import db
 from app.models.user import User, UserSettings
 from app.services import companion_service
 from app.services.auth_service import hash_password
+from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendarError, calendar_for
 from app.services.planned_and_spent import planned_and_spent
 from tests._empty import EMPTY_LIST
@@ -99,6 +100,17 @@ def _make_txn(period, template, *, name=None):
     return txn
 
 
+def _page_of(companion_id, period_id=None):
+    """Return one paycheck's page as the route reads it: one pass, for the owner shown.
+
+    Args:
+        companion_id: The signed-in companion.
+        period_id: The paycheck, or ``None`` for today's.
+    """
+    ctx = BalanceContext.build(companion_service.owner_shown_to(companion_id))
+    return companion_service.get_visible_transactions(ctx, period_id=period_id)
+
+
 # ── Visibility Filtering ─────────────────────────────────────────────
 
 
@@ -123,9 +135,7 @@ class TestVisibilityFiltering:
         db.session.commit()
 
         companion = seed_companion["user"]
-        view = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        )
+        view = _page_of(companion.id, period_id=seed_periods_today[0].id)
         txns = view.transactions
         names = [t.name for t in txns]
         assert len(txns) == 2
@@ -145,9 +155,7 @@ class TestVisibilityFiltering:
         db.session.commit()
 
         companion = seed_companion["user"]
-        view = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        )
+        view = _page_of(companion.id, period_id=seed_periods_today[0].id)
         txns, period = view.transactions, view.period
         assert txns == EMPTY_LIST
         assert period is not None
@@ -171,9 +179,7 @@ class TestVisibilityFiltering:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert len(txns) == 2
 
     def test_visible_template_no_transactions_in_period(
@@ -189,9 +195,7 @@ class TestVisibilityFiltering:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert txns == EMPTY_LIST
 
     def test_soft_deleted_transactions_excluded(
@@ -208,9 +212,7 @@ class TestVisibilityFiltering:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert len(txns) == 0
 
     @pytest.mark.parametrize("shown", [True, False])
@@ -238,9 +240,7 @@ class TestVisibilityFiltering:
         assert txn.template.companion_visible is shown
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert [t.id for t in txns] == ([txn.id] if shown else [])
 
     def test_the_filter_costs_no_query_per_row(
@@ -274,9 +274,7 @@ class TestVisibilityFiltering:
             # Every instance is expired by the commit, so both captures start
             # from the same identity-map state and load the same way.
             _, statements = capture_sql_statements(
-                lambda: companion_service.get_visible_transactions(
-                    companion_id, period_id=period_id,
-                )
+                lambda: _page_of(companion_id, period_id=period_id),
             )
             assert statements, "the capture saw no statement at all"
             return sum(
@@ -319,9 +317,7 @@ class TestVisibilityFiltering:
         assert carried.id < canonical.id
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=target.id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=target.id).transactions
         assert [t.id for t in txns] == [carried.id, canonical.id]
 
     def test_transactions_ordered_by_name(self, seed_user, seed_periods_today, seed_companion):
@@ -333,9 +329,7 @@ class TestVisibilityFiltering:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert txns[0].name == "Apples Budget"
         assert txns[1].name == "Zucchini Fund"
 
@@ -372,9 +366,7 @@ class TestVisibilityFiltering:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=target.id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=target.id).transactions
 
         # Both rows are returned -- the override sibling stays visible.
         ids = sorted(t.id for t in txns)
@@ -406,9 +398,7 @@ class TestPeriodIsolation:
         db.session.commit()
 
         companion = seed_companion["user"]
-        view = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        )
+        view = _page_of(companion.id, period_id=seed_periods_today[0].id)
         txns, period = view.transactions, view.period
         assert len(txns) == 1
         assert txns[0].name == "Groceries P0"
@@ -445,9 +435,7 @@ class TestPeriodIsolation:
 
         companion = seed_companion["user"]
         with pytest.raises(NotFoundError):
-            companion_service.get_visible_transactions(
-                companion.id, period_id=other_period.id,
-            )
+            _page_of(companion.id, period_id=other_period.id)
 
     def test_period_id_none_returns_current_period(
         self, seed_user, seed_periods_today, seed_companion,
@@ -469,7 +457,7 @@ class TestPeriodIsolation:
         companion = seed_companion["user"]
         # This may return a different period than seed_periods_today[0]
         # depending on the current date, but it should not raise.
-        view = companion_service.get_visible_transactions(companion.id)
+        view = _page_of(companion.id)
         assert view.period is not None
 
     @pytest.mark.usefixtures("seed_periods_today")
@@ -477,9 +465,7 @@ class TestPeriodIsolation:
         """Requesting a non-existent period_id raises NotFoundError."""
         companion = seed_companion["user"]
         with pytest.raises(NotFoundError):
-            companion_service.get_visible_transactions(
-                companion.id, period_id=999999,
-            )
+            _page_of(companion.id, period_id=999999)
 
 
 # ── User Validation ──────────────────────────────────────────────────
@@ -490,19 +476,19 @@ class TestUserValidation:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_owner_user_rejected(self, seed_user):
-        """Plan 10.12: Owner user passed to get_visible_transactions raises NotFoundError.
+        """Plan 10.12: An owner is shown no owner's budget as a companion's.
 
         Defense-in-depth: even though the route checks the role,
         the service independently verifies the user is a companion.
         """
         owner = seed_user["user"]
         with pytest.raises(NotFoundError, match="not a companion"):
-            companion_service.get_visible_transactions(owner.id)
+            companion_service.owner_shown_to(owner.id)
 
     def test_nonexistent_user_id_raises(self):
         """Non-existent user_id raises NotFoundError."""
         with pytest.raises(NotFoundError, match="not found"):
-            companion_service.get_visible_transactions(999999)
+            companion_service.owner_shown_to(999999)
 
     @pytest.mark.usefixtures("seed_user")
     def test_companion_with_no_linked_owner_raises(self):
@@ -525,7 +511,7 @@ class TestUserValidation:
         db.session.commit()
 
         with pytest.raises(NotFoundError, match="no linked owner"):
-            companion_service.get_visible_transactions(orphan.id)
+            companion_service.owner_shown_to(orphan.id)
 
     def test_valid_companion_succeeds(self, seed_user, seed_periods_today, seed_companion):
         """Properly configured companion user passes all validation."""
@@ -534,9 +520,7 @@ class TestUserValidation:
         db.session.commit()
 
         companion = seed_companion["user"]
-        view = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        )
+        view = _page_of(companion.id, period_id=seed_periods_today[0].id)
         assert view.period is not None
 
 
@@ -564,9 +548,7 @@ class TestEntryEagerLoading:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert len(txns) == 1
         # Access entries -- they should be loaded already.
         assert len(txns[0].entries) == 1
@@ -600,9 +582,7 @@ class TestEntryDataComputation:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert len(txns) == 1
         assert len(txns[0].entries) == 2
 
@@ -630,9 +610,7 @@ class TestEntryDataComputation:
         db.session.commit()
 
         companion = seed_companion["user"]
-        txns = companion_service.get_visible_transactions(
-            companion.id, period_id=seed_periods_today[0].id,
-        ).transactions
+        txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         money = planned_and_spent(txns[0], resolved_amount(txns[0]))
         assert (money.left, money.over) == (Decimal("0"), Decimal("20.00"))
 
@@ -655,10 +633,8 @@ class TestPeriodNavigationMovedToTheCalendar:
     twice.
 
     **They were on ``routes.companion._period_neighbours`` until C2-f2b**, and
-    that helper is gone rather than moved: an adversarial design review of that
-    step found the service handing its whole ``PayCalendar`` across its own
-    security boundary so one route helper could ask it two searches.  Answering
-    them where the owner was validated is what removed it.
+    that helper is gone rather than moved: the page read answers both searches
+    beside the period they flank.
 
     **``TestGetCompanionPeriods`` sat above this class until C2-f2b and went
     with the function it graded.**  ``companion_service.get_companion_periods``
@@ -674,9 +650,7 @@ class TestPeriodNavigationMovedToTheCalendar:
     @staticmethod
     def _read(companion, period):
         """Return the companion page read for *period*."""
-        return companion_service.get_visible_transactions(
-            companion.id, period_id=period.id,
-        )
+        return _page_of(companion.id, period_id=period.id)
 
     def test_returns_previous_and_next_together(self, app, seed_periods_today, seed_companion):
         """Period 1's neighbours are periods 0 and 2, from ONE calendar load."""
@@ -719,14 +693,9 @@ class TestPeriodNavigationMovedToTheCalendar:
         both sides and silently remove the navigation.  The control is the
         companion's own empty calendar beside the owner's answer.
 
-        **The assertion moved DOWN a layer at plan step C2-f2b, and that is the
-        point.**  ``routes.companion._period_neighbours`` used to pick the owner
-        itself, off the ``user_id`` of the ORM row it was handed -- a correct
-        answer reached from the render's data rather than from the security
-        check.  The neighbours are resolved inside the function that has
-        already validated the companion and resolved ``linked_owner_id``, so
-        the owner is chosen exactly once and a presentation layer never sees a
-        calendar at all.
+        The owner is chosen once, by the check that the user is a companion
+        (:func:`companion_service.owner_shown_to`), and everything on the page
+        is read off the one pass opened for that owner.
         """
         with app.app_context():
             companion = seed_companion["user"]

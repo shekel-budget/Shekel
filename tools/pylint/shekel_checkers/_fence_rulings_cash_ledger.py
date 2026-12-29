@@ -118,11 +118,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # (ruling#1983), were ruled here until step#4093 made all three private
     # (ruling#4123).
     "amount_basis",
-    # Its BASELINE-pinned form (plan step X-au-j): the same constructor
-    # with the Phase-1 scenario pin resolved, for the one surface left that
-    # makes it and holds no read pass.  Non-producer for the identical reason --
-    # it resolves nothing, folds nothing, and reads no anchor.
-    "baseline_amount_basis",
     # Its PASS-LESS form (plan step salary:C12, ledger row P63): the same
     # constructor over a pricer that derives the owner's calendar on the
     # first paycheck, for a producer holding no read pass.  Non-producer

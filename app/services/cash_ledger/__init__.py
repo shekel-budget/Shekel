@@ -221,7 +221,6 @@ from app.services.typed_balances import (
 from ._amount_basis import (
     AmountBasis,
     amount_basis,
-    baseline_amount_basis,
     derived_amount_basis,
 )
 from ._loan_pricing import derive_cash
@@ -322,7 +321,6 @@ __all__ = [
     "ReconciledThrough",
     "StatementCoverage",
     "amount_basis",
-    "baseline_amount_basis",
     "derived_amount_basis",
     "books_hold",
     "books_start",

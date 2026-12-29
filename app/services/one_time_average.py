@@ -1,0 +1,129 @@
+"""
+Shekel Budget App -- what an owner's one-time expenses really come to in a paycheck
+
+He types the amount he sets aside for spending nobody has planned, and this is the average
+shown beside it (ruling#7565, step#6129): what his one-time expenses came to in each finished
+paycheck of the last year.
+
+    average = money recorded on them, refunds taken off / the number of those paychecks
+
+**A paycheck with none counts in the number.**  $300.00 in one of three paychecks is $100.00
+a paycheck, which is what each later one must hold for the year to come out right.
+
+**It holds what was on top of the money set aside too**, since that was spent as well, and
+not what its owner left out: a roof the insurance paid back, which nothing recorded links to
+the money that came in.  Each is listed so he can see why the figure is high and leave one
+out.
+
+Worked out on each read and stored nowhere.
+
+Boundary discipline (``CLAUDE.md`` Architecture): plain data out, no Flask import, no write.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from app.enums import OneTimeAnswerEnum
+from app.models.account import Account
+from app.models.transaction import Transaction
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import books_start
+from app.services.money_moved import recorded_for, spent_on
+from app.services.one_time_answer import terms_of
+from app.services.one_time_expenses import one_time_expenses_of
+from app.services.pay_calendar import DerivedPeriod
+from app.utils.dates import add_months
+from app.utils.money import ZERO, round_money
+
+#: How far back the average looks: what comes round once a year is in it once.
+_MONTHS_BACK = 12
+
+
+@dataclass(frozen=True)
+class SpentOnce:
+    """One of the expenses the average is made of, or that its owner left out.
+
+    Attributes:
+        row: The expense.
+        spent: What was recorded on it, refunds taken off, so below zero for a refund alone.
+        last_on: The last day money moved for it.
+    """
+
+    row: Transaction
+    spent: Decimal
+    last_on: date
+
+    @property
+    def is_counted(self) -> bool:
+        """Whether the average holds it: its owner did not leave it out."""
+        return terms_of(self.row).answer is not OneTimeAnswerEnum.LEFT_OUT
+
+
+@dataclass(frozen=True)
+class OneTimeAverage:
+    """What one-time expenses came to in each finished paycheck, and what that is made of.
+
+    Attributes:
+        paychecks: The finished paychecks it is counted over, first to last.
+        expenses: Every one-time expense money was recorded on in them, largest first, the
+            ones left out among them.
+    """
+
+    paychecks: tuple[DerivedPeriod, ...]
+    expenses: tuple[SpentOnce, ...]
+
+    @property
+    def figure(self) -> Decimal | None:
+        """The average, to the cent; ``None`` before the first paycheck has finished."""
+        if not self.paychecks:
+            return None
+        counted = sum(
+            (expense.spent for expense in self.expenses if expense.is_counted), ZERO,
+        )
+        return round_money(counted / len(self.paychecks))
+
+
+def one_time_average(account: Account, ctx: BalanceContext) -> OneTimeAverage:
+    """Return what the owner's one-time expenses really come to in a paycheck.
+
+    Args:
+        account: The checking account the money is set aside on.
+        ctx: The read pass, whose day is the owner's today.
+
+    Returns:
+        The :class:`OneTimeAverage`.
+    """
+    paychecks = _finished_paychecks(account, ctx)
+    rows = one_time_expenses_of(
+        {paycheck.period_id for paycheck in paychecks}, account, ctx.scenario_id,
+    )
+    spent = [
+        SpentOnce(row, spent_on(row), recorded_for(row)[-1].happened.day)
+        for row in rows if spent_on(row) != ZERO
+    ]
+    spent.sort(key=lambda expense: (-expense.spent, expense.row.id))
+    return OneTimeAverage(paychecks, tuple(spent))
+
+
+def _finished_paychecks(
+    account: Account, ctx: BalanceContext,
+) -> tuple[DerivedPeriod, ...]:
+    """Return the paychecks that have ended, all of each in the last year and in the books.
+
+    One that began on the day *account*'s books start, or before it, holds spending nobody
+    recorded, and would read as a quiet one.
+    """
+    since = add_months(ctx.as_of, -_MONTHS_BACK)
+    start = books_start(account.id)
+    return tuple(
+        paycheck for paycheck in ctx.calendar().saved()
+        if paycheck.end_date < ctx.as_of
+        and paycheck.start_date >= since
+        and (start is None or paycheck.start_date > start.opened_on)
+    )
+
+
+__all__ = ["OneTimeAverage", "SpentOnce", "one_time_average"]

@@ -82,6 +82,21 @@ def terms_of(row: Transaction) -> OneTimeTerms:
     )
 
 
+def paycheck_of(row: Transaction) -> int:
+    """Return the saved paycheck whose money *row* is spent from: its own, or an ended one's.
+
+    Args:
+        row: A one-time expense.
+
+    Returns:
+        The id of the ended paycheck it moved on from (:attr:`OneTimeTerms.from_period_id`)
+        where it says one, else of the paycheck it is in.
+    """
+    if row.comes_out_of_period_id is None:
+        return row.pay_period_id
+    return row.comes_out_of_period_id
+
+
 def state_terms(row: Transaction, terms: OneTimeTerms) -> None:
     """Write *terms* onto *row*.  Mutates; does not flush."""
     for column, value in columns_of(terms).items():
@@ -154,6 +169,7 @@ __all__ = [
     "NOT_ASKED",
     "OneTimeTerms",
     "columns_of",
+    "paycheck_of",
     "state_terms",
     "terms_after_a_move",
     "terms_of",

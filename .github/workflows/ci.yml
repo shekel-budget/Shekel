@@ -14,6 +14,9 @@
 #   any other queue group, and a       every job
 #   pull request into another branch
 #
+# A resync queued behind a card that has not landed is an "other" group: no
+# branch holds those files yet.
+#
 # Nothing here reads which files a change touches (ruling balance:R-BAL399
 # deleted the scope that did): only which commit already held them all.
 #
@@ -34,7 +37,8 @@
 #                  checks what it holds, and deploys it three ways: from
 #                  scratch, over main's release, which it builds from main's
 #                  commit, and by a restore (step 8).
-#   polyglot-lint  the non-Python linters (its own check).
+#   polyglot-lint  the non-Python linters, and the tests of what says which
+#                  jobs a run may leave out (its own check, never left out).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
 #                  NEEDS all the others but polyglot-lint and runs
 #                  ``if: always()``, because a SKIPPED required check counts
@@ -1052,6 +1056,19 @@ jobs:
 
       - name: rumdl (Markdown lint + format check)
         run: rumdl check
+
+      # ── The gate's own tests ─────────────────────────────────────
+      # Of what says which jobs a run owes, of the checkout it reads that
+      # from, of the verdict, and of this file's wiring to them.  The tools job
+      # runs them too, but an answer can leave that job out, so a change that
+      # broke the answer would leave out the tests that catch it (step#7592's
+      # review).  Nothing leaves this job out, and its check is required
+      # beside the verdict's, so neither can hide a failure here.
+      - name: The tests of what says which jobs a run may leave out
+        run: >-
+          pytest tools/ci/test_owed.py tools/ci/test_ci_verdict.py
+          tools/ci/test_ci_workflow.py tools/ci/test_checkout_action.py
+          tools/ci/test_gitcmd.py -c /dev/null -q
 
       - name: docker compose schema validation
         run: |

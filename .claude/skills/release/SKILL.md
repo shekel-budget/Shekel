@@ -549,7 +549,8 @@ gh pr checks "$PR" --watch > /dev/null 2>&1; gh pr checks "$PR" > "$R/checks_$PR
 Read every check, by the exit step 0 says (8: run the block again). The slow jobs read `skipping`:
 a pull request into `main` or `dev` runs the quick checks alone and leaves the rest to the queue,
 which leaves out the suite and the lint where a queue has passed exactly those files before, as
-`dev`'s has a release's (`tools/ci/owed.py`; step#7592). A job that fails with nothing in the diff
+`dev`'s has a release's (`tools/ci/owed.py`; step#7592). A cut that is `dev`'s own commit lists
+each job twice, the run of `dev`'s queue beside this one. A job that fails with nothing in the diff
 near it (trap l): read the failed job's log BEFORE any rerun, rerun only the failed jobs
 (`gh run rerun <run> --failed`), and record the first attempt. A failure near the diff is a STOP. Then put the pull request in `main`'s merge
 queue, the only way into `main`: ruleset `main-queue`, whose bypass list is empty, so it binds

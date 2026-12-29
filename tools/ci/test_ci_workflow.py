@@ -797,6 +797,20 @@ def test_the_polyglot_job_runs_each_shell_hook_over_every_file():
         assert not {"files", "exclude", "types_or", "exclude_types"} & set(hooks[name]), name
 
 
+def test_the_gate_s_own_tests_run_in_a_check_nothing_leaves_out():
+    """The tests of what says which jobs a run owes run in the polyglot job, a required check of
+    its own that waits for nothing and runs on every event, beside the verdict they test
+    (step#7592's review): in the tools job alone, an answer broken into ``landed`` would leave
+    them out with everything else.  They name each module the answer goes through."""
+    job = _jobs()["polyglot-lint"]
+    assert not {"if", "needs", "continue-on-error"} & set(job)
+    step = _steps("polyglot-lint")["The tests of what says which jobs a run may leave out"]
+    assert set(step) == {"name", "run"}
+    assert step["run"] == (
+        "pytest tools/ci/test_owed.py tools/ci/test_ci_verdict.py tools/ci/test_ci_workflow.py "
+        "tools/ci/test_checkout_action.py tools/ci/test_gitcmd.py -c /dev/null -q")
+
+
 def test_ci_runs_the_offline_workflow_audit_and_hands_it_no_token():
     """ruling#5134: the required check runs zizmor offline on both hosts, as the commit hook
     does, so CI's sealed machines need no internet and a GitHub outage blocks no merge; its checks

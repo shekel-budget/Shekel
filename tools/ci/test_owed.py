@@ -124,6 +124,17 @@ class TestAnyOtherCommitIsNotTakenForALandedOne:
         _merge(repo.root, both, hotfix, repo.dev)
         assert owed.landed(repo.root) is None
 
+    def test_the_files_of_a_card_still_in_the_queue_are_not_known(self, repo):
+        """A resync queued behind a card: its group is built on the card's, which no branch
+        holds until it lands, and which may yet fail.  Once it has landed, they are."""
+        release = _merge(repo.root, repo.dev, repo.main, repo.dev)
+        point_main(repo.root, release)
+        queued = _card(repo.root, repo.dev, "three", {"app.py": "4\n"})
+        _merge(repo.root, queued, queued, release)
+        assert owed.landed(repo.root) is None
+        point_dev(repo.root, queued)
+        assert owed.landed(repo.root) == queued
+
     def test_the_files_of_an_older_landed_commit_are_not_known(self, repo):
         """A card that undoes the newest one holds the files ``dev`` held before it, which
         passed beside an older ``dev``: ``tests-lint`` compares them with today's."""
@@ -164,7 +175,8 @@ class TestWhatEachRunOwes:
         """No queue will ever run on it, even where its files have landed."""
         _merge(repo.root, repo.dev, repo.main, repo.dev)
         assert owed.owed(repo.root, "pull_request", base) == (
-            "everything", "no merge queue has passed exactly these files")
+            "everything",
+            "it is neither a pull request into dev or main nor a queue group of landed files")
 
     def test_a_queue_group_owes_everything_until_its_files_have_landed(self, repo):
         """A release's group, then a card's."""

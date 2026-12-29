@@ -4,9 +4,9 @@ Shekel is a personal budget app organized around pay periods, one per paycheck, 
 months: every transaction maps to a paycheck, with about two years projected forward.
 
 There is no QA team and no human code reviewer, and the developer works alone. CI
-(`.github/workflows/ci.yml`: pylint and the full suite) must pass on the exact merge commit before
-the merge queue lands anything in `dev` or `main`, but it is only as good as the tests. A defect you
-miss ships to production, and in a budgeting app that means real money is mismanaged.
+(`.github/workflows/ci.yml`: pylint and the full suite) must pass on exactly the files the merge
+queue lands in `dev` or `main` before it lands them, but it is only as good as the tests. A defect
+you miss ships to production, and in a budgeting app that means real money is mismanaged.
 
 ## Rules
 

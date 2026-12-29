@@ -13,8 +13,12 @@ Any other run owes :data:`EVERYTHING`.  :data:`SKIPS` holds which jobs each answ
 :mod:`tools.ci.ci_verdict` turns the required check red unless exactly those were skipped.
 
 **The landed commit is looked for through HEAD's parents that hold HEAD's own files**, never
-among all the commits that ever held them: a change that puts an old state back holds an older
-commit's files, but ``tests-lint`` reads ``dev``'s newest commit beside them and could refuse it.
+among all the commits that ever held them: a revert puts an older commit's files back, but
+``tests-lint`` reads ``dev``'s newest commit beside them and could refuse it.  A group built on
+one still in the queue finds none, since no branch holds those files yet, and owes everything.
+
+**Its own tests run in ``polyglot-lint``**, which no answer leaves out, so an answer that is
+wrong cannot leave out what would catch it.
 
 **It trusts the two queues.**  If one is ever turned off, take its branch out of :data:`QUEUES`:
 pull requests into it then run everything, and its line proves nothing.
@@ -61,15 +65,13 @@ def landed(root: Path) -> str | None:
     """
     lines = set(git(root, "rev-list", "--first-parent", *map(tracking, QUEUES)).split())
     files, *parents = _commit(root, "HEAD")
-    seen = set()
     while parents:
         parent = parents.pop()
         held, *older = _commit(root, parent)
-        if parent in seen or held != files:
+        if held != files:
             continue
         if parent in lines:
             return parent
-        seen.add(parent)
         parents += older
     return None
 
@@ -90,7 +92,8 @@ def owed(root: Path, event: str, base: str) -> tuple[str, str]:
         return QUEUED, f"{base}'s merge queue runs the rest on the merge that lands"
     if event == ONLY_ON[LANDED] and (commit := landed(root)):
         return LANDED, f"{commit} holds exactly these files, and a merge queue passed it"
-    return EVERYTHING, "no merge queue has passed exactly these files"
+    return EVERYTHING, ("it is neither a pull request into dev or main nor a queue group of "
+                        "landed files")
 
 
 def main(argv: list[str] | None = None, root: Path = REPO) -> int:

@@ -18,7 +18,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.cash_ledger import reject_movement_before_books_open
-from app.services.settle_day import SettleDay, recorded_bought_day
+from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label, was_out_by_then
 
 from ._bank_day import owner_denies
@@ -200,10 +200,10 @@ def edit(
     nothing.  A transfer's amount is one figure for both sides, so either names it, and both
     sides' names follow its accounts'.
 
-    **What a matched bank line says is restated by every save of its page and never stored**
-    (step#7252): the amount, and the day a purchase was bought where the line refutes his.
-    Put down as $40.00 bought Jan 12, matched to a line of $41.50 posted Jan 10 and made
-    Jan 8, a purchase is shown at $41.50 and Jan 8, and a save that renames it posts both.
+    **The amount a matched bank line says is restated by every save of its page and never
+    stored** (step#7252): put down as $40.00 and matched to a line of $41.50, a purchase is
+    shown at $41.50, and a save that renames it says $41.50 again.  A bought day posted back
+    is the save's to drop (``entry_service.update_entry``): the CC tick frees the line first.
 
     Does not flush.
 
@@ -212,7 +212,7 @@ def edit(
         figure: How much, and who said so.  The bank's own, stated for a paid transfer as a
             line is matched to it, is read off the line from then on and is not stored.
         name: What it is called; never given for a transfer's side.
-        own_day: The day a purchase was made.
+        own_day: The day a purchase was made, where the owner changed it.
 
     Returns:
         Whether anything was written.
@@ -225,8 +225,6 @@ def edit(
     transfer = transfer_of(row)
     if figure is not None and _the_bank_says(row, transfer, figure):
         figure = None
-    if row.line_day is not None and own_day == recorded_bought_day(row):
-        own_day = None
     if transfer is not None:
         changed = _name_the_sides(transfer)
         changed = (figure is not None and _state_figure(transfer, figure)) or changed

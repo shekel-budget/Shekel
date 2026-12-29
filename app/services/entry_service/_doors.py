@@ -463,6 +463,12 @@ def update_entry(
     moves_to = tick_edit(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
+    # A bought day posted back as the page showed it is no change, and a bank line
+    # matched to the purchase can be what gave it (step#7252).  Asked here, since the
+    # tick's move frees that line and nothing then says whose day it was: bought Jan 6
+    # by his word and shown as its line's Jan 4, the card owes it from Jan 6.
+    if valid_updates.get("purchased_on") == entry.happened.day:
+        del valid_updates["purchased_on"]
     # The posting day the save's other changes leave, BEFORE the two day rules
     # below, so they are checked on the result.
     valid_updates |= posting_day_update(
